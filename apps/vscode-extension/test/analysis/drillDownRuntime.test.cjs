@@ -14,7 +14,7 @@ const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers
 const source = readAssembledRuntime('drill-down', 'drillDownRuntime.js');
 
 /** The runtime without a document: nothing mounts, the pure parts and the API are there. */
-function loadRuntime({ mode = 'single', client, mappingUi, timers } = {}) {
+function loadRuntime({ mode = 'single', client, mappingUi, timers, document } = {}) {
     const sandbox = {
         console: { log() {}, warn() {}, error() {} },
         setTimeout: timers ? timers.set : () => 0,
@@ -25,6 +25,8 @@ function loadRuntime({ mode = 'single', client, mappingUi, timers } = {}) {
     };
     sandbox.window = sandbox;
     vm.runInNewContext(source, sandbox, { filename: 'drillDownRuntime.js' });
+    // Given after loading, so nothing auto-mounts: the cards only need a scene to append to.
+    if (document) { sandbox.document = document; }
     return sandbox.CodeXRDrillDownRuntime;
 }
 
@@ -188,27 +190,155 @@ test('Babia\'s legend on a building is hidden: the card replaces it', () => {
     assert.equal(t.hideBabiaLegend({ legend: { nodeType: 1, tagName: 'A-TEXT', hasAttribute: () => true } }), false, 'not a Babia legend');
 });
 
-test('resting the pointer on a building opens its card after a moment; leaving first opens nothing', () => {
-    const pending = [];
-    const cleared = [];
-    const timers = {
-        set: (fn, ms) => { pending.push({ fn, ms }); return pending.length; },
-        clear: (id) => { cleared.push(id); },
+/** Timers the test fires by hand: `fire()` runs the newest one still pending. */
+function manualTimers() {
+    const pending = new Map();
+    let next = 0;
+    return {
+        pending,
+        set: (fn, ms) => { next += 1; pending.set(next, { fn, ms }); return next; },
+        clear: (id) => { pending.delete(id); },
+        last: () => [...pending.values()].at(-1),
+        fire() {
+            const [id, timer] = [...pending.entries()].at(-1);
+            pending.delete(id);
+            timer.fn();
+            return timer.ms;
+        },
     };
-    const { __testing: t } = loadRuntime({ timers });
-    const chart = { nodeType: 1, id: 'chart', parentNode: null };
-    const legend = babiaLegend();
-    const building = { nodeType: 1, id: '', parentNode: chart, legend, babiaRawData: { filePath: `${ROOT}/src/a.ts`, fileName: 'a.ts' } };
+}
 
-    t.handleSceneHover({ target: building });
-    assert.equal(legend.attributes.visible, false, 'Babia\'s hover legend is hidden at once');
-    assert.equal(pending.length, 1);
-    assert.equal(pending[0].ms, 250, 'the card waits for the pointer to rest');
-    t.handleSceneLeave({ target: building });
-    assert.deepEqual(cleared, [1], 'leaving before then cancels it');
+/** Just enough of a document for the cards: elements that nest, listen and carry attributes. */
+function fakeDocument() {
+    const make = (tag) => ({
+        tagName: tag.toUpperCase(), nodeType: 1, attributes: {}, children: [], parentNode: null, listeners: {},
+        classList: { add() {}, remove() {} },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        getAttribute(name) { return this.attributes[name]; },
+        hasAttribute(name) { return name in this.attributes; },
+        appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+        removeChild(child) { this.children = this.children.filter((node) => node !== child); child.parentNode = null; return child; },
+        contains(node) { for (let at = node; at; at = at.parentNode) { if (at === this) { return true; } } return false; },
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+        removeEventListener() {},
+    });
+    const scene = make('a-scene');
+    const find = (node, role) => [node, ...node.children.flatMap((child) => find(child, role))].filter((el) => el.attributes?.['data-codexr-role'] === role);
+    return {
+        scene,
+        find: (role) => find(scene, role),
+        document: { createElement: make, querySelector: (selector) => (selector === 'a-scene' ? scene : null), getElementById: () => null },
+    };
+}
+
+function chartWithBuildings(names) {
+    const chart = { nodeType: 1, id: 'chart', parentNode: null };
+    const buildings = names.map((name) => ({ nodeType: 1, id: '', parentNode: chart, legend: babiaLegend(), babiaRawData: { filePath: `${ROOT}/src/${name}`, fileName: name } }));
+    return { chart, buildings };
+}
+
+test('resting the pointer previews a building after a moment; leaving first opens nothing', () => {
+    const timers = manualTimers();
+    const dom = fakeDocument();
+    const { __testing: t } = loadRuntime({ timers, document: dom.document });
+    const { buildings: [a] } = chartWithBuildings(['a.ts']);
+
+    t.handleSceneHover({ target: a });
+    assert.equal(a.legend.attributes.visible, false, 'Babia\'s hover legend is hidden at once');
+    assert.equal(timers.last().ms, t.HOVER.open, 'the preview waits for the pointer to rest');
+    t.handleSceneLeave({ target: a });
+    assert.equal(timers.pending.size, 0, 'leaving before then cancels it');
+    assert.equal(dom.find('drill-down preview').length, 0);
 
     t.handleSceneHover({ target: { nodeType: 1, id: '', parentNode: null } });
-    assert.equal(pending.length, 1, 'outside a chart nothing is scheduled');
+    assert.equal(timers.pending.size, 0, 'outside a chart nothing is scheduled');
+});
+
+test('a preview carries no buttons and goes as soon as the pointer leaves; sliding to a neighbour swaps it', () => {
+    const timers = manualTimers();
+    const dom = fakeDocument();
+    const runtime = loadRuntime({ timers, document: dom.document });
+    const t = runtime.__testing;
+    const { buildings: [a, b] } = chartWithBuildings(['a.ts', 'b.ts']);
+
+    t.handleSceneHover({ target: a });
+    timers.fire();
+    const [preview] = dom.find('drill-down preview');
+    assert.ok(preview, 'the preview is up');
+    assert.equal(dom.find('drill-down close').length, 0, 'no X: nothing on a preview to aim at');
+    assert.equal(dom.find('drill-down hint').length, 1, 'it says a click pins it');
+    assert.equal(runtime.getState().preview.path, `${ROOT}/src/a.ts`);
+
+    t.handleSceneLeave({ target: a });
+    assert.equal(timers.last().ms, t.HOVER.close);
+    assert.ok(t.HOVER.close <= 120, 'gone promptly, not after a long linger');
+    timers.fire();
+    assert.equal(dom.find('drill-down preview').length, 0, 'gone once the pointer left');
+
+    t.handleSceneHover({ target: a });
+    timers.fire();
+    t.handleSceneLeave({ target: a });
+    t.handleSceneHover({ target: b });
+    assert.equal(timers.pending.size, 1, 'entering the neighbour cancels the close');
+    assert.equal(timers.last().ms, t.HOVER.swap, 'and swaps quicker than a first open');
+    timers.fire();
+    const previews = dom.find('drill-down preview');
+    assert.equal(previews.length, 1, 'one preview at a time');
+    assert.equal(previews[0].attributes['data-codexr-card-key'], `file:${ROOT}/src/b.ts:`);
+});
+
+test('a click pins a card; several stay pinned, a second click or the X closes one, the oldest gives way past the cap', () => {
+    const timers = manualTimers();
+    const dom = fakeDocument();
+    const runtime = loadRuntime({ timers, document: dom.document });
+    const t = runtime.__testing;
+    const names = Array.from({ length: t.HOVER.maxPinned + 1 }, (_, index) => `f${index}.ts`);
+    const { buildings } = chartWithBuildings(names);
+    const [a, b] = buildings;
+
+    t.handleSceneHover({ target: a });
+    timers.fire();
+    t.handleSceneClick({ target: a });
+    assert.equal(dom.find('drill-down preview').length, 0, 'the click turns the preview into a pinned card');
+    t.handleSceneClick({ target: b });
+    assert.equal(dom.find('drill-down inspector').length, 2, 'two cards pinned at once');
+    assert.equal(dom.find('drill-down close').length, 2, 'each with its own X');
+    assert.deepEqual([...runtime.getState().cards].map((card) => card.path), [`${ROOT}/src/f0.ts`, `${ROOT}/src/f1.ts`]);
+
+    t.handleSceneHover({ target: a });
+    assert.equal(timers.pending.size, 0, 'no preview over a pinned building');
+
+    t.handleSceneClick({ target: a });
+    assert.equal(dom.find('drill-down inspector').length, 1, 'a second click unpins it');
+
+    const [close] = dom.find('drill-down close');
+    close.listeners.click[0]({ stopPropagation() {} });
+    assert.equal(dom.find('drill-down inspector').length, 0, 'the X closes its own card');
+
+    buildings.forEach((building) => t.handleSceneClick({ target: building }));
+    assert.equal(dom.find('drill-down inspector').length, t.HOVER.maxPinned, 'capped');
+    assert.equal(runtime.getState().cards[0].path, `${ROOT}/src/f1.ts`, 'the oldest went');
+
+    t.handleSceneHover({ target: { nodeType: 1, id: '', parentNode: null } });
+    runtime.closeCard();
+    assert.equal(dom.find('drill-down inspector').length + dom.find('drill-down preview').length, 0, 'the table changing closes every card');
+});
+
+test('a pinned card clears its pinned neighbours: beside them first, above them once the row is full', () => {
+    const { __testing: t } = loadRuntime();
+    const ahead = { x: 0, z: -1 };
+    t.refs.pinned = [{ at: { x: 0, y: 2, z: 0 }, height: 1 }];
+    const beside = t.freeSpot({ x: 0.5, y: 2, z: 0 }, 1, ahead);
+    assert.equal(beside.y, 2, 'kept at the same height');
+    assert.ok(Math.abs(beside.x - 0) >= 2.2 * 0.95, 'moved sideways, as the viewer sees it');
+    assert.deepEqual({ ...t.freeSpot({ x: 9, y: 2, z: 0 }, 1, ahead) }, { x: 9, y: 2, z: 0 }, 'far away it keeps its place');
+
+    const step = 2.2 + 0.12;
+    t.refs.pinned = [-2, -1, 0, 1, 2].map((slot) => ({ at: { x: slot * step, y: 2, z: 0 }, height: 1 }));
+    const above = t.freeSpot({ x: 0, y: 2, z: 0 }, 1, ahead);
+    assert.ok(above.y >= 3, 'the row is full: it goes above');
+    t.refs.pinned = [];
+    assert.ok(t.cardLayout(3, true, false).height < t.cardLayout(3, true, true).height, 'a preview, without buttons, is shorter');
 });
 
 test('a card faces the viewer: the yaw points from the card to the camera', () => {
