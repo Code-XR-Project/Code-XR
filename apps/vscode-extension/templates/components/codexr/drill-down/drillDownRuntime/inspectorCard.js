@@ -1,11 +1,12 @@
 // == drillDownRuntime.js | inspectorCard (assembled per manifest.json; see COMPONENTS.md) ==
-  // Click a building or a district of the chart on the table and a card
-  // opens over it: what it is, where it is, and Analyze / Open in editor.
-  // Clicks reach us through the scene (A-Frame's cursor events bubble), so
-  // Babia's highlight keeps working untouched. Resting the pointer on a
-  // building or a district opens the card too (Babia's own legend, which the
-  // card replaces, is hidden), and the card keeps turning toward the camera
-  // of whoever looks at it: each viewer's cards are local to their scene.
+  // Resting the pointer on a building or a district of the chart previews
+  // its card (what it is, where it is, its metrics); clicking it pins the
+  // card, with Analyze / Open in editor, and several can be pinned at once.
+  // Pointer events reach us through the scene (A-Frame's cursor events
+  // bubble), so Babia's highlight keeps working untouched; Babia's own
+  // legend, which the card replaces, is hidden. Every card keeps turning
+  // toward the camera of whoever looks at it: each viewer's cards are local
+  // to their scene.
 
   function viewContext() {
     var entityState = state.entity || {};
@@ -104,13 +105,6 @@
     return relative === null ? compact(target.path, 44) : (relative ? compact(relative, 44) : (state.entity?.rootLabel || ''));
   }
 
-  function closeCard() {
-    cancelHover();
-    refs.card?.parentNode?.removeChild?.(refs.card);
-    refs.card = null;
-    state.cardKey = '';
-  }
-
   function worldPositionOf(element) {
     var three = root.AFRAME?.THREE || root.THREE;
     if (!three || !element?.object3D) { return null; }
@@ -152,9 +146,10 @@
   }
 
   /** Vertical layout of the card: rows from the top, buttons at the bottom. */
-  function cardLayout(metricCount, hasNote) {
+  function cardLayout(metricCount, hasNote, withButtons) {
     var rows = metricCount + (hasNote ? 1 : 0);
-    var height = CARD.height + rows * CARD.row;
+    // A preview has no button row: it is that much shorter.
+    var height = (withButtons === false ? CARD.height - 0.3 : CARD.height) + rows * CARD.row;
     var top = height / 2;
     var title = top - 0.18;
     var subtitle = title - 0.18;
@@ -168,23 +163,26 @@
     };
   }
 
-  function cardFrame(layout, position) {
+  function cardFrame(layout, position, record) {
     var card = entity('a-entity', {
-      id: 'codexrDrillDownCard',
-      'data-codexr-role': 'drill-down inspector',
+      'data-codexr-role': record.pinned ? 'drill-down inspector' : 'drill-down preview',
+      'data-codexr-card-key': record.key,
       position: position ? position.x.toFixed(3) + ' ' + position.y.toFixed(3) + ' ' + position.z.toFixed(3) : '0 2.2 -17'
     });
     card.appendChild(entity('a-plane', {
       width: CARD.width, height: layout.height,
-      material: 'color: ' + COLORS.panel + '; opacity: 0.94; transparent: true; shader: flat'
+      // Opaque: a translucent card let the text of a panel behind it show through.
+      material: 'color: ' + COLORS.panel + '; shader: flat'
     }));
     card.appendChild(entity('a-plane', {
       position: '0 ' + (layout.height / 2 - 0.012) + ' 0.004', width: CARD.width, height: 0.024,
-      material: 'color: ' + ACCENT + '; shader: flat'
+      material: 'color: ' + (record.pinned ? ACCENT : COLORS.muted) + '; shader: flat'
     }));
-    var close = button('X', (CARD.width / 2 - 0.13) + ' ' + (layout.height / 2 - 0.13) + ' 0.012', 0.18, closeCard, COLORS.close, { height: 0.18 });
-    close.el.setAttribute('data-codexr-role', 'drill-down close');
-    card.appendChild(close.el);
+    if (record.pinned) {
+      var close = button('X', (CARD.width / 2 - 0.13) + ' ' + (layout.height / 2 - 0.13) + ' 0.012', 0.18, function () { closeRecord(record); }, COLORS.close, { height: 0.18 });
+      close.el.setAttribute('data-codexr-role', 'drill-down close');
+      card.appendChild(close.el);
+    }
     return card;
   }
 
@@ -215,32 +213,193 @@
     });
   }
 
-  function openCard(target, element, chart, raw) {
-    var key = target.type + ':' + target.path + ':' + (target.line || '');
-    if (refs.card && state.cardKey === key) { return; }
-    closeCard();
+  // ── Cards: one hover preview, several pinned ──────────────────────
+  // Resting the pointer on a building shows a PREVIEW: what it is and its
+  // metrics, no buttons (nothing to aim at, so it never steals the pointer)
+  // and gone as soon as the pointer leaves. A click PINS a card: it keeps its
+  // buttons and stays until its X, a second click on the same building, or
+  // the table changing. Several can be pinned at once, up to MAX_PINNED; the
+  // oldest gives way to a new one past that.
+  var MAX_PINNED = 6;
+
+  function cardKeyOf(target) {
+    return target.type + ':' + target.path + ':' + (target.line || '');
+  }
+
+  function pinnedRecord(key) {
+    return (refs.pinned || []).find(function (record) { return record.key === key; }) || null;
+  }
+
+  function removeRecordEntity(record) {
+    record?.el?.parentNode?.removeChild?.(record.el);
+    record?.leader?.parentNode?.removeChild?.(record.leader);
+    if (record) { record.el = null; record.leader = null; }
+  }
+
+  function closePreview() {
+    cancelClose();
+    removeRecordEntity(refs.preview);
+    refs.preview = null;
+  }
+
+  function closeRecord(record) {
+    if (!record) { return; }
+    if (record === refs.preview) { closePreview(); return; }
+    removeRecordEntity(record);
+    refs.pinned = (refs.pinned || []).filter(function (other) { return other !== record; });
+  }
+
+  /** Every card, preview and pinned: the table changed or a target is being analysed. */
+  function closeCard() {
+    cancelHover();
+    closePreview();
+    (refs.pinned || []).forEach(removeRecordEntity);
+    refs.pinned = [];
+  }
+
+  /** Horizontal unit vector from the camera toward `position` ({ x, z }); straight ahead without a camera. */
+  function viewDirection(scene, position) {
+    var three = root.AFRAME?.THREE || root.THREE;
+    var camera = scene?.camera;
+    if (!three || !camera?.getWorldPosition || !position) { return { x: 0, z: -1 }; }
+    var eye = new three.Vector3();
+    camera.getWorldPosition(eye);
+    var dx = position.x - eye.x;
+    var dz = position.z - eye.z;
+    var length = Math.sqrt(dx * dx + dz * dz);
+    return length > 1e-6 ? { x: dx / length, z: dz / length } : { x: 0, z: -1 };
+  }
+
+  function overlapsPinned(spot, height) {
+    return (refs.pinned || []).some(function (record) {
+      if (!record.at) { return false; }
+      var dx = record.at.x - spot.x;
+      var dz = record.at.z - spot.z;
+      return Math.sqrt(dx * dx + dz * dz) < CARD.width * 0.95 && Math.abs(record.at.y - spot.y) < (record.height + height) / 2 + 0.04;
+    });
+  }
+
+  /**
+   * Where a pinned card of `height` over `position` goes so it clears the
+   * pinned cards already there: beside them first (right, left, then one
+   * further out, as the viewer sees it), so a row of neighbours stays at eye
+   * level; above them only when the row is full.
+   */
+  function freeSpot(position, height, direction) {
+    var right = { x: -direction.z, z: direction.x };
+    var step = CARD.width + 0.12;
+    var offsets = [0, 1, -1, 2, -2];
+    for (var index = 0; index < offsets.length; index += 1) {
+      var spot = { x: position.x + right.x * step * offsets[index], y: position.y, z: position.z + right.z * step * offsets[index] };
+      if (!overlapsPinned(spot, height)) { return spot; }
+    }
+    var lifted = { x: position.x, y: position.y, z: position.z };
+    for (var guard = 0; guard <= (refs.pinned || []).length && overlapsPinned(lifted, height); guard += 1) {
+      var highest = (refs.pinned || []).reduce(function (top, record) {
+        return record.at ? Math.max(top, record.at.y + record.height / 2) : top;
+      }, lifted.y);
+      lifted.y = highest + height / 2 + 0.08;
+    }
+    return lifted;
+  }
+
+  /** Top centre of what a card is about (the building or the district), in world space. */
+  function anchorOf(element) {
+    var three = root.AFRAME?.THREE || root.THREE;
+    if (!three?.Box3 || !element?.object3D) { return null; }
+    var box = new three.Box3().setFromObject(element.object3D);
+    if (box.isEmpty()) { return null; }
+    return { x: (box.min.x + box.max.x) / 2, y: box.max.y, z: (box.min.z + box.max.z) / 2 };
+  }
+
+  /** A thin line from a pinned card down to its building, so several cards read at a glance. */
+  function leaderLine(from, to) {
+    var format = function (point) { return point.x.toFixed(3) + ' ' + point.y.toFixed(3) + ' ' + point.z.toFixed(3); };
+    return entity('a-entity', {
+      'data-codexr-role': 'drill-down leader',
+      line: 'start: ' + format(from) + '; end: ' + format(to) + '; color: ' + ACCENT + '; opacity: 0.85'
+    });
+  }
+
+  function buildCard(record, element, chart, raw) {
     var scene = sceneEl();
-    if (!scene) { return; }
-    var spec = cardActions(target);
+    if (!scene) { return null; }
+    var target = record.target;
+    var spec = record.pinned ? cardActions(target) : { actions: [], note: '' };
     var metrics = chartMetrics(chart, raw);
-    var layout = cardLayout(metrics.length, !!spec.note);
+    var layout = cardLayout(metrics.length, !!spec.note || !record.pinned, record.pinned);
     var position = worldPositionOf(element);
     var top = chartTopOf(chart);
     if (position) {
       position.y = Math.max(position.y + CARD.lift, top == null ? -Infinity : top + layout.height / 2 + 0.12);
+      var direction = viewDirection(scene, position);
+      if (record.pinned) {
+        var spot = freeSpot(position, layout.height, direction);
+        position.x = spot.x; position.y = spot.y; position.z = spot.z;
+      } else {
+        // The preview is what the pointer is on right now: never pushed
+        // aside, but pulled a little toward the viewer so it reads in front
+        // of any pinned card behind it.
+        position.x -= direction.x * CARD.previewPull;
+        position.z -= direction.z * CARD.previewPull;
+      }
     }
-    var card = cardFrame(layout, position);
-    appendCardText(card, target, spec, metrics, layout);
-    appendCardActions(card, spec.actions, layout.buttons);
+    var card = cardFrame(layout, position, record);
+    appendCardText(card, target, record.pinned ? spec : { note: '' }, metrics, layout);
+    if (record.pinned) {
+      appendCardActions(card, spec.actions, layout.buttons);
+    } else {
+      var hint = text('Click to pin  ·  open several at once', (-CARD.width / 2 + 0.1) + ' ' + layout.row(metrics.length) + ' 0.01', 1.9, COLORS.muted, 'left', 44);
+      hint.setAttribute('data-codexr-role', 'drill-down hint');
+      card.appendChild(hint);
+    }
     // Turned toward the viewer from the position it is given: the entity's
     // own object3D is not placed until A-Frame loads it, a frame later.
     card.setAttribute('rotation', '0 ' + yawToward(scene, position).toFixed(1) + ' 0');
     // Then it follows this viewer's camera, frame by frame (XR included).
     if (ensureFaceViewerComponent()) { card.setAttribute(FACE_VIEWER, ''); }
     scene.appendChild(card);
-    refs.card = card;
-    state.cardKey = key;
-    state.cardTarget = target;
+    var anchor = record.pinned && position ? anchorOf(element) : null;
+    if (anchor) {
+      record.leader = leaderLine(anchor, { x: position.x, y: position.y - layout.height / 2, z: position.z });
+      scene.appendChild(record.leader);
+    }
+    record.el = card;
+    record.at = position ? { x: position.x, y: position.y, z: position.z } : null;
+    record.height = layout.height;
+    return card;
+  }
+
+  /** Shows the hover preview of a pick (replacing another one); a pinned target needs none. */
+  function showPreview(pick) {
+    var key = cardKeyOf(pick.target);
+    cancelClose();
+    if (refs.preview?.key === key) { refs.preview.element = pick.element; return refs.preview; }
+    closePreview();
+    if (pinnedRecord(key)) { return null; }
+    var record = { key: key, target: pick.target, pinned: false, element: pick.element, el: null };
+    if (!buildCard(record, pick.picked.element, pick.chart, pick.picked.raw)) { return null; }
+    refs.preview = record;
+    return record;
+  }
+
+  /** A click: pins the card of what was clicked, or unpins it when it already is. */
+  function togglePinned(pick) {
+    var key = cardKeyOf(pick.target);
+    var existing = pinnedRecord(key);
+    closePreview();
+    if (existing) { closeRecord(existing); return null; }
+    var record = { key: key, target: pick.target, pinned: true, el: null };
+    if (!buildCard(record, pick.picked.element, pick.chart, pick.picked.raw)) { return null; }
+    refs.pinned = (refs.pinned || []).concat([record]);
+    while (refs.pinned.length > MAX_PINNED) { closeRecord(refs.pinned[0]); }
+    return record;
+  }
+
+  /** Is `node` part of a card (preview or pinned)? Their buttons are not the chart's. */
+  function insideAnyCard(node) {
+    var records = (refs.pinned || []).concat(refs.preview ? [refs.preview] : []);
+    return records.some(function (record) { return record.el && (record.el === node || record.el.contains?.(node)); });
   }
 
   // ── Facing each viewer ────────────────────────────────────────────
@@ -277,12 +436,17 @@
     return Math.atan2(to.x - from.x, to.z - from.z);
   }
 
-  // ── Opening on hover ──────────────────────────────────────────────
-  // Resting the pointer (mouse cursor or a controller's ray) on a building or
-  // a district for HOVER_OPEN_MS opens its card, so a pointer only passing
-  // over the chart opens nothing. Babia shows its own legend on that same
-  // hover; it is hidden, since the card shows the same metrics and more.
-  var HOVER_OPEN_MS = 250;
+  // ── Pointer: hover previews, clicks pin ──────────────────────────
+  // The pointer (mouse cursor or a controller's ray) resting on a building or
+  // a district for HOVER_OPEN_MS shows its preview, so a pointer only passing
+  // over the chart opens nothing; once one is showing, moving to a neighbour
+  // swaps it after HOVER_SWAP_MS. Leaving hides it after HOVER_CLOSE_MS, the
+  // gap the cursor leaves between one building and the next, so sliding along
+  // the chart does not flicker. Babia shows its own legend on that same hover;
+  // it is hidden, since the card shows the same metrics and more.
+  var HOVER_OPEN_MS = 180;
+  var HOVER_SWAP_MS = 60;
+  var HOVER_CLOSE_MS = 90;
 
   function isBabiaLegend(node) {
     return !!node && node.nodeType === 1 && String(node.tagName).toUpperCase() === 'A-PLANE' && !!node.hasAttribute?.('babia-lookat');
@@ -304,7 +468,7 @@
     if (!isNavigableMode()) { return null; }
     var element = event?.target;
     if (!element || element.nodeType !== 1) { return null; }
-    if (refs.card && refs.card.contains?.(element)) { return null; }
+    if (insideAnyCard(element)) { return null; }
     var chart = pickableChartOf(element);
     if (!chart) { return null; }
     var picked = findRawData(element, chart);
@@ -317,9 +481,8 @@
     return { element: element, picked: picked, chart: chart, target: target };
   }
 
-  function openPicked(pick) {
+  function ensureState() {
     if (!state.entity && !state.stateRequested) { requestState(); }
-    openCard(pick.target, pick.picked.element, pick.chart, pick.picked.raw);
   }
 
   function cancelHover() {
@@ -328,26 +491,48 @@
     state.hoverElement = null;
   }
 
+  function cancelClose() {
+    if (state.closeTimer) { root.clearTimeout?.(state.closeTimer); }
+    state.closeTimer = null;
+  }
+
   function handleSceneHover(event) {
     var pick = pickFromEvent(event);
     if (!pick) { return; }
     cancelHover();
+    cancelClose();
+    if (pinnedRecord(cardKeyOf(pick.target))) { closePreview(); return; }
+    if (refs.preview?.key === cardKeyOf(pick.target)) { refs.preview.element = pick.element; return; }
     state.hoverElement = pick.element;
     state.hoverTimer = root.setTimeout?.(function () {
       state.hoverTimer = null;
-      if (state.hoverElement === pick.element && isNavigableMode()) { openPicked(pick); }
-    }, HOVER_OPEN_MS) || null;
+      if (state.hoverElement !== pick.element || !isNavigableMode()) { return; }
+      state.hoverElement = null;
+      ensureState();
+      showPreview(pick);
+    }, refs.preview ? HOVER_SWAP_MS : HOVER_OPEN_MS) || null;
   }
 
   function handleSceneLeave(event) {
-    if (event?.target && event.target === state.hoverElement) { cancelHover(); }
+    var element = event?.target;
+    if (!element) { return; }
+    if (element === state.hoverElement) { cancelHover(); }
+    if (refs.preview && refs.preview.element === element) {
+      cancelClose();
+      state.closeTimer = root.setTimeout?.(function () {
+        state.closeTimer = null;
+        closePreview();
+      }, HOVER_CLOSE_MS) || null;
+      if (!state.closeTimer) { closePreview(); }
+    }
   }
 
   function handleSceneClick(event) {
     var pick = pickFromEvent(event);
     if (!pick) { return; }
     cancelHover();
-    openPicked(pick);
+    ensureState();
+    togglePinned(pick);
   }
 
   function bindSceneClicks() {
@@ -362,6 +547,7 @@
       scene.removeEventListener('mouseenter', handleSceneHover);
       scene.removeEventListener('mouseleave', handleSceneLeave);
       cancelHover();
+      cancelClose();
       state.sceneClickBound = false;
     });
     return true;

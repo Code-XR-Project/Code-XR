@@ -22,7 +22,8 @@
   - The table's controller stays the analysis controller: change the chart type or the metrics and the drilled view follows.
   - Drilled into a file, the controller switches to the file analysis' fields, and back to the folder ones when you go up.
   - A plate on top of the controller names what is on the table: files in green, folders in purple.
-  - Resting the pointer on a building or a district opens its card, with its metrics (height, area, colour) above the buttons, in place of BabiaXR's legend. A click opens it at once.
+  - Resting the pointer on a building or a district shows a preview card with its metrics (height, area, colour), in place of BabiaXR's legend. It disappears as soon as the pointer leaves.
+  - A click pins the card, with its buttons. Several cards can be pinned at once (up to six); each one closes with its X or a second click, and they sit side by side with a line to their building.
   - Cards turn to face whoever opened them: in a shared room each person sees their own cards facing them.
   - Also from the editor: **Code-XR: Analyze in XR Scene** on a file or folder (explorer, editor and tab menus) switches the running scenes to it.
 - **One person, many views.** The XR scene open on your own computer, in a browser tab or in the Code-XR IDE, is one person in the room: one avatar for your guests, and one camera. Move in any view and the others follow; a view opened later starts where you are. Guests through remote access or the LAN stay separate people.
