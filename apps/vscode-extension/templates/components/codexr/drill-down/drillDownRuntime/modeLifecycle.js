@@ -214,7 +214,10 @@
       deactivate: deactivate,
       namespaceNodes: namespaceNodes,
       chartMetrics: chartMetrics,
-      hidePinnedLegend: hidePinnedLegend,
+      hideBabiaLegend: hideBabiaLegend,
+      handleSceneHover: handleSceneHover,
+      handleSceneLeave: handleSceneLeave,
+      faceYaw: faceYaw,
       drillChartSpec: drillChartSpec,
       controllerSchemaFor: controllerSchemaFor,
       tableScope: tableScope

@@ -11,9 +11,9 @@ Each step says what to do and what you should see. About 10 minutes.
 
 ## 1. Jump into a folder
 
-1. Hover a building: BabiaXR's white legend with its three metrics appears, and goes away when you move off it.
-2. Look at the controller at the table's corner: above its title a purple plate names the project folder (what the controller is driving).
-3. Click a building: the card shows *File: <name>*, its path and its three metrics (height, area, colour) above the buttons. The legend of that building goes away, so nothing covers the card. Hovering other buildings still shows their legend. Close the card with X.
+1. Rest the pointer on a building for a moment: our card opens over it with *File: <name>*, its path and its three metrics (height, area, colour) above the buttons. BabiaXR's white legend does not appear. Sweeping the pointer quickly across the city opens nothing; a click opens the card at once.
+2. Walk around the table (or move the camera): the card keeps turning to face you. With a second person in the room, each sees the cards they opened facing them.
+3. Look at the controller at the table's corner: above its title a purple plate names the project folder (what the controller is driving). Close the card with X.
 4. Click a district (a green plate) of the city.
 5. A card appears above the city: *Folder: <name>*, its path, and **Analyze folder**.
 6. Press **Analyze folder**. Expected:
@@ -25,7 +25,7 @@ Each step says what to do and what you should see. About 10 minutes.
 ## 2. Jump into a sub-folder, then a file
 
 1. Click a district of the drilled city, **Analyze folder**: the table shows that sub-folder.
-2. Click a building, then **Analyze file**: the table shows the functions of that file (file analysis). The line says *N functions: freshly analysed.* The controller's plate turns green with the file name, and the controller switches to the fields of a file analysis (lines, complexity, parameters...). No yellow note: pick another metric or another chart and the functions redraw with it. Hovering a function shows its legend.
+2. Click a building, then **Analyze file**: the table shows the functions of that file (file analysis). The line says *N functions: freshly analysed.* The controller's plate turns green with the file name, and the controller switches to the fields of a file analysis (lines, complexity, parameters...). No yellow note: pick another metric or another chart and the functions redraw with it. Resting the pointer on a function opens its card.
    - Back to a folder: the plate turns purple again and the controller has the folder metrics you had chosen.
 3. **Open in editor** on the card opens the file in VS Code (local scene only).
 

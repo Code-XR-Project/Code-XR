@@ -2,9 +2,10 @@
   // Click a building or a district of the chart on the table and a card
   // opens over it: what it is, where it is, and Analyze / Open in editor.
   // Clicks reach us through the scene (A-Frame's cursor events bubble), so
-  // Babia's click highlight keeps working untouched. Babia's hover legend
-  // still shows; the one a click pins in place is hidden, because the card
-  // shows the same metrics right where that legend would stay.
+  // Babia's highlight keeps working untouched. Resting the pointer on a
+  // building or a district opens the card too (Babia's own legend, which the
+  // card replaces, is hidden), and the card keeps turning toward the camera
+  // of whoever looks at it: each viewer's cards are local to their scene.
 
   function viewContext() {
     var entityState = state.entity || {};
@@ -104,6 +105,7 @@
   }
 
   function closeCard() {
+    cancelHover();
     refs.card?.parentNode?.removeChild?.(refs.card);
     refs.card = null;
     state.cardKey = '';
@@ -215,7 +217,7 @@
 
   function openCard(target, element, chart, raw) {
     var key = target.type + ':' + target.path + ':' + (target.line || '');
-    if (refs.card && state.cardKey === key) { closeCard(); return; }
+    if (refs.card && state.cardKey === key) { return; }
     closeCard();
     var scene = sceneEl();
     if (!scene) { return; }
@@ -233,58 +235,133 @@
     // Turned toward the viewer from the position it is given: the entity's
     // own object3D is not placed until A-Frame loads it, a frame later.
     card.setAttribute('rotation', '0 ' + yawToward(scene, position).toFixed(1) + ' 0');
+    // Then it follows this viewer's camera, frame by frame (XR included).
+    if (ensureFaceViewerComponent()) { card.setAttribute(FACE_VIEWER, ''); }
     scene.appendChild(card);
     refs.card = card;
     state.cardKey = key;
     state.cardTarget = target;
   }
 
-  /**
-   * Babia-boats pins the hover legend of a clicked building (`element.legend`,
-   * an a-plane with babia-lookat appended next to the chart) until the next
-   * click. The card replaces it, so that one legend is hidden; hovering any
-   * other building still shows Babia's legend.
-   */
-  function isPinnedLegend(node) {
+  // ── Facing each viewer ────────────────────────────────────────────
+  // A card turns about its vertical axis toward the scene's own camera every
+  // frame. Cards are local to each scene, so in a shared room every person
+  // sees the cards they opened facing them. A component, not a timer: only
+  // A-Frame's tick keeps running inside an immersive session.
+  var FACE_VIEWER = 'codexr-face-viewer';
+
+  function ensureFaceViewerComponent() {
+    var aframe = root.AFRAME;
+    if (!aframe?.registerComponent) { return false; }
+    if (aframe.components?.[FACE_VIEWER]) { return true; }
+    aframe.registerComponent(FACE_VIEWER, {
+      init: function () {
+        var three = aframe.THREE || root.THREE;
+        this.eye = three ? new three.Vector3() : null;
+        this.here = three ? new three.Vector3() : null;
+      },
+      tick: function () {
+        var camera = this.el.sceneEl?.camera;
+        var object = this.el.object3D;
+        if (!camera?.getWorldPosition || !object || !this.eye) { return; }
+        camera.getWorldPosition(this.eye);
+        object.getWorldPosition(this.here);
+        object.rotation.y = faceYaw(this.here, this.eye);
+      }
+    });
+    return true;
+  }
+
+  /** Yaw (radians) that turns something at `from` toward `to`, about the vertical axis. */
+  function faceYaw(from, to) {
+    return Math.atan2(to.x - from.x, to.z - from.z);
+  }
+
+  // ── Opening on hover ──────────────────────────────────────────────
+  // Resting the pointer (mouse cursor or a controller's ray) on a building or
+  // a district for HOVER_OPEN_MS opens its card, so a pointer only passing
+  // over the chart opens nothing. Babia shows its own legend on that same
+  // hover; it is hidden, since the card shows the same metrics and more.
+  var HOVER_OPEN_MS = 250;
+
+  function isBabiaLegend(node) {
     return !!node && node.nodeType === 1 && String(node.tagName).toUpperCase() === 'A-PLANE' && !!node.hasAttribute?.('babia-lookat');
   }
 
-  function hidePinnedLegend(element) {
+  function hideBabiaLegend(element) {
     var legend = element?.legend;
-    if (!isPinnedLegend(legend)) { return false; }
+    if (!isBabiaLegend(legend)) { return false; }
     // Shrunk as well as hidden: showing the parked classic analysis again
-    // re-shows everything under its root, this legend included.
+    // re-shows everything under its root, a clicked (pinned) legend included.
     legend.setAttribute('visible', false);
     legend.setAttribute('scale', '0.0001 0.0001 0.0001');
     legend.setAttribute('data-codexr-hidden-by', 'drill-down card');
     return true;
   }
 
-  function handleSceneClick(event) {
-    if (!isNavigableMode()) { return; }
+  /** What a pointer event on the chart stands for, or null when it is not ours to handle. */
+  function pickFromEvent(event) {
+    if (!isNavigableMode()) { return null; }
     var element = event?.target;
-    if (!element || element.nodeType !== 1) { return; }
-    if (refs.card && refs.card.contains?.(element)) { return; }
+    if (!element || element.nodeType !== 1) { return null; }
+    if (refs.card && refs.card.contains?.(element)) { return null; }
     var chart = pickableChartOf(element);
-    if (!chart) { return; }
+    if (!chart) { return null; }
     var picked = findRawData(element, chart);
-    if (!picked) { return; }
+    if (!picked) { return null; }
     var target = targetFromRaw(picked.raw, viewContext());
-    if (!target) { return; }
+    if (!target) { return null; }
+    // Babia's own handler ran first (on the building): its legend exists now.
+    hideBabiaLegend(picked.element);
+    if (picked.element !== element) { hideBabiaLegend(element); }
+    return { element: element, picked: picked, chart: chart, target: target };
+  }
+
+  function openPicked(pick) {
     if (!state.entity && !state.stateRequested) { requestState(); }
-    // Babia's own click handler ran first (on the building): its legend is pinned now.
-    hidePinnedLegend(picked.element);
-    if (picked.element !== element) { hidePinnedLegend(element); }
-    openCard(target, picked.element, chart, picked.raw);
+    openCard(pick.target, pick.picked.element, pick.chart, pick.picked.raw);
+  }
+
+  function cancelHover() {
+    if (state.hoverTimer) { root.clearTimeout?.(state.hoverTimer); }
+    state.hoverTimer = null;
+    state.hoverElement = null;
+  }
+
+  function handleSceneHover(event) {
+    var pick = pickFromEvent(event);
+    if (!pick) { return; }
+    cancelHover();
+    state.hoverElement = pick.element;
+    state.hoverTimer = root.setTimeout?.(function () {
+      state.hoverTimer = null;
+      if (state.hoverElement === pick.element && isNavigableMode()) { openPicked(pick); }
+    }, HOVER_OPEN_MS) || null;
+  }
+
+  function handleSceneLeave(event) {
+    if (event?.target && event.target === state.hoverElement) { cancelHover(); }
+  }
+
+  function handleSceneClick(event) {
+    var pick = pickFromEvent(event);
+    if (!pick) { return; }
+    cancelHover();
+    openPicked(pick);
   }
 
   function bindSceneClicks() {
     var scene = sceneEl();
     if (state.sceneClickBound || !scene) { return !!state.sceneClickBound; }
     scene.addEventListener('click', handleSceneClick);
+    scene.addEventListener('mouseenter', handleSceneHover);
+    scene.addEventListener('mouseleave', handleSceneLeave);
     state.sceneClickBound = true;
     state.disposables.push(function () {
       scene.removeEventListener('click', handleSceneClick);
+      scene.removeEventListener('mouseenter', handleSceneHover);
+      scene.removeEventListener('mouseleave', handleSceneLeave);
+      cancelHover();
       state.sceneClickBound = false;
     });
     return true;
