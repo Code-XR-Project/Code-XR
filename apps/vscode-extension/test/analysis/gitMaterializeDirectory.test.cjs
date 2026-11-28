@@ -324,3 +324,24 @@ test('#106: Cancel stops the batch reader, and a failed read is not remembered f
     });
     assert.equal(fs.readFileSync(path.join(root, 'again', 'd', 'f1.js'), 'utf8'), 'blob1');
 });
+
+test('#106: a cancel that lands before the first read opens no reader and does not hang', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-blob-early-cancel-'));
+    temps.push(root);
+    const controller = new AbortController();
+    let opened = 0;
+    // The cancel lands after the worker's abort check, while it awaits its
+    // directory: the read that follows must not wait on an abort already gone.
+    await assert.rejects(writeSnapshotFiles({
+        files: [{ repositoryPath: 'd/a.js', blobSha: 'blobA', size: 1 }],
+        sourceDirectory: path.join(root, 'snap'),
+        store: new GitSnapshotBlobStore(path.join(root, 'store')),
+        openSource: () => {
+            opened += 1;
+            return { read: () => new Promise(() => undefined), dispose: async () => undefined };
+        },
+        assertInside: () => controller.abort(),
+        signal: controller.signal,
+    }), /^Error: git-command-cancelled$/);
+    assert.equal(opened, 0, 'no reader is opened after the cancel');
+});
