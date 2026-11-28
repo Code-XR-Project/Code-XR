@@ -81,12 +81,17 @@ the IDE imports it as `@codexr/core/drilldown/*`.
   names what the table shows: the drilled target while drilled, the session's
   own target on the classic analysis. Files are green (`#15803d`), folders
   purple (`#7c3aed`).
-- **Card metrics; hover legend kept.** A building's card lists its height,
-  area and colour metrics with their values, read from the chart's own
-  mapping. Babia's hover legend still shows; a click pins it in place
-  (`element.legend`), so only that legend is hidden (and shrunk, so showing
-  the parked classic analysis again does not re-show it), because the card
-  replaces it.
+- **Card on hover, facing each viewer.** Resting the pointer (mouse or a
+  controller's ray) on a building or a district for 250 ms opens its card; a
+  click opens it at once, and the same target never toggles it shut (X
+  closes). The card lists the height, area and colour metrics with their
+  values, read from the chart's own mapping. Babia's hover legend, which the
+  card replaces, is hidden (and shrunk, so showing the parked classic
+  analysis again does not re-show a clicked one). The card carries
+  `codexr-face-viewer`, which turns it about its vertical axis toward the
+  scene's own camera every tick (immersive sessions included). Cards are
+  local to each scene, so in a shared room every person sees the cards they
+  opened facing them.
 
 The `drill-down` entity is passive (COMPONENTS.md): it carries data, never
 intent. The server switches the room's mode through `analysis-view`, and the
