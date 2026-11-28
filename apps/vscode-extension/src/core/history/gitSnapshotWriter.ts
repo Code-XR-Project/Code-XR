@@ -115,6 +115,11 @@ export async function writeSnapshotFiles(options: {
     const { files, sourceDirectory, store, signal } = options;
     let source: GitBlobSource | null = null;
     const read = (blobSha: string): Promise<Buffer> => {
+        // A cancel can land while a worker awaits its directory: no reader is
+        // opened (or read) after it, since onAbort only kills one that existed.
+        if (signal?.aborted) {
+            return Promise.reject(new Error('git-command-cancelled'));
+        }
         source ??= options.openSource();
         return source.read(blobSha);
     };
