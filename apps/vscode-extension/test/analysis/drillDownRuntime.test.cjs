@@ -14,11 +14,11 @@ const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers
 const source = readAssembledRuntime('drill-down', 'drillDownRuntime.js');
 
 /** The runtime without a document: nothing mounts, the pure parts and the API are there. */
-function loadRuntime({ mode = 'single', client, mappingUi } = {}) {
+function loadRuntime({ mode = 'single', client, mappingUi, timers } = {}) {
     const sandbox = {
         console: { log() {}, warn() {}, error() {} },
-        setTimeout() { return 0; },
-        clearTimeout() {},
+        setTimeout: timers ? timers.set : () => 0,
+        clearTimeout: timers ? timers.clear : () => {},
         CodeXRAnalysisModeRuntime: { getState: () => ({ mode }) },
         CodeXRCollaborationRuntime: client ? { getClient: () => client } : undefined,
         CodeXRMappingUiRuntime: mappingUi,
@@ -169,22 +169,54 @@ test('the card lists a building\'s three metrics from the chart\'s own mapping, 
     assert.deepEqual([...t.chartMetrics({ getAttribute: () => null }, { totalLines: 3 })], [], 'not a boats chart');
 });
 
-test('a click hides only the legend Babia pinned on that building; hover legends are left alone', () => {
-    const { __testing: t } = loadRuntime();
-    const legend = () => {
-        const attributes = { 'babia-lookat': '[camera]' };
-        return {
-            nodeType: 1, tagName: 'A-PLANE', attributes,
-            hasAttribute: (name) => Object.prototype.hasOwnProperty.call(attributes, name),
-            setAttribute(name, value) { attributes[name] = value; },
-        };
+function babiaLegend() {
+    const attributes = { 'babia-lookat': '[camera]' };
+    return {
+        nodeType: 1, tagName: 'A-PLANE', attributes,
+        hasAttribute: (name) => Object.prototype.hasOwnProperty.call(attributes, name),
+        setAttribute(name, value) { attributes[name] = value; },
     };
-    const pinned = legend();
-    assert.equal(t.hidePinnedLegend({ legend: pinned }), true);
-    assert.equal(pinned.attributes.visible, false);
-    assert.equal(pinned.attributes.scale, '0.0001 0.0001 0.0001', 'stays hidden when the classic analysis is shown again');
-    assert.equal(t.hidePinnedLegend({}), false, 'a building with no legend');
-    assert.equal(t.hidePinnedLegend({ legend: { nodeType: 1, tagName: 'A-TEXT', hasAttribute: () => true } }), false, 'not a Babia legend');
+}
+
+test('Babia\'s legend on a building is hidden: the card replaces it', () => {
+    const { __testing: t } = loadRuntime();
+    const legend = babiaLegend();
+    assert.equal(t.hideBabiaLegend({ legend }), true);
+    assert.equal(legend.attributes.visible, false);
+    assert.equal(legend.attributes.scale, '0.0001 0.0001 0.0001', 'stays hidden when the classic analysis is shown again');
+    assert.equal(t.hideBabiaLegend({}), false, 'a building with no legend');
+    assert.equal(t.hideBabiaLegend({ legend: { nodeType: 1, tagName: 'A-TEXT', hasAttribute: () => true } }), false, 'not a Babia legend');
+});
+
+test('resting the pointer on a building opens its card after a moment; leaving first opens nothing', () => {
+    const pending = [];
+    const cleared = [];
+    const timers = {
+        set: (fn, ms) => { pending.push({ fn, ms }); return pending.length; },
+        clear: (id) => { cleared.push(id); },
+    };
+    const { __testing: t } = loadRuntime({ timers });
+    const chart = { nodeType: 1, id: 'chart', parentNode: null };
+    const legend = babiaLegend();
+    const building = { nodeType: 1, id: '', parentNode: chart, legend, babiaRawData: { filePath: `${ROOT}/src/a.ts`, fileName: 'a.ts' } };
+
+    t.handleSceneHover({ target: building });
+    assert.equal(legend.attributes.visible, false, 'Babia\'s hover legend is hidden at once');
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].ms, 250, 'the card waits for the pointer to rest');
+    t.handleSceneLeave({ target: building });
+    assert.deepEqual(cleared, [1], 'leaving before then cancels it');
+
+    t.handleSceneHover({ target: { nodeType: 1, id: '', parentNode: null } });
+    assert.equal(pending.length, 1, 'outside a chart nothing is scheduled');
+});
+
+test('a card faces the viewer: the yaw points from the card to the camera', () => {
+    const { __testing: t } = loadRuntime();
+    const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ~ ${expected}`);
+    near(t.faceYaw({ x: 0, z: 0 }, { x: 0, z: 5 }), 0);
+    near(t.faceYaw({ x: 0, z: 0 }, { x: 5, z: 0 }), Math.PI / 2);
+    near(t.faceYaw({ x: 1, z: 1 }, { x: 1, z: -4 }), Math.PI);
 });
 
 test('the controller drives the drilled chart, switching to the file schema the server sends for the functions of a file', () => {
