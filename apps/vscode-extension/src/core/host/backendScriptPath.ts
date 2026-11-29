@@ -32,10 +32,13 @@ export function getBackendScriptCandidates(
 }
 
 /**
- * Resolves a backend script: the shipped `dist` copy when it exists, otherwise
- * the monorepo source in development. In any other mode a missing `dist` copy
- * resolves to the `dist` path itself, so the caller reports it as missing
- * instead of running a file outside the extension folder.
+ * Resolves a backend script. In development the monorepo source wins when it
+ * exists: the `dist` copy is only refreshed by the extension's webpack build,
+ * so a host that does not run it (the IDE's dev mode, epic #383) would
+ * otherwise keep analysing with a stale backend that lacks new fields. With
+ * no source tree (a staged F5 copy) it falls back to `dist`. In any other mode
+ * it is always the `dist` path, even a missing one, so the caller reports it
+ * as missing instead of running a file outside the extension folder.
  */
 export function resolveBackendScriptPath(
     paths: BackendScriptPaths,
@@ -43,8 +46,8 @@ export function resolveBackendScriptPath(
     exists: (candidate: string) => boolean = fs.existsSync,
 ): string {
     const { distPath, developmentPath } = getBackendScriptCandidates(paths, relativeScriptPath);
-    if (exists(distPath) || developmentPath === undefined) {
-        return distPath;
+    if (developmentPath !== undefined && (exists(developmentPath) || !exists(distPath))) {
+        return developmentPath;
     }
-    return developmentPath;
+    return distPath;
 }

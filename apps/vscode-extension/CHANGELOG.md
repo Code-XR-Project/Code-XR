@@ -33,6 +33,7 @@
   - Heat is new in the analyzer: how much a file or a function changed in the 90 days before the repository's last commit, from 0 to 1 within the analysis (the hottest is 1). Uncommitted changes count as the hottest. Files count commits, functions count recently changed lines. Without git, heat is 0 and nothing glows.
   - The mapping controller and the settings offer, for each one, only the fields of the kind BabiaXR accepts (counts for windows, 0-1 ratios for glow), plus None to turn it off.
   - Mappings saved before this release get the new defaults; a None you chose stays.
+  - A field the analyzer does not provide leaves windows or glow off with a warning, never fails the analysis.
   - The preview and pinned cards also list windows and glow.
 - **Code-XR's own city chart.** Agent Flow draws the project with a new chart modeled on BabiaXR's boats layout, so the agents and their work are part of the chart.
 
