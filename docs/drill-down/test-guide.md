@@ -11,21 +11,23 @@ Each step says what to do and what you should see. About 10 minutes.
 
 ## 1. Jump into a folder
 
-1. Rest the pointer on a building for a moment: our card opens over it with *File: <name>*, its path and its three metrics (height, area, colour) above the buttons. BabiaXR's white legend does not appear. Sweeping the pointer quickly across the city opens nothing; a click opens the card at once.
-2. Walk around the table (or move the camera): the card keeps turning to face you. With a second person in the room, each sees the cards they opened facing them.
-3. Look at the controller at the table's corner: above its title a purple plate names the project folder (what the controller is driving). Close the card with X.
-4. Click a district (a green plate) of the city.
-5. A card appears above the city: *Folder: <name>*, its path, and **Analyze folder**.
-6. Press **Analyze folder**. Expected:
+1. Rest the pointer on a building for a moment: a preview card appears over it with *File: <name>*, its path, its three metrics (height, area, colour) and the hint *Click to pin*. It has no buttons. BabiaXR's white legend does not appear.
+2. Move the pointer off the building: the preview disappears at once (no lingering). Slide the pointer along several buildings: the preview follows from one to the next, never more than one at a time. Sweeping quickly across the city opens nothing.
+3. Click a building: its card is pinned, now with X, **Analyze file**, **Analyze folder** and **Open in editor**. Click two more buildings: three cards stay open side by side, each joined to its building by a thin blue line. Hovering another building still shows its preview, in front of the pinned cards.
+4. Click one of the pinned buildings again: its card closes. Press X on another: only that one closes. (Up to six can be pinned; a seventh replaces the oldest.)
+5. Walk around the table (or move the camera): every card keeps turning to face you. With a second person in the room, each sees the cards they opened facing them.
+6. Look at the controller at the table's corner: above its title a purple plate names the project folder (what the controller is driving).
+7. Click a district (a green plate) of the city: its card is pinned above the city: *Folder: <name>*, its path, and **Analyze folder**.
+8. Press **Analyze folder**. Expected (every open card closes):
    - The table switches in place to the city of that folder only (no page reload; in VR the session stays open). The table changes to a deeper blue.
    - The bar shows `project > ... > folder` and a line such as *53 files: all up to date, nothing analysed.* Every file of a project analysis is reused, so this jump is instant.
    - The controller at the table's corner is still the analysis controller (chart type and metrics), and its purple plate now names that folder.
-7. In the controller, pick another chart (Bar Chart) or another metric: the drilled city redraws with it, still showing only that folder. Pick Babia Boats again to go on.
+9. In the controller, pick another chart (Bar Chart) or another metric: the drilled city redraws with it, still showing only that folder. Pick Babia Boats again to go on.
 
 ## 2. Jump into a sub-folder, then a file
 
-1. Click a district of the drilled city, **Analyze folder**: the table shows that sub-folder.
-2. Click a building, then **Analyze file**: the table shows the functions of that file (file analysis). The line says *N functions: freshly analysed.* The controller's plate turns green with the file name, and the controller switches to the fields of a file analysis (lines, complexity, parameters...). No yellow note: pick another metric or another chart and the functions redraw with it. Resting the pointer on a function opens its card.
+1. Click a district of the drilled city, then **Analyze folder** on its card: the table shows that sub-folder.
+2. Click a building, then **Analyze file**: the table shows the functions of that file (file analysis). The line says *N functions: freshly analysed.* The controller's plate turns green with the file name, and the controller switches to the fields of a file analysis (lines, complexity, parameters...). No yellow note: pick another metric or another chart and the functions redraw with it. Resting the pointer on a function previews its card; a click pins it.
    - Back to a folder: the plate turns purple again and the controller has the folder metrics you had chosen.
 3. **Open in editor** on the card opens the file in VS Code (local scene only).
 
@@ -60,9 +62,9 @@ Each step says what to do and what you should see. About 10 minutes.
 
 ## Known limits
 
-- The card needs a chart that marks its elements (boats, the default). With a flat chart the drilled data still draws, but clicks open no card.
+- The cards need a chart that marks its elements (boats, the default). With a flat chart the drilled data still draws, but hover and clicks open no card.
 - Open in editor only reaches files inside the analysed folder.
 
 ## Screenshots
 
-`/mnt/project-files/xr-drilldown/screenshots/` (real analysis of Code-XR's own `src/`, 351 files): home, folder card, drilled `src/core/server`, sub-folder `server/analysis`, file card, drilled `httpServer.ts` (57 functions), Back.
+`/mnt/project-files/xr-drilldown/screenshots/` (real analysis of Code-XR's own `src/`, 351 files): home, folder card, drilled `src/core/server`, sub-folder `server/analysis`, file card, drilled `httpServer.ts` (57 functions), Back. Round 4 (hover preview, several pinned cards): `screenshots/round4/`.
