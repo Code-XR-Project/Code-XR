@@ -135,12 +135,16 @@ export const DEFAULT_ANALYSIS_CONFIGURATION: AnalysisConfiguration = {
     dimensionMappingFile: {
         area: 'parameters',
         height: 'lineCount',
-        color: 'complexity'
+        color: 'complexity',
+        windows: 'maxNestingDepth',
+        glow: 'heat'
     }, // Default dimension mapping for files
     dimensionMappingDirectory: {
         area: 'functionCount',
         height: 'totalLines',
-        color: 'cyclomaticComplexityNumber'
+        color: 'cyclomaticComplexityNumber',
+        windows: 'highComplexityFunctions',
+        glow: 'heat'
     }, // Default dimension mapping for directories
     filesByLanguageSorting: {
         languageGroupSortBy: 'alphabetical',

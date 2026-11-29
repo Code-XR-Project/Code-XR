@@ -179,6 +179,7 @@ export class FileXRParser {
             const outputPath = path.join(session.outputPath, 'index.html');
             const babiaUiConfig = await this.configStorage.getXRBabiaUiConfig();
             const fieldTypeMap = await XRFieldSchemaService.getInstance(this.context).getFieldTypeMap('file');
+            const fieldKindMap = await XRFieldSchemaService.getInstance(this.context).getFieldKindMap('file');
             const templateResult = await TemplateProcessor.generateXRVisualization(
                 chartType,
                 babiaFormatMappings,
@@ -191,6 +192,7 @@ export class FileXRParser {
                     babiaUiVisibleByDefault: babiaUiConfig.visibleByDefault,
                     xrTargetType: 'file',
                     fieldTypeMap,
+                    fieldKindMap,
                 },
             );
 

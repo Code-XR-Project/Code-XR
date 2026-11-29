@@ -57,7 +57,7 @@
       "src/features/active-servers/views/handleServerActions.ts",
       "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
     ],
-    "functions.over80Lines": 32,
+    "functions.over80Lines": 31,
     "complexity.over10": 49,
     "complexity.over15": 8,
     "complexity.over20": 0,
@@ -74,9 +74,9 @@
     }
   },
   "informational": {
-    "src.files": 341,
-    "src.lines": 56719,
-    "src.functions": 3983,
+    "src.files": 358,
+    "src.lines": 59565,
+    "src.functions": 4217,
     "src.unreachableLines": 253,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -205,12 +205,6 @@
         "file": "src/core/server/analysis/analysisMessageRouter.ts"
       },
       {
-        "ccn": 19,
-        "lines": 50,
-        "function": "handleMessage",
-        "file": "src/core/server/collaboration/collaborationRoomServer.ts"
-      },
-      {
         "ccn": 18,
         "lines": 47,
         "function": "closeAnalysis",
@@ -233,6 +227,12 @@
         "lines": 55,
         "function": "updateFromLegacyConfig",
         "file": "src/core/server/serverSettingsManager.ts"
+      },
+      {
+        "ccn": 16,
+        "lines": 46,
+        "function": "handleMessage",
+        "file": "src/core/server/collaboration/collaborationRoomServer.ts"
       },
       {
         "ccn": 16,
@@ -267,8 +267,16 @@
         "lines": 747
       },
       {
+        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
+        "lines": 685
+      },
+      {
         "file": "src/core/history/gitRepositoryService.ts",
         "lines": 679
+      },
+      {
+        "file": "src/core/server/httpServer.ts",
+        "lines": 646
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
@@ -279,20 +287,12 @@
         "lines": 632
       },
       {
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 608
+      },
+      {
         "file": "src/core/analysis/python/executePython.ts",
         "lines": 605
-      },
-      {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 604
-      },
-      {
-        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 599
-      },
-      {
-        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 581
       }
     ]
   },

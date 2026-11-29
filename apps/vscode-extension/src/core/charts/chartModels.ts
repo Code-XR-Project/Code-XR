@@ -6,7 +6,28 @@
 /**
  * Supported data types for chart dimensions
  */
-export type DimensionDataType = 'numeric' | 'text' | 'any';
+/**
+ * `count` and `ratio` are numeric dimensions that take one kind of number
+ * only (XRFieldValueKind): whole counts, or values from 0 to 1. They are
+ * optional, and `none` (NO_FIELD) turns them off.
+ */
+export type DimensionDataType = 'numeric' | 'text' | 'any' | 'count' | 'ratio';
+
+/** The field value that leaves an optional count/ratio dimension empty (Babia reads 0 from it). */
+export const NO_FIELD = 'none';
+
+/** True for a count/ratio dimension mapped to `none` (turned off: no field to check). */
+export function isDimensionOff(dimension: Pick<ChartDimension, 'dataType'>, dataField: string): boolean {
+    return (dimension.dataType === 'count' || dimension.dataType === 'ratio') && dataField === NO_FIELD;
+}
+
+/** The schema value type a dimension's field must have: null for 'any'; count/ratio take numeric fields. */
+export function requiredFieldType(dimension: Pick<ChartDimension, 'dataType'>): string | null {
+    if (dimension.dataType === 'any') {
+        return null;
+    }
+    return dimension.dataType === 'count' || dimension.dataType === 'ratio' ? 'numeric' : dimension.dataType;
+}
 export type DimensionValueRule = 'text-non-empty' | 'numeric-finite' | 'numeric-positive';
 
 /**
