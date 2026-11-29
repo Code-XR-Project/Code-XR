@@ -20,6 +20,7 @@ from babia_path_utils import build_tree_path, normalize_output_paths
 from class_counter_analyzer import analyze_classes
 from code_metrics_analyzer import analyze_file as analyze_file_functions
 from file_metric_summary import get_file_size
+from git_heat import normalize_heat, recent_function_lines
 from line_metric_utils import build_line_metrics
 from metric_language_contract import get_metric_language
 from python_comment_analyzer import analyze_comments
@@ -180,12 +181,20 @@ def build_file_snapshot(file_path: str) -> dict[str, Any]:
     return normalize_output_paths(snapshot)
 
 
-def build_file_payload(file_path: str, snapshot: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def build_file_payload(
+    file_path: str, snapshot: dict[str, Any] | None = None, with_heat: bool = False
+) -> list[dict[str, Any]]:
+    """One row per function. `with_heat` runs `git blame` (the live file analyses; not the bulk exports)."""
     file_snapshot = snapshot or build_file_snapshot(file_path)
     file_name = file_snapshot.get('fileName', os.path.basename(file_path))
 
+    functions = file_snapshot.get('functions', [])
+    spans = [(function.get('lineStart', 0), function.get('lineEnd', 0)) for function in functions]
+    recent_lines = recent_function_lines(file_path, spans) if with_heat else [0 for _ in spans]
+    heats = normalize_heat(recent_lines)
+
     payload: list[dict[str, Any]] = []
-    for function in file_snapshot.get('functions', []):
+    for index, function in enumerate(functions):
         payload.append(
             {
                 'functionName': function.get('functionName', 'unknown'),
@@ -200,6 +209,8 @@ def build_file_payload(file_path: str, snapshot: dict[str, Any] | None = None) -
                 'maxNestingDepth': function.get('maxNestingDepth', 0),
                 'cyclomaticDensity': function.get('cyclomaticDensity', 0.0),
                 **{field_id: function.get(field_id, 0) for field_id in FUNCTION_METRIC_FIELD_IDS},
+                'recentLines': recent_lines[index],
+                'heat': heats[index],
                 'filePath': file_snapshot.get('filePath', file_path),
                 'fileName': file_name,
                 'treePath': build_tree_path(file_name, function.get('functionName')),

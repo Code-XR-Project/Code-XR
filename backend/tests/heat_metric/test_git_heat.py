@@ -1,0 +1,123 @@
+"""Epic #383 (WG2): the `heat` metric, from a real temporary git repository."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PYTHON_ROOT = PROJECT_ROOT / 'backend' / 'src'
+for extra_path in [PYTHON_ROOT, PYTHON_ROOT / 'utils', PYTHON_ROOT / 'tools']:
+    if str(extra_path) not in sys.path:
+        sys.path.insert(0, str(extra_path))
+
+import git_heat  # noqa: E402
+from directory_analysis_engine import analyze_directory_entries  # noqa: E402
+from file_analysis_engine import build_file_payload  # noqa: E402
+from xr_field_schema import get_xr_schema  # noqa: E402
+
+HAS_GIT = shutil.which('git') is not None
+DAY = 86400
+NOW = 1_800_000_000
+
+
+def _git(repo, *args, when=None):
+    env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.com',
+               GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.com')
+    if when is not None:
+        env['GIT_AUTHOR_DATE'] = env['GIT_COMMITTER_DATE'] = f'@{when} +0000'
+    subprocess.run(['git', *args], cwd=repo, env=env, check=True, capture_output=True)
+
+
+def _commit(repo, files, when):
+    for name, text in files.items():
+        path = Path(repo) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    _git(repo, 'add', '-A')
+    _git(repo, 'commit', '-q', '-m', 'change', when=when)
+
+
+OLD_A = 'def one():\n    return 1\n\n\ndef two():\n    return 2\n'
+NEW_A = 'def one():\n    return 1\n\n\ndef two():\n    x = 2\n    return x\n'
+
+
+@unittest.skipUnless(HAS_GIT, 'git is not installed')
+class GitHeatTests(unittest.TestCase):
+    def setUp(self):
+        self.repo = tempfile.mkdtemp(prefix='codexr-heat-')
+        _git(self.repo, 'init', '-q')
+        # Old history, then a burst within the 90-day window before the last commit.
+        _commit(self.repo, {'a.py': OLD_A, 'b.py': 'def b():\n    return 0\n', 'c.py': 'def c():\n    pass\n'},
+                NOW - 400 * DAY)
+        _commit(self.repo, {'b.py': 'def b():\n    return 1\n'}, NOW - 30 * DAY)
+        _commit(self.repo, {'b.py': 'def b():\n    return 2\n'}, NOW - 20 * DAY)
+        _commit(self.repo, {'a.py': NEW_A}, NOW - 10 * DAY)
+
+    def tearDown(self):
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def path(self, name):
+        return os.path.join(self.repo, name)
+
+    def test_files_count_commits_in_the_window_before_the_last_commit(self):
+        counts = git_heat.recent_commit_counts([self.path('a.py'), self.path('b.py'), self.path('c.py')])
+        self.assertEqual(counts, {self.path('a.py'): 1, self.path('b.py'): 2, self.path('c.py'): 0})
+
+    def test_uncommitted_changes_count_as_one_more(self):
+        Path(self.path('c.py')).write_text('def c():\n    return 3\n', encoding='utf-8')
+        self.assertEqual(git_heat.recent_commit_counts([self.path('c.py')])[self.path('c.py')], 1)
+
+    def test_directory_entries_carry_recent_commits_and_a_normalised_heat(self):
+        entries = {Path(e['filePath']).name: e for e in analyze_directory_entries(self.repo, recursive=True)}
+        self.assertEqual(entries['b.py']['recentCommits'], 2)
+        self.assertEqual(entries['b.py']['heat'], 1.0)
+        self.assertEqual(entries['a.py']['heat'], 0.5)
+        self.assertEqual(entries['c.py']['heat'], 0.0)
+
+    def test_functions_count_their_recent_lines(self):
+        rows = {row['functionName']: row for row in build_file_payload(self.path('a.py'), with_heat=True)}
+        self.assertEqual(rows['one']['recentLines'], 0)
+        self.assertEqual(rows['one']['heat'], 0.0)
+        self.assertEqual(rows['two']['recentLines'], 2)
+        self.assertEqual(rows['two']['heat'], 1.0)
+
+    def test_lines_being_written_now_are_the_hottest(self):
+        Path(self.path('a.py')).write_text(NEW_A.replace('return 1', 'y = 1\n    return y'), encoding='utf-8')
+        rows = {row['functionName']: row for row in build_file_payload(self.path('a.py'), with_heat=True)}
+        self.assertEqual(rows['one']['recentLines'], 2)
+
+    def test_bulk_payloads_skip_blame(self):
+        rows = build_file_payload(self.path('a.py'))
+        self.assertTrue(all(row['heat'] == 0 and row['recentLines'] == 0 for row in rows))
+
+
+class GitHeatWithoutGitTests(unittest.TestCase):
+    def test_outside_a_repository_everything_is_zero(self):
+        folder = tempfile.mkdtemp(prefix='codexr-noheat-')
+        try:
+            Path(folder, 'x.py').write_text('def x():\n    return 1\n', encoding='utf-8')
+            path = os.path.join(folder, 'x.py')
+            self.assertEqual(git_heat.recent_commit_counts([path]), {path: 0})
+            self.assertEqual(git_heat.recent_function_lines(path, [(1, 2)]), [0])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_normalize_heat(self):
+        self.assertEqual(git_heat.normalize_heat([0, 2, 4]), [0.0, 0.5, 1.0])
+        self.assertEqual(git_heat.normalize_heat([0, 0]), [0.0, 0.0])
+        self.assertEqual(git_heat.normalize_heat([]), [])
+
+    def test_schema_marks_the_kinds_the_boats_windows_and_glow_accept(self):
+        for target, count_field in (('file', 'maxNestingDepth'), ('directory', 'highComplexityFunctions')):
+            fields = {f['id']: f for f in get_xr_schema(target)['fields']}
+            self.assertEqual(fields['heat']['valueKind'], 'ratio')
+            self.assertEqual(fields[count_field]['valueKind'], 'count')
+            self.assertNotIn('valueKind', fields['fileName'])
+
+
+if __name__ == '__main__':
+    unittest.main()

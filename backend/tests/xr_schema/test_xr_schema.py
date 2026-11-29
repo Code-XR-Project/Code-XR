@@ -48,16 +48,16 @@ class XRSchemaContractTests(unittest.TestCase):
         self.assertEqual(file_schema['schemaVersion'], 1)
         self.assertEqual(file_schema['analysisMode'], 'xr')
         self.assertEqual(file_schema['targetType'], 'file')
-        # 13 original fields + 6 per-function metrics of epic #219 (all numeric).
-        self.assertEqual(len(file_schema['fields']), 19)
-        self.assertEqual(sum(1 for field in file_schema['fields'] if field['valueType'] == 'numeric'), 14)
+        # 13 original fields + 6 per-function metrics of epic #219 + recentLines/heat of #383 (all numeric).
+        self.assertEqual(len(file_schema['fields']), 21)
+        self.assertEqual(sum(1 for field in file_schema['fields'] if field['valueType'] == 'numeric'), 16)
 
         self.assertEqual(directory_schema['schemaVersion'], 1)
         self.assertEqual(directory_schema['analysisMode'], 'xr')
         self.assertEqual(directory_schema['targetType'], 'directory')
-        # 25 original fields + 6 file aggregates of epic #219 (all numeric).
-        self.assertEqual(len(directory_schema['fields']), 31)
-        self.assertEqual(sum(1 for field in directory_schema['fields'] if field['valueType'] == 'numeric'), 27)
+        # 25 original fields + 6 file aggregates of epic #219 + recentCommits/heat of #383 (all numeric).
+        self.assertEqual(len(directory_schema['fields']), 33)
+        self.assertEqual(sum(1 for field in directory_schema['fields'] if field['valueType'] == 'numeric'), 29)
 
     def test_new_metric_fields_are_appended_without_touching_the_old_ones(self):
         file_ids = [field['id'] for field in execute_schema_request('file')['fields']]
@@ -65,9 +65,11 @@ class XRSchemaContractTests(unittest.TestCase):
         self.assertEqual(
             [field_id for field_id in file_ids if field_id not in FUNCTION_METRIC_FIELD_IDS],
             ['functionName', 'lineStart', 'lineEnd', 'lineCount', 'spanLines', 'complexity', 'complexityBand',
-             'parameters', 'maxNestingDepth', 'cyclomaticDensity', 'filePath', 'fileName', 'treePath'],
+             'parameters', 'maxNestingDepth', 'cyclomaticDensity', 'filePath', 'fileName', 'treePath',
+             'recentLines', 'heat'],
         )
-        self.assertEqual(len([i for i in directory_ids if i not in FILE_METRIC_FIELD_IDS]), 25)
+        self.assertEqual(len([i for i in directory_ids if i not in FILE_METRIC_FIELD_IDS]), 27)
+        self.assertEqual(directory_ids[-2:], ['recentCommits', 'heat'])
         for field_id in FUNCTION_METRIC_FIELD_IDS:
             self.assertIn(field_id, file_ids)
         for field_id in FILE_METRIC_FIELD_IDS:
