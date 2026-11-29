@@ -29,6 +29,8 @@
   var PICKABLE_CHART_IDS = ['chart', CHART_ID];
   // Modes the bar and the inspector live in.
   var NAVIGABLE_MODES = ['single', MODE];
+  // babia-boats' legend_scale in those modes: Babia's legends hidden behind the cards (inspectorCard).
+  var MUTED_LEGEND_SCALE = 0;
   // The bar hangs just in front of the table's front edge (table depth 4.118
   // around z = -18), its top under the tabletop (y = 1) so it never hides the
   // chart from the rig (eye at y = 1.75, z = -10.75); it leans back a little
