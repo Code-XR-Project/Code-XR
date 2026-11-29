@@ -63,6 +63,13 @@ test('validation: none turns windows/glow off, a numeric field is accepted, a te
     assert.deepEqual(on.errors, []);
     const text = DimensionValidator.validateMappings(boats, [...base, { dimension: 'glow', dataField: 'fileName' }], FIELDS);
     assert.deepEqual(text.errors, ["Dimension 'glow' (Glow) requires numeric data, but 'fileName' is text"]);
+    const { heat, ...withoutHeat } = FIELDS;
+    const stale = DimensionValidator.validateMappings(boats, [...base, { dimension: 'glow', dataField: 'heat' }], withoutHeat);
+    assert.equal(heat, 'numeric');
+    assert.deepEqual(stale.errors, [], 'a backend without heat leaves glow off instead of failing the analysis');
+    assert.ok(stale.warnings.some((warning) => /'heat' is not available.*'glow' stays off/.test(warning)));
+    const required = DimensionValidator.validateMappings(boats, [...base.slice(0, 2), { dimension: 'color', dataField: 'heatless' }], FIELDS);
+    assert.deepEqual(required.errors, ["Data field 'heatless' is not available for chart type 'Babia Boats'"]);
 });
 
 test('heat follows the hottest file after a partial re-analysis or a deletion', () => {

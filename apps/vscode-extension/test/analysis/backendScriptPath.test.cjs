@@ -45,14 +45,25 @@ function withHelper(callback) {
         callback(requireOut('core/host/backendScriptPath.js')));
 }
 
-test('the shipped dist copy wins in every mode', () => {
+test('the shipped dist copy wins outside Development', () => {
     withHelper(({ resolveBackendScriptPath }) => {
         const extensionPath = path.join(os.tmpdir(), 'codexr-ext');
         const distPath = path.join(extensionPath, 'dist', 'code_analysis', 'python', SCRIPT);
-        for (const mode of [ExtensionMode.Production, ExtensionMode.Development, ExtensionMode.Test]) {
-            const resolved = resolveBackendScriptPath(hostPaths(extensionPath, mode), SCRIPT, (candidate) => candidate === distPath);
+        for (const mode of [ExtensionMode.Production, ExtensionMode.Test]) {
+            const resolved = resolveBackendScriptPath(hostPaths(extensionPath, mode), SCRIPT, () => true);
             assert.equal(resolved, distPath);
         }
+    });
+});
+
+test('in Development the source tree wins over a (possibly stale) dist copy; dist only when there is no source', () => {
+    withHelper(({ resolveBackendScriptPath }) => {
+        const repo = path.join(os.tmpdir(), 'codexr-repo');
+        const extensionPath = path.join(repo, 'apps', 'vscode-extension');
+        const context = hostPaths(extensionPath, ExtensionMode.Development);
+        const distPath = path.join(extensionPath, 'dist', 'code_analysis', 'python', SCRIPT);
+        assert.equal(resolveBackendScriptPath(context, SCRIPT, () => true), path.join(repo, 'backend', 'src', SCRIPT));
+        assert.equal(resolveBackendScriptPath(context, SCRIPT, (candidate) => candidate === distPath), distPath);
     });
 });
 
