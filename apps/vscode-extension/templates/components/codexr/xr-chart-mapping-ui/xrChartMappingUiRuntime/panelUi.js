@@ -148,6 +148,10 @@
     return true;
   }
 
+  // What each kind of dimension accepts: numbers, whole counts (boats
+  // windows: one window per unit) or values from 0 to 1 (boats glow).
+  var DIMENSION_TYPE_SUFFIX = { numeric: ' [N]', count: ' [count]', ratio: ' [0-1]' };
+
   function renderRows(config) {
     if (!refs.rowsRoot) {
       return;
@@ -169,7 +173,7 @@
       }
 
       var label = createEntity('a-text', {
-        value: (dimension.label || dimension.id) + (dimension.dataType === 'numeric' ? ' [N]' : ''),
+        value: (dimension.label || dimension.id) + (DIMENSION_TYPE_SUFFIX[dimension.dataType] || ''),
         align: 'left',
         color: '#cde7ff',
         width: PANEL_LAYOUT.labelWidth,

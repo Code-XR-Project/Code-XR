@@ -20,6 +20,7 @@ import {
     DEFAULT_ANALYSIS_CONFIGURATION
 } from './analysisConfiguration';
 import { getLogger } from '../../../platform/logging/sink';
+import { withOptionalDimensionDefaults } from '../../charts/processing/mappingUiSchema';
 import type { GlobalStorageContext } from '../../host/hostPaths';
 
 const logger = getLogger('ANALYSIS');
@@ -342,7 +343,8 @@ export class AnalysisConfigurationStorage {
      */
     public async getDimensionMappingFile(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
-        return config.dimensionMappingFile;
+        // A mapping saved before boats had windows/glow gets their defaults (#383).
+        return withOptionalDimensionDefaults(String(config.chartTypeFile), config.dimensionMappingFile, false);
     }
 
     /**
@@ -410,7 +412,7 @@ export class AnalysisConfigurationStorage {
      */
     public async getDimensionMappingDirectory(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
-        return config.dimensionMappingDirectory;
+        return withOptionalDimensionDefaults(String(config.chartTypeDirectory), config.dimensionMappingDirectory, true);
     }
 
     /**

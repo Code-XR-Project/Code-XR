@@ -1,4 +1,4 @@
-import { ChartMetadata, DimensionMapping, ChartValidationResult } from '../chartModels';
+import { ChartMetadata, DimensionMapping, ChartValidationResult, isDimensionOff, requiredFieldType } from '../chartModels';
 import { XRFieldTypeMap } from '../xrFieldModels';
 
 /** What every mapping rule sees. */
@@ -55,7 +55,7 @@ function checkDataFields({ chart, mappings, fieldTypes }: MappingRuleContext, er
         }
 
         const dimension = chart.dimensions.find((candidate) => candidate.name === mapping.dimension);
-        if (!dimension || !fieldTypes) {
+        if (!dimension || !fieldTypes || isDimensionOff(dimension, mapping.dataField)) {
             continue;
         }
 
@@ -65,9 +65,11 @@ function checkDataFields({ chart, mappings, fieldTypes }: MappingRuleContext, er
             continue;
         }
 
-        if (dimension.dataType !== 'any' && actualType !== dimension.dataType) {
+        // A count/ratio dimension takes numeric fields (the kind is the controller's filter).
+        const expectedType = requiredFieldType(dimension);
+        if (expectedType && actualType !== expectedType) {
             errors.push(
-                `Dimension '${mapping.dimension}' (${dimension.label}) requires ${dimension.dataType} data, but '${mapping.dataField}' is ${actualType}`,
+                `Dimension '${mapping.dimension}' (${dimension.label}) requires ${expectedType} data, but '${mapping.dataField}' is ${actualType}`,
             );
         }
     }

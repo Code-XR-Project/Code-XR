@@ -463,7 +463,7 @@ export class HistoricalComparisonService {
         const mappings = session.targetType === 'file'
             ? await storage.getDimensionMappingFile()
             : await storage.getDimensionMappingDirectory();
-        return Object.values(mappings).filter((value) => typeof value === 'string' && value.length > 0);
+        return Object.values(mappings).filter((value) => typeof value === 'string' && value.length > 0 && value !== 'none'); // 'none': an optional dimension turned off (NO_FIELD)
     }
 
     private toDataset(

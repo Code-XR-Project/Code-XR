@@ -29,7 +29,7 @@ const FILE_FIELDS = {
     complexity: 'numeric', complexityBand: 'text', parameters: 'numeric', maxNestingDepth: 'numeric',
     cyclomaticDensity: 'numeric', cognitiveComplexity: 'numeric', halsteadVolume: 'numeric',
     halsteadDifficulty: 'numeric', halsteadEffort: 'numeric', halsteadBugs: 'numeric', maintainabilityIndex: 'numeric',
-    filePath: 'text', fileName: 'text', treePath: 'text',
+    filePath: 'text', fileName: 'text', treePath: 'text', recentLines: 'numeric', heat: 'numeric',
 };
 const DIRECTORY_FIELDS = {
     fileName: 'text', filePath: 'text', relativePath: 'text', language: 'text', totalLines: 'numeric',
@@ -40,19 +40,31 @@ const DIRECTORY_FIELDS = {
     averageFunctionLines: 'numeric', maxFunctionLines: 'numeric', averageFunctionNestingDepth: 'numeric',
     maxFunctionNestingDepth: 'numeric', averageCognitiveComplexity: 'numeric', maxCognitiveComplexity: 'numeric',
     averageMaintainabilityIndex: 'numeric', minMaintainabilityIndex: 'numeric', totalHalsteadVolume: 'numeric',
-    totalHalsteadBugs: 'numeric', fileSizeBytes: 'numeric',
+    totalHalsteadBugs: 'numeric', fileSizeBytes: 'numeric', recentCommits: 'numeric', heat: 'numeric',
+};
+// The schemas' valueKind (#383): what babia-boats windows (count) and glow (ratio) accept.
+const FILE_KINDS = {
+    lineCount: 'count', spanLines: 'count', complexity: 'count', parameters: 'count', maxNestingDepth: 'count',
+    cognitiveComplexity: 'count', recentLines: 'count', heat: 'ratio',
+};
+const DIRECTORY_KINDS = {
+    totalLines: 'count', codeLines: 'count', commentLines: 'count', blankLines: 'count', classCount: 'count',
+    functionCount: 'count', maxComplexity: 'count', highComplexityFunctions: 'count', criticalComplexityFunctions: 'count',
+    maxFunctionParameters: 'count', maxFunctionLines: 'count', maxFunctionNestingDepth: 'count',
+    maxCognitiveComplexity: 'count', recentCommits: 'count', commentRatio: 'ratio', codeRatio: 'ratio', blankRatio: 'ratio',
+    heat: 'ratio',
 };
 
 function buildCases(chartTemplates) {
     const cases = [];
     for (const chart of chartTemplates) {
-        for (const [schema, fields, isDirectory] of [['file', FILE_FIELDS, false], ['directory', DIRECTORY_FIELDS, true]]) {
-            cases.push({ name: `${chart.id}/${schema}/defaults`, chartId: chart.id, mappings: [], isDirectory, options: { fieldTypeMap: fields } });
+        for (const [schema, fields, isDirectory, kinds] of [['file', FILE_FIELDS, false, FILE_KINDS], ['directory', DIRECTORY_FIELDS, true, DIRECTORY_KINDS]]) {
+            cases.push({ name: `${chart.id}/${schema}/defaults`, chartId: chart.id, mappings: [], isDirectory, options: { fieldTypeMap: fields, fieldKindMap: kinds } });
             // A user mapping on every dimension: the LAST field of the right type,
             // so it differs from the defaults and must be moved to the front.
             const names = Object.keys(fields);
             const mappings = chart.dimensions.map((dimension) => {
-                const pool = names.filter((name) => dimension.dataType === 'any' || fields[name] === dimension.dataType);
+                const pool = names.filter((name) => dimension.dataType === 'any' || fields[name] === dimension.dataType || kinds[name] === dimension.dataType);
                 return { dimension: dimension.name, dataField: pool[pool.length - 1] };
             });
             cases.push({
@@ -60,7 +72,7 @@ function buildCases(chartTemplates) {
                 chartId: chart.id,
                 mappings: [...mappings, { dimension: 'unknownDimension', dataField: names[0] }, { dimension: mappings[0] ? mappings[0].dimension : 'x', dataField: '' }],
                 isDirectory,
-                options: { fieldTypeMap: fields, babiaUiVisibleByDefault: false, xrTargetType: isDirectory ? 'directory' : 'file' },
+                options: { fieldTypeMap: fields, fieldKindMap: kinds, babiaUiVisibleByDefault: false, xrTargetType: isDirectory ? 'directory' : 'file' },
             });
         }
     }

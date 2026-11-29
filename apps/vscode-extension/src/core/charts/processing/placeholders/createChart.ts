@@ -1,4 +1,4 @@
-import { ChartMetadata, DimensionMapping } from '../../chartModels';
+import { ChartMetadata, DimensionMapping, NO_FIELD } from '../../chartModels';
 import { chartTemplates } from '../../templateCharts';
 import { getLogger } from '../../../../platform/logging/sink';
 
@@ -146,6 +146,8 @@ export class CreateChart {
         placeholders.set('PALETTE', palette);
         placeholders.set('CHART_ID', `chart-${chart.id}-${Date.now()}`);
 
+        CreateChart.setOptionalDimensionsOff(chart, placeholders);
+
         // Dimension-specific placeholders
         for (const mapping of mappings) {
             const dimension = chart.dimensions.find(d => d.name === mapping.dimension);
@@ -191,6 +193,15 @@ export class CreateChart {
 
         logger.debug(() => `Created ${placeholders.size} chart placeholders`);
         return placeholders;
+    }
+
+    /** Optional count/ratio dimensions (boats windows/glow) start off; a mapping overrides it. */
+    private static setOptionalDimensionsOff(chart: ChartMetadata, placeholders: Map<string, string>): void {
+        for (const dimension of chart.dimensions) {
+            if (dimension.dataType === 'count' || dimension.dataType === 'ratio') {
+                placeholders.set(`${dimension.name.toUpperCase()}_FIELD`, NO_FIELD);
+            }
+        }
     }
 
     /**
