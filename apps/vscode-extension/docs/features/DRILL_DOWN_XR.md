@@ -39,7 +39,7 @@ the IDE imports it as `@codexr/core/drilldown/*`.
 
 ## The scene
 
-- **Inspector card.** A scene-level click listener resolves the picked
+- **Inspector card.** Scene-level pointer listeners resolve the picked
   element's `babiaRawData` (walking up to the first element that has it,
   without leaving the chart): a building of a folder analysis is a file, a
   district is a folder, a building of a file analysis is a function. The card
@@ -81,17 +81,28 @@ the IDE imports it as `@codexr/core/drilldown/*`.
   names what the table shows: the drilled target while drilled, the session's
   own target on the classic analysis. Files are green (`#15803d`), folders
   purple (`#7c3aed`).
-- **Card on hover, facing each viewer.** Resting the pointer (mouse or a
-  controller's ray) on a building or a district for 250 ms opens its card; a
-  click opens it at once, and the same target never toggles it shut (X
-  closes). The card lists the height, area and colour metrics with their
-  values, read from the chart's own mapping. Babia's hover legend, which the
-  card replaces, is hidden (and shrunk, so showing the parked classic
-  analysis again does not re-show a clicked one). The card carries
-  `codexr-face-viewer`, which turns it about its vertical axis toward the
-  scene's own camera every tick (immersive sessions included). Cards are
+- **Hover preview, pinned cards, facing each viewer.** Resting the pointer
+  (mouse or a controller's ray) on a building or a district for 180 ms shows
+  its *preview*: title, path and the height, area and colour metrics read
+  from the chart's own mapping, no buttons, and a "Click to pin" hint. It
+  goes 90 ms after the pointer leaves (the gap between two neighbouring
+  buildings, so sliding along the chart swaps it after 60 ms instead of
+  flickering). A click *pins* the card: it gets its X and its actions and
+  stays until the X, a second click on the same target, or the table
+  changing (Analyze, Back, Home, mode switch). Up to six cards can be pinned
+  (`MAX_PINNED`; the oldest gives way). A pinned card is placed beside the
+  pinned cards already there, right then left as the viewer sees it, and
+  above them only once that row is full; a thin accent line joins it to its
+  building. The preview is pulled 0.35 m toward the viewer so it reads in
+  front of any pinned card, and never pushed aside. Cards are opaque (a
+  translucent one let a panel's text behind it show through). Babia's hover
+  legend, which the cards replace, is hidden (and shrunk, so showing the
+  parked classic analysis again does not re-show a clicked one). Every card
+  carries `codexr-face-viewer`, which turns it about its vertical axis toward
+  the scene's own camera every tick (immersive sessions included). Cards are
   local to each scene, so in a shared room every person sees the cards they
-  opened facing them.
+  opened facing them. `getState()` reports `preview` and `cards` (pinned,
+  oldest first).
 
 The `drill-down` entity is passive (COMPONENTS.md): it carries data, never
 intent. The server switches the room's mode through `analysis-view`, and the

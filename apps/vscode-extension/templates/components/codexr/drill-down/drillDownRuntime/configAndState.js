@@ -35,7 +35,7 @@
   // toward the viewer.
   var BAR = { x: 0, y: 0.62, z: -15.6, tilt: -20, width: 5.4, height: 0.72, maxCrumbsWidth: 3.4 };
   // `row`: height added per metric or note line.
-  var CARD = { width: 2.2, height: 0.85, row: 0.17, lift: 0.55 };
+  var CARD = { width: 2.2, height: 0.85, row: 0.17, lift: 0.55, previewPull: 0.35 };
   // Glyph advance of a button label (metres).
   var LABEL_GLYPH = 0.068;
   // The loading card floats over the middle of the table.
@@ -76,11 +76,14 @@
     schemaKey: '',
     // What the controller's scope plate shows, to skip unchanged updates.
     scopeKey: '',
-    // A pointer resting on a building: its card opens after HOVER_OPEN_MS.
+    // A pointer resting on a building: its preview opens after HOVER_OPEN_MS.
     hoverTimer: null,
-    hoverElement: null
+    hoverElement: null,
+    // The pointer left the previewed building: the preview goes after HOVER_CLOSE_MS.
+    closeTimer: null
   };
-  var refs = {};
+  // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first.
+  var refs = { preview: null, pinned: [] };
 
   function doc() { return root.document || null; }
   function client() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }

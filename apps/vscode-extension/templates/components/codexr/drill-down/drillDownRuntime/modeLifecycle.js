@@ -169,7 +169,10 @@
       entity: state.entity ? Object.assign({}, state.entity) : null,
       viewKey: state.viewKey,
       chartBuilt: !!refs.chart,
-      card: refs.card ? state.cardTarget : null,
+      // The card in front: the preview, else the last pinned one.
+      card: refs.preview ? refs.preview.target : (refs.pinned.length ? refs.pinned[refs.pinned.length - 1].target : null),
+      preview: refs.preview ? refs.preview.target : null,
+      cards: refs.pinned.map(function (record) { return record.target; }),
       barVisible: !!refs.bar?.el?.object3D?.visible,
       crumbs: refs.bar ? Array.prototype.map.call(refs.bar.crumbs.querySelectorAll?.('[data-codexr-crumb-path]') || [], function (el) {
         return el.getAttribute('data-codexr-crumb-path');
@@ -217,6 +220,9 @@
       hideBabiaLegend: hideBabiaLegend,
       handleSceneHover: handleSceneHover,
       handleSceneLeave: handleSceneLeave,
+      cardLayout: cardLayout,
+      freeSpot: freeSpot,
+      HOVER: { open: HOVER_OPEN_MS, swap: HOVER_SWAP_MS, close: HOVER_CLOSE_MS, maxPinned: MAX_PINNED },
       faceYaw: faceYaw,
       drillChartSpec: drillChartSpec,
       controllerSchemaFor: controllerSchemaFor,
