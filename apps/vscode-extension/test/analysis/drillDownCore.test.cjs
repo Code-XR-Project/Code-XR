@@ -512,14 +512,21 @@ test('the drilled target is watched itself: a save refreshes a drilled file with
         const analysedBefore = analyzer.calls.functions.length;
 
         // Nothing but the file itself changes: no session watcher, no coordinator change.
-        project.write('src/a.ts', 'export const a = 1;\nexport function g() { return 2; }\n');
-        const deadline = Date.now() + 5000;
-        while (published.length === before && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 50));
+        // macOS (FSEvents) can drop a write landing right after the watch starts,
+        // so the save is repeated, a little longer each time, until one is seen.
+        const deadline = Date.now() + 15000;
+        for (let attempt = 1; published.length === before && Date.now() < deadline; attempt += 1) {
+            project.write('src/a.ts', `export const a = 1;\nexport function g() { return 2; }\n${'//\n'.repeat(attempt)}`);
+            const until = Date.now() + 1500;
+            while (published.length === before && Date.now() < until) {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
         }
         assert.ok(published.length > before, 'the drilled file was refreshed from its own watcher');
         assert.equal(published.at(-1).target.relativePath, 'src/a.ts');
-        assert.equal(analyzer.calls.functions.length, analysedBefore + 1, 'its functions were analysed again');
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const analysedAfter = analyzer.calls.functions.length;
+        assert.ok(analysedAfter > analysedBefore, 'its functions were analysed again');
 
         const settled = published.length;
         await slot.service.handleSourcesChanged();
@@ -528,7 +535,7 @@ test('the drilled target is watched itself: a save refreshes a drilled file with
         // A sibling file does not touch a drilled file.
         project.write('src/b.ts', 'export const b = 22;\n');
         await new Promise((resolve) => setTimeout(resolve, 900));
-        assert.equal(analyzer.calls.functions.length, analysedBefore + 1, 'a sibling\'s save is not this file');
+        assert.equal(analyzer.calls.functions.length, analysedAfter, 'a sibling\'s save is not this file');
         releaseDrillDown(slot);
     } finally {
         disposables.forEach((dispose) => dispose());
