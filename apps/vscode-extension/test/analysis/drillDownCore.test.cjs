@@ -79,6 +79,23 @@ function fakeAnalyzer() {
     };
 }
 
+/** Like fakeAnalyzer, but the rows follow the file's size: a save changes them. */
+function sizeAnalyzer() {
+    const base = fakeAnalyzer();
+    const size = (file) => fs.statSync(file).size;
+    return {
+        ...base,
+        analyzeFiles: async (files) => {
+            base.calls.files.push([...files]);
+            return files.map((file) => ({ filePath: file, fileName: path.basename(file), functionCount: 1, totalLines: size(file) }));
+        },
+        analyzeFunctions: async (file) => {
+            base.calls.functions.push(file);
+            return [{ functionName: 'f', filePath: file, lineStart: 1, lineEnd: size(file), treePath: `${path.basename(file)}/f` }];
+        },
+    };
+}
+
 function makeService(project, overrides = {}) {
     const analyzer = overrides.analyzer ?? fakeAnalyzer();
     const published = [];
@@ -233,7 +250,7 @@ test('a folder jump analyses only the files the session has not analysed, and a 
 test('an edited file is analysed again after the session reports a change', async () => {
     const project = makeProject();
     try {
-        const { service, analyzer, last } = makeService(project);
+        const { service, analyzer, last } = makeService(project, { analyzer: sizeAnalyzer() });
         await service.open('src', 'directory');
         assert.equal(analyzer.calls.files.length, 1);
         project.write('src/b.ts', 'export const b = 200;\n');
@@ -440,7 +457,8 @@ test('a save while the table is drilled re-analyses in the background and refres
             publish: (entity) => published.push(entity),
             activate: (mode) => { analysisRefreshCoordinator.changeActiveMode(sessionId, mode); },
             disposables,
-            analyzer: fakeAnalyzer(),
+            analyzer: sizeAnalyzer(),
+            watchTarget: () => () => undefined,
             readSessionSeed: () => null,
             resolveChart: async () => ({ chartId: 'boats', mapping: {} }),
             workspaceFolders: [project.root],
@@ -449,7 +467,7 @@ test('a save while the table is drilled re-analyses in the background and refres
         assert.equal(analysisRefreshCoordinator.getViewState(sessionId).mode, 'drill-down');
         const before = published.length;
 
-        const edited = path.join(project.root, 'src', 'a.ts');
+        const edited = project.write('src/a.ts', 'export const a = 1;\nexport const more = 2;\n');
         analysisRefreshCoordinator.publishChanges(sessionId, { changedFiles: [edited], addedFiles: [], removedFiles: [] });
         await new Promise((resolve) => setTimeout(resolve, 700));
 
@@ -458,6 +476,59 @@ test('a save while the table is drilled re-analyses in the background and refres
         assert.ok(published.length > before, 'the drilled view was published again');
         assert.equal(published.at(-1).target.relativePath, 'src', 'still on the drilled folder');
         assert.equal(published.at(-1).atHome, false);
+        releaseDrillDown(slot);
+    } finally {
+        disposables.forEach((dispose) => dispose());
+        analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
+
+test('the drilled target is watched itself: a save refreshes a drilled file without the session watcher, and an unchanged refresh publishes nothing', async () => {
+    const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
+    const project = makeProject();
+    const sessionId = `drill-target-watch-${Date.now()}`;
+    const disposables = [];
+    const published = [];
+    const analyzer = sizeAnalyzer();
+    try {
+        const slot = wireDrillDown({
+            enabled: true,
+            session: { targetType: 'directory', targetPath: project.root, isDeep: true, savedFilesPath: path.join(project.root, '.saved'), filesToHash: [] },
+            sessionId,
+            staticRoot: path.join(project.root, '.static'),
+            context: {},
+            publish: (entity) => published.push(entity),
+            activate: (mode) => { analysisRefreshCoordinator.changeActiveMode(sessionId, mode); },
+            disposables,
+            analyzer,
+            readSessionSeed: () => null,
+            resolveChart: async () => ({ chartId: 'boats', mapping: {} }),
+            workspaceFolders: [project.root],
+        });
+        await slot.service.open('src/a.ts', 'file');
+        const before = published.length;
+        const analysedBefore = analyzer.calls.functions.length;
+
+        // Nothing but the file itself changes: no session watcher, no coordinator change.
+        project.write('src/a.ts', 'export const a = 1;\nexport function g() { return 2; }\n');
+        const deadline = Date.now() + 5000;
+        while (published.length === before && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.ok(published.length > before, 'the drilled file was refreshed from its own watcher');
+        assert.equal(published.at(-1).target.relativePath, 'src/a.ts');
+        assert.equal(analyzer.calls.functions.length, analysedBefore + 1, 'its functions were analysed again');
+
+        const settled = published.length;
+        await slot.service.handleSourcesChanged();
+        assert.equal(published.length, settled, 'a second refresh with the same rows publishes nothing');
+
+        // A sibling file does not touch a drilled file.
+        project.write('src/b.ts', 'export const b = 22;\n');
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        assert.equal(analyzer.calls.functions.length, analysedBefore + 1, 'a sibling\'s save is not this file');
         releaseDrillDown(slot);
     } finally {
         disposables.forEach((dispose) => dispose());

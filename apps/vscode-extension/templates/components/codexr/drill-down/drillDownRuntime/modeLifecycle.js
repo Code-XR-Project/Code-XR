@@ -218,6 +218,7 @@
       namespaceNodes: namespaceNodes,
       chartMetrics: chartMetrics,
       hideBabiaLegend: hideBabiaLegend,
+      hideNewBabiaLegends: hideNewBabiaLegends,
       handleSceneHover: handleSceneHover,
       handleSceneLeave: handleSceneLeave,
       cardLayout: cardLayout,

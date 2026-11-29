@@ -17,6 +17,9 @@ import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
 import { getFileStatSnapshot, scanDirectoryScope } from '../../analysis/watchers/directorySnapshot';
+import { shouldIgnoreDirectoryName } from '../../analysis/watchers/analysisFilePolicy';
+import { ConfigurationConverter } from '../../analysis/watchers/configurationConverter';
+import { toAbsolute } from '../../drilldown/drillDownPaths';
 import { SHA256Generator } from '../../analysis/utils/sha256Generator';
 import { UnifiedSessionRegistry } from '../../analysis/session/sessionRegistry';
 import { runWithLaunchSignal } from '../../analysis/launch/launchControl';
@@ -58,6 +61,8 @@ export interface DrillDownWiringInput {
     readonly readSessionSeed?: () => DrillSessionSeed | null;
     readonly resolveChart?: DrillChartResolver;
     readonly workspaceFolders?: readonly string[];
+    /** Tests replace the watcher of the drilled target. */
+    readonly watchTarget?: typeof watchDrillTarget;
 }
 
 /**
@@ -130,6 +135,141 @@ function workspaceFoldersOf(input: DrillDownWiringInput): readonly string[] {
     }
 }
 
+/** Whether saves re-analyse (Analysis settings > auto-analysis) and after how long. */
+async function autoRefreshDelay(context: CoreContext): Promise<number | null> {
+    try {
+        const storage = AnalysisConfigurationStorage.getInstance(context);
+        if (!await storage.getAutoAnalysisEnabled()) {
+            return null;
+        }
+        const config = await storage.loadConfiguration();
+        return Math.max(SOURCE_CHANGE_DEBOUNCE_MS, ConfigurationConverter.convertToMilliseconds(config.autoAnalysisDelay));
+    } catch {
+        return SOURCE_CHANGE_DEBOUNCE_MS;
+    }
+}
+
+/**
+ * Watches the drilled target itself: the file (through its folder, so an
+ * editor's save-by-rename is seen too) or the folder and everything under it.
+ * The session's own watcher covers only the analysed folder, and only drives
+ * this view through the classic refresh; this one follows the table wherever
+ * it is. `ignored` are folders whose writes are ours (datasets, data.json).
+ */
+export function watchDrillTarget(
+    absolutePath: string,
+    kind: DrillTargetKind,
+    onChange: () => void,
+    ignored: readonly string[] = [],
+): () => void {
+    const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin';
+    const key = (value: string): string => (caseInsensitive ? path.resolve(value).toLowerCase() : path.resolve(value));
+    const ignoredKeys = ignored.filter(Boolean).map((folder) => key(folder) + path.sep);
+    const folder = kind === 'file' ? path.dirname(absolutePath) : absolutePath;
+    const fileName = kind === 'file' ? key(path.basename(absolutePath)) : '';
+    const relevant = (name: string | null): boolean => {
+        if (!name) {
+            return kind === 'directory';
+        }
+        const full = key(path.join(folder, name));
+        if (ignoredKeys.some((prefix) => full.startsWith(prefix))) {
+            return false;
+        }
+        if (kind === 'file') {
+            return key(path.basename(name)) === fileName && path.dirname(full) === key(folder);
+        }
+        return !String(name).split(/[\\/]/).some((segment) => segment && shouldIgnoreDirectoryName(segment));
+    };
+    let watcher: fs.FSWatcher | null = null;
+    const listener = (_event: string, name: string | Buffer | null): void => {
+        if (relevant(name === null ? null : String(name))) {
+            onChange();
+        }
+    };
+    try {
+        watcher = fs.watch(folder, { recursive: kind === 'directory', persistent: false }, listener);
+    } catch {
+        try {
+            // Recursive watching is not available everywhere: the folder's own entries still are.
+            watcher = fs.watch(folder, { persistent: false }, listener);
+        } catch (error) {
+            logger.warn(`[CodeXR][DrillDown] Cannot watch ${folder}:`, error);
+            return () => undefined;
+        }
+    }
+    watcher.on('error', (error) => logger.warn(`[CodeXR][DrillDown] Watcher of ${folder} failed:`, error));
+    return () => {
+        try {
+            watcher?.close();
+        } catch {
+            // Already closed.
+        }
+        watcher = null;
+    };
+}
+
+/** One pending refresh of the drilled view at a time: the latest request wins. */
+function debouncedRefresh(service: DrillDownService): { schedule: (delayMs: number, reason: string) => void; cancel: () => void } {
+    let timer: NodeJS.Timeout | null = null;
+    const cancel = (): void => {
+        if (timer) {
+            clearTimeout(timer);
+        }
+        timer = null;
+    };
+    const schedule = (delayMs: number, reason: string): void => {
+        cancel();
+        timer = setTimeout(() => {
+            timer = null;
+            logger.info(`[CodeXR][DrillDown] Refreshing ${service.current.relativePath || '(root)'} (${reason}).`);
+            service.handleSourcesChanged().catch((error) => logger.warn('[CodeXR][DrillDown] Live refresh failed:', error));
+        }, delayMs);
+    };
+    return { schedule, cancel };
+}
+
+/**
+ * Keeps one watcher on whatever the table shows: re-aimed on each published
+ * entity, none at home. A change schedules a refresh after the auto-analysis
+ * delay, unless auto-analysis is off.
+ */
+function followDrillTarget(
+    service: DrillDownService,
+    input: DrillDownWiringInput,
+    ignored: () => readonly string[],
+    scheduleRefresh: (delayMs: number, reason: string) => void,
+): { follow: (entity: DrillDownEntity) => void; stop: () => void } {
+    const watchTarget = input.watchTarget ?? watchDrillTarget;
+    let watchedKey = '';
+    let stopWatching: () => void = () => undefined;
+    const stop = (): void => {
+        stopWatching();
+        stopWatching = () => undefined;
+        watchedKey = '';
+    };
+    const follow = (entity: DrillDownEntity): void => {
+        const target = service.current;
+        const absolute = toAbsolute(service.root, target.relativePath);
+        const nextKey = entity.atHome ? '' : `${target.kind}|${absolute}`;
+        if (nextKey === watchedKey) {
+            return;
+        }
+        stop();
+        watchedKey = nextKey;
+        if (!nextKey) {
+            return;
+        }
+        stopWatching = watchTarget(absolute, target.kind, () => {
+            void autoRefreshDelay(input.context).then((delay) => {
+                if (delay !== null && watchedKey === nextKey) {
+                    scheduleRefresh(delay, 'the drilled target changed on disk');
+                }
+            });
+        }, ignored());
+    };
+    return { follow, stop };
+}
+
 export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
     if (!input.enabled || !input.session) {
         return DRILL_DOWN_NOT_ATTACHED;
@@ -147,6 +287,7 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
             return null;
         }
     });
+    let followTarget: (entity: DrillDownEntity) => void = () => undefined;
     const service = new DrillDownService({
         targetPath: session.targetPath,
         targetType: session.targetType,
@@ -159,9 +300,14 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
         publish: (entity) => {
             analysisRefreshCoordinator.setSnapshotAvailable(input.sessionId, 'drill-down', typeof entity.datasetUrl === 'string');
             input.publish(entity);
+            followTarget(entity);
         },
         activate: input.activate,
     });
+    const refresh = debouncedRefresh(service);
+    const scheduleRefresh = refresh.schedule;
+    const targetWatch = followDrillTarget(service, input, () => [input.staticRoot, session.savedFilesPath ?? ''], scheduleRefresh);
+    followTarget = targetWatch.follow;
     // The session's watcher publishes each change to the refresh coordinator,
     // which runs only the ACTIVE mode's handler. While the table is drilled
     // that mode is 'drill-down', so without a handler of our own a save would
@@ -172,18 +318,10 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
     const unregisterRefresh = analysisRefreshCoordinator.registerHandler(input.sessionId, 'drill-down', async () => {
         await analysisRefreshCoordinator.refreshMode(input.sessionId, 'single');
     });
-    let timer: NodeJS.Timeout | null = null;
     const unsubscribe = analysisUpdateEvents.on((event) => {
-        if (event.sessionId !== input.sessionId) {
-            return;
+        if (event.sessionId === input.sessionId) {
+            scheduleRefresh(SOURCE_CHANGE_DEBOUNCE_MS, 'the analysis was updated');
         }
-        if (timer) {
-            clearTimeout(timer);
-        }
-        timer = setTimeout(() => {
-            timer = null;
-            service.handleSourcesChanged().catch((error) => logger.warn('[CodeXR][DrillDown] Live refresh failed:', error));
-        }, SOURCE_CHANGE_DEBOUNCE_MS);
     });
     // Only a real move from the drilled view to the classic one (the Analyses
     // menu) makes home current. The coordinator emits its state on every
@@ -198,9 +336,8 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
         }
     });
     input.disposables.push(unregisterRefresh, unsubscribe, unsubscribeView, () => {
-        if (timer) {
-            clearTimeout(timer);
-        }
+        targetWatch.stop();
+        refresh.cancel();
     });
     return { service, reason: '' };
 }

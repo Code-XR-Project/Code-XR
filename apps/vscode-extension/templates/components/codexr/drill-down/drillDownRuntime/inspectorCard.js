@@ -452,8 +452,7 @@
     return !!node && node.nodeType === 1 && String(node.tagName).toUpperCase() === 'A-PLANE' && !!node.hasAttribute?.('babia-lookat');
   }
 
-  function hideBabiaLegend(element) {
-    var legend = element?.legend;
+  function hideLegendNode(legend) {
     if (!isBabiaLegend(legend)) { return false; }
     // Shrunk as well as hidden: showing the parked classic analysis again
     // re-shows everything under its root, a clicked (pinned) legend included.
@@ -461,6 +460,37 @@
     legend.setAttribute('scale', '0.0001 0.0001 0.0001');
     legend.setAttribute('data-codexr-hidden-by', 'drill-down card');
     return true;
+  }
+
+  function hideBabiaLegend(element) {
+    return hideLegendNode(element?.legend);
+  }
+
+  /** A legend Babia drew for one of our charts: inside it, or beside it (Babia's default). */
+  function isLegendOfPickableChart(node) {
+    if (pickableChartOf(node)) { return true; }
+    var parent = node?.parentNode;
+    if (!parent) { return false; }
+    return PICKABLE_CHART_IDS.some(function (id) {
+      var chart = doc()?.getElementById?.(id);
+      return !!chart && chart.parentNode === parent;
+    });
+  }
+
+  /**
+   * Babia also draws legends without any hover: every time a chart updates
+   * (a save refreshing the drilled view, a mapping change), it re-creates the
+   * legend of every element clicked so far. Each one is hidden as it lands.
+   */
+  function hideNewBabiaLegends(mutations) {
+    if (!isNavigableMode()) { return 0; }
+    var hidden = 0;
+    (mutations || []).forEach(function (mutation) {
+      Array.prototype.forEach.call(mutation.addedNodes || [], function (node) {
+        if (isBabiaLegend(node) && isLegendOfPickableChart(node) && hideLegendNode(node)) { hidden += 1; }
+      });
+    });
+    return hidden;
   }
 
   /** What a pointer event on the chart stands for, or null when it is not ours to handle. */
@@ -542,7 +572,10 @@
     scene.addEventListener('mouseenter', handleSceneHover);
     scene.addEventListener('mouseleave', handleSceneLeave);
     state.sceneClickBound = true;
+    var legendObserver = typeof root.MutationObserver === 'function' ? new root.MutationObserver(hideNewBabiaLegends) : null;
+    legendObserver?.observe?.(scene, { childList: true, subtree: true });
     state.disposables.push(function () {
+      legendObserver?.disconnect?.();
       scene.removeEventListener('click', handleSceneClick);
       scene.removeEventListener('mouseenter', handleSceneHover);
       scene.removeEventListener('mouseleave', handleSceneLeave);
