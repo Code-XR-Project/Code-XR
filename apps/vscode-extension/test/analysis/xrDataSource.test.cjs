@@ -251,8 +251,8 @@ test('XR and DOM templates pin aframe-babia-components to the supported version'
     const xrTemplate = readProjectFile('templates', 'xr', 'file', 'xr-visualization.html');
     const domTemplate = readProjectFile('templates', 'xr', 'html', 'dom-visualization-template.html');
 
-    assert.match(xrTemplate, /aframe-babia-components@1\.3\.4\/dist\/aframe-babia-components\.min\.js/);
-    assert.match(domTemplate, /aframe-babia-components@1\.3\.4\/dist\/aframe-babia-components\.min\.js/);
+    assert.match(xrTemplate, /aframe-babia-components@1\.5\.0\/dist\/aframe-babia-components\.min\.js/);
+    assert.match(domTemplate, /aframe-babia-components@1\.5\.0\/dist\/aframe-babia-components\.min\.js/);
 });
 
 test('XR parsers include Code-XR room runtime in generated assets', () => {

@@ -21,8 +21,8 @@ Usage in this project:
 - License: GNU General Public License v3.0 (GPL-3.0)
 
 Usage in this project:
-- Loaded in XR/DOM templates from unpkg CDN (1.3.4).
-- Loaded by the bundled example scenes in `examples/charts/*` from unpkg CDN (1.3.4, the version the analysis scenes use).
+- Loaded in XR/DOM templates from unpkg CDN (1.5.0).
+- Loaded by the bundled example scenes in `examples/charts/*` from unpkg CDN (1.5.0, the version the analysis scenes use).
 - Credited in-product: the `About BabiaXR` entry in the BABIA EXAMPLES view opens a dialog with these libraries, their licenses and links.
 
 ### 3) Lizard

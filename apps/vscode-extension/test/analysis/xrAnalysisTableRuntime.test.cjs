@@ -190,6 +190,32 @@ test('boats layout stability leaves invalid scale values untouched', () => {
     assert.equal(boats.generateElements, originalGenerateElements);
 });
 
+test('boats layout stability wraps updateChart on BabiaXR 1.5.0, where generateElements is gone', () => {
+    const { boatsLayoutDefinition } = loadRuntimeSandbox();
+    let observedZoneElevation = null;
+    const originalUpdateChart = function () {
+        observedZoneElevation = this.data.zone_elevation;
+        return 'drawn';
+    };
+    const boats = { data: { zone_elevation: 0.01 }, updateChart: originalUpdateChart };
+    const element = {
+        components: { 'babia-boats': boats },
+        object3D: { scale: { y: 0.1 } },
+        getAttribute() { return { y: 0.1 }; },
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    const adapter = Object.assign({ el: element, data: { enabled: true, referenceScaleY: 0.05 } }, boatsLayoutDefinition);
+
+    adapter.init();
+    assert.notEqual(boats.updateChart, originalUpdateChart);
+    assert.equal(boats.updateChart([]), 'drawn');
+    assert.ok(Math.abs(observedZoneElevation - 0.02) < 1e-9, 'zone elevation scaled with the chart (0.01 / 0.05 x 0.1)');
+    assert.equal(boats.data.zone_elevation, 0.01, 'the public value is restored');
+    adapter.remove();
+    assert.equal(boats.updateChart, originalUpdateChart);
+});
+
 test('analysis table exposes reusable containment profiles by analysis mode', () => {
     const { runtime } = loadRuntimeSandbox();
 
