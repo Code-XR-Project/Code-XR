@@ -47,7 +47,7 @@ function checkDuplicateDimensions({ mappings }: MappingRuleContext, errors: stri
  * 'any' ('any' skips the TYPE check but the field must still exist in the
  * schema — a typo used to sail through untouched).
  */
-function checkDataFields({ chart, mappings, fieldTypes }: MappingRuleContext, errors: string[]): void {
+function checkDataFields({ chart, mappings, fieldTypes }: MappingRuleContext, errors: string[], warnings: string[]): void {
     for (const mapping of mappings) {
         if (!mapping.dataField || mapping.dataField.trim() === '') {
             errors.push(`Dimension '${mapping.dimension}' has no data field specified`);
@@ -61,7 +61,7 @@ function checkDataFields({ chart, mappings, fieldTypes }: MappingRuleContext, er
 
         const actualType = fieldTypes[mapping.dataField];
         if (actualType === undefined) {
-            errors.push(`Data field '${mapping.dataField}' is not available for chart type '${chart.name}'`);
+            reportMissingField(chart, mapping, dimension, errors, warnings);
             continue;
         }
 
@@ -72,6 +72,27 @@ function checkDataFields({ chart, mappings, fieldTypes }: MappingRuleContext, er
                 `Dimension '${mapping.dimension}' (${dimension.label}) requires ${expectedType} data, but '${mapping.dataField}' is ${actualType}`,
             );
         }
+    }
+}
+
+/**
+ * A field the schema lacks is an error, except on an optional count/ratio
+ * dimension (boats windows/glow): that one never fails the analysis, since a
+ * backend without the field draws it as 0, i.e. off.
+ */
+function reportMissingField(
+    chart: ChartMetadata,
+    mapping: DimensionMapping,
+    dimension: ChartMetadata['dimensions'][number],
+    errors: string[],
+    warnings: string[],
+): void {
+    const message = `Data field '${mapping.dataField}' is not available for chart type '${chart.name}'`;
+    const optionalExtra = !dimension.required && (dimension.dataType === 'count' || dimension.dataType === 'ratio');
+    if (optionalExtra) {
+        warnings.push(`${message}; '${mapping.dimension}' stays off`);
+    } else {
+        errors.push(message);
     }
 }
 
