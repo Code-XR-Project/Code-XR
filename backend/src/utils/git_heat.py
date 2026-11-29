@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""
+How "hot" a file or a function is, from git (epic #383, WG2).
+
+Heat is recent change activity, normalised from 0 to 1 within one analysis:
+the hottest file of a directory analysis, or the hottest function of a file
+analysis, is 1. "Recent" is the HEAT_WINDOW_DAYS before the repository's last
+commit (not before today), so an archived project still shows where its last
+burst of work went. Changes not committed yet count as the hottest of all:
+they are what is being written right now.
+
+- Files: commits that touched the file in the window (one `git log` for the
+  whole analysis), plus one when the working tree has uncommitted changes.
+- Functions: lines of the function last changed in the window, from one
+  `git blame` of the file (uncommitted lines included).
+
+Every failure (no git, not a repository, an untracked file, a timeout) gives
+zeros: heat is extra information and never fails an analysis.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from collections import Counter
+from typing import Iterable, Sequence
+
+HEAT_WINDOW_DAYS = 90
+_GIT_TIMEOUT_SECONDS = 20
+# Beyond this many paths the pathspec becomes the common folder: a long
+# command line is refused on Windows (32 767 characters).
+_MAX_PATHSPEC_FILES = 200
+
+
+def _git(args: Sequence[str], cwd: str) -> str | None:
+    try:
+        completed = subprocess.run(
+            ['git', *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='replace',
+            timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return completed.stdout if completed.returncode == 0 else None
+
+
+def _same_path_key(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def repository_root(path: str) -> str | None:
+    folder = path if os.path.isdir(path) else os.path.dirname(path) or '.'
+    if not os.path.isdir(folder):
+        return None
+    output = _git(['rev-parse', '--show-toplevel'], folder)
+    root = output.strip() if output else ''
+    return root or None
+
+
+def window_start(root: str) -> int | None:
+    """Unix time of the window's start: HEAT_WINDOW_DAYS before the last commit."""
+    output = _git(['log', '-1', '--format=%ct'], root)
+    try:
+        return int(output.strip()) - HEAT_WINDOW_DAYS * 86400 if output else None
+    except ValueError:
+        return None
+
+
+def normalize_heat(values: Sequence[float]) -> list[float]:
+    """Each value over the largest, rounded to 3 decimals; all zeros when none is positive."""
+    peak = max((value for value in values if value > 0), default=0)
+    if peak <= 0:
+        return [0.0 for _ in values]
+    return [round(max(value, 0) / peak, 3) for value in values]
+
+
+def _pathspec(root: str, files: Sequence[str]) -> list[str]:
+    if len(files) <= _MAX_PATHSPEC_FILES:
+        return [os.path.relpath(path, root) for path in files]
+    common = os.path.commonpath([os.path.dirname(os.path.realpath(path)) for path in files])
+    return [os.path.relpath(common, root)]
+
+
+def recent_commit_counts(files: Iterable[str]) -> dict[str, int]:
+    """Commits in the window per file (keyed by the paths as given); missing files count 0."""
+    paths = [path for path in files if path]
+    counts = {path: 0 for path in paths}
+    if not paths:
+        return counts
+    root = repository_root(paths[0])
+    since = window_start(root) if root else None
+    if not root or since is None:
+        return counts
+    real_root = os.path.realpath(root)
+    pathspec = _pathspec(real_root, [os.path.realpath(path) for path in paths])
+    keyed = {_same_path_key(path): path for path in paths}
+    found: Counter[str] = Counter()
+
+    log = _git(['log', f'--since=@{since}', '--format=', '--name-only', '--no-renames', '--', *pathspec], real_root)
+    for line in (log or '').splitlines():
+        if line.strip():
+            found[_same_path_key(os.path.join(real_root, line.strip()))] += 1
+
+    status = _git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames', '--', *pathspec], real_root)
+    for record in (status or '').split('\0'):
+        if len(record) > 3 and record[:2].strip():
+            found[_same_path_key(os.path.join(real_root, record[3:]))] += 1
+
+    for key, path in keyed.items():
+        counts[path] = found.get(key, 0)
+    return counts
+
+
+def _blame_line_times(file_path: str, root: str) -> dict[int, int]:
+    """Final line number -> committer time of the commit that last changed it."""
+    output = _git(['blame', '--line-porcelain', '--', os.path.relpath(os.path.realpath(file_path), root)], root)
+    times: dict[int, int] = {}
+    line_number = 0
+    for line in (output or '').splitlines():
+        parts = line.split(' ')
+        if len(parts) >= 3 and len(parts[0]) == 40 and all(c in '0123456789abcdef' for c in parts[0]):
+            try:
+                line_number = int(parts[2])
+            except ValueError:
+                line_number = 0
+        elif line.startswith('committer-time ') and line_number:
+            try:
+                times[line_number] = int(line.split(' ', 1)[1])
+            except ValueError:
+                pass
+    return times
+
+
+def recent_function_lines(file_path: str, spans: Sequence[tuple[int, int]]) -> list[int]:
+    """Per (lineStart, lineEnd) span, how many of its lines were last changed in the window."""
+    zeros = [0 for _ in spans]
+    root = repository_root(file_path)
+    since = window_start(root) if root else None
+    if not root or since is None or not spans:
+        return zeros
+    times = _blame_line_times(file_path, os.path.realpath(root))
+    if not times:
+        return zeros
+    result = []
+    for start, end in spans:
+        lo, hi = int(start or 0), int(end or 0)
+        result.append(sum(1 for line in range(lo, hi + 1) if times.get(line, 0) >= since) if lo > 0 and hi >= lo else 0)
+    return result
