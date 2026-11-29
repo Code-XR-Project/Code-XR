@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <title>CodeXR Project Evolution playback harness</title>
   <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
-  <script src="https://unpkg.com/aframe-babia-components@1.3.4/dist/aframe-babia-components.min.js"></script>
+  <script src="https://unpkg.com/aframe-babia-components@1.5.0/dist/aframe-babia-components.min.js"></script>
   <script src="assembled/analysisTableRuntime.js"></script>
   <script src="assembled/codexrGitRefPickerRuntime.js"></script>
   <script>window.__CODEXR_DISABLE_MAPPING_AUTO_INIT__ = true;</script>
@@ -469,9 +469,11 @@
             }()),
             chartNodeToken: chart?.object3D?.uuid || null,
             chartComponentToken: identity(chartComponent, activeChartId),
-            figuresOldCount: Array.isArray(boatsComponent?.figures_old)
-              ? boatsComponent.figures_old.length
-              : 0,
+            // BabiaXR 1.5.0 keeps the drawn lots in `boxes` (by stable id) and
+            // morphs them; 1.3.4 kept the previous frame in `figures_old`.
+            retainedLotCount: boatsComponent?.boxes instanceof Map
+              ? boatsComponent.boxes.size
+              : (Array.isArray(boatsComponent?.figures_old) ? boatsComponent.figures_old.length : 0),
             chartAnimating: boatsComponent?.animation === true,
             dataNodeToken: data?.object3D?.uuid || null,
             treeNodeToken: tree?.object3D?.uuid || null,

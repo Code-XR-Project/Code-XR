@@ -256,7 +256,7 @@ async function runScenario(browser, port) {
     metrics.boxIds.some((id) => frameOneBoxIds.has(id)),
     'stable Boats ids must retain at least one box entity between frames',
   );
-  assert.ok(metrics.figuresOldCount > 0, 'Babia must retain figures_old for the frame transition');
+  assert.ok(metrics.retainedLotCount > 0, 'Babia must keep the drawn lots across the frame transition');
   assert.equal(metrics.chartAnimating, false, 'the frame transition must finish before containment settles');
   assertFrameLoaded(metrics, 2, 'frame 2 is loaded from data2.json');
   assert.ok(
