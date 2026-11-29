@@ -54,6 +54,8 @@
     var document = doc();
     if (state.mappingBound || !document?.addEventListener) { return !!state.mappingBound || !document; }
     var onConfirmed = function () {
+      // A mapping change rewrites the chart's attribute, legend_scale included.
+      syncBabiaLegends();
       if (state.active && currentMode() === MODE && state.entity?.datasetUrl && state.entity.status !== 'loading') {
         renderView(state.entity);
       }
@@ -210,7 +212,7 @@
       entityId: CHART_ID,
       chartId: chartId,
       sourceId: sourceId,
-      mapping: Object.assign({}, spec.mapping),
+      mapping: Object.assign({}, spec.mapping, { legend_scale: MUTED_LEGEND_SCALE }),
       title: chartTitle(entityState),
       containmentProfile: containmentProfile(),
       role: 'drill-down chart',

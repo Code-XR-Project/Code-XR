@@ -30,7 +30,7 @@ scene click ──► inspector card ──► drilldown-open {path, kind} ─�
 | Datasets | `drillDownDatasetBuilder.ts` | Seeds the cache with the session's own rows (`data.json`) and the hashes the session tracks (`filesToHash`): files of the project analysis are never analysed again. A folder lists its files with the analyzer's own policy (`scanDirectoryScope`), sends only stale ones to Python in batches of 80 (`file_reanalysis_coordinator.py`, the per-file summaries of the incremental re-analysis) re-roots `relativePath` at the folder and adds `drillPath` (`<folder>/<relativePath>`, the tree path). A file runs the XR file analysis (function rows), cached by hash too |
 | Service | `drillDownService.ts` | One per server. Owns history, caches and datasets (`<staticRoot>/drilldown/drill-<rev>.json`, keeps the previous one for slow peers). Publishes `loading` only when a jump takes longer than 150 ms. A refused or failed jump puts the history back and reports on the bar; the table keeps what it showed |
 | Room bridge | `src/core/server/analysis/drillDownBridge.ts` | `drilldown-open`, `drilldown-goto`, `drilldown-back`, `drilldown-forward`, `drilldown-home`, `drilldown-state-request` → `drilldown-error` to the requester. Any peer may drive it, like the mode selector: it only reads the project |
-| Host wiring | `drillDownHostWiring.ts` (`wireDrillDown`, one slot in `AnalysisFeatureHost`) | XR only (`drillDown` server feature). The Python runner and the configured chart defaults (Analysis settings). A re-analysis (save) refreshes the drilled view after 300 ms. While drilled the active refresh mode is `drill-down`, so it registers a `drill-down` handler that runs the classic (`single`) refresh in the background: without it the session watcher's changes waited until the room went home. The Analyses menu leaving `drill-down` for `single` makes home current |
+| Host wiring | `drillDownHostWiring.ts` (`wireDrillDown`, one slot in `AnalysisFeatureHost`) | XR only (`drillDown` server feature). The Python runner and the configured chart defaults (Analysis settings). A re-analysis (save) refreshes the drilled view after 300 ms. While drilled the active refresh mode is `drill-down`, so it registers a `drill-down` handler that runs the classic (`single`) refresh in the background: without it the session watcher's changes waited until the room went home. The drilled target is also watched itself (`watchDrillTarget`: the file through its folder, or the folder recursively), re-aimed on every jump, honouring the auto-analysis setting and delay; so a save refreshes the view even outside the analysed folder or if the session watcher misses it. A refresh that finds the same rows publishes nothing, so the two paths never redraw twice. The Analyses menu leaving `drill-down` for `single` makes home current |
 | Host entry | `sceneDrillDown.ts` (`drillDownInScenes`) | "Code-XR: Analyze in XR Scene" in VS Code (`analyzeInSceneCommand.ts`) and in the IDE: every running scene whose boundary holds the path switches to it |
 | Browser runtime | `templates/components/codexr/drill-down/drillDownRuntime/` | Multi-part runtime assembled to `drillDownRuntime.js`, loaded after `agentFlowRuntime.js` |
 
@@ -95,9 +95,15 @@ the IDE imports it as `@codexr/core/drilldown/*`.
   above them only once that row is full; a thin accent line joins it to its
   building. The preview is pulled 0.35 m toward the viewer so it reads in
   front of any pinned card, and never pushed aside. Cards are opaque (a
-  translucent one let a panel's text behind it show through). Babia's hover
-  legend, which the cards replace, is hidden (and shrunk, so showing the
-  parked classic analysis again does not re-show a clicked one). Every card
+  translucent one let a panel's text behind it show through). Babia's own
+  legends, which the cards replace, are switched off by attribute:
+  `babia-boats` has no `legend` boolean (1.3.4, and still in 1.5.0; the other
+  Babia charts have one), so the classic and the drilled chart get
+  `legend_scale: 0` in the card views (`syncBabiaLegends`: the drilled chart
+  is built with it, the classic one is set on mount, after every mapping
+  change and on entering those modes, and gets its own scale back in the
+  other modes). A hover, a click and the legends Babia redraws for clicked
+  elements on every update are all drawn at scale 0. Every card
   carries `codexr-face-viewer`, which turns it about its vertical axis toward
   the scene's own camera every tick (immersive sessions included). Cards are
   local to each scene, so in a shared room every person sees the cards they

@@ -442,25 +442,44 @@
   // over the chart opens nothing; once one is showing, moving to a neighbour
   // swaps it after HOVER_SWAP_MS. Leaving hides it after HOVER_CLOSE_MS, the
   // gap the cursor leaves between one building and the next, so sliding along
-  // the chart does not flicker. Babia shows its own legend on that same hover;
-  // it is hidden, since the card shows the same metrics and more.
+  // the chart does not flicker.
   var HOVER_OPEN_MS = 180;
   var HOVER_SWAP_MS = 60;
   var HOVER_CLOSE_MS = 90;
 
-  function isBabiaLegend(node) {
-    return !!node && node.nodeType === 1 && String(node.tagName).toUpperCase() === 'A-PLANE' && !!node.hasAttribute?.('babia-lookat');
+  // babia-boats has no `legend` switch (1.3.4, and still in 1.5.0): it draws
+  // a legend for every building and district on hover and on click, and
+  // redraws the clicked ones on each update. It sizes them with
+  // `legend_scale`, so 0 hides them all; in the views with cards the card
+  // shows the same metrics and more. The previous value comes back on leaving
+  // those views (MUTED_LEGEND_SCALE, configAndState).
+
+  function boatsLegendScale(chart) {
+    var data = chart?.getAttribute?.('babia-boats');
+    if (data && typeof data === 'object') { return data.legend_scale; }
+    var match = typeof data === 'string' ? /(?:^|;)\s*legend_scale\s*:\s*([^;]+)/.exec(data) : null;
+    return match ? Number(match[1]) : (data ? undefined : null);
   }
 
-  function hideBabiaLegend(element) {
-    var legend = element?.legend;
-    if (!isBabiaLegend(legend)) { return false; }
-    // Shrunk as well as hidden: showing the parked classic analysis again
-    // re-shows everything under its root, a clicked (pinned) legend included.
-    legend.setAttribute('visible', false);
-    legend.setAttribute('scale', '0.0001 0.0001 0.0001');
-    legend.setAttribute('data-codexr-hidden-by', 'drill-down card');
-    return true;
+  /** Mutes (navigable views) or restores Babia's legends on our charts; returns how many changed. */
+  function syncBabiaLegends() {
+    var mute = isNavigableMode();
+    var changed = 0;
+    PICKABLE_CHART_IDS.forEach(function (id) {
+      var chart = doc()?.getElementById?.(id);
+      var scale = boatsLegendScale(chart);
+      if (scale === null) { return; }
+      if (mute && scale !== MUTED_LEGEND_SCALE) {
+        chart.__codexrLegendScale = scale === undefined ? 1 : scale;
+        chart.setAttribute('babia-boats', 'legend_scale', MUTED_LEGEND_SCALE);
+        changed += 1;
+      } else if (!mute && scale === MUTED_LEGEND_SCALE && chart.__codexrLegendScale !== undefined) {
+        chart.setAttribute('babia-boats', 'legend_scale', chart.__codexrLegendScale);
+        chart.__codexrLegendScale = undefined;
+        changed += 1;
+      }
+    });
+    return changed;
   }
 
   /** What a pointer event on the chart stands for, or null when it is not ours to handle. */
@@ -475,9 +494,6 @@
     if (!picked) { return null; }
     var target = targetFromRaw(picked.raw, viewContext());
     if (!target) { return null; }
-    // Babia's own handler ran first (on the building): its legend exists now.
-    hideBabiaLegend(picked.element);
-    if (picked.element !== element) { hideBabiaLegend(element); }
     return { element: element, picked: picked, chart: chart, target: target };
   }
 
@@ -542,6 +558,7 @@
     scene.addEventListener('mouseenter', handleSceneHover);
     scene.addEventListener('mouseleave', handleSceneLeave);
     state.sceneClickBound = true;
+    syncBabiaLegends();
     state.disposables.push(function () {
       scene.removeEventListener('click', handleSceneClick);
       scene.removeEventListener('mouseenter', handleSceneHover);
