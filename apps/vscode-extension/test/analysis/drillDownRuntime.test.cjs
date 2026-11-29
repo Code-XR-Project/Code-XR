@@ -19,7 +19,7 @@ function loadRuntime({ mode = 'single', client, mappingUi, timers, document } = 
         console: { log() {}, warn() {}, error() {} },
         setTimeout: timers ? timers.set : () => 0,
         clearTimeout: timers ? timers.clear : () => {},
-        CodeXRAnalysisModeRuntime: { getState: () => ({ mode }) },
+        CodeXRAnalysisModeRuntime: { getState: () => ({ mode: typeof mode === 'function' ? mode() : mode }) },
         CodeXRCollaborationRuntime: client ? { getClient: () => client } : undefined,
         CodeXRMappingUiRuntime: mappingUi,
     };
@@ -180,14 +180,42 @@ function babiaLegend() {
     };
 }
 
-test('Babia\'s legend on a building is hidden: the card replaces it', () => {
-    const { __testing: t } = loadRuntime();
-    const legend = babiaLegend();
-    assert.equal(t.hideBabiaLegend({ legend }), true);
-    assert.equal(legend.attributes.visible, false);
-    assert.equal(legend.attributes.scale, '0.0001 0.0001 0.0001', 'stays hidden when the classic analysis is shown again');
-    assert.equal(t.hideBabiaLegend({}), false, 'a building with no legend');
-    assert.equal(t.hideBabiaLegend({ legend: { nodeType: 1, tagName: 'A-TEXT', hasAttribute: () => true } }), false, 'not a Babia legend');
+/** A chart element whose babia-boats data answers getAttribute like A-Frame's (an object once loaded). */
+function boatsChart(id, data) {
+    const calls = [];
+    return {
+        nodeType: 1, id, parentNode: null, calls,
+        getAttribute: (name) => (name === 'babia-boats' ? data : null),
+        setAttribute(name, prop, value) { calls.push([name, prop, value]); if (typeof data === 'object') { data[prop] = value; } },
+    };
+}
+
+test('babia-boats has no legend switch: the cards\' views set legend_scale to 0, and leaving them gives it back', () => {
+    let mode = 'single';
+    const classic = boatsChart('chart', { legend_scale: 0.25 });
+    const drilled = boatsChart('codexrDrillDownChart', { legend_scale: 0 });
+    const other = boatsChart('someoneElse', { legend_scale: 0.25 });
+    const charts = { chart: classic, codexrDrillDownChart: drilled, someoneElse: other };
+    const document = { getElementById: (id) => charts[id] || null, querySelector: () => null };
+    const { __testing: t } = loadRuntime({ document, mode: () => mode });
+
+    assert.equal(t.syncBabiaLegends(), 1, 'the classic chart is muted; the drilled one was built muted');
+    assert.deepEqual(classic.calls, [['babia-boats', 'legend_scale', 0]]);
+    assert.equal(t.syncBabiaLegends(), 0, 'already muted: no second update (each one redraws the chart)');
+    assert.equal(other.calls.length, 0, 'another component\'s chart is left alone');
+
+    mode = 'project-evolution';
+    assert.equal(t.syncBabiaLegends(), 1, 'the classic chart gets its own scale back');
+    assert.deepEqual(classic.calls.at(-1), ['babia-boats', 'legend_scale', 0.25]);
+    assert.equal(drilled.calls.length, 0, 'a scale we did not change is not ours to restore');
+});
+
+test('a chart still carrying its declarative string is muted too', () => {
+    const classic = boatsChart('chart', 'from: tree;\nlegend_scale: 0.25;\nheight: totalLines');
+    const document = { getElementById: (id) => (id === 'chart' ? classic : null), querySelector: () => null };
+    const { __testing: t } = loadRuntime({ document });
+    assert.equal(t.syncBabiaLegends(), 1);
+    assert.deepEqual(classic.calls, [['babia-boats', 'legend_scale', 0]]);
 });
 
 /** Timers the test fires by hand: `fire()` runs the newest one still pending. */
@@ -244,7 +272,6 @@ test('resting the pointer previews a building after a moment; leaving first open
     const { buildings: [a] } = chartWithBuildings(['a.ts']);
 
     t.handleSceneHover({ target: a });
-    assert.equal(a.legend.attributes.visible, false, 'Babia\'s hover legend is hidden at once');
     assert.equal(timers.last().ms, t.HOVER.open, 'the preview waits for the pointer to rest');
     t.handleSceneLeave({ target: a });
     assert.equal(timers.pending.size, 0, 'leaving before then cancels it');

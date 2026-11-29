@@ -136,6 +136,7 @@
     var onChange = function (event) {
       if (event?.detail?.name && event.detail.name !== 'codexr-analysis-table') { return; }
       if (!isNavigableMode()) { closeCard(); }
+      syncBabiaLegends();
       renderBar();
     };
     table.addEventListener('componentchanged', onChange);
@@ -217,7 +218,7 @@
       deactivate: deactivate,
       namespaceNodes: namespaceNodes,
       chartMetrics: chartMetrics,
-      hideBabiaLegend: hideBabiaLegend,
+      syncBabiaLegends: syncBabiaLegends,
       handleSceneHover: handleSceneHover,
       handleSceneLeave: handleSceneLeave,
       cardLayout: cardLayout,
