@@ -75,6 +75,8 @@ export class DrillRequestError extends Error {
 export class DrillDownService {
     private readonly options: DrillDownServiceOptions;
     private readonly boundaryRoot: string;
+    /** What the last ready entity showed, so a refresh with nothing new publishes nothing. */
+    private readySignature = '';
     private readonly rootLabel: string;
     private readonly history: DrillHistory;
     private readonly datasets: DrillDatasetBuilder;
@@ -244,7 +246,7 @@ export class DrillDownService {
             if (this.isSuperseded(seq)) {
                 return this.entity;
             }
-            await this.publishReady(target, dataset, chart);
+            await this.publishReady(target, dataset, chart, options.quiet === true);
             return this.entity;
         } catch (error) {
             return this.handleShowError(error, target, seq, before);
@@ -284,7 +286,16 @@ export class DrillDownService {
         target: DrillTarget,
         dataset: DrillDataset,
         chart: DrillChart,
+        quiet = false,
     ): Promise<void> {
+        // A refresh can be asked twice for one save (the drilled target's own
+        // watcher, then the session's re-analysis): the second finds the same
+        // rows and redraws nothing.
+        const signature = `${target.kind}|${target.relativePath}|${chart.chartId}|${JSON.stringify(chart.mapping)}|${JSON.stringify(dataset.rows)}`;
+        if (quiet && signature === this.readySignature && this.entity.status === 'ready') {
+            return;
+        }
+        this.readySignature = signature;
         const datasetUrl = await this.datasets.write(dataset.rows);
         const empty = target.kind === 'file' ? 'No functions were found in this file.' : 'No analysable files in this folder.';
         this.publish(this.buildEntity({

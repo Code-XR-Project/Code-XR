@@ -237,6 +237,22 @@ function chartWithBuildings(names) {
     return { chart, buildings };
 }
 
+test('Babia\'s legends re-created by a chart update land hidden, beside or inside our charts only', () => {
+    const chart = { nodeType: 1, id: 'chart', parentNode: null };
+    const holder = { nodeType: 1, id: 'holder', parentNode: null };
+    chart.parentNode = holder;
+    const document = { getElementById: (id) => (id === 'chart' ? chart : null), querySelector: () => null };
+    const { __testing: t } = loadRuntime({ document });
+    const beside = { ...babiaLegend(), parentNode: holder };
+    const inside = { ...babiaLegend(), parentNode: chart };
+    const elsewhere = { ...babiaLegend(), parentNode: { nodeType: 1, id: 'other', parentNode: null } };
+    const hidden = t.hideNewBabiaLegends([{ addedNodes: [beside, inside, elsewhere, { nodeType: 1, tagName: 'A-ENTITY' }] }]);
+    assert.equal(hidden, 2);
+    assert.equal(beside.attributes.visible, false, 'Babia\'s default: appended beside the chart');
+    assert.equal(inside.attributes.visible, false, 'legendsAsChildren: inside the chart');
+    assert.equal(elsewhere.attributes.visible, undefined, 'another component\'s legend is left alone');
+});
+
 test('resting the pointer previews a building after a moment; leaving first opens nothing', () => {
     const timers = manualTimers();
     const dom = fakeDocument();

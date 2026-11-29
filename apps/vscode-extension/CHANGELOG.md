@@ -18,7 +18,7 @@
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.
   - A loading card with the elapsed time when a jump takes longer, and a status line that says how many files were reused and how many analysed.
   - Shared with the whole room: every participant follows the same view, and anyone can drive it.
-  - Saving a file refreshes the drilled view, a folder or the functions of a file, while you stay in it.
+  - Saving a file refreshes the drilled view, a folder or the functions of a file, while you stay in it, even outside the analysed folder.
   - The table's controller stays the analysis controller: change the chart type or the metrics and the drilled view follows.
   - Drilled into a file, the controller switches to the file analysis' fields, and back to the folder ones when you go up.
   - A plate on top of the controller names what is on the table: files in green, folders in purple.
