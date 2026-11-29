@@ -214,7 +214,10 @@ export class VisualizationLauncher {
             }
             
             // Get available fields for this dimension type
-            const availableFields = JsonFieldAnalyzer.getFieldsForDimensionType(state.jsonAnalysis, dimension.dataType);
+            const availableFields = JsonFieldAnalyzer.getFieldsForDimensionType(
+                state.jsonAnalysis,
+                dimension.dataType === 'count' || dimension.dataType === 'ratio' ? 'numeric' : dimension.dataType,
+            );
             
             if (availableFields.length === 0) {
                 const typeInfo = dimension.dataType === 'numeric' ? 'numeric fields' : 'fields';

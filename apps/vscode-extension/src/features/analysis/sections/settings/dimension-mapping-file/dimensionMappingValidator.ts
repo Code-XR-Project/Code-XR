@@ -3,7 +3,7 @@
  * Validates dimension mappings for conflicts, completeness, and data-type compatibility.
  */
 
-import { ChartMetadata } from '../../../../../core/charts/chartModels';
+import { ChartMetadata, NO_FIELD, isDimensionOff, requiredFieldType } from '../../../../../core/charts/chartModels';
 import { chartTemplates } from '../../../../../core/charts/templateCharts';
 import { DimensionMapping } from '../../../../../core/analysis/configuration/analysisConfiguration';
 import { XRFieldTypeMap } from '../../../../../core/analysis/python/xrFieldSchemaService';
@@ -109,7 +109,7 @@ export class DimensionMappingValidator {
         const dataFieldUsage: Record<string, string[]> = {};
 
         for (const [dimension, dataField] of Object.entries(mappings)) {
-            if (!dataField) {
+            if (!dataField || dataField === NO_FIELD) {
                 continue;
             }
 
@@ -154,16 +154,18 @@ export class DimensionMappingValidator {
         const invalidMappings: InvalidTypeMapping[] = [];
         for (const dimension of chart.dimensions) {
             const mappedField = mappings[dimension.name];
-            if (!mappedField || dimension.dataType === 'any') {
+            // count/ratio dimensions take a numeric field, or none (off).
+            const expectedType = requiredFieldType(dimension);
+            if (!mappedField || !expectedType || isDimensionOff(dimension, mappedField)) {
                 continue;
             }
 
             const actualType = fieldTypes[mappedField] ?? 'unknown';
-            if (actualType !== dimension.dataType) {
+            if (actualType !== expectedType) {
                 invalidMappings.push({
                     dimension: dimension.name,
                     dataField: mappedField,
-                    expectedType: dimension.dataType,
+                    expectedType: expectedType as InvalidTypeMapping['expectedType'],
                     actualType,
                 });
             }

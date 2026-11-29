@@ -126,12 +126,16 @@ export class ProfileConfigurationSetting {
             dimensionMappingFile: {
                 area: 'parameters',
                 height: 'lineCount',
-                color: 'complexity'
+                color: 'complexity',
+                windows: 'maxNestingDepth',
+                glow: 'heat'
             },
             dimensionMappingDirectory: {
                 area: 'functionCount',
                 height: 'totalLines',
-                color: 'cyclomaticComplexityNumber'
+                color: 'cyclomaticComplexityNumber',
+                windows: 'highComplexityFunctions',
+                glow: 'heat'
             },
             autoAnalysisDelay: {
                 type: 'RealTime',

@@ -115,6 +115,7 @@ export class DirectoryXRParser {
             const tempHtmlPath = path.join(tempOutputPath, 'index.html');
             const babiaUiConfig = await storage.getXRBabiaUiConfig();
             const fieldTypeMap = await XRFieldSchemaService.getInstance(context).getFieldTypeMap('directory');
+            const fieldKindMap = await XRFieldSchemaService.getInstance(context).getFieldKindMap('directory');
 
             const htmlGenerationResult = await TemplateProcessor.generateXRVisualization(
                 chartType,
@@ -128,6 +129,7 @@ export class DirectoryXRParser {
                     babiaUiVisibleByDefault: babiaUiConfig.visibleByDefault,
                     xrTargetType: 'directory',
                     fieldTypeMap,
+                    fieldKindMap,
                 },
             );
 

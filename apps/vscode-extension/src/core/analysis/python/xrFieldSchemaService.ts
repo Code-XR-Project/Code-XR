@@ -1,6 +1,7 @@
 import { DimensionDataType } from '../../charts/chartModels';
 import type {
     XRFieldDefinition,
+    XRFieldKindMap,
     XRFieldSchema,
     XRFieldTypeMap,
     XRSchemaTargetType,
@@ -13,8 +14,10 @@ const logger = getLogger('XR_FIELD_SCHEMA');
 
 export type {
     XRFieldDefinition,
+    XRFieldKindMap,
     XRFieldSchema,
     XRFieldTypeMap,
+    XRFieldValueKind,
     XRFieldValueType,
     XRSchemaTargetType,
 } from '../../charts/xrFieldModels';
@@ -109,6 +112,10 @@ export class XRFieldSchemaService {
             return fields.filter((field) => field.valueType === 'numeric');
         }
 
+        if (dataType === 'count' || dataType === 'ratio') {
+            return fields.filter((field) => field.valueType === 'numeric' && field.valueKind === dataType);
+        }
+
         if (dataType === 'text') {
             return fields.filter((field) => field.valueType === 'text');
         }
@@ -126,6 +133,18 @@ export class XRFieldSchemaService {
         }
 
         return Object.fromEntries(fields.map((field) => [field.id, field.valueType]));
+    }
+
+    /** The numeric fields' value kinds (count / ratio), for the dimensions that take one kind only. */
+    public async getFieldKindMap(
+        targetType: XRSchemaTargetType,
+        allowCacheFallback: boolean = true,
+    ): Promise<XRFieldKindMap | undefined> {
+        const fields = await this.getFields(targetType, allowCacheFallback);
+        if (!fields) {
+            return undefined;
+        }
+        return Object.fromEntries(fields.flatMap((field) => (field.valueKind ? [[field.id, field.valueKind]] : [])));
     }
 
     private getCachedSchema(targetType: XRSchemaTargetType): XRFieldSchema | undefined {

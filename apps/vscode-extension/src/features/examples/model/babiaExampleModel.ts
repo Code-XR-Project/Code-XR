@@ -44,7 +44,7 @@ export const BABIA_EXAMPLE_LIBRARIES = [
     {
         label: 'BabiaXR',
         name: 'aframe-babia-components',
-        version: '1.3.4',
+        version: '1.5.0',
         license: 'GPL-3.0',
         licenseUrl: 'https://www.gnu.org/licenses/gpl-3.0.html',
         website: 'https://babiaxr.gitlab.io/aframe-babia-components/',

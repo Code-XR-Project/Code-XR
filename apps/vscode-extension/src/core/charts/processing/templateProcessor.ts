@@ -3,7 +3,7 @@ import { chartTemplates } from '../templateCharts';
 import { getVisualizationConfiguration, TemplateVisualizationSettings } from '../getVisualizationConfiguration';
 import { CreateChart } from './placeholders/createChart';
 import { CreateStructure } from './placeholders/createStructure';
-import { XRFieldTypeMap, XRSchemaTargetType } from '../xrFieldModels';
+import { XRFieldKindMap, XRFieldTypeMap, XRSchemaTargetType } from '../xrFieldModels';
 import { buildMappingUiSchema } from './mappingUiSchema';
 import * as fs from 'fs';
 import { getLogger } from '../../../platform/logging/sink';
@@ -16,6 +16,8 @@ interface XRVisualizationGenerationOptions {
     babiaUiVisibleByDefault?: boolean;
     xrTargetType?: XRSchemaTargetType;
     fieldTypeMap?: XRFieldTypeMap;
+    /** The numeric fields' value kinds, for the count/ratio dimensions (boats windows/glow, #383). */
+    fieldKindMap?: XRFieldKindMap;
 }
 
 /**
@@ -260,7 +262,7 @@ export class TemplateProcessor {
                 selectedFieldByDimension[mapping.dimension] = mapping.dataField;
             }
         }
-        const schema = buildMappingUiSchema(chartId, selectedFieldByDimension, isDirectoryAnalysis, options.fieldTypeMap);
+        const schema = buildMappingUiSchema(chartId, selectedFieldByDimension, isDirectoryAnalysis, options.fieldTypeMap, options.fieldKindMap);
         if (!schema) {
             return { componentHtml: '', scriptHtml: '' };
         }

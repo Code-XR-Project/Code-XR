@@ -121,7 +121,11 @@ export function hasMatchingLivePanelFile(data: LivePanelAnalysisData, filePath: 
 }
 
 export function removeDeletedFileFromXRFormat(data: XRAnalysisData, deletedPath: string): boolean {
-    return removeMatchingEntries(data, deletedPath) > 0;
+    const removed = removeMatchingEntries(data, deletedPath) > 0;
+    if (removed) {
+        renormalizeHeat(data);
+    }
+    return removed;
 }
 
 export function removeDeletedFileFromLivePanelFormat(data: LivePanelAnalysisData, deletedPath: string): boolean {
@@ -130,6 +134,22 @@ export function removeDeletedFileFromLivePanelFormat(data: LivePanelAnalysisData
     }
 
     return removeMatchingEntries(data.files, deletedPath) > 0;
+}
+
+/**
+ * `heat` is normalised against the hottest file of the analysis (backend
+ * git_heat.py), so a re-analysis of only the changed files leaves it relative
+ * to that subset: re-derive it from every entry's `recentCommits` (#383).
+ */
+export function renormalizeHeat(entries: AnalysisFileEntry[]): void {
+    const tracked = entries.filter((entry) => typeof entry?.recentCommits === 'number');
+    if (tracked.length === 0) {
+        return;
+    }
+    const peak = Math.max(0, ...tracked.map((entry) => entry.recentCommits as number));
+    for (const entry of tracked) {
+        entry.heat = peak > 0 ? Math.round((Math.max(0, entry.recentCommits as number) / peak) * 1000) / 1000 : 0;
+    }
 }
 
 export function upsertXRFiles(data: XRAnalysisData, entries: AnalysisFileEntry[]): boolean {
@@ -145,6 +165,7 @@ export function upsertXRFiles(data: XRAnalysisData, entries: AnalysisFileEntry[]
         changed = true;
     }
 
+    renormalizeHeat(data);
     return changed;
 }
 
@@ -164,6 +185,7 @@ export function upsertLivePanelFiles(data: LivePanelAnalysisData, entries: Analy
         changed = true;
     }
 
+    renormalizeHeat(data.files);
     return changed;
 }
 

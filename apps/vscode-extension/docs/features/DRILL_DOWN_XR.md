@@ -84,7 +84,8 @@ the IDE imports it as `@codexr/core/drilldown/*`.
 - **Hover preview, pinned cards, facing each viewer.** Resting the pointer
   (mouse or a controller's ray) on a building or a district for 180 ms shows
   its *preview*: title, path and the height, area and colour metrics read
-  from the chart's own mapping, no buttons, and a "Click to pin" hint. It
+  from the chart's own mapping (plus windows and glow on boats when they are
+  mapped and not `none`), no buttons, and a "Click to pin" hint. It
   goes 90 ms after the pointer leaves (the gap between two neighbouring
   buildings, so sliding along the chart swaps it after 60 ms instead of
   flickering). A click *pins* the card: it gets its X and its actions and

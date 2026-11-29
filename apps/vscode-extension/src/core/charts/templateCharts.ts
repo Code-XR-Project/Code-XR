@@ -447,6 +447,20 @@ export const chartTemplates: ChartMetadata[] = [
                 dataType: 'any',
                 required: true,
                 description: 'Field used for boat color grouping (supports numeric or text values)'
+            },
+            {
+                name: 'windows',
+                label: 'Windows',
+                dataType: 'count',
+                required: false,
+                description: 'Whole-count field drawn as that many windows on the building (BabiaXR 1.5.0); none turns them off'
+            },
+            {
+                name: 'glow',
+                label: 'Glow',
+                dataType: 'ratio',
+                required: false,
+                description: 'Field from 0 to 1 used as the building\'s glow, in its own colour (BabiaXR 1.5.0); none turns it off'
             }
         ],
         htmlTemplate: buildChartEntityHtml({
@@ -458,7 +472,9 @@ export const chartTemplates: ChartMetadata[] = [
                                  palette: {{PALETTE}};
                                  area: {{AREA_FIELD}};
                                  height: {{HEIGHT_FIELD}};
-                                 color: {{COLOR_FIELD}}`,
+                                 color: {{COLOR_FIELD}};
+                                 windows: {{WINDOWS_FIELD}};
+                                 glow: {{GLOW_FIELD}}`,
         })
     }
 ];

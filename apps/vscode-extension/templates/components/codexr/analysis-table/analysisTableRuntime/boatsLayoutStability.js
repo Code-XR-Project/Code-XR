@@ -54,6 +54,16 @@
       : null);
   }
 
+  // The boats method that lays the figures out, reading `data.zone_elevation`
+  // synchronously: `generateElements` up to BabiaXR 1.3.x, `updateChart` since
+  // the 1.5.0 rewrite (which still divides zone_elevation by the scale it is
+  // given, the entity's scale.y).
+  function boatsLayoutMethodOf(boats) {
+    if (!boats) { return null; }
+    if (typeof boats.generateElements === 'function') { return 'generateElements'; }
+    return typeof boats.updateChart === 'function' ? 'updateChart' : null;
+  }
+
   var boatsLayoutStabilityDefinition = {
     schema: {
       enabled: { default: true },
@@ -62,6 +72,7 @@
 
     init: function () {
       this.boatsComponent = null;
+      this.layoutMethod = null;
       this.originalGenerateElements = null;
       this.wrappedGenerateElements = null;
       this.layoutDepth = 0;
@@ -88,7 +99,7 @@
       }
       var current = this.el.components && this.el.components['babia-boats'];
       if (current !== this.boatsComponent
-        || (current && current.generateElements !== this.wrappedGenerateElements)) {
+        || (current && current[this.layoutMethod] !== this.wrappedGenerateElements)) {
         this.attachToCurrentBoats();
       }
     },
@@ -107,14 +118,15 @@
 
     attachToCurrentBoats: function () {
       var boats = this.el.components && this.el.components['babia-boats'];
-      if (!boats || typeof boats.generateElements !== 'function') {
+      var method = boatsLayoutMethodOf(boats);
+      if (!method) {
         if (this.boatsComponent && this.boatsComponent !== boats) {
           this.detachFromBoats();
         }
         return false;
       }
       if (boats === this.boatsComponent
-        && boats.generateElements === this.wrappedGenerateElements) {
+        && boats[method] === this.wrappedGenerateElements) {
         return true;
       }
 
@@ -125,7 +137,7 @@
       }
 
       var owner = this;
-      var original = boats.generateElements;
+      var original = boats[method];
       var wrapped = function () {
         if (!owner.data.enabled || owner.layoutDepth > 0) {
           return original.apply(this, arguments);
@@ -151,14 +163,16 @@
       };
 
       this.boatsComponent = boats;
+      this.layoutMethod = method;
       this.originalGenerateElements = original;
       this.wrappedGenerateElements = wrapped;
       boats[BOATS_LAYOUT_STABILITY_OWNER_KEY] = {
         owner: this,
+        method: method,
         original: original,
         wrapped: wrapped
       };
-      boats.generateElements = wrapped;
+      boats[method] = wrapped;
       return true;
     },
 
@@ -168,15 +182,17 @@
         return false;
       }
       var marker = boats[BOATS_LAYOUT_STABILITY_OWNER_KEY];
+      var method = (marker && marker.method) || this.layoutMethod || 'generateElements';
       if (marker && marker.owner === this) {
-        if (boats.generateElements === marker.wrapped) {
-          boats.generateElements = marker.original;
+        if (boats[method] === marker.wrapped) {
+          boats[method] = marker.original;
         }
         delete boats[BOATS_LAYOUT_STABILITY_OWNER_KEY];
-      } else if (boats.generateElements === this.wrappedGenerateElements) {
-        boats.generateElements = this.originalGenerateElements;
+      } else if (boats[method] === this.wrappedGenerateElements) {
+        boats[method] = this.originalGenerateElements;
       }
       this.boatsComponent = null;
+      this.layoutMethod = null;
       this.originalGenerateElements = null;
       this.wrappedGenerateElements = null;
       this.layoutDepth = 0;

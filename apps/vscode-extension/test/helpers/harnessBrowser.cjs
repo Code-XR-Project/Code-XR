@@ -13,7 +13,7 @@ const VENDOR = path.join(__dirname, '..', 'vendor', 'scene-libraries');
 /** [URL pattern, vendored file]: the versions the templates pin. */
 const SCENE_LIBRARIES = [
     [/aframe\.io\/releases\/1\.7\.1\/aframe(?:\.min)?\.js/, 'aframe-1.7.1.min.js'],
-    [/aframe-babia-components@1\.3\.4\//, 'aframe-babia-components-1.3.4.min.js'],
+    [/aframe-babia-components@1\.5\.0\//, 'aframe-babia-components-1.5.0.min.js'],
     [/aframe-extras@v?7\.5\.4\//, 'aframe-extras-7.5.4.min.js'],
     [/aframe-environment-component@1\.5\.0\//, 'aframe-environment-component-1.5.0.min.js'],
     [/aframe-geometry-merger-component@2\.0\.1\//, 'aframe-geometry-merger-component-2.0.1.min.js'],

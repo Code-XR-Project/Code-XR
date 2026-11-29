@@ -115,8 +115,10 @@ export function createConfiguredChartResolver(context: CoreContext): DrillChartR
         const mapping = { ...((kind === 'file' ? await storage.getDimensionMappingFile() : await storage.getDimensionMappingDirectory()) as Record<string, string>) };
         let controllerSchema = null;
         try {
-            const fieldTypeMap = await XRFieldSchemaService.getInstance(context).getFieldTypeMap(kind);
-            controllerSchema = fieldTypeMap ? buildMappingUiSchema(chartId, mapping, kind === 'directory', fieldTypeMap) : null;
+            const schemaService = XRFieldSchemaService.getInstance(context);
+            const fieldTypeMap = await schemaService.getFieldTypeMap(kind);
+            const fieldKindMap = await schemaService.getFieldKindMap(kind);
+            controllerSchema = fieldTypeMap ? buildMappingUiSchema(chartId, mapping, kind === 'directory', fieldTypeMap, fieldKindMap) : null;
         } catch (error) {
             logger.warn(`[CodeXR][DrillDown] No controller schema for ${kind}:`, error);
         }
