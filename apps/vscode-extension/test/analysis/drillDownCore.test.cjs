@@ -415,3 +415,53 @@ test('the wiring makes home current only when the room really leaves the drilled
         project.cleanup();
     }
 });
+
+test('a save while the table is drilled re-analyses in the background and refreshes the drilled view', async () => {
+    const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
+    const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
+    const { analysisUpdateEvents } = out('history', 'analysisUpdateEvents.js');
+    const project = makeProject();
+    const sessionId = `drill-watch-${Date.now()}`;
+    const disposables = [];
+    const published = [];
+    const classicBatches = [];
+    // What the session's watcher registers: the classic refresh, which rewrites data.json and says so.
+    disposables.push(analysisRefreshCoordinator.registerHandler(sessionId, 'single', async (batch) => {
+        classicBatches.push(batch);
+        analysisUpdateEvents.emit({ sessionId, targetPath: project.root, updatedAt: new Date().toISOString() });
+    }));
+    try {
+        const slot = wireDrillDown({
+            enabled: true,
+            session: { targetType: 'directory', targetPath: project.root, isDeep: true, savedFilesPath: project.root, filesToHash: [] },
+            sessionId,
+            staticRoot: path.join(project.root, '.static'),
+            context: {},
+            publish: (entity) => published.push(entity),
+            activate: (mode) => { analysisRefreshCoordinator.changeActiveMode(sessionId, mode); },
+            disposables,
+            analyzer: fakeAnalyzer(),
+            readSessionSeed: () => null,
+            resolveChart: async () => ({ chartId: 'boats', mapping: {} }),
+            workspaceFolders: [project.root],
+        });
+        await slot.service.open('src', 'directory');
+        assert.equal(analysisRefreshCoordinator.getViewState(sessionId).mode, 'drill-down');
+        const before = published.length;
+
+        const edited = path.join(project.root, 'src', 'a.ts');
+        analysisRefreshCoordinator.publishChanges(sessionId, { changedFiles: [edited], addedFiles: [], removedFiles: [] });
+        await new Promise((resolve) => setTimeout(resolve, 700));
+
+        assert.equal(classicBatches.length, 1, 'the classic refresh ran although the drilled view is the active one');
+        assert.deepEqual(classicBatches[0].changedFiles, [edited]);
+        assert.ok(published.length > before, 'the drilled view was published again');
+        assert.equal(published.at(-1).target.relativePath, 'src', 'still on the drilled folder');
+        assert.equal(published.at(-1).atHome, false);
+        releaseDrillDown(slot);
+    } finally {
+        disposables.forEach((dispose) => dispose());
+        analysisRefreshCoordinator.disposeSession(sessionId);
+        project.cleanup();
+    }
+});
