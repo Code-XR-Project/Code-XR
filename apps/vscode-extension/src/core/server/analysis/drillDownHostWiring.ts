@@ -2,7 +2,8 @@
  * Drill-down on an analysis server (#335): one DrillDownService per XR
  * session, analysing with the session's own Python runner and drawing with
  * the user's configured chart defaults. No session, server or watcher is
- * created for a drilled target; its dataset is a file under the static root.
+ * created for a drilled target; its dataset is a file under the static root,
+ * refreshed when the session's own watcher sees a change (even while drilled).
  *
  * Kept out of AnalysisFeatureHost so the host only holds one slot for it.
  */
@@ -161,6 +162,16 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
         },
         activate: input.activate,
     });
+    // The session's watcher publishes each change to the refresh coordinator,
+    // which runs only the ACTIVE mode's handler. While the table is drilled
+    // that mode is 'drill-down', so without a handler of our own a save would
+    // wait until the room went home: run the classic refresh in the
+    // background instead (data.json, hashes, the seed). It emits the update
+    // event below, which refreshes the drilled view; the classic chart, parked
+    // meanwhile, picks the new data up from its mode revision when shown again.
+    const unregisterRefresh = analysisRefreshCoordinator.registerHandler(input.sessionId, 'drill-down', async () => {
+        await analysisRefreshCoordinator.refreshMode(input.sessionId, 'single');
+    });
     let timer: NodeJS.Timeout | null = null;
     const unsubscribe = analysisUpdateEvents.on((event) => {
         if (event.sessionId !== input.sessionId) {
@@ -186,7 +197,7 @@ export function wireDrillDown(input: DrillDownWiringInput): DrillDownSlot {
             service.noteHomeShown();
         }
     });
-    input.disposables.push(unsubscribe, unsubscribeView, () => {
+    input.disposables.push(unregisterRefresh, unsubscribe, unsubscribeView, () => {
         if (timer) {
             clearTimeout(timer);
         }
