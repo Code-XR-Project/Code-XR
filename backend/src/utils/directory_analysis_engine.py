@@ -14,6 +14,7 @@ from babia_path_utils import normalize_output_paths
 from directory_scan_utils import filter_explicit_files_for_analysis, scan_directory_files_for_analysis
 from file_analysis_engine import build_file_snapshot
 from file_metric_summary import build_file_metric_summary
+from git_heat import normalize_heat, recent_commit_counts
 from progress_logger import emit_directory_progress
 
 ProgressCallback = Callable[[int, int, str], None]
@@ -60,7 +61,17 @@ def analyze_directory_entries(
         snapshot = build_file_snapshot(file_path)
         entries.append(build_file_metric_summary(snapshot, file_path, relative_path))
 
+    add_file_heat(entries, files_to_analyze)
     return entries
+
+
+def add_file_heat(entries: list[dict[str, object]], files: list[str]) -> None:
+    """`recentCommits` and `heat` (0-1, against the hottest file here) on every entry (git_heat)."""
+    counts = recent_commit_counts(files)
+    commits = [counts.get(path, 0) for path in files]
+    for entry, recent, heat in zip(entries, commits, normalize_heat(commits)):
+        entry['recentCommits'] = recent
+        entry['heat'] = heat
 
 
 def run_directory_analysis(

@@ -4,9 +4,9 @@
  * generator embeds it (TemplateProcessor.buildBabiaUiPlaceholders) and the
  * drill-down hands it to a scene drilled into the other kind (#333).
  */
-import { ChartMetadata, DimensionDataType, DimensionValueRule } from '../chartModels';
+import { ChartMetadata, DimensionDataType, DimensionValueRule, NO_FIELD } from '../chartModels';
 import { chartTemplates } from '../templateCharts';
-import { XRFieldTypeMap, XRSchemaTargetType } from '../xrFieldModels';
+import { XRFieldKindMap, XRFieldTypeMap, XRSchemaTargetType } from '../xrFieldModels';
 
 /** One dimension row of the mapping UI: its candidate fields, the current one first. */
 export interface MappingUiDimension {
@@ -24,6 +24,9 @@ interface SchemaFieldPools {
     numericFields: string[];
     textFields: string[];
     anyFields: string[];
+    /** Numeric fields holding whole counts / values from 0 to 1 (the schema's valueKind). */
+    countFields: string[];
+    ratioFields: string[];
 }
 
 
@@ -47,6 +50,9 @@ const DIRECTORY_PREFERRED_FIELDS: Record<string, string[]> = {
     heightmap: ['totalLines', 'codeLines', 'functionCount'],
     key: ['fileName', 'relativePath', 'language'],
     value: ['totalLines', 'functionCount', 'codeLines'],
+    // Epic #383: one window per risky function, glow for the hottest files.
+    windows: ['highComplexityFunctions'],
+    glow: ['heat'],
 };
 
 /**
@@ -69,14 +75,20 @@ const FILE_PREFERRED_FIELDS: Record<string, string[]> = {
     heightmap: ['lineCount', 'spanLines', 'complexity'],
     key: ['functionName', 'fileName'],
     value: ['lineCount', 'complexity', 'parameters'],
+    // Epic #383: one window per nesting level, glow for the hottest functions.
+    windows: ['maxNestingDepth'],
+    glow: ['heat'],
 };
 
-function buildSchemaFieldPools(fieldTypeMap: XRFieldTypeMap): SchemaFieldPools {
+function buildSchemaFieldPools(fieldTypeMap: XRFieldTypeMap, fieldKindMap: XRFieldKindMap = {}): SchemaFieldPools {
     const schemaFieldEntries = Object.entries(fieldTypeMap);
+    const numericFields = schemaFieldEntries.filter(([, fieldType]) => fieldType === 'numeric').map(([fieldName]) => fieldName);
     return {
-        numericFields: schemaFieldEntries.filter(([, fieldType]) => fieldType === 'numeric').map(([fieldName]) => fieldName),
+        numericFields,
         textFields: schemaFieldEntries.filter(([, fieldType]) => fieldType === 'text').map(([fieldName]) => fieldName),
         anyFields: schemaFieldEntries.map(([fieldName]) => fieldName),
+        countFields: numericFields.filter((fieldName) => fieldKindMap[fieldName] === 'count'),
+        ratioFields: numericFields.filter((fieldName) => fieldKindMap[fieldName] === 'ratio'),
     };
 }
 
@@ -89,6 +101,14 @@ function candidateFieldsFor(dataType: DimensionDataType, pools: SchemaFieldPools
     const { numericFields, textFields, anyFields } = pools;
     if (dataType === 'numeric') {
         return numericFields;
+    }
+    // Optional, and only one kind of number (babia-boats windows: one window
+    // per unit; glow: an emissive intensity from 0 to 1). `none` turns it off.
+    if (dataType === 'count') {
+        return [NO_FIELD, ...pools.countFields];
+    }
+    if (dataType === 'ratio') {
+        return [NO_FIELD, ...pools.ratioFields];
     }
     return dataType === 'text' && textFields.length > 0 ? textFields : anyFields;
 }
@@ -205,12 +225,13 @@ export function buildMappingUiSchema(
     selectedFields: Readonly<Record<string, string>>,
     isDirectoryAnalysis: boolean,
     fieldTypeMap: XRFieldTypeMap,
+    fieldKindMap?: XRFieldKindMap,
 ): MappingUiSchema | null {
     const chartMetadata = chartTemplates.find((chart) => chart.id === chartId);
     if (!chartMetadata) {
         return null;
     }
-    const pools = buildSchemaFieldPools(fieldTypeMap);
+    const pools = buildSchemaFieldPools(fieldTypeMap, fieldKindMap);
     const selected = new Map(Object.entries(selectedFields).filter(([, field]) => !!field));
     const { availableCharts, dimensionsByChart, defaultMappingsByChart } = buildChartCatalog(chartId, selected, isDirectoryAnalysis, pools);
     const dimensions = buildDimensionsForChart(chartMetadata, selected, pools);
@@ -225,4 +246,26 @@ export function buildMappingUiSchema(
         dimensionsByChart,
         defaultMappingsByChart,
     };
+}
+
+/**
+ * The mapping with every optional count/ratio dimension of the chart filled
+ * (epic #383): a mapping saved before babia-boats had windows and glow gets
+ * the analysis kind's defaults, and a missing default turns the dimension off
+ * (`none`). Dimensions the mapping already names are left alone.
+ */
+export function withOptionalDimensionDefaults(
+    chartId: string,
+    mapping: Readonly<Record<string, string>>,
+    isDirectoryAnalysis: boolean,
+): Record<string, string> {
+    const chart = chartTemplates.find((candidate) => candidate.id === chartId);
+    const filled: Record<string, string> = { ...mapping };
+    const preferred = isDirectoryAnalysis ? DIRECTORY_PREFERRED_FIELDS : FILE_PREFERRED_FIELDS;
+    for (const dimension of chart?.dimensions ?? []) {
+        if ((dimension.dataType === 'count' || dimension.dataType === 'ratio') && !filled[dimension.name]) {
+            filled[dimension.name] = preferred[dimension.name]?.[0] ?? NO_FIELD;
+        }
+    }
+    return filled;
 }

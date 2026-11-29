@@ -13,7 +13,7 @@ aborts every other external request, so a harness never touches the network.
 | File | Package (npm) | Served for | License |
 |---|---|---|---|
 | `aframe-1.7.1.min.js` | `aframe@1.7.1` `dist/aframe-v1.7.1.min.js` | `aframe.io/releases/1.7.1/aframe(.min).js` | MIT |
-| `aframe-babia-components-1.3.4.min.js` | `aframe-babia-components@1.3.4` `dist/` | `unpkg.com/aframe-babia-components@1.3.4/...` | GPL-3.0 |
+| `aframe-babia-components-1.5.0.min.js` | `aframe-babia-components@1.5.0` `dist/` | `unpkg.com/aframe-babia-components@1.5.0/...` | GPL-3.0 |
 | `aframe-extras-7.5.4.min.js` | `aframe-extras@7.5.4` `dist/` | `cdn.jsdelivr.net/gh/{c-frame,donmccurdy}/aframe-extras@...7.5.4/...` | MIT |
 | `aframe-environment-component-1.5.0.min.js` | `aframe-environment-component@1.5.0` `dist/` | `unpkg.com/aframe-environment-component@1.5.0/...` | MIT |
 | `aframe-geometry-merger-component-2.0.1.min.js` | `aframe-geometry-merger-component@2.0.1` `dist/` | `unpkg.com/aframe-geometry-merger-component@2.0.1/...` | MIT |

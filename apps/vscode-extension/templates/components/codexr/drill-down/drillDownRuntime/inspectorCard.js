@@ -140,8 +140,10 @@
     if (!raw || Array.isArray(raw.children)) { return []; }
     var mapping = chart?.getAttribute?.('babia-boats');
     if (!mapping || typeof mapping !== 'object') { return []; }
-    return [['height', mapping.height], ['area', mapping.area], ['color', mapping.color]]
-      .filter(function (pair) { return pair[1] && raw[pair[1]] !== undefined && raw[pair[1]] !== null; })
+    // windows/glow (BabiaXR 1.5.0) only when mapped: `none` names no field.
+    return [['height', mapping.height], ['area', mapping.area], ['color', mapping.color],
+      ['windows', mapping.windows], ['glow', mapping.glow]]
+      .filter(function (pair) { return pair[1] && pair[1] !== 'none' && raw[pair[1]] !== undefined && raw[pair[1]] !== null; })
       .map(function (pair) { return compact(pair[1], 28) + ' (' + pair[0] + '): ' + formatMetric(raw[pair[1]]); });
   }
 

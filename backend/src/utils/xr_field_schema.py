@@ -26,6 +26,35 @@ def _numeric_field(field_id: str, label: str, description: str) -> Dict[str, str
     }
 
 
+# Epic #383: what kind of number a numeric field holds, for the chart
+# dimensions that only accept one kind. babia-boats `windows` draws one window
+# per unit, so it takes whole counts; `glow` is an emissive intensity, so it
+# takes values from 0 to 1. Fields not listed carry no `valueKind`.
+COUNT_FIELD_IDS = frozenset({
+    "lineCount", "spanLines", "complexity", "parameters", "maxNestingDepth", "cognitiveComplexity", "recentLines",
+    "totalLines", "codeLines", "commentLines", "blankLines", "classCount", "functionCount", "maxComplexity",
+    "highComplexityFunctions", "criticalComplexityFunctions", "maxFunctionParameters", "maxFunctionLines",
+    "maxFunctionNestingDepth", "maxCognitiveComplexity", "recentCommits",
+})
+RATIO_FIELD_IDS = frozenset({"heat", "commentRatio", "codeRatio", "blankRatio"})
+
+
+def _with_value_kind(field: Dict[str, str]) -> Dict[str, str]:
+    if field["valueType"] != "numeric":
+        return field
+    if field["id"] in COUNT_FIELD_IDS:
+        return {**field, "valueKind": "count"}
+    if field["id"] in RATIO_FIELD_IDS:
+        return {**field, "valueKind": "ratio"}
+    return field
+
+
+_HEAT_DESCRIPTION = (
+    "How hot it is right now, 0-1: recent git activity (the 90 days before the last commit, plus uncommitted "
+    "changes) over the hottest one in this analysis. 0 without git."
+)
+
+
 # Epic #219: metrics added on top of the original contract. They are only ever
 # ADDITIONAL keys: every older field keeps its id, type and meaning. One list
 # per level, so the engines and the schema cannot drift apart.
@@ -93,6 +122,9 @@ XR_FILE_FIELDS: List[Dict[str, str]] = [
     _text_field("filePath", "File Path", "Normalized file path for the analyzed file."),
     _text_field("fileName", "File Name", "Analyzed file name."),
     _text_field("treePath", "Tree Path", "Synthetic hierarchy used by BabiaXR boats."),
+    _numeric_field("recentLines", "Recent Lines",
+                   "Lines of the function last changed in the 90 days before the last commit, or not committed yet."),
+    _numeric_field("heat", "Heat", _HEAT_DESCRIPTION),
 ]
 
 
@@ -123,6 +155,9 @@ XR_DIRECTORY_FIELDS: List[Dict[str, str]] = [
     _numeric_field("maxFunctionNestingDepth", "Max Function Nesting Depth", "Maximum nesting depth across functions."),
     *FILE_METRIC_FIELDS,
     _numeric_field("fileSizeBytes", "File Size (Bytes)", "File size in bytes."),
+    _numeric_field("recentCommits", "Recent Commits",
+                   "Commits that touched the file in the 90 days before the last commit (+1 if it has uncommitted changes)."),
+    _numeric_field("heat", "Heat", _HEAT_DESCRIPTION),
 ]
 
 
@@ -140,7 +175,7 @@ def get_xr_schema(target_type: str) -> Dict[str, Any]:
         "schemaVersion": XR_SCHEMA_VERSION,
         "analysisMode": "xr",
         "targetType": target_type,
-        "fields": [field.copy() for field in XR_FIELDS_BY_TARGET[target_type]],
+        "fields": [_with_value_kind(field.copy()) for field in XR_FIELDS_BY_TARGET[target_type]],
     }
 
 

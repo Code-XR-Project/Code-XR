@@ -18,7 +18,7 @@ from file_analysis_engine import build_file_payload, build_file_snapshot
 def analyze_file_for_xr(file_path):
     print(json.dumps({'debug': f'XR_ANALYSIS: Starting XR analysis for {file_path}'}), file=sys.stderr)
     snapshot = build_file_snapshot(file_path)
-    payload = build_file_payload(file_path, snapshot)
+    payload = build_file_payload(file_path, snapshot, with_heat=True)
     print(json.dumps({'debug': f'XR_ANALYSIS: Generated {len(payload)} XR function records'}), file=sys.stderr)
     return payload
 

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { CodeAnalysisTreeItem } from '../../views/analysisItems';
 import { AnalysisConfigurationStorage } from '../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { chartTemplates } from '../../../../core/charts/templateCharts';
-import { ChartDimension, ChartMetadata } from '../../../../core/charts/chartModels';
+import { ChartDimension, ChartMetadata, NO_FIELD } from '../../../../core/charts/chartModels';
 import { DimensionMappingValidator } from './dimension-mapping-file/dimensionMappingValidator';
 import { XRFieldDefinition, XRFieldSchemaService, XRSchemaTargetType } from '../../../../core/analysis/python/xrFieldSchemaService';
 
@@ -130,12 +130,7 @@ export class SharedDimensionMappingSettingCore {
             fieldId: field.id,
         }));
 
-        quickPickItems.unshift({
-            label: '$(clear-all) Clear mapping',
-            description: 'Remove the mapping for this dimension',
-            detail: dimension.required ? 'Required dimensions must be remapped before launching XR.' : 'This optional dimension will not be mapped.',
-            fieldId: '',
-        });
+        quickPickItems.unshift(this.getClearItem(dimension, currentMapping));
 
         const selection = await vscode.window.showQuickPick(quickPickItems, {
             title: `Map ${dimension.label}`,
@@ -156,7 +151,7 @@ export class SharedDimensionMappingSettingCore {
             return;
         }
 
-        const conflictDimension = Object.keys(currentMappings).find(
+        const conflictDimension = selection.fieldId === NO_FIELD ? undefined : Object.keys(currentMappings).find(
             (key) => key !== dimension.name && currentMappings[key] === selection.fieldId,
         );
 
@@ -249,7 +244,7 @@ export class SharedDimensionMappingSettingCore {
         mappedLabel: string,
         hasMapping: boolean,
     ): string {
-        const typeStr = dimension.dataType === 'numeric' ? 'numerical only' : 'any value';
+        const typeStr = { numeric: 'numerical only', count: 'whole counts only', ratio: 'values from 0 to 1 only', text: 'text', any: 'any value' }[dimension.dataType] ?? 'any value';
         const requiredStr = dimension.required ? 'Required' : 'Optional';
         const mappingStr = hasMapping ? `Currently mapped to: ${mappedLabel}.` : 'Click to configure mapping.';
         return `(${typeStr}) • ${requiredStr} • ${dimension.description} ${mappingStr}`;
@@ -279,6 +274,25 @@ export class SharedDimensionMappingSettingCore {
         }
 
         return new vscode.ThemeIcon('symbol-field', new vscode.ThemeColor('charts.purple'));
+    }
+
+    /** The first entry of the field picker: clear the mapping, or `none` for a count/ratio dimension. */
+    private getClearItem(dimension: ChartDimension, currentMapping?: string): vscode.QuickPickItem & { fieldId: string } {
+        if (dimension.dataType === 'count' || dimension.dataType === 'ratio') {
+            // An empty mapping would be refilled with the default: `none` keeps it off.
+            return {
+                label: '$(circle-slash) None',
+                description: 'Turn this dimension off',
+                detail: currentMapping === NO_FIELD ? 'Currently selected' : 'No windows / no glow',
+                fieldId: NO_FIELD,
+            };
+        }
+        return {
+            label: '$(clear-all) Clear mapping',
+            description: 'Remove the mapping for this dimension',
+            detail: dimension.required ? 'Required dimensions must be remapped before launching XR.' : 'This optional dimension will not be mapped.',
+            fieldId: '',
+        };
     }
 
     private getFieldDetail(field: XRFieldDefinition, currentMapping?: string): string {

@@ -27,10 +27,18 @@
   - Cards turn to face whoever opened them: in a shared room each person sees their own cards facing them.
   - Also from the editor: **Code-XR: Analyze in XR Scene** on a file or folder (explorer, editor and tab menus) switches the running scenes to it.
 - **One person, many views.** The XR scene open on your own computer, in a browser tab or in the Code-XR IDE, is one person in the room: one avatar for your guests, and one camera. Move in any view and the others follow; a view opened later starts where you are. Guests through remote access or the LAN stay separate people.
+- **Windows and glow on the boats chart (BabiaXR 1.5.0).** Two more metrics on every boats chart, in the classic analysis and in the drilled views.
+  - Windows: a whole count drawn as windows on each building. Files: high-complexity functions. Functions: maximum nesting depth.
+  - Glow: how much the building lights up, from 0 to 1. Files and functions: heat.
+  - Heat is new in the analyzer: how much a file or a function changed in the 90 days before the repository's last commit, from 0 to 1 within the analysis (the hottest is 1). Uncommitted changes count as the hottest. Files count commits, functions count recently changed lines. Without git, heat is 0 and nothing glows.
+  - The mapping controller and the settings offer, for each one, only the fields of the kind BabiaXR accepts (counts for windows, 0-1 ratios for glow), plus None to turn it off.
+  - Mappings saved before this release get the new defaults; a None you chose stays.
+  - The preview and pinned cards also list windows and glow.
 - **Code-XR's own city chart.** Agent Flow draws the project with a new chart modeled on BabiaXR's boats layout, so the agents and their work are part of the chart.
 
 #### Changed
 
+- **BabiaXR updated from 1.3.4 to 1.5.0** in every scene, example and test page, in the extension and the IDE.
 - **One realtime layer: live updates moved from Server-Sent Events to WebSocket.** Every realtime channel of an analysis server is now a WebSocket.
   - Live reload of XR scenes and DOM pages, and LivePanel updates, use the new live channel (`/codexr-live`). The collaboration room keeps `/codexr-room`.
   - Live reload now also works through Cloudflare remote access, which does not support SSE.
