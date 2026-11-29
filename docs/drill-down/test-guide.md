@@ -41,8 +41,9 @@ Each step says what to do and what you should see. About 10 minutes.
 ## 4. Only what changed is analysed
 
 1. Drill into a file (step 2). Go Back, then Forward to the same file: *up to date, nothing analysed* (from the cache).
-2. Edit that file in VS Code and save. The drilled view refreshes on its own within a second.
-3. Drill into a folder that is **outside** the analysed folder but inside the workspace (analyse `src/` only, then press the project crumb): the first time a loading card appears over the table (*Analyzing folder ...*, with the elapsed time) and the line says *X reused, Y analysed*. Jump there again: nothing is analysed.
+2. Stay drilled into that file, edit one of its functions (or add one) and save. Within a few seconds (the auto-analysis delay of the settings) the functions redraw with the change, and you stay on the file.
+3. Go up to its folder, edit another file of that folder and save: the folder's city redraws (that building changes height), still on the folder. Press **Home**: the classic city has the change too.
+4. Drill into a folder that is **outside** the analysed folder but inside the workspace (analyse `src/` only, then press the project crumb): the first time a loading card appears over the table (*Analyzing folder ...*, with the elapsed time) and the line says *X reused, Y analysed*. Jump there again: nothing is analysed.
 
 ## 5. Shared room
 
@@ -64,6 +65,7 @@ Each step says what to do and what you should see. About 10 minutes.
 
 - The cards need a chart that marks its elements (boats, the default). With a flat chart the drilled data still draws, but hover and clicks open no card.
 - Open in editor only reaches files inside the analysed folder.
+- Saves refresh a drilled view only inside the analysed folder: the session's watcher does not watch a folder drilled outside it.
 
 ## Screenshots
 
