@@ -49,7 +49,7 @@ export interface SmokeProbe {
     readonly editorStatus: string;
     /** #169: Ctrl/Cmd+K Z toggled zen mode, the side-bar sash resized it from the keyboard and the size was saved, the active activity item hid the side bar. */
     readonly layout: { readonly zen: boolean; readonly resized: boolean; readonly saved: boolean; readonly sideBarToggled: boolean };
-    /** #167: a click opened a preview that the next click replaced, a double click kept it, Ctrl+PageDown cycled, the session was saved, the tab menu closed all. */
+    /** #167: a click opened a preview that the next click replaced, a double click kept it, the next-editor key cycled, the session was saved, the tab menu closed all. */
     readonly tabs: { readonly previewReplaced: boolean; readonly kept: boolean; readonly cycled: boolean; readonly sessionSaved: boolean; readonly closedAll: boolean };
     /** #18: the Settings view changed the editor font size (stored by the main process, applied to Monaco), and its reset undid it. */
     readonly settings: { readonly listed: boolean; readonly applied: boolean; readonly reset: boolean };
@@ -284,7 +284,11 @@ const RENDERER_PROBE = `(async () => {
         explorerRow('README.md').click();
         await waitFor(() => tabOf('README.md')?.getAttribute('aria-selected') === 'true');
         const order = tabPaths();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', code: 'PageDown', ctrlKey: true, bubbles: true, cancelable: true }));
+        // Next editor: Ctrl+PageDown, or Cmd+Alt+Right on macOS (VS Code's keys per OS, CI14).
+        const nextEditorKey = isMacProbe
+            ? { key: 'ArrowRight', code: 'ArrowRight', metaKey: true, altKey: true }
+            : { key: 'PageDown', code: 'PageDown', ctrlKey: true };
+        window.dispatchEvent(new KeyboardEvent('keydown', { ...nextEditorKey, bubbles: true, cancelable: true }));
         const activeAfter = document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]')?.getAttribute('data-path');
         tabsProbe.cycled = activeAfter === order[(order.indexOf('README.md') + 1) % order.length];
         await new Promise((r) => setTimeout(r, 450));
