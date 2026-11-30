@@ -14,6 +14,7 @@ import type { ViewRequest } from '../shared/extensionViewsProtocol.ts';
 import type { WebviewWorkbenchEvent } from '../shared/extensionWebviewProtocol.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsChangedEvent, type ExtensionLogEvent, type GalleryQuery } from '../shared/extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugEvent, type DebugStepKind } from '../shared/debug.ts';
+import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type SceneClosedEvent, type ServerAction, type ServersSnapshot } from '../shared/codexr.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspDiagnosticsEvent, type LspLanguage, type LspRequestMethod } from '../shared/lsp.ts';
 
 const KNOWN_COMMANDS: ReadonlySet<string> = new Set(IDE_COMMANDS);
@@ -211,6 +212,15 @@ const api: CodeXRApi = Object.freeze({
         setUp: () => ipcRenderer.invoke(IPC_CHANNELS.pythonSetUp),
         remove: () => ipcRenderer.invoke(IPC_CHANNELS.pythonRemove),
         onDidChangeStatus: (listener: (status: PythonEnvStatus) => void) => subscribe(IPC_EVENTS.pythonStatusChanged, listener),
+    }),
+    // #392: the Code-XR view. Servers and participants are named by the ids of a snapshot; main looks them up again.
+    codexr: Object.freeze({
+        servers: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrServers),
+        serverAction: (serverId: string, action: ServerAction) => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrServerAction, serverId, action),
+        removeParticipant: (serverId: string, peerId: string) => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrRemoveParticipant, serverId, peerId),
+        stopAllServers: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrStopAllServers),
+        onDidChangeServers: (listener: (snapshot: ServersSnapshot) => void) => subscribe(CODEXR_IPC_EVENTS.codexrServersChanged, listener),
+        onDidCloseScene: (listener: (event: SceneClosedEvent) => void) => subscribe(CODEXR_IPC_EVENTS.codexrSceneClosed, listener),
     }),
     analysis: Object.freeze({
         analyseProject: (kind: ProjectAnalysisKind, options?: { readonly auto?: boolean }) =>

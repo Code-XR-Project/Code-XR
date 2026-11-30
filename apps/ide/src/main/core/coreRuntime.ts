@@ -8,6 +8,7 @@ import { IPC_EVENTS, type HostNotification, type ProgressEvent } from '../../sha
 import { createElectronHost } from './electronHost.ts';
 import { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { AnalysisService } from '../analysis/analysisService.ts';
+import { ServersService } from '../codexr/serversService.ts';
 import { FunctionMetricsService } from '../problems/functionMetricsService.ts';
 import { installRoot as extensionInstallRoot } from '../appIcon.ts';
 import { setSceneLibrariesDir } from '../analysis/sceneView.ts';
@@ -27,6 +28,8 @@ export interface CoreServices {
     readonly cloudflared: CloudflaredService;
     /** #173: the per-function metrics of each window's analysed folder (the Problems panel). */
     readonly metrics: FunctionMetricsService;
+    /** #397: the running servers and their participants (the Code-XR view). */
+    readonly servers: ServersService;
 }
 
 /** Disposed when the app quits: what the core registered (collaboration profiles...). */
@@ -66,6 +69,7 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
     setSceneLibrariesDir(path.join(installRoot, 'test', 'vendor', 'scene-libraries'));
     const metrics = new FunctionMetricsService(python);
     const analysis = new AnalysisService(python, subscriptions, { sceneOpened: (contents, folder) => metrics.analyse(contents, folder) });
+    const servers = new ServersService(analysis, subscriptions);
     const cloudflared = new CloudflaredService({ globalStorageUri: { fsPath: storageDir }, globalState: getHost().globalState });
     // #139: a window that opens another folder stops serving the old one's scene.
     setFolderChangeListener((contents, root) => {
@@ -77,7 +81,7 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
             disposable.dispose();
         }
     });
-    return { python, analysis, cloudflared, metrics };
+    return { python, analysis, cloudflared, metrics, servers };
 }
 
 function broadcast(event: string, payload: unknown): void {

@@ -6,6 +6,7 @@ import { createAnalysisRunView } from './analysisRunView.ts';
 import { createScenePanel } from './scenePanel.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
+import { createServersSection } from './codexr/serversSection.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
 import { createTaskRunner } from './taskRunner.ts';
@@ -57,7 +58,7 @@ import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
-import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SettingsReport, WatchedEntry } from '../shared/api.ts';
+import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
 
 const root = document.getElementById('app');
 if (!root) {
@@ -1127,7 +1128,13 @@ function showCodeXr(section?: CodeXrSectionId): void {
 }
 workbench.onPythonStatusClick(() => showCodeXr('python'));
 codexrView.section('scene').body.append(el('p', { className: 'muted small codexr-empty', text: 'No scene is open. Analyse the project above: its scene opens beside the code.' }));
-codexrView.section('servers').body.append(el('p', { className: 'muted small codexr-empty', text: 'No server is running. Each analysis is served by its own local server.' }));
+// #397 (CI5): the running servers and who is connected to each.
+createServersSection(codexrView.section('servers'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+    rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
+});
 codexrView.section('analyses').body.append(el('p', { className: 'muted small codexr-empty', text: 'No analysis is running.' }));
 codexrView.section('settings').body.append(el('p', { className: 'muted small codexr-empty', text: 'Server and collaboration settings.' }));
 
@@ -1159,7 +1166,19 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
     },
     onError: (message) => workbench.setStatus(message),
 });
-api.analysis.onDidOpenScene((scene) => scenePanel.show(scene));
+/** The scene this window shows, until it closes. */
+let openScene: SceneInfo | null = null;
+api.analysis.onDidOpenScene((scene) => {
+    openScene = scene;
+    scenePanel.show(scene);
+});
+// #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
+api.codexr.onDidCloseScene((event) => {
+    if (openScene?.url === event.url) {
+        openScene = null;
+        scenePanel.close();
+    }
+});
 // #16: "Open in editor" on a dependency-graph node, a LivePanel row. The
 // path was resolved and checked against the open folder by the main process.
 api.analysis.onDidRequestOpenInEditor(({ path, line }) => {

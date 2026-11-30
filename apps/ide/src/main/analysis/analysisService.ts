@@ -18,6 +18,7 @@ import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServ
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { AUTO_START_MODES, FILE_ANALYSIS_KINDS, IPC_EVENTS, type AnalysisKind, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type FileAnalysisKind, type ProjectAnalysisKind, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneShareEvent, type SceneShareState } from '../../shared/api.ts';
+import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type StopAllResult } from '../../shared/codexr.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { resolveInWorkspace } from '../workspace/workspacePath.ts';
@@ -120,6 +121,10 @@ export class AnalysisService {
         subscriptions.push(getActiveServerRegistry().onRegistryChange((event) => {
             if (event.serverId && (event.type === 'serverUpdated' || event.type === 'serverRemoved')) {
                 this.publishShare(event.serverId);
+            }
+            // #397: a server stopped from the Code-XR view (or anywhere else) takes its scene with it.
+            if (event.serverId && event.type === 'serverRemoved') {
+                this.forgetScenesOf(event.serverId);
             }
         }));
         ServerControl.initialize(this.context);
@@ -346,13 +351,33 @@ export class AnalysisService {
      */
     async shareScene(win: BrowserWindow): Promise<SceneShareState> {
         const scene = this.liveScene(win);
+        const { serverId } = scene;
+        this.sendShare(win.webContents, scene, { status: 'starting' });
+        const state = await this.shareServer(serverId);
+        // The scene may have gone while cloudflared started (folder changed,
+        // window closed): a tunnel to a server nobody shows is stopped at once.
+        if (this.scenes.get(win.webContents.id)?.serverId !== serverId) {
+            await this.stopTunnel(serverId);
+            return STOPPED;
+        }
+        return state;
+    }
+
+    /**
+     * #397: shares one running server through a Cloudflare quick tunnel (the
+     * Code-XR view's Servers section), with the same one-request policy as a
+     * scene's header (`startShareOnce`). The id comes from a snapshot the main
+     * process made; a server that is gone is refused.
+     */
+    async shareServer(serverId: string): Promise<SceneShareState> {
         const manager = RemoteAccessManager.getInstance();
         if (!manager) {
             throw new Error('Remote access is not available.');
         }
         await this.ready;
-        const { serverId } = scene;
-        this.sendShare(win.webContents, scene, { status: 'starting' });
+        if (!getActiveServerRegistry().getServer(serverId)) {
+            throw new Error('This server is no longer running.');
+        }
         let state: SceneShareState;
         try {
             state = await this.launches.run(() => startShareOnce({
@@ -363,15 +388,70 @@ export class AnalysisService {
             this.publishShare(serverId);
             throw error;
         }
-        // The scene may have gone while cloudflared started (folder changed,
-        // window closed): a tunnel to a server nobody shows is stopped at once.
-        const current = this.scenes.get(win.webContents.id);
-        if (!getActiveServerRegistry().getServer(serverId) || current?.serverId !== serverId) {
+        // The server may have stopped while cloudflared started.
+        if (!getActiveServerRegistry().getServer(serverId)) {
             await this.stopTunnel(serverId);
             return STOPPED;
         }
         this.publishShare(serverId);
         return state;
+    }
+
+    /** #397: stops sharing one server and revokes its remote sessions. */
+    async stopSharingServer(serverId: string): Promise<void> {
+        await this.stopTunnel(serverId);
+        this.publishShare(serverId);
+    }
+
+    /** #397: opens a running server's scene in the system browser, signed in as the person (only ever a local Code-XR server). */
+    async openServerInBrowser(serverId: string, openExternal: (url: string) => Promise<void>): Promise<void> {
+        const server = getActiveServerRegistry().getServer(serverId);
+        if (!server) {
+            throw new Error('This server is no longer running.');
+        }
+        if (!localSceneOrigin(server.url)) {
+            throw new Error('This server is not served locally.');
+        }
+        await openExternal(authenticatedSceneUrl(serverId, server.url));
+    }
+
+    /**
+     * #397: stops one server (its tunnel first, as the extension does). A
+     * window showing its scene closes it (`forgetScenesOf`, on the registry's
+     * removal). False when it did not shut down cleanly or was already gone.
+     */
+    async stopServer(serverId: string): Promise<boolean> {
+        await this.stopTunnel(serverId);
+        if (!getActiveServerRegistry().getServer(serverId)) {
+            return false;
+        }
+        return ServerControl.stopServer(serverId, { silent: true });
+    }
+
+    /** #397: "Stop all": every tunnel, then every running server. */
+    async stopAllServers(): Promise<StopAllResult> {
+        await RemoteAccessManager.getInstance()?.stopAll();
+        return ServerControl.stopAllServers();
+    }
+
+    /** The windows showing `serverId`'s scene close it: the server is gone. */
+    private forgetScenesOf(serverId: string): void {
+        for (const [id, scene] of [...this.scenes]) {
+            if (scene.serverId !== serverId) {
+                continue;
+            }
+            this.scenes.delete(id);
+            scene.unwatch();
+            const contents = webContents.fromId(id);
+            if (!contents || contents.isDestroyed()) {
+                continue;
+            }
+            const win = BrowserWindow.fromWebContents(contents);
+            if (win && !win.isDestroyed()) {
+                closeScene(win);
+            }
+            contents.send(CODEXR_IPC_EVENTS.codexrSceneClosed, { url: scene.url } satisfies SceneClosedEvent);
+        }
     }
 
     /** The static folder of the scene this window shows (epic #189, A10: read by agents' analysis tools), or null. */
@@ -384,8 +464,7 @@ export class AnalysisService {
     async stopSharingScene(win: BrowserWindow): Promise<SceneShareState> {
         const scene = this.scenes.get(win.webContents.id);
         if (scene) {
-            await this.stopTunnel(scene.serverId);
-            this.publishShare(scene.serverId);
+            await this.stopSharingServer(scene.serverId);
         }
         return STOPPED;
     }
