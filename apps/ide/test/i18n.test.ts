@@ -37,7 +37,7 @@ describe('message catalogues', () => {
 
     it('keep the Spanish catalogue free of the symbol characters the UI policy bans', () => {
         for (const value of Object.values(MESSAGE_CATALOGUES.es)) {
-            assert.doesNotMatch(value ?? '', /[…←-⇿☀-➿]/u, value);
+            assert.doesNotMatch(value ?? '', /[\u2026\u2190-\u21FF\u2600-\u27BF]/u, value);
         }
     });
 
