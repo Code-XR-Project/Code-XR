@@ -1,3 +1,4 @@
+import { t, type MessageKey } from '../shared/i18n/i18n.ts';
 import { closeIcon, el } from './dom.ts';
 import { clampPercent } from './progressPercent.ts';
 import { stackLayout } from './notificationStack.ts';
@@ -60,7 +61,7 @@ export interface NotificationCenter {
 const INFO_TIMEOUT_MS = 6000;
 /** Kept in the DOM at most; beyond it the oldest plain toasts go for good. */
 const MAX_KEPT = 12;
-const SEVERITY_LABEL: Record<NotificationSeverity, string> = { info: 'Info', warning: 'Warning', error: 'Error' };
+const SEVERITY_LABEL: Record<NotificationSeverity, MessageKey> = { info: 'notification.info', warning: 'notification.warning', error: 'notification.error' };
 
 export function createNotificationCenter(host: HTMLElement): NotificationCenter {
     const stack = el('div', { className: 'notifications', attrs: { 'data-testid': 'notifications' } });
@@ -97,7 +98,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
             toast.hidden = layout.hidden[index] ?? false;
         });
         more.hidden = layout.overflow === 0 && !expanded;
-        more.textContent = expanded ? 'Show fewer notifications' : `${layout.overflow} more notification${layout.overflow === 1 ? '' : 's'}`;
+        more.textContent = expanded ? t('notification.showFewer') : layout.overflow === 1 ? t('notification.moreOne') : t('notification.moreMany', { count: layout.overflow });
         more.setAttribute('aria-expanded', String(expanded));
     }
 
@@ -117,7 +118,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
     }
 
     function shell(kind: NotificationSeverity | 'progress', body: Node[], onClose: () => void, pinned = false): HTMLElement {
-        const close = el('button', { className: 'notification-close', attrs: { type: 'button', title: 'Close', 'aria-label': 'Close notification' } }, [closeIcon()]);
+        const close = el('button', { className: 'notification-close', attrs: { type: 'button', title: t('contextMenu.close'), 'aria-label': t('notification.close') } }, [closeIcon()]);
         close.addEventListener('click', onClose);
         const root = el('div', { className: `notification is-${kind}`, attrs: { role: kind === 'error' ? 'alert' : 'group', 'data-testid': 'notification' } }, [
             el('span', { className: 'notification-icon', attrs: { 'aria-hidden': 'true' } }),
@@ -165,7 +166,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 // Reading a toast keeps it.
                 root.addEventListener('mouseenter', () => clearTimeout(timer));
             }
-            announce(`${SEVERITY_LABEL[severity]}: ${message}`);
+            announce(`${t(SEVERITY_LABEL[severity])}: ${message}`);
             return handle;
         },
 
@@ -180,7 +181,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 const body: Node[] = [title, message, track];
                 const onCancel = update.onCancel;
                 if (onCancel) {
-                    const cancel = el('button', { className: 'secondary-button', text: 'Cancel', attrs: { type: 'button', 'data-testid': 'notification-cancel' } });
+                    const cancel = el('button', { className: 'secondary-button', text: t('dialog.cancel'), attrs: { type: 'button', 'data-testid': 'notification-cancel' } });
                     cancel.addEventListener('click', () => {
                         cancel.disabled = true;
                         onCancel();

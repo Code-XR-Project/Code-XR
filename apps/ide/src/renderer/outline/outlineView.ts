@@ -177,7 +177,7 @@ export function createOutlineView(container: HTMLElement, options: {
             return;
         }
         switch (state.kind) {
-            case 'no-editor': note('No file is open in the editor.'); break;
+            case 'no-editor': note(t('outline.noEditor')); break;
             case 'loading': note('Reading the symbols…'); break;
             case 'empty': note(state.reason); break;
             case 'symbols': renderTree(sortOutline(state.symbols, sort), state.source); break;
