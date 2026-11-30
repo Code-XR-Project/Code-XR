@@ -64,6 +64,8 @@
   --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.3);
   --shadow-md: 0 6px 20px rgb(0 0 0 / 0.35);
   --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.4);
+  /* CI12: what dims the workbench behind a modal layer (the guided tour). */
+  --scrim: rgb(2 5 8 / 0.74);
 
   /* Controls: buttons, inputs and selects share one height. */
   --control-h: 26px;
@@ -101,6 +103,7 @@
     --shadow-sm: 0 2px 8px rgb(15 30 45 / 0.12);
     --shadow-md: 0 6px 20px rgb(15 30 45 / 0.16);
     --shadow-lg: 0 8px 24px rgb(15 30 45 / 0.18);
+    --scrim: rgb(15 30 45 / 0.5);
   }
 }
 

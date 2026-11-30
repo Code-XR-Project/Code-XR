@@ -91,6 +91,8 @@ export interface WorkbenchCommandTargets {
     toggleInlineBlame(): void;
     /** CI9 (#401): auto save on (after a delay) or off. */
     toggleAutoSave(): void;
+    /** CI12 (#404): the welcome card and the guided tour, again. */
+    startTour(): void;
     /** CI10 (#402): the file and editor basics. */
     saveAs(): void;
     revertFile(): void;
@@ -134,6 +136,7 @@ export function workbenchCommands(targets: WorkbenchCommandTargets, platform = '
         { id: 'file.revert', category: 'File', title: 'Revert File', enabled: targets.hasActiveEditor, run: targets.revertFile },
         // CI9 (#401): File > Auto Save; the status bar shows it while it is on.
         { id: 'file.toggleAutoSave', category: 'File', title: 'Toggle Auto Save', run: targets.toggleAutoSave },
+        { id: 'help.startTour', category: 'Help', title: 'Start the Guided Tour', run: targets.startTour },
         { id: 'editor.reopenClosed', category: 'View', title: 'Reopen Closed Editor', ...menu('editor.reopenClosed'), enabled: targets.hasFolder, run: targets.reopenClosedEditor },
         { id: 'workspace.closeFolder', category: 'File', title: 'Close Folder', keybinding: 'CmdOrCtrl+K F', enabled: targets.hasFolder, run: targets.closeFolder },
         { id: 'editor.toggleWordWrap', category: 'View', title: 'Toggle Word Wrap', ...shownInMenu('editor.toggleWordWrap'), run: targets.toggleWordWrap },
