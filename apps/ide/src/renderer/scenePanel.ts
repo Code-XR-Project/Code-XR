@@ -51,12 +51,13 @@ export function createScenePanel(
     const xr = createSceneXrControls(api, { onError: (message) => callbacks.onError(message), relayout: () => report() });
     const header = el('header', { className: 'scene-header', attrs: { 'data-testid': 'scene-header' } }, [
         el('div', { className: 'scene-header-row' }, [kind, title, files, close]),
-        el('div', { className: 'scene-header-row' }, [
-            el('span', { className: 'scene-address-label', text: 'Local' }), localAddress, copyLocal, share, stop,
+        // CI1: one row for where the scene is served and what to do with it (two before, plus an XR row).
+        el('div', { className: 'scene-header-row scene-actions-row' }, [
+            localAddress, copyLocal, xr.row, el('span', { className: 'scene-header-spacer' }), share, stop,
         ]),
         publicRow,
         error,
-        xr.row,
+        xr.note,
         xr.headset,
     ]);
     const slot = el('div', { className: 'scene-slot', attrs: { 'data-testid': 'scene-slot' } });

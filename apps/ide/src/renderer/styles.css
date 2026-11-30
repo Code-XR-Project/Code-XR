@@ -1708,7 +1708,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .scene-address-label { width: 56px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; }
 .scene-header .secondary-button, .scene-xr-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); }
 .scene-share { margin-left: auto; }
-.scene-xr-note { padding-left: 62px; }
+.scene-xr-note { padding-left: 0; }
+/* CI1: address, XR buttons and sharing share one row; it wraps in a narrow column. */
+.scene-xr-group { display: inline-flex; flex-wrap: wrap; gap: 4px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--line); }
+.scene-header-spacer { flex: 1; }
+.scene-actions-row .scene-share { margin-left: 0; }
 
 /* V6: the welcome view. The build table is folded into "About this build". */
 .welcome-build { margin-top: 8px; color: var(--muted); }
@@ -1728,3 +1732,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .env-badge[data-state='ready'] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 60%, var(--line)); }
 .env-actions .secondary-button { min-height: var(--control-h); }
 .status-item { height: 20px; display: inline-flex; align-items: center; }
+
+/* CI1: the Code-XR view's button groups line up on a grid instead of flowing
+   in ragged rows: one column for the analyses (the primary one first), two for
+   the scene's controls. */
+.codexr-section-body .env-body > .env-actions { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.codexr-section-body .env-body > .env-actions > .primary-button,
+.codexr-section-body .env-body > .env-actions > .secondary-button { width: 100%; margin: 0; }
+.codexr-section-body .codexr-scene .env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.codexr-section-body .codexr-scene .env-actions > button { flex: 1 1 calc(50% - 3px); min-width: 0; margin: 0; }
