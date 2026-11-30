@@ -83,6 +83,8 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/metrics\//, replacement: `${CORE_SRC}/metrics/` },
             // #19: the QR code of the headset address, shared with the extension.
             { find: /^@codexr\/core\/xr\//, replacement: `${CORE_SRC}/xr/` },
+            // #398: the analysable file extensions (a dependency-free table), for the analysis menus.
+            { find: /^@codexr\/core\/analysis\/languages\//, replacement: `${CORE_SRC}/analysis/languages/` },
         ] },
     };
 }

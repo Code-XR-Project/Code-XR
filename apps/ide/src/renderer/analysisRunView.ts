@@ -1,4 +1,5 @@
-import type { AnalysisKind, AnalysisStartResult, AutoStartMode, CodeXRApi, FileAnalysisKind, ProjectAnalysisKind, PythonEnvStatus } from '../shared/api.ts';
+import { ANALYSIS_KIND_INFO, ANALYSIS_KINDS, DEFAULT_LAST_ANALYSIS_KIND, type AnalysisKind } from '../shared/analysisKinds.ts';
+import type { AnalysisStartResult, AutoStartMode, CodeXRApi, PythonEnvStatus } from '../shared/api.ts';
 import { el } from './dom.ts';
 
 /**
@@ -15,26 +16,38 @@ export interface AnalysisRunView {
     setHasFolder(hasFolder: boolean): void;
     /** A folder has just opened in this window. */
     folderOpened(root: string): void;
-    /** #18: the palette's "Analyse Project in XR"; false when it cannot start now. */
-    analyse(kind?: ProjectAnalysisKind): boolean;
-    /** #16: one file of the folder (explorer, tab menu, palette); false when it cannot start now. */
-    analyseFile(kind: FileAnalysisKind, path: string): boolean;
+    /**
+     * #398: any kind of the catalogue (menus, palette, these buttons) on
+     * `path`, a workspace path (`''` for a project kind); false when it cannot
+     * start now. The kind becomes the window's "Run Last".
+     */
+    analyse(kind: AnalysisKind, path?: string): boolean;
     readonly canAnalyse: () => boolean;
+    /** #398: the kind "Run Last" starts in this window: the last one started here, else the extension's default. */
+    lastKind(): AnalysisKind;
+    /** #398: `canAnalyse` or `lastKind` changed (the editor's context menu follows them). */
+    onDidChange(listener: () => void): void;
 }
 
-/** What to analyse: the whole folder, or one of its files (`path`, a workspace path). */
+/** What to analyse: a kind, on the open folder (`''`) or one of its files or folders (a workspace path). */
 interface AnalysisRequest {
     readonly kind: AnalysisKind;
-    readonly path?: string;
+    readonly path: string;
 }
 
-/** How each analysis is named while it runs, and once its view is ready. */
-const DESCRIPTIONS: Readonly<Record<AnalysisKind, { readonly how: string; readonly ready: string }>> = {
-    'xr-deep': { how: 'in XR (deep)', ready: 'The XR (deep) scene' },
-    'livepanel-deep': { how: 'as a LivePanel (deep)', ready: 'The LivePanel (deep)' },
-    'xr-file': { how: 'in XR', ready: 'The XR scene' },
-    'livepanel-file': { how: 'as a LivePanel', ready: 'The LivePanel' },
-};
+/** How an analysis is named while it runs, and once its view is ready. */
+function describe(kind: AnalysisKind): { readonly how: string; readonly ready: string } {
+    const { mode, deep } = ANALYSIS_KIND_INFO[kind];
+    const depth = deep ? ' (deep)' : '';
+    switch (mode) {
+        case 'XR': return { how: `in XR${depth}`, ready: `The XR${depth} scene` };
+        case 'LivePanel': return { how: `as a LivePanel${depth}`, ready: `The LivePanel${depth}` };
+        case 'VisualizeDOM': return { how: 'as a DOM scene', ready: 'The DOM scene' };
+    }
+}
+
+/** The project kinds, as the view's buttons: the first (XR deep, the extension's default) is the primary one. */
+const PROJECT_BUTTONS: readonly AnalysisKind[] = ['project-xr-deep', ...ANALYSIS_KINDS.filter((kind) => kind !== 'project-xr-deep' && ANALYSIS_KIND_INFO[kind].target === 'project')];
 
 export function createAnalysisRunView(
     container: HTMLElement,
@@ -46,16 +59,19 @@ export function createAnalysisRunView(
         onFinished?(ok: boolean, message: string): void;
     },
 ): AnalysisRunView {
-    const run = el('button', { className: 'primary-button', text: 'Analyse project in XR (deep)', attrs: { type: 'button', 'data-testid': 'analyse-project-xr-deep' } });
-    const runLivePanel = el('button', { className: 'secondary-button', text: 'Analyse project as LivePanel (deep)', attrs: { type: 'button', 'data-testid': 'analyse-project-livepanel-deep' } });
+    const buttons = PROJECT_BUTTONS.map((kind, index) => {
+        const button = el('button', { className: index === 0 ? 'primary-button' : 'secondary-button', text: ANALYSIS_KIND_INFO[kind].label, attrs: { type: 'button', 'data-testid': `analyse-${kind}` } });
+        button.addEventListener('click', () => start(false, { kind, path: '' }));
+        return button;
+    });
     const note = el('p', { className: 'muted small', attrs: { 'data-testid': 'analysis-note' } });
     const auto = el('input', { attrs: { type: 'checkbox', id: 'analysis-auto-start', 'data-testid': 'analysis-auto-start' } });
     const autoLabel = el('label', { className: 'checkbox-row small', attrs: { for: 'analysis-auto-start' } }, [auto, el('span', { text: 'Analyse in XR when a folder opens' })]);
     container.append(el('section', { className: 'env-section', attrs: { 'aria-labelledby': 'analysis-run-heading' } }, [
         el('h3', { className: 'side-bar-subtitle', text: 'Analyse', attrs: { id: 'analysis-run-heading' } }),
         el('div', { className: 'env-body' }, [
-            el('p', { className: 'small', text: 'Every file of the open folder, with its subfolders, as an XR scene or a 2D LivePanel beside the code. A single file is analysed from its menu in the explorer.' }),
-            el('div', { className: 'env-actions' }, [run, runLivePanel]),
+            el('p', { className: 'small', text: 'Every file of the open folder as an XR scene or a 2D LivePanel beside the code; deep follows the subfolders. A file or a folder is analysed from its menu in the explorer (Code-XR: Analysis).' }),
+            el('div', { className: 'env-actions' }, buttons),
             autoLabel,
             note,
         ]),
@@ -69,26 +85,33 @@ export function createAnalysisRunView(
     let pendingAuto = false;
     /** The folder of the automatic analysis waiting or running, so a folder announced twice is analysed once. */
     let autoRoot: string | null = null;
+    let last: AnalysisKind = DEFAULT_LAST_ANALYSIS_KIND;
+    const listeners = new Set<() => void>();
     const update = (): void => {
-        run.disabled = running || !pythonReady || !hasFolder;
-        runLivePanel.disabled = run.disabled;
+        for (const button of buttons) {
+            button.disabled = running || !pythonReady || !hasFolder;
+        }
+        for (const listener of listeners) {
+            listener();
+        }
         note.textContent = running ? 'Analysing… the scene opens when it is ready.'
             : !hasFolder ? 'Open a folder to analyse it.'
             : !pythonReady ? 'Set up the Python environment above first.'
             : '';
     };
 
-    function start(automatic: boolean, request: AnalysisRequest = { kind: 'xr-deep' }): void {
+    function start(automatic: boolean, request: AnalysisRequest = { kind: 'project-xr-deep', path: '' }): void {
         running = true;
+        if (!automatic) {
+            last = request.kind;
+        }
         update();
-        const { how, ready } = DESCRIPTIONS[request.kind];
-        const title = automatic ? `Analysing the opened project ${how}…` : `Analysing ${request.path ?? 'the project'} ${how}…`;
+        const { how, ready } = describe(request.kind);
+        const what = ANALYSIS_KIND_INFO[request.kind].target === 'project' ? 'the project' : request.path || 'the folder';
+        const title = automatic ? `Analysing the opened project ${how}…` : `Analysing ${what} ${how}…`;
         callbacks.onStatus(title);
         callbacks.onStarted?.(title);
-        const started = request.path === undefined
-            ? api.analyseProject(request.kind as ProjectAnalysisKind, { auto: automatic })
-            : api.analyseFile(request.kind as FileAnalysisKind, request.path);
-        started.then((result: AnalysisStartResult) => {
+        api.analyse(request.kind, request.path, { auto: automatic }).then((result: AnalysisStartResult) => {
             callbacks.onStatus(result.ok ? 'Analysis ready.' : result.message);
             callbacks.onFinished?.(result.ok, result.ok ? `${ready} is ready beside the code.` : result.message);
         }, (error: unknown) => {
@@ -120,8 +143,6 @@ export function createAnalysisRunView(
         }
     }
 
-    run.addEventListener('click', () => start(false));
-    runLivePanel.addEventListener('click', () => start(false, { kind: 'livepanel-deep' }));
     auto.addEventListener('change', () => {
         const mode: AutoStartMode = auto.checked ? 'xr-deep' : 'off';
         api.setAutoStart(mode).then((saved) => {
@@ -142,19 +163,16 @@ export function createAnalysisRunView(
     const canAnalyse = (): boolean => !running && pythonReady && hasFolder;
     return {
         canAnalyse,
-        analyse(kind: ProjectAnalysisKind = 'xr-deep'): boolean {
+        analyse(kind: AnalysisKind, path = ''): boolean {
             if (!canAnalyse()) {
                 return false;
             }
-            start(false, { kind });
+            start(false, { kind, path: ANALYSIS_KIND_INFO[kind].target === 'project' ? '' : path });
             return true;
         },
-        analyseFile(kind: FileAnalysisKind, path: string): boolean {
-            if (!canAnalyse()) {
-                return false;
-            }
-            start(false, { kind, path });
-            return true;
+        lastKind: () => last,
+        onDidChange(listener: () => void): void {
+            listeners.add(listener);
         },
         setPython(status: PythonEnvStatus): void {
             pythonReady = status.state === 'ready';

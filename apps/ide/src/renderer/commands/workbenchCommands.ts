@@ -1,7 +1,7 @@
 import type { CommandDefinition, CommandRegistry } from './commandRegistry.ts';
 import type { CloseKind } from '../editor/tabsModel.ts';
 import { MENU_KEYBINDINGS } from '../../shared/keybindings.ts';
-import type { FileAnalysisKind, ProjectAnalysisKind } from '../../shared/api.ts';
+import { ANALYSIS_KINDS, ANALYSIS_KIND_INFO, type AnalysisKind } from '../../shared/analysisKinds.ts';
 
 export { MENU_KEYBINDINGS };
 
@@ -47,11 +47,9 @@ export interface WorkbenchCommandTargets {
     selectColorTheme(): void;
     formatDocument(): void;
     showSearch(): void;
-    analyseProject(kind: ProjectAnalysisKind): void;
-    canAnalyse(): boolean;
-    /** #16: the active editor's file, in XR or as a LivePanel. */
-    analyseActiveFile(kind: FileAnalysisKind): void;
-    canAnalyseActiveFile(): boolean;
+    /** #398: a kind of the catalogue on the project, the active editor's file or that file's folder. */
+    analyse(kind: AnalysisKind): void;
+    canAnalyse(kind: AnalysisKind): boolean;
     setUpPython(): void;
     closeScene(): void;
     hasScene(): boolean;
@@ -152,10 +150,14 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'workbench.openFolderSettingsFile', category: 'Preferences', title: 'Open Folder Settings (JSON)', enabled: targets.hasFolder, run: targets.openFolderSettingsFile },
         { id: 'view.showAnalysis', category: 'View', title: 'Show Analysis', run: () => targets.showView('analysis') },
         { id: 'view.showXrScene', category: 'View', title: 'Show XR Scene', run: () => targets.showView('xr') },
-        { id: 'codexr.analyseProjectXrDeep', category: 'Code-XR', title: 'Analyse Project in XR (Deep)', enabled: targets.canAnalyse, run: () => targets.analyseProject('xr-deep') },
-        { id: 'codexr.analyseProjectLivePanelDeep', category: 'Code-XR', title: 'Analyse Project as LivePanel (Deep)', enabled: targets.canAnalyse, run: () => targets.analyseProject('livepanel-deep') },
-        { id: 'codexr.analyseFileXr', category: 'Code-XR', title: 'Analyse Active File in XR', enabled: targets.canAnalyseActiveFile, run: () => targets.analyseActiveFile('xr-file') },
-        { id: 'codexr.analyseFileLivePanel', category: 'Code-XR', title: 'Analyse Active File as LivePanel', enabled: targets.canAnalyseActiveFile, run: () => targets.analyseActiveFile('livepanel-file') },
+        // #398: every analysis kind, from the one table the menus read too.
+        ...ANALYSIS_KINDS.map((kind: AnalysisKind): CommandDefinition => ({
+            id: ANALYSIS_KIND_INFO[kind].commandId,
+            category: 'Code-XR',
+            title: ANALYSIS_KIND_INFO[kind].label,
+            enabled: () => targets.canAnalyse(kind),
+            run: () => targets.analyse(kind),
+        })),
         { id: 'codexr.setUpPython', category: 'Code-XR', title: 'Set Up or Repair the Python Environment', run: targets.setUpPython },
         { id: 'codexr.revealInScene', category: 'Code-XR', title: 'Reveal Active File in XR Scene', enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.revealActiveFileInScene },
         { id: 'codexr.analyzeInScene', category: 'Code-XR', title: 'Analyze Active File in XR Scene', enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.analyzeActiveFileInScene },
