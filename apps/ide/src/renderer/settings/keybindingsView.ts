@@ -236,7 +236,7 @@ export function createKeybindingsView(
                 if (value !== null) {
                     stopRecording();
                     const key = fileKey(value);
-                    save(mode === 'add' ? withKeyAdded(report.entries, row.id, key, platform) : withCommandKey(report.entries, row.id, key), row.label);
+                    save(mode === 'add' ? withKeyAdded(report.entries, row.id, key, platform) : withCommandKey(report.entries, row.id, key, row.defaults.length > 0), row.label);
                 }
                 return;
             }
@@ -282,38 +282,39 @@ export function createKeybindingsView(
         const change = iconButton(EDIT, row.keys.length === 0 ? 'Add keybinding' : 'Change keybinding', row, 'keybinding-change', () => startRecording(row.id, 'change'));
         const add = iconButton(ADD, 'Add another keybinding', row, 'keybinding-add', () => startRecording(row.id, 'add'));
         add.hidden = row.keys.length === 0;
-        const remove = iconButton(REMOVE, 'Remove all keybindings', row, 'keybinding-remove', () => save(withCommandKey(report.entries, row.id, null), row.label));
+        const remove = iconButton(REMOVE, 'Remove all keybindings', row, 'keybinding-remove', () => save(withCommandKey(report.entries, row.id, null, row.defaults.length > 0), row.label));
         remove.hidden = row.keys.length === 0;
         const reset = iconButton(RESET, 'Reset keybinding', row, 'keybinding-reset', () => save(withCommandReset(report.entries, row.id, row.defaults, platform), row.label));
         reset.hidden = !row.modified;
-        const keys = row.labels.length === 0
+        // Each key: the key, where it comes from (built in or the user's) and a button that removes that key alone.
+        const keys = row.keys.length === 0
             ? [el('span', { className: 'muted small', text: 'No key' })]
-            : row.labels.map((label) => el('kbd', { className: 'quick-input-key', text: label }));
-        const sources = row.keys.map((key, index) => {
-            const label = row.labels[index] ?? key;
-            const kind = row.sources[index] === 'user' ? 'User' : 'Default';
-            const drop = el('button', {
-                className: 'icon-button keybinding-drop',
-                attrs: { type: 'button', title: `Remove ${label}`, 'aria-label': `Remove ${label} from ${row.label}`, 'data-testid': 'keybinding-remove-key' },
-            }, [icon(REMOVE)]);
-            drop.addEventListener('click', () => save(withKeyRemoved(report.entries, row.id, key, row.defaults, platform), row.label));
-            return el('span', { className: `keybinding-source is-${kind.toLowerCase()}`, attrs: { 'data-testid': 'keybinding-source', 'data-key': key } }, [
-                el('span', { className: 'small', text: `${label} - ${kind}` }),
-                drop,
-            ]);
-        });
+            : row.keys.map((key, index) => {
+                const label = row.labels[index] ?? key;
+                const user = row.sources[index] === 'user';
+                const drop = el('button', {
+                    className: 'icon-button keybinding-drop',
+                    attrs: { type: 'button', title: `Remove ${label}`, 'aria-label': `Remove ${label} from ${row.label}`, 'data-testid': 'keybinding-remove-key' },
+                }, [icon(REMOVE)]);
+                drop.addEventListener('click', () => save(withKeyRemoved(report.entries, row.id, key, row.defaults, platform), row.label));
+                return el('span', { className: user ? 'keybinding-key is-user' : 'keybinding-key', attrs: { 'data-key': key } }, [
+                    el('kbd', { className: 'quick-input-key', text: label }),
+                    el('span', { className: 'keybinding-source small', text: user ? 'User' : 'Default', attrs: { 'data-testid': 'keybinding-source' } }),
+                    drop,
+                ]);
+            });
         return el('div', { className: row.modified ? 'settings-row is-modified' : 'settings-row', attrs: { 'data-command': row.id, 'data-testid': 'keybinding-row' } }, [
             el('div', { className: 'settings-row-head' }, [el('span', { className: 'settings-title' }, labelNodes(row)), change, add, remove, reset]),
             el('div', { className: 'keybinding-keys', attrs: { 'data-testid': 'keybinding-keys' } }, keys),
-            ...(sources.length > 0 ? [el('div', { className: 'keybinding-sources muted' }, sources)] : []),
             el('code', { className: 'settings-key muted small', text: row.id }),
         ]);
     }
 
     function render(): void {
         fileNote.textContent = report.file
-            ? `Yours, in every folder. Stored in ${report.file} (VS Code's format).`
+            ? 'Yours, in every folder. Stored in keybindings.json, in VS Code\'s format.'
             : 'Yours, in every folder.';
+        fileNote.title = report.file ?? '';
         errors.replaceChildren(...report.errors.map((message) => el('p', { className: 'settings-error small', text: message })));
         const rows = keybindingRows(source, filter, hooks.formatKey, platform);
         if (recording !== null && !rows.some((row) => row.id === recording?.id)) {

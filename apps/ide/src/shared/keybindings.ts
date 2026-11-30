@@ -237,11 +237,15 @@ export function menuAccelerator(keys: readonly string[]): string | undefined {
     return keys.find((key) => !isChord(key));
 }
 
-/** The rules after the user gives a command exactly this key, or no key at all (`null`). */
-export function withCommandKey(entries: readonly UserKeybinding[], command: string, key: string | null): UserKeybinding[] {
+/**
+ * The rules after the user gives a command exactly this key, or no key at
+ * all (`null`). A command without built-in keys (`hasDefaults` false) needs
+ * no `-command` rule to lose them.
+ */
+export function withCommandKey(entries: readonly UserKeybinding[], command: string, key: string | null, hasDefaults = true): UserKeybinding[] {
     return [
         ...withoutCommandRules(entries, command),
-        { command: `-${command}` },
+        ...(hasDefaults ? [{ command: `-${command}` }] : []),
         ...(key === null ? [] : [{ key, command }]),
     ];
 }

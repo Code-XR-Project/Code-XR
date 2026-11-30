@@ -334,7 +334,7 @@ const RENDERER_PROBE = `(async () => {
     if (recorder) {
         press(recorder, 'F9', 'F9');
         press(recorder, 'Enter', 'Enter');
-        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
+        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
         const isZen = () => !!document.querySelector('.workbench.zen');
         const before = isZen();
         press(document.body, 'F9', 'F9');
@@ -342,7 +342,7 @@ const RENDERER_PROBE = `(async () => {
         press(document.body, 'F9', 'F9');
         keybindingsProbe.works = toggled && await waitFor(() => isZen() === before);
         zenRow()?.querySelector('[data-testid="keybinding-reset"]')?.click();
-        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '').includes('K Z'));
+        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '').includes('K Z'));
     }
     // #171: the theme picker previews Dark then Light, Escape reverts, Enter on Light stores it and Monaco follows.
     const themeProbe = { previewed: false, reverted: false, stored: false };

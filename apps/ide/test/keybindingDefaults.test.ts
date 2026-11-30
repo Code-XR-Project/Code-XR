@@ -193,6 +193,9 @@ describe('changing keys from the editor (CI14, #406)', () => {
         assert.deepEqual(rules, [{ key: 'F1', command: '-workbench.commandPalette' }]);
         commands.setUserKeybindings(rules);
         assert.deepEqual(commands.keybindings('workbench.commandPalette'), ['CmdOrCtrl+Shift+P']);
+        // A command without built-in keys needs no "-command" rule.
+        assert.deepEqual(withCommandKey([], 'view.showAnalysis', 'ctrl+alt+a', false), [{ key: 'ctrl+alt+a', command: 'view.showAnalysis' }]);
+        assert.deepEqual(withCommandKey([{ key: 'ctrl+alt+a', command: 'view.showAnalysis' }], 'view.showAnalysis', null, false), []);
         // Adding the same key twice keeps one rule.
         assert.equal(withKeyAdded(withKeyAdded([], 'file.save', 'f4', 'linux'), 'file.save', 'F4', 'linux').length, 1);
     });
