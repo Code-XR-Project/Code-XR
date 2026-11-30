@@ -1,4 +1,6 @@
 import { COLOR_THEMES, SETTINGS, type ColorTheme, type SettingDefinition, type SettingScope, type SettingsSnapshot, type SettingValue } from '../../shared/settings.ts';
+import { t } from '../../shared/i18n/i18n.ts';
+import { localizedSetting } from '../../shared/i18n/settingsText.ts';
 
 /**
  * The Settings view (#18) as data: which settings a filter shows, grouped by
@@ -34,7 +36,8 @@ export function matchesFilter(setting: SettingDefinition, filter: string): boole
 
 export function settingRows(snapshot: SettingsSnapshot, scope: SettingScope, filter: string): SettingGroup[] {
     const groups = new Map<string, SettingRow[]>();
-    for (const setting of SETTINGS) {
+    // CI13 (#405): titles, descriptions and categories in the display language; the filter matches those and the key.
+    for (const setting of SETTINGS.map((definition) => localizedSetting(definition))) {
         if (!matchesFilter(setting, filter)) {
             continue;
         }
@@ -45,11 +48,11 @@ export function settingRows(snapshot: SettingsSnapshot, scope: SettingScope, fil
         const inherited = scope === 'folder' ? user ?? setting.default : setting.default;
         let note: string | null = null;
         if (setting.userOnly && scope === 'folder') {
-            note = 'Only your user settings set this: it applies to every window.';
+            note = t('settings.note.userOnly');
         } else if (scope === 'user' && folder !== undefined && !setting.userOnly) {
-            note = 'This folder sets its own value, which wins here.';
+            note = t('settings.note.folderWins');
         } else if (scope === 'folder' && own === undefined && user !== undefined) {
-            note = 'Your user setting applies.';
+            note = t('settings.note.userApplies');
         }
         const rows = groups.get(setting.category) ?? [];
         rows.push({ setting, value: own ?? inherited, modified: own !== undefined, note, readOnly });
@@ -79,6 +82,6 @@ export function parseControlValue(setting: SettingDefinition, input: string | bo
 
 /** #171: the theme picker's rows, the one in use marked. */
 export function themeChoices(current: ColorTheme): { readonly id: ColorTheme; readonly label: string; readonly description?: string }[] {
-    const labels: Record<ColorTheme, string> = { system: 'Follow the OS', dark: 'Dark', light: 'Light' };
-    return COLOR_THEMES.map((theme) => ({ id: theme, label: labels[theme], ...(theme === current ? { description: 'current' } : {}) }));
+    const labels: Record<ColorTheme, string> = { system: t('theme.system'), dark: t('theme.dark'), light: t('theme.light') };
+    return COLOR_THEMES.map((theme) => ({ id: theme, label: labels[theme], ...(theme === current ? { description: t('picker.current') } : {}) }));
 }

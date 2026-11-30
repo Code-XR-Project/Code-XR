@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/i18n.ts';
 import { ANALYSIS_KIND_INFO, applicableKinds, kindAppliesTo, type AnalysisKind, type AnalysisSubject, type AnalysisTarget } from '../shared/analysisKinds.ts';
 import type { ContextMenuItem } from './contextMenuModel.ts';
 
@@ -19,7 +20,9 @@ export interface AnalysisMenuOptions {
     readonly testPrefix: string;
 }
 
-export const ANALYSIS_SUBMENU_LABEL = 'Code-XR: Analysis';
+export function analysisSubmenuLabel(): string {
+    return t('analysisMenu.submenu');
+}
 
 /** The workspace path a kind runs on, from what the menu was opened on. */
 export function pathForKind(kind: AnalysisKind, subject: AnalysisSubject): string {
@@ -27,7 +30,7 @@ export function pathForKind(kind: AnalysisKind, subject: AnalysisSubject): strin
 }
 
 export function runLastLabel(kind: AnalysisKind): string {
-    return `Run Last: ${ANALYSIS_KIND_INFO[kind].label}`;
+    return t('analysisMenu.runLast', { label: ANALYSIS_KIND_INFO[kind].label });
 }
 
 export function analysisMenuItems(subject: AnalysisSubject, options: AnalysisMenuOptions): ContextMenuItem[] {
@@ -45,7 +48,7 @@ export function analysisMenuItems(subject: AnalysisSubject, options: AnalysisMen
     if (kindAppliesTo(lastKind, subject)) {
         items.push({ label: runLastLabel(lastKind), enabled, run: () => run(lastKind, pathForKind(lastKind, subject)), testId: `${testPrefix}-analysis-run-last` });
     }
-    items.push({ label: ANALYSIS_SUBMENU_LABEL, submenu, testId: `${testPrefix}-analysis` });
+    items.push({ label: analysisSubmenuLabel(), submenu, testId: `${testPrefix}-analysis` });
     return items;
 }
 

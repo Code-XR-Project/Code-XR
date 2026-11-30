@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { ExtensionId, ExtensionsApi, GalleryDetails, GalleryExtension, InstalledDetails, InstalledExtension, InstallResult } from '../../shared/extensions.ts';
 import { el, icon } from '../dom.ts';
 import { compactCount, installedStateLabel, matchesInstalled, rowAction } from './extensionsModel.ts';
@@ -60,21 +61,21 @@ export function createExtensionsView(container: HTMLElement, api: ExtensionsApi,
     const searchField = el('input', { className: 'search-input extensions-search', attrs: { type: 'search', placeholder: 'Search extensions in Open VSX', 'aria-label': 'Search extensions in Open VSX', spellcheck: 'false', 'data-testid': 'extensions-search' } });
     const installedList = el('ul', { className: 'extensions-list', attrs: { 'aria-label': 'Installed extensions', 'data-testid': 'extensions-installed' } });
     const resultsList = el('ul', { className: 'extensions-list', attrs: { 'aria-label': 'Open VSX results', 'data-testid': 'extensions-results' } });
-    const installedTitle = el('h3', { className: 'extensions-section-title', text: 'Installed' });
+    const installedTitle = el('h3', { className: 'extensions-section-title', text: t('extensions.installed') });
     const resultsTitle = el('h3', { className: 'extensions-section-title', text: 'Open VSX' });
     const resultsNote = el('p', { className: 'muted side-note', attrs: { 'data-testid': 'extensions-results-note' } });
     const more = el('button', { className: 'secondary-button extensions-more', text: 'Show more', attrs: { type: 'button', hidden: '' } });
-    const popular = el('button', { className: 'secondary-button extensions-more', text: 'Browse popular extensions', attrs: { type: 'button', 'data-testid': 'extensions-popular' } });
+    const popular = el('button', { className: 'secondary-button extensions-more', text: t('extensions.browsePopular'), attrs: { type: 'button', 'data-testid': 'extensions-popular' } });
     const resultsSection = el('section', { className: 'extensions-section' }, [resultsTitle, resultsNote, resultsList, more]);
-    const installedNote = el('p', { className: 'muted side-note', text: 'No extensions installed yet. Search Open VSX above, or install a .vsix file.' });
+    const installedNote = el('p', { className: 'muted side-note', text: t('extensions.noneInstalled') });
     const installedSection = el('section', { className: 'extensions-section' }, [installedTitle, installedNote, installedList, popular]);
 
     container.append(
         el('div', { className: 'side-bar-header' }, [
-            el('h2', { className: 'side-bar-title', text: 'Extensions' }),
+            el('h2', { className: 'side-bar-title', text: t('view.extensions') }),
             el('div', { className: 'side-bar-actions' }, [
                 iconButton('Install from VSIX…', ICONS.vsix, 'extensions-install-vsix', () => void view.installVsix()),
-                iconButton('Refresh', ICONS.refresh, 'extensions-refresh', () => void refreshInstalled()),
+                iconButton(t('action.refresh'), ICONS.refresh, 'extensions-refresh', () => void refreshInstalled()),
             ]),
         ]),
         el('div', { className: 'extensions-search-row' }, [searchField]),
@@ -253,7 +254,7 @@ export function createExtensionsView(container: HTMLElement, api: ExtensionsApi,
     async function search(text: string, offset: number, sortBy?: 'downloadCount'): Promise<void> {
         const seq = ++searchSeq;
         resultsSection.hidden = false;
-        resultsTitle.textContent = sortBy ? 'Popular on Open VSX' : 'Open VSX';
+        resultsTitle.textContent = sortBy ? t('extensions.popular') : 'Open VSX';
         resultsNote.textContent = 'Searching…';
         try {
             const page = await api.search({ text, offset, size: PAGE, ...(sortBy ? { sortBy } : {}) });

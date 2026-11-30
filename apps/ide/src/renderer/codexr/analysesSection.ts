@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { AnalysisAction, AnalysisInfo, CodeXrViewApi } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
 import { ipcErrorMessage } from '../sceneHeaderModel.ts';
@@ -20,7 +21,7 @@ export function createAnalysesSection(
     hooks: { onStatus(message: string): void; onError(message: string): void; confirm(message: string): boolean },
 ): void {
     const list = el('ul', { className: 'codexr-list', attrs: { 'data-testid': 'analyses-list' } });
-    const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'analyses-empty' }, text: 'No analysis is running.' });
+    const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'analyses-empty' }, text: t('codexr.noAnalysis') });
     section.body.replaceChildren(list, empty);
 
     let analyses: readonly AnalysisInfo[] = [];
@@ -39,11 +40,11 @@ export function createAnalysesSection(
         const detail = analysisDetail(analysis, now);
         const actions = el('div', { className: 'codexr-row-actions' });
         if (analysis.serverId) {
-            const open = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Open in browser', 'aria-label': `Open ${analysis.name} in the browser`, 'data-testid': 'analysis-open' } }, [icon(OPEN_ICON)]);
+            const open = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('codexr.openInBrowser'), 'aria-label': t('codexr.openNamedInBrowser', { name: analysis.name }), 'data-testid': 'analysis-open' } }, [icon(OPEN_ICON)]);
             open.addEventListener('click', () => act(analysis, 'open-browser'));
             actions.append(open);
         }
-        const close = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Close the analysis', 'aria-label': `Close the analysis of ${analysis.name}`, 'data-testid': 'analysis-close' } }, [closeIcon()]);
+        const close = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('codexr.closeAnalysis'), 'aria-label': t('codexr.closeNamedAnalysis', { name: analysis.name }), 'data-testid': 'analysis-close' } }, [closeIcon()]);
         close.addEventListener('click', () => act(analysis, 'close'));
         actions.append(close);
         return el('li', { className: 'codexr-server', attrs: { 'data-testid': 'analysis-row', 'data-status': analysis.status, 'data-session': analysis.id } }, [
@@ -72,7 +73,7 @@ export function createAnalysesSection(
     }
 
     api.onDidChangeAnalyses(show);
-    api.analyses().then(show, (reason: unknown) => hooks.onError(`Could not list the analyses: ${ipcErrorMessage(reason)}`));
+    api.analyses().then(show, (reason: unknown) => hooks.onError(t('codexr.couldNotListAnalyses', { error: ipcErrorMessage(reason) })));
     setInterval(() => {
         if (analyses.length > 0 && !document.hidden) {
             render();

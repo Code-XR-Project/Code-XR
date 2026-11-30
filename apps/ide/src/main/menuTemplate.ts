@@ -1,6 +1,7 @@
 import type { MenuItemConstructorOptions } from 'electron';
 import type { IdeCommand } from '../shared/api.ts';
 import type { MenuToggles } from '../shared/settings.ts';
+import { getLocale, t, type MessageKey } from '../shared/i18n/i18n.ts';
 
 /**
  * The application menu's template, without Electron (only its types), so it
@@ -19,6 +20,17 @@ export interface MenuTemplateOptions {
     readonly help: MenuItemConstructorOptions[];
 }
 
+type MenuRole = NonNullable<MenuItemConstructorOptions['role']>;
+
+/**
+ * CI13 (#405): an item Electron draws for a role (Undo, Zoom In, Quit...). In
+ * English it keeps Electron's own label; in another language it carries the
+ * catalogue's, since Electron names its roles in English whatever the language.
+ */
+function role(name: MenuRole, label: MessageKey): MenuItemConstructorOptions {
+    return getLocale() === 'en' ? { role: name } : { role: name, label: t(label) };
+}
+
 export function menuTemplate(options: MenuTemplateOptions): MenuItemConstructorOptions[] {
     const { command, toggles } = options;
     const isMac = options.platform === 'darwin';
@@ -27,87 +39,87 @@ export function menuTemplate(options: MenuTemplateOptions): MenuItemConstructorO
     return [
         ...(isMac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
         {
-            label: 'File',
+            label: t('menu.file'),
             submenu: [
                 // The renderer asks first if editors hold unsaved changes, then opens the picker.
-                command('Open Folder...', 'workspace.openFolder'),
-                { label: 'Open Recent', submenu: options.recent },
+                command(t('menu.openFolder'), 'workspace.openFolder'),
+                { label: t('menu.openRecent'), submenu: options.recent },
                 { type: 'separator' },
-                command('New File...', 'file.newFile'),
-                command('New Folder...', 'file.newFolder'),
+                command(t('menu.newFile'), 'file.newFile'),
+                command(t('menu.newFolder'), 'file.newFolder'),
                 { type: 'separator' },
-                command('Save', 'file.save'),
-                command('Save As...', 'file.saveAs'),
-                command('Save All', 'file.saveAll'),
+                command(t('menu.save'), 'file.save'),
+                command(t('menu.saveAs'), 'file.saveAs'),
+                command(t('menu.saveAll'), 'file.saveAll'),
                 { type: 'separator' },
                 // CI9 (#401): on by default, so the live analysis follows the edits.
-                toggle('Auto Save', 'file.toggleAutoSave', toggles.autoSave),
-                command('Revert File', 'file.revert'),
+                toggle(t('menu.autoSave'), 'file.toggleAutoSave', toggles.autoSave),
+                command(t('menu.revertFile'), 'file.revert'),
                 { type: 'separator' },
-                command('Close Editor', 'editor.close'),
-                command('Reopen Closed Editor', 'editor.reopenClosed'),
-                command('Close Folder', 'workspace.closeFolder'),
+                command(t('menu.closeEditor'), 'editor.close'),
+                command(t('menu.reopenClosedEditor'), 'editor.reopenClosed'),
+                command(t('menu.closeFolder'), 'workspace.closeFolder'),
                 { type: 'separator' },
                 // #18: the Settings view (the renderer owns it).
-                { label: 'Preferences', submenu: [command('Settings', 'workbench.openSettings'), command('Keyboard Shortcuts', 'workbench.openKeybindings'), command('Color Theme', 'workbench.selectTheme')] },
+                { label: t('menu.preferences'), submenu: [command(t('menu.settings'), 'workbench.openSettings'), command(t('menu.keyboardShortcuts'), 'workbench.openKeybindings'), command(t('menu.colorTheme'), 'workbench.selectTheme'), command(t('menu.displayLanguage'), 'workbench.configureDisplayLanguage')] },
                 { type: 'separator' },
-                isMac ? { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' } : { role: 'quit' },
+                isMac ? { ...role('close', 'menu.closeWindow'), accelerator: 'CmdOrCtrl+Shift+W' } : role('quit', 'menu.quit'),
             ],
         },
-        { label: 'Edit', submenu: editMenu(isMac, command) },
+        { label: t('menu.edit'), submenu: editMenu(isMac, command) },
         {
-            label: 'View',
+            label: t('menu.view'),
             submenu: [
                 // #18: every action, by name. The accelerator lives here so it also works while the
                 // terminal or the scene view has the focus; F1 is the workbench's own alias.
-                command('Command Palette...', 'workbench.commandPalette'),
+                command(t('menu.commandPalette'), 'workbench.commandPalette'),
                 { type: 'separator' },
                 {
                     // #169: the renderer owns the layout. Zen mode's Ctrl/Cmd+K Z is a chord, which a menu
                     // accelerator cannot express: the workbench listens for it.
-                    label: 'Appearance',
+                    label: t('menu.appearance'),
                     submenu: [
-                        command('Side Bar', 'view.toggleSideBar'),
-                        command('Panel', 'view.togglePanel'),
-                        command('Maximize Panel', 'view.toggleMaximizedPanel'),
-                        command('Zen Mode', 'view.toggleZenMode'),
+                        command(t('menu.sideBar'), 'view.toggleSideBar'),
+                        command(t('menu.panel'), 'view.togglePanel'),
+                        command(t('menu.maximizePanel'), 'view.toggleMaximizedPanel'),
+                        command(t('menu.zenMode'), 'view.toggleZenMode'),
                         { type: 'separator' },
-                        toggle('Minimap', 'editor.toggleMinimap', toggles.minimap),
+                        toggle(t('menu.minimap'), 'editor.toggleMinimap', toggles.minimap),
                         { type: 'separator' },
-                        command('Reset Layout', 'view.resetLayout'),
+                        command(t('menu.resetLayout'), 'view.resetLayout'),
                     ],
                 },
                 { type: 'separator' },
                 ...(options.isDevelopment
-                    ? ([{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] as MenuItemConstructorOptions[])
+                    ? [role('reload', 'menu.reload'), role('toggleDevTools', 'menu.toggleDevTools'), { type: 'separator' } as MenuItemConstructorOptions]
                     : []),
                 // #137: the renderer owns the panel; Ctrl+` on every OS, as in VS Code.
-                command('Terminal', 'terminal.toggle'),
-                command('New Terminal', 'terminal.new'),
-                command('Close Terminal Panel', 'terminal.closePanel'),
+                command(t('menu.terminal'), 'terminal.toggle'),
+                command(t('menu.newTerminal'), 'terminal.new'),
+                command(t('menu.closeTerminalPanel'), 'terminal.closePanel'),
                 { type: 'separator' },
                 // CI10 (#402): Alt+Z on every OS, as in VS Code.
-                toggle('Word Wrap', 'editor.toggleWordWrap', toggles.wordWrap),
+                toggle(t('menu.wordWrap'), 'editor.toggleWordWrap', toggles.wordWrap),
                 { type: 'separator' },
-                { role: 'resetZoom' },
-                { role: 'zoomIn' },
-                { role: 'zoomOut' },
+                role('resetZoom', 'menu.resetZoom'),
+                role('zoomIn', 'menu.zoomIn'),
+                role('zoomOut', 'menu.zoomOut'),
                 { type: 'separator' },
-                { role: 'togglefullscreen' },
+                role('togglefullscreen', 'menu.toggleFullScreen'),
             ],
         },
         {
-            label: 'Go',
+            label: t('menu.go'),
             submenu: [
-                command('Go to File...', 'workbench.quickOpen'),
-                command('Go to Symbol in Editor...', 'editor.goToSymbol'),
-                command('Go to Line/Column...', 'editor.goToLine'),
+                command(t('menu.goToFile'), 'workbench.quickOpen'),
+                command(t('menu.goToSymbol'), 'editor.goToSymbol'),
+                command(t('menu.goToLine'), 'editor.goToLine'),
             ],
         },
         // The Window role's Close takes Ctrl+W on Windows and Linux, the key of File > Close Editor, and
         // won it: Ctrl+W closed the window. There it closes with Ctrl+Shift+W, as in VS Code.
-        isMac ? { role: 'windowMenu' } : { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' }] },
-        { role: 'help', submenu: options.help },
+        isMac ? role('windowMenu', 'menu.window') : { label: t('menu.window'), submenu: [role('minimize', 'menu.minimize'), { ...role('close', 'menu.closeWindow'), accelerator: 'CmdOrCtrl+Shift+W' }] },
+        { ...role('help', 'menu.help'), submenu: options.help },
     ];
 }
 
@@ -120,25 +132,25 @@ export function menuTemplate(options: MenuTemplateOptions): MenuItemConstructorO
 function editMenu(isMac: boolean, command: MenuTemplateOptions['command']): MenuItemConstructorOptions[] {
     const standard: MenuItemConstructorOptions[] = isMac
         ? [
-            { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
-            { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' },
+            role('undo', 'menu.undo'), role('redo', 'menu.redo'), { type: 'separator' },
+            role('cut', 'menu.cut'), role('copy', 'menu.copy'), role('paste', 'menu.paste'), role('pasteAndMatchStyle', 'menu.pasteAndMatchStyle'), role('delete', 'menu.delete'), role('selectAll', 'menu.selectAll'),
             { type: 'separator' },
-            { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
+            { label: t('menu.speech'), submenu: [role('startSpeaking', 'menu.startSpeaking'), role('stopSpeaking', 'menu.stopSpeaking')] },
         ]
         : [
-            { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
-            { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'delete' }, { type: 'separator' },
-            { role: 'selectAll' },
+            role('undo', 'menu.undo'), role('redo', 'menu.redo'), { type: 'separator' },
+            role('cut', 'menu.cut'), role('copy', 'menu.copy'), role('paste', 'menu.paste'), role('delete', 'menu.delete'), { type: 'separator' },
+            role('selectAll', 'menu.selectAll'),
         ];
     return [
         ...standard,
         { type: 'separator' },
-        command('Find', 'editor.find'),
-        command('Replace', 'editor.replace'),
+        command(t('menu.find'), 'editor.find'),
+        command(t('menu.replace'), 'editor.replace'),
         { type: 'separator' },
-        command('Find in Files', 'search.show'),
+        command(t('menu.findInFiles'), 'search.show'),
         { type: 'separator' },
-        command('Toggle Line Comment', 'editor.toggleLineComment'),
-        command('Toggle Block Comment', 'editor.toggleBlockComment'),
+        command(t('menu.toggleLineComment'), 'editor.toggleLineComment'),
+        command(t('menu.toggleBlockComment'), 'editor.toggleBlockComment'),
     ];
 }

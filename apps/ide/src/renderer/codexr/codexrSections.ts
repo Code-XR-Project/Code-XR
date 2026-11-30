@@ -3,13 +3,16 @@
  * folded. Pure, so the stored state is unit-tested; codexrView.ts draws them.
  */
 
+import { t } from '../../shared/i18n/i18n.ts';
+
+/** CI13 (#405): each title is read in the display language when the view is drawn. */
 export const CODEXR_SECTIONS = [
-    { id: 'analyse', title: 'Analyse' },
-    { id: 'scene', title: 'Scene' },
-    { id: 'servers', title: 'Servers' },
-    { id: 'analyses', title: 'Active analyses' },
-    { id: 'settings', title: 'Settings' },
-    { id: 'python', title: 'Python environment' },
+    { id: 'analyse', get title() { return t('codexr.section.analyse'); } },
+    { id: 'scene', get title() { return t('codexr.section.scene'); } },
+    { id: 'servers', get title() { return t('codexr.section.servers'); } },
+    { id: 'analyses', get title() { return t('codexr.section.analyses'); } },
+    { id: 'settings', get title() { return t('codexr.section.settings'); } },
+    { id: 'python', get title() { return t('codexr.section.python'); } },
 ] as const;
 
 export type CodeXrSectionId = (typeof CODEXR_SECTIONS)[number]['id'];

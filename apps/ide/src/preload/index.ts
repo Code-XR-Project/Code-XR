@@ -204,6 +204,7 @@ const api: CodeXRApi = Object.freeze({
     }),
     app: Object.freeze({
         getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.appGetInfo),
+        reloadWindow: () => ipcRenderer.invoke(IPC_CHANNELS.appReloadWindow),
         onNotification: (listener: (notification: HostNotification) => void) => subscribe(IPC_EVENTS.hostNotification, listener),
         onProgress: (listener: (progress: ProgressEvent) => void) => subscribe(IPC_EVENTS.progress, listener),
     }),

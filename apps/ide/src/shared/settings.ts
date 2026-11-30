@@ -9,6 +9,8 @@
  * applied. Pure, unit-tested in Node.
  */
 
+import { LOCALE_SETTING, LOCALE_SETTING_VALUES } from './i18n/i18n.ts';
+
 export type SettingScope = 'user' | 'folder';
 
 interface SettingBase<T> {
@@ -47,6 +49,8 @@ export const MINIMAP_SETTING = 'editor.minimap.enabled';
 
 export const SETTINGS: readonly SettingDefinition[] = [
     { key: COLOR_THEME_SETTING, category: 'Workbench', title: 'Color Theme', description: 'Dark or light, or follow the operating system as it changes. Applies to every window.', type: 'enum', options: COLOR_THEMES, optionLabels: ['Follow the OS', 'Dark', 'Light'], default: 'system', userOnly: true },
+    // CI13 (#405): the display language; the window reloads to apply it (Preferences: Configure Display Language).
+    { key: LOCALE_SETTING, category: 'Workbench', title: 'Display Language', description: 'The language of the IDE\'s menus, views and messages. Auto follows the operating system\'s language (English when the IDE does not ship it). The window reloads to apply a change. Messages from the analyses and from extensions stay in English.', type: 'enum', options: LOCALE_SETTING_VALUES, optionLabels: ['Auto (the operating system\'s language)', 'English', 'Español'], default: 'auto', userOnly: true },
     // #403: the animation over the workbench while the folder opened at launch is analysed.
     { key: 'workbench.startupAnimation', category: 'Workbench', title: 'Startup Animation', description: 'When the IDE opens a folder and analyses it in XR, play the Code-XR city animation over the workbench until the scene is ready (any key or click skips it).', type: 'boolean', default: true, userOnly: true },
     { key: 'editor.fontSize', category: 'Editor', title: 'Font Size', description: 'The editor font size, in pixels.', type: 'number', min: 6, max: 72, integer: true, default: 13 },

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { DebugBreakpoint, DebugScope, DebugStackFrame, DebugVariable, LaunchConfiguration } from '../../shared/debug.ts';
 import { el, icon } from '../dom.ts';
 import './debug.css';
@@ -70,7 +71,7 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
     };
 
     const header = el('div', { className: 'side-bar-header' }, [
-        el('h2', { className: 'side-bar-title', text: 'Run and Debug' }),
+        el('h2', { className: 'side-bar-title', text: t('view.debug') }),
         el('div', { className: 'side-bar-actions' }, [iconButton('Open launch.json', DEBUG_ICONS.gear, 'debug-configure', hooks.configure)]),
     ]);
     const select = el('select', { className: 'debug-config', attrs: { 'aria-label': 'Debug configuration', 'data-testid': 'debug-config' } });
@@ -90,14 +91,14 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
         return { root, body };
     };
 
-    const variables = section('Variables', 'debug-variables');
+    const variables = section(t('debug.variables'), 'debug-variables');
     const watchInput = el('input', { className: 'debug-watch-input', attrs: { type: 'text', placeholder: 'Expression to watch', 'aria-label': 'Expression to watch', spellcheck: 'false', 'data-testid': 'debug-watch-input', hidden: '' } });
     const addWatchButton = iconButton('Add Expression', DEBUG_ICONS.add, 'debug-watch-add', () => {
         watch.root.open = true;
         watchInput.hidden = false;
         watchInput.focus();
     });
-    const watch = section('Watch', 'debug-watch', [addWatchButton]);
+    const watch = section(t('debug.watch'), 'debug-watch', [addWatchButton]);
     const watchList = el('ul', { className: 'debug-tree', attrs: { role: 'tree', 'aria-label': 'Watch' } });
     watch.body.append(watchList, watchInput);
     watchInput.addEventListener('keydown', (event) => {
@@ -119,8 +120,8 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
             watchInput.hidden = true;
         }
     });
-    const callStack = section('Call Stack', 'debug-call-stack');
-    const breakpoints = section('Breakpoints', 'debug-breakpoints', [iconButton('Remove All Breakpoints', DEBUG_ICONS.removeAll, 'debug-breakpoints-clear', hooks.removeAllBreakpoints)]);
+    const callStack = section(t('debug.callStack'), 'debug-call-stack');
+    const breakpoints = section(t('debug.breakpoints'), 'debug-breakpoints', [iconButton(t('debug.removeAllBreakpoints'), DEBUG_ICONS.removeAll, 'debug-breakpoints-clear', hooks.removeAllBreakpoints)]);
 
     container.replaceChildren(
         header,

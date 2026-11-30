@@ -24,7 +24,9 @@ import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFold
 import type { SettingsService } from './settings/settingsService.ts';
 import type { KeybindingsService } from './settings/keybindingsService.ts';
 import type { OutputService } from './outputPanel/outputService.ts';
-import { setMenuAccelerators, setMenuToggles } from './menu.ts';
+import { reinstallApplicationMenu, setMenuAccelerators, setMenuToggles } from './menu.ts';
+import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
+import { getLocale, LOCALE_SETTING } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
 import type { SettingsReport } from '../shared/api.ts';
@@ -66,6 +68,20 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         },
         isDevelopment,
     }));
+
+    // CI13 (#405): Configure Display Language. The language is decided again (the setting changed) and the
+    // window loads again in it, as VS Code restarts; the menu is drawn again in it too. The renderer asked
+    // about unsaved editors first. The answer goes out before the page goes away.
+    handle(IPC_CHANNELS.appReloadWindow, async (event) => {
+        const contents = event.sender;
+        decideDisplayLanguage((await settings.snapshot(null)).effective[LOCALE_SETTING], false);
+        reinstallApplicationMenu();
+        setImmediate(() => {
+            if (!contents.isDestroyed()) {
+                contents.loadURL(withLocale(contents.getURL(), getLocale())).catch((error: unknown) => log.error('Reloading the window failed.', error));
+            }
+        });
+    });
 
     // #14: the folder open in the calling window. Paths are workspace-relative
     // and validated by Workspace; a window only ever reaches its own folder.

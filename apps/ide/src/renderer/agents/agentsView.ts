@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentChatEvent, AgentProfile, ApprovalRequest, EditReviewRequest, EditReviewResult, AgentsApi, ChatMessageView, ChatSession, ChatSessionSummary, ModelInfo, ProviderView, TokenUsage, ToolInfo } from '../../shared/agents.ts';
 import { el, icon } from '../dom.ts';
 import { createAttachmentBar, labelOf, type AttachmentSources } from './chatAttachments.ts';
@@ -78,15 +79,15 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
     newAgentButton.addEventListener('click', () => openAgentForm(null));
 
     const home = el('div', { className: 'agents-home' }, [
-        el('h2', { className: 'side-bar-title', text: 'Agents' }),
+        el('h2', { className: 'side-bar-title', text: t('view.agents') }),
         el('section', { className: 'agents-section', attrs: { 'aria-labelledby': 'agents-chats-heading' } }, [
-            el('h3', { className: 'side-bar-subtitle', text: 'Chats', attrs: { id: 'agents-chats-heading' } }),
+            el('h3', { className: 'side-bar-subtitle', text: t('view.chats'), attrs: { id: 'agents-chats-heading' } }),
             el('div', { className: 'agents-new-chat' }, [agentSelect, newChatButton]),
             sessionList,
             sessionEmpty,
         ]),
         el('section', { className: 'agents-section', attrs: { 'aria-labelledby': 'agents-agents-heading' } }, [
-            el('h3', { className: 'side-bar-subtitle', text: 'Agents', attrs: { id: 'agents-agents-heading' } }),
+            el('h3', { className: 'side-bar-subtitle', text: t('view.agents'), attrs: { id: 'agents-agents-heading' } }),
             agentList,
             agentFormSlot,
             newAgentButton,

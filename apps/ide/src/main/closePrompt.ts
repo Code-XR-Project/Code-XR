@@ -3,6 +3,8 @@
  * plain data so the wording and the button order are unit-tested without
  * Electron. Buttons follow the platform convention used by VS Code.
  */
+import { t } from '../shared/i18n/i18n.ts';
+
 export type ClosePromptChoice = 'save' | 'discard' | 'cancel';
 
 export interface ClosePrompt {
@@ -21,14 +23,14 @@ export interface ClosePrompt {
 }
 
 export function closePrompt(unsavedCount: number): ClosePrompt {
-    const what = unsavedCount === 1 ? 'the changes to 1 file' : `the changes to ${unsavedCount} files`;
+    const message = unsavedCount === 1 ? t('closePrompt.messageOne') : t('closePrompt.messageMany', { count: unsavedCount });
     return {
         options: {
             type: 'warning',
-            title: 'Unsaved changes',
-            message: `Do you want to save ${what} before closing?`,
-            detail: "Your changes will be lost if you don't save them.",
-            buttons: ['Save All', "Don't Save", 'Cancel'],
+            title: t('closePrompt.title'),
+            message,
+            detail: t('closePrompt.detail'),
+            buttons: [t('closePrompt.saveAll'), t('closePrompt.dontSave'), t('dialog.cancel')],
             defaultId: 0,
             cancelId: 2,
             noLink: true,

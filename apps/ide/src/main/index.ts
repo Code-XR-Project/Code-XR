@@ -18,6 +18,8 @@ import { installApplicationMenu, setAboutDependencies } from './menu.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
 import { canRepair, describeDependencies, formatDependencies } from './dependencies/dependencyReport.ts';
 import { createMainWindow } from './window.ts';
+import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
+import { getLocale, LOCALE_SETTING } from '../shared/i18n/i18n.ts';
 import { runSmoke, SMOKE_FLAG, SMOKE_RESULT_PREFIX } from './smoke.ts';
 import { probeProgramInput } from './smokeProgramInput.ts';
 import { initWorkspaceTrust } from './trust/workspaceTrust.ts';
@@ -154,8 +156,12 @@ async function start(): Promise<void> {
     extensions.attachHost((handle) => extensionHosts.register(handle));
     app.on('will-quit', () => void extensionHosts.stopAll());
     registerIpcHandlers(origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions);
+    const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
-    applyColorTheme((await settings.snapshot(null)).effective[COLOR_THEME_SETTING]);
+    applyColorTheme(userSettings[COLOR_THEME_SETTING]);
+    // CI13 (#405): the display language, before the menu and the first window are built.
+    const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
+    log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
     if (!isSmoke) {
         await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list))
@@ -211,7 +217,8 @@ async function start(): Promise<void> {
 function openMainWindow(): Promise<BrowserWindow> {
     return createMainWindow({
         preloadPath: PRELOAD_PATH,
-        url: devServerUrl ?? `${APP_ORIGIN}/index.html`,
+        // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
+        url: withLocale(devServerUrl ?? `${APP_ORIGIN}/index.html`, getLocale()),
         show: !isSmoke,
     });
 }

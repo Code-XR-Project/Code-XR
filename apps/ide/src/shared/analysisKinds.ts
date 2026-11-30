@@ -1,3 +1,4 @@
+import { t, type MessageKey } from './i18n/i18n.ts';
 import { getAllSupportedExtensions } from '@codexr/core/analysis/languages/supportedLanguages';
 
 /**
@@ -49,14 +50,19 @@ export interface AnalysisKindInfo {
 }
 
 const MODE_NAMES: Readonly<Record<AnalysisMode, string>> = { XR: 'XR', LivePanel: 'LivePanel', VisualizeDOM: 'DOM' };
-const TARGET_NAMES: Readonly<Record<AnalysisTarget, string>> = { file: 'File', directory: 'Folder', project: 'Project' };
+const TARGET_NAMES: Readonly<Record<AnalysisTarget, MessageKey>> = { file: 'analysisKind.file', directory: 'analysisKind.folder', project: 'analysisKind.project' };
+
+/** CI13 (#405): the label in the display language, read each time a menu or the palette draws it. */
+function kindLabel(target: AnalysisTarget, mode: AnalysisMode, deep: boolean): string {
+    if (mode === 'VisualizeDOM') {
+        return t('analysisKind.visualizeDom');
+    }
+    return t(deep ? 'analysisKind.labelDeep' : 'analysisKind.label', { target: t(TARGET_NAMES[target]), mode: MODE_NAMES[mode] });
+}
 
 function info(id: AnalysisKind, target: AnalysisTarget, mode: AnalysisMode, deep: boolean, commandId: string): AnalysisKindInfo {
-    if (mode === 'VisualizeDOM') {
-        return { id, label: 'Visualize DOM', commandId, mode, target, deep, files: 'html' };
-    }
-    const label = `Analyse ${TARGET_NAMES[target]} (${MODE_NAMES[mode]}${deep ? ' Deep' : ''})`;
-    return target === 'file' ? { id, label, commandId, mode, target, deep, files: 'metric' } : { id, label, commandId, mode, target, deep };
+    const files = mode === 'VisualizeDOM' ? { files: 'html' as const } : target === 'file' ? { files: 'metric' as const } : {};
+    return { id, get label() { return kindLabel(target, mode, deep); }, commandId, mode, target, deep, ...files };
 }
 
 /** In the extension's submenu order: file, folder, project, then the DOM. */

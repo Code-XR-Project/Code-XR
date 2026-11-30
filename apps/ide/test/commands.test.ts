@@ -201,7 +201,7 @@ describe('workbench commands', () => {
     it('give the menu an item for every command it owns a key for (#18, part 3)', () => {
         const menu = readFileSync(new URL('../src/main/menu.ts', import.meta.url), 'utf8');
         const template = readFileSync(new URL('../src/main/menuTemplate.ts', import.meta.url), 'utf8');
-        const ids = new Set([...template.matchAll(/(?:command|toggle)\('[^']+', '([^']+)'/g)].map((match) => match[1]));
+        const ids = new Set([...template.matchAll(/(?:command|toggle)\((?:t\()?'[^']+'\)?, '([^']+)'/g)].map((match) => match[1]));
         assert.ok(ids.size >= 14, 'the menu items were not found; did the menu format change?');
         for (const id of Object.keys(MENU_KEYBINDINGS)) {
             assert.ok(ids.has(id), `MENU_KEYBINDINGS has ${id} but the menu has no item for it`);
