@@ -63,7 +63,8 @@
     "complexity.over20": 0,
     "complexity.over30": 0,
     "reachability.unreachable": [
-      "src/core/agent-flow/acpSessionEvents.ts"
+      "src/core/agent-flow/acpSessionEvents.ts",
+      "src/core/analysis/session/activeAnalyses.ts"
     ],
     "templates.consoleLog": 31,
     "eslint.maxWarnings": 151,
@@ -74,10 +75,10 @@
     }
   },
   "informational": {
-    "src.files": 358,
-    "src.lines": 59565,
-    "src.functions": 4217,
-    "src.unreachableLines": 253,
+    "src.files": 360,
+    "src.lines": 59907,
+    "src.functions": 4251,
+    "src.unreachableLines": 347,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -276,7 +277,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 646
+        "lines": 676
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
@@ -352,6 +353,13 @@
       "to": 14,
       "reason": "Agent Flow (#319): acpSessionEvents.ts is shared core imported only by the Code-XR IDE (apps/ide agentFlowFeed.ts), so it is unreachable from extension.ts by design; analysisFeatureHost.ts grows by 15 lines for the fifth mode's slot (the wiring itself lives in agentFlowHostWiring.ts)",
       "date": "2026-11-28"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 1,
+      "to": 2,
+      "reason": "Active analyses (#399): activeAnalyses.ts is shared core imported only by the Code-XR IDE (apps/ide analysesService.ts and analysisService.ts), so it is unreachable from extension.ts by design until the extension's Active Analyses view adopts it",
+      "date": "2026-11-30"
     }
   ]
 }

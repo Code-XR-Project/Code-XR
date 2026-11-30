@@ -24,14 +24,15 @@ export interface SceneXrControls {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-function qrSvg(text: string): SVGSVGElement {
+/** The QR code of `text`, black on white whatever the theme (a camera reads it). #399: the Scene section draws one too. */
+export function qrSvg(text: string, testId = 'scene-headset-qr'): SVGSVGElement {
     const drawing = qrDrawing(text);
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', `0 0 ${drawing.size} ${drawing.size}`);
     svg.setAttribute('class', 'scene-qr');
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', `QR code of ${text}`);
-    svg.setAttribute('data-testid', 'scene-headset-qr');
+    svg.setAttribute('data-testid', testId);
     svg.setAttribute('shape-rendering', 'crispEdges');
     const background = document.createElementNS(SVG_NS, 'rect');
     background.setAttribute('width', String(drawing.size));

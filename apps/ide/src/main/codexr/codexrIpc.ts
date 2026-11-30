@@ -1,5 +1,7 @@
 import { shell, type IpcMainInvokeEvent } from 'electron';
-import { CODEXR_IPC_CHANNELS, parseParticipantRef, parseServerAction, parseSettingsPatch } from '../../shared/codexr.ts';
+import { CODEXR_IPC_CHANNELS, parseAnalysisAction, parseParticipantRef, parseSceneMode, parseServerAction, parseSettingsPatch } from '../../shared/codexr.ts';
+import type { AnalysisService } from '../analysis/analysisService.ts';
+import type { AnalysesService } from './analysesService.ts';
 import type { ServersService } from './serversService.ts';
 import type { SettingsService } from './settingsService.ts';
 
@@ -10,7 +12,12 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
  * (shared/codexr.ts) before it reaches a service, and the services look the
  * ids up again in the core's registry.
  */
-export function registerCodeXrHandlers(handle: Handle, services: { readonly servers: ServersService; readonly codexrSettings: SettingsService }): void {
+export function registerCodeXrHandlers(handle: Handle, services: {
+    readonly servers: ServersService;
+    readonly codexrSettings: SettingsService;
+    readonly analysis: AnalysisService;
+    readonly analyses: AnalysesService;
+}): void {
     handle(CODEXR_IPC_CHANNELS.codexrServers, () => services.servers.snapshot());
     handle(CODEXR_IPC_CHANNELS.codexrServerAction, async (_event, serverId, action) => {
         const request = parseServerAction(serverId, action);
@@ -25,4 +32,12 @@ export function registerCodeXrHandlers(handle: Handle, services: { readonly serv
     handle(CODEXR_IPC_CHANNELS.codexrSettings, () => services.codexrSettings.snapshot());
     handle(CODEXR_IPC_CHANNELS.codexrUpdateSettings, (_event, patch) => services.codexrSettings.update(parseSettingsPatch(patch)));
     handle(CODEXR_IPC_CHANNELS.codexrResetSettings, () => services.codexrSettings.reset());
+    // #399: the calling window's own scene; the renderer never names its server.
+    handle(CODEXR_IPC_CHANNELS.codexrSceneModes, (event) => services.analysis.sceneModes(event.sender));
+    handle(CODEXR_IPC_CHANNELS.codexrSwitchSceneMode, (event, mode) => services.analysis.switchSceneMode(event.sender, parseSceneMode(mode)));
+    handle(CODEXR_IPC_CHANNELS.codexrAnalyses, () => services.analyses.list());
+    handle(CODEXR_IPC_CHANNELS.codexrAnalysisAction, async (_event, sessionId, action) => {
+        const request = parseAnalysisAction(sessionId, action);
+        await services.analyses.run(request.sessionId, request.action, (url) => shell.openExternal(url));
+    });
 }

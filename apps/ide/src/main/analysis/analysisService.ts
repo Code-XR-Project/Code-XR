@@ -4,6 +4,7 @@ import path from 'node:path';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { analysisRefreshCoordinator } from '@codexr/core/analysis/refresh/analysisRefreshCoordinator';
+import { closeActiveAnalysis } from '@codexr/core/analysis/session/activeAnalyses';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
@@ -13,12 +14,13 @@ import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { revealInScene } from '@codexr/core/server/analysis/sceneReveal';
+import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
 import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { AUTO_START_MODES, FILE_ANALYSIS_KINDS, IPC_EVENTS, type AnalysisKind, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type FileAnalysisKind, type ProjectAnalysisKind, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneShareEvent, type SceneShareState } from '../../shared/api.ts';
-import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type StopAllResult } from '../../shared/codexr.ts';
+import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type SceneModeEvent, type SceneModeResult, type SceneModes, type StopAllResult } from '../../shared/codexr.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { resolveInWorkspace } from '../workspace/workspacePath.ts';
@@ -467,7 +469,41 @@ export class AnalysisService {
         if (!getActiveServerRegistry().getServer(serverId)) {
             return false;
         }
-        return ServerControl.stopServer(serverId, { silent: true });
+        const sessionId = this.sessionOf(serverId);
+        const stopped = await ServerControl.stopServer(serverId, { silent: true });
+        if (stopped && sessionId) {
+            // Its analysis re-runs on saves no more (#399: as closing it from Active analyses does).
+            await SessionWatcherManager.stopSession(sessionId);
+        }
+        return stopped;
+    }
+
+    /**
+     * #399: closes an analysis session (the core's closeActiveAnalysis): its
+     * server stops here, so its tunnel goes first and a window showing its
+     * scene closes it.
+     */
+    async closeAnalysis(sessionId: string): Promise<boolean> {
+        return closeActiveAnalysis(sessionId, (serverId) => this.stopServer(serverId));
+    }
+
+    /** #399: the analyses this window's scene offers, and the one it shows; null when it shows none. */
+    async sceneModes(contents: WebContents): Promise<SceneModes | null> {
+        const scene = this.scenes.get(contents.id);
+        return scene ? sceneModesOf(scene.serverId) : null;
+    }
+
+    /**
+     * #399: switches this window's scene to another analysis through the
+     * room message its own Analyses menu sends (sceneModeControl.ts), so
+     * every participant follows.
+     */
+    async switchSceneMode(contents: WebContents, mode: string): Promise<SceneModeResult> {
+        const scene = this.scenes.get(contents.id);
+        if (!scene) {
+            return { ok: false, message: 'This window shows no running analysis.' };
+        }
+        return activateSceneMode(scene.serverId, mode);
     }
 
     /** #397: "Stop all": every tunnel, then every running server. */
@@ -695,9 +731,20 @@ export class AnalysisService {
                 });
             })
             : () => undefined;
+        // #399: the scene's analysis changed (the IDE, the scene's own menu, a guest): the Scene section follows.
+        let shownMode = sessionId ? analysisRefreshCoordinator.getViewState(sessionId)?.mode : undefined;
+        const unfollowMode = sessionId
+            ? analysisRefreshCoordinator.onStateChanged(sessionId, (state) => {
+                if (state.mode !== shownMode && !contents.isDestroyed()) {
+                    shownMode = state.mode;
+                    contents.send(CODEXR_IPC_EVENTS.codexrSceneModeChanged, { url: serverUrl, active: state.mode } satisfies SceneModeEvent);
+                }
+            })
+            : () => undefined;
         const unwatch = (): void => {
             unwatchCount();
             unfollow();
+            unfollowMode();
         };
         win.once('closed', unwatch);
         this.scenes.set(win.webContents.id, { folder: this.ownerFolder, kind: this.ownerKind, target: this.ownerTarget, serverId, sessionId, url: serverUrl, share, unwatch });

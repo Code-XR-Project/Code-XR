@@ -8,6 +8,8 @@ import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createServersSection } from './codexr/serversSection.ts';
 import { createSettingsSection } from './codexr/settingsSection.ts';
+import { createSceneSection } from './codexr/sceneSection.ts';
+import { createAnalysesSection } from './codexr/analysesSection.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
 import { createTaskRunner } from './taskRunner.ts';
@@ -1128,15 +1130,35 @@ function showCodeXr(section?: CodeXrSectionId): void {
     }
 }
 workbench.onPythonStatusClick(() => showCodeXr('python'));
-codexrView.section('scene').body.append(el('p', { className: 'muted small codexr-empty', text: 'No scene is open. Analyse the project above: its scene opens beside the code.' }));
 // #397 (CI5): the running servers and who is connected to each.
-createServersSection(codexrView.section('servers'), api.codexr, {
+const serversSection = createServersSection(codexrView.section('servers'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
     onError: (message) => notifications.notify('error', message),
     confirm: (message) => window.confirm(message),
     rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
 });
-codexrView.section('analyses').body.append(el('p', { className: 'muted small codexr-empty', text: 'No analysis is running.' }));
+// #399 (CI7): the scene this window shows, its analysis and controls; and every running analysis.
+const sceneSection = createSceneSection(codexrView.section('scene'), api, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    revealActiveFile: () => {
+        if (activeFile) {
+            revealInScene(activeFile);
+        } else {
+            workbench.setStatus('Open a file to reveal it in the XR scene.');
+        }
+    },
+    closeScene: () => {
+        scenePanel.close();
+        api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));
+    },
+    sharingAllowed: () => serversSection.sharingAllowed,
+});
+createAnalysesSection(codexrView.section('analyses'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+});
 // #400 (CI8): display name, avatar, default port, cross-network connections.
 createSettingsSection(codexrView.section('settings'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
@@ -1164,19 +1186,25 @@ const runView = createAnalysisRunView(codexrView.section('analyse').body, api.an
         }
     },
 });
+/** The scene this window shows, until it closes. */
+let openScene: SceneInfo | null = null;
 const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
     setVisible: (visible) => {
+        if (!visible) {
+            // Closed from its header, the Scene section, a stopped server or a new folder: the section follows.
+            openScene = null;
+            sceneSection.close();
+        }
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
         notifications.setRightInset(visible ? workbench.sceneArea.getBoundingClientRect().width : 0);
     },
     onError: (message) => workbench.setStatus(message),
 });
-/** The scene this window shows, until it closes. */
-let openScene: SceneInfo | null = null;
 api.analysis.onDidOpenScene((scene) => {
     openScene = scene;
     scenePanel.show(scene);
+    sceneSection.show(scene);
 });
 // #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
 api.codexr.onDidCloseScene((event) => {

@@ -26,6 +26,8 @@ const TICK_MS = 30_000;
 export interface ServersSection {
     /** The servers last shown (the Scene section names its own). */
     readonly servers: readonly ServerInfo[];
+    /** Whether Settings allows sharing beyond this computer (#400). */
+    readonly sharingAllowed: boolean;
 }
 
 export function createServersSection(
@@ -217,6 +219,9 @@ export function createServersSection(
     return {
         get servers() {
             return servers;
+        },
+        get sharingAllowed() {
+            return sharingAllowed;
         },
     };
 }

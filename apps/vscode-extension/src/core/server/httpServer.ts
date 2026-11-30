@@ -10,6 +10,7 @@ import { ConnectedParticipantSummary } from '../collaboration/connectedParticipa
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { REVEAL_IN_SCENE_MESSAGE, scenePathOf } from './analysis/sceneReveal';
+import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
@@ -381,6 +382,35 @@ export class HttpServer {
             logger.warn('[CodeXR][DrillDown] Host request failed:', error);
         });
         return true;
+    }
+
+    /** #399: the analyses this scene's menu offers, and the one it shows. */
+    public async getAnalysisModes(): Promise<SceneModes> {
+        return {
+            active: this.analysisHost.getAnalysisViewState()?.mode ?? null,
+            modes: sceneModeOptions(this.analysisHost.analysisMode, await this.analysisHost.getAnalysisAvailability()),
+        };
+    }
+
+    /**
+     * #399: switches the scene's analysis on the host's behalf, through the
+     * same room message the in-scene menu sends (sceneModeControl.ts), so
+     * every participant follows the room's analysis view.
+     */
+    public async activateAnalysisMode(mode: string): Promise<SceneModeResult> {
+        const room = this.collaborationRoomServer;
+        if (!room || !this.config.analysisSessionId) {
+            return { ok: false, message: 'This server shows no analysis scene.' };
+        }
+        const roomId = this.sessionApi.getCollaborationRoomId();
+        return switchSceneMode({
+            modes: () => this.getAnalysisModes(),
+            dependencyDatasetReady: () => {
+                const datasetUrl = room.getServerEntity(roomId, 'dependency-graph', 'main')?.datasetUrl;
+                return typeof datasetUrl === 'string' && datasetUrl.length > 0;
+            },
+            dispatch: async (message, replies) => this.handleRoomMessage(hostMessageContext(room, roomId, replies), message),
+        }, mode);
     }
 
     public createAuthenticatedBrowserUrl(baseUrl: string): string {

@@ -3,6 +3,8 @@
  * Type definitions for active server tracking
  */
 
+import type { SceneModeResult, SceneModes } from '../analysis/sceneModeControl';
+
 /**
  * Certificate mode used by the server
  */
@@ -72,6 +74,10 @@ export interface ActiveServerRuntime {
     revealInScene?(absolutePath: string): boolean;
     /** #339: drills the scene's table into a file or folder; false when this server cannot reach it. */
     drillDownInScene?(absolutePath: string, kind: 'file' | 'directory'): boolean;
+    /** #399: the analyses the scene's menu offers, and the one it shows (sceneModeControl.ts). */
+    getAnalysisModes?(): Promise<SceneModes>;
+    /** #399: switches the scene's analysis for everyone in its room, as its menu would. */
+    activateAnalysisMode?(mode: string): Promise<SceneModeResult>;
 }
 
 /**

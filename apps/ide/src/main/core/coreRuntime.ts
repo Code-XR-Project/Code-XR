@@ -8,6 +8,7 @@ import { IPC_EVENTS, type HostNotification, type ProgressEvent } from '../../sha
 import { createElectronHost } from './electronHost.ts';
 import { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { AnalysisService } from '../analysis/analysisService.ts';
+import { AnalysesService } from '../codexr/analysesService.ts';
 import { ServersService } from '../codexr/serversService.ts';
 import { SettingsService } from '../codexr/settingsService.ts';
 import { FunctionMetricsService } from '../problems/functionMetricsService.ts';
@@ -33,6 +34,8 @@ export interface CoreServices {
     readonly servers: ServersService;
     /** #400: server and collaboration settings (the Code-XR view). */
     readonly codexrSettings: SettingsService;
+    /** #399: the analysis sessions that are not closed (the Code-XR view). */
+    readonly analyses: AnalysesService;
 }
 
 /** Disposed when the app quits: what the core registered (collaboration profiles...). */
@@ -74,6 +77,7 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
     const analysis = new AnalysisService(python, subscriptions, { sceneOpened: (contents, folder) => metrics.analyse(contents, folder) });
     const servers = new ServersService(analysis, subscriptions);
     const codexrSettings = new SettingsService(analysis, () => servers.refresh());
+    const analyses = new AnalysesService(analysis, subscriptions);
     const cloudflared = new CloudflaredService({ globalStorageUri: { fsPath: storageDir }, globalState: getHost().globalState });
     // #139: a window that opens another folder stops serving the old one's scene.
     setFolderChangeListener((contents, root) => {
@@ -85,7 +89,7 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
             disposable.dispose();
         }
     });
-    return { python, analysis, cloudflared, metrics, servers, codexrSettings };
+    return { python, analysis, cloudflared, metrics, servers, codexrSettings, analyses };
 }
 
 function broadcast(event: string, payload: unknown): void {

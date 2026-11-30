@@ -112,6 +112,22 @@ export class SessionWatcherManager {
         return manager.updateAllWatcherConfigurations();
     }
 
+    /** Stops a session's watcher, if it has one (#399: closing an analysis from a host). */
+    static async stopSession(sessionId: string): Promise<boolean> {
+        const watcher = SessionWatcherManager.activeWatchers.get(sessionId);
+        if (!watcher) {
+            return false;
+        }
+        SessionWatcherManager.activeWatchers.delete(sessionId);
+        try {
+            await watcher.stopWatching();
+            return true;
+        } catch (error) {
+            logger.error(`Error stopping watcher for session ${sessionId}:`, error);
+            return false;
+        }
+    }
+
     static async reconcileSession(sessionId: string): Promise<boolean> {
         const watcher = SessionWatcherManager.activeWatchers.get(sessionId);
         if (!watcher?.reconcileNow) {
