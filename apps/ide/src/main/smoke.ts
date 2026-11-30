@@ -318,12 +318,12 @@ const RENDERER_PROBE = `(async () => {
         reset?.click();
         settingsProbe.reset = await waitFor(() => editorFont() === 13);
     }
-    // #18, part 3: Keyboard Shortcuts. Opened by its chord, Zen Mode gets F9, F9 runs it, reset restores the chord.
+    // #18, part 3: Keyboard Shortcuts. Opened by its chord (Ctrl/Cmd+K Ctrl/Cmd+S, CI14), Zen Mode gets F9, F9 runs it, reset restores the chord.
     const keybindingsProbe = { opened: false, recorded: false, works: false, reset: false };
     const isMac = navigator.userAgent.includes('Macintosh');
     const press = (target, code, keyName, mods) => target.dispatchEvent(new KeyboardEvent('keydown', { code, key: keyName, bubbles: true, cancelable: true, ...(mods || {}) }));
     press(document.body, 'KeyK', 'k', isMac ? { metaKey: true } : { ctrlKey: true });
-    press(document.body, 'KeyS', 's');
+    press(document.body, 'KeyS', 's', isMac ? { metaKey: true } : { ctrlKey: true });
     keybindingsProbe.opened = await waitFor(() => {
         const view = document.querySelector('[data-testid="keybindings-view"]');
         return view && !view.hidden && view.querySelectorAll('[data-testid="keybinding-row"]').length > 20;

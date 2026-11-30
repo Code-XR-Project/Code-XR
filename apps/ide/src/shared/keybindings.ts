@@ -10,16 +10,20 @@ import { stripJsonComments } from './settings.ts';
  * rules read in order, as in VS Code:
  *
  *     [
- *         { "key": "CmdOrCtrl+Shift+S", "command": "file.saveAll" },
- *         { "key": "CmdOrCtrl+Alt+S", "command": "-file.saveAll" },
+ *         { "key": "ctrl+shift+s", "command": "file.saveAll" },
+ *         { "key": "ctrl+alt+s", "command": "-file.saveAll" },
  *         { "command": "-view.toggleZenMode" }
  *     ]
  *
  * A rule adds a key to a command; a `-` before the command removes one of its
- * built-in keys (all of them when `key` is left out). Keys are Electron
- * accelerators, case-insensitive (`ctrl+shift+s` works too), and a chord is
- * two strokes separated by a space. A key a rule adds is taken away from any
- * other command that had it, so the user's choice always wins.
+ * built-in keys (all of them when `key` is left out). CI14 (#406): the file
+ * is VS Code's format, so a VS Code `keybindings.json` can be copied in: keys
+ * are written as VS Code writes them (`ctrl+shift+s`, `cmd+k cmd+s`, a chord
+ * is two strokes separated by a space), and the IDE's earlier Electron
+ * accelerators (`CmdOrCtrl+Shift+S`) are still read. A rule's `when` is kept
+ * as written but not evaluated: the key works wherever its command can run.
+ * A key a rule adds is taken away from any other command that had it, so the
+ * user's choice always wins.
  */
 
 export interface UserKeybinding {
@@ -27,67 +31,31 @@ export interface UserKeybinding {
     readonly key?: string;
     /** A command ID, or `-` and a command ID to remove a key. */
     readonly command: string;
-}
-
-/** The menu's accelerators, by command ID: the defaults of the commands the application menu listens for. */
-export const MENU_KEYBINDINGS: Readonly<Record<string, string>> = {
-    'workbench.commandPalette': 'CmdOrCtrl+Shift+P',
-    'editor.goToLine': 'Ctrl+G',
-    'workbench.quickOpen': 'CmdOrCtrl+P',
-    'editor.goToSymbol': 'CmdOrCtrl+Shift+O',
-    'workspace.openFolder': 'CmdOrCtrl+O',
-    'file.newFile': 'CmdOrCtrl+N',
-    'file.save': 'CmdOrCtrl+S',
-    'file.saveAll': 'CmdOrCtrl+Alt+S',
-    'editor.close': 'CmdOrCtrl+W',
-    'terminal.toggle': 'Ctrl+`',
-    'terminal.new': 'Ctrl+Shift+`',
-    'view.toggleSideBar': 'CmdOrCtrl+B',
-    'view.togglePanel': 'CmdOrCtrl+J',
-    'workbench.openSettings': 'CmdOrCtrl+,',
-    // CI10 (#402): the file and editor basics, with VS Code's keys.
-    'file.saveAs': 'CmdOrCtrl+Shift+S',
-    'editor.reopenClosed': 'CmdOrCtrl+Shift+T',
-    // Monaco's own keys: while an editor has the focus Monaco handles the key and the menu never sees it.
-    'editor.find': 'CmdOrCtrl+F',
-    'editor.replace': 'Ctrl+H',
-    'editor.toggleLineComment': 'CmdOrCtrl+/',
-    'editor.toggleBlockComment': 'Shift+Alt+A',
-};
-
-/**
- * Keys the menu shows but does not listen for: the workbench's key handler
- * owns them (CI10, #402). Edit > Find in Files keeps the Search view's
- * Ctrl/Cmd+Shift+F, which the workbench runs from anywhere, the terminal too.
- * View > Word Wrap's Alt+Z is taken in the page, so the key is consumed there:
- * left to the menu, the letter would also be typed into the editor.
- */
-export const MENU_SHOWN_KEYBINDINGS: Readonly<Record<string, string>> = {
-    'search.show': 'CmdOrCtrl+Shift+F',
-    'editor.toggleWordWrap': 'Alt+Z',
-};
-
-/** Where an OS's key differs from `MENU_KEYBINDINGS`, as in VS Code (and Monaco): Replace and Toggle Block Comment. */
-const MENU_KEYBINDINGS_BY_PLATFORM: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-    darwin: { 'editor.replace': 'Cmd+Alt+F' },
-    linux: { 'editor.toggleBlockComment': 'Ctrl+Shift+A' },
-};
-
-/** A menu command's built-in key on `platform` (`process.platform`), or undefined when it has none. */
-export function menuKeybinding(id: string, platform: string): string | undefined {
-    const own = MENU_KEYBINDINGS_BY_PLATFORM[platform];
-    return own && Object.hasOwn(own, id) ? own[id] : MENU_KEYBINDINGS[id];
+    /** VS Code's context clause, kept on a round trip but not evaluated. */
+    readonly when?: string;
 }
 
 export const KEYBINDINGS_FILE_NAME = 'keybindings.json';
 export const MAX_USER_KEYBINDINGS = 500;
+/** CI14 (#406): the most text the JSON tab may write. */
+export const MAX_KEYBINDINGS_FILE_LENGTH = 1024 * 1024;
 
-const COMMAND_PATTERN = /^-?[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$/;
+/** CI14 (#406): what the JSON tab shows before the file exists. */
+export const KEYBINDINGS_FILE_TEMPLATE = `// Place your key bindings in this file to override the defaults.
+// The format is VS Code's: "key" is the key ("ctrl+shift+k", a chord is two
+// strokes: "ctrl+k ctrl+s"), "command" the command ID (the Keyboard Shortcuts
+// editor shows it under each command). A "-" before the ID removes a key.
+[
+]
+`;
+
+/** A command ID as VS Code allows it in the file (an extension's may hold `_` or `$`), with `-` for a removal. */
+const COMMAND_PATTERN = /^-?[A-Za-z_$][\w$.-]{0,299}$/;
 
 const MODIFIERS: Readonly<Record<string, string>> = {
     cmdorctrl: 'cmdorctrl', commandorcontrol: 'cmdorctrl',
     ctrl: 'ctrl', control: 'ctrl',
-    cmd: 'cmd', command: 'cmd', super: 'cmd', meta: 'cmd',
+    cmd: 'cmd', command: 'cmd', super: 'cmd', meta: 'cmd', win: 'cmd',
     alt: 'alt', option: 'alt',
     shift: 'shift',
 };
@@ -172,21 +140,26 @@ export function cleanUserKeybindings(value: unknown): { readonly entries: UserKe
             errors.push(`${where} is not an object.`);
             return;
         }
-        const { key, command } = item as Record<string, unknown>;
+        const { key, command, when } = item as Record<string, unknown>;
         if (typeof command !== 'string' || !COMMAND_PATTERN.test(command)) {
             errors.push(`${where} has no valid "command".`);
             return;
         }
+        if (when !== undefined && (typeof when !== 'string' || when.length > 500)) {
+            errors.push(`${where} (${command}) has an invalid "when".`);
+            return;
+        }
+        const context = typeof when === 'string' && when.trim() !== '' ? { when } : {};
         const removal = command.startsWith('-');
-        if (key === undefined && removal) {
-            entries.push({ command });
+        if ((key === undefined || key === '') && removal) {
+            entries.push({ command, ...context });
             return;
         }
         if (typeof key !== 'string' || !isValidKeybinding(key)) {
             errors.push(`${where} (${command}) has no valid "key".`);
             return;
         }
-        entries.push({ key: key.trim().split(/\s+/).join(' '), command });
+        entries.push({ key: key.trim().split(/\s+/).join(' '), command, ...context });
     });
     if (value.length > MAX_USER_KEYBINDINGS) {
         errors.push(`Only the first ${MAX_USER_KEYBINDINGS} rules are read.`);
@@ -209,7 +182,11 @@ export function parseKeybindingsFile(text: string | null): { readonly entries: U
 }
 
 export function formatKeybindingsFile(entries: readonly UserKeybinding[]): string {
-    const rules = entries.map((entry) => (entry.key === undefined ? { command: entry.command } : { key: entry.key, command: entry.command }));
+    const rules = entries.map((entry) => ({
+        ...(entry.key === undefined ? {} : { key: entry.key }),
+        command: entry.command,
+        ...(entry.when === undefined ? {} : { when: entry.when }),
+    }));
     return `${JSON.stringify(rules, null, 4)}\n`;
 }
 
@@ -283,6 +260,83 @@ export function withCommandReset(entries: readonly UserKeybinding[], command: st
     const taken = new Set(defaults.map((key) => canonicalKeybinding(key, platform)));
     return withoutCommandRules(entries, command)
         .filter((entry) => entry.command.startsWith('-') || entry.key === undefined || !taken.has(canonicalKeybinding(entry.key, platform)));
+}
+
+/**
+ * CI14 (#406): the rules after the user adds one more key to a command (its
+ * other keys stay). The key leaves any other command that had it.
+ */
+export function withKeyAdded(entries: readonly UserKeybinding[], command: string, key: string, platform: string): UserKeybinding[] {
+    const wanted = canonicalKeybinding(key, platform);
+    const kept = entries.filter((entry) => !(entry.command === command && entry.key !== undefined && canonicalKeybinding(entry.key, platform) === wanted));
+    return [...kept, { key, command }];
+}
+
+/**
+ * CI14 (#406): the rules after the user removes one key of a command: a key
+ * the user added loses its rule; a built-in key gets a `-command` rule.
+ */
+export function withKeyRemoved(entries: readonly UserKeybinding[], command: string, key: string, defaults: readonly string[], platform: string): UserKeybinding[] {
+    const wanted = canonicalKeybinding(key, platform);
+    const kept = entries.filter((entry) => !(entry.command === command && entry.key !== undefined && canonicalKeybinding(entry.key, platform) === wanted));
+    return defaults.some((existing) => canonicalKeybinding(existing, platform) === wanted) ? [...kept, { key, command: `-${command}` }] : kept;
+}
+
+/** CI14 (#406): where a key in force comes from: a built-in key, or one of the user's rules. */
+export function keySource(key: string, defaults: readonly string[], platform: string): 'default' | 'user' {
+    const wanted = canonicalKeybinding(key, platform);
+    return defaults.some((existing) => canonicalKeybinding(existing, platform) === wanted) ? 'default' : 'user';
+}
+
+const VSCODE_KEY_NAMES: Readonly<Record<string, string>> = { PAGEUP: 'pageup', PAGEDOWN: 'pagedown', ESCAPE: 'escape', '+': 'plus' };
+
+/**
+ * CI14 (#406): a key as VS Code writes it in `keybindings.json` on `platform`
+ * (`ctrl+shift+k`, `cmd+k cmd+s`; the OS key is `cmd` on macOS, `win` on
+ * Windows and `meta` on Linux), or null if it is not a valid key.
+ */
+export function vscodeKeybinding(binding: string, platform: string): string | null {
+    const canonical = canonicalKeybinding(binding, platform);
+    if (canonical === null) {
+        return null;
+    }
+    const osKey = platform === 'darwin' ? 'cmd' : platform === 'win32' ? 'win' : 'meta';
+    return canonical.split(' ').map((stroke) => {
+        const parts = strokeParts(stroke);
+        const modifiers = ['ctrl', 'shift', 'alt', 'cmd'].filter((modifier) => parts.modifiers.includes(modifier)).map((modifier) => (modifier === 'cmd' ? osKey : modifier));
+        return [...modifiers, VSCODE_KEY_NAMES[parts.key] ?? parts.key.toLowerCase()].join('+');
+    }).join(' ');
+}
+
+const ELECTRON_KEY_NAMES: Readonly<Record<string, string>> = {
+    TAB: 'Tab', ENTER: 'Enter', SPACE: 'Space', ESCAPE: 'Escape', BACKSPACE: 'Backspace', DELETE: 'Delete', INSERT: 'Insert',
+    HOME: 'Home', END: 'End', PAGEUP: 'PageUp', PAGEDOWN: 'PageDown', UP: 'Up', DOWN: 'Down', LEFT: 'Left', RIGHT: 'Right', '+': 'Plus',
+};
+
+/**
+ * CI14 (#406): a single-stroke key as an Electron menu accelerator
+ * (`Ctrl+Shift+K`), whatever syntax the file used; null for a chord or an
+ * invalid key.
+ */
+export function electronAccelerator(binding: string, platform: string): string | null {
+    const canonical = canonicalKeybinding(binding, platform);
+    if (canonical === null || canonical.includes(' ')) {
+        return null;
+    }
+    const parts = strokeParts(canonical);
+    const names: Readonly<Record<string, string>> = { ctrl: 'Ctrl', cmd: platform === 'darwin' ? 'Cmd' : 'Super', alt: 'Alt', shift: 'Shift' };
+    return [...parts.modifiers.map((modifier) => names[modifier] ?? modifier), ELECTRON_KEY_NAMES[parts.key] ?? parts.key].join('+');
+}
+
+/** A canonical stroke's modifiers and key ("ctrl+shift++" is ctrl, shift and "+"). */
+function strokeParts(stroke: string): { readonly modifiers: readonly string[]; readonly key: string } {
+    const parts = stroke.split('+');
+    let key = parts.pop() ?? '';
+    if (key === '' && parts.at(-1) === '') {
+        parts.pop();
+        key = '+';
+    }
+    return { modifiers: parts, key };
 }
 
 /** True when a command's keys differ from its built-in ones. */

@@ -1,6 +1,7 @@
 import type { CommandRegistry } from './commandRegistry.ts';
-import { createKeyDispatcher, parseChord, type KeyPlatform, type StrokeBinding } from './keybindings.ts';
-import { menuAccelerator } from '../../shared/keybindings.ts';
+import { createKeyDispatcher, monacoStrokes, parseChord, type KeyPlatform, type StrokeBinding } from './keybindings.ts';
+import { canonicalKeybinding, menuAccelerator } from '../../shared/keybindings.ts';
+import { keyOwner } from '../../shared/defaultKeybindings.ts';
 
 /**
  * The workbench's own key handler (#18). It listens in the capture phase on
@@ -20,18 +21,45 @@ import { menuAccelerator } from '../../shared/keybindings.ts';
  * menu owns, the menu listens for its first single-stroke key
  * (`menuAccelerator`, the same rule `main.ts` sends to the menu) and this
  * handler for the rest.
+ *
+ * CI14 (#406): Monaco listens for the keys of its own actions (the `editor`
+ * commands of shared/defaultKeybindings.ts; editor/editorKeybindings.ts
+ * hands it the user's changes), so this handler leaves them alone, except a
+ * key Monaco's API cannot name. While an editor has the focus, a key one of
+ * those actions has is the editor's (VS Code's `editorTextFocus`): the
+ * workbench does not take it. Only commands that can run now are matched, so
+ * two commands may share a key in different contexts.
  */
 export function installKeybindings(registry: CommandRegistry, platform: KeyPlatform, target: Window = window): () => void {
     const dispatcher = createKeyDispatcher();
     // Rebuilt on each key press: a few dozen commands, and commands can come
     // and go (the AI agents register theirs later), so nothing goes stale.
-    function bindings(): readonly StrokeBinding[] {
-        return registry.list().flatMap((command) => {
+    function bindings(inEditor: boolean): readonly StrokeBinding[] {
+        const commands = registry.list();
+        const editorKeys = new Set<string>();
+        if (inEditor) {
+            for (const command of commands) {
+                if (keyOwner(command.id) === 'editor') {
+                    for (const key of registry.keybindings(command.id)) {
+                        editorKeys.add(canonicalKeybinding(key, platform) ?? key);
+                    }
+                }
+            }
+        }
+        return commands.flatMap((command) => {
+            if (!registry.isEnabled(command.id)) {
+                return [];
+            }
+            const owner = keyOwner(command.id);
             let keys = registry.keybindings(command.id);
-            if (command.keybindingSource === 'menu') {
+            if (owner === 'editor') {
+                keys = keys.filter((key) => monacoStrokes(key, platform) === null);
+            } else if (owner === 'menu') {
                 const owned = menuAccelerator(keys);
-                const index = owned === undefined ? -1 : keys.indexOf(owned);
-                keys = index < 0 ? keys : [...keys.slice(0, index), ...keys.slice(index + 1)];
+                keys = keys.filter((key) => key !== owned);
+            }
+            if (editorKeys.size > 0 && owner !== 'editor') {
+                keys = keys.filter((key) => !editorKeys.has(canonicalKeybinding(key, platform) ?? key));
             }
             return keys.map((key) => ({ id: command.id, strokes: parseChord(key, platform) }));
         });
@@ -46,7 +74,8 @@ export function installKeybindings(registry: CommandRegistry, platform: KeyPlatf
             return;
         }
         const inTerminal = event.target instanceof Element && event.target.closest('.xterm') !== null;
-        const hit = dispatcher.dispatch(event, bindings(), !inTerminal);
+        const inEditor = event.target instanceof Element && event.target.closest('.monaco-editor') !== null;
+        const hit = dispatcher.dispatch(event, bindings(inEditor), !inTerminal);
         if (!hit) {
             return;
         }

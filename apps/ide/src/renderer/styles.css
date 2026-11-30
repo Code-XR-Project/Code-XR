@@ -1384,6 +1384,24 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .settings-row.is-recording { border-left-color: var(--accent); background: var(--hover); }
 .keybinding-recorder { font-family: var(--font-mono); caret-color: transparent; }
 .keybinding-recorder:focus { border-color: var(--accent); outline: none; }
+/* CI14 (#406): search with its Record Keys and JSON buttons, each key's source, the conflict warning. */
+.keybindings-search { display: flex; align-items: center; gap: 2px; }
+.keybindings-search .settings-filter { flex: 1; width: auto; min-width: 0; }
+.keybindings-search .icon-button.is-active { background: var(--active); color: var(--accent); }
+.keybinding-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.keybinding-source { display: inline-flex; align-items: center; gap: 0; }
+.keybinding-source.is-user { color: var(--accent); }
+.keybinding-source .keybinding-drop { width: 18px; height: 18px; }
+.keybinding-source .keybinding-drop svg { width: 12px; height: 12px; }
+.keybinding-conflict { color: var(--warn); }
+.keybinding-conflict:empty { display: none; }
+/* CI14: keybindings.json in an editor tab: a bar with the file and Save, the rules it could not read, the editor. */
+.keybindings-json-view { display: flex; flex-direction: column; min-height: 0; }
+.keybindings-json-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.keybindings-json-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.keybindings-json-errors { margin: 6px 12px 0; }
+.keybindings-json-errors:empty { display: none; }
+.keybindings-json-host { flex: 1; min-height: 0; }
 .settings-input:disabled, .settings-select:disabled { opacity: 0.6; cursor: default; }
 
 /* AI agent hub (agents/agentsView.ts): reuses the side-bar, button and badge styles above. */

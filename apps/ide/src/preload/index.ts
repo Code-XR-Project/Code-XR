@@ -317,6 +317,8 @@ const api: CodeXRApi = Object.freeze({
         get: () => ipcRenderer.invoke(IPC_CHANNELS.keybindingsGet),
         update: (entries: readonly UserKeybinding[]) => ipcRenderer.invoke(IPC_CHANNELS.keybindingsUpdate, entries),
         setMenuAccelerators: (accelerators: Readonly<Record<string, string | null>>) => ipcRenderer.invoke(IPC_CHANNELS.keybindingsSetMenu, accelerators),
+        readText: () => ipcRenderer.invoke(IPC_CHANNELS.keybindingsReadText),
+        writeText: (text: string) => ipcRenderer.invoke(IPC_CHANNELS.keybindingsWriteText, text),
         onDidChange: (listener: (report: KeybindingsReport) => void) => subscribe(IPC_EVENTS.keybindingsChanged, listener),
     }),
     commands: Object.freeze({

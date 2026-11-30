@@ -51,7 +51,7 @@ export function parseKeybinding(binding: string, platform: KeyPlatform): ParsedK
                 if (isMac) { meta = true; } else { ctrl = true; }
                 break;
             case 'ctrl': case 'control': ctrl = true; break;
-            case 'cmd': case 'command': case 'super': case 'meta': meta = true; break;
+            case 'cmd': case 'command': case 'super': case 'meta': case 'win': meta = true; break;
             case 'alt': case 'option': alt = true; break;
             case 'shift': shift = true; break;
             default: throw new Error(`Unknown modifier "${part}" in keybinding "${binding}".`);
@@ -239,4 +239,57 @@ export function createKeyDispatcher(now: () => number = () => Date.now()): KeyDi
             return null;
         },
     };
+}
+
+/** One stroke as Monaco's keybinding API names it (`KeyMod` flags and a `KeyCode` member name). */
+export interface MonacoStroke {
+    /** Ctrl on Windows and Linux, Cmd on macOS (`KeyMod.CtrlCmd`). */
+    readonly ctrlCmd: boolean;
+    /** Ctrl on macOS, the OS key elsewhere (`KeyMod.WinCtrl`). */
+    readonly winCtrl: boolean;
+    readonly alt: boolean;
+    readonly shift: boolean;
+    /** The `monaco.KeyCode` member ("KeyD", "UpArrow", "BracketLeft"). */
+    readonly keyCode: string;
+}
+
+const MONACO_KEY_CODES: Readonly<Record<string, string>> = {
+    '`': 'Backquote', '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash',
+    ';': 'Semicolon', "'": 'Quote', ',': 'Comma', '.': 'Period', '/': 'Slash',
+    TAB: 'Tab', ENTER: 'Enter', SPACE: 'Space', ESCAPE: 'Escape', BACKSPACE: 'Backspace', DELETE: 'Delete', INSERT: 'Insert',
+    HOME: 'Home', END: 'End', PAGEUP: 'PageUp', PAGEDOWN: 'PageDown', UP: 'UpArrow', DOWN: 'DownArrow', LEFT: 'LeftArrow', RIGHT: 'RightArrow',
+};
+
+/**
+ * CI14 (#406): a key as Monaco's keybinding API takes it, one entry per
+ * stroke; null when Monaco cannot name it (the workbench then listens for it
+ * itself). `CmdOrCtrl` and `Ctrl` mean the same on Windows and Linux.
+ */
+export function monacoStrokes(binding: string, platform: KeyPlatform): MonacoStroke[] | null {
+    let strokes: readonly ParsedKeybinding[];
+    try {
+        strokes = parseChord(binding, platform);
+    } catch {
+        return null;
+    }
+    const isMac = platform === 'darwin';
+    const result: MonacoStroke[] = [];
+    for (const stroke of strokes) {
+        const key = stroke.key;
+        const keyCode = /^[A-Z]$/.test(key) ? `Key${key}`
+            : /^[0-9]$/.test(key) ? `Digit${key}`
+                : /^F([1-9]|1[0-9])$/.test(key) ? key
+                    : MONACO_KEY_CODES[key];
+        if (keyCode === undefined) {
+            return null;
+        }
+        result.push({
+            ctrlCmd: isMac ? stroke.meta : stroke.ctrl,
+            winCtrl: isMac ? stroke.ctrl : stroke.meta,
+            alt: stroke.alt,
+            shift: stroke.shift,
+            keyCode,
+        });
+    }
+    return result;
 }
