@@ -13,7 +13,7 @@ export const MAX_DURATION_MS = 12_000;
 /** The finished city holds this long before the lenses open. */
 export const FINISH_BEAT_MS = 900;
 /** The "headset" exit: the two lenses widen until the workbench shows through. */
-export const EXIT_MS = 800;
+export const EXIT_MS = 1100;
 /** A skip (any key, click or touch) fades this fast. */
 export const SKIP_MS = 180;
 /** The fade-in. */
@@ -303,9 +303,9 @@ export function layoutCity(files: readonly string[], max = MAX_BUILDINGS): City 
     return { buildings: withOrder, districts, arcs: chooseArcs(withOrder), radius: Math.hypot(width, depth) / 2 };
 }
 
-/** About one arc per eight buildings, each joining two different districts when there are several. */
+/** About one arc per twelve buildings (twelve at most), each joining two different districts when there are several. */
 export function chooseArcs(buildings: readonly Building[]): Arc[] {
-    const count = Math.min(24, Math.floor(buildings.length / 8));
+    const count = Math.min(12, Math.floor(buildings.length / 12));
     const arcs: Arc[] = [];
     const seen = new Set<string>();
     const districts = new Set(buildings.map((b) => b.district)).size;

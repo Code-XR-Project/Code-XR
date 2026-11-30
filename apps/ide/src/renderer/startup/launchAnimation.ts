@@ -85,8 +85,8 @@ function readPalette(): Palette {
 }
 
 function toneColor(palette: Palette, tone: number): Rgb {
-    // 58% accent, 17% light accent, 12% purple, 9% warn, 4% critical.
-    const stops = [0.58, 0.75, 0.87, 0.96, 1];
+    // 62% accent, 18% light accent, 10% purple, 7% warn, 3% critical.
+    const stops = [0.62, 0.8, 0.9, 0.97, 1];
     const index = stops.findIndex((stop) => tone < stop);
     return itemAt(palette.tones, index < 0 ? palette.tones.length - 1 : index);
 }
@@ -96,6 +96,7 @@ const LENSES = [{ x: 248 / 640, y: 316 / 640 }, { x: 397 / 640, y: 316 / 640 }] 
 const LOGO_REVEAL_START_MS = 250;
 const LOGO_REVEAL_MS = 1500;
 const ARC_DRAW_MS = 900;
+const LABEL_HOLD_MS = 1100;
 
 export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnimation {
     const host = options.host ?? document.body;
@@ -142,6 +143,8 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
     const risenAt = new Map<number, number>();
     let lastStep: AnalysisStep | null = null;
     let currentFile: string | null = null;
+    /** The label over the city: which building, which file, since when. */
+    let beacon: { index: number; text: string; since: number } | null = null;
     let finishedAt: number | null = null;
     let exitStartedAt: number | null = null;
     let exitKind: 'lenses' | 'fade' = 'fade';
@@ -169,6 +172,7 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         // Keep what already stands: the same count rises again in the real city.
         const standing = risenAt.size;
         city = layoutCity(files);
+        beacon = null;
         risenAt.clear();
         const now = performance.now();
         for (const index of buildingsToRaise(city, new Set(), standing, null)) {
@@ -218,7 +222,7 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         if (next.counted) {
             percent.textContent = `${Math.round(next.counted.percent)}%`;
             fill.style.transform = `scaleX(${clamp01(next.counted.percent / 100)})`;
-            if (next.counted.file) {
+            if (next.counted.file && next.counted.file !== currentFile) {
                 currentFile = next.counted.file;
                 file.textContent = next.counted.file;
             }
@@ -245,7 +249,10 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
             return;
         }
         if (event.done) {
-            setStep({ text: 'Generating the XR scene...', counted: lastStep?.counted ? { ...lastStep.counted, percent: 100, current: lastStep.counted.total } : null });
+            // Every file is measured: the whole city stands while the scene is generated, and no file is named any more.
+            setStep({ text: 'Generating the XR scene...', counted: lastStep?.counted ? { ...lastStep.counted, percent: 100, current: lastStep.counted.total, file: null } : null });
+            currentFile = null;
+            file.textContent = '';
             percent.textContent = '100%';
             fill.style.transform = 'scaleX(1)';
             return;
@@ -342,10 +349,14 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
 
     /** The screen between the title and the status, where the city stands. */
     let cityBox: ScreenBox = { left: 0, top: 0, right: 0, bottom: 0 };
+    /** Where the mark sits, measured with the layout (never mid-exit, when the zoom moves it). */
+    let markBox = { left: 0, top: 0, size: 0 };
     function measureCityBox(): void {
         const own = overlay.getBoundingClientRect();
         const above = topBlock.getBoundingClientRect();
         const below = bottomBlock.getBoundingClientRect();
+        const markRect = mark.getBoundingClientRect();
+        markBox = { left: markRect.left - own.left, top: markRect.top - own.top, size: markRect.width };
         cityBox = {
             left: width * 0.16,
             right: width * 0.84,
@@ -520,21 +531,24 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
                 ctx.stroke();
             }
         };
-        const shadeTo = palette.dark ? palette.bgBottom : mix(palette.bgBottom, base, 0.15);
+        // Light from above: the roof is the lightest face, the two sides step down. On a light floor the sides darken towards the text colour instead of the floor.
+        const shadeTo = palette.dark ? palette.bgBottom : palette.fg;
+        const [sideX, sideZ] = palette.dark ? [0.38, 0.58] : [0.12, 0.3];
+        const roofColor = palette.dark ? mix(base, palette.fg, 0.18) : mix(base, palette.bgBottom, 0.35);
         const edge = css(mix(base, palette.fg, palette.dark ? 0.55 : 0.1), 0.55 + 0.35 * (1 - grown));
         ctx.lineWidth = 0.8;
         // The two side faces the camera sees, then the roof.
         if (eye.x > x1) {
-            quad([p(x1, 0, z0), p(x1, 0, z1), p(x1, h, z1), p(x1, h, z0)], css(mix(base, shadeTo, 0.38)));
+            quad([p(x1, 0, z0), p(x1, 0, z1), p(x1, h, z1), p(x1, h, z0)], css(mix(base, shadeTo, sideX)));
         } else if (eye.x < x0) {
-            quad([p(x0, 0, z0), p(x0, 0, z1), p(x0, h, z1), p(x0, h, z0)], css(mix(base, shadeTo, 0.38)));
+            quad([p(x0, 0, z0), p(x0, 0, z1), p(x0, h, z1), p(x0, h, z0)], css(mix(base, shadeTo, sideX)));
         }
         if (eye.z > z1) {
-            quad([p(x0, 0, z1), p(x1, 0, z1), p(x1, h, z1), p(x0, h, z1)], css(mix(base, shadeTo, 0.58)));
+            quad([p(x0, 0, z1), p(x1, 0, z1), p(x1, h, z1), p(x0, h, z1)], css(mix(base, shadeTo, sideZ)));
         } else if (eye.z < z0) {
-            quad([p(x0, 0, z0), p(x1, 0, z0), p(x1, h, z0), p(x0, h, z0)], css(mix(base, shadeTo, 0.58)));
+            quad([p(x0, 0, z0), p(x1, 0, z0), p(x1, h, z0), p(x0, h, z0)], css(mix(base, shadeTo, sideZ)));
         }
-        quad([p(x0, h, z0), p(x1, h, z0), p(x1, h, z1), p(x0, h, z1)], css(mix(base, palette.fg, palette.dark ? 0.18 : 0.04)), edge);
+        quad([p(x0, h, z0), p(x1, h, z0), p(x1, h, z1), p(x0, h, z1)], css(roofColor), edge);
     }
 
     function roof(index: number, now: number): { x: number; y: number; z: number } | null {
@@ -602,8 +616,17 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         if (!currentFile || finishedAt !== null) {
             return;
         }
-        const index = city.buildings.findIndex((b) => b.name === currentFile);
-        const top = index >= 0 ? roof(index, now) : null;
+        // The backend names tens of files a second: the label holds each one long enough to read.
+        if (!beacon || now - beacon.since >= LABEL_HOLD_MS || heightOf(beacon.index, now) <= 0.001) {
+            const index = pickBeacon(now);
+            if (index === null) {
+                return;
+            }
+            if (!beacon || beacon.index !== index || beacon.text !== currentFile) {
+                beacon = { index, text: currentFile, since: now };
+            }
+        }
+        const top = roof(beacon.index, now);
         if (!top) {
             return;
         }
@@ -612,6 +635,8 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         if (!base || !tip) {
             return;
         }
+        ctx.save();
+        ctx.globalAlpha = clamp01((now - beacon.since) / 180);
         ctx.strokeStyle = css(palette.fg, 0.7);
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -619,7 +644,7 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         ctx.lineTo(tip.x, tip.y);
         ctx.stroke();
         ctx.font = `${palette.labelSize} ${palette.monoFont}`;
-        const text = currentFile.length > 40 ? `${currentFile.slice(0, 37)}...` : currentFile;
+        const text = beacon.text.length > 40 ? `${beacon.text.slice(0, 37)}...` : beacon.text;
         const textWidth = ctx.measureText(text).width;
         const padX = 7;
         const boxH = 20;
@@ -634,6 +659,27 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         ctx.fillStyle = css(palette.fg);
         ctx.textBaseline = 'middle';
         ctx.fillText(text, boxX + padX, boxY + boxH / 2 + 0.5);
+        ctx.restore();
+    }
+
+    /**
+     * The building the label stands on: the file's own when the sampled city
+     * has it, else the one that rose last (each building stands for a few files).
+     */
+    function pickBeacon(now: number): number | null {
+        const named = city.buildings.findIndex((b) => b.name === currentFile);
+        if (named >= 0 && heightOf(named, now) > 0.2) {
+            return named;
+        }
+        let latest: number | null = null;
+        let latestStart = -Infinity;
+        for (const [index, start] of risenAt) {
+            if (start <= now - RISE_MS / 2 && start > latestStart) {
+                latest = index;
+                latestStart = start;
+            }
+        }
+        return latest;
     }
 
     /** The headset mark, revealed through its own two lenses. */
@@ -641,14 +687,10 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         if (!logo) {
             return;
         }
-        const rect = mark.getBoundingClientRect();
-        const own = overlay.getBoundingClientRect();
-        const size = rect.width;
+        const { left, top, size } = markBox;
         if (size <= 0) {
             return;
         }
-        const left = rect.left - own.left;
-        const top = rect.top - own.top;
         const t = options.reducedMotion ? 1 : clamp01((elapsed - LOGO_REVEAL_START_MS) / LOGO_REVEAL_MS);
         if (t <= 0) {
             return;
@@ -676,17 +718,31 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         }
     }
 
+    /**
+     * "Putting the headset on": the scene moves towards the mark while its two
+     * lenses open into holes the workbench shows through, then widen past the
+     * window's corners. Measured once, before the zoom moves the mark.
+     */
+    let lensGeometry: { lx: number; rx: number; y: number; size: number } | null = null;
     function applyLensMask(now: number): void {
-        const t = easeInOutSine((now - (exitStartedAt ?? now)) / exitDuration);
-        const rect = mark.getBoundingClientRect();
-        const own = overlay.getBoundingClientRect();
-        const size = rect.width;
+        if (!lensGeometry) {
+            lensGeometry = {
+                lx: markBox.left + LENSES[0].x * markBox.size,
+                rx: markBox.left + LENSES[1].x * markBox.size,
+                y: markBox.top + LENSES[0].y * markBox.size,
+                size: markBox.size,
+            };
+            overlay.style.setProperty('--lens-lx', `${lensGeometry.lx}px`);
+            overlay.style.setProperty('--lens-rx', `${lensGeometry.rx}px`);
+            overlay.style.setProperty('--lens-y', `${lensGeometry.y}px`);
+            overlay.style.transformOrigin = `${(lensGeometry.lx + lensGeometry.rx) / 2}px ${lensGeometry.y}px`;
+        }
+        const p = clamp01((now - (exitStartedAt ?? now)) / exitDuration);
+        const inCubic = p * p * p;
         const reach = Math.hypot(width, height);
-        overlay.style.setProperty('--lens-lx', `${rect.left - own.left + LENSES[0].x * size}px`);
-        overlay.style.setProperty('--lens-rx', `${rect.left - own.left + LENSES[1].x * size}px`);
-        overlay.style.setProperty('--lens-y', `${rect.top - own.top + LENSES[0].y * size}px`);
-        overlay.style.setProperty('--lens-r', `${reach * t}px`);
-        overlay.style.opacity = String(1 - clamp01((t - 0.55) / 0.45));
+        overlay.style.setProperty('--lens-r', `${lensGeometry.size * 0.2 * easeOutCubic(p * 4) + reach * inCubic}px`);
+        overlay.style.transform = `scale(${1 + 1.2 * easeInOutSine(p)})`;
+        overlay.style.opacity = String(1 - clamp01((p - 0.65) / 0.35));
     }
 
     // ------------------------------------------------------------ the clock
