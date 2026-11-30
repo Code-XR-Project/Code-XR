@@ -12,7 +12,7 @@ import { KeybindingsService } from './settings/keybindingsService.ts';
 import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
 import { applyColorTheme } from './settings/theme.ts';
 import { OutputService } from './outputPanel/outputService.ts';
-import { COLOR_THEME_SETTING } from '../shared/settings.ts';
+import { COLOR_THEME_SETTING, formatSettingsFile } from '../shared/settings.ts';
 import { startCore, type CoreServices } from './core/coreRuntime.ts';
 import { installApplicationMenu, setAboutDependencies } from './menu.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
@@ -120,7 +120,8 @@ async function start(): Promise<void> {
         repair: () => void installDependencies(core),
     });
     // #18: the user's settings; the smoke run keeps its own in memory.
-    const settings = new SettingsService(isSmoke ? memoryStorage() : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
+    // #403: no launch animation over the smoke run's probes.
+    const settings = new SettingsService(isSmoke ? memoryStorage(formatSettingsFile({ 'workbench.startupAnimation': false })) : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
     // #18, part 3: the user's keybindings, likewise in memory for the smoke run.
     const keybindingsFile = path.join(app.getPath('userData'), KEYBINDINGS_FILE_NAME);
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);

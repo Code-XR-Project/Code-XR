@@ -42,7 +42,7 @@ export function createAnalysisRunView(
     callbacks: {
         onStatus(message: string): void;
         /** #153: an analysis started (shown as a progress notification until it ends). */
-        onStarted?(title: string): void;
+        onStarted?(title: string, automatic: boolean): void;
         onFinished?(ok: boolean, message: string): void;
     },
 ): AnalysisRunView {
@@ -84,7 +84,7 @@ export function createAnalysisRunView(
         const { how, ready } = DESCRIPTIONS[request.kind];
         const title = automatic ? `Analysing the opened project ${how}…` : `Analysing ${request.path ?? 'the project'} ${how}…`;
         callbacks.onStatus(title);
-        callbacks.onStarted?.(title);
+        callbacks.onStarted?.(title, automatic);
         const started = request.path === undefined
             ? api.analyseProject(request.kind as ProjectAnalysisKind, { auto: automatic })
             : api.analyseFile(request.kind as FileAnalysisKind, request.path);

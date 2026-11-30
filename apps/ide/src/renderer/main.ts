@@ -3,6 +3,7 @@ import { isSchemeId } from './editor/customEditorRegistry.ts';
 import { createExplorer } from './explorer.ts';
 import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
+import { createStartupAnimation } from './startup/launchController.ts';
 import { createScenePanel } from './scenePanel.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
@@ -1121,11 +1122,21 @@ const pythonView = createPythonView(workbench.analysisView, api.python, {
     onError: (message) => workbench.setStatus(message),
 });
 
+// #403: the launch animation over the first automatic analysis of the window.
+const startupAnimation = createStartupAnimation({
+    app: api.app,
+    workspace: api.workspace,
+    enabled: () => settingsReport === null || settingOf<boolean>(settingsReport, 'workbench.startupAnimation'),
+});
 // #16: analyses of the open folder, and their scene beside the code.
 const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
     onStatus: (message) => workbench.setStatus(message),
-    onStarted: (title) => notifications.progress('analysis', { title }),
+    onStarted: (title, automatic) => {
+        startupAnimation.analysisStarted(automatic);
+        notifications.progress('analysis', { title });
+    },
     onFinished: (ok, message) => {
+        startupAnimation.analysisFinished(ok);
         notifications.endProgress('analysis');
         // A launched scene is announced by the core itself ("... Server running on port N").
         if (!ok) {
@@ -1141,7 +1152,7 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
     },
     onError: (message) => workbench.setStatus(message),
 });
-api.analysis.onDidOpenScene((scene) => scenePanel.show(scene));
+api.analysis.onDidOpenScene((scene) => startupAnimation.afterAnimation(() => scenePanel.show(scene)));
 // #16: "Open in editor" on a dependency-graph node, a LivePanel row. The
 // path was resolved and checked against the open folder by the main process.
 api.analysis.onDidRequestOpenInEditor(({ path, line }) => {
