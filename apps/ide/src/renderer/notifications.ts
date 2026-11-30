@@ -1,5 +1,6 @@
 import { closeIcon, el } from './dom.ts';
 import { clampPercent } from './progressPercent.ts';
+import { stackLayout } from './notificationStack.ts';
 
 /**
  * VS Code-style notifications (#153): toasts stacked in the window's
@@ -57,7 +58,8 @@ export interface NotificationCenter {
 }
 
 const INFO_TIMEOUT_MS = 6000;
-const MAX_VISIBLE = 5;
+/** Kept in the DOM at most; beyond it the oldest plain toasts go for good. */
+const MAX_KEPT = 12;
 const SEVERITY_LABEL: Record<NotificationSeverity, string> = { info: 'Info', warning: 'Warning', error: 'Error' };
 
 export function createNotificationCenter(host: HTMLElement): NotificationCenter {
@@ -73,15 +75,48 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
         });
     }
 
-    function trim(): void {
-        // The oldest plain toasts make room; progress toasts stay while their task runs.
-        const plain = [...stack.children].filter((child) => !(child as HTMLElement).dataset['progress']);
-        while (stack.children.length > MAX_VISIBLE && plain.length > 0) {
-            plain.shift()?.remove();
+    // CI2: the newest few toasts show; older ones fold into one row that expands the stack.
+    let expanded = false;
+    const more = el('button', { className: 'notification-more', attrs: { type: 'button', 'data-testid': 'notification-more', 'aria-expanded': 'false' } });
+    more.hidden = true;
+    more.addEventListener('click', () => {
+        expanded = !expanded;
+        relayout();
+    });
+    stack.append(more);
+
+    const toasts = (): HTMLElement[] => [...stack.children].filter((child): child is HTMLElement => child !== more && child instanceof HTMLElement);
+
+    function relayout(): void {
+        const list = toasts();
+        if (list.length <= 1) {
+            expanded = false;
         }
+        const layout = stackLayout(list.map((toast) => ({ pinned: toast.dataset['pinned'] === 'true' })), expanded);
+        list.forEach((toast, index) => {
+            toast.hidden = layout.hidden[index] ?? false;
+        });
+        more.hidden = layout.overflow === 0 && !expanded;
+        more.textContent = expanded ? 'Show fewer notifications' : `${layout.overflow} more notification${layout.overflow === 1 ? '' : 's'}`;
+        more.setAttribute('aria-expanded', String(expanded));
     }
 
-    function shell(kind: NotificationSeverity | 'progress', body: Node[], onClose: () => void): HTMLElement {
+    function trim(): void {
+        // The oldest plain toasts make room; progress toasts stay while their task runs.
+        const plain = toasts().filter((child) => !child.dataset['progress'] && child.dataset['pinned'] !== 'true');
+        while (toasts().length > MAX_KEPT && plain.length > 0) {
+            plain.shift()?.remove();
+        }
+        relayout();
+    }
+
+    /** Removes a toast and lets the folded ones move up. */
+    function drop(root: HTMLElement): void {
+        root.remove();
+        relayout();
+    }
+
+    function shell(kind: NotificationSeverity | 'progress', body: Node[], onClose: () => void, pinned = false): HTMLElement {
         const close = el('button', { className: 'notification-close', attrs: { type: 'button', title: 'Close', 'aria-label': 'Close notification' } }, [closeIcon()]);
         close.addEventListener('click', onClose);
         const root = el('div', { className: `notification is-${kind}`, attrs: { role: kind === 'error' ? 'alert' : 'group', 'data-testid': 'notification' } }, [
@@ -89,6 +124,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
             el('div', { className: 'notification-body' }, body),
             close,
         ]);
+        root.dataset['pinned'] = String(pinned);
         stack.append(root);
         trim();
         return root;
@@ -104,7 +140,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
             const handle: NotificationHandle = {
                 close(): void {
                     clearTimeout(timer);
-                    root.remove();
+                    drop(root);
                 },
             };
             if (options.actions && options.actions.length > 0) {
@@ -121,7 +157,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 handle.close();
                 options.onDismiss?.();
             };
-            const root = shell(severity, body, dismiss);
+            const root = shell(severity, body, dismiss, severity === 'error' || Boolean(options.actions?.length));
             root.dataset['severity'] = severity;
             const timeout = options.timeoutMs ?? (severity === 'info' && !options.actions?.length ? INFO_TIMEOUT_MS : 0);
             if (timeout > 0) {
@@ -153,7 +189,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 }
                 const root = shell('progress', body, () => {
                     // Hiding a running task's toast does not stop the task.
-                    root.remove();
+                    drop(root);
                     progressToasts.delete(key);
                 });
                 root.dataset['progress'] = key;
@@ -177,7 +213,10 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
         },
 
         endProgress(key): void {
-            progressToasts.get(key)?.root.remove();
+            const toast = progressToasts.get(key);
+            if (toast) {
+                drop(toast.root);
+            }
             progressToasts.delete(key);
         },
 
@@ -186,7 +225,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
         },
 
         get count(): number {
-            return stack.children.length;
+            return toasts().length;
         },
     };
 }

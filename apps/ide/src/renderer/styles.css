@@ -107,6 +107,20 @@
 
 html, body, #app { height: 100%; margin: 0; }
 
+/* CI1/CI3: the hidden attribute always hides. A component class that sets display (every
+   button does) beat the attribute, which is how "Analyse this project" stayed
+   on screen while the analysis it starts was running. */
+[hidden] { display: none !important; }
+
+/* Epic #392 (CI1): one scrollbar everywhere. Thin, token-coloured, no arrow
+   buttons: native scrollbars with arrows were the most visible seam between
+   the welcome, the side bar, the chat and the panels. Containers that hide
+   their scrollbar (scrollbar-width: none) still win, being more specific. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
 body {
   background: var(--editor);
   color: var(--fg);
@@ -615,6 +629,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 
 /* Python environment (#15) */
 .env-section .side-bar-subtitle { margin-top: 4px; }
+/* CI1: consecutive sections of a side-bar view breathe and read as separate. */
+.env-section + .env-section { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* CI1: a side-bar button never runs past the column; a long label wraps. */
+.side-pane .primary-button, .side-pane .secondary-button { max-width: 100%; white-space: normal; text-align: center; padding-block: 3px; }
 .env-body { display: grid; gap: 8px; margin: 0 12px; }
 .env-badge {
   justify-self: start;
@@ -1093,6 +1111,23 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   cursor: pointer;
 }
 .notification-close:hover { background: var(--hover); color: var(--fg); }
+.notification[hidden], .notification-more[hidden] { display: none; }
+/* CI2: older toasts fold into this row; it opens the whole stack. */
+.notification-more {
+  pointer-events: auto;
+  align-self: flex-end;
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.notification-more:hover { background: var(--hover); color: var(--fg); }
 .progress-track {
   position: relative;
   height: 3px;

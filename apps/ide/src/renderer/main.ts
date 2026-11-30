@@ -516,11 +516,13 @@ function folderOpened(root: string): void {
 }
 
 api.workspace.onDidChange((workspace) => {
+    // CI3: the folder state first, then the agent workbench, whose Get started reads it
+    // (it said "Open a project folder: Next" with a folder open).
+    folderIsOpen = workspace !== null;
     agentFolderChanged(workspace?.root ?? null);
     if (workspace) {
         folderOpened(workspace.root);
     } else {
-        folderIsOpen = false;
         workbenchContextChanged();
         quickOpenFiles.reset();
         workspaceSymbols.reset();
@@ -1122,11 +1124,19 @@ const pythonView = createPythonView(workbench.analysisView, api.python, {
 });
 
 // #16: analyses of the open folder, and their scene beside the code.
+/** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
+let runningAnalysis: string | null = null;
 const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
     onStatus: (message) => workbench.setStatus(message),
-    onStarted: (title) => notifications.progress('analysis', { title }),
+    onStarted: (title) => {
+        runningAnalysis = title;
+        notifications.progress('analysis', { title });
+        agentWorkbench.analysisProgress({ title });
+    },
     onFinished: (ok, message) => {
+        runningAnalysis = null;
         notifications.endProgress('analysis');
+        agentWorkbench.analysisProgress(null);
         // A launched scene is announced by the core itself ("... Server running on port N").
         if (!ok) {
             notifications.notify('error', message, { actions: [showOutputAction('core')] });
@@ -1169,6 +1179,16 @@ api.app.onProgress((progress) => {
     const key = `core-${progress.id}`;
     if (lastPythonState === 'installing') {
         // The Python set-up's own steps already move its single notification.
+        return;
+    }
+    if (runningAnalysis !== null && /analysis/i.test(progress.title)) {
+        // CI2: one toast per analysis. The core reports its files ("242/399 (60%) - file.ts")
+        // under its own title; they move the bar of the analysis this window started.
+        if (!progress.done) {
+            const update = { title: runningAnalysis, message: progress.message, percent: progress.percent };
+            notifications.progress('analysis', update);
+            agentWorkbench.analysisProgress(update);
+        }
         return;
     }
     if (progress.done) {

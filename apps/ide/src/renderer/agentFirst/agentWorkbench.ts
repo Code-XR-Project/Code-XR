@@ -72,6 +72,8 @@ export interface AgentWorkbench {
     resolveCustomEditor(id: string): CustomEditorInput | null;
     /** The folder of the window changed: chats of the old folder close, the list reloads. */
     folderChanged(): void;
+    /** CI3: an analysis of this window runs (its title and progress), or none (null). */
+    analysisProgress(progress: { readonly title: string; readonly message?: string | undefined; readonly percent?: number | undefined } | null): void;
 }
 
 const MODE_KEY = 'codexr.layout.mode';
@@ -97,16 +99,34 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     art.append(artPath);
     const hideDock = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Hide the live analysis column', 'aria-label': 'Hide the live analysis column' } }, [closeIcon()]);
     hideDock.addEventListener('click', () => setDockHidden(true));
+    // CI3: the dock says what is happening instead of "Waiting" while the first analysis runs.
+    const live = el('span', { className: 'af-live', text: 'Waiting', attrs: { 'data-state': 'idle', 'data-testid': 'af-dock-live' } });
+    const dockBar = el('div', { className: 'progress-bar' });
+    const dockTrack = el('div', { className: 'progress-track', attrs: { role: 'progressbar', 'aria-label': 'Analysis progress' } }, [dockBar]);
+    const dockStep = el('p', { className: 'muted small af-dock-step' });
+    const dockProgress = el('div', { className: 'af-dock-progress', attrs: { 'data-testid': 'af-dock-progress' } }, [dockTrack, dockStep]);
+    dockProgress.hidden = true;
+    let dockAnalysis: { readonly title: string; readonly message?: string | undefined; readonly percent?: number | undefined } | null = null;
     workbench.dockArea.replaceChildren(
-        el('header', { className: 'af-dock-head' }, [el('span', { text: 'Live analysis' }), el('span', { className: 'af-live', text: 'Waiting', attrs: { 'data-state': 'idle' } }), el('span', { className: 'af-spacer' }), hideDock]),
-        el('div', { className: 'af-dock-body' }, [art, el('h3', { text: 'See your project change while the AI works' }), dockNote, analyse]),
+        el('header', { className: 'af-dock-head' }, [el('span', { text: 'Live analysis' }), live, el('span', { className: 'af-spacer' }), hideDock]),
+        el('div', { className: 'af-dock-body' }, [art, el('h3', { text: 'See your project change while the AI works' }), dockNote, analyse, dockProgress]),
     );
     function renderDock(): void {
         const folder = options.hasFolder();
-        dockNote.textContent = folder
+        const running = dockAnalysis !== null && folder;
+        live.textContent = running ? 'Analysing' : 'Waiting';
+        live.dataset['state'] = running ? 'running' : 'idle';
+        dockNote.textContent = running
+            ? `${dockAnalysis?.title ?? ''} The scene opens here when it is ready.`
+            : folder
             ? 'The XR scene of this project appears here and follows every file the agent changes. It starts on its own when a folder opens, once the analysis environment is ready.'
             : 'Open a folder to analyse it. Its XR scene, LivePanel or dependency graph stays in this column while you chat with the agent.';
-        analyse.hidden = !folder;
+        analyse.hidden = !folder || running;
+        dockProgress.hidden = !running;
+        const percent = dockAnalysis?.percent;
+        dockTrack.classList.toggle('is-indeterminate', percent === undefined);
+        dockBar.style.width = percent === undefined ? '' : `${Math.max(0, Math.min(100, percent))}%`;
+        dockStep.textContent = dockAnalysis?.message ?? '';
     }
     function setDockHidden(hidden: boolean): void {
         const shell = workbench.dockArea.parentElement;
@@ -504,6 +524,10 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         resolveCustomEditor,
         get mode() {
             return mode;
+        },
+        analysisProgress(progress): void {
+            dockAnalysis = progress;
+            renderDock();
         },
         folderChanged(): void {
             renderDock();

@@ -35,6 +35,14 @@
 .af-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .af-live[data-state='live'] { color: var(--accent); }
 .af-live[data-state='live']::before { background: var(--accent); }
+.af-live[data-state='running'] { color: var(--accent); }
+.af-live[data-state='running']::before { background: var(--accent); animation: af-live-pulse 1.4s ease-in-out infinite; }
+@keyframes af-live-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .af-live[data-state='running']::before { animation: none; } }
+/* CI3: the dock's own progress while the first analysis runs. */
+.af-dock-progress { width: min(320px, 100%); }
+.af-dock-progress[hidden] { display: none; }
+.af-dock-step { margin-top: 6px; min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- Chats column (AF7) -------------------------------------------------- */
 .af-sessions { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 12px; min-height: 100%; }
