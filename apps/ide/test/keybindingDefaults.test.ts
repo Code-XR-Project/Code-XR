@@ -175,6 +175,18 @@ describe('VS Code\'s key syntax (CI14, #406)', () => {
         assert.equal(entries[0]?.when, 'editorTextFocus');
         assert.deepEqual(parseKeybindingsFile(formatKeybindingsFile(entries)).entries, entries);
     });
+
+    it('applies a rule that names VS Code\'s ID of one of the IDE\'s commands', () => {
+        const commands = registry();
+        commands.setUserKeybindings([
+            { key: 'ctrl+alt+f9', command: 'workbench.action.files.save' },
+            { key: 'ctrl+/', command: '-editor.action.commentLine' },
+            { key: 'ctrl+alt+g', command: 'workbench.view.scm' },
+        ]);
+        assert.deepEqual(commands.keybindings('file.save'), ['CmdOrCtrl+S', 'ctrl+alt+f9']);
+        assert.deepEqual(commands.keybindings('editor.toggleLineComment'), []);
+        assert.deepEqual(commands.keybindings('view.showScm'), ['Ctrl+Shift+G', 'ctrl+alt+g']);
+    });
 });
 
 describe('changing keys from the editor (CI14, #406)', () => {

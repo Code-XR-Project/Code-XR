@@ -15,6 +15,7 @@
 
 import { resolveKeybindings, type UserKeybinding } from '../../shared/keybindings.ts';
 import { defaultKeybindings as builtInKeybindings } from '../../shared/defaultKeybindings.ts';
+import { VSCODE_COMMAND_ALIASES } from '../extensions/hostBridgeModel.ts';
 
 export interface CommandDefinition {
     /** Stable ID, `area.action` (for example `file.save`). */
@@ -86,7 +87,14 @@ export function createCommandRegistry(onError: (id: string, error: unknown) => v
     function keybindings(id: string): readonly string[] {
         if (!resolved) {
             const defaults = new Map([...commands.keys()].map((key) => [key, defaultKeybindings(key)] as const));
-            resolved = resolveKeybindings(defaults, userRules, platform);
+            // CI14 (#406): a rule copied from VS Code may name VS Code's ID for one of the IDE's commands.
+            const rules = userRules.map((rule) => {
+                const removal = rule.command.startsWith('-');
+                const bare = removal ? rule.command.slice(1) : rule.command;
+                const alias = commands.has(bare) ? undefined : VSCODE_COMMAND_ALIASES[bare];
+                return alias === undefined ? rule : { ...rule, command: removal ? `-${alias}` : alias };
+            });
+            resolved = resolveKeybindings(defaults, rules, platform);
         }
         return commands.has(id) ? resolved.get(id) ?? [] : [];
     }

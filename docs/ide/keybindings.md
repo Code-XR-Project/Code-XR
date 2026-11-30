@@ -211,7 +211,10 @@ saves it as typed and the rules it cannot read are listed above the text.
   on macOS, `win` on Windows, `meta` on Linux). The editor writes this syntax.
   The IDE's earlier Electron accelerators (`CmdOrCtrl+Shift+K`) are still read.
 - `command`: a command ID; `-` before it removes a key (all of the command's
-  keys when `key` is left out).
+  keys when `key` is left out). VS Code's IDs of the IDE's commands are read
+  too (`workbench.action.files.save` is `file.save`, `editor.action.commentLine`
+  is `editor.toggleLineComment`; the list is `VSCODE_COMMAND_ALIASES` in
+  `renderer/extensions/hostBridgeModel.ts`, shared with the extensions' command bridge).
 - `when`: kept as written, not evaluated: a key works wherever its command can run.
 - Keys VS Code names that the IDE cannot (`numpad_add`, `oem_102`...) are
   reported as unreadable rules and skipped.
