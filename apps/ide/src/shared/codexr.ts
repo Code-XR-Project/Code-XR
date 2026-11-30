@@ -55,7 +55,42 @@ export interface ServerInfo {
 
 export interface ServersSnapshot {
     readonly servers: readonly ServerInfo[];
+    /** #400: whether cross-network connections (sharing through Cloudflare) are allowed (Settings section). */
+    readonly sharingAllowed: boolean;
 }
+
+/** #400 (CI8): an avatar a person can pick (the core's COLLABORATION_AVATARS), or `auto`. */
+export interface AvatarChoice {
+    readonly id: string;
+    readonly label: string;
+    /** A hex colour from the core's palette; null for `auto`. */
+    readonly color: string | null;
+}
+
+/** #400 (CI8): the server and collaboration settings the Code-XR view edits. */
+export interface CodeXrSettings {
+    /** The name guests see; '' for a random name per session (the core's anonymous identity). */
+    readonly displayName: string;
+    readonly avatarId: string;
+    readonly avatars: readonly AvatarChoice[];
+    /** The port the next analysis server asks for (a busy one moves to the next free port). */
+    readonly defaultPort: number;
+    /** Whether scenes may be shared beyond this computer through a Cloudflare quick tunnel. */
+    readonly crossNetwork: boolean;
+}
+
+/** A change to one or more settings; each field is checked in the main process. */
+export interface CodeXrSettingsPatch {
+    readonly displayName?: string;
+    readonly avatarId?: string;
+    readonly defaultPort?: number;
+    readonly crossNetwork?: boolean;
+}
+
+export const MIN_PORT = 1024;
+export const MAX_PORT = 65535;
+/** The core's limit (collaborationProfile.ts sanitizeCollaborationName). */
+export const MAX_DISPLAY_NAME = 32;
 
 /** What a server row can do; `copy-*` copy from the main process's own state, never from the page. */
 export const SERVER_ACTIONS = ['open-browser', 'copy-local', 'copy-lan', 'copy-invitation', 'share', 'stop-sharing', 'stop'] as const;
@@ -80,6 +115,12 @@ export interface CodeXrViewApi {
     onDidChangeServers(listener: (snapshot: ServersSnapshot) => void): () => void;
     /** The server of this window's scene stopped: the scene closes. */
     onDidCloseScene(listener: (event: SceneClosedEvent) => void): () => void;
+    /** #400 */
+    settings(): Promise<CodeXrSettings>;
+    updateSettings(patch: CodeXrSettingsPatch): Promise<CodeXrSettings>;
+    /** Back to the defaults: server settings, display name and avatar, cross-network connections. */
+    resetSettings(): Promise<CodeXrSettings>;
+    onDidChangeSettings(listener: (settings: CodeXrSettings) => void): () => void;
 }
 
 export const CODEXR_IPC_CHANNELS = {
@@ -87,6 +128,9 @@ export const CODEXR_IPC_CHANNELS = {
     codexrServerAction: 'codexr:codexr:server-action',
     codexrRemoveParticipant: 'codexr:codexr:remove-participant',
     codexrStopAllServers: 'codexr:codexr:stop-all-servers',
+    codexrSettings: 'codexr:codexr:settings',
+    codexrUpdateSettings: 'codexr:codexr:update-settings',
+    codexrResetSettings: 'codexr:codexr:reset-settings',
 } as const;
 
 /** The server behind a window's scene stopped (#397): the scene at `url` closes. */
@@ -97,6 +141,7 @@ export interface SceneClosedEvent {
 export const CODEXR_IPC_EVENTS = {
     codexrServersChanged: 'codexr:codexr:servers-changed',
     codexrSceneClosed: 'codexr:codexr:scene-closed',
+    codexrSettingsChanged: 'codexr:codexr:settings-changed',
 } as const;
 
 /** Server ids are the core registry's (`server-<port>-<timestamp>`); peer ids are the room's. */
@@ -130,4 +175,49 @@ export function parseParticipantRef(serverId: unknown, peerId: unknown): { reado
         throw new Error('Unknown participant.');
     }
     return { serverId, peerId };
+}
+
+/**
+ * A settings change from the renderer, checked field by field: unknown
+ * fields, wrong types and out-of-range ports are refused. The display name's
+ * own rules (2 to 32 characters once control characters are gone) are the
+ * core's, applied in the main process.
+ */
+export function parseSettingsPatch(value: unknown): CodeXrSettingsPatch {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('Expected a settings change.');
+    }
+    const record = value as Record<string, unknown>;
+    const patch: { displayName?: string; avatarId?: string; defaultPort?: number; crossNetwork?: boolean } = {};
+    for (const [key, field] of Object.entries(record)) {
+        switch (key) {
+            case 'displayName':
+                if (typeof field !== 'string' || field.length > 200) {
+                    throw new Error('The display name must be text.');
+                }
+                patch.displayName = field;
+                break;
+            case 'avatarId':
+                if (!isViewId(field)) {
+                    throw new Error('Unknown avatar.');
+                }
+                patch.avatarId = field;
+                break;
+            case 'defaultPort':
+                if (typeof field !== 'number' || !Number.isInteger(field) || field < MIN_PORT || field > MAX_PORT) {
+                    throw new Error(`The port must be a whole number from ${MIN_PORT} to ${MAX_PORT}.`);
+                }
+                patch.defaultPort = field;
+                break;
+            case 'crossNetwork':
+                if (typeof field !== 'boolean') {
+                    throw new Error('Cross-network connections are on or off.');
+                }
+                patch.crossNetwork = field;
+                break;
+            default:
+                throw new Error(`Unknown setting: ${key}`);
+        }
+    }
+    return patch;
 }

@@ -9,6 +9,7 @@ import { createElectronHost } from './electronHost.ts';
 import { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { AnalysisService } from '../analysis/analysisService.ts';
 import { ServersService } from '../codexr/serversService.ts';
+import { SettingsService } from '../codexr/settingsService.ts';
 import { FunctionMetricsService } from '../problems/functionMetricsService.ts';
 import { installRoot as extensionInstallRoot } from '../appIcon.ts';
 import { setSceneLibrariesDir } from '../analysis/sceneView.ts';
@@ -30,6 +31,8 @@ export interface CoreServices {
     readonly metrics: FunctionMetricsService;
     /** #397: the running servers and their participants (the Code-XR view). */
     readonly servers: ServersService;
+    /** #400: server and collaboration settings (the Code-XR view). */
+    readonly codexrSettings: SettingsService;
 }
 
 /** Disposed when the app quits: what the core registered (collaboration profiles...). */
@@ -70,6 +73,7 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
     const metrics = new FunctionMetricsService(python);
     const analysis = new AnalysisService(python, subscriptions, { sceneOpened: (contents, folder) => metrics.analyse(contents, folder) });
     const servers = new ServersService(analysis, subscriptions);
+    const codexrSettings = new SettingsService(analysis, () => servers.refresh());
     const cloudflared = new CloudflaredService({ globalStorageUri: { fsPath: storageDir }, globalState: getHost().globalState });
     // #139: a window that opens another folder stops serving the old one's scene.
     setFolderChangeListener((contents, root) => {
@@ -81,7 +85,7 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
             disposable.dispose();
         }
     });
-    return { python, analysis, cloudflared, metrics, servers };
+    return { python, analysis, cloudflared, metrics, servers, codexrSettings };
 }
 
 function broadcast(event: string, payload: unknown): void {

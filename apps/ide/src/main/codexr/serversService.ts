@@ -95,7 +95,12 @@ export class ServersService {
                 colorOf,
             });
         });
-        return { servers };
+        return { servers, sharingAllowed: this.analysis.sharingAllowed() };
+    }
+
+    /** Sends every window a new snapshot (the sharing switch changed...). */
+    refresh(): void {
+        this.schedule();
     }
 
     async run(serverId: string, action: ServerAction, openExternal: (url: string) => Promise<void>): Promise<void> {

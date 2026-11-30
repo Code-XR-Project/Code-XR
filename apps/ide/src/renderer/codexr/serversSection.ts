@@ -45,6 +45,7 @@ export function createServersSection(
     section.body.replaceChildren(list, empty);
 
     let servers: ServerInfo[] = [];
+    let sharingAllowed = true;
     /** Expanded rows, by server id; a new server with guests opens by itself once. */
     const expanded = new Set<string>();
     const seen = new Set<string>();
@@ -129,7 +130,7 @@ export function createServersSection(
         const more = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'More actions', 'aria-label': `More actions for ${server.name}`, 'aria-haspopup': 'menu', 'data-testid': 'server-more' } }, [icon(MORE_ICON)]);
         more.addEventListener('click', () => {
             const rect = more.getBoundingClientRect();
-            const items = serverActions(server);
+            const items = serverActions(server, sharingAllowed);
             const stop = items.findIndex((item) => item.action === 'stop');
             showContextMenu([
                 ...items.slice(0, stop).map((item) => ({ label: item.label, run: () => runItem(server, item.action, item.confirm), testId: `server-action-${item.action}` })),
@@ -182,6 +183,7 @@ export function createServersSection(
 
     function show(snapshot: ServersSnapshot): void {
         servers = sortServers(snapshot.servers);
+        sharingAllowed = snapshot.sharingAllowed;
         const ids = new Set(servers.map((server) => server.id));
         for (const id of [...expanded]) {
             if (!ids.has(id)) { expanded.delete(id); }

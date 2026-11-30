@@ -705,6 +705,17 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   background: var(--avatar, var(--muted));
 }
 .codexr-participant-empty { padding: 2px 12px 2px 26px; }
+/* #400 (CI8): the Settings section's fields. */
+.codexr-settings { gap: 12px; }
+.codexr-field { display: grid; gap: 4px; min-width: 0; }
+.codexr-field .checkbox-row { margin-top: 0; }
+.codexr-field-label { font-weight: 600; }
+.codexr-field-help { margin: 0; }
+.codexr-field .settings-input, .codexr-field .settings-select { width: 100%; min-width: 0; padding: 0 6px; }
+.codexr-field .codexr-port { width: 10ch; }
+.codexr-inline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.codexr-swatch { width: 14px; height: 14px; }
+.codexr-swatch.is-auto { background: none; border: 1px dashed var(--line-strong); }
 .env-body { display: grid; gap: 8px; margin: 0 12px; }
 .env-badge {
   justify-self: start;

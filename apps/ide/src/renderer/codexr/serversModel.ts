@@ -109,7 +109,7 @@ export interface ServerActionItem {
  * What a server offers, in menu order. A network address only when there is
  * one (the IDE serves on loopback), an invitation only while shared.
  */
-export function serverActions(server: ServerInfo): ServerActionItem[] {
+export function serverActions(server: ServerInfo, sharingAllowed = true): ServerActionItem[] {
     const items: ServerActionItem[] = [
         { action: 'open-browser', label: 'Open in browser' },
         { action: 'copy-local', label: 'Copy local address' },
@@ -122,7 +122,8 @@ export function serverActions(server: ServerInfo): ServerActionItem[] {
     }
     if (server.share.status === 'shared' || server.share.status === 'starting') {
         items.push({ action: 'stop-sharing', label: 'Stop sharing' });
-    } else {
+    } else if (sharingAllowed) {
+        // #400: with cross-network connections off (Settings), nothing offers to share.
         items.push({ action: 'share', label: 'Share through Cloudflare' });
     }
     const users = server.participants.filter((participant) => participant.role === 'guest').length;

@@ -7,6 +7,7 @@ import { createScenePanel } from './scenePanel.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createServersSection } from './codexr/serversSection.ts';
+import { createSettingsSection } from './codexr/settingsSection.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
 import { createTaskRunner } from './taskRunner.ts';
@@ -1136,7 +1137,12 @@ createServersSection(codexrView.section('servers'), api.codexr, {
     rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
 });
 codexrView.section('analyses').body.append(el('p', { className: 'muted small codexr-empty', text: 'No analysis is running.' }));
-codexrView.section('settings').body.append(el('p', { className: 'muted small codexr-empty', text: 'Server and collaboration settings.' }));
+// #400 (CI8): display name, avatar, default port, cross-network connections.
+createSettingsSection(codexrView.section('settings'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+});
 
 const pythonView = createPythonView(codexrView.section('python').body, api.python, {
     onStatus: (status) => {

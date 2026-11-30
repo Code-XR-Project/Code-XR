@@ -49,6 +49,14 @@ const log = channelLog('core');
 /** Where the IDE keeps the "analyse a folder when it opens" choice (#139). */
 const AUTO_START_KEY = 'ide.analysis.autoStartOnOpen';
 const DEFAULT_AUTO_START: AutoStartMode = 'xr-deep';
+/**
+ * #400: whether scenes may be shared beyond this computer ("Cross-network
+ * connections" in the Code-XR view's Settings; on unless turned off). The
+ * core's own `remoteAccess.enabled` cannot hold it: in the core it means
+ * "share every new server", which the IDE keeps off and turns on only for
+ * the duration of one share request (#155, startShareOnce).
+ */
+const SHARING_ALLOWED_KEY = 'ide.remoteAccess.allowed';
 
 /** AF9: how long a turn's delta waits for the core's re-analysis to catch up with the disk. */
 const DEFAULT_SETTLE_TIMEOUT_MS = 60_000;
@@ -158,6 +166,38 @@ export class AnalysisService {
         const settings = ServerSettingsManager.getInstance(this.context);
         const remoteAccess = settings.getServerSettings().remoteAccess;
         await settings.updateServerSettings({ remoteAccess: { ...remoteAccess, enabled, enabledByDefaultApplied: true } });
+    }
+
+    /** #400: whether sharing through Cloudflare is allowed (the Settings section's cross-network switch). */
+    sharingAllowed(): boolean {
+        return getHost().globalState.get<unknown>(SHARING_ALLOWED_KEY) !== false;
+    }
+
+    private assertSharingAllowed(): void {
+        if (!this.sharingAllowed()) {
+            throw new Error('Cross-network connections are off. Turn them on in the Code-XR view\'s Settings to share.');
+        }
+    }
+
+    /** #400: turning cross-network connections off stops every share and revokes its remote sessions. */
+    async setSharingAllowed(allowed: boolean): Promise<void> {
+        await getHost().globalState.update(SHARING_ALLOWED_KEY, allowed);
+        if (!allowed) {
+            await RemoteAccessManager.getInstance()?.stopAll();
+        }
+    }
+
+    /**
+     * #400: the core's server settings back to their defaults, then the IDE's
+     * own (#155: scenes beside the code, no automatic sharing), between
+     * launches and shares so neither sees a half-reset state.
+     */
+    async resetServerSettings(): Promise<void> {
+        await this.ready;
+        await this.launches.run(async () => {
+            await ServerSettingsManager.getInstance(this.context).resetSettings();
+            await this.prepareServerSettings();
+        });
     }
 
     /** Whether a folder is analysed as soon as it opens (#139). On unless the person turned it off. */
@@ -352,6 +392,7 @@ export class AnalysisService {
     async shareScene(win: BrowserWindow): Promise<SceneShareState> {
         const scene = this.liveScene(win);
         const { serverId } = scene;
+        this.assertSharingAllowed();
         this.sendShare(win.webContents, scene, { status: 'starting' });
         const state = await this.shareServer(serverId);
         // The scene may have gone while cloudflared started (folder changed,
@@ -378,6 +419,7 @@ export class AnalysisService {
         if (!getActiveServerRegistry().getServer(serverId)) {
             throw new Error('This server is no longer running.');
         }
+        this.assertSharingAllowed();
         let state: SceneShareState;
         try {
             state = await this.launches.run(() => startShareOnce({
