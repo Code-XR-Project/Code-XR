@@ -4,6 +4,8 @@ import { createExplorer } from './explorer.ts';
 import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
 import { createScenePanel } from './scenePanel.ts';
+import { createCodeXrView } from './codexr/codexrView.ts';
+import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
 import { createTaskRunner } from './taskRunner.ts';
@@ -950,6 +952,7 @@ registerWorkbenchCommands(registry, {
     showOutput: () => output.show(),
     showProblems: () => problemsView.focusFilter(),
     showView: (view) => workbench.showView(view),
+    showCodeXr,
     showSearch: () => {
         workbench.showView('search');
         searchView.focus(editors?.selectedText());
@@ -1036,7 +1039,7 @@ const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.key
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();
 
-// #15: the Python environment, in the Analysis view and the status bar.
+// #15: the Python environment, in the Code-XR view and the status bar.
 // The AI agent hub: providers configured with the person's own keys.
 const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? document.body, {
     applyInEditor: async (path, expected, text) => {
@@ -1052,7 +1055,7 @@ const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? docu
 const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     onStatus: (message) => workbench.setStatus(message),
     reviewEdit,
-    showScene: () => workbench.showView('xr'),
+    showScene: () => showCodeXr('scene'),
     listFiles: async () => (await api.workspace.listFiles()).files,
     activeSelection: () => {
         const selection = editors?.activeSelection();
@@ -1100,7 +1103,7 @@ const agentWorkbench = installAgentWorkbench({
     runInTerminal: (label, start) => terminal.runTask(label, start),
     analyseProject: () => {
         if (!runView.analyse('xr-deep')) {
-            workbench.showView('analysis');
+            showCodeXr('analyse');
         }
     },
     hasFolder: () => folderIsOpen,
@@ -1113,7 +1116,22 @@ function agentFolderChanged(root: string | null): void {
     agentWorkbench.folderChanged();
 }
 
-const pythonView = createPythonView(workbench.analysisView, api.python, {
+// #396 (CI4): the Code-XR view: Analyse, Scene, Servers, Active analyses, Settings, Python environment.
+const codexrView = createCodeXrView(workbench.codexrView, layoutStorage());
+/** Shows the Code-XR view, opening one of its sections. */
+function showCodeXr(section?: CodeXrSectionId): void {
+    workbench.showView('codexr');
+    if (section) {
+        codexrView.section(section).reveal();
+    }
+}
+workbench.onPythonStatusClick(() => showCodeXr('python'));
+codexrView.section('scene').body.append(el('p', { className: 'muted small codexr-empty', text: 'No scene is open. Analyse the project above: its scene opens beside the code.' }));
+codexrView.section('servers').body.append(el('p', { className: 'muted small codexr-empty', text: 'No server is running. Each analysis is served by its own local server.' }));
+codexrView.section('analyses').body.append(el('p', { className: 'muted small codexr-empty', text: 'No analysis is running.' }));
+codexrView.section('settings').body.append(el('p', { className: 'muted small codexr-empty', text: 'Server and collaboration settings.' }));
+
+const pythonView = createPythonView(codexrView.section('python').body, api.python, {
     onStatus: (status) => {
         workbench.setPythonStatus(pythonStatusText(status), status.message, status.state);
         runView.setPython(status);
@@ -1122,7 +1140,7 @@ const pythonView = createPythonView(workbench.analysisView, api.python, {
 });
 
 // #16: analyses of the open folder, and their scene beside the code.
-const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
+const runView = createAnalysisRunView(codexrView.section('analyse').body, api.analysis, {
     onStatus: (message) => workbench.setStatus(message),
     onStarted: (title) => notifications.progress('analysis', { title }),
     onFinished: (ok, message) => {

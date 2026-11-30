@@ -248,7 +248,7 @@ async function start(
         if (command === 'missing-env') {
             return {
                 ok: false, missing: null,
-                message: 'The Python debugger runs from the IDE\'s Python environment, which is not set up yet. Set it up in the Analysis view, then try again.',
+                message: 'The Python debugger runs from the IDE\'s Python environment, which is not set up yet. Set it up in the Code-XR view, then try again.',
             };
         }
         if (command === 'missing-debugpy') {

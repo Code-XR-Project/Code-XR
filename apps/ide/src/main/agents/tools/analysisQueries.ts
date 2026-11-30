@@ -32,7 +32,7 @@ export const KEY_METRICS = [
 
 const MAX_JSON_BYTES = 64 * 1024 * 1024;
 
-export const NO_ANALYSIS = 'No Code-XR analysis is open in this window. Ask the person to run "Analyse Project (XR)" from the Analysis view first; agents cannot start one.';
+export const NO_ANALYSIS = 'No Code-XR analysis is open in this window. Ask the person to run "Analyse Project (XR)" from the Code-XR view first; agents cannot start one.';
 
 async function readJson(file: string): Promise<unknown> {
     const stat = await fs.promises.stat(file);

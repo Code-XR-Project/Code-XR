@@ -164,6 +164,15 @@ body {
   stroke-linecap: round;
 }
 
+/* #396: the Code-XR item is the extension's logo, filled with the item's colour like the stroked icons. */
+.activity-logo {
+  width: 26px;
+  height: 26px;
+  background: currentColor;
+  -webkit-mask: var(--logo-url) center / contain no-repeat;
+  mask: var(--logo-url) center / contain no-repeat;
+}
+
 .side-bar {
   grid-area: side;
   background: var(--panel);
@@ -614,7 +623,24 @@ body {
 input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 
 /* Python environment (#15) */
-.env-section .side-bar-subtitle { margin-top: 4px; }
+/* #396 (CI4): the Code-XR view's collapsible sections, headed like the explorer's Outline. */
+.codexr-section { border-top: 1px solid var(--line); }
+.codexr-section:first-of-type { border-top: 0; }
+.codexr-section-body { padding: 2px 0 12px; }
+.codexr-section-body[hidden] { display: none; }
+.codexr-section .outline-toggle { padding-left: 4px; }
+.codexr-section-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codexr-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  color: var(--fg);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0;
+}
+.codexr-badge[hidden] { display: none; }
+.codexr-empty { margin: 0 12px; }
 .env-body { display: grid; gap: 8px; margin: 0 12px; }
 .env-badge {
   justify-self: start;

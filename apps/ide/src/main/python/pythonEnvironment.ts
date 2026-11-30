@@ -24,7 +24,7 @@ const PACKAGES: readonly PythonPackageInfo[] = CODEXR_PYTHON_PACKAGES.map((pkg) 
  * Checking runs Python only. Setting up and repairing download the pinned
  * packages and the language parsers. Adrián decided that the IDE installs its
  * own dependencies with no question (#154): `ensureReady` runs at start-up,
- * the Analysis view's buttons run `setUp` directly, and every set-up writes
+ * the Code-XR view's buttons run `setUp` directly, and every set-up writes
  * exactly what it fetches to the log. The VS Code extension still asks.
  */
 export class PythonEnvironmentService {

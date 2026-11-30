@@ -2,7 +2,7 @@ import type { CodeXRApi, PythonEnvStatus } from '../shared/api.ts';
 import { el } from './dom.ts';
 
 /**
- * The Python environment section of the Analysis view (#15). It only shows
+ * The Python environment section of the Code-XR view (#15, #396). It only shows
  * what the main process reports and asks it to act: checking runs Python;
  * the IDE sets the environment up on its own at start-up (#154), and the Set
  * up and Repair buttons run the same set-up again.
@@ -32,14 +32,9 @@ export function createPythonView(
     const packages = el('div', { className: 'env-packages' });
     const location = el('p', { className: 'env-location muted small' });
     const actions = el('div', { className: 'env-actions' });
-    const section = el('section', { className: 'env-section', attrs: { 'aria-labelledby': 'python-env-heading', 'aria-busy': 'false' } }, [
-        el('h3', { className: 'side-bar-subtitle', text: 'Python environment', attrs: { id: 'python-env-heading' } }),
-        el('div', { className: 'env-body' }, [badge, message, progress, detail, packages, location, actions]),
-    ]);
-    container.replaceChildren(
-        el('h2', { className: 'side-bar-title', text: 'Analysis' }),
-        section,
-    );
+    // #396: `container` is the Python environment section of the Code-XR view, which draws its header.
+    const section = el('div', { className: 'env-body', attrs: { 'aria-busy': 'false', 'data-testid': 'python-env' } }, [badge, message, progress, detail, packages, location, actions]);
+    container.replaceChildren(section);
     message.textContent = 'Checking…';
     progress.hidden = true;
 

@@ -164,7 +164,7 @@ export const IDE_COMMANDS = [
 export type IdeCommand = (typeof IDE_COMMANDS)[number];
 
 /**
- * The Python environment the analyses run in (#15), as the Analysis view and
+ * The Python environment the analyses run in (#15), as the Code-XR view and
  * the status bar show it.
  * - `missing-python`: no system Python answered; `detail` says how to install one.
  * - `not-installed`: Python found, the environment was never set up.

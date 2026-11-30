@@ -293,7 +293,7 @@ export class AnalysisService {
         const status = await this.python.status();
         return status.state === 'ready'
             ? null
-            : { ok: false, reason: 'python-not-ready', message: 'Set up the Python environment first (Analysis view).' };
+            : { ok: false, reason: 'python-not-ready', message: 'Set up the Python environment first (Code-XR view).' };
     }
 
     private setOwner(win: BrowserWindow, folder: string, kind: AnalysisKind, target: string): void {
