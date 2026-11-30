@@ -33,6 +33,7 @@ import { registerAgentCommands } from './agents/agentCommands.ts';
 import { createProblemsView } from './problems/problemsView.ts';
 import { metricProblems, type FunctionMetricsSnapshot, type MetricThresholds, type Problem } from '../shared/problems.ts';
 import type { EditorGroup } from './editor/editorGroup.ts';
+import type { CustomEditorInput } from './editor/customEditor.ts';
 import type { OutlineController } from './editor/outlineController.ts';
 import { createOutlineView } from './outline/outlineView.ts';
 import { createCommandRegistry } from './commands/commandRegistry.ts';
@@ -56,7 +57,7 @@ import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
-import { menuAccelerators } from './settings/keybindingsModel.ts';
+import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
     AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
@@ -109,6 +110,9 @@ appInfo.then(
 // and the explorer come up without it.
 let editors: EditorGroup | null = null;
 let editorsLoading: Promise<EditorGroup> | null = null;
+// CI14 (#406): set with the editor (they load Monaco): the keybindings.json tab and Monaco's keys.
+let keybindingsJsonTab: { readonly input: CustomEditorInput; save(): void } | null = null;
+let applyEditorKeys: (() => void) | null = null;
 // #172: the Outline section; its symbols come with the editor (editor/outlineController.ts).
 const outlineView = createOutlineView(workbench.outlineView, {
     storage: layoutStorage(),
@@ -121,7 +125,8 @@ let outlineLanguage: string | null = null;
 function editorGroup(): Promise<EditorGroup> {
     editorsLoading ??= Promise.all([
         import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
-    ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }]) => {
+        import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
+    ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -175,6 +180,16 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor(fileViewerResolver(api.workspace));
         // Epic #265 (AF3): chats are editor tabs too.
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
+        // CI14 (#406): keybindings.json as text, and Monaco's own actions following the user's keys.
+        const jsonInput = keybindingsJson.keybindingsJsonInput({
+            api: api.keybindings,
+            editorOptions: () => ({ fontSize: settingsReport ? settingOf<number>(settingsReport, 'editor.fontSize') : 13 }),
+            commandIds: () => registry.list().map((command) => command.id),
+        });
+        editors.registerCustomEditor((id) => (id === KEYBINDINGS_JSON_TAB_ID ? jsonInput : null));
+        keybindingsJsonTab = { input: jsonInput, save: keybindingsJson.saveKeybindingsJson };
+        applyEditorKeys = () => applyEditorKeybindings(registry, platform);
+        applyEditorKeys();
         outline = createOutlineController({
             editors,
             view: outlineView,
@@ -759,7 +774,8 @@ void loadSettings();
 
 // #18: every action is a command in one registry: the palette lists them,
 // the menu's accelerators and the workbench's own keys run them.
-let platform: string = navigator.userAgent.includes('Macintosh') ? 'darwin' : 'linux';
+// The registry's built-in keys depend on the OS (shared/defaultKeybindings.ts); the user agent names it before the main process answers.
+let platform: string = navigator.userAgent.includes('Macintosh') ? 'darwin' : navigator.userAgent.includes('Windows') ? 'win32' : 'linux';
 const registry = createCommandRegistry((id, error) => notifications.notify('error', `Command "${id}" failed: ${String(error)}`), platform);
 // #164: the workspace's files, listed by the main process each time quick
 // open opens (a stale list is shown meanwhile), and the recently opened ones.
@@ -978,7 +994,14 @@ registerWorkbenchCommands(registry, {
     hasFolder: () => folderIsOpen,
     newFile: () => void explorer.newFile(),
     newFolder: () => void explorer.newFolder(),
-    save: () => void editors?.save(),
+    save: () => {
+        if (keybindingsJsonActive()) {
+            keybindingsJsonTab?.save();
+        } else {
+            void editors?.save();
+        }
+    },
+    canSave: () => (editors?.activeLineCount() ?? null) !== null || keybindingsJsonActive(),
     saveAll: () => void editors?.saveAll(),
     closeEditor: () => editors?.closeActive(),
     manageWorkspaceTrust: () => workspaceTrust.manage(),
@@ -1074,15 +1097,26 @@ registerWorkbenchCommands(registry, {
         // A hand edit of keybindings.json shows up when the view opens.
         void loadKeybindings();
     },
+    openKeybindingsFile: () => {
+        void editorGroup().then((group) => {
+            if (keybindingsJsonTab) {
+                group.openCustom(keybindingsJsonTab.input, { preview: false });
+            }
+        });
+    },
     closeEditors: (kind) => editors?.closeGroup(kind),
     cycleEditor: (delta) => editors?.cycle(delta),
+    openEditorAtIndex: (index) => editors?.openAtIndex(index),
     keepEditor: () => editors?.keepActive(),
     copyActivePath: (kind) => { if (activeFile) { copyPath(activeFile, kind); } },
     revealActiveFile: () => { if (activeFile) { void revealInExplorer(activeFile); } },
     revealActiveFileInScene: () => { if (activeFile) { revealInScene(activeFile); } },
     analyzeActiveFileInScene: () => { if (activeFile) { analyzeInScene(activeFile); } },
     hasEditors: () => (editors?.openPaths().length ?? 0) > 0,
-}, platform);
+});
+function keybindingsJsonActive(): boolean {
+    return editors?.activeTabId() === KEYBINDINGS_JSON_TAB_ID;
+}
 api.commands.onCommand((command: IdeCommand) => {
     registry.execute(command);
 });
@@ -1096,6 +1130,7 @@ function pushMenuAccelerators(suspended = false): void {
 function applyKeybindings(report: KeybindingsReport): void {
     registry.setUserKeybindings(report.entries);
     pushMenuAccelerators();
+    applyEditorKeys?.();
     keybindingsView.show(report);
 }
 function loadKeybindings(): Promise<void> {
@@ -1108,6 +1143,7 @@ const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.key
         settingsView.focus();
     },
     onRecording: (recording) => pushMenuAccelerators(recording),
+    openJson: () => registry.execute('workbench.openKeybindingsFile'),
     formatKey: (key) => formatKeybinding(key, platform),
 });
 api.keybindings.onDidChange(applyKeybindings);

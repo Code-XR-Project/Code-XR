@@ -5,9 +5,9 @@ import { commandLabel, createCommandRegistry, type CommandDefinition } from '../
 import { fuzzyMatch, highlightRuns } from '../src/renderer/commands/fuzzy.ts';
 import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyEventLike } from '../src/renderer/commands/keybindings.ts';
 import { paletteView, parseLinePosition, type PaletteContext } from '../src/renderer/commands/paletteModel.ts';
-import { MENU_KEYBINDINGS, workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
+import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
 import { IDE_COMMANDS } from '../src/shared/api.ts';
-import { menuKeybinding } from '../src/shared/keybindings.ts';
+import { defaultKeybindings, MENU_OWNED_COMMANDS } from '../src/shared/defaultKeybindings.ts';
 
 const noop = (): void => undefined;
 
@@ -203,8 +203,8 @@ describe('workbench commands', () => {
         const template = readFileSync(new URL('../src/main/menuTemplate.ts', import.meta.url), 'utf8');
         const ids = new Set([...template.matchAll(/(?:command|toggle)\('[^']+', '([^']+)'/g)].map((match) => match[1]));
         assert.ok(ids.size >= 14, 'the menu items were not found; did the menu format change?');
-        for (const id of Object.keys(MENU_KEYBINDINGS)) {
-            assert.ok(ids.has(id), `MENU_KEYBINDINGS has ${id} but the menu has no item for it`);
+        for (const id of MENU_OWNED_COMMANDS) {
+            assert.ok(ids.has(id), `the menu owns a key of ${id} but has no item for it`);
         }
         // Every command item goes through command(), so none can hard-code an accelerator of its own.
         assert.equal([...menu.matchAll(/sendCommand\(win, /g)].length, 1);
@@ -212,9 +212,8 @@ describe('workbench commands', () => {
         for (const command of workbenchCommands(targets)) {
             registry.register(command);
         }
-        for (const id of Object.keys(MENU_KEYBINDINGS)) {
-            assert.equal(registry.get(id)?.keybinding, menuKeybinding(id, 'linux'));
-            assert.equal(registry.get(id)?.keybindingSource, 'menu');
+        for (const id of MENU_OWNED_COMMANDS) {
+            assert.deepEqual(registry.defaultKeybindings(id), defaultKeybindings(id, 'linux'), id);
         }
     });
 });

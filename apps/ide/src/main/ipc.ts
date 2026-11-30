@@ -27,7 +27,7 @@ import type { OutputService } from './outputPanel/outputService.ts';
 import { setMenuAccelerators, setMenuToggles } from './menu.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
-import type { SettingsReport } from '../shared/api.ts';
+import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
@@ -151,15 +151,18 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.outputLines, (_event, channel) => output.lines(channel));
     handle(IPC_CHANNELS.outputClear, (_event, channel) => output.clear(channel));
     handle(IPC_CHANNELS.keybindingsGet, () => keybindings.snapshot());
-    handle(IPC_CHANNELS.keybindingsUpdate, async (_event, entries) => {
-        const report = await keybindings.update(entries);
+    const keybindingsChanged = (report: KeybindingsReport): KeybindingsReport => {
         for (const win of BrowserWindow.getAllWindows()) {
             if (!win.webContents.isDestroyed()) {
                 win.webContents.send(IPC_EVENTS.keybindingsChanged, report);
             }
         }
         return report;
-    });
+    };
+    handle(IPC_CHANNELS.keybindingsUpdate, async (_event, entries) => keybindingsChanged(await keybindings.update(entries)));
+    // CI14 (#406): keybindings.json as text, for its editor tab.
+    handle(IPC_CHANNELS.keybindingsReadText, () => keybindings.text());
+    handle(IPC_CHANNELS.keybindingsWriteText, async (_event, text) => keybindingsChanged(await keybindings.writeText(text)));
     handle(IPC_CHANNELS.keybindingsSetMenu, (_event, accelerators) => setMenuAccelerators(accelerators));
     // #167: the path is checked against the folder before anything reaches the clipboard.
     handle(IPC_CHANNELS.workspaceCopyPath, (event, path, kind) => {
