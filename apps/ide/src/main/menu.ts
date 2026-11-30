@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from 'electron';
 import { appIconPath } from './appIcon.ts';
 import { IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
-import { isChord, isValidKeybinding, menuKeybinding, MENU_KEYBINDINGS } from '../shared/keybindings.ts';
+import { isChord, isValidKeybinding, menuKeybinding, MENU_KEYBINDINGS, MENU_SHOWN_KEYBINDINGS } from '../shared/keybindings.ts';
 import { menuToggles, type MenuToggles } from '../shared/settings.ts';
 import { menuTemplate } from './menuTemplate.ts';
 import { clearRecentFolders, openRecentFromMenu } from './workspace/workspaceWindows.ts';
@@ -108,9 +108,12 @@ function acceleratorFor(id: string): string | undefined {
  */
 function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
     const accelerator = acceleratorFor(id);
+    const shown = MENU_SHOWN_KEYBINDINGS[id];
     return {
         label,
         ...(accelerator ? { accelerator } : {}),
+        // A key the workbench owns is only shown (on macOS the page still gets it first and handles it).
+        ...(!accelerator && shown ? { accelerator: shown, registerAccelerator: false } : {}),
         click: (item, win) => {
             sendCommand(win, id);
             if (item.type === 'checkbox') {

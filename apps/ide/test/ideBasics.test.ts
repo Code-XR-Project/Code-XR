@@ -10,7 +10,7 @@ import {
 } from '../src/shared/settings.ts';
 import { createClosedEditors } from '../src/renderer/editor/closedEditors.ts';
 import { menuTemplate } from '../src/main/menuTemplate.ts';
-import { menuKeybinding, MENU_KEYBINDINGS } from '../src/shared/keybindings.ts';
+import { menuKeybinding, MENU_KEYBINDINGS, MENU_SHOWN_KEYBINDINGS } from '../src/shared/keybindings.ts';
 import { createCommandRegistry } from '../src/renderer/commands/commandRegistry.ts';
 import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
 import { IDE_COMMANDS, type IdeCommand } from '../src/shared/api.ts';
@@ -97,7 +97,7 @@ function build(platform: string, toggles = { autoSave: true, wordWrap: false, mi
         isDevelopment: false,
         toggles,
         command: (label: string, id: IdeCommand): MenuItemConstructorOptions => {
-            const accelerator = menuKeybinding(id, platform);
+            const accelerator = menuKeybinding(id, platform) ?? MENU_SHOWN_KEYBINDINGS[id];
             return { label, id, ...(accelerator ? { accelerator } : {}) };
         },
         recent: [],
@@ -150,6 +150,14 @@ describe('application menu (CI9, CI10)', () => {
         assert.equal(build('linux').some((item) => item.label === 'Selection'), false);
     });
 
+    it('leaves Ctrl/Cmd+W to Close Editor: no other item takes it', () => {
+        for (const platform of ['linux', 'win32', 'darwin']) {
+            const all = items(build(platform));
+            const taking = all.filter((item) => item.accelerator === 'CmdOrCtrl+W' || (item.role === 'close' && item.accelerator === undefined));
+            assert.deepEqual(taking.map((item) => item.label ?? item.role), ['Close Editor'], platform);
+        }
+    });
+
     it('uses VS Code\'s keys on each OS', () => {
         const key = (platform: string, label: string): unknown => items(build(platform)).find((item) => item.label === label)?.accelerator;
         assert.equal(key('linux', 'Replace'), 'Ctrl+H');
@@ -183,6 +191,10 @@ describe('application menu (CI9, CI10)', () => {
                 assert.ok(registry.get(id), `${id} is not in the palette`);
                 if (Object.hasOwn(MENU_KEYBINDINGS, id)) {
                     assert.equal(registry.get(id)?.keybinding, menuKeybinding(id, platform), `${platform}: ${id}`);
+                } else if (Object.hasOwn(MENU_SHOWN_KEYBINDINGS, id)) {
+                    // Shown in the menu, run by the workbench's own handler.
+                    assert.equal(registry.get(id)?.keybinding, MENU_SHOWN_KEYBINDINGS[id], `${platform}: ${id}`);
+                    assert.notEqual(registry.get(id)?.keybindingSource, 'menu', id);
                 }
             }
             for (const id of Object.keys(MENU_KEYBINDINGS)) {

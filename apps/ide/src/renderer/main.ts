@@ -198,6 +198,9 @@ let watchTimer: ReturnType<typeof setTimeout> | undefined;
 function updateWatched(): void {
     clearTimeout(watchTimer);
     watchTimer = setTimeout(() => {
+        if (!folderIsOpen) {
+            return; // CI10 (#402): Close Folder emptied the editors; there is nothing to watch.
+        }
         const entries: WatchedEntry[] = [
             ...explorer.expandedFolders().map((path) => ({ path, kind: 'directory' as const })),
             ...(editors?.openPaths() ?? []).map((path) => ({ path, kind: 'file' as const })),

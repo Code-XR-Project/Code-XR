@@ -1960,7 +1960,8 @@ export function createEditorGroup(
             try {
                 result = await api.saveAs(doc.path, fileText(doc));
             } catch (error) {
-                callbacks.onStatus(`Could not save ${doc.path} as another file: ${error instanceof Error ? error.message : String(error)}`);
+                const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+                callbacks.onStatus(`Could not save ${doc.path} as another file: ${message}`);
                 return;
             }
             if (!result) {

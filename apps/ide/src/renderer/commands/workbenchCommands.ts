@@ -1,6 +1,6 @@
 import type { CommandDefinition, CommandRegistry } from './commandRegistry.ts';
 import type { CloseKind } from '../editor/tabsModel.ts';
-import { menuKeybinding, MENU_KEYBINDINGS } from '../../shared/keybindings.ts';
+import { menuKeybinding, MENU_KEYBINDINGS, MENU_SHOWN_KEYBINDINGS } from '../../shared/keybindings.ts';
 import type { FileAnalysisKind, ProjectAnalysisKind } from '../../shared/api.ts';
 
 export { MENU_KEYBINDINGS };
@@ -109,6 +109,11 @@ export function workbenchCommands(targets: WorkbenchCommandTargets, platform = '
         const keybinding = menuKeybinding(id, platform);
         return keybinding ? { keybinding, keybindingSource: 'menu' } : {};
     };
+    /** A key the menu only shows: the workbench's handler listens for it. */
+    const shownInMenu = (id: string): Pick<CommandDefinition, 'keybinding'> => {
+        const keybinding = MENU_SHOWN_KEYBINDINGS[id];
+        return keybinding ? { keybinding } : {};
+    };
     return [
         { id: 'workbench.commandPalette', category: 'View', title: 'Command Palette…', ...menu('workbench.commandPalette'), secondaryKeybindings: ['F1'], recordRecent: false, run: targets.openCommandPalette },
         { id: 'workbench.quickOpen', category: 'Go', title: 'Go to File…', ...menu('workbench.quickOpen'), recordRecent: false, run: targets.quickOpen },
@@ -131,7 +136,7 @@ export function workbenchCommands(targets: WorkbenchCommandTargets, platform = '
         { id: 'file.toggleAutoSave', category: 'File', title: 'Toggle Auto Save', run: targets.toggleAutoSave },
         { id: 'editor.reopenClosed', category: 'View', title: 'Reopen Closed Editor', ...menu('editor.reopenClosed'), enabled: targets.hasFolder, run: targets.reopenClosedEditor },
         { id: 'workspace.closeFolder', category: 'File', title: 'Close Folder', keybinding: 'CmdOrCtrl+K F', enabled: targets.hasFolder, run: targets.closeFolder },
-        { id: 'editor.toggleWordWrap', category: 'View', title: 'Toggle Word Wrap', ...menu('editor.toggleWordWrap'), run: targets.toggleWordWrap },
+        { id: 'editor.toggleWordWrap', category: 'View', title: 'Toggle Word Wrap', ...shownInMenu('editor.toggleWordWrap'), run: targets.toggleWordWrap },
         { id: 'editor.toggleMinimap', category: 'View', title: 'Toggle Minimap', run: targets.toggleMinimap },
         { id: 'editor.find', category: 'Edit', title: 'Find', ...menu('editor.find'), enabled: () => targets.hasActiveEditor() || targets.terminalHasFocus(), recordRecent: false, run: targets.find },
         { id: 'editor.replace', category: 'Edit', title: 'Replace', ...menu('editor.replace'), enabled: targets.hasActiveEditor, recordRecent: false, run: () => targets.editorAction('editor.action.startFindReplaceAction') },
@@ -167,7 +172,7 @@ export function workbenchCommands(targets: WorkbenchCommandTargets, platform = '
         { id: 'workbench.problems.show', category: 'View', title: 'Show Problems', keybinding: 'CmdOrCtrl+Shift+M', run: targets.showProblems },
         { id: 'workbench.output.show', category: 'View', title: 'Show Output', keybinding: 'CmdOrCtrl+Shift+U', run: targets.showOutput },
         { id: 'view.showExplorer', category: 'View', title: 'Show Explorer', keybinding: 'CmdOrCtrl+Shift+E', run: () => targets.showView('explorer') },
-        { id: 'search.show', category: 'View', title: 'Search in Files', ...menu('search.show'), enabled: targets.hasFolder, run: targets.showSearch },
+        { id: 'search.show', category: 'View', title: 'Search in Files', ...shownInMenu('search.show'), enabled: targets.hasFolder, run: targets.showSearch },
         { id: 'view.toggleSideBar', category: 'View', title: 'Toggle Side Bar Visibility', ...menu('view.toggleSideBar'), run: targets.toggleSideBar },
         { id: 'view.togglePanel', category: 'View', title: 'Toggle Panel Visibility', ...menu('view.togglePanel'), run: targets.togglePanel },
         { id: 'view.toggleMaximizedPanel', category: 'View', title: 'Toggle Maximized Panel', enabled: targets.hasPanel, run: targets.toggleMaximizedPanel },

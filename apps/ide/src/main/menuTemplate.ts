@@ -104,7 +104,9 @@ export function menuTemplate(options: MenuTemplateOptions): MenuItemConstructorO
                 command('Go to Line/Column...', 'editor.goToLine'),
             ],
         },
-        { role: 'windowMenu' },
+        // The Window role's Close takes Ctrl+W on Windows and Linux, the key of File > Close Editor, and
+        // won it: Ctrl+W closed the window. There it closes with Ctrl+Shift+W, as in VS Code.
+        isMac ? { role: 'windowMenu' } : { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' }] },
         { role: 'help', submenu: options.help },
     ];
 }
