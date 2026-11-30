@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from 'electron';
 import { appIconPath } from './appIcon.ts';
-import { IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
-import { isChord, isValidKeybinding, menuKeybinding, MENU_KEYBINDINGS, MENU_SHOWN_KEYBINDINGS } from '../shared/keybindings.ts';
+import { IDE_COMMANDS, IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
+import { electronAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
+import { defaultKeybindings, isMenuOwned } from '../shared/defaultKeybindings.ts';
 import { menuToggles, type MenuToggles } from '../shared/settings.ts';
 import { menuTemplate } from './menuTemplate.ts';
 import { t } from '../shared/i18n/i18n.ts';
@@ -58,8 +59,10 @@ let toggles: MenuToggles = menuToggles({});
 
 /**
  * Takes the menu accelerators the renderer resolved (#18, part 3) and
- * rebuilds the menu if they changed. Only commands the menu owns, and only
+ * rebuilds the menu if they changed. Only commands of the menu, and only
  * single-stroke accelerators, are accepted: a chord cannot be a menu key.
+ * CI14 (#406): every menu item gets its command's key in force, so the menu
+ * follows a change made in the Keyboard Shortcuts editor or keybindings.json.
  */
 export function setMenuAccelerators(value: unknown): void {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -67,7 +70,7 @@ export function setMenuAccelerators(value: unknown): void {
     }
     const next: Record<string, string | null> = {};
     for (const [id, accelerator] of Object.entries(value as Record<string, unknown>)) {
-        if (!Object.hasOwn(MENU_KEYBINDINGS, id)) {
+        if (!(IDE_COMMANDS as readonly string[]).includes(id)) {
             continue;
         }
         if (accelerator === null) {
@@ -103,23 +106,25 @@ function reinstall(): void {
     }
 }
 
+/** The key a menu item shows: the one the renderer resolved, else the command's first built-in single-stroke key. */
 function acceleratorFor(id: string): string | undefined {
-    return Object.hasOwn(acceleratorOverrides, id) ? acceleratorOverrides[id] ?? undefined : menuKeybinding(id, process.platform);
+    const key = Object.hasOwn(acceleratorOverrides, id) ? acceleratorOverrides[id] ?? undefined : menuAccelerator(defaultKeybindings(id, process.platform));
+    return key === undefined ? undefined : electronAccelerator(key, process.platform) ?? undefined;
 }
 
 /**
  * A menu item that runs a renderer command, with the command's accelerator
- * (built-in or the user's). A checkbox is drawn again from the settings after
- * the click: Electron flips it at once, but only the setting says what it is.
+ * (built-in or the user's). The menu listens for the keys of the commands it
+ * owns (`isMenuOwned`); any other key is only shown, the workbench's handler
+ * runs it (on macOS the page still gets it first and handles it). A checkbox
+ * is drawn again from the settings after the click: Electron flips it at
+ * once, but only the setting says what it is.
  */
 function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
     const accelerator = acceleratorFor(id);
-    const shown = MENU_SHOWN_KEYBINDINGS[id];
     return {
         label,
-        ...(accelerator ? { accelerator } : {}),
-        // A key the workbench owns is only shown (on macOS the page still gets it first and handles it).
-        ...(!accelerator && shown ? { accelerator: shown, registerAccelerator: false } : {}),
+        ...(accelerator ? { accelerator, ...(isMenuOwned(id) ? {} : { registerAccelerator: false }) } : {}),
         click: (item, win) => {
             sendCommand(win, id);
             if (item.type === 'checkbox') {
@@ -131,7 +136,8 @@ function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
 
 /**
  * The application menu (`menuTemplate.ts` lays it out). Command items take
- * their accelerators from `MENU_KEYBINDINGS` and the user's keybindings.
+ * their accelerators from the defaults table (shared/defaultKeybindings.ts)
+ * and the user's keybindings.
  */
 export function installApplicationMenu(isDevelopment: boolean, recentFolders: readonly string[] = []): void {
     lastMenu = { isDevelopment, recentFolders };

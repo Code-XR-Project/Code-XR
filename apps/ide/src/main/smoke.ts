@@ -318,12 +318,12 @@ const RENDERER_PROBE = `(async () => {
         reset?.click();
         settingsProbe.reset = await waitFor(() => editorFont() === 13);
     }
-    // #18, part 3: Keyboard Shortcuts. Opened by its chord, Zen Mode gets F9, F9 runs it, reset restores the chord.
+    // #18, part 3: Keyboard Shortcuts. Opened by its chord (Ctrl/Cmd+K Ctrl/Cmd+S, CI14), Zen Mode gets F9, F9 runs it, reset restores the chord.
     const keybindingsProbe = { opened: false, recorded: false, works: false, reset: false };
     const isMac = navigator.userAgent.includes('Macintosh');
     const press = (target, code, keyName, mods) => target.dispatchEvent(new KeyboardEvent('keydown', { code, key: keyName, bubbles: true, cancelable: true, ...(mods || {}) }));
     press(document.body, 'KeyK', 'k', isMac ? { metaKey: true } : { ctrlKey: true });
-    press(document.body, 'KeyS', 's');
+    press(document.body, 'KeyS', 's', isMac ? { metaKey: true } : { ctrlKey: true });
     keybindingsProbe.opened = await waitFor(() => {
         const view = document.querySelector('[data-testid="keybindings-view"]');
         return view && !view.hidden && view.querySelectorAll('[data-testid="keybinding-row"]').length > 20;
@@ -334,7 +334,7 @@ const RENDERER_PROBE = `(async () => {
     if (recorder) {
         press(recorder, 'F9', 'F9');
         press(recorder, 'Enter', 'Enter');
-        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
+        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
         const isZen = () => !!document.querySelector('.workbench.zen');
         const before = isZen();
         press(document.body, 'F9', 'F9');
@@ -342,7 +342,7 @@ const RENDERER_PROBE = `(async () => {
         press(document.body, 'F9', 'F9');
         keybindingsProbe.works = toggled && await waitFor(() => isZen() === before);
         zenRow()?.querySelector('[data-testid="keybinding-reset"]')?.click();
-        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '').includes('K Z'));
+        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '').includes('K Z'));
     }
     // #171: the theme picker previews Dark then Light, Escape reverts, Enter on Light stores it and Monaco follows.
     const themeProbe = { previewed: false, reverted: false, stored: false };

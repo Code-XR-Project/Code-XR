@@ -1,4 +1,5 @@
-import { canonicalKeybinding, keysChanged, menuAccelerator, MENU_KEYBINDINGS } from '../../shared/keybindings.ts';
+import { canonicalKeybinding, keysChanged, keySource, menuAccelerator } from '../../shared/keybindings.ts';
+import { IDE_COMMANDS } from '../../shared/api.ts';
 
 /**
  * The Keyboard Shortcuts view (#18, part 3) as data: which commands a filter
@@ -6,6 +7,9 @@ import { canonicalKeybinding, keysChanged, menuAccelerator, MENU_KEYBINDINGS } f
  * commands a new key would take from, and what a key recorder has captured.
  * Pure, unit-tested in Node.
  */
+
+/** CI14 (#406): the id of the keybindings.json editor tab (settings/keybindingsJsonTab.ts). */
+export const KEYBINDINGS_JSON_TAB_ID = 'keybindings:json';
 
 export interface KeybindingCommand {
     readonly id: string;
@@ -30,20 +34,44 @@ export interface KeybindingRow {
     /** The same keys as the user reads them ("Ctrl+Shift+P"). */
     readonly labels: readonly string[];
     readonly defaults: readonly string[];
+    /** CI14 (#406): where each key in force comes from, in the order of `keys`. */
+    readonly sources: readonly ('default' | 'user')[];
     /** The keys differ from the built-in ones (the row can be reset). */
     readonly modified: boolean;
 }
 
 /**
- * Every row whose label, ID or keys hold every word of the filter, sorted by
- * label. Keys match as written or as shown, so `ctrl+s` finds Save.
+ * CI14 (#406): what the filter asks for. Words match a command's label, ID
+ * or keys; a recorded key (the search box's record mode, or a filter written
+ * in quotes, `"ctrl+k ctrl+s"`) matches only commands that have that key.
  */
-export function keybindingRows(source: KeybindingSource, filter: string, formatKey: (key: string) => string): KeybindingRow[] {
-    const terms = filter.toLowerCase().split(/\s+/).filter(Boolean);
+export type KeybindingFilter = string | { readonly key: string };
+
+/** The recorded key a filter asks for, or null for a plain word search. */
+function filterKey(filter: KeybindingFilter): string | null {
+    if (typeof filter !== 'string') {
+        return filter.key;
+    }
+    const quoted = /^\s*"([^"]+)"\s*$/.exec(filter);
+    return quoted?.[1] ?? null;
+}
+
+/**
+ * Every command (with or without a key) whose label, ID or keys hold every
+ * word of the filter, sorted by label. Keys match as written or as shown, so
+ * `ctrl+s` finds Save; a recorded key matches exactly (CI14, #406).
+ */
+export function keybindingRows(source: KeybindingSource, filter: KeybindingFilter, formatKey: (key: string) => string, platform = 'linux'): KeybindingRow[] {
+    const recorded = filterKey(filter);
+    const wanted = recorded === null ? null : canonicalKeybinding(recorded, platform);
+    const terms = recorded === null && typeof filter === 'string' ? filter.toLowerCase().split(/\s+/).filter(Boolean) : [];
     const rows: KeybindingRow[] = [];
     for (const command of source.list()) {
         const keys = source.keybindings(command.id);
         const defaults = source.defaultKeybindings(command.id);
+        if (recorded !== null && !keys.some((key) => canonicalKeybinding(key, platform) === wanted)) {
+            continue;
+        }
         const labels = keys.map(formatKey);
         const category = command.category ?? '';
         const label = category ? `${category}: ${command.title}` : command.title;
@@ -51,7 +79,8 @@ export function keybindingRows(source: KeybindingSource, filter: string, formatK
         if (!terms.every((term) => haystack.includes(term))) {
             continue;
         }
-        rows.push({ id: command.id, label, category, title: command.title, keys, labels, defaults, modified: keysChanged(defaults, keys) });
+        const sources = keys.map((key) => keySource(key, defaults, platform));
+        rows.push({ id: command.id, label, category, title: command.title, keys, labels, defaults, sources, modified: keysChanged(defaults, keys) });
     }
     return rows.sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -64,13 +93,14 @@ export function conflictsOf(source: KeybindingSource, id: string, key: string, p
 }
 
 /**
- * The accelerators the application menu should listen for, by command ID:
- * each menu-owned command's first single-stroke key, or null when it has
- * none (removed, or only a chord). `suspended` gives null for all, which
- * frees every menu key while the user records a new one.
+ * The accelerators the application menu should show, by command ID: each
+ * menu command's first single-stroke key, or null when it has none
+ * (removed, or only a chord). The menu listens for the ones it owns
+ * (`isMenuOwned`) and only shows the rest. `suspended` gives null for all,
+ * which frees every menu key while the user records a new one.
  */
 export function menuAccelerators(source: Pick<KeybindingSource, 'keybindings'>, suspended = false): Record<string, string | null> {
-    return Object.fromEntries(Object.keys(MENU_KEYBINDINGS).map((id) => [id, suspended ? null : menuAccelerator(source.keybindings(id)) ?? null]));
+    return Object.fromEntries(IDE_COMMANDS.map((id) => [id, suspended ? null : menuAccelerator(source.keybindings(id)) ?? null]));
 }
 
 /**

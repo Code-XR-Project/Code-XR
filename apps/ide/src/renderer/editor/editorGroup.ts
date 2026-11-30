@@ -219,6 +219,8 @@ export interface EditorGroup {
     closeGroup(kind: CloseKind, path?: string): void;
     /** #167: activates the tab `delta` steps away in the active group, wrapping around. */
     cycle(delta: number): void;
+    /** CI14 (#406): activates the tab at `index` in the active group (-1: the last); nothing when there is none. */
+    openAtIndex(index: number): void;
     /** #167: keeps the active preview tab. */
     keepActive(): void;
     /** #167: the open tabs of both groups in order, with view states and the split, for the folder's session. */
@@ -1834,6 +1836,13 @@ export function createEditorGroup(
             const tab = next === null ? undefined : group.tabs.get(next);
             if (tab) {
                 activate(group, tab);
+            }
+        },
+        openAtIndex(index: number): void {
+            const order = ordered(current);
+            const tab = index < 0 ? order.at(-1) : order[index];
+            if (tab) {
+                activate(current, tab);
             }
         },
         applySettings(settings: SettingValues): void {

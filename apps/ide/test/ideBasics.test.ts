@@ -10,7 +10,8 @@ import {
 } from '../src/shared/settings.ts';
 import { createClosedEditors } from '../src/renderer/editor/closedEditors.ts';
 import { menuTemplate } from '../src/main/menuTemplate.ts';
-import { menuKeybinding, MENU_KEYBINDINGS, MENU_SHOWN_KEYBINDINGS } from '../src/shared/keybindings.ts';
+import { menuAccelerator } from '../src/shared/keybindings.ts';
+import { defaultKeybindings, MENU_OWNED_COMMANDS } from '../src/shared/defaultKeybindings.ts';
 import { createCommandRegistry } from '../src/renderer/commands/commandRegistry.ts';
 import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
 import { IDE_COMMANDS, type IdeCommand } from '../src/shared/api.ts';
@@ -97,7 +98,7 @@ function build(platform: string, toggles = { autoSave: true, wordWrap: false, mi
         isDevelopment: false,
         toggles,
         command: (label: string, id: IdeCommand): MenuItemConstructorOptions => {
-            const accelerator = menuKeybinding(id, platform) ?? MENU_SHOWN_KEYBINDINGS[id];
+            const accelerator = menuAccelerator(defaultKeybindings(id, platform));
             return { label, id, ...(accelerator ? { accelerator } : {}) };
         },
         recent: [],
@@ -179,7 +180,7 @@ describe('application menu (CI9, CI10)', () => {
         const targets = new Proxy({}, { get: () => () => true }) as WorkbenchCommandTargets;
         for (const platform of ['linux', 'win32', 'darwin']) {
             const registry = createCommandRegistry(() => undefined, platform);
-            for (const command of workbenchCommands(targets, platform)) {
+            for (const command of workbenchCommands(targets)) {
                 registry.register(command);
             }
             for (const item of items(build(platform))) {
@@ -189,16 +190,11 @@ describe('application menu (CI9, CI10)', () => {
                 }
                 assert.ok((IDE_COMMANDS as readonly string[]).includes(id), `${id} is not an IDE command`);
                 assert.ok(registry.get(id), `${id} is not in the palette`);
-                if (Object.hasOwn(MENU_KEYBINDINGS, id)) {
-                    assert.equal(registry.get(id)?.keybinding, menuKeybinding(id, platform), `${platform}: ${id}`);
-                } else if (Object.hasOwn(MENU_SHOWN_KEYBINDINGS, id)) {
-                    // Shown in the menu, run by the workbench's own handler.
-                    assert.equal(registry.get(id)?.keybinding, MENU_SHOWN_KEYBINDINGS[id], `${platform}: ${id}`);
-                    assert.notEqual(registry.get(id)?.keybindingSource, 'menu', id);
-                }
+                // CI14: the menu shows the palette's primary single-stroke key (owned or only shown).
+                assert.equal(menuAccelerator(registry.keybindings(id)), menuAccelerator(defaultKeybindings(id, platform)), `${platform}: ${id}`);
             }
-            for (const id of Object.keys(MENU_KEYBINDINGS)) {
-                assert.equal(registry.get(id)?.keybindingSource, 'menu', id);
+            for (const id of MENU_OWNED_COMMANDS) {
+                assert.ok((IDE_COMMANDS as readonly string[]).includes(id), `${id} is menu-owned but not an IDE command`);
             }
         }
     });

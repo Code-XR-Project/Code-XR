@@ -109,7 +109,8 @@ Menus (all of them, roles included), activity bar, side-bar titles and section
 headers, the Code-XR view (sections, analyses, scene, servers static texts,
 Python), the welcome page and Get started, the guided tour, the launch
 animation, the status bar, the IDE's own notifications and confirmations,
-workspace trust, palette commands and categories, pickers, the tab and explorer
+workspace trust, the Keyboard Shortcuts editor and its JSON tab, palette
+commands and categories, pickers, the tab and explorer
 context menus, analysis kinds, and every setting's title, description and
 option labels.
 
@@ -120,10 +121,12 @@ option labels.
   server errors, agent CLI output). They come from `apps/vscode-extension` code
   shared with the VS Code extension, which has no localization of its own yet;
   translating them belongs to that package (`vscode.l10n` there), not here.
-- **Keyboard shortcuts**: the command titles of Monaco's own editor actions
-  (Monaco ships its English NLS strings; switching Monaco to its own NLS bundles
-  is a separate step), and the parts of the Keyboard Shortcuts editor not yet
-  moved to the catalogue.
+- **Keyboard shortcuts**: the Keyboard Shortcuts editor and the
+  keybindings.json tab are translated (`keybindings.*`, `keybindingsJson.*`),
+  but the titles of Monaco's own editor actions listed there (the "Editor"
+  category, `EDITOR_COMMANDS` in `shared/defaultKeybindings.ts`) stay English:
+  they are Monaco's names, and switching Monaco to its own NLS bundles is a
+  separate step. Key labels (`Ctrl+Shift+P`) are not translated, as in VS Code.
 - Inner texts of some views: the Code-XR Settings section bodies, parts of the
   scene and servers sections, the Chats/agent detail texts, extension details,
   search/SCM/debug internals, and a few agent command titles ("Chat: Show

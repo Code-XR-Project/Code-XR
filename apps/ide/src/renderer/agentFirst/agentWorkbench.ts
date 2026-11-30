@@ -496,10 +496,10 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         renderDock();
     }
 
-    options.registry.register({ id: 'layout.toggleAgentMode', category: 'View', title: 'Toggle Agent / Classic Layout', keybinding: 'CmdOrCtrl+Alt+M', run: () => setMode(mode === 'agent' ? 'classic' : 'agent') });
+    options.registry.register({ id: 'layout.toggleAgentMode', category: 'View', title: 'Toggle Agent / Classic Layout', run: () => setMode(mode === 'agent' ? 'classic' : 'agent') });
     options.registry.register({ id: 'layout.agentMode', category: 'View', title: 'Agent Layout (Chats, Work Area, Live Analysis)', run: () => setMode('agent') });
     options.registry.register({ id: 'layout.classicMode', category: 'View', title: 'Classic Layout', run: () => setMode('classic') });
-    options.registry.register({ id: 'chat.new', category: 'Chat', title: 'New Chat', keybinding: 'CmdOrCtrl+Shift+L', run: () => void sessions.newChat() });
+    options.registry.register({ id: 'chat.new', category: 'Chat', title: 'New Chat', run: () => void sessions.newChat() });
     options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: 'Show Getting Started', run: () => {
         showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
     } });

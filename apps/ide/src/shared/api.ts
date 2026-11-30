@@ -619,6 +619,10 @@ export interface CodeXRApi {
          * the renderer resolved them; the main process rebuilds the menu.
          */
         setMenuAccelerators(accelerators: Readonly<Record<string, string | null>>): Promise<void>;
+        /** CI14 (#406): keybindings.json as text, for the editor tab ("Open Keyboard Shortcuts (JSON)"). */
+        readText(): Promise<KeybindingsText>;
+        /** CI14 (#406): writes the text as typed (errors in it are reported, not refused); every window hears the change. */
+        writeText(text: string): Promise<KeybindingsReport>;
         onDidChange(listener: (report: KeybindingsReport) => void): Unsubscribe;
     };
 }
@@ -635,6 +639,12 @@ export interface KeybindingsReport {
     readonly entries: readonly UserKeybinding[];
     readonly errors: readonly string[];
     /** The file's absolute path, to show (null in the smoke run, which keeps them in memory). */
+    readonly file: string | null;
+}
+
+/** CI14 (#406): keybindings.json as it is on disk (a commented template when there is none yet). */
+export interface KeybindingsText {
+    readonly text: string;
     readonly file: string | null;
 }
 
@@ -680,6 +690,8 @@ export const IPC_CHANNELS = {
     keybindingsGet: 'codexr:keybindings:get',
     keybindingsUpdate: 'codexr:keybindings:update',
     keybindingsSetMenu: 'codexr:keybindings:set-menu',
+    keybindingsReadText: 'codexr:keybindings:read-text',
+    keybindingsWriteText: 'codexr:keybindings:write-text',
     workspaceTrash: 'codexr:workspace:trash',
     workspaceCopyEntry: 'codexr:workspace:copy-entry',
     workspaceMoveEntry: 'codexr:workspace:move-entry',

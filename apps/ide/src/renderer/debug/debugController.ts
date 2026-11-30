@@ -565,17 +565,17 @@ function message(error: unknown): string {
 /** The debugger's commands, with VS Code's keys. F5 starts, or continues a paused session. */
 export function debugCommands(debug: DebugController, hasFolder: () => boolean, hasActiveEditor: () => boolean, showView: () => void): CommandDefinition[] {
     return [
-        { id: 'workbench.view.debug', category: 'View', title: 'Show Run and Debug', keybinding: 'CmdOrCtrl+Shift+D', run: showView },
-        { id: 'workbench.action.debug.start', category: 'Debug', title: 'Start Debugging', keybinding: 'F5', enabled: () => hasFolder() && (!debug.active || debug.paused), run: () => debug.start() },
+        { id: 'workbench.view.debug', category: 'View', title: 'Show Run and Debug', run: showView },
+        { id: 'workbench.action.debug.start', category: 'Debug', title: 'Start Debugging', enabled: () => hasFolder() && (!debug.active || debug.paused), run: () => debug.start() },
         { id: 'workbench.action.debug.continue', category: 'Debug', title: 'Continue', enabled: () => debug.paused, run: () => debug.step('continue') },
-        { id: 'workbench.action.debug.pause', category: 'Debug', title: 'Pause', keybinding: 'F6', enabled: () => debug.active && !debug.paused, run: () => debug.step('pause') },
-        { id: 'workbench.action.debug.stepOver', category: 'Debug', title: 'Step Over', keybinding: 'F10', enabled: () => debug.paused, run: () => debug.step('next') },
-        { id: 'workbench.action.debug.stepInto', category: 'Debug', title: 'Step Into', keybinding: 'F11', enabled: () => debug.paused, run: () => debug.step('stepIn') },
-        { id: 'workbench.action.debug.stepOut', category: 'Debug', title: 'Step Out', keybinding: 'Shift+F11', enabled: () => debug.paused, run: () => debug.step('stepOut') },
-        { id: 'workbench.action.debug.stop', category: 'Debug', title: 'Stop Debugging', keybinding: 'Shift+F5', enabled: () => debug.active, run: () => debug.stop() },
-        { id: 'workbench.action.debug.restart', category: 'Debug', title: 'Restart Debugging', keybinding: 'CmdOrCtrl+Shift+F5', enabled: () => debug.active, run: () => debug.restart() },
-        { id: 'editor.debug.action.toggleBreakpoint', category: 'Debug', title: 'Toggle Breakpoint', keybinding: 'F9', enabled: hasActiveEditor, run: () => debug.toggleBreakpoint() },
-        { id: 'workbench.debug.action.toggleRepl', category: 'View', title: 'Debug Console', keybinding: 'CmdOrCtrl+Shift+Y', run: () => debug.showConsole() },
+        { id: 'workbench.action.debug.pause', category: 'Debug', title: 'Pause', enabled: () => debug.active && !debug.paused, run: () => debug.step('pause') },
+        { id: 'workbench.action.debug.stepOver', category: 'Debug', title: 'Step Over', enabled: () => debug.paused, run: () => debug.step('next') },
+        { id: 'workbench.action.debug.stepInto', category: 'Debug', title: 'Step Into', enabled: () => debug.paused, run: () => debug.step('stepIn') },
+        { id: 'workbench.action.debug.stepOut', category: 'Debug', title: 'Step Out', enabled: () => debug.paused, run: () => debug.step('stepOut') },
+        { id: 'workbench.action.debug.stop', category: 'Debug', title: 'Stop Debugging', enabled: () => debug.active, run: () => debug.stop() },
+        { id: 'workbench.action.debug.restart', category: 'Debug', title: 'Restart Debugging', enabled: () => debug.active, run: () => debug.restart() },
+        { id: 'editor.debug.action.toggleBreakpoint', category: 'Debug', title: 'Toggle Breakpoint', enabled: hasActiveEditor, run: () => debug.toggleBreakpoint() },
+        { id: 'workbench.debug.action.toggleRepl', category: 'View', title: 'Debug Console', run: () => debug.showConsole() },
         { id: 'debug.configure', category: 'Debug', title: 'Open launch.json', enabled: hasFolder, run: () => debug.configure() },
     ];
 }
