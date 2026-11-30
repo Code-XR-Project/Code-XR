@@ -32,6 +32,10 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'El idioma de los menús, las vistas y los mensajes del IDE. Automático sigue el idioma del sistema operativo (inglés si el IDE no lo incluye). La ventana se vuelve a cargar para aplicar el cambio. Los mensajes de los análisis y de las extensiones siguen en inglés.',
         optionLabels: ['Automático (el idioma del sistema operativo)', 'English', 'Español'],
     },
+    'workbench.welcomeTour': {
+        title: 'Visita de bienvenida',
+        description: 'En el primer inicio, te da la bienvenida y ofrece una visita guiada por el área de trabajo. Ayuda: Iniciar la visita guiada la abre en cualquier momento.',
+    },
     'workbench.startupAnimation': {
         title: 'Animación de inicio',
         description: 'Cuando el IDE abre una carpeta y la analiza en XR, muestra la animación de la ciudad de Code-XR sobre el área de trabajo hasta que la escena esté lista (cualquier tecla o clic la omite).',

@@ -122,8 +122,8 @@ async function start(): Promise<void> {
         repair: () => void installDependencies(core),
     });
     // #18: the user's settings; the smoke run keeps its own in memory.
-    // #403: no launch animation over the smoke run's probes.
-    const settings = new SettingsService(isSmoke ? memoryStorage(formatSettingsFile({ 'workbench.startupAnimation': false })) : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
+    // #403, CI12: no launch animation and no welcome tour over the smoke run's probes.
+    const settings = new SettingsService(isSmoke ? memoryStorage(formatSettingsFile({ 'workbench.startupAnimation': false, 'workbench.welcomeTour': false })) : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
     // #18, part 3: the user's keybindings, likewise in memory for the smoke run.
     const keybindingsFile = path.join(app.getPath('userData'), KEYBINDINGS_FILE_NAME);
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);

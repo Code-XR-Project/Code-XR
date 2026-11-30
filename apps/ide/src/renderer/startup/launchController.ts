@@ -17,6 +17,8 @@ export interface StartupAnimation {
     analysisFinished(ok: boolean): void;
     /** Runs `show` now, or once the animation has left the screen. */
     afterAnimation(show: () => void): void;
+    /** CI12: the animation starts playing (what is on screen steps aside until `afterAnimation`). */
+    onDidStart(listener: () => void): void;
 }
 
 export function createStartupAnimation(deps: {
@@ -28,7 +30,8 @@ export function createStartupAnimation(deps: {
     const createdAt = performance.now();
     let played = false;
     let current: LaunchAnimation | null = null;
-    let pending: (() => void) | null = null;
+    let pending: Array<() => void> = [];
+    const started = new Set<() => void>();
 
     return {
         analysisStarted(automatic: boolean): void {
@@ -47,13 +50,19 @@ export function createStartupAnimation(deps: {
                 reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
             });
             current = animation;
+            for (const listener of started) {
+                listener();
+            }
             const unsubscribe = deps.app.onProgress((event) => animation.progress(event));
             void animation.done.then(() => {
                 unsubscribe();
                 current = null;
-                const show = pending;
-                pending = null;
-                show?.();
+                // The scene and the guided tour may both be waiting.
+                const waiting = pending;
+                pending = [];
+                for (const show of waiting) {
+                    show();
+                }
             });
         },
         analysisFinished(ok: boolean): void {
@@ -61,10 +70,13 @@ export function createStartupAnimation(deps: {
         },
         afterAnimation(show: () => void): void {
             if (current) {
-                pending = show;
+                pending.push(show);
             } else {
                 show();
             }
+        },
+        onDidStart(listener: () => void): void {
+            started.add(listener);
         },
     };
 }

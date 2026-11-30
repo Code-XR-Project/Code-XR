@@ -13,6 +13,8 @@ import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer
 import { ANALYSIS_KIND_INFO } from '../src/shared/analysisKinds.ts';
 import { createLanguageReloadTracker, displayLanguageChoices } from '../src/renderer/settings/displayLanguageModel.ts';
 import { closePrompt } from '../src/main/closePrompt.ts';
+import { TOUR_STEP_IDS } from '../src/renderer/tour/tourModel.ts';
+import { fillTourString, paletteKeys, TOUR_STRINGS } from '../src/renderer/tour/tourStrings.ts';
 
 /** CI13 (#405): the display language. Every test leaves the process in English, the default the other suites assume. */
 afterEach(() => setLocale('en'));
@@ -179,5 +181,19 @@ describe('Configure Display Language', () => {
         assert.equal(changed('es'), false, 'said once');
         assert.equal(changed('auto'), false, 'back to the loaded language: nothing to reload');
         assert.equal(changed('en'), true);
+    });
+});
+
+describe('guided tour strings', () => {
+    it('have a catalogue entry for every step, in every language', () => {
+        for (const id of TOUR_STEP_IDS) {
+            for (const part of ['title', 'text']) {
+                assert.ok(Object.hasOwn(en, `tour.step.${id}.${part}`), `${id}.${part}`);
+            }
+        }
+        setLocale('es');
+        assert.equal(TOUR_STRINGS.steps.explorer.title, 'Explorador');
+        assert.equal(fillTourString(TOUR_STRINGS.counter, { current: 2, total: 8 }), 'Paso 2 de 8');
+        assert.equal(paletteKeys('linux'), 'F1 o Ctrl+Shift+P');
     });
 });

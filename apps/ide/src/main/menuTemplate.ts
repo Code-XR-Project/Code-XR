@@ -119,7 +119,8 @@ export function menuTemplate(options: MenuTemplateOptions): MenuItemConstructorO
         // The Window role's Close takes Ctrl+W on Windows and Linux, the key of File > Close Editor, and
         // won it: Ctrl+W closed the window. There it closes with Ctrl+Shift+W, as in VS Code.
         isMac ? role('windowMenu', 'menu.window') : { label: t('menu.window'), submenu: [role('minimize', 'menu.minimize'), { ...role('close', 'menu.closeWindow'), accelerator: 'CmdOrCtrl+Shift+W' }] },
-        { ...role('help', 'menu.help'), submenu: options.help },
+        // CI12 (#404): the guided tour, then the main process's own items.
+        { ...role('help', 'menu.help'), submenu: [command(t('menu.startTour'), 'help.startTour'), { type: 'separator' }, ...options.help] },
     ];
 }
 

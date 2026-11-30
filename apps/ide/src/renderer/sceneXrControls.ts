@@ -15,7 +15,10 @@ import { qrDrawing } from '@codexr/core/xr/headsetQr';
  * with the pairing code the IDE shows.
  */
 export interface SceneXrControls {
+    /** The Enter XR / Open in browser / On a headset buttons, for the header's address row. */
     readonly row: HTMLElement;
+    /** Why entering XR did not work, under the row. */
+    readonly note: HTMLElement;
     readonly headset: HTMLElement;
     show(scene: SceneInfo): void;
     /** The scene's sharing state changed: an open headset panel re-reads its address. */
@@ -50,10 +53,8 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
     const browser = el('button', { className: 'secondary-button scene-xr-button', text: 'Open in browser', attrs: { type: 'button', 'data-testid': 'scene-open-browser', title: 'Open the scene in your browser (its local address)' } });
     const onHeadset = el('button', { className: 'secondary-button scene-xr-button', text: 'On a headset', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'scene-headset', 'data-testid': 'scene-on-headset' } });
     const note = el('div', { className: 'scene-xr-note', attrs: { role: 'status', 'data-testid': 'scene-xr-note' } });
-    const row = el('div', { className: 'scene-header-col' }, [
-        el('div', { className: 'scene-header-row' }, [el('span', { className: 'scene-address-label', text: 'XR' }), enter, browser, onHeadset]),
-        note,
-    ]);
+    // CI1: the XR buttons sit on the address row of the header; their note goes under it.
+    const row = el('span', { className: 'scene-xr-group', attrs: { role: 'group', 'aria-label': 'XR' } }, [enter, browser, onHeadset]);
     const headset = el('div', { className: 'scene-headset', attrs: { id: 'scene-headset', 'data-testid': 'scene-headset' } });
 
     let scene: SceneInfo | null = null;
@@ -113,6 +114,7 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
     headset.hidden = true;
     return {
         row,
+        note,
         headset,
         show(next: SceneInfo): void {
             const sceneChanged = scene?.url !== next.url;

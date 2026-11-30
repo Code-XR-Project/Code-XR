@@ -104,6 +104,8 @@ export interface Workbench {
     readonly keybindingsView: HTMLElement;
     /** Shows a view in the side bar, as clicking its activity item does. */
     showView(id: ViewId): void;
+    /** CI12: the side-bar view on screen, or null while the side bar is hidden. */
+    readonly currentView: ViewId | null;
     /** The status-bar item of the Python environment; clicking it opens the Code-XR view (`onPythonStatusClick`). */
     setPythonStatus(text: string, tooltip: string, state: string): void;
     onPythonStatusClick(listener: () => void): void;
@@ -347,6 +349,9 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         settingsView,
         keybindingsView,
         showView: (id: ViewId) => showView(id),
+        get currentView() {
+            return layout.sideBarVisible && !layout.zen ? shownView : null;
+        },
         setPythonStatus(text: string, tooltip: string, state: string): void {
             pythonItem.hidden = false;
             pythonItem.textContent = text;
