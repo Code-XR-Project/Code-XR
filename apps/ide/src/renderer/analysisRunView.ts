@@ -3,7 +3,7 @@ import type { AnalysisStartResult, AutoStartMode, CodeXRApi, PythonEnvStatus } f
 import { el } from './dom.ts';
 
 /**
- * The "Analyse" section of the Analysis view (#16): starts an analysis of the
+ * The "Analyse" section of the Code-XR view (#16, #396): starts an analysis of the
  * open folder. The button is only enabled with a ready Python environment, and
  * the main process checks again, so nothing here can trigger a download.
  *
@@ -67,14 +67,12 @@ export function createAnalysisRunView(
     const note = el('p', { className: 'muted small', attrs: { 'data-testid': 'analysis-note' } });
     const auto = el('input', { attrs: { type: 'checkbox', id: 'analysis-auto-start', 'data-testid': 'analysis-auto-start' } });
     const autoLabel = el('label', { className: 'checkbox-row small', attrs: { for: 'analysis-auto-start' } }, [auto, el('span', { text: 'Analyse in XR when a folder opens' })]);
-    container.append(el('section', { className: 'env-section', attrs: { 'aria-labelledby': 'analysis-run-heading' } }, [
-        el('h3', { className: 'side-bar-subtitle', text: 'Analyse', attrs: { id: 'analysis-run-heading' } }),
-        el('div', { className: 'env-body' }, [
-            el('p', { className: 'small', text: 'Every file of the open folder as an XR scene or a 2D LivePanel beside the code; deep follows the subfolders. A file or a folder is analysed from its menu in the explorer (Code-XR: Analysis).' }),
-            el('div', { className: 'env-actions' }, buttons),
-            autoLabel,
-            note,
-        ]),
+    // #396: `container` is the Analyse section of the Code-XR view, which draws its header.
+    container.append(el('div', { className: 'env-body' }, [
+        el('p', { className: 'small', text: 'Every file of the open folder as an XR scene or a 2D LivePanel beside the code; deep follows the subfolders. A file or a folder is analysed from its menu in the explorer (Code-XR: Analysis).' }),
+        el('div', { className: 'env-actions' }, buttons),
+        autoLabel,
+        note,
     ]));
 
     let pythonReady = false;
@@ -96,7 +94,7 @@ export function createAnalysisRunView(
         }
         note.textContent = running ? 'Analysing… the scene opens when it is ready.'
             : !hasFolder ? 'Open a folder to analyse it.'
-            : !pythonReady ? 'Set up the Python environment above first.'
+            : !pythonReady ? 'Set up the Python environment (below) first.'
             : '';
     };
 

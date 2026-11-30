@@ -13,6 +13,7 @@ import { registerLspHandlers } from './lsp/lspIpc.ts';
 import { registerTaskHandlers } from './tasks/taskHost.ts';
 import type { ExtensionsService } from './extensions/extensionsService.ts';
 import { registerDebugHandlers } from './debug/debugHost.ts';
+import { registerCodeXrHandlers } from './codexr/codexrIpc.ts';
 import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
@@ -280,6 +281,8 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     extensions.register(handle);
     // #180: the debugger (debug/debugHost.ts), in trusted folders only.
     registerDebugHandlers(handle, settings, () => core.python);
+    // #392: the Code-XR view (codexr/codexrIpc.ts).
+    registerCodeXrHandlers(handle, core);
 
     // Every channel in the contract must have a handler: a missing one would
     // only surface as a rejected promise in the renderer.

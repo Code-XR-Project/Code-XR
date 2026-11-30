@@ -4,6 +4,7 @@ import path from 'node:path';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { analysisRefreshCoordinator } from '@codexr/core/analysis/refresh/analysisRefreshCoordinator';
+import { closeActiveAnalysis } from '@codexr/core/analysis/session/activeAnalyses';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
@@ -13,12 +14,14 @@ import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { revealInScene } from '@codexr/core/server/analysis/sceneReveal';
+import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
 import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind } from '../../shared/analysisKinds.ts';
 import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneShareEvent, type SceneShareState } from '../../shared/api.ts';
+import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type SceneModeEvent, type SceneModeResult, type SceneModes, type StopAllResult } from '../../shared/codexr.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { resolveAnalysisTarget } from './analysisTarget.ts';
@@ -49,6 +52,14 @@ const log = channelLog('core');
 /** Where the IDE keeps the "analyse a folder when it opens" choice (#139). */
 const AUTO_START_KEY = 'ide.analysis.autoStartOnOpen';
 const DEFAULT_AUTO_START: AutoStartMode = 'xr-deep';
+/**
+ * #400: whether scenes may be shared beyond this computer ("Cross-network
+ * connections" in the Code-XR view's Settings; on unless turned off). The
+ * core's own `remoteAccess.enabled` cannot hold it: in the core it means
+ * "share every new server", which the IDE keeps off and turns on only for
+ * the duration of one share request (#155, startShareOnce).
+ */
+const SHARING_ALLOWED_KEY = 'ide.remoteAccess.allowed';
 
 /** AF9: how long a turn's delta waits for the core's re-analysis to catch up with the disk. */
 const DEFAULT_SETTLE_TIMEOUT_MS = 60_000;
@@ -123,6 +134,10 @@ export class AnalysisService {
             if (event.serverId && (event.type === 'serverUpdated' || event.type === 'serverRemoved')) {
                 this.publishShare(event.serverId);
             }
+            // #397: a server stopped from the Code-XR view (or anywhere else) takes its scene with it.
+            if (event.serverId && event.type === 'serverRemoved') {
+                this.forgetScenesOf(event.serverId);
+            }
         }));
         ServerControl.initialize(this.context);
         setLaunchNotifier({
@@ -155,6 +170,38 @@ export class AnalysisService {
         const settings = ServerSettingsManager.getInstance(this.context);
         const remoteAccess = settings.getServerSettings().remoteAccess;
         await settings.updateServerSettings({ remoteAccess: { ...remoteAccess, enabled, enabledByDefaultApplied: true } });
+    }
+
+    /** #400: whether sharing through Cloudflare is allowed (the Settings section's cross-network switch). */
+    sharingAllowed(): boolean {
+        return getHost().globalState.get<unknown>(SHARING_ALLOWED_KEY) !== false;
+    }
+
+    private assertSharingAllowed(): void {
+        if (!this.sharingAllowed()) {
+            throw new Error('Cross-network connections are off. Turn them on in the Code-XR view\'s Settings to share.');
+        }
+    }
+
+    /** #400: turning cross-network connections off stops every share and revokes its remote sessions. */
+    async setSharingAllowed(allowed: boolean): Promise<void> {
+        await getHost().globalState.update(SHARING_ALLOWED_KEY, allowed);
+        if (!allowed) {
+            await RemoteAccessManager.getInstance()?.stopAll();
+        }
+    }
+
+    /**
+     * #400: the core's server settings back to their defaults, then the IDE's
+     * own (#155: scenes beside the code, no automatic sharing), between
+     * launches and shares so neither sees a half-reset state.
+     */
+    async resetServerSettings(): Promise<void> {
+        await this.ready;
+        await this.launches.run(async () => {
+            await ServerSettingsManager.getInstance(this.context).resetSettings();
+            await this.prepareServerSettings();
+        });
     }
 
     /** Whether a folder is analysed as soon as it opens (#139). On unless the person turned it off. */
@@ -289,7 +336,7 @@ export class AnalysisService {
         const status = await this.python.status();
         return status.state === 'ready'
             ? null
-            : { ok: false, reason: 'python-not-ready', message: 'Set up the Python environment first (Analysis view).' };
+            : { ok: false, reason: 'python-not-ready', message: 'Set up the Python environment first (Code-XR view).' };
     }
 
     private setOwner(win: BrowserWindow, folder: string, kind: AnalysisKind, target: string): void {
@@ -342,13 +389,35 @@ export class AnalysisService {
      */
     async shareScene(win: BrowserWindow): Promise<SceneShareState> {
         const scene = this.liveScene(win);
+        const { serverId } = scene;
+        this.assertSharingAllowed();
+        this.sendShare(win.webContents, scene, { status: 'starting' });
+        const state = await this.shareServer(serverId);
+        // The scene may have gone while cloudflared started (folder changed,
+        // window closed): a tunnel to a server nobody shows is stopped at once.
+        if (this.scenes.get(win.webContents.id)?.serverId !== serverId) {
+            await this.stopTunnel(serverId);
+            return STOPPED;
+        }
+        return state;
+    }
+
+    /**
+     * #397: shares one running server through a Cloudflare quick tunnel (the
+     * Code-XR view's Servers section), with the same one-request policy as a
+     * scene's header (`startShareOnce`). The id comes from a snapshot the main
+     * process made; a server that is gone is refused.
+     */
+    async shareServer(serverId: string): Promise<SceneShareState> {
         const manager = RemoteAccessManager.getInstance();
         if (!manager) {
             throw new Error('Remote access is not available.');
         }
         await this.ready;
-        const { serverId } = scene;
-        this.sendShare(win.webContents, scene, { status: 'starting' });
+        if (!getActiveServerRegistry().getServer(serverId)) {
+            throw new Error('This server is no longer running.');
+        }
+        this.assertSharingAllowed();
         let state: SceneShareState;
         try {
             state = await this.launches.run(() => startShareOnce({
@@ -359,15 +428,104 @@ export class AnalysisService {
             this.publishShare(serverId);
             throw error;
         }
-        // The scene may have gone while cloudflared started (folder changed,
-        // window closed): a tunnel to a server nobody shows is stopped at once.
-        const current = this.scenes.get(win.webContents.id);
-        if (!getActiveServerRegistry().getServer(serverId) || current?.serverId !== serverId) {
+        // The server may have stopped while cloudflared started.
+        if (!getActiveServerRegistry().getServer(serverId)) {
             await this.stopTunnel(serverId);
             return STOPPED;
         }
         this.publishShare(serverId);
         return state;
+    }
+
+    /** #397: stops sharing one server and revokes its remote sessions. */
+    async stopSharingServer(serverId: string): Promise<void> {
+        await this.stopTunnel(serverId);
+        this.publishShare(serverId);
+    }
+
+    /** #397: opens a running server's scene in the system browser, signed in as the person (only ever a local Code-XR server). */
+    async openServerInBrowser(serverId: string, openExternal: (url: string) => Promise<void>): Promise<void> {
+        const server = getActiveServerRegistry().getServer(serverId);
+        if (!server) {
+            throw new Error('This server is no longer running.');
+        }
+        if (!localSceneOrigin(server.url)) {
+            throw new Error('This server is not served locally.');
+        }
+        await openExternal(authenticatedSceneUrl(serverId, server.url));
+    }
+
+    /**
+     * #397: stops one server (its tunnel first, as the extension does). A
+     * window showing its scene closes it (`forgetScenesOf`, on the registry's
+     * removal). False when it did not shut down cleanly or was already gone.
+     */
+    async stopServer(serverId: string): Promise<boolean> {
+        await this.stopTunnel(serverId);
+        if (!getActiveServerRegistry().getServer(serverId)) {
+            return false;
+        }
+        const sessionId = this.sessionOf(serverId);
+        const stopped = await ServerControl.stopServer(serverId, { silent: true });
+        if (stopped && sessionId) {
+            // Its analysis re-runs on saves no more (#399: as closing it from Active analyses does).
+            await SessionWatcherManager.stopSession(sessionId);
+        }
+        return stopped;
+    }
+
+    /**
+     * #399: closes an analysis session (the core's closeActiveAnalysis): its
+     * server stops here, so its tunnel goes first and a window showing its
+     * scene closes it.
+     */
+    async closeAnalysis(sessionId: string): Promise<boolean> {
+        return closeActiveAnalysis(sessionId, (serverId) => this.stopServer(serverId));
+    }
+
+    /** #399: the analyses this window's scene offers, and the one it shows; null when it shows none. */
+    async sceneModes(contents: WebContents): Promise<SceneModes | null> {
+        const scene = this.scenes.get(contents.id);
+        return scene ? sceneModesOf(scene.serverId) : null;
+    }
+
+    /**
+     * #399: switches this window's scene to another analysis through the
+     * room message its own Analyses menu sends (sceneModeControl.ts), so
+     * every participant follows.
+     */
+    async switchSceneMode(contents: WebContents, mode: string): Promise<SceneModeResult> {
+        const scene = this.scenes.get(contents.id);
+        if (!scene) {
+            return { ok: false, message: 'This window shows no running analysis.' };
+        }
+        return activateSceneMode(scene.serverId, mode);
+    }
+
+    /** #397: "Stop all": every tunnel, then every running server. */
+    async stopAllServers(): Promise<StopAllResult> {
+        await RemoteAccessManager.getInstance()?.stopAll();
+        return ServerControl.stopAllServers();
+    }
+
+    /** The windows showing `serverId`'s scene close it: the server is gone. */
+    private forgetScenesOf(serverId: string): void {
+        for (const [id, scene] of [...this.scenes]) {
+            if (scene.serverId !== serverId) {
+                continue;
+            }
+            this.scenes.delete(id);
+            scene.unwatch();
+            const contents = webContents.fromId(id);
+            if (!contents || contents.isDestroyed()) {
+                continue;
+            }
+            const win = BrowserWindow.fromWebContents(contents);
+            if (win && !win.isDestroyed()) {
+                closeScene(win);
+            }
+            contents.send(CODEXR_IPC_EVENTS.codexrSceneClosed, { url: scene.url } satisfies SceneClosedEvent);
+        }
     }
 
     /** The static folder of the scene this window shows (epic #189, A10: read by agents' analysis tools), or null. */
@@ -380,8 +538,7 @@ export class AnalysisService {
     async stopSharingScene(win: BrowserWindow): Promise<SceneShareState> {
         const scene = this.scenes.get(win.webContents.id);
         if (scene) {
-            await this.stopTunnel(scene.serverId);
-            this.publishShare(scene.serverId);
+            await this.stopSharingServer(scene.serverId);
         }
         return STOPPED;
     }
@@ -570,9 +727,20 @@ export class AnalysisService {
                 });
             })
             : () => undefined;
+        // #399: the scene's analysis changed (the IDE, the scene's own menu, a guest): the Scene section follows.
+        let shownMode = sessionId ? analysisRefreshCoordinator.getViewState(sessionId)?.mode : undefined;
+        const unfollowMode = sessionId
+            ? analysisRefreshCoordinator.onStateChanged(sessionId, (state) => {
+                if (state.mode !== shownMode && !contents.isDestroyed()) {
+                    shownMode = state.mode;
+                    contents.send(CODEXR_IPC_EVENTS.codexrSceneModeChanged, { url: serverUrl, active: state.mode } satisfies SceneModeEvent);
+                }
+            })
+            : () => undefined;
         const unwatch = (): void => {
             unwatchCount();
             unfollow();
+            unfollowMode();
         };
         win.once('closed', unwatch);
         this.scenes.set(win.webContents.id, { folder: this.ownerFolder, kind: this.ownerKind, target: this.ownerTarget, serverId, sessionId, url: serverUrl, share, unwatch });

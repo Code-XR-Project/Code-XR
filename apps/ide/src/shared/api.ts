@@ -22,6 +22,7 @@ import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspApi } from './lsp.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TasksApi } from './tasks.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsApi } from './extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts';
+import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
 
 /** Facts about the running IDE, shown on the welcome screen and in About. */
 export interface AppInfo {
@@ -176,7 +177,7 @@ export const IDE_COMMANDS = [
 export type IdeCommand = (typeof IDE_COMMANDS)[number];
 
 /**
- * The Python environment the analyses run in (#15), as the Analysis view and
+ * The Python environment the analyses run in (#15), as the Code-XR view and
  * the status bar show it.
  * - `missing-python`: no system Python answered; `detail` says how to install one.
  * - `not-installed`: Python found, the environment was never set up.
@@ -368,6 +369,8 @@ export interface CodeXRApi {
     readonly lsp: LspApi;
     /** #251: VS Code extensions (shared/extensions.ts). */
     readonly extensions: ExtensionsApi;
+    /** #392: the Code-XR view: servers and their participants (shared/codexr.ts). */
+    readonly codexr: CodeXrViewApi;
     readonly app: {
         getInfo(): Promise<AppInfo>;
         /** Messages from the core (environment set up, a server stopped ...). */
@@ -715,6 +718,8 @@ export const IPC_CHANNELS = {
     ...EXTENSION_IPC_CHANNELS,
     // #180: the debugger keeps its own channel list in debug.ts.
     ...DEBUG_IPC_CHANNELS,
+    // #392: the Code-XR view keeps its own channel list in codexr.ts.
+    ...CODEXR_IPC_CHANNELS,
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -749,6 +754,7 @@ export const IPC_EVENTS = {
     ...TASK_IPC_EVENTS,
     ...EXTENSION_IPC_EVENTS,
     ...DEBUG_IPC_EVENTS,
+    ...CODEXR_IPC_EVENTS,
 } as const;
 
 /** The error message a refused `writeFile` carries when the file changed on disk. */

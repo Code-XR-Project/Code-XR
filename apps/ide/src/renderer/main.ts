@@ -7,6 +7,12 @@ import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
 import type { AnalysisSubject } from '../shared/analysisKinds.ts';
 import { createStartupAnimation } from './startup/launchController.ts';
 import { createScenePanel } from './scenePanel.ts';
+import { createCodeXrView } from './codexr/codexrView.ts';
+import type { CodeXrSectionId } from './codexr/codexrSections.ts';
+import { createServersSection } from './codexr/serversSection.ts';
+import { createSettingsSection } from './codexr/settingsSection.ts';
+import { createSceneSection } from './codexr/sceneSection.ts';
+import { createAnalysesSection } from './codexr/analysesSection.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
 import { createTaskRunner } from './taskRunner.ts';
@@ -61,7 +67,7 @@ import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
-import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SettingsReport, WatchedEntry } from '../shared/api.ts';
+import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
 
 const root = document.getElementById('app');
 if (!root) {
@@ -1013,6 +1019,7 @@ registerWorkbenchCommands(registry, {
     showOutput: () => output.show(),
     showProblems: () => problemsView.focusFilter(),
     showView: (view) => workbench.showView(view),
+    showCodeXr,
     showSearch: () => {
         workbench.showView('search');
         searchView.focus(editors?.selectedText());
@@ -1102,7 +1109,7 @@ const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.key
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();
 
-// #15: the Python environment, in the Analysis view and the status bar.
+// #15: the Python environment, in the Code-XR view and the status bar.
 // The AI agent hub: providers configured with the person's own keys.
 const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? document.body, {
     applyInEditor: async (path, expected, text) => {
@@ -1118,7 +1125,7 @@ const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? docu
 const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     onStatus: (message) => workbench.setStatus(message),
     reviewEdit,
-    showScene: () => workbench.showView('xr'),
+    showScene: () => showCodeXr('scene'),
     listFiles: async () => (await api.workspace.listFiles()).files,
     activeSelection: () => {
         const selection = editors?.activeSelection();
@@ -1166,7 +1173,7 @@ const agentWorkbench = installAgentWorkbench({
     runInTerminal: (label, start) => terminal.runTask(label, start),
     analyseProject: () => {
         if (!runView.analyse('project-xr-deep')) {
-            workbench.showView('analysis');
+            showCodeXr('analyse');
         }
     },
     hasFolder: () => folderIsOpen,
@@ -1179,7 +1186,53 @@ function agentFolderChanged(root: string | null): void {
     agentWorkbench.folderChanged();
 }
 
-const pythonView = createPythonView(workbench.analysisView, api.python, {
+// #396 (CI4): the Code-XR view: Analyse, Scene, Servers, Active analyses, Settings, Python environment.
+const codexrView = createCodeXrView(workbench.codexrView, layoutStorage());
+/** Shows the Code-XR view, opening one of its sections. */
+function showCodeXr(section?: CodeXrSectionId): void {
+    workbench.showView('codexr');
+    if (section) {
+        codexrView.section(section).reveal();
+    }
+}
+workbench.onPythonStatusClick(() => showCodeXr('python'));
+// #397 (CI5): the running servers and who is connected to each.
+const serversSection = createServersSection(codexrView.section('servers'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+    rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
+});
+// #399 (CI7): the scene this window shows, its analysis and controls; and every running analysis.
+const sceneSection = createSceneSection(codexrView.section('scene'), api, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    revealActiveFile: () => {
+        if (activeFile) {
+            revealInScene(activeFile);
+        } else {
+            workbench.setStatus('Open a file to reveal it in the XR scene.');
+        }
+    },
+    closeScene: () => {
+        scenePanel.close();
+        api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));
+    },
+    sharingAllowed: () => serversSection.sharingAllowed,
+});
+createAnalysesSection(codexrView.section('analyses'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+});
+// #400 (CI8): display name, avatar, default port, cross-network connections.
+createSettingsSection(codexrView.section('settings'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+});
+
+const pythonView = createPythonView(codexrView.section('python').body, api.python, {
     onStatus: (status) => {
         workbench.setPythonStatus(pythonStatusText(status), status.message, status.state);
         runView.setPython(status);
@@ -1196,7 +1249,7 @@ const startupAnimation = createStartupAnimation({
 // #16: analyses of the open folder, and their scene beside the code.
 /** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
 let runningAnalysis: string | null = null;
-const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
+const runView = createAnalysisRunView(codexrView.section('analyse').body, api.analysis, {
     onStatus: (message) => workbench.setStatus(message),
     onStarted: (title, automatic) => {
         runningAnalysis = title;
@@ -1217,15 +1270,33 @@ const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
 });
 // #398: the editor's context menu offers "Run Last" and enables its analyses as this view allows.
 runView.onDidChange(() => editors?.refreshAnalysisMenu());
+/** The scene this window shows, until it closes. */
+let openScene: SceneInfo | null = null;
 const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
     setVisible: (visible) => {
+        if (!visible) {
+            // Closed from its header, the Scene section, a stopped server or a new folder: the section follows.
+            openScene = null;
+            sceneSection.close();
+        }
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
         notifications.setRightInset(visible ? workbench.sceneArea.getBoundingClientRect().width : 0);
     },
     onError: (message) => workbench.setStatus(message),
 });
-api.analysis.onDidOpenScene((scene) => startupAnimation.afterAnimation(() => scenePanel.show(scene)));
+api.analysis.onDidOpenScene((scene) => {
+    openScene = scene;
+    startupAnimation.afterAnimation(() => scenePanel.show(scene));
+    sceneSection.show(scene);
+});
+// #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
+api.codexr.onDidCloseScene((event) => {
+    if (openScene?.url === event.url) {
+        openScene = null;
+        scenePanel.close();
+    }
+});
 // #16: "Open in editor" on a dependency-graph node, a LivePanel row. The
 // path was resolved and checked against the open folder by the main process.
 api.analysis.onDidRequestOpenInEditor(({ path, line }) => {

@@ -41,7 +41,9 @@ export interface WorkbenchCommandTargets {
     terminalHasFocus(): boolean;
     showOutput(): void;
     showProblems(): void;
-    showView(view: 'explorer' | 'search' | 'analysis' | 'xr' | 'settings'): void;
+    showView(view: 'explorer' | 'search' | 'settings'): void;
+    /** #396: the Code-XR view, with one of its sections opened. */
+    showCodeXr(section?: 'analyse' | 'scene'): void;
     openSettings(): void;
     openFolderSettingsFile(): void;
     openKeybindings(): void;
@@ -180,8 +182,9 @@ export function workbenchCommands(targets: WorkbenchCommandTargets, platform = '
         { id: 'workbench.selectTheme', category: 'Preferences', title: 'Color Theme', keybinding: 'CmdOrCtrl+K CmdOrCtrl+T', run: targets.selectColorTheme },
         { id: 'workbench.openKeybindings', category: 'Preferences', title: 'Open Keyboard Shortcuts', keybinding: 'CmdOrCtrl+K S', run: targets.openKeybindings },
         { id: 'workbench.openFolderSettingsFile', category: 'Preferences', title: 'Open Folder Settings (JSON)', enabled: targets.hasFolder, run: targets.openFolderSettingsFile },
-        { id: 'view.showAnalysis', category: 'View', title: 'Show Analysis', run: () => targets.showView('analysis') },
-        { id: 'view.showXrScene', category: 'View', title: 'Show XR Scene', run: () => targets.showView('xr') },
+        // #396: the Analysis and XR scene views became the Code-XR view; both commands land on its section.
+        { id: 'view.showAnalysis', category: 'View', title: 'Show Code-XR', run: () => targets.showCodeXr('analyse') },
+        { id: 'view.showXrScene', category: 'View', title: 'Show XR Scene', run: () => targets.showCodeXr('scene') },
         // #398: every analysis kind, from the one table the menus read too.
         ...ANALYSIS_KINDS.map((kind: AnalysisKind): CommandDefinition => ({
             id: ANALYSIS_KIND_INFO[kind].commandId,

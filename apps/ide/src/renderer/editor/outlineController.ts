@@ -143,7 +143,7 @@ export function createOutlineController(options: {
 
     function fromAnalysis(path: string, model: monaco.editor.ITextModel, file: FileFunctionMetrics | null): OutlineState {
         if (!file) {
-            return { kind: 'empty', path, reason: 'No symbols: the Code-XR analysis could not read this file. Set up Python in the Analysis view to get an outline.' };
+            return { kind: 'empty', path, reason: 'No symbols: the Code-XR analysis could not read this file. Set up Python in the Code-XR view to get an outline.' };
         }
         if (file.functions.length === 0) {
             return { kind: 'empty', path, reason: 'No functions found in this file.' };
