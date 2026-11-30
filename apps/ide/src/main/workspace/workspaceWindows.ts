@@ -1,9 +1,10 @@
 import { BrowserWindow, dialog, type WebContents } from 'electron';
 import path from 'node:path';
-import type { SceneOpenInEditorEvent, WorkspaceInfo } from '../../shared/api.ts';
+import type { SaveAsResult, SceneOpenInEditorEvent, WorkspaceInfo } from '../../shared/api.ts';
 import { IPC_EVENTS } from '../../shared/api.ts';
 import { Workspace } from './workspace.ts';
 import { log } from '../log.ts';
+import { t } from '../../shared/i18n/i18n.ts';
 import { RecentFolders } from '../recentFolders.ts';
 import { unsavedCount } from '../unsavedGuard.ts';
 
@@ -69,9 +70,9 @@ export async function openRecentFromMenu(win: BrowserWindow, folder: string): Pr
     if (dirty > 0) {
         const { response } = await dialog.showMessageBox(win, {
             type: 'warning',
-            title: 'Unsaved changes',
-            message: `Open ${folder} and discard the changes to ${dirty === 1 ? '1 file' : `${dirty} files`}?`,
-            buttons: ['Discard and Open', 'Cancel'],
+            title: t('closePrompt.title'),
+            message: dirty === 1 ? t('openRecent.discardOne', { folder }) : t('openRecent.discardMany', { folder, count: dirty }),
+            buttons: [t('openRecent.discardAndOpen'), t('dialog.cancel')],
             defaultId: 1,
             cancelId: 1,
             noLink: true,
@@ -84,7 +85,7 @@ export async function openRecentFromMenu(win: BrowserWindow, folder: string): Pr
         contents.send(IPC_EVENTS.workspaceChanged, await openRecentFolder(contents, folder));
     } catch (error) {
         log.error('Open Recent failed.', error);
-        void dialog.showMessageBox(win, { type: 'error', title: 'Open Recent', message: String(error instanceof Error ? error.message : error) });
+        void dialog.showMessageBox(win, { type: 'error', title: t('menu.openRecent'), message: String(error instanceof Error ? error.message : error) });
     }
 }
 
@@ -135,17 +136,24 @@ export function currentWorkspaceInfo(contents: WebContents): WorkspaceInfo | nul
     return workspaces.get(contents.id)?.info ?? null;
 }
 
+/** The windows whose `destroyed` event already drops their folder (a closed and reopened folder adds no second listener). */
+const tracked = new Set<number>();
+
 /** Opens `folder` in the window that owns `contents`. */
 export async function setWorkspace(contents: WebContents, folder: string): Promise<WorkspaceInfo> {
     const workspace = await Workspace.open(folder);
-    const previous = workspaces.get(contents.id);
-    if (previous) {
-        previous.dispose();
-    } else {
+    workspaces.get(contents.id)?.dispose();
+    if (!tracked.has(contents.id)) {
+        tracked.add(contents.id);
+        const id = contents.id;
         contents.once('destroyed', () => {
-            workspaces.get(contents.id)?.dispose();
-            workspaces.delete(contents.id);
-            folderChanged(contents, null);
+            tracked.delete(id);
+            const open = workspaces.get(id);
+            if (open) {
+                open.dispose();
+                workspaces.delete(id);
+                folderChanged(contents, null);
+            }
         });
     }
     workspaces.set(contents.id, workspace);
@@ -155,10 +163,49 @@ export async function setWorkspace(contents: WebContents, folder: string): Promi
     return workspace.info;
 }
 
+/**
+ * CI10 (#402): File > Close Folder. The window keeps running with no folder
+ * (its welcome state): the folder's watcher, scene and language servers stop
+ * through the folder-change listeners, and the renderer hears null. The
+ * renderer asked about unsaved editors first.
+ */
+export function closeWorkspace(contents: WebContents): void {
+    const workspace = workspaces.get(contents.id);
+    if (!workspace) {
+        return;
+    }
+    workspace.dispose();
+    workspaces.delete(contents.id);
+    log.info(`Closed folder ${workspace.root}`);
+    folderChanged(contents, null);
+    contents.send(IPC_EVENTS.workspaceChanged, null);
+}
+
+/**
+ * CI10 (#402): Save As. The system's save dialog starts at `suggested` (a
+ * workspace path) in the window's folder; the chosen path must be inside it.
+ */
+export async function saveWorkspaceFileAs(contents: WebContents, suggested: unknown, text: unknown): Promise<SaveAsResult | null> {
+    const workspace = workspaceOf(contents);
+    let defaultPath = workspace.root;
+    try {
+        defaultPath = workspace.displayPath(suggested, 'absolute');
+    } catch {
+        // Not a workspace path: the dialog starts at the folder.
+    }
+    const owner = BrowserWindow.fromWebContents(contents);
+    const options = { title: t('dialog.saveAs'), defaultPath, properties: ['createDirectory' as const, 'showOverwriteConfirmation' as const] };
+    const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) {
+        return null;
+    }
+    return workspace.saveAs(result.filePath, text);
+}
+
 /** The folder picker; resolves with the opened workspace, or null when cancelled. */
 export async function pickAndOpenFolder(contents: WebContents): Promise<WorkspaceInfo | null> {
     const owner = BrowserWindow.fromWebContents(contents);
-    const options = { title: 'Open Folder', properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const options = { title: t('dialog.openFolder'), properties: ['openDirectory' as const, 'createDirectory' as const] };
     const result = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
     const [folder] = result.filePaths;
     if (result.canceled || !folder) {

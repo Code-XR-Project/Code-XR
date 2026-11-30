@@ -15,7 +15,6 @@ export function agentCommands(targets: AgentCommandTargets): CommandDefinition[]
             id: 'agents.newChat',
             category: 'Agents',
             title: 'New Chat',
-            keybinding: 'CmdOrCtrl+Alt+I',
             run: () => {
                 targets.showAgents();
                 targets.newChat();

@@ -7,6 +7,7 @@ import type { FileFunctionMetrics, MetricThresholds, Problem, ProblemSeverity } 
 import { installMetricLens } from './metricLens.ts';
 import { installGitDecorations, type GitDecorationsHooks } from './gitDecorations.ts';
 import { installDebugDecorations, type DebugDecorationsHooks } from './debugDecorations.ts';
+import { installAnalysisEditorMenu, type AnalysisEditorMenuHooks } from './analysisEditorMenu.ts';
 import { createMarkdownPreview, type MarkdownPreview } from './markdownPreview.ts';
 import { isMarkdownPath } from './markdownPath.ts';
 import { applyTextEdits, type FileTextEdits, type WorkspaceEditOutcome } from '../lsp/lspEdits.ts';
@@ -19,6 +20,7 @@ import {
 } from './tabsModel.ts';
 import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEditorConfig, type EditorConfigFile, type EditorConfigProperties } from './editorConfig.ts';
 import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
+import { createClosedEditors } from './closedEditors.ts';
 
 /**
  * The editor area (#14): one model per open file, and one or two editor
@@ -140,6 +142,18 @@ export interface EditorGroup {
     open(path: string, options?: OpenOptions): Promise<void>;
     save(): Promise<void>;
     saveAll(): Promise<void>;
+    /**
+     * CI10 (#402): Save As. The active file's text goes where the save dialog
+     * says (inside the folder), and the new file takes the tab's place; the
+     * original keeps what is on disk.
+     */
+    saveAs(): Promise<void>;
+    /** CI10 (#402): the active file's text from disk again, as one undoable edit; its unsaved changes go. */
+    revert(): Promise<void>;
+    /** CI10 (#402): reopens the most recently closed tab, in its group and where it was scrolled; false when none is left. */
+    reopenClosed(): Promise<boolean>;
+    /** CI10 (#402): runs a Monaco action (find, comment...) on the active text editor, focusing it; false without one. */
+    runEditorAction(actionId: string): boolean;
     closeActive(): void;
     /** Drops every editor (the workspace changed). Unsaved files must be dealt with first. */
     reset(): void;
@@ -205,6 +219,8 @@ export interface EditorGroup {
     closeGroup(kind: CloseKind, path?: string): void;
     /** #167: activates the tab `delta` steps away in the active group, wrapping around. */
     cycle(delta: number): void;
+    /** CI14 (#406): activates the tab at `index` in the active group (-1: the last); nothing when there is none. */
+    openAtIndex(index: number): void;
     /** #167: keeps the active preview tab. */
     keepActive(): void;
     /** #167: the open tabs of both groups in order, with view states and the split, for the folder's session. */
@@ -257,6 +273,8 @@ export interface EditorGroup {
     setFunctionMetrics(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void;
     /** #178: a scene is shown beside the code; the editor's context menu offers "Reveal in XR Scene" only then. */
     setSceneShown(shown: boolean): void;
+    /** #398: an analysis started or ended, or could start now: the editor's context menu follows. */
+    refreshAnalysisMenu(): void;
     /** #175: the repository changed (commit, checkout, stage): the gutter markers and the blame are read again. */
     gitChanged(): void;
     /** #180: the breakpoints of `path` (every file when null) changed; redraw them. */
@@ -296,6 +314,10 @@ export function createEditorGroup(
         onDidSave?(path: string): void;
         /** #178: "Reveal in XR Scene" from the editor's context menu, on the active file. */
         revealInScene?(path: string): void;
+        /** #398: "Analyze in XR Scene" from the editor's context menu, on the active file. */
+        analyzeInScene?(path: string): void;
+        /** #398: the analyses of the editor's context menu ("Run Last", the "Code-XR: Analysis" submenu). */
+        analysis?: Pick<AnalysisEditorMenuHooks, 'state' | 'run'>;
         /** #175: the files' text at HEAD and their blame, from the main process (null when Git has nothing to say). */
         git?: GitDecorationsHooks;
         /** #180: the breakpoints in the glyph margin, owned by the debugger. */
@@ -352,6 +374,8 @@ export function createEditorGroup(
 
     /** The active tab of the active group. */
     const activeTab = (): Tab | null => current.active;
+    /** CI10 (#402): the tabs the person closed, for Reopen Closed Editor. */
+    const closedEditors = createClosedEditors<monaco.editor.ICodeEditorViewState>();
     /** The active text document: null when the active tab is a custom one (#256), so text commands leave it alone. */
     const activeDoc = (): Doc | null => {
         const doc = current.active?.doc ?? null;
@@ -433,6 +457,14 @@ export function createEditorGroup(
     const gitDecorations = callbacks.git ? installGitDecorations(callbacks.git) : null;
     // #180: breakpoints and the paused line.
     const debugDecorations = callbacks.debug ? installDebugDecorations(callbacks.debug) : null;
+    // #398: the analyses of the editor's context menu, on the file of the folder it shows.
+    const analysisMenu = callbacks.analysis ? installAnalysisEditorMenu({
+        ...callbacks.analysis,
+        pathOf: (uri) => {
+            const key = uri.toString();
+            return uri.scheme === FILE_SCHEME ? [...docs.values()].find((doc) => doc.model.uri.toString() === key)?.path ?? null : null;
+        },
+    }) : null;
     monaco.editor.onDidChangeMarkers((resources) => {
         if (resources.some((uri) => uri.scheme === FILE_SCHEME)) {
             callbacks.onMarkersChange?.();
@@ -839,6 +871,15 @@ export function createEditorGroup(
         }
         const order = ordered(group);
         const activeIndex = group.active ? order.indexOf(group.active) : -1;
+        if (ask) {
+            // CI10 (#402): what the person closed can be reopened (a preview replaced by the next one cannot).
+            const index = groups.indexOf(group);
+            closedEditors.push(...targets.map((tab) => ({
+                path: tab.doc.path,
+                group: index,
+                viewState: group.active === tab && !tab.view ? group.editor.saveViewState() : tab.viewState,
+            })));
+        }
         for (const tab of targets) {
             group.tabs.delete(tab.doc.path);
             tab.element.remove();
@@ -958,6 +999,10 @@ export function createEditorGroup(
             return await writeFile(doc, reason);
         } finally {
             doc.saving = false;
+            // CI9 (#401): edits typed while the file was being written wait for the next auto save.
+            if (docs.get(doc.path) === doc) {
+                scheduleAutoSave(doc);
+            }
         }
     }
 
@@ -1036,6 +1081,12 @@ export function createEditorGroup(
             callbacks.onStatus(`${doc.path} changed on disk. Your unsaved version is kept; saving asks before overwriting.`);
             return;
         }
+        takeDiskText(doc, content);
+    }
+
+    /** The file's text on disk becomes the document's, as one undoable edit, and the tab is clean. */
+    function takeDiskText(doc: Doc, content: Extract<FileContent, { kind: 'text' }>): void {
+        clearTimeout(doc.autoSaveTimer);
         doc.bom = content.text.startsWith(BOM);
         if (content.text !== fileText(doc)) {
             doc.model.pushEditOperations([], [{ range: doc.model.getFullModelRange(), text: content.text }], () => null);
@@ -1043,6 +1094,7 @@ export function createEditorGroup(
         doc.savedVersion = doc.model.getAlternativeVersionId();
         doc.mtimeMs = content.mtimeMs;
         doc.diskState = 'same';
+        clearTimeout(doc.autoSaveTimer);
         refreshDoc(doc);
         callbacks.onFileClean?.(doc.path);
     }
@@ -1113,7 +1165,22 @@ export function createEditorGroup(
                     }
                 },
             }),
+            editor.addAction({
+                id: 'codexr.analyzeInScene',
+                label: 'Analyze in XR Scene',
+                precondition: 'codexrSceneShown',
+                contextMenuGroupId: 'codexr',
+                contextMenuOrder: 0,
+                run: () => {
+                    if (group.active) {
+                        callbacks.analyzeInScene?.(group.active.doc.path);
+                    }
+                },
+            }),
         );
+        if (analysisMenu) {
+            group.disposables.push(analysisMenu.addEditor(editor));
+        }
         if (gitDecorations) {
             group.disposables.push(gitDecorations.addEditor(editor));
         }
@@ -1445,7 +1512,7 @@ export function createEditorGroup(
     }
 
     /** Opens `path` in `group`: the document if it is already open (in either group), else read from disk. */
-    async function openIn(group: Group, path: string, options: OpenOptions & { viewState?: monaco.editor.ICodeEditorViewState | null; focus?: boolean } = {}): Promise<Tab | null> {
+    async function openIn(group: Group, path: string, options: OpenOptions & { viewState?: monaco.editor.ICodeEditorViewState | null; focus?: boolean; before?: Element | null } = {}): Promise<Tab | null> {
         const known = docs.get(path) ?? customDocFor(path);
         if (known) {
             return showDoc(group, known, options);
@@ -1660,6 +1727,9 @@ export function createEditorGroup(
         },
         languages: () => monaco.languages.getLanguages(),
         breadcrumbBar,
+        refreshAnalysisMenu(): void {
+            analysisMenu?.refresh();
+        },
         setSceneShown(shown): void {
             sceneIsShown = shown;
             for (const group of groups) {
@@ -1766,6 +1836,13 @@ export function createEditorGroup(
             const tab = next === null ? undefined : group.tabs.get(next);
             if (tab) {
                 activate(group, tab);
+            }
+        },
+        openAtIndex(index: number): void {
+            const order = ordered(current);
+            const tab = index < 0 ? order.at(-1) : order[index];
+            if (tab) {
+                activate(current, tab);
             }
         },
         applySettings(settings: SettingValues): void {
@@ -1913,6 +1990,86 @@ export function createEditorGroup(
             // Always report after Save All: the window may be waiting on it to close.
             reportUnsaved(true);
         },
+        async saveAs(): Promise<void> {
+            const doc = activeDoc();
+            const tab = activeTab();
+            if (!doc || !tab) {
+                return;
+            }
+            const group = current;
+            const version = doc.model.getAlternativeVersionId();
+            let result;
+            try {
+                result = await api.saveAs(doc.path, fileText(doc));
+            } catch (error) {
+                const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+                callbacks.onStatus(`Could not save ${doc.path} as another file: ${message}`);
+                return;
+            }
+            if (!result) {
+                return; // cancelled
+            }
+            if (result.path === doc.path) {
+                // Saved over itself: an ordinary save, the dialog having asked about overwriting.
+                doc.savedVersion = version;
+                doc.mtimeMs = result.mtimeMs;
+                doc.diskState = 'same';
+                refreshDoc(doc);
+            } else {
+                const viewState = group.active === tab ? group.editor.saveViewState() : tab.viewState;
+                const opened = await openIn(group, result.path, { viewState, before: tab.element });
+                if (opened && group.tabs.get(doc.path) === tab) {
+                    // The new file takes the tab's place; the original's edits went into it.
+                    closeTabs(group, [tab], false);
+                }
+            }
+            callbacks.onDidSave?.(result.path);
+            callbacks.onStatus(`Saved ${result.path}`);
+        },
+        async revert(): Promise<void> {
+            const doc = activeDoc();
+            if (!doc) {
+                return;
+            }
+            let content: FileContent;
+            try {
+                content = await api.readFile(doc.path);
+            } catch (error) {
+                callbacks.onStatus(`Could not revert ${doc.path}: ${error instanceof Error ? error.message : String(error)}`);
+                return;
+            }
+            if (content.kind !== 'text' || docs.get(doc.path) !== doc) {
+                return;
+            }
+            takeDiskText(doc, content);
+            callbacks.onStatus(`Reverted ${doc.path}`);
+        },
+        async reopenClosed(): Promise<boolean> {
+            const groupOf = (index: number): Group => groups[index] ?? current;
+            for (;;) {
+                const entry = closedEditors.pop((closed) => groupOf(closed.group).tabs.has(closed.path));
+                if (!entry) {
+                    callbacks.onStatus('No closed editor to reopen.');
+                    return false;
+                }
+                if (await openIn(groupOf(entry.group), entry.path, { viewState: entry.viewState })) {
+                    return true;
+                }
+            }
+        },
+        runEditorAction(actionId: string): boolean {
+            if (!activeDoc()) {
+                return false;
+            }
+            const editor = current.editor;
+            editor.focus();
+            const action = editor.getAction(actionId);
+            if (!action) {
+                return false;
+            }
+            void action.run();
+            return true;
+        },
         closeActive(): void {
             const tab = activeTab();
             if (tab) {
@@ -1934,6 +2091,7 @@ export function createEditorGroup(
                 disposeDoc(doc);
             }
             editorConfigs = new Map();
+            closedEditors.clear();
             const only = groups[0];
             if (only) {
                 activate(only, null);
@@ -1958,6 +2116,8 @@ export function createEditorGroup(
                     }
                     closeTabs(tab.group, [tab], true, false);
                 }
+                // Gone from that path: nothing to reopen there.
+                closedEditors.forget(doc.path);
             }
             const focused = current;
             for (const entry of reopen) {

@@ -49,7 +49,7 @@ export interface SmokeProbe {
     readonly editorStatus: string;
     /** #169: Ctrl/Cmd+K Z toggled zen mode, the side-bar sash resized it from the keyboard and the size was saved, the active activity item hid the side bar. */
     readonly layout: { readonly zen: boolean; readonly resized: boolean; readonly saved: boolean; readonly sideBarToggled: boolean };
-    /** #167: a click opened a preview that the next click replaced, a double click kept it, Ctrl+PageDown cycled, the session was saved, the tab menu closed all. */
+    /** #167: a click opened a preview that the next click replaced, a double click kept it, the next-editor key cycled, the session was saved, the tab menu closed all. */
     readonly tabs: { readonly previewReplaced: boolean; readonly kept: boolean; readonly cycled: boolean; readonly sessionSaved: boolean; readonly closedAll: boolean };
     /** #18: the Settings view changed the editor font size (stored by the main process, applied to Monaco), and its reset undid it. */
     readonly settings: { readonly listed: boolean; readonly applied: boolean; readonly reset: boolean };
@@ -284,7 +284,11 @@ const RENDERER_PROBE = `(async () => {
         explorerRow('README.md').click();
         await waitFor(() => tabOf('README.md')?.getAttribute('aria-selected') === 'true');
         const order = tabPaths();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', code: 'PageDown', ctrlKey: true, bubbles: true, cancelable: true }));
+        // Next editor: Ctrl+PageDown, or Cmd+Alt+Right on macOS (VS Code's keys per OS, CI14).
+        const nextEditorKey = isMacProbe
+            ? { key: 'ArrowRight', code: 'ArrowRight', metaKey: true, altKey: true }
+            : { key: 'PageDown', code: 'PageDown', ctrlKey: true };
+        window.dispatchEvent(new KeyboardEvent('keydown', { ...nextEditorKey, bubbles: true, cancelable: true }));
         const activeAfter = document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]')?.getAttribute('data-path');
         tabsProbe.cycled = activeAfter === order[(order.indexOf('README.md') + 1) % order.length];
         await new Promise((r) => setTimeout(r, 450));
@@ -318,12 +322,12 @@ const RENDERER_PROBE = `(async () => {
         reset?.click();
         settingsProbe.reset = await waitFor(() => editorFont() === 13);
     }
-    // #18, part 3: Keyboard Shortcuts. Opened by its chord, Zen Mode gets F9, F9 runs it, reset restores the chord.
+    // #18, part 3: Keyboard Shortcuts. Opened by its chord (Ctrl/Cmd+K Ctrl/Cmd+S, CI14), Zen Mode gets F9, F9 runs it, reset restores the chord.
     const keybindingsProbe = { opened: false, recorded: false, works: false, reset: false };
     const isMac = navigator.userAgent.includes('Macintosh');
     const press = (target, code, keyName, mods) => target.dispatchEvent(new KeyboardEvent('keydown', { code, key: keyName, bubbles: true, cancelable: true, ...(mods || {}) }));
     press(document.body, 'KeyK', 'k', isMac ? { metaKey: true } : { ctrlKey: true });
-    press(document.body, 'KeyS', 's');
+    press(document.body, 'KeyS', 's', isMac ? { metaKey: true } : { ctrlKey: true });
     keybindingsProbe.opened = await waitFor(() => {
         const view = document.querySelector('[data-testid="keybindings-view"]');
         return view && !view.hidden && view.querySelectorAll('[data-testid="keybinding-row"]').length > 20;
@@ -334,7 +338,7 @@ const RENDERER_PROBE = `(async () => {
     if (recorder) {
         press(recorder, 'F9', 'F9');
         press(recorder, 'Enter', 'Enter');
-        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
+        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
         const isZen = () => !!document.querySelector('.workbench.zen');
         const before = isZen();
         press(document.body, 'F9', 'F9');
@@ -342,7 +346,7 @@ const RENDERER_PROBE = `(async () => {
         press(document.body, 'F9', 'F9');
         keybindingsProbe.works = toggled && await waitFor(() => isZen() === before);
         zenRow()?.querySelector('[data-testid="keybinding-reset"]')?.click();
-        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '').includes('K Z'));
+        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '').includes('K Z'));
     }
     // #171: the theme picker previews Dark then Light, Escape reverts, Enter on Light stores it and Monaco follows.
     const themeProbe = { previewed: false, reverted: false, stored: false };

@@ -14,6 +14,8 @@
  */
 
 import { resolveKeybindings, type UserKeybinding } from '../../shared/keybindings.ts';
+import { defaultKeybindings as builtInKeybindings } from '../../shared/defaultKeybindings.ts';
+import { VSCODE_COMMAND_ALIASES } from '../extensions/hostBridgeModel.ts';
 
 export interface CommandDefinition {
     /** Stable ID, `area.action` (for example `file.save`). */
@@ -23,17 +25,11 @@ export interface CommandDefinition {
     /** Palette prefix ("File", "View", "Code-XR"). */
     readonly category?: string;
     /**
-     * Default key, written as an Electron accelerator ("CmdOrCtrl+Shift+P").
-     * `keybindingSource` says who listens for it.
+     * Keys of a command that is not built in (an extension's), written as
+     * Electron accelerators. Built-in commands take theirs from the defaults
+     * table (shared/defaultKeybindings.ts, CI14), which also says who listens.
      */
     readonly keybinding?: string;
-    /**
-     * `menu`: the application menu owns the accelerator (it works even while
-     * the scene view or the terminal has focus); the registry only shows it.
-     * `renderer` (default): the workbench's own key handler runs it.
-     */
-    readonly keybindingSource?: 'menu' | 'renderer';
-    /** More keys for the same command, always handled by the workbench (F1 for the palette). */
     readonly secondaryKeybindings?: readonly string[];
     /** False for commands that should not appear under "recently used" (the palette itself). */
     readonly recordRecent?: boolean;
@@ -58,7 +54,7 @@ export interface CommandRegistry {
     execute(id: string): boolean;
     /** The IDs run most recently, newest first (the palette lists them first). */
     recent(): readonly string[];
-    /** A command's built-in keys: its keybinding, then its secondary keys. */
+    /** A command's built-in keys: from the defaults table, or the keys its definition carries. */
     defaultKeybindings(id: string): readonly string[];
     /** A command's keys with the user's rules applied (the first is the one to show). */
     keybindings(id: string): readonly string[];
@@ -79,13 +75,26 @@ export function createCommandRegistry(onError: (id: string, error: unknown) => v
 
     function defaultKeybindings(id: string): readonly string[] {
         const command = commands.get(id);
-        return command ? [...(command.keybinding ? [command.keybinding] : []), ...(command.secondaryKeybindings ?? [])] : [];
+        if (!command) {
+            return [];
+        }
+        if (command.keybinding !== undefined || command.secondaryKeybindings !== undefined) {
+            return [...(command.keybinding ? [command.keybinding] : []), ...(command.secondaryKeybindings ?? [])];
+        }
+        return command.source === 'extension' ? [] : builtInKeybindings(id, platform);
     }
 
     function keybindings(id: string): readonly string[] {
         if (!resolved) {
             const defaults = new Map([...commands.keys()].map((key) => [key, defaultKeybindings(key)] as const));
-            resolved = resolveKeybindings(defaults, userRules, platform);
+            // CI14 (#406): a rule copied from VS Code may name VS Code's ID for one of the IDE's commands.
+            const rules = userRules.map((rule) => {
+                const removal = rule.command.startsWith('-');
+                const bare = removal ? rule.command.slice(1) : rule.command;
+                const alias = commands.has(bare) ? undefined : VSCODE_COMMAND_ALIASES[bare];
+                return alias === undefined ? rule : { ...rule, command: removal ? `-${alias}` : alias };
+            });
+            resolved = resolveKeybindings(defaults, rules, platform);
         }
         return commands.has(id) ? resolved.get(id) ?? [] : [];
     }

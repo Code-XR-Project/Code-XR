@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions, SessionSummary } from '../../shared/agentSession.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
@@ -193,7 +194,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     };
     addLocalButton.addEventListener('click', () => openLocalForm(null));
     const agentsSection = el('details', { className: 'af-agents', attrs: { open: '' } }, [
-        el('summary', { className: 'af-section-title' }, [el('span', { text: 'Agents' }), agentsRefresh]),
+        el('summary', { className: 'af-section-title' }, [el('span', { text: t('view.agents') }), agentsRefresh]),
         agentList,
         el('div', { className: 'af-local-add-row' }, [addLocalButton]),
         localSlot,
@@ -205,7 +206,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         el('div', { className: 'af-new-row' }, [newChatButton, agentSelect]),
         worktreeOption,
         search,
-        el('h3', { className: 'af-section-title', text: 'Projects' }),
+        el('h3', { className: 'af-section-title', text: t('chats.projects') }),
         projectList,
         agentsSection,
         ...(deps.extraSections ?? []),

@@ -9,6 +9,8 @@
  * applied. Pure, unit-tested in Node.
  */
 
+import { LOCALE_SETTING, LOCALE_SETTING_VALUES } from './i18n/i18n.ts';
+
 export type SettingScope = 'user' | 'folder';
 
 interface SettingBase<T> {
@@ -40,18 +42,29 @@ export function isColorTheme(value: unknown): value is ColorTheme {
     return typeof value === 'string' && (COLOR_THEMES as readonly string[]).includes(value);
 }
 
+/** CI9 (#401): auto save, which File > Auto Save and the status bar turn on and off. */
+export const AUTO_SAVE_SETTING = 'files.autoSave';
+export const WORD_WRAP_SETTING = 'editor.wordWrap';
+export const MINIMAP_SETTING = 'editor.minimap.enabled';
+
 export const SETTINGS: readonly SettingDefinition[] = [
     { key: COLOR_THEME_SETTING, category: 'Workbench', title: 'Color Theme', description: 'Dark or light, or follow the operating system as it changes. Applies to every window.', type: 'enum', options: COLOR_THEMES, optionLabels: ['Follow the OS', 'Dark', 'Light'], default: 'system', userOnly: true },
+    // CI13 (#405): the display language; the window reloads to apply it (Preferences: Configure Display Language).
+    { key: LOCALE_SETTING, category: 'Workbench', title: 'Display Language', description: 'The language of the IDE\'s menus, views and messages. Auto follows the operating system\'s language (English when the IDE does not ship it). The window reloads to apply a change. Messages from the analyses and from extensions stay in English.', type: 'enum', options: LOCALE_SETTING_VALUES, optionLabels: ['Auto (the operating system\'s language)', 'English', 'Español'], default: 'auto', userOnly: true },
+    // #403: the animation over the workbench while the folder opened at launch is analysed.
+    { key: 'workbench.startupAnimation', category: 'Workbench', title: 'Startup Animation', description: 'When the IDE opens a folder and analyses it in XR, play the Code-XR city animation over the workbench until the scene is ready (any key or click skips it).', type: 'boolean', default: true, userOnly: true },
+    // CI12 (#404): the welcome card and its guided tour, on the first launch only.
+    { key: 'workbench.welcomeTour', category: 'Workbench', title: 'Welcome Tour', description: 'On the first launch, welcome you and offer a guided tour of the workbench. Help: Start the Guided Tour opens it at any time.', type: 'boolean', default: true, userOnly: true },
     { key: 'editor.fontSize', category: 'Editor', title: 'Font Size', description: 'The editor font size, in pixels.', type: 'number', min: 6, max: 72, integer: true, default: 13 },
     { key: 'editor.fontFamily', category: 'Editor', title: 'Font Family', description: 'The editor fonts, as a CSS font-family list.', type: 'string', maxLength: 300, default: MONO },
     { key: 'editor.lineHeight', category: 'Editor', title: 'Line Height', description: 'The line height in pixels; 0 computes it from the font size.', type: 'number', min: 0, max: 150, integer: true, default: 0 },
     { key: 'editor.tabSize', category: 'Editor', title: 'Tab Size', description: 'Spaces a tab is worth. Files that already have an indentation keep theirs while Detect Indentation is on.', type: 'number', min: 1, max: 16, integer: true, default: 4 },
     { key: 'editor.insertSpaces', category: 'Editor', title: 'Insert Spaces', description: 'Tab inserts spaces. Overridden by the file\'s own indentation while Detect Indentation is on.', type: 'boolean', default: true },
     { key: 'editor.detectIndentation', category: 'Editor', title: 'Detect Indentation', description: 'Take the tab size and spaces-or-tabs from each file\'s content.', type: 'boolean', default: true },
-    { key: 'editor.wordWrap', category: 'Editor', title: 'Word Wrap', description: 'How long lines wrap.', type: 'enum', options: ['off', 'on', 'bounded'], optionLabels: ['Off', 'At the viewport', 'At the viewport or the ruler'], default: 'off' },
+    { key: WORD_WRAP_SETTING, category: 'Editor', title: 'Word Wrap', description: 'How long lines wrap.', type: 'enum', options: ['off', 'on', 'bounded'], optionLabels: ['Off', 'At the viewport', 'At the viewport or the ruler'], default: 'off' },
     { key: 'editor.lineNumbers', category: 'Editor', title: 'Line Numbers', description: 'How line numbers are shown.', type: 'enum', options: ['on', 'off', 'relative'], optionLabels: ['On', 'Off', 'Relative to the cursor'], default: 'on' },
     { key: 'editor.renderWhitespace', category: 'Editor', title: 'Render Whitespace', description: 'Which whitespace characters are drawn.', type: 'enum', options: ['none', 'boundary', 'selection', 'trailing', 'all'], default: 'selection' },
-    { key: 'editor.minimap.enabled', category: 'Editor', title: 'Minimap', description: 'Show the minimap beside the editor.', type: 'boolean', default: true },
+    { key: MINIMAP_SETTING, category: 'Editor', title: 'Minimap', description: 'Show the minimap beside the editor.', type: 'boolean', default: true },
     { key: 'editor.stickyScroll.enabled', category: 'Editor', title: 'Sticky Scroll', description: 'Keep the enclosing scopes at the top of the editor while scrolling.', type: 'boolean', default: false },
     { key: 'editor.bracketPairColorization.enabled', category: 'Editor', title: 'Bracket Pair Colorization', description: 'Colour matching brackets by depth.', type: 'boolean', default: true },
     { key: 'editor.cursorBlinking', category: 'Editor', title: 'Cursor Blinking', description: 'How the cursor blinks.', type: 'enum', options: ['blink', 'smooth', 'phase', 'expand', 'solid'], default: 'blink' },
@@ -61,7 +74,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     // #172: the Outline section under the explorer, and the breadcrumbs above the editor.
     { key: 'outline.sortBy', category: 'Outline', title: 'Sort By', description: 'The order of the symbols in the Outline view: where they are in the file, or by name.', type: 'enum', options: ['position', 'name'], optionLabels: ['Position in the file', 'Name'], default: 'position' },
     { key: 'breadcrumbs.enabled', category: 'Breadcrumbs', title: 'Enabled', description: 'Show the file\'s folders and the symbols around the cursor above the editor.', type: 'boolean', default: true },
-    { key: 'files.autoSave', category: 'Files', title: 'Auto Save', description: 'Save edits without being asked: after a delay, or when the editor loses the focus.', type: 'enum', options: ['off', 'afterDelay', 'onFocusChange'], optionLabels: ['Off', 'After a delay', 'When the editor loses focus'], default: 'off' },
+    // CI9 (#401): on by default, after a delay: the live Code-XR analysis re-runs on save, so the scene follows the edits.
+    { key: AUTO_SAVE_SETTING, category: 'Files', title: 'Auto Save', description: 'Save edits without being asked: after a delay (the default, so the live Code-XR analysis follows your edits), or when the editor loses the focus. A file that changed on disk since it was opened is never auto-saved: save it yourself to choose. File > Auto Save turns it on and off.', type: 'enum', options: ['off', 'afterDelay', 'onFocusChange'], optionLabels: ['Off', 'After a delay', 'When the editor loses focus'], default: 'afterDelay' },
     { key: 'files.autoSaveDelay', category: 'Files', title: 'Auto Save Delay', description: 'Milliseconds after the last edit before an auto save, when Auto Save is "After a delay".', type: 'number', min: 100, max: 60000, integer: true, default: 1000 },
     { key: 'files.trimTrailingWhitespace', category: 'Files', title: 'Trim Trailing Whitespace', description: 'Remove spaces and tabs at the end of lines when saving.', type: 'boolean', default: false },
     { key: 'files.insertFinalNewline', category: 'Files', title: 'Insert Final Newline', description: 'End the file with a newline when saving.', type: 'boolean', default: false },
@@ -147,6 +161,46 @@ export function resolveSettings(user: SettingValues, folder: SettingValues | nul
 /** The value in force for `key`, typed by the caller. */
 export function settingOf<T extends SettingValue>(snapshot: Pick<SettingsSnapshot, 'effective'>, key: string): T {
     return (snapshot.effective[key] ?? settingDefinition(key)?.default) as T;
+}
+
+/** The settings an on/off command flips (CI9, CI10): File > Auto Save, View > Word Wrap and the minimap. */
+export type ToggleSetting = typeof AUTO_SAVE_SETTING | typeof WORD_WRAP_SETTING | typeof MINIMAP_SETTING;
+
+/** Whether a toggle setting is on: auto save in either mode, word wrap at any column, the minimap. */
+export function isToggleOn(effective: SettingValues, key: ToggleSetting): boolean {
+    const value = effective[key] ?? settingDefinition(key)?.default;
+    return key === MINIMAP_SETTING ? value === true : value !== 'off';
+}
+
+/**
+ * What flipping a toggle setting writes, as VS Code's toggles do: on (in any
+ * mode) goes off; off goes to auto save after a delay, or word wrap at the
+ * viewport. The scope is the one the value in force comes from: a folder that
+ * sets it is changed there (a user value would be hidden under it), else the
+ * user's, where a value equal to the default is removed rather than written.
+ */
+export function toggledSetting(snapshot: Pick<SettingsSnapshot, 'folder' | 'effective'>, key: ToggleSetting): { readonly scope: SettingScope; readonly value: SettingValue | null } {
+    const on = isToggleOn(snapshot.effective, key);
+    const next: SettingValue = key === MINIMAP_SETTING ? !on : on ? 'off' : key === AUTO_SAVE_SETTING ? 'afterDelay' : 'on';
+    if (snapshot.folder && Object.hasOwn(snapshot.folder, key)) {
+        return { scope: 'folder', value: next };
+    }
+    return { scope: 'user', value: next === settingDefinition(key)?.default ? null : next };
+}
+
+/** The checked state of the menu's toggles (the main process rebuilds the menu when it moves). */
+export interface MenuToggles {
+    readonly autoSave: boolean;
+    readonly wordWrap: boolean;
+    readonly minimap: boolean;
+}
+
+export function menuToggles(effective: SettingValues): MenuToggles {
+    return {
+        autoSave: isToggleOn(effective, AUTO_SAVE_SETTING),
+        wordWrap: isToggleOn(effective, WORD_WRAP_SETTING),
+        minimap: isToggleOn(effective, MINIMAP_SETTING),
+    };
 }
 
 /** A settings file's text, keys sorted, as the IDE writes it. */

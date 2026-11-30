@@ -3,7 +3,7 @@ import type { ColorTheme, SettingScope, SettingValue } from '../shared/settings.
 import type { UserKeybinding } from '../shared/keybindings.ts';
 import type { OutputChannelId } from '../shared/output.ts';
 import type { FunctionMetricsSnapshot } from '../shared/problems.ts';
-import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AutoStartMode, type FileAnalysisKind, type ProjectAnalysisKind, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneOpenInEditorEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
+import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AnalysisKind, type AutoStartMode, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneOpenInEditorEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS } from '../shared/git.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent, type AgentProfileInput, type ApprovalDecision, type EditReviewResult, type ChatAttachment, type McpServerInput, type ModelPrice, type BudgetSettings, type ProviderInput } from '../shared/agents.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AcpAgentDefinition, type AgentSessionMessage, type ImportableSession, type LocalModelInput, type PromptAttachment } from '../shared/agentSession.ts';
@@ -14,6 +14,7 @@ import type { ViewRequest } from '../shared/extensionViewsProtocol.ts';
 import type { WebviewWorkbenchEvent } from '../shared/extensionWebviewProtocol.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsChangedEvent, type ExtensionLogEvent, type GalleryQuery } from '../shared/extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugEvent, type DebugStepKind } from '../shared/debug.ts';
+import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type AnalysisAction, type AnalysisInfo, type CodeXrSettings, type CodeXrSettingsPatch, type SceneClosedEvent, type SceneModeEvent, type ServerAction, type ServersSnapshot } from '../shared/codexr.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspDiagnosticsEvent, type LspLanguage, type LspRequestMethod } from '../shared/lsp.ts';
 
 const KNOWN_COMMANDS: ReadonlySet<string> = new Set(IDE_COMMANDS);
@@ -203,6 +204,7 @@ const api: CodeXRApi = Object.freeze({
     }),
     app: Object.freeze({
         getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.appGetInfo),
+        reloadWindow: () => ipcRenderer.invoke(IPC_CHANNELS.appReloadWindow),
         onNotification: (listener: (notification: HostNotification) => void) => subscribe(IPC_EVENTS.hostNotification, listener),
         onProgress: (listener: (progress: ProgressEvent) => void) => subscribe(IPC_EVENTS.progress, listener),
     }),
@@ -212,10 +214,28 @@ const api: CodeXRApi = Object.freeze({
         remove: () => ipcRenderer.invoke(IPC_CHANNELS.pythonRemove),
         onDidChangeStatus: (listener: (status: PythonEnvStatus) => void) => subscribe(IPC_EVENTS.pythonStatusChanged, listener),
     }),
+    // #392: the Code-XR view. Servers and participants are named by the ids of a snapshot; main looks them up again.
+    codexr: Object.freeze({
+        servers: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrServers),
+        serverAction: (serverId: string, action: ServerAction) => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrServerAction, serverId, action),
+        removeParticipant: (serverId: string, peerId: string) => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrRemoveParticipant, serverId, peerId),
+        stopAllServers: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrStopAllServers),
+        onDidChangeServers: (listener: (snapshot: ServersSnapshot) => void) => subscribe(CODEXR_IPC_EVENTS.codexrServersChanged, listener),
+        onDidCloseScene: (listener: (event: SceneClosedEvent) => void) => subscribe(CODEXR_IPC_EVENTS.codexrSceneClosed, listener),
+        settings: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrSettings),
+        updateSettings: (patch: CodeXrSettingsPatch) => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrUpdateSettings, { ...patch }),
+        resetSettings: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrResetSettings),
+        onDidChangeSettings: (listener: (settings: CodeXrSettings) => void) => subscribe(CODEXR_IPC_EVENTS.codexrSettingsChanged, listener),
+        sceneModes: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrSceneModes),
+        switchSceneMode: (mode: string) => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrSwitchSceneMode, mode),
+        onDidChangeSceneMode: (listener: (event: SceneModeEvent) => void) => subscribe(CODEXR_IPC_EVENTS.codexrSceneModeChanged, listener),
+        analyses: () => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrAnalyses),
+        analysisAction: (sessionId: string, action: AnalysisAction) => ipcRenderer.invoke(CODEXR_IPC_CHANNELS.codexrAnalysisAction, sessionId, action),
+        onDidChangeAnalyses: (listener: (analyses: readonly AnalysisInfo[]) => void) => subscribe(CODEXR_IPC_EVENTS.codexrAnalysesChanged, listener),
+    }),
     analysis: Object.freeze({
-        analyseProject: (kind: ProjectAnalysisKind, options?: { readonly auto?: boolean }) =>
-            ipcRenderer.invoke(IPC_CHANNELS.analysisAnalyseProject, kind, { auto: options?.auto === true }),
-        analyseFile: (kind: FileAnalysisKind, path: string) => ipcRenderer.invoke(IPC_CHANNELS.analysisAnalyseFile, kind, path),
+        analyse: (kind: AnalysisKind, path: string, options?: { readonly auto?: boolean }) =>
+            ipcRenderer.invoke(IPC_CHANNELS.analysisAnalyse, kind, path, { auto: options?.auto === true }),
         autoStart: () => ipcRenderer.invoke(IPC_CHANNELS.analysisGetAutoStart),
         setAutoStart: (mode: AutoStartMode) => ipcRenderer.invoke(IPC_CHANNELS.analysisSetAutoStart, mode),
         setSceneBounds: (bounds: SceneBounds | null) => ipcRenderer.invoke(IPC_CHANNELS.analysisSetSceneBounds, bounds),
@@ -273,6 +293,8 @@ const api: CodeXRApi = Object.freeze({
         revealInOs: (path: string) => ipcRenderer.invoke(IPC_CHANNELS.workspaceRevealInOs, path),
         recentFolders: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceRecentFolders),
         openRecent: (folder: string) => ipcRenderer.invoke(IPC_CHANNELS.workspaceOpenRecent, folder),
+        saveAs: (path: string, text: string) => ipcRenderer.invoke(IPC_CHANNELS.workspaceSaveAs, path, text),
+        closeFolder: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceCloseFolder),
         onDidChange: (listener: (workspace: WorkspaceInfo | null) => void) => {
             const wrapped = (_event: IpcRendererEvent, workspace: WorkspaceInfo | null): void => listener(workspace);
             ipcRenderer.on(IPC_EVENTS.workspaceChanged, wrapped);
@@ -316,6 +338,8 @@ const api: CodeXRApi = Object.freeze({
         get: () => ipcRenderer.invoke(IPC_CHANNELS.keybindingsGet),
         update: (entries: readonly UserKeybinding[]) => ipcRenderer.invoke(IPC_CHANNELS.keybindingsUpdate, entries),
         setMenuAccelerators: (accelerators: Readonly<Record<string, string | null>>) => ipcRenderer.invoke(IPC_CHANNELS.keybindingsSetMenu, accelerators),
+        readText: () => ipcRenderer.invoke(IPC_CHANNELS.keybindingsReadText),
+        writeText: (text: string) => ipcRenderer.invoke(IPC_CHANNELS.keybindingsWriteText, text),
         onDidChange: (listener: (report: KeybindingsReport) => void) => subscribe(IPC_EVENTS.keybindingsChanged, listener),
     }),
     commands: Object.freeze({

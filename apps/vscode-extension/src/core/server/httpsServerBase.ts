@@ -1,6 +1,7 @@
 import * as https from 'https';
 import * as fs from 'fs';
 import type { HttpServer, HttpServerConfig, ParticipantRemovalOutcome } from './httpServer';
+import type { SceneModeResult, SceneModes } from './analysis/sceneModeControl';
 import type { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { PortManager } from './portManager';
 import { GeneratedHttpsCertificateManager } from './generatedHttpsCertificateManager';
@@ -147,6 +148,14 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     /** #339: the drill-down lives on the embedded HttpServer's analysis host. */
     public drillDownInScene(absolutePath: string, kind: 'file' | 'directory'): boolean {
         return this.httpHandler.drillDownInScene(absolutePath, kind);
+    }
+
+    public getAnalysisModes(): Promise<SceneModes> {
+        return this.httpHandler.getAnalysisModes();
+    }
+
+    public activateAnalysisMode(mode: string): Promise<SceneModeResult> {
+        return this.httpHandler.activateAnalysisMode(mode);
     }
 
     public createInvitation(): string {

@@ -1,5 +1,6 @@
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
 import type { UserKeybinding } from './keybindings.ts';
+import type { AnalysisKind } from './analysisKinds.ts';
 import type { OutputChannelId } from './output.ts';
 import type { FileFunctionMetrics, FunctionMetricsSnapshot } from './problems.ts';
 /**
@@ -21,6 +22,7 @@ import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspApi } from './lsp.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TasksApi } from './tasks.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsApi } from './extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts';
+import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
 
 /** Facts about the running IDE, shown on the welcome screen and in About. */
 export interface AppInfo {
@@ -139,6 +141,12 @@ export interface SaveResult {
     readonly mtimeMs: number;
 }
 
+/** CI10 (#402): where Save As wrote the text (a workspace path) and the file's modification time. */
+export interface SaveAsResult {
+    readonly path: string;
+    readonly mtimeMs: number;
+}
+
 /**
  * Commands the main process asks the renderer to run, from the application
  * menu and its accelerators (#14). A closed list, so the renderer can ignore
@@ -160,11 +168,20 @@ export const IDE_COMMANDS = [
     'workbench.openKeybindings',
     // #171: File > Preferences > Color Theme (its Ctrl/Cmd+K Ctrl/Cmd+T chord is the workbench's).
     'workbench.selectTheme',
+    // CI9 (#401): File > Auto Save.
+    'file.toggleAutoSave',
+    // CI13 (#405): File > Preferences > Display Language.
+    'workbench.configureDisplayLanguage',
+    // CI10 (#402): the file and editor basics of the File, Edit and View menus.
+    'file.saveAs', 'file.revert', 'editor.reopenClosed', 'workspace.closeFolder', 'editor.toggleWordWrap', 'editor.toggleMinimap',
+    'editor.find', 'editor.replace', 'search.show', 'editor.toggleLineComment', 'editor.toggleBlockComment',
+    // CI12 (#404): Help > Start the Guided Tour.
+    'help.startTour',
 ] as const;
 export type IdeCommand = (typeof IDE_COMMANDS)[number];
 
 /**
- * The Python environment the analyses run in (#15), as the Analysis view and
+ * The Python environment the analyses run in (#15), as the Code-XR view and
  * the status bar show it.
  * - `missing-python`: no system Python answered; `detail` says how to install one.
  * - `not-installed`: Python found, the environment was never set up.
@@ -209,15 +226,8 @@ export interface ProgressEvent {
     readonly done: boolean;
 }
 
-/** The analyses of the whole open folder the IDE can start (#16). */
-export const PROJECT_ANALYSIS_KINDS = ['xr-deep', 'livepanel-deep'] as const;
-export type ProjectAnalysisKind = (typeof PROJECT_ANALYSIS_KINDS)[number];
-/** The analyses of one file of the open folder (#16), as the extension's explorer menu offers them. */
-export const FILE_ANALYSIS_KINDS = ['xr-file', 'livepanel-file'] as const;
-export type FileAnalysisKind = (typeof FILE_ANALYSIS_KINDS)[number];
-/** Every analysis the IDE can start (#16). */
-export const ANALYSIS_KINDS = [...PROJECT_ANALYSIS_KINDS, ...FILE_ANALYSIS_KINDS] as const;
-export type AnalysisKind = (typeof ANALYSIS_KINDS)[number];
+/** #398: the analysis kinds live in their own table (menus, palette, main-process validation). */
+export type { AnalysisKind } from './analysisKinds.ts';
 
 /** What runs when a folder opens (#139): nothing, or the whole project in XR (deep). */
 export const AUTO_START_MODES = ['off', 'xr-deep'] as const;
@@ -226,7 +236,7 @@ export type AutoStartMode = (typeof AUTO_START_MODES)[number];
 /** Why an analysis did not start; `message` is for display. */
 export type AnalysisStartResult =
     | { readonly ok: true }
-    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'failed'; readonly message: string };
+    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed'; readonly message: string };
 
 /**
  * Whether a scene is shared beyond this machine through a Cloudflare quick
@@ -363,8 +373,12 @@ export interface CodeXRApi {
     readonly lsp: LspApi;
     /** #251: VS Code extensions (shared/extensions.ts). */
     readonly extensions: ExtensionsApi;
+    /** #392: the Code-XR view: servers and their participants (shared/codexr.ts). */
+    readonly codexr: CodeXrViewApi;
     readonly app: {
         getInfo(): Promise<AppInfo>;
+        /** CI13 (#405): loads the window again in the display language the settings now choose. */
+        reloadWindow(): Promise<void>;
         /** Messages from the core (environment set up, a server stopped ...). */
         onNotification(listener: (notification: HostNotification) => void): Unsubscribe;
         /** Progress of long tasks (#153): the Python set-up steps, the language parsers... */
@@ -385,13 +399,14 @@ export interface CodeXRApi {
     };
     readonly analysis: {
         /**
-         * Analyses the whole open folder (#16). Refused, not queued, when no
-         * folder is open or the Python environment is not ready: nothing is
-         * ever downloaded from here.
+         * #398: starts an analysis of the catalogue (`analysisKinds.ts`) on
+         * `path`, a workspace path: a file for a file kind, a folder for a
+         * folder kind, `''` (the open folder) for a project kind. Refused, not
+         * queued, when no folder is open, the Python environment is not ready
+         * (nothing is ever downloaded from here) or the path does not fit the
+         * kind. `auto` marks the analysis of a folder that just opened (#139).
          */
-        analyseProject(kind: ProjectAnalysisKind, options?: { readonly auto?: boolean }): Promise<AnalysisStartResult>;
-        /** Analyses one file of the open folder (#16), named by its workspace path; refused as `analyseProject` is. */
-        analyseFile(kind: FileAnalysisKind, path: string): Promise<AnalysisStartResult>;
+        analyse(kind: AnalysisKind, path: string, options?: { readonly auto?: boolean }): Promise<AnalysisStartResult>;
         /** What runs when a folder opens (#139); `xr-deep` unless the person turned it off. */
         autoStart(): Promise<AutoStartMode>;
         setAutoStart(mode: AutoStartMode): Promise<AutoStartMode>;
@@ -509,7 +524,15 @@ export interface CodeXRApi {
         recentFolders(): Promise<readonly string[]>;
         /** Opens a folder from `recentFolders()`; any other path is refused. */
         openRecent(folder: string): Promise<WorkspaceInfo>;
-        /** Fires when the workspace changes from outside the renderer (`--folder=` at startup, File > Open Recent). */
+        /**
+         * CI10 (#402): Save As. Shows the system's save dialog at `path` (a
+         * workspace path) and writes `text` where the person chose, which must
+         * be inside the open folder; null when cancelled.
+         */
+        saveAs(path: string, text: string): Promise<SaveAsResult | null>;
+        /** CI10 (#402): File > Close Folder; the window goes back to its welcome state (`onDidChange` with null). */
+        closeFolder(): Promise<void>;
+        /** Fires when the workspace changes from outside the renderer (`--folder=` at startup, File > Open Recent, Close Folder). */
         onDidChange(listener: (workspace: WorkspaceInfo | null) => void): Unsubscribe;
         /** #177: the open folder's trust. */
         trust(): Promise<WorkspaceTrustInfo>;
@@ -596,6 +619,10 @@ export interface CodeXRApi {
          * the renderer resolved them; the main process rebuilds the menu.
          */
         setMenuAccelerators(accelerators: Readonly<Record<string, string | null>>): Promise<void>;
+        /** CI14 (#406): keybindings.json as text, for the editor tab ("Open Keyboard Shortcuts (JSON)"). */
+        readText(): Promise<KeybindingsText>;
+        /** CI14 (#406): writes the text as typed (errors in it are reported, not refused); every window hears the change. */
+        writeText(text: string): Promise<KeybindingsReport>;
         onDidChange(listener: (report: KeybindingsReport) => void): Unsubscribe;
     };
 }
@@ -615,6 +642,12 @@ export interface KeybindingsReport {
     readonly file: string | null;
 }
 
+/** CI14 (#406): keybindings.json as it is on disk (a commented template when there is none yet). */
+export interface KeybindingsText {
+    readonly text: string;
+    readonly file: string | null;
+}
+
 /** The settings in force, both files, and why a file could not be read. */
 export interface SettingsReport extends SettingsSnapshot {
     readonly errors: readonly string[];
@@ -626,6 +659,7 @@ export interface SettingsReport extends SettingsSnapshot {
  */
 export const IPC_CHANNELS = {
     appGetInfo: 'codexr:app:get-info',
+    appReloadWindow: 'codexr:app:reload-window',
     workspaceOpenFolder: 'codexr:workspace:open-folder',
     workspaceCurrent: 'codexr:workspace:current',
     workspaceListDirectory: 'codexr:workspace:list-directory',
@@ -656,17 +690,20 @@ export const IPC_CHANNELS = {
     keybindingsGet: 'codexr:keybindings:get',
     keybindingsUpdate: 'codexr:keybindings:update',
     keybindingsSetMenu: 'codexr:keybindings:set-menu',
+    keybindingsReadText: 'codexr:keybindings:read-text',
+    keybindingsWriteText: 'codexr:keybindings:write-text',
     workspaceTrash: 'codexr:workspace:trash',
     workspaceCopyEntry: 'codexr:workspace:copy-entry',
     workspaceMoveEntry: 'codexr:workspace:move-entry',
     workspaceRevealInOs: 'codexr:workspace:reveal-in-os',
     workspaceRecentFolders: 'codexr:workspace:recent-folders',
     workspaceOpenRecent: 'codexr:workspace:open-recent',
+    workspaceSaveAs: 'codexr:workspace:save-as',
+    workspaceCloseFolder: 'codexr:workspace:close-folder',
     pythonStatus: 'codexr:python:status',
     pythonSetUp: 'codexr:python:set-up',
     pythonRemove: 'codexr:python:remove',
-    analysisAnalyseProject: 'codexr:analysis:analyse-project',
-    analysisAnalyseFile: 'codexr:analysis:analyse-file',
+    analysisAnalyse: 'codexr:analysis:analyse',
     analysisSetSceneBounds: 'codexr:analysis:set-scene-bounds',
     analysisCloseScene: 'codexr:analysis:close-scene',
     analysisGetAutoStart: 'codexr:analysis:get-auto-start',
@@ -700,6 +737,8 @@ export const IPC_CHANNELS = {
     ...EXTENSION_IPC_CHANNELS,
     // #180: the debugger keeps its own channel list in debug.ts.
     ...DEBUG_IPC_CHANNELS,
+    // #392: the Code-XR view keeps its own channel list in codexr.ts.
+    ...CODEXR_IPC_CHANNELS,
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -734,6 +773,7 @@ export const IPC_EVENTS = {
     ...TASK_IPC_EVENTS,
     ...EXTENSION_IPC_EVENTS,
     ...DEBUG_IPC_EVENTS,
+    ...CODEXR_IPC_EVENTS,
 } as const;
 
 /** The error message a refused `writeFile` carries when the file changed on disk. */

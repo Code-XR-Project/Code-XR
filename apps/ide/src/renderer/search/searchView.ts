@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi, SearchDoneEvent, SearchFileEvent, SearchMatch, SearchQuery } from '../../shared/api.ts';
 import { compileQuery, replaceInText } from '../../shared/searchText.ts';
 import { el, fileIcon, icon } from '../dom.ts';
@@ -53,15 +54,15 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         return button;
     };
 
-    const queryField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'Search', 'aria-label': 'Search', spellcheck: 'false', 'data-testid': 'search-query' } });
+    const queryField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('view.search'), 'aria-label': t('view.search'), spellcheck: 'false', 'data-testid': 'search-query' } });
     const matchCase = toggle('Match Case', ICONS.caseSensitive, 'search-match-case');
     const wholeWord = toggle('Match Whole Word', ICONS.wholeWord, 'search-whole-word');
     const isRegex = toggle('Use Regular Expression', ICONS.regex, 'search-regex');
-    const replaceField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'Replace', 'aria-label': 'Replace', spellcheck: 'false', 'data-testid': 'search-replace' } });
+    const replaceField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('search.replace'), 'aria-label': t('search.replace'), spellcheck: 'false', 'data-testid': 'search-replace' } });
     const replaceAll = iconButton('Replace All', ICONS.replaceAll, 'search-replace-all', () => void runReplaceAll());
-    const includeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'e.g. src, *.ts', 'aria-label': 'Files to include', spellcheck: 'false', 'data-testid': 'search-include' } });
-    const excludeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'e.g. *.test.ts, docs', 'aria-label': 'Files to exclude', spellcheck: 'false', 'data-testid': 'search-exclude' } });
-    const replaceToggle = el('button', { className: 'icon-button search-replace-toggle', attrs: { type: 'button', title: 'Toggle Replace', 'aria-label': 'Toggle Replace', 'aria-expanded': 'false' } }, [icon(ICONS.chevron)]);
+    const includeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('search.includeExample'), 'aria-label': t('search.include'), spellcheck: 'false', 'data-testid': 'search-include' } });
+    const excludeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('search.excludeExample'), 'aria-label': t('search.exclude'), spellcheck: 'false', 'data-testid': 'search-exclude' } });
+    const replaceToggle = el('button', { className: 'icon-button search-replace-toggle', attrs: { type: 'button', title: t('search.toggleReplace'), 'aria-label': t('search.toggleReplace'), 'aria-expanded': 'false' } }, [icon(ICONS.chevron)]);
     const replaceRow = el('div', { className: 'search-row' }, [replaceField, replaceAll]);
     replaceRow.hidden = true;
     replaceToggle.addEventListener('click', () => {
@@ -71,9 +72,9 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
     });
 
     const summary = el('p', { className: 'search-summary muted', attrs: { 'aria-live': 'polite', 'data-testid': 'search-summary' } });
-    const results = el('div', { className: 'search-results', attrs: { role: 'tree', 'aria-label': 'Search results', 'data-testid': 'search-results' } });
+    const results = el('div', { className: 'search-results', attrs: { role: 'tree', 'aria-label': t('search.results'), 'data-testid': 'search-results' } });
     const header = el('div', { className: 'side-bar-header' }, [
-        el('h2', { className: 'side-bar-title', text: 'Search' }),
+        el('h2', { className: 'side-bar-title', text: t('view.search') }),
         el('div', { className: 'side-bar-actions' }, [
             iconButton('Collapse All', ICONS.collapse, 'search-collapse', () => { for (const file of files.values()) { file.collapsed = true; } renderResults(); }),
             iconButton('Clear Search Results', ICONS.clear, 'search-clear', () => clear()),

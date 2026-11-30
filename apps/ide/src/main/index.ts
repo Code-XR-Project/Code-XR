@@ -12,12 +12,14 @@ import { KeybindingsService } from './settings/keybindingsService.ts';
 import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
 import { applyColorTheme } from './settings/theme.ts';
 import { OutputService } from './outputPanel/outputService.ts';
-import { COLOR_THEME_SETTING } from '../shared/settings.ts';
+import { COLOR_THEME_SETTING, formatSettingsFile } from '../shared/settings.ts';
 import { startCore, type CoreServices } from './core/coreRuntime.ts';
 import { installApplicationMenu, setAboutDependencies } from './menu.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
 import { canRepair, describeDependencies, formatDependencies } from './dependencies/dependencyReport.ts';
 import { createMainWindow } from './window.ts';
+import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
+import { getLocale, LOCALE_SETTING } from '../shared/i18n/i18n.ts';
 import { runSmoke, SMOKE_FLAG, SMOKE_RESULT_PREFIX } from './smoke.ts';
 import { probeProgramInput } from './smokeProgramInput.ts';
 import { initWorkspaceTrust } from './trust/workspaceTrust.ts';
@@ -120,7 +122,8 @@ async function start(): Promise<void> {
         repair: () => void installDependencies(core),
     });
     // #18: the user's settings; the smoke run keeps its own in memory.
-    const settings = new SettingsService(isSmoke ? memoryStorage() : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
+    // #403, CI12: no launch animation and no welcome tour over the smoke run's probes.
+    const settings = new SettingsService(isSmoke ? memoryStorage(formatSettingsFile({ 'workbench.startupAnimation': false, 'workbench.welcomeTour': false })) : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
     // #18, part 3: the user's keybindings, likewise in memory for the smoke run.
     const keybindingsFile = path.join(app.getPath('userData'), KEYBINDINGS_FILE_NAME);
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);
@@ -153,8 +156,12 @@ async function start(): Promise<void> {
     extensions.attachHost((handle) => extensionHosts.register(handle));
     app.on('will-quit', () => void extensionHosts.stopAll());
     registerIpcHandlers(origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions);
+    const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
-    applyColorTheme((await settings.snapshot(null)).effective[COLOR_THEME_SETTING]);
+    applyColorTheme(userSettings[COLOR_THEME_SETTING]);
+    // CI13 (#405): the display language, before the menu and the first window are built.
+    const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
+    log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
     if (!isSmoke) {
         await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list))
@@ -210,7 +217,8 @@ async function start(): Promise<void> {
 function openMainWindow(): Promise<BrowserWindow> {
     return createMainWindow({
         preloadPath: PRELOAD_PATH,
-        url: devServerUrl ?? `${APP_ORIGIN}/index.html`,
+        // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
+        url: withLocale(devServerUrl ?? `${APP_ORIGIN}/index.html`, getLocale()),
         show: !isSmoke,
     });
 }

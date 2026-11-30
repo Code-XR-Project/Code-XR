@@ -1,4 +1,5 @@
-import type { AnalysisKind, SceneShareState, SceneShareStatus } from '../shared/api.ts';
+import { sceneKindLabel, type AnalysisKind } from '../shared/analysisKinds.ts';
+import type { SceneShareState, SceneShareStatus } from '../shared/api.ts';
 
 /**
  * Pure state of the scene's header (#155): what ran, where it is served, and
@@ -6,15 +7,9 @@ import type { AnalysisKind, SceneShareState, SceneShareStatus } from '../shared/
  * is unit-tested; `scenePanel.ts` draws it.
  */
 
-const KIND_LABELS: Readonly<Record<AnalysisKind, string>> = {
-    'xr-deep': 'XR · deep',
-    'livepanel-deep': 'LivePanel · deep',
-    'xr-file': 'XR · file',
-    'livepanel-file': 'LivePanel · file',
-};
-
+/** What ran, as the header names it (#155, the table in `analysisKinds.ts`). */
 export function analysisKindLabel(kind: AnalysisKind): string {
-    return KIND_LABELS[kind];
+    return sceneKindLabel(kind);
 }
 
 /**

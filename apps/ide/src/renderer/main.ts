@@ -1,9 +1,23 @@
+// CI13 (#405): first, so every module below and everything drawn is in the window's display language.
+import './locale.ts';
 import { renderWorkbench } from './workbench.ts';
 import { isSchemeId } from './editor/customEditorRegistry.ts';
 import { createExplorer } from './explorer.ts';
 import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
+import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
+import type { AnalysisSubject } from '../shared/analysisKinds.ts';
+import { createStartupAnimation } from './startup/launchController.ts';
+import { createGuidedTour } from './tour/tourView.ts';
+import { shouldAutoStartTour, TOUR_DONE_KEY, TOUR_SETTING, TOUR_SETTLE_MS } from './tour/tourModel.ts';
+import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
+import { createCodeXrView } from './codexr/codexrView.ts';
+import type { CodeXrSectionId } from './codexr/codexrSections.ts';
+import { createServersSection } from './codexr/serversSection.ts';
+import { createSettingsSection } from './codexr/settingsSection.ts';
+import { createSceneSection } from './codexr/sceneSection.ts';
+import { createAnalysesSection } from './codexr/analysesSection.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
 import { createTaskRunner } from './taskRunner.ts';
@@ -21,6 +35,7 @@ import { registerAgentCommands } from './agents/agentCommands.ts';
 import { createProblemsView } from './problems/problemsView.ts';
 import { metricProblems, type FunctionMetricsSnapshot, type MetricThresholds, type Problem } from '../shared/problems.ts';
 import type { EditorGroup } from './editor/editorGroup.ts';
+import type { CustomEditorInput } from './editor/customEditor.ts';
 import type { OutlineController } from './editor/outlineController.ts';
 import { createOutlineView } from './outline/outlineView.ts';
 import { createCommandRegistry } from './commands/commandRegistry.ts';
@@ -44,9 +59,14 @@ import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
-import { menuAccelerators } from './settings/keybindingsModel.ts';
-import { COLOR_THEME_SETTING, isColorTheme, settingOf, type ColorTheme } from '../shared/settings.ts';
+import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
+import {
+    AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, toggledSetting, WORD_WRAP_SETTING,
+    type ColorTheme, type ToggleSetting,
+} from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
+import { createLanguageReloadTracker, displayLanguageChoices } from './settings/displayLanguageModel.ts';
+import { isLocaleSetting, LOCALE_NATIVE_NAMES, LOCALE_SETTING, resolveLocale, t } from '../shared/i18n/i18n.ts';
 import { isMarkdownPath } from './editor/markdownPath.ts';
 import { installExtensions } from './extensions/extensionsWiring.ts';
 import { platformContext } from './extensions/contextKeys.ts';
@@ -55,7 +75,7 @@ import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
-import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SettingsReport, WatchedEntry } from '../shared/api.ts';
+import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
 
 const root = document.getElementById('app');
 if (!root) {
@@ -87,13 +107,16 @@ new ResizeObserver(() => notifications.setRightInset(workbench.sceneArea.hidden 
 const appInfo = api.app.getInfo();
 appInfo.then(
     (info) => workbench.showInfo(info),
-    (error: unknown) => workbench.showError(`Could not reach the main process: ${String(error)}`),
+    (error: unknown) => workbench.showError(t('error.mainProcess', { error: String(error) })),
 );
 
 // Monaco is loaded on the first file open, in its own chunk, so the window
 // and the explorer come up without it.
 let editors: EditorGroup | null = null;
 let editorsLoading: Promise<EditorGroup> | null = null;
+// CI14 (#406): set with the editor (they load Monaco): the keybindings.json tab and Monaco's keys.
+let keybindingsJsonTab: { readonly input: CustomEditorInput; save(): void } | null = null;
+let applyEditorKeys: (() => void) | null = null;
 // #172: the Outline section; its symbols come with the editor (editor/outlineController.ts).
 const outlineView = createOutlineView(workbench.outlineView, {
     storage: layoutStorage(),
@@ -106,7 +129,8 @@ let outlineLanguage: string | null = null;
 function editorGroup(): Promise<EditorGroup> {
     editorsLoading ??= Promise.all([
         import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
-    ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }]) => {
+        import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
+    ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -148,6 +172,11 @@ function editorGroup(): Promise<EditorGroup> {
             onFileClean: (path) => outline?.fileClean(path),
             onDidSave: (path) => extensions.documentSaved(path),
             revealInScene: (path) => revealInScene(path),
+            analyzeInScene: (path) => analyzeInScene(path),
+            analysis: {
+                state: () => ({ enabled: runView.canAnalyse(), lastKind: runView.lastKind() }),
+                run: (kind, path) => { runView.analyse(kind, path); },
+            },
             titleActions: (tabId) => editorTitleButtons(tabId),
         });
         editors.setSceneShown(!workbench.sceneArea.hidden);
@@ -155,6 +184,16 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor(fileViewerResolver(api.workspace));
         // Epic #265 (AF3): chats are editor tabs too.
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
+        // CI14 (#406): keybindings.json as text, and Monaco's own actions following the user's keys.
+        const jsonInput = keybindingsJson.keybindingsJsonInput({
+            api: api.keybindings,
+            editorOptions: () => ({ fontSize: settingsReport ? settingOf<number>(settingsReport, 'editor.fontSize') : 13 }),
+            commandIds: () => registry.list().map((command) => command.id),
+        });
+        editors.registerCustomEditor((id) => (id === KEYBINDINGS_JSON_TAB_ID ? jsonInput : null));
+        keybindingsJsonTab = { input: jsonInput, save: keybindingsJson.saveKeybindingsJson };
+        applyEditorKeys = () => applyEditorKeybindings(registry, platform);
+        applyEditorKeys();
         outline = createOutlineController({
             editors,
             view: outlineView,
@@ -184,8 +223,8 @@ function confirmDiscard(action: string): boolean {
     if (dirty.length === 0) {
         return true;
     }
-    const list = dirty.slice(0, 5).join('\n') + (dirty.length > 5 ? `\n… and ${dirty.length - 5} more` : '');
-    return window.confirm(`${action} discards unsaved changes in:\n${list}\n\nContinue?`);
+    const list = dirty.slice(0, 5).join('\n') + (dirty.length > 5 ? `\n${t('confirm.discardMore', { count: dirty.length - 5 })}` : '');
+    return window.confirm(t('confirm.discard', { action, list }));
 }
 
 // What the main process watches: the expanded folders (their listings) and
@@ -195,6 +234,9 @@ let watchTimer: ReturnType<typeof setTimeout> | undefined;
 function updateWatched(): void {
     clearTimeout(watchTimer);
     watchTimer = setTimeout(() => {
+        if (!folderIsOpen) {
+            return; // CI10 (#402): Close Folder emptied the editors; there is nothing to watch.
+        }
         const entries: WatchedEntry[] = [
             ...explorer.expandedFolders().map((path) => ({ path, kind: 'directory' as const })),
             ...(editors?.openPaths() ?? []).map((path) => ({ path, kind: 'file' as const })),
@@ -302,49 +344,49 @@ function showTabMenu(path: string, x: number, y: number): void {
     const isFile = !isSchemeId(path);
     const fileItems: ContextMenuItem[] = isFile ? [
         { separator: true },
-        { label: 'Copy Path', run: () => copyPath(path, 'absolute'), testId: 'tab-menu-copy-path' },
-        { label: 'Copy Relative Path', run: () => copyPath(path, 'relative'), testId: 'tab-menu-copy-relative-path' },
+        { label: t('contextMenu.copyPath'), run: () => copyPath(path, 'absolute'), testId: 'tab-menu-copy-path' },
+        { label: t('contextMenu.copyRelativePath'), run: () => copyPath(path, 'relative'), testId: 'tab-menu-copy-relative-path' },
         { separator: true },
-        { label: 'Compare with Saved', keybinding: key('workbench.files.action.compareWithSaved'), run: () => editors?.compareWithSaved(path), testId: 'tab-menu-compare-saved' },
-        { label: 'Select for Compare', run: () => { compareSelection = path; workbench.setStatus(`Selected ${path} for comparison`); }, testId: 'tab-menu-select-compare' },
+        { label: t('contextMenu.compareWithSaved'), keybinding: key('workbench.files.action.compareWithSaved'), run: () => editors?.compareWithSaved(path), testId: 'tab-menu-compare-saved' },
+        { label: t('contextMenu.selectForCompare'), run: () => { compareSelection = path; workbench.setStatus(t('contextMenu.selectedForCompare', { path })); }, testId: 'tab-menu-select-compare' },
         ...(compareSelection !== null && compareSelection !== path
-            ? [{ label: `Compare with ${compareSelection.slice(compareSelection.lastIndexOf('/') + 1)}`, run: () => { if (compareSelection) { editors?.compareFiles(compareSelection, path); } }, testId: 'tab-menu-compare-selected' }]
+            ? [{ label: t('contextMenu.compareWith', { name: compareSelection.slice(compareSelection.lastIndexOf('/') + 1) }), run: () => { if (compareSelection) { editors?.compareFiles(compareSelection, path); } }, testId: 'tab-menu-compare-selected' }]
             : []),
     ] : [];
     if (!isFile) {
         showContextMenu([
-            { label: 'Close', keybinding: key('editor.close'), run: () => editors?.closeActive(), testId: 'tab-menu-close' },
-            { label: 'Close Others', run: () => editors?.closeGroup('others', path), testId: 'tab-menu-close-others' },
-            { label: 'Close to the Right', run: () => editors?.closeGroup('right', path), testId: 'tab-menu-close-right' },
-            { label: 'Close All', keybinding: key('editor.closeAll'), run: () => editors?.closeGroup('all', path), testId: 'tab-menu-close-all' },
+            { label: t('contextMenu.close'), keybinding: key('editor.close'), run: () => editors?.closeActive(), testId: 'tab-menu-close' },
+            { label: t('contextMenu.closeOthers'), run: () => editors?.closeGroup('others', path), testId: 'tab-menu-close-others' },
+            { label: t('contextMenu.closeToTheRight'), run: () => editors?.closeGroup('right', path), testId: 'tab-menu-close-right' },
+            { label: t('contextMenu.closeAll'), keybinding: key('editor.closeAll'), run: () => editors?.closeGroup('all', path), testId: 'tab-menu-close-all' },
             { separator: true },
-            { label: 'Split Right', keybinding: key('editor.splitRight'), run: () => editors?.split(path), testId: 'tab-menu-split-right' },
-            { label: 'Keep Open', keybinding: key('editor.keep'), run: () => editors?.keepActive(), testId: 'tab-menu-keep' },
-        ], x, y, { label: 'Tab actions', rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width) });
+            { label: t('contextMenu.splitRight'), keybinding: key('editor.splitRight'), run: () => editors?.split(path), testId: 'tab-menu-split-right' },
+            { label: t('contextMenu.keepOpen'), keybinding: key('editor.keep'), run: () => editors?.keepActive(), testId: 'tab-menu-keep' },
+        ], x, y, { label: t('contextMenu.tabActions'), rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width) });
         return;
     }
     const items: ContextMenuItem[] = [
-        { label: 'Close', keybinding: key('editor.close'), run: () => editors?.closeActive(), testId: 'tab-menu-close' },
-        { label: 'Close Others', run: () => editors?.closeGroup('others', path), testId: 'tab-menu-close-others' },
-        { label: 'Close to the Right', run: () => editors?.closeGroup('right', path), testId: 'tab-menu-close-right' },
-        { label: 'Close Saved', keybinding: key('editor.closeSaved'), run: () => editors?.closeGroup('saved', path), testId: 'tab-menu-close-saved' },
-        { label: 'Close All', keybinding: key('editor.closeAll'), run: () => editors?.closeGroup('all', path), testId: 'tab-menu-close-all' },
+        { label: t('contextMenu.close'), keybinding: key('editor.close'), run: () => editors?.closeActive(), testId: 'tab-menu-close' },
+        { label: t('contextMenu.closeOthers'), run: () => editors?.closeGroup('others', path), testId: 'tab-menu-close-others' },
+        { label: t('contextMenu.closeToTheRight'), run: () => editors?.closeGroup('right', path), testId: 'tab-menu-close-right' },
+        { label: t('contextMenu.closeSaved'), keybinding: key('editor.closeSaved'), run: () => editors?.closeGroup('saved', path), testId: 'tab-menu-close-saved' },
+        { label: t('contextMenu.closeAll'), keybinding: key('editor.closeAll'), run: () => editors?.closeGroup('all', path), testId: 'tab-menu-close-all' },
         ...fileItems,
         { separator: true },
-        ...(isMarkdownPath(path) ? [{ label: 'Open Preview to the Side', keybinding: key('markdown.showPreviewToSide'), run: () => void openPreviewOf(path), testId: 'tab-menu-markdown-preview' }] : []),
-        { label: 'Split Right', keybinding: key('editor.splitRight'), run: () => editors?.split(path), testId: 'tab-menu-split-right' },
-        { label: 'Keep Open', keybinding: key('editor.keep'), run: () => editors?.keepActive(), testId: 'tab-menu-keep' },
+        ...(isMarkdownPath(path) ? [{ label: t('contextMenu.openPreviewToTheSide'), keybinding: key('markdown.showPreviewToSide'), run: () => void openPreviewOf(path), testId: 'tab-menu-markdown-preview' }] : []),
+        { label: t('contextMenu.splitRight'), keybinding: key('editor.splitRight'), run: () => editors?.split(path), testId: 'tab-menu-split-right' },
+        { label: t('contextMenu.keepOpen'), keybinding: key('editor.keep'), run: () => editors?.keepActive(), testId: 'tab-menu-keep' },
         ...extensionMenuItems('editor/title/context', path),
-        { label: 'Reveal in Explorer', run: () => void revealInExplorer(path), testId: 'tab-menu-reveal' },
+        { label: t('contextMenu.revealInExplorer'), run: () => void revealInExplorer(path), testId: 'tab-menu-reveal' },
         ...(workbench.sceneArea.hidden ? [] : [
-            { label: 'Analyze in XR Scene', run: () => analyzeInScene(path), testId: 'tab-menu-analyze-in-scene' },
-            { label: 'Reveal in XR Scene', run: () => revealInScene(path), testId: 'tab-menu-reveal-in-scene' },
+            { label: t('contextMenu.analyzeInXRScene'), run: () => analyzeInScene(path), testId: 'tab-menu-analyze-in-scene' },
+            { label: t('contextMenu.revealInXRScene'), run: () => revealInScene(path), testId: 'tab-menu-reveal-in-scene' },
         ]),
         { separator: true },
-        ...fileAnalysisItems(path, 'tab-menu'),
+        ...analysisItems({ type: 'file', path }, 'tab-menu'),
     ];
     showContextMenu(items, x, y, {
-        label: `Actions for ${path}`,
+        label: t('contextMenu.actionsFor', { path }),
         rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
     });
 }
@@ -398,18 +440,19 @@ function editorTitleButtons(tabId: string | null): HTMLElement[] {
     return buttons;
 }
 
-/** #16: the analyses of one file, as the extension's explorer menu offers them. */
-function fileAnalysisItems(path: string, prefix: string): ContextMenuItem[] {
-    const enabled = runView.canAnalyse();
-    return [
-        { label: 'Analyse File in XR', enabled, run: () => void runView.analyseFile('xr-file', path), testId: `${prefix}-analyse-xr` },
-        { label: 'Analyse File as LivePanel', enabled, run: () => void runView.analyseFile('livepanel-file', path), testId: `${prefix}-analyse-livepanel` },
-    ];
+/** #16, #398: "Run Last" and the "Code-XR: Analysis" submenu, with the kinds that apply to what the menu was opened on. */
+function analysisItems(subject: AnalysisSubject, testPrefix: string): ContextMenuItem[] {
+    return analysisMenuItems(subject, {
+        enabled: runView.canAnalyse(),
+        lastKind: runView.lastKind(),
+        run: (kind, path) => { runView.analyse(kind, path); },
+        testPrefix,
+    });
 }
 
 /** #285: the system file manager's name, as each OS's own menus say it. */
 function revealInOsLabel(): string {
-    return platform === 'win32' ? 'Reveal in File Explorer' : platform === 'darwin' ? 'Reveal in Finder' : 'Reveal in File Manager';
+    return t(platform === 'win32' ? 'contextMenu.revealInFileExplorer' : platform === 'darwin' ? 'contextMenu.revealInFinder' : 'contextMenu.revealInFileManager');
 }
 
 /**
@@ -421,32 +464,33 @@ function showExplorerMenu(path: string, kind: 'file' | 'directory', x: number, y
     const isRoot = path === '';
     const key = (binding: string): string => formatKeybinding(binding, platform);
     const entryItems: ContextMenuItem[] = isRoot ? [] : [
-        { label: 'Cut', keybinding: key('cmdorctrl+x'), run: () => explorer.cut(path), testId: 'explorer-menu-cut' },
-        { label: 'Copy', keybinding: key('cmdorctrl+c'), run: () => explorer.copy(path), testId: 'explorer-menu-copy' },
+        { label: t('contextMenu.cut'), keybinding: key('cmdorctrl+x'), run: () => explorer.cut(path), testId: 'explorer-menu-cut' },
+        { label: t('contextMenu.copy'), keybinding: key('cmdorctrl+c'), run: () => explorer.copy(path), testId: 'explorer-menu-copy' },
     ];
     const items: ContextMenuItem[] = [
-        ...(isFile ? [{ label: 'Open', run: () => void editorGroup().then((group) => group.open(path)), testId: 'explorer-menu-open' }] : []),
+        ...(isFile ? [{ label: t('contextMenu.open'), run: () => void editorGroup().then((group) => group.open(path)), testId: 'explorer-menu-open' }] : []),
         { label: revealInOsLabel(), run: () => revealInOs(path), testId: 'explorer-menu-reveal-in-os' },
-        { label: 'Open in Integrated Terminal', run: () => void terminal.newTerminal(null, path), testId: 'explorer-menu-open-in-terminal' },
+        { label: t('contextMenu.openInIntegratedTerminal'), run: () => void terminal.newTerminal(null, path), testId: 'explorer-menu-open-in-terminal' },
         { separator: true },
         ...entryItems,
-        { label: 'Paste', keybinding: key('cmdorctrl+v'), enabled: explorer.canPaste(), run: () => void explorer.paste(path), testId: 'explorer-menu-paste' },
-        ...(isRoot ? [] : [{ label: 'Duplicate', run: () => void explorer.duplicate(path), testId: 'explorer-menu-duplicate' }]),
+        { label: t('contextMenu.paste'), keybinding: key('cmdorctrl+v'), enabled: explorer.canPaste(), run: () => void explorer.paste(path), testId: 'explorer-menu-paste' },
+        ...(isRoot ? [] : [{ label: t('contextMenu.duplicate'), run: () => void explorer.duplicate(path), testId: 'explorer-menu-duplicate' }]),
         { separator: true },
-        { label: 'Copy Path', run: () => copyPath(path, 'absolute'), testId: 'explorer-menu-copy-path' },
-        ...(isRoot ? [] : [{ label: 'Copy Relative Path', run: () => copyPath(path, 'relative'), testId: 'explorer-menu-copy-relative-path' }]),
+        { label: t('contextMenu.copyPath'), run: () => copyPath(path, 'absolute'), testId: 'explorer-menu-copy-path' },
+        ...(isRoot ? [] : [{ label: t('contextMenu.copyRelativePath'), run: () => copyPath(path, 'relative'), testId: 'explorer-menu-copy-relative-path' }]),
         ...(isRoot ? [] : [
             { separator: true } as const,
-            { label: 'Rename…', keybinding: 'F2', run: () => explorer.rename(path), testId: 'explorer-menu-rename' },
-            { label: 'Delete', keybinding: platform === 'darwin' ? 'Cmd+Backspace' : 'Delete', run: () => explorer.trash(path), testId: 'explorer-menu-delete' },
+            { label: t('contextMenu.rename'), keybinding: 'F2', run: () => explorer.rename(path), testId: 'explorer-menu-rename' },
+            { label: t('contextMenu.delete'), keybinding: platform === 'darwin' ? 'Cmd+Backspace' : 'Delete', run: () => explorer.trash(path), testId: 'explorer-menu-delete' },
         ]),
-        ...(workbench.sceneArea.hidden ? [] : [{ label: 'Analyze in XR Scene', run: () => analyzeInScene(path), testId: 'explorer-menu-analyze-in-scene' }]),
-        ...(isFile && !workbench.sceneArea.hidden ? [{ label: 'Reveal in XR Scene', run: () => revealInScene(path), testId: 'explorer-menu-reveal-in-scene' }] : []),
-        ...(isFile ? [{ separator: true } as const, ...fileAnalysisItems(path, 'explorer-menu')] : []),
+        ...(workbench.sceneArea.hidden ? [] : [{ label: t('contextMenu.analyzeInXRScene'), run: () => analyzeInScene(path), testId: 'explorer-menu-analyze-in-scene' }]),
+        ...(isFile && !workbench.sceneArea.hidden ? [{ label: t('contextMenu.revealInXRScene'), run: () => revealInScene(path), testId: 'explorer-menu-reveal-in-scene' }] : []),
+        { separator: true },
+        ...analysisItems(isRoot ? { type: 'project' } : { type: kind, path }, 'explorer-menu'),
         ...extensionMenuItems('explorer/context', path),
     ];
     showContextMenu(items, x, y, {
-        label: `Actions for ${path || 'the folder'}`,
+        label: t('contextMenu.actionsFor', { path: path || t('contextMenu.theFolder') }),
         rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
     });
 }
@@ -455,7 +499,7 @@ const explorer = createExplorer(workbench.sideBar, api.workspace, {
     // #285: a single click (a preview) keeps the focus in the explorer, so its Ctrl+C / X / V and arrows keep working.
     onOpenFile: (path, preview) => void editorGroup().then((group) => group.open(path, { preview, focus: !preview })),
     onError: (message) => workbench.setStatus(message),
-    confirmOpenFolder: () => confirmDiscard('Opening another folder'),
+    confirmOpenFolder: () => confirmDiscard(t('confirm.openingFolder')),
     onOpened: (workspace) => {
         switchTabsFolder(workspace.root);
         folderOpened(workspace.root);
@@ -516,11 +560,13 @@ function folderOpened(root: string): void {
 }
 
 api.workspace.onDidChange((workspace) => {
+    // CI3: the folder state first, then the agent workbench, whose Get started reads it
+    // (it said "Open a project folder: Next" with a folder open).
+    folderIsOpen = workspace !== null;
     agentFolderChanged(workspace?.root ?? null);
     if (workspace) {
         folderOpened(workspace.root);
     } else {
-        folderIsOpen = false;
         workbenchContextChanged();
         quickOpenFiles.reset();
         workspaceSymbols.reset();
@@ -592,6 +638,8 @@ function applySettings(report: SettingsReport): void {
     workbenchContextChanged();
     settingsView.show(report);
     editors?.applySettings(report.effective);
+    showAutoSave(report);
+    offerLanguageReload(report);
     terminal.setFontSize(settingOf<number>(report, 'terminal.integrated.fontSize'));
     metricThresholds = {
         complexity: settingOf<number>(report, 'problems.metrics.maxComplexity'),
@@ -610,8 +658,32 @@ function applySettings(report: SettingsReport): void {
     }
 }
 let appliedExtensionTheme = '';
+
+/**
+ * CI9 (#401), CI10 (#402): File > Auto Save, View > Word Wrap and Minimap
+ * flip their setting where its value comes from (the folder's, else the
+ * user's); the main process redraws the menu's checkboxes from the result.
+ */
+function flipSetting(key: ToggleSetting): void {
+    const { scope, value } = toggledSetting(settingsReport ?? { folder: null, effective: {} }, key);
+    api.settings.update(scope, key, value).then(applySettings, (error: unknown) => notifications.notify('error', t('error.changeSetting', { error: String(error) })));
+}
+
+/** CI9 (#401): the status bar says while auto save is on, and how; a click turns it off. */
+const AUTO_SAVE_ICON = 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6';
+workbench.autoSaveStatus.replaceChildren(icon(AUTO_SAVE_ICON, 'status-autosave-icon'), document.createTextNode(t('status.autoSave')));
+workbench.autoSaveStatus.addEventListener('click', () => registry.execute('file.toggleAutoSave'));
+function showAutoSave(report: SettingsReport): void {
+    const item = workbench.autoSaveStatus;
+    item.hidden = !isToggleOn(report.effective, AUTO_SAVE_SETTING);
+    item.title = settingOf<string>(report, AUTO_SAVE_SETTING) === 'onFocusChange'
+        ? t('status.autoSaveFocus')
+        : t('status.autoSaveDelay', { delay: settingOf<number>(report, 'files.autoSaveDelay') });
+    item.setAttribute('aria-label', item.title);
+}
+
 function loadSettings(): Promise<void> {
-    return api.settings.get().then(applySettings, (error: unknown) => workbench.setStatus(`Could not read the settings: ${String(error)}`));
+    return api.settings.get().then(applySettings, (error: unknown) => workbench.setStatus(t('error.readSettings', { error: String(error) })));
 }
 function openFolderSettingsFile(): void {
     api.settings.folderFile().then(
@@ -701,13 +773,14 @@ const debug = createDebugController({
     setStatus: (message) => workbench.setStatus(message),
 });
 /** A notification's "Show Output" button, on the channel that explains it. */
-const showOutputAction = (channel: OutputChannelId): NotificationAction => ({ label: 'Show Output', run: () => output.show(channel) });
+const showOutputAction = (channel: OutputChannelId): NotificationAction => ({ label: t('action.showOutput'), run: () => output.show(channel) });
 void loadSettings();
 
 // #18: every action is a command in one registry: the palette lists them,
 // the menu's accelerators and the workbench's own keys run them.
-let platform: string = navigator.userAgent.includes('Macintosh') ? 'darwin' : 'linux';
-const registry = createCommandRegistry((id, error) => notifications.notify('error', `Command "${id}" failed: ${String(error)}`), platform);
+// The registry's built-in keys depend on the OS (shared/defaultKeybindings.ts); the user agent names it before the main process answers.
+let platform: string = navigator.userAgent.includes('Macintosh') ? 'darwin' : navigator.userAgent.includes('Windows') ? 'win32' : 'linux';
+const registry = createCommandRegistry((id, error) => notifications.notify('error', t('error.command', { id, error: String(error) })), platform);
 // #164: the workspace's files, listed by the main process each time quick
 // open opens (a stale list is shown meanwhile), and the recently opened ones.
 const quickOpenFiles = createQuickOpenFiles(() => api.workspace.listFiles(), () => quickInput.refresh());
@@ -717,7 +790,7 @@ const workspaceSymbols = createWorkspaceSymbolSearch(
     () => quickInput.refresh(),
 );
 const quickInput = createQuickInput(document.body, {
-    label: 'Search files by name (> for commands, : for a line, @ for symbols, # for workspace symbols)',
+    label: t('palette.label'),
     view: (value) => {
         if (folderIsOpen && quickOpenFiles.files() === null) {
             // Typing a file name after opening the box as the palette: list the files now.
@@ -768,6 +841,49 @@ function pick<T>(label: string, choices: readonly Choice<T>[], apply: (value: T)
     });
 }
 /**
+ * CI13 (#405): Preferences: Configure Display Language, as in VS Code: Auto
+ * (the operating system's language) or a language by its own name. The
+ * choice goes to the user's settings; the window reloads to show it.
+ */
+function configureDisplayLanguage(): void {
+    const value = settingsReport ? settingOf<string>(settingsReport, LOCALE_SETTING) : 'auto';
+    const current = isLocaleSetting(value) ? value : 'auto';
+    const items: PickItem[] = displayLanguageChoices(current, navigator.languages).map(({ id, label, description }) => ({ id, label, ...(description ? { description } : {}) }));
+    quickInput.open('', {
+        label: t('language.pick'),
+        initialId: current,
+        view: (text) => pickListView(items, text),
+        accept: (action) => {
+            if (action.kind !== 'pick' || !isLocaleSetting(action.id)) {
+                return;
+            }
+            api.settings.update('user', LOCALE_SETTING, action.id === 'auto' ? null : action.id)
+                .then(applySettings, (error: unknown) => notifications.notify('error', t('error.changeSetting', { error: String(error) })));
+        },
+    });
+}
+
+/** CI13 (#405): a changed display language shows once the window reloads, which asks about unsaved editors first. */
+const languageChanged = createLanguageReloadTracker();
+function offerLanguageReload(report: SettingsReport): void {
+    const value = settingOf<string>(report, LOCALE_SETTING);
+    if (!languageChanged(value)) {
+        return;
+    }
+    const language = LOCALE_NATIVE_NAMES[resolveLocale(value, navigator.languages)];
+    notifications.notify('info', t('language.reloadMessage', { language }), {
+        actions: [{
+            label: t('language.reload'),
+            run: () => {
+                if (confirmDiscard(t('confirm.reloading'))) {
+                    api.app.reloadWindow().catch((error: unknown) => notifications.notify('error', t('error.reload', { error: String(error) })));
+                }
+            },
+        }],
+    });
+}
+
+/**
  * #171: the colour theme picker. Moving through the list previews each theme
  * (the main process switches what every page sees as prefers-color-scheme);
  * Enter stores it in the user's settings, Escape goes back to the stored one.
@@ -792,7 +908,7 @@ function selectColorTheme(): void {
         void extensions.contributions.previewTheme(id === null ? null : theme ? theme.id : '');
     };
     quickInput.open('', {
-        label: 'Select color theme',
+        label: t('picker.colorTheme'),
         initialId: current,
         view: (value) => pickListView(items, value),
         onActive: (id) => {
@@ -819,22 +935,22 @@ function selectColorTheme(): void {
                 .then(() => api.settings.update('user', EXTENSION_THEME_SETTING, theme ? theme.id : null))
                 .then(applySettings, (error: unknown) => {
                     preview(null);
-                    notifications.notify('error', `Could not change the theme: ${String(error)}`);
+                    notifications.notify('error', t('error.changeTheme', { error: String(error) }));
                 });
         },
     });
 }
 const pickIndentation = (): void => {
     const state = editors?.statusState();
-    if (state) { pick('Select indentation', indentationChoices(state), (value) => editors?.setIndentation(value)); }
+    if (state) { pick(t('picker.indentation'), indentationChoices(state), (value) => editors?.setIndentation(value)); }
 };
 const pickEndOfLine = (): void => {
     const state = editors?.statusState();
-    if (state) { pick('Select end of line sequence', eolChoices(state.eol), (value) => editors?.setEndOfLine(value)); }
+    if (state) { pick(t('picker.endOfLine'), eolChoices(state.eol), (value) => editors?.setEndOfLine(value)); }
 };
 const pickLanguage = (): void => {
     const state = editors?.statusState();
-    if (state && editors) { pick('Select language mode', languageChoices(editors.languages(), state.languageId), (value) => editors?.setLanguage(value)); }
+    if (state && editors) { pick(t('picker.languageMode'), languageChoices(editors.languages(), state.languageId), (value) => editors?.setLanguage(value)); }
 };
 // #166: the active editor's items in the status bar.
 const editorStatus = createEditorStatus(workbench.editorStatus, {
@@ -925,7 +1041,14 @@ registerWorkbenchCommands(registry, {
     hasFolder: () => folderIsOpen,
     newFile: () => void explorer.newFile(),
     newFolder: () => void explorer.newFolder(),
-    save: () => void editors?.save(),
+    save: () => {
+        if (keybindingsJsonActive()) {
+            keybindingsJsonTab?.save();
+        } else {
+            void editors?.save();
+        }
+    },
+    canSave: () => (editors?.activeLineCount() ?? null) !== null || keybindingsJsonActive(),
     saveAll: () => void editors?.saveAll(),
     closeEditor: () => editors?.closeActive(),
     manageWorkspaceTrust: () => workspaceTrust.manage(),
@@ -937,10 +1060,30 @@ registerWorkbenchCommands(registry, {
     runTask: () => tasks.runTask(),
     toggleInlineBlame: () => {
         const on = settingsReport ? settingOf<boolean>(settingsReport, 'git.blame.inline') : true;
-        api.settings.update('user', 'git.blame.inline', on ? false : null).then(applySettings, (error: unknown) => notifications.notify('error', `Could not change the setting: ${String(error)}`));
+        api.settings.update('user', 'git.blame.inline', on ? false : null).then(applySettings, (error: unknown) => notifications.notify('error', t('error.changeSetting', { error: String(error) })));
     },
     runCurrentFile: () => tasks.runCurrentFile(),
     configureTasks: () => tasks.configure(),
+    toggleAutoSave: () => flipSetting(AUTO_SAVE_SETTING),
+    startTour: () => guidedTour.start(),
+    saveAs: () => void editors?.saveAs(),
+    revertFile: () => void editors?.revert(),
+    reopenClosedEditor: () => void editorGroup().then((group) => group.reopenClosed()),
+    closeFolder: () => {
+        if (confirmDiscard(t('confirm.closingFolder'))) {
+            api.workspace.closeFolder().catch((error: unknown) => notifications.notify('error', t('error.closeFolder', { error: String(error) })));
+        }
+    },
+    toggleWordWrap: () => flipSetting(WORD_WRAP_SETTING),
+    toggleMinimap: () => flipSetting(MINIMAP_SETTING),
+    find: () => {
+        if (terminal.hasFocus()) {
+            terminal.find();
+        } else {
+            editors?.runEditorAction('actions.find');
+        }
+    },
+    editorAction: (actionId) => { editors?.runEditorAction(actionId); },
     canPreviewMarkdown: () => editors?.canPreviewMarkdown() ?? false,
     toggleTerminal: () => terminal.toggle(),
     newTerminal: () => void terminal.newTerminal(),
@@ -950,14 +1093,18 @@ registerWorkbenchCommands(registry, {
     showOutput: () => output.show(),
     showProblems: () => problemsView.focusFilter(),
     showView: (view) => workbench.showView(view),
+    showCodeXr,
     showSearch: () => {
         workbench.showView('search');
         searchView.focus(editors?.selectedText());
     },
-    analyseProject: (kind) => void runView.analyse(kind),
-    canAnalyse: () => runView.canAnalyse(),
-    analyseActiveFile: (kind) => { if (activeFile) { runView.analyseFile(kind, activeFile); } },
-    canAnalyseActiveFile: () => activeFile !== null && runView.canAnalyse(),
+    analyse: (kind) => {
+        const target = paletteTarget(kind, activeFile);
+        if (target !== null) {
+            runView.analyse(kind, target);
+        }
+    },
+    canAnalyse: (kind) => runView.canAnalyse() && paletteTarget(kind, activeFile) !== null,
     setUpPython: () => void api.python.setUp(),
     closeScene: () => {
         scenePanel.close();
@@ -984,6 +1131,7 @@ registerWorkbenchCommands(registry, {
     },
     openFolderSettingsFile: () => openFolderSettingsFile(),
     selectColorTheme,
+    configureDisplayLanguage,
     formatDocument: () => {
         void editors?.formatDocument().then((formatted) => {
             if (!formatted) {
@@ -997,8 +1145,16 @@ registerWorkbenchCommands(registry, {
         // A hand edit of keybindings.json shows up when the view opens.
         void loadKeybindings();
     },
+    openKeybindingsFile: () => {
+        void editorGroup().then((group) => {
+            if (keybindingsJsonTab) {
+                group.openCustom(keybindingsJsonTab.input, { preview: false });
+            }
+        });
+    },
     closeEditors: (kind) => editors?.closeGroup(kind),
     cycleEditor: (delta) => editors?.cycle(delta),
+    openEditorAtIndex: (index) => editors?.openAtIndex(index),
     keepEditor: () => editors?.keepActive(),
     copyActivePath: (kind) => { if (activeFile) { copyPath(activeFile, kind); } },
     revealActiveFile: () => { if (activeFile) { void revealInExplorer(activeFile); } },
@@ -1006,6 +1162,9 @@ registerWorkbenchCommands(registry, {
     analyzeActiveFileInScene: () => { if (activeFile) { analyzeInScene(activeFile); } },
     hasEditors: () => (editors?.openPaths().length ?? 0) > 0,
 });
+function keybindingsJsonActive(): boolean {
+    return editors?.activeTabId() === KEYBINDINGS_JSON_TAB_ID;
+}
 api.commands.onCommand((command: IdeCommand) => {
     registry.execute(command);
 });
@@ -1019,6 +1178,7 @@ function pushMenuAccelerators(suspended = false): void {
 function applyKeybindings(report: KeybindingsReport): void {
     registry.setUserKeybindings(report.entries);
     pushMenuAccelerators();
+    applyEditorKeys?.();
     keybindingsView.show(report);
 }
 function loadKeybindings(): Promise<void> {
@@ -1031,12 +1191,13 @@ const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.key
         settingsView.focus();
     },
     onRecording: (recording) => pushMenuAccelerators(recording),
+    openJson: () => registry.execute('workbench.openKeybindingsFile'),
     formatKey: (key) => formatKeybinding(key, platform),
 });
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();
 
-// #15: the Python environment, in the Analysis view and the status bar.
+// #15: the Python environment, in the Code-XR view and the status bar.
 // The AI agent hub: providers configured with the person's own keys.
 const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? document.body, {
     applyInEditor: async (path, expected, text) => {
@@ -1052,7 +1213,7 @@ const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? docu
 const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     onStatus: (message) => workbench.setStatus(message),
     reviewEdit,
-    showScene: () => workbench.showView('xr'),
+    showScene: () => showCodeXr('scene'),
     listFiles: async () => (await api.workspace.listFiles()).files,
     activeSelection: () => {
         const selection = editors?.activeSelection();
@@ -1099,8 +1260,8 @@ const agentWorkbench = installAgentWorkbench({
     },
     runInTerminal: (label, start) => terminal.runTask(label, start),
     analyseProject: () => {
-        if (!runView.analyse('xr-deep')) {
-            workbench.showView('analysis');
+        if (!runView.analyse('project-xr-deep')) {
+            showCodeXr('analyse');
         }
     },
     hasFolder: () => folderIsOpen,
@@ -1113,7 +1274,53 @@ function agentFolderChanged(root: string | null): void {
     agentWorkbench.folderChanged();
 }
 
-const pythonView = createPythonView(workbench.analysisView, api.python, {
+// #396 (CI4): the Code-XR view: Analyse, Scene, Servers, Active analyses, Settings, Python environment.
+const codexrView = createCodeXrView(workbench.codexrView, layoutStorage());
+/** Shows the Code-XR view, opening one of its sections. */
+function showCodeXr(section?: CodeXrSectionId): void {
+    workbench.showView('codexr');
+    if (section) {
+        codexrView.section(section).reveal();
+    }
+}
+workbench.onPythonStatusClick(() => showCodeXr('python'));
+// #397 (CI5): the running servers and who is connected to each.
+const serversSection = createServersSection(codexrView.section('servers'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+    rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
+});
+// #399 (CI7): the scene this window shows, its analysis and controls; and every running analysis.
+const sceneSection = createSceneSection(codexrView.section('scene'), api, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    revealActiveFile: () => {
+        if (activeFile) {
+            revealInScene(activeFile);
+        } else {
+            workbench.setStatus('Open a file to reveal it in the XR scene.');
+        }
+    },
+    closeScene: () => {
+        scenePanel.close();
+        api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));
+    },
+    sharingAllowed: () => serversSection.sharingAllowed,
+});
+createAnalysesSection(codexrView.section('analyses'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+});
+// #400 (CI8): display name, avatar, default port, cross-network connections.
+createSettingsSection(codexrView.section('settings'), api.codexr, {
+    onStatus: (message) => workbench.setStatus(message),
+    onError: (message) => notifications.notify('error', message),
+    confirm: (message) => window.confirm(message),
+});
+
+const pythonView = createPythonView(codexrView.section('python').body, api.python, {
     onStatus: (status) => {
         workbench.setPythonStatus(pythonStatusText(status), status.message, status.state);
         runView.setPython(status);
@@ -1121,27 +1328,104 @@ const pythonView = createPythonView(workbench.analysisView, api.python, {
     onError: (message) => workbench.setStatus(message),
 });
 
+// #403: the launch animation over the first automatic analysis of the window.
+const startupAnimation = createStartupAnimation({
+    app: api.app,
+    workspace: api.workspace,
+    enabled: () => settingsReport === null || settingOf<boolean>(settingsReport, 'workbench.startupAnimation'),
+});
+// CI12 (#404): the welcome card and the guided tour. On the first launch it
+// opens once the window has settled, after the launch animation if one plays;
+// an animation that starts while it is open puts it aside until it ends.
+const guidedTour = createGuidedTour({
+    platform: () => platform,
+    logoUrl: codeXrLogoUrl,
+    currentView: () => workbench.currentView,
+    showView: (id) => workbench.showView(id),
+    setSideBarVisible: (visible) => workbench.layout.setSideBarVisible(visible),
+    isZen: () => workbench.layout.zen,
+    suspendScene: (suspended) => scenePanel.setSuspended(suspended),
+    markDone: (how) => {
+        try {
+            localStorage.setItem(TOUR_DONE_KEY, how);
+        } catch {
+            // Without storage the welcome may show again; nothing else depends on it.
+        }
+    },
+});
+startupAnimation.onDidStart(() => {
+    guidedTour.hold();
+    startupAnimation.afterAnimation(() => guidedTour.release());
+});
+function readTourDone(): string | null {
+    try {
+        return localStorage.getItem(TOUR_DONE_KEY);
+    } catch {
+        return 'unavailable';
+    }
+}
+api.settings.get().then((report) => {
+    if (!shouldAutoStartTour({ enabled: settingOf<boolean>(report, TOUR_SETTING), done: readTourDone() })) {
+        return;
+    }
+    // The folder opened at launch starts its analysis (and the animation) in the first moments.
+    setTimeout(() => startupAnimation.afterAnimation(() => {
+        if (!guidedTour.isOpen && readTourDone() === null) {
+            guidedTour.start();
+        }
+    }), TOUR_SETTLE_MS);
+}, () => undefined);
 // #16: analyses of the open folder, and their scene beside the code.
-const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
+/** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
+let runningAnalysis: string | null = null;
+const runView = createAnalysisRunView(codexrView.section('analyse').body, api.analysis, {
     onStatus: (message) => workbench.setStatus(message),
-    onStarted: (title) => notifications.progress('analysis', { title }),
+    onStarted: (title, automatic) => {
+        runningAnalysis = title;
+        startupAnimation.analysisStarted(automatic);
+        notifications.progress('analysis', { title });
+        agentWorkbench.analysisProgress({ title });
+    },
     onFinished: (ok, message) => {
+        runningAnalysis = null;
+        startupAnimation.analysisFinished(ok);
         notifications.endProgress('analysis');
+        agentWorkbench.analysisProgress(null);
         // A launched scene is announced by the core itself ("... Server running on port N").
         if (!ok) {
             notifications.notify('error', message, { actions: [showOutputAction('core')] });
         }
     },
 });
+// #398: the editor's context menu offers "Run Last" and enables its analyses as this view allows.
+runView.onDidChange(() => editors?.refreshAnalysisMenu());
+/** The scene this window shows, until it closes. */
+let openScene: SceneInfo | null = null;
 const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
     setVisible: (visible) => {
+        if (!visible) {
+            // Closed from its header, the Scene section, a stopped server or a new folder: the section follows.
+            openScene = null;
+            sceneSection.close();
+        }
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
         notifications.setRightInset(visible ? workbench.sceneArea.getBoundingClientRect().width : 0);
     },
     onError: (message) => workbench.setStatus(message),
 });
-api.analysis.onDidOpenScene((scene) => scenePanel.show(scene));
+api.analysis.onDidOpenScene((scene) => {
+    openScene = scene;
+    startupAnimation.afterAnimation(() => scenePanel.show(scene));
+    sceneSection.show(scene);
+});
+// #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
+api.codexr.onDidCloseScene((event) => {
+    if (openScene?.url === event.url) {
+        openScene = null;
+        scenePanel.close();
+    }
+});
 // #16: "Open in editor" on a dependency-graph node, a LivePanel row. The
 // path was resolved and checked against the open folder by the main process.
 api.analysis.onDidRequestOpenInEditor(({ path, line }) => {
@@ -1171,6 +1455,16 @@ api.app.onProgress((progress) => {
         // The Python set-up's own steps already move its single notification.
         return;
     }
+    if (runningAnalysis !== null && /analysis/i.test(progress.title)) {
+        // CI2: one toast per analysis. The core reports its files ("242/399 (60%) - file.ts")
+        // under its own title; they move the bar of the analysis this window started.
+        if (!progress.done) {
+            const update = { title: runningAnalysis, message: progress.message, percent: progress.percent };
+            notifications.progress('analysis', update);
+            agentWorkbench.analysisProgress(update);
+        }
+        return;
+    }
     if (progress.done) {
         notifications.endProgress(key);
     } else {
@@ -1188,17 +1482,17 @@ function notifyPython(status: PythonEnvStatus): void {
     const previous = lastPythonState;
     lastPythonState = status.state;
     if (status.state === 'installing') {
-        notifications.progress('python', { title: 'Installing the analysis dependencies', message: status.message, percent: status.progress });
+        notifications.progress('python', { title: t('python.installing'), message: status.message, percent: status.progress });
         return;
     }
     notifications.endProgress('python');
     if (previous === 'installing') {
         if (status.state === 'ready') {
-            notifications.notify('info', 'The analysis dependencies are installed.');
+            notifications.notify('info', t('python.installed'));
         } else {
-            notifications.notify('error', 'The analysis dependencies could not be installed.', {
+            notifications.notify('error', t('python.installFailed'), {
                 detail: status.detail ?? status.message,
-                actions: [{ label: 'Retry', run: () => void api.python.setUp() }, showOutputAction('python')],
+                actions: [{ label: t('action.retry'), run: () => void api.python.setUp() }, showOutputAction('python')],
             });
         }
     } else if (status.state === 'missing-python' && previous !== 'missing-python') {

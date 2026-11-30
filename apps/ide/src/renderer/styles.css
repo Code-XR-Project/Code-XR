@@ -53,6 +53,7 @@
   --fs-lg: 14px;
   --fs-xl: 16px;
   --fs-2xl: 22px;
+  --fs-3xl: 30px;
 
   /* Shape and depth. */
   --radius-sm: 3px;
@@ -63,6 +64,8 @@
   --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.3);
   --shadow-md: 0 6px 20px rgb(0 0 0 / 0.35);
   --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.4);
+  /* CI12: what dims the workbench behind a modal layer (the guided tour). */
+  --scrim: rgb(2 5 8 / 0.74);
 
   /* Controls: buttons, inputs and selects share one height. */
   --control-h: 26px;
@@ -100,12 +103,27 @@
     --shadow-sm: 0 2px 8px rgb(15 30 45 / 0.12);
     --shadow-md: 0 6px 20px rgb(15 30 45 / 0.16);
     --shadow-lg: 0 8px 24px rgb(15 30 45 / 0.18);
+    --scrim: rgb(15 30 45 / 0.5);
   }
 }
 
 * { box-sizing: border-box; }
 
 html, body, #app { height: 100%; margin: 0; }
+
+/* CI1/CI3: the hidden attribute always hides. A component class that sets display (every
+   button does) beat the attribute, which is how "Analyse this project" stayed
+   on screen while the analysis it starts was running. */
+[hidden] { display: none !important; }
+
+/* Epic #392 (CI1): one scrollbar everywhere. Thin, token-coloured, no arrow
+   buttons: native scrollbars with arrows were the most visible seam between
+   the welcome, the side bar, the chat and the panels. Containers that hide
+   their scrollbar (scrollbar-width: none) still win, being more specific. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
 
 body {
   background: var(--editor);
@@ -162,6 +180,15 @@ body {
   stroke-width: 1.6;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+
+/* #396: the Code-XR item is the extension's logo, filled with the item's colour like the stroked icons. */
+.activity-logo {
+  width: 26px;
+  height: 26px;
+  background: currentColor;
+  -webkit-mask: var(--logo-url) center / contain no-repeat;
+  mask: var(--logo-url) center / contain no-repeat;
 }
 
 .side-bar {
@@ -615,6 +642,116 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 
 /* Python environment (#15) */
 .env-section .side-bar-subtitle { margin-top: 4px; }
+/* CI1: consecutive sections of a side-bar view breathe and read as separate. */
+.env-section + .env-section { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* CI1: a side-bar button never runs past the column; a long label wraps. */
+.side-pane .primary-button, .side-pane .secondary-button { max-width: 100%; white-space: normal; text-align: center; padding-block: 3px; }
+/* #396 (CI4): the Code-XR view's collapsible sections, headed like the explorer's Outline. */
+.codexr-section { border-top: 1px solid var(--line); }
+.codexr-section:first-of-type { border-top: 0; }
+.codexr-section-body { padding: 2px 0 12px; }
+.codexr-section-body[hidden] { display: none; }
+/* A narrow side bar wraps a long button label instead of scrolling the view sideways. */
+.codexr-section-body .primary-button, .codexr-section-body .secondary-button { max-width: 100%; white-space: normal; padding-top: 3px; padding-bottom: 3px; }
+.codexr-section .outline-toggle { padding-left: 4px; }
+.codexr-section-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codexr-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  color: var(--fg);
+  font-size: var(--fs-2xs);
+  letter-spacing: 0;
+}
+.codexr-badge[hidden] { display: none; }
+.codexr-empty { margin: 0 12px; }
+/* #397 (CI5): rows of the Code-XR view (servers and their people, analyses), tree-like. */
+.codexr-list, .codexr-participants { list-style: none; margin: 0; padding: 0; }
+.codexr-list[hidden], .codexr-participants[hidden], .codexr-empty[hidden] { display: none; }
+.codexr-server { padding: 2px 0 6px; }
+.codexr-server + .codexr-server { border-top: 1px solid var(--line); padding-top: 6px; }
+.codexr-row { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px 0 4px; }
+.codexr-row:hover { background: var(--hover); }
+.codexr-row-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.codexr-row-toggle:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.codexr-row-toggle[aria-expanded='true'] > .tree-chevron { transform: rotate(90deg); }
+.codexr-row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.codexr-row-name, .codexr-row-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codexr-row-detail { font-size: var(--fs-xs); }
+.codexr-row-actions { display: none; flex: none; gap: 0; }
+.codexr-row:hover .codexr-row-actions, .codexr-row:focus-within .codexr-row-actions { display: flex; }
+.codexr-count {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--active);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+.codexr-server-lines { display: grid; gap: 2px; padding: 2px 12px 0 26px; }
+.codexr-address { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: var(--fs-xs); }
+.codexr-address-label { flex: none; width: 52px; }
+.codexr-address-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.codexr-address-value.muted { font-family: var(--font-ui); }
+.codexr-chip {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  color: var(--fg);
+  font-size: var(--fs-2xs);
+}
+.codexr-chip[data-state='error'] { border-color: var(--crit); }
+.codexr-participants { margin: 4px 0 0; }
+.codexr-participant { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 8px 2px 26px; }
+.codexr-participant:hover { background: var(--hover); }
+.codexr-participant .icon-button { flex: none; }
+.codexr-avatar {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--avatar, var(--muted));
+}
+.codexr-participant-empty { padding: 2px 12px 2px 26px; }
+/* #400 (CI8): the Settings section's fields. */
+.codexr-settings { gap: 12px; }
+.codexr-field { display: grid; gap: 4px; min-width: 0; }
+.codexr-field .checkbox-row { margin-top: 0; }
+.codexr-field-label { font-weight: 600; }
+.codexr-field-help { margin: 0; }
+.codexr-field .settings-input, .codexr-field .settings-select { width: 100%; min-width: 0; padding: 0 6px; }
+.codexr-field .codexr-port { width: 10ch; }
+.codexr-inline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.codexr-swatch { width: 14px; height: 14px; }
+.codexr-swatch.is-auto { background: none; border: 1px dashed var(--line-strong); }
+/* #399: the Scene and Active analyses sections. */
+.codexr-scene[hidden], .codexr-field[hidden], .codexr-headset[hidden], .codexr-scene .codexr-address[hidden], .codexr-scene .secondary-button[hidden], .codexr-scene .codexr-field-help[hidden] { display: none; }
+.codexr-scene-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.codexr-scene-head .codexr-row-name { min-width: 0; font-weight: 600; }
+.codexr-scene-head .codexr-row-detail { flex: none; }
+.codexr-scene .codexr-address-label { width: auto; }
+.codexr-scene .env-actions { gap: 6px; }
+.codexr-scene .env-actions .secondary-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); }
+.codexr-headset { display: grid; justify-items: start; gap: 6px; min-width: 0; }
+.codexr-headset p { margin: 0; }
+.codexr-headset .codexr-address-value { max-width: 100%; }
+.codexr-row-static { padding: 2px 0 2px 22px; }
+.codexr-row-error { color: var(--crit); }
 .env-body { display: grid; gap: 8px; margin: 0 12px; }
 .env-badge {
   justify-self: start;
@@ -651,6 +788,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .status-item.status-trust { display: inline-flex; align-items: center; gap: 4px; background: var(--warn); color: var(--on-warn); font-weight: 600; }
 .status-item.status-trust[hidden] { display: none; }
 .status-trust-icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+/* CI9 (#401): Auto Save, while it is on; a click turns it off. */
+.status-item.status-autosave { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
+.status-item.status-autosave[hidden] { display: none; }
+.status-autosave-icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .status-item {
   padding: 0 6px;
   height: 20px;
@@ -1093,6 +1234,23 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   cursor: pointer;
 }
 .notification-close:hover { background: var(--hover); color: var(--fg); }
+.notification[hidden], .notification-more[hidden] { display: none; }
+/* CI2: older toasts fold into this row; it opens the whole stack. */
+.notification-more {
+  pointer-events: auto;
+  align-self: flex-end;
+  height: var(--control-h-sm);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.notification-more:hover { background: var(--hover); color: var(--fg); }
 .progress-track {
   position: relative;
   height: 3px;
@@ -1281,6 +1439,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .context-menu-item:disabled { color: var(--muted); cursor: default; }
 .context-menu-key { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .context-menu-separator { height: 1px; margin: 4px 0; background: var(--line); }
+/* #398: an item that opens a submenu, and the item whose submenu is open. */
+.context-menu-chevron { display: inline-flex; }
+.context-menu-chevron svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.context-menu-item[aria-expanded="true"] { background: var(--hover); }
 
 /* Editor tabs (#167): a preview tab is italic until it is kept; the drop marker while dragging. */
 .editor-tab.is-preview .tab-label { font-style: italic; }
@@ -1340,6 +1502,25 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .settings-row.is-recording { border-left-color: var(--accent); background: var(--hover); }
 .keybinding-recorder { font-family: var(--font-mono); caret-color: transparent; }
 .keybinding-recorder:focus { border-color: var(--accent); outline: none; }
+/* CI14 (#406): search with its Record Keys and JSON buttons, each key's source, the conflict warning. */
+.keybindings-search { display: flex; align-items: center; gap: 2px; }
+.keybindings-search .settings-filter { flex: 1; width: auto; min-width: 0; }
+.keybindings-search .icon-button.is-active { background: var(--active); color: var(--accent); }
+.keybinding-keys { gap: 2px 12px; }
+.keybinding-key { display: inline-flex; align-items: center; gap: 4px; }
+.keybinding-source { color: var(--muted); }
+.keybinding-key.is-user .keybinding-source { color: var(--accent); }
+.keybinding-key .keybinding-drop { width: 18px; height: 18px; margin-left: -2px; }
+.keybinding-key .keybinding-drop svg { width: 12px; height: 12px; }
+.keybinding-conflict { color: var(--warn); }
+.keybinding-conflict:empty { display: none; }
+/* CI14: keybindings.json in an editor tab: a bar with the file and Save, the rules it could not read, the editor. */
+.keybindings-json-view { display: flex; flex-direction: column; min-height: 0; }
+.keybindings-json-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.keybindings-json-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.keybindings-json-errors { margin: 6px 12px 0; }
+.keybindings-json-errors:empty { display: none; }
+.keybindings-json-host { flex: 1; min-height: 0; }
 .settings-input:disabled, .settings-select:disabled { opacity: 0.6; cursor: default; }
 
 /* AI agent hub (agents/agentsView.ts): reuses the side-bar, button and badge styles above. */
@@ -1549,7 +1730,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .scene-address-label { width: 56px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; }
 .scene-header .secondary-button, .scene-xr-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); }
 .scene-share { margin-left: auto; }
-.scene-xr-note { padding-left: 62px; }
+.scene-xr-note { padding-left: 0; }
+/* CI1: address, XR buttons and sharing share one row; it wraps in a narrow column. */
+.scene-xr-group { display: inline-flex; flex-wrap: wrap; gap: 4px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--line); }
+.scene-header-spacer { flex: 1; }
+.scene-actions-row .scene-share { margin-left: 0; }
 
 /* V6: the welcome view. The build table is folded into "About this build". */
 .welcome-build { margin-top: 8px; color: var(--muted); }
@@ -1569,3 +1754,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .env-badge[data-state='ready'] { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 60%, var(--line)); }
 .env-actions .secondary-button { min-height: var(--control-h); }
 .status-item { height: 20px; display: inline-flex; align-items: center; }
+
+/* CI1: the Code-XR view's button groups line up on a grid instead of flowing
+   in ragged rows: one column for the analyses (the primary one first), two for
+   the scene's controls. */
+.codexr-section-body .env-body > .env-actions { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.codexr-section-body .env-body > .env-actions > .primary-button,
+.codexr-section-body .env-body > .env-actions > .secondary-button { width: 100%; margin: 0; }
+.codexr-section-body .codexr-scene .env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.codexr-section-body .codexr-scene .env-actions > button { flex: 1 1 calc(50% - 3px); min-width: 0; margin: 0; }

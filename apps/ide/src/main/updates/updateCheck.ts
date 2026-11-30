@@ -1,5 +1,6 @@
 import { app, dialog, net, shell, type BrowserWindow } from 'electron';
 import { log } from '../log.ts';
+import { t } from '../../shared/i18n/i18n.ts';
 import { pickUpdate, RELEASES_API, type AvailableUpdate } from './updateRelease.ts';
 
 /**
@@ -44,23 +45,23 @@ export async function checkForUpdates(win: BrowserWindow | undefined, options: {
     } catch (error) {
         log.warn(`Update check failed: ${String(error)}`);
         if (options.manual) {
-            await show(win, { type: 'warning', title: 'Check for Updates', message: 'Could not check for updates.', detail: String(error), noLink: true });
+            await show(win, { type: 'warning', title: t('update.title'), message: t('update.failed'), detail: String(error), noLink: true });
         }
         return;
     }
     if (!update) {
         log.info(`Update check: ${app.getVersion()} is the latest Code-XR IDE.`);
         if (options.manual) {
-            await show(win, { type: 'info', title: 'Check for Updates', message: `Code-XR IDE ${app.getVersion()} is the latest version.`, noLink: true });
+            await show(win, { type: 'info', title: t('update.title'), message: t('update.latest', { version: app.getVersion() }), noLink: true });
         }
         return;
     }
     const choice = await show(win, {
         type: 'info',
-        title: 'Update available',
-        message: `Code-XR IDE ${update.version} is available.`,
-        detail: `You have ${app.getVersion()}. The release page has the installer for your system.`,
-        buttons: ['Open the release page', 'Later'],
+        title: t('update.availableTitle'),
+        message: t('update.available', { version: update.version }),
+        detail: t('update.availableDetail', { version: app.getVersion() }),
+        buttons: [t('update.openReleasePage'), t('update.later')],
         defaultId: 0,
         cancelId: 1,
         noLink: true,

@@ -16,6 +16,8 @@ import { analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VI
 export interface ScenePanel {
     show(scene: SceneInfo): void;
     close(): void;
+    /** CI12: takes the native view off the screen while a layer of the page (the guided tour) must be seen over it. */
+    setSuspended(suspended: boolean): void;
 }
 
 const COPY_ICON = 'M9 9h11v11H9z M5 15H4V4h11v1';
@@ -51,18 +53,20 @@ export function createScenePanel(
     const xr = createSceneXrControls(api, { onError: (message) => callbacks.onError(message), relayout: () => report() });
     const header = el('header', { className: 'scene-header', attrs: { 'data-testid': 'scene-header' } }, [
         el('div', { className: 'scene-header-row' }, [kind, title, files, close]),
-        el('div', { className: 'scene-header-row' }, [
-            el('span', { className: 'scene-address-label', text: 'Local' }), localAddress, copyLocal, share, stop,
+        // CI1: one row for where the scene is served and what to do with it (two before, plus an XR row).
+        el('div', { className: 'scene-header-row scene-actions-row' }, [
+            localAddress, copyLocal, xr.row, el('span', { className: 'scene-header-spacer' }), share, stop,
         ]),
         publicRow,
         error,
-        xr.row,
+        xr.note,
         xr.headset,
     ]);
     const slot = el('div', { className: 'scene-slot', attrs: { 'data-testid': 'scene-slot' } });
     area.replaceChildren(header, slot);
 
     let open = false;
+    let suspended = false;
     let current: SceneInfo | null = null;
     let shareView: ShareView = INITIAL_SHARE_VIEW;
     let frame = 0;
@@ -70,7 +74,7 @@ export function createScenePanel(
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => {
             const rect = slot.getBoundingClientRect();
-            const visible = open && rect.width > 0 && rect.height > 0;
+            const visible = open && !suspended && rect.width > 0 && rect.height > 0;
             api.setSceneBounds(visible ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null)
                 .catch((reason: unknown) => callbacks.onError(`Could not place the scene: ${String(reason)}`));
         });
@@ -180,5 +184,9 @@ export function createScenePanel(
             report();
         },
         close: hide,
+        setSuspended(value: boolean): void {
+            suspended = value;
+            report();
+        },
     };
 }

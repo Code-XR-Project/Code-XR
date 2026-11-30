@@ -52,7 +52,8 @@ after(() => {
             process.env[key] = value;
         }
     }
-    fs.rmSync(base, { recursive: true, force: true });
+    // Windows can hold a handle of a git process that just ended a moment longer: retry instead of failing the run.
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });

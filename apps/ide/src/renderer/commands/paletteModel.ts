@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import { commandLabel, type CommandDefinition } from './commandRegistry.ts';
 import { fuzzyMatch } from './fuzzy.ts';
 
@@ -113,11 +114,12 @@ export function paletteView(value: string, context: PaletteContext): PaletteView
     return fileView(value, context);
 }
 
-const HINTS: readonly PaletteEntry[] = [
-    hint('help.commands', 'Show and run commands', COMMAND_PREFIX),
-    hint('help.line', 'Go to a line', LINE_PREFIX),
-    hint('help.symbols', 'Go to a symbol in the editor', SYMBOL_PREFIX),
-    hint('help.workspaceSymbols', 'Go to a symbol in the workspace', WORKSPACE_SYMBOL_PREFIX),
+/** CI13 (#405): built when shown, in the display language. */
+const hints = (): readonly PaletteEntry[] => [
+    hint('help.commands', t('palette.hint.commands'), COMMAND_PREFIX),
+    hint('help.line', t('palette.hint.line'), LINE_PREFIX),
+    hint('help.symbols', t('palette.hint.symbols'), SYMBOL_PREFIX),
+    hint('help.workspaceSymbols', t('palette.hint.workspaceSymbols'), WORKSPACE_SYMBOL_PREFIX),
 ];
 
 /**
@@ -212,12 +214,12 @@ function fileView(value: string, context: PaletteContext): PaletteView {
     const query = value.trim();
     const action = (entry: PaletteEntry): PaletteAction => (entry.runnable ? { kind: 'file', path: entry.id } : { kind: 'none' });
     if (!context.hasFolder) {
-        return { entries: query === '' ? HINTS : [], action, empty: 'Open a folder to search its files.' };
+        return { entries: query === '' ? hints() : [], action, empty: t('palette.openFolderForFiles') };
     }
     if (query === '') {
         const recent = (context.recentFiles ?? []).filter((path) => path !== context.activeFile);
-        const entries = recent.map((path, index) => fileEntry(path, [], index === 0 ? 'recently opened' : undefined));
-        return { entries: [...entries, ...HINTS], action, empty: '' };
+        const entries = recent.map((path, index) => fileEntry(path, [], index === 0 ? t('palette.recentlyOpened') : undefined));
+        return { entries: [...entries, ...hints()], action, empty: '' };
     }
     const files = context.files;
     if (!files) {
@@ -235,8 +237,7 @@ function fileView(value: string, context: PaletteContext): PaletteView {
     }
     matches.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path));
     const entries = matches.slice(0, MAX_FILE_RESULTS).map((match) => fileEntry(match.path, match.highlights));
-    const note = context.filesTruncated ? ' (only the first files of this very large folder were searched)' : '';
-    return { entries, action, empty: `No matching files${note}` };
+    return { entries, action, empty: context.filesTruncated ? t('palette.noFilesTruncated') : t('palette.noFiles') };
 }
 
 function hint(id: string, label: string, prefix: string): PaletteEntry {
@@ -270,8 +271,8 @@ function commandView(filter: string, context: PaletteContext): PaletteView {
             .filter((command) => !recentIds.has(command.id))
             .sort((a, b) => commandLabel(a).localeCompare(commandLabel(b)));
         entries = [
-            ...recent.map((command, index) => toEntry(command, [], index === 0 ? 'recently used' : undefined)),
-            ...rest.map((command, index) => toEntry(command, [], index === 0 && recent.length > 0 ? 'other commands' : undefined)),
+            ...recent.map((command, index) => toEntry(command, [], index === 0 ? t('palette.recentlyUsed') : undefined)),
+            ...rest.map((command, index) => toEntry(command, [], index === 0 && recent.length > 0 ? t('palette.otherCommands') : undefined)),
         ];
     } else {
         entries = available
@@ -291,7 +292,7 @@ function commandView(filter: string, context: PaletteContext): PaletteView {
     return {
         entries,
         action: (entry) => (entry.runnable ? { kind: 'command', id: entry.id } : { kind: 'none' }),
-        empty: 'No matching commands',
+        empty: t('palette.noCommands'),
     };
 }
 
@@ -318,11 +319,11 @@ function lineView(text: string, lineCount: number | null): PaletteView {
         return {
             entries: [],
             action: () => ({ kind: 'none' }),
-            empty: `Type a line number between 1 and ${lineCount}, optionally followed by :column.`,
+            empty: t('palette.lineHelp', { count: lineCount }),
         };
     }
     const line = Math.min(position.line, lineCount);
-    const label = position.column !== undefined ? `Go to line ${line}, column ${position.column}` : `Go to line ${line}`;
+    const label = position.column !== undefined ? t('palette.goToLineColumn', { line, column: position.column }) : t('palette.goToLine', { line });
     return {
         entries: [{ id: 'goto.line', label, highlights: [], runnable: true }],
         action: () => (position.column !== undefined ? { kind: 'line', line, column: position.column } : { kind: 'line', line }),
@@ -341,7 +342,7 @@ export interface PickItem {
  * A picker's view: the items matching the text (fuzzy, best first), or all of
  * them in their own order while the text is empty. Enter picks the item.
  */
-export function pickListView(items: readonly PickItem[], value: string, empty = 'No matching items'): PaletteView {
+export function pickListView(items: readonly PickItem[], value: string, empty = t('palette.noItems')): PaletteView {
     const query = value.trim();
     const entries: PaletteEntry[] = query === ''
         ? items.map((item) => ({ id: item.id, label: item.label, highlights: [], ...(item.description ? { description: item.description } : {}), runnable: true }))

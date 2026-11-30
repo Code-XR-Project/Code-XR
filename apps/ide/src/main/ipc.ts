@@ -1,6 +1,7 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { CoreServices } from './core/coreRuntime.ts';
-import { ALLOWED_IPC_CHANNELS, AUTO_START_MODES, FILE_ANALYSIS_KINDS, IPC_CHANNELS, IPC_EVENTS, PROJECT_ANALYSIS_KINDS, SCENE_ADDRESSES, type FileAnalysisKind, type ProjectAnalysisKind, type AppInfo, type AutoStartMode, type SceneAddress } from '../shared/api.ts';
+import { isAnalysisKind } from '../shared/analysisKinds.ts';
+import { ALLOWED_IPC_CHANNELS, AUTO_START_MODES, IPC_CHANNELS, IPC_EVENTS, SCENE_ADDRESSES, type AppInfo, type AutoStartMode, type SceneAddress } from '../shared/api.ts';
 import type { TerminalHost } from './terminal/terminalHost.ts';
 import type { AgentServices } from './agents/agentsRuntime.ts';
 import { registerAgentHandlers } from './agents/agentsIpc.ts';
@@ -12,19 +13,23 @@ import { registerLspHandlers } from './lsp/lspIpc.ts';
 import { registerTaskHandlers } from './tasks/taskHost.ts';
 import type { ExtensionsService } from './extensions/extensionsService.ts';
 import { registerDebugHandlers } from './debug/debugHost.ts';
+import { registerCodeXrHandlers } from './codexr/codexrIpc.ts';
 import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
-import { currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
+import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
 import type { KeybindingsService } from './settings/keybindingsService.ts';
 import type { OutputService } from './outputPanel/outputService.ts';
-import { setMenuAccelerators } from './menu.ts';
+import { reinstallApplicationMenu, setMenuAccelerators, setMenuToggles } from './menu.ts';
+import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
+import { getLocale, LOCALE_SETTING } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
-import { COLOR_THEME_SETTING } from '../shared/settings.ts';
+import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
+import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
@@ -63,6 +68,20 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         },
         isDevelopment,
     }));
+
+    // CI13 (#405): Configure Display Language. The language is decided again (the setting changed) and the
+    // window loads again in it, as VS Code restarts; the menu is drawn again in it too. The renderer asked
+    // about unsaved editors first. The answer goes out before the page goes away.
+    handle(IPC_CHANNELS.appReloadWindow, async (event) => {
+        const contents = event.sender;
+        decideDisplayLanguage((await settings.snapshot(null)).effective[LOCALE_SETTING], false);
+        reinstallApplicationMenu();
+        setImmediate(() => {
+            if (!contents.isDestroyed()) {
+                contents.loadURL(withLocale(contents.getURL(), getLocale())).catch((error: unknown) => log.error('Reloading the window failed.', error));
+            }
+        });
+    });
 
     // #14: the folder open in the calling window. Paths are workspace-relative
     // and validated by Workspace; a window only ever reaches its own folder.
@@ -103,10 +122,27 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.workspaceReportUnsaved, (event, count) => reportUnsaved(event.sender, count));
     handle(IPC_CHANNELS.workspaceCreateEntry, (event, parent, name, kind) => workspaceOf(event.sender).createEntry(parent, name, kind));
     handle(IPC_CHANNELS.workspaceRename, (event, path, newName) => workspaceOf(event.sender).rename(path, newName));
+    // CI9 (#401): the menu's checkboxes (Auto Save, Word Wrap, Minimap) show the settings of the
+    // focused window: refreshed when that window reads or changes them, and when another window takes the focus.
+    const followSettings = (contents: WebContents, report: SettingsReport): void => {
+        const focused = BrowserWindow.getFocusedWindow();
+        if (!focused || focused.webContents === contents) {
+            setMenuToggles(menuToggles(report.effective));
+        }
+    };
+    app.on('browser-window-focus', (_event, win) => {
+        const contents = win.webContents;
+        settings.snapshot(workspaceOrNull(contents)).then((report) => followSettings(contents, report), (error: unknown) => log.warn(`Menu toggles not updated: ${String(error)}`));
+    });
     // #18: settings. A change to the user's settings reaches every window; a folder's, its own window.
-    handle(IPC_CHANNELS.settingsGet, (event) => settings.snapshot(workspaceOrNull(event.sender)));
+    handle(IPC_CHANNELS.settingsGet, async (event) => {
+        const report = await settings.snapshot(workspaceOrNull(event.sender));
+        followSettings(event.sender, report);
+        return report;
+    });
     handle(IPC_CHANNELS.settingsUpdate, async (event, scope, key, value) => {
         const report = await settings.update(workspaceOrNull(event.sender), scope, key, value);
+        followSettings(event.sender, report);
         if (key === COLOR_THEME_SETTING) {
             applyColorTheme(report.effective[COLOR_THEME_SETTING]);
         }
@@ -116,7 +152,9 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             if (contents === event.sender) {
                 contents.send(IPC_EVENTS.settingsChanged, report);
             } else if (scope === 'user') {
-                contents.send(IPC_EVENTS.settingsChanged, await settings.snapshot(workspaceOrNull(contents)));
+                const other = await settings.snapshot(workspaceOrNull(contents));
+                followSettings(contents, other);
+                contents.send(IPC_EVENTS.settingsChanged, other);
             }
         }
         return report;
@@ -129,15 +167,18 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.outputLines, (_event, channel) => output.lines(channel));
     handle(IPC_CHANNELS.outputClear, (_event, channel) => output.clear(channel));
     handle(IPC_CHANNELS.keybindingsGet, () => keybindings.snapshot());
-    handle(IPC_CHANNELS.keybindingsUpdate, async (_event, entries) => {
-        const report = await keybindings.update(entries);
+    const keybindingsChanged = (report: KeybindingsReport): KeybindingsReport => {
         for (const win of BrowserWindow.getAllWindows()) {
             if (!win.webContents.isDestroyed()) {
                 win.webContents.send(IPC_EVENTS.keybindingsChanged, report);
             }
         }
         return report;
-    });
+    };
+    handle(IPC_CHANNELS.keybindingsUpdate, async (_event, entries) => keybindingsChanged(await keybindings.update(entries)));
+    // CI14 (#406): keybindings.json as text, for its editor tab.
+    handle(IPC_CHANNELS.keybindingsReadText, () => keybindings.text());
+    handle(IPC_CHANNELS.keybindingsWriteText, async (_event, text) => keybindingsChanged(await keybindings.writeText(text)));
     handle(IPC_CHANNELS.keybindingsSetMenu, (_event, accelerators) => setMenuAccelerators(accelerators));
     // #167: the path is checked against the folder before anything reaches the clipboard.
     handle(IPC_CHANNELS.workspaceCopyPath, (event, path, kind) => {
@@ -165,6 +206,9 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     });
     handle(IPC_CHANNELS.workspaceRecentFolders, () => recentFolderList());
     handle(IPC_CHANNELS.workspaceOpenRecent, (event, folder) => openRecentFolder(event.sender, folder));
+    // CI10 (#402): Save As goes through the save dialog and lands inside the folder; Close Folder empties the window.
+    handle(IPC_CHANNELS.workspaceSaveAs, (event, path, text) => saveWorkspaceFileAs(event.sender, path, text));
+    handle(IPC_CHANNELS.workspaceCloseFolder, (event) => closeWorkspace(event.sender));
 
     // #15: the Python environment. #154: set-up asks nothing; the IDE installs its own dependencies.
     handle(IPC_CHANNELS.problemsFunctionMetrics, (event) => core.metrics.snapshot(event.sender));
@@ -178,20 +222,13 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.pythonRemove, () => core.python.remove());
 
     // #16: analyses, and the scene view beside the code.
-    handle(IPC_CHANNELS.analysisAnalyseProject, (event, kind, options) => {
+    handle(IPC_CHANNELS.analysisAnalyse, (event, kind, target, options) => {
         const win = ownerOf(event);
-        if (!(PROJECT_ANALYSIS_KINDS as readonly unknown[]).includes(kind)) {
+        if (!isAnalysisKind(kind)) {
             throw new Error(`Unknown analysis kind: ${String(kind)}`);
         }
         const auto = typeof options === 'object' && options !== null && (options as { auto?: unknown }).auto === true;
-        return core.analysis.analyseProject(win, currentWorkspaceInfo(event.sender)?.root, kind as ProjectAnalysisKind, { auto });
-    });
-    handle(IPC_CHANNELS.analysisAnalyseFile, (event, kind, relativePath) => {
-        const win = ownerOf(event);
-        if (!(FILE_ANALYSIS_KINDS as readonly unknown[]).includes(kind)) {
-            throw new Error(`Unknown analysis kind: ${String(kind)}`);
-        }
-        return core.analysis.analyseFile(win, currentWorkspaceInfo(event.sender)?.root, kind as FileAnalysisKind, relativePath);
+        return core.analysis.analyse(win, currentWorkspaceInfo(event.sender)?.root, kind, target, { auto });
     });
     handle(IPC_CHANNELS.analysisGetAutoStart, () => core.analysis.autoStart());
     handle(IPC_CHANNELS.analysisSetAutoStart, (_event, mode) => {
@@ -263,6 +300,8 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     extensions.register(handle);
     // #180: the debugger (debug/debugHost.ts), in trusted folders only.
     registerDebugHandlers(handle, settings, () => core.python);
+    // #392: the Code-XR view (codexr/codexrIpc.ts).
+    registerCodeXrHandlers(handle, core);
 
     // Every channel in the contract must have a handler: a missing one would
     // only surface as a rejected promise in the renderer.

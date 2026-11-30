@@ -220,7 +220,7 @@ export function installExtensions(deps: ExtensionsWorkbenchDeps): ExtensionsWork
     api.extensions.onDidChange(() => firedLanguages.clear());
 
     const commands = [
-        { id: 'extensions.showView', category: 'Extensions', title: 'Show Extensions', keybinding: 'CmdOrCtrl+Shift+X', run: () => { deps.showView(); view.focusSearch(); } },
+        { id: 'extensions.showView', category: 'Extensions', title: 'Show Extensions', run: () => { deps.showView(); view.focusSearch(); } },
         { id: 'extensions.installVsix', category: 'Extensions', title: 'Install from VSIX…', run: () => { deps.showView(); void view.installVsix(); } },
         { id: 'extensions.showInstalled', category: 'Extensions', title: 'Show Installed Extensions', run: () => { deps.showView(); view.focusSearch(''); } },
         { id: 'extensions.restartHost', category: 'Developer', title: 'Restart Extension Host', run: () => void api.extensions.restartHost() },

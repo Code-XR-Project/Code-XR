@@ -2,6 +2,7 @@ import type { AppInfo } from '../shared/api.ts';
 import { el, icon } from './dom.ts';
 import { PROBLEM_ICONS } from './problems/problemsView.ts';
 import { createLayout, type LayoutStorage, type WorkbenchLayout } from './layout/layout.ts';
+import { t, type MessageKey } from '../shared/i18n/i18n.ts';
 // The extension's own logo, bundled by Vite rather than copied into the IDE.
 import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 
@@ -15,33 +16,46 @@ import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 
 interface ActivityItem {
     readonly id: string;
-    readonly label: string;
-    readonly icon: string; // SVG path data, 24x24 viewBox
+    /** CI13 (#405): the label's catalogue key; it is looked up when the bar is drawn, in the display language. */
+    readonly label: MessageKey;
+    /** SVG path data (24x24 viewBox), or `logo` for the Code-XR logo drawn as a mask. */
+    readonly icon: string;
     readonly bottom?: boolean;
 }
 
+/** The activity item drawn with the extension's own logo (#396). */
+const LOGO_ICON = 'logo';
+
 const ACTIVITY: readonly ActivityItem[] = [
     // #272 (AF7): the agent-first workbench's chats, grouped by project (agentFirst/sessionsView.ts).
-    { id: 'chats', label: 'Chats', icon: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5' },
-    { id: 'explorer', label: 'Explorer', icon: 'M3 6h7l2 2h9v11H3z' },
+    { id: 'chats', label: 'view.chats', icon: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5' },
+    { id: 'explorer', label: 'view.explorer', icon: 'M3 6h7l2 2h9v11H3z' },
     // #165: search across the workspace (search/searchView.ts).
-    { id: 'search', label: 'Search', icon: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L21 21' },
+    { id: 'search', label: 'view.search', icon: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L21 21' },
     // #17: Source Control (git/scmView.ts).
-    { id: 'scm', label: 'Source Control', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6' },
+    { id: 'scm', label: 'view.scm', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6' },
     // #180: Run and Debug (debug/debugView.ts).
-    { id: 'debug', label: 'Run and Debug', icon: 'M5 4l9 6-9 6zM16 13a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM16 13v-2M13 17h-2M21 17h-2' },
-    { id: 'analysis', label: 'Analysis', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
-    { id: 'xr', label: 'XR scene', icon: 'M2 8h20v9h-6l-2-3h-4l-2 3H2z' },
-    // The AI agent hub (agents/agentsView.ts).
-    { id: 'agents', label: 'Agents', icon: 'M4 5h16v11H9l-5 4zM9 10h.01M12 10h.01M15 10h.01' },
+    { id: 'debug', label: 'view.debug', icon: 'M5 4l9 6-9 6zM16 13a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM16 13v-2M13 17h-2M21 17h-2' },
+    // #396 (CI4): everything Code-XR does, in one view (codexr/codexrView.ts).
+    { id: 'codexr', label: 'view.codexr', icon: LOGO_ICON },
     // #255: VS Code extensions from Open VSX (extensions/extensionsView.ts).
-    { id: 'extensions', label: 'Extensions', icon: 'M4 4h7v7H4zM4 13h7v7H4zM13 13h7v7h-7zM16.5 3l4.5 4.5L16.5 12 12 7.5z' },
+    { id: 'extensions', label: 'view.extensions', icon: 'M4 4h7v7H4zM4 13h7v7H4zM13 13h7v7h-7zM16.5 3l4.5 4.5L16.5 12 12 7.5z' },
     // #18: the Settings view, at the foot of the activity bar as in VS Code.
-    { id: 'settings', label: 'Settings', icon: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1', bottom: true },
+    { id: 'settings', label: 'view.settings', icon: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1', bottom: true },
 ];
 
-/** `keybindings` has no activity item of its own: it is part of Settings (#18, part 3). `ext:<id>`: an extension's view container (#261). */
-export type ViewId = 'chats' | 'explorer' | 'search' | 'scm' | 'debug' | 'analysis' | 'xr' | 'agents' | 'extensions' | 'settings' | 'keybindings' | `ext:${string}`;
+/**
+ * `keybindings` has no activity item of its own: it is part of Settings (#18, part 3).
+ * `agents` has none either (#396): the IDE's own agents open from Chats ("IDE agents: Open")
+ * and the command palette. `ext:<id>`: an extension's view container (#261).
+ */
+export type ViewId = 'chats' | 'explorer' | 'search' | 'scm' | 'debug' | 'codexr' | 'agents' | 'extensions' | 'settings' | 'keybindings' | `ext:${string}`;
+
+/** The views without an activity item of their own: the item that lights up while they show, and their name. */
+const HIDDEN_VIEWS: ReadonlyMap<ViewId, { readonly activity: ViewId; readonly label: MessageKey }> = new Map<ViewId, { readonly activity: ViewId; readonly label: MessageKey }>([
+    ['keybindings', { activity: 'settings', label: 'view.keyboardShortcuts' }],
+    ['agents', { activity: 'chats', label: 'view.agents' }],
+]);
 
 /** #261: an extension's view container in the activity bar. */
 export interface ExtensionViewContainer {
@@ -74,10 +88,12 @@ export interface Workbench {
     readonly branchStatus: HTMLElement;
     /** #177: the Restricted Mode item, at the start of the status bar (trustView.ts fills it). */
     readonly trustStatus: HTMLButtonElement;
+    /** CI9 (#401): the Auto Save item, at the right of the status bar while auto save is on (main.ts fills it). */
+    readonly autoSaveStatus: HTMLButtonElement;
     /** Whether a side-bar view is the one shown (and the side bar visible). */
     isViewVisible(id: ViewId): boolean;
-    /** The Analysis view's pane of the side bar (#15: the Python environment). */
-    readonly analysisView: HTMLElement;
+    /** #396: the Code-XR view's pane of the side bar (codexr/codexrView.ts fills it). */
+    readonly codexrView: HTMLElement;
     /** The Agents view's pane of the side bar (AI agent hub). */
     readonly agentsView: HTMLElement;
     /** The Extensions view's pane of the side bar (#255, extensions/extensionsView.ts). */
@@ -88,8 +104,11 @@ export interface Workbench {
     readonly keybindingsView: HTMLElement;
     /** Shows a view in the side bar, as clicking its activity item does. */
     showView(id: ViewId): void;
-    /** The status-bar item of the Python environment; clicking it opens the Analysis view. */
+    /** CI12: the side-bar view on screen, or null while the side bar is hidden. */
+    readonly currentView: ViewId | null;
+    /** The status-bar item of the Python environment; clicking it opens the Code-XR view (`onPythonStatusClick`). */
     setPythonStatus(text: string, tooltip: string, state: string): void;
+    onPythonStatusClick(listener: () => void): void;
     /** The editor area; the welcome view until the first file opens, then the editor group's. */
     readonly editorArea: HTMLElement;
     showInfo(info: AppInfo): void;
@@ -121,14 +140,21 @@ export interface Workbench {
     onDidChangeView(listener: (id: ViewId | null) => void): () => void;
 }
 
+/** The Code-XR logo as an activity icon: a mask filled with the item's own colour, so it follows hover and the active state. */
+function logoIcon(): HTMLElement {
+    const logo = el('span', { className: 'activity-logo', attrs: { 'aria-hidden': 'true' } });
+    logo.style.setProperty('--logo-url', `url("${codeXrLogoUrl}")`);
+    return logo;
+}
+
 export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null = null): Workbench {
     const buttons = new Map<ViewId, HTMLButtonElement>();
-    const activityBar = el('nav', { className: 'activity-bar', attrs: { 'aria-label': 'Views' } },
+    const activityBar = el('nav', { className: 'activity-bar', attrs: { 'aria-label': t('workbench.views') } },
         ACTIVITY.map((item, index) => {
             const button = el('button', {
                 className: ['activity-item', index === 0 ? 'is-active' : '', item.bottom ? 'is-bottom' : ''].filter(Boolean).join(' '),
-                attrs: { type: 'button', title: item.label, 'aria-label': item.label, 'aria-pressed': String(index === 0), 'data-view': item.id },
-            }, [icon(item.icon)]);
+                attrs: { type: 'button', title: t(item.label), 'aria-label': t(item.label), 'aria-pressed': String(index === 0), 'data-view': item.id },
+            }, [item.icon === LOGO_ICON ? logoIcon() : icon(item.icon)]);
             // #169: clicking the active view's item hides the side bar, as in VS Code; any click shows it again.
             button.addEventListener('click', () => {
                 if (button.classList.contains('is-active') && layout.sideBarVisible && !layout.zen) {
@@ -143,7 +169,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
 
     // #172: the explorer pane holds the file tree and, under it, the Outline section.
     const sideBar = el('div', { className: 'explorer-section' });
-    const outlineView = el('section', { attrs: { 'aria-label': 'Outline', 'data-testid': 'outline-section' } });
+    const outlineView = el('section', { attrs: { 'aria-label': t('view.outline'), 'data-testid': 'outline-section' } });
     // #261: extensions' views go under the file tree, and under the Source Control and Run and Debug views.
     const extensionSections = {
         explorer: el('div', { className: 'ext-sections', attrs: { 'data-testid': 'ext-sections-explorer' } }),
@@ -158,18 +184,18 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     const scmPane = el('div', { className: 'side-pane has-sections', attrs: { 'data-view': 'scm' } }, [scmView, extensionSections.scm]);
     const debugPane = el('div', { className: 'side-pane has-sections', attrs: { 'data-view': 'debug' } }, [debugView, extensionSections.debug]);
     const chatsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'chats', 'data-testid': 'chats-view' } });
-    const analysisView = el('div', { className: 'side-pane', attrs: { 'data-view': 'analysis', 'data-testid': 'analysis-view' } });
-    const xrView = el('div', { className: 'side-pane', attrs: { 'data-view': 'xr' } }, [
-        el('h2', { className: 'side-bar-title', text: 'XR scene' }),
-        el('p', { className: 'muted side-note', text: 'Run an analysis from the Analysis view: its XR scene opens beside the code.' }),
-    ]);
+    // The test id predates #396 (the Analysis view); the smoke run and the tests still find the view by it.
+    const codexrView = el('div', { className: 'side-pane codexr-pane', attrs: { 'data-view': 'codexr', 'data-testid': 'analysis-view' } });
     const agentsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'agents', 'data-testid': 'agents-view' } });
     const extensionsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'extensions', 'data-testid': 'extensions-view' } });
     const settingsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'settings', 'data-testid': 'settings-view' } });
     const keybindingsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'keybindings', 'data-testid': 'keybindings-view' } });
-    const panes = new Map<ViewId, HTMLElement>([['chats', chatsView], ['explorer', explorerPane], ['search', searchView], ['scm', scmPane], ['debug', debugPane], ['analysis', analysisView], ['xr', xrView], ['agents', agentsView], ['extensions', extensionsView], ['settings', settingsView], ['keybindings', keybindingsView]]);
-    const sideBarFrame = el('aside', { className: 'side-bar', attrs: { 'aria-label': 'Explorer', 'data-testid': 'side-bar' } }, [chatsView, explorerPane, searchView, scmPane, debugPane, analysisView, xrView, agentsView, extensionsView, settingsView, keybindingsView]);
-    const labels = new Map<ViewId, string>(ACTIVITY.map((item) => [item.id as ViewId, item.label]));
+    const panes = new Map<ViewId, HTMLElement>([['chats', chatsView], ['explorer', explorerPane], ['search', searchView], ['scm', scmPane], ['debug', debugPane], ['codexr', codexrView], ['agents', agentsView], ['extensions', extensionsView], ['settings', settingsView], ['keybindings', keybindingsView]]);
+    const sideBarFrame = el('aside', { className: 'side-bar', attrs: { 'aria-label': t('view.explorer'), 'data-testid': 'side-bar' } }, [chatsView, explorerPane, searchView, scmPane, debugPane, codexrView, agentsView, extensionsView, settingsView, keybindingsView]);
+    const labels = new Map<ViewId, string>(ACTIVITY.map((item) => [item.id as ViewId, t(item.label)]));
+    for (const [id, hidden] of HIDDEN_VIEWS) {
+        labels.set(id, t(hidden.label));
+    }
     const viewListeners = new Set<(id: ViewId | null) => void>();
     let shownView: ViewId | null = null;
     const announceView = (): void => {
@@ -186,14 +212,14 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         if (reveal && (!layout.sideBarVisible || layout.zen)) {
             layout.setSideBarVisible(true);
         }
-        const activity: ViewId = id === 'keybindings' ? 'settings' : id;
+        const activity: ViewId = HIDDEN_VIEWS.get(id)?.activity ?? id;
         for (const [viewId, pane] of panes) {
             pane.hidden = viewId !== id;
             const button = buttons.get(viewId);
             button?.classList.toggle('is-active', viewId === activity);
             button?.setAttribute('aria-pressed', String(viewId === activity));
         }
-        sideBarFrame.setAttribute('aria-label', id === 'keybindings' ? 'Keyboard Shortcuts' : labels.get(id) ?? id);
+        sideBarFrame.setAttribute('aria-label', labels.get(id) ?? id);
         shownView = id;
         announceView();
     }
@@ -239,7 +265,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     }
 
     const infoList = el('dl', { className: 'info-list' });
-    const status = el('p', { className: 'muted', text: 'Connecting to the main process…' });
+    const status = el('p', { className: 'muted', text: t('welcome.connecting') });
 
     // The logo is drawn as a mask in the text colour: the SVG is black, which would vanish on the dark theme.
     const logo = el('span', { className: 'welcome-logo', attrs: { 'aria-hidden': 'true', 'data-testid': 'welcome-logo' } });
@@ -251,10 +277,10 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
             el('span', { className: 'accent', text: 'XR' }),
             document.createTextNode(' IDE'),
         ]),
-        el('p', { className: 'welcome-tagline', text: 'Edit, analyse and explore your code in extended reality.' }),
+        el('p', { className: 'welcome-tagline', text: t('welcome.tagline') }),
         // Visual polish V6: the build details are for a bug report, not the first thing a person reads.
         el('details', { className: 'welcome-build', attrs: { 'data-testid': 'welcome-build' } }, [
-            el('summary', { text: 'About this build' }),
+            el('summary', { text: t('welcome.aboutBuild') }),
             status,
             infoList,
         ]),
@@ -268,27 +294,29 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     const warningCount = el('span', { text: '0' });
     const problemsItem = el('button', {
         className: 'status-item status-problems',
-        attrs: { type: 'button', title: 'No Problems', 'aria-label': 'No Problems', 'data-testid': 'problems-status' },
+        attrs: { type: 'button', title: t('status.noProblems'), 'aria-label': t('status.noProblems'), 'data-testid': 'problems-status' },
     }, [icon(PROBLEM_ICONS.error), errorCount, icon(PROBLEM_ICONS.warning), warningCount]);
     let problemsListener: (() => void) | null = null;
     problemsItem.addEventListener('click', () => problemsListener?.());
     const statusRight = el('span', { text: '' });
     const pythonItem = el('button', { className: 'status-item', attrs: { type: 'button', 'data-testid': 'python-status', hidden: '' } });
-    pythonItem.addEventListener('click', () => showView('analysis'));
+    let pythonListener: (() => void) | null = null;
+    pythonItem.addEventListener('click', () => pythonListener?.());
     // #166: the active editor's position, indentation, encoding, line endings and language.
     const editorStatus = el('span', { className: 'status-editor', attrs: { 'data-testid': 'editor-status' } });
     const branchStatus = el('span', { className: 'status-branch', attrs: { 'data-testid': 'branch-status' } });
     const trustStatus = el('button', { className: 'status-item status-trust', attrs: { type: 'button', 'data-testid': 'trust-status', hidden: '' } });
+    const autoSaveStatus = el('button', { className: 'status-item status-autosave', attrs: { type: 'button', 'data-testid': 'autosave-status', hidden: '' } });
     const extensionStatusLeft = el('span', { className: 'status-extensions', attrs: { 'data-testid': 'extension-status-left' } });
     const extensionStatusRight = el('span', { className: 'status-extensions', attrs: { 'data-testid': 'extension-status-right' } });
-    const statusBar = el('footer', { className: 'status-bar' }, [el('span', { className: 'status-left' }, [trustStatus, branchStatus, problemsItem, extensionStatusLeft, statusLeft]), el('span', { className: 'status-right' }, [extensionStatusRight, editorStatus, pythonItem, statusRight])]);
+    const statusBar = el('footer', { className: 'status-bar' }, [el('span', { className: 'status-left' }, [trustStatus, branchStatus, problemsItem, extensionStatusLeft, statusLeft]), el('span', { className: 'status-right' }, [extensionStatusRight, editorStatus, autoSaveStatus, pythonItem, statusRight])]);
 
-    const sceneArea = el('section', { className: 'scene-area', attrs: { 'aria-label': 'Analysis scene', 'data-testid': 'scene-area', hidden: '' } });
+    const sceneArea = el('section', { className: 'scene-area', attrs: { 'aria-label': t('workbench.analysisScene'), 'data-testid': 'scene-area', hidden: '' } });
     // #137: the bottom panel (hidden until the terminal opens).
     const panel = el('section', { className: 'panel', attrs: { hidden: '' } });
 
     // #269 (AF4): in Agent mode the scene column is always there; until a scene opens it holds this placeholder.
-    const dockArea = el('section', { className: 'af-dock', attrs: { 'aria-label': 'Live analysis', 'data-testid': 'af-dock' } });
+    const dockArea = el('section', { className: 'af-dock', attrs: { 'aria-label': t('workbench.liveAnalysis'), 'data-testid': 'af-dock' } });
     const shell = el('div', { className: 'workbench' }, [activityBar, sideBarFrame, editorArea, panel, sceneArea, dockArea, statusBar]);
     let layoutMode: 'agent' | 'classic' = 'classic';
     root.replaceChildren(shell);
@@ -313,18 +341,25 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         },
         branchStatus,
         trustStatus,
+        autoSaveStatus,
         isViewVisible: (id: ViewId) => !panes.get(id)?.hidden && layout.sideBarVisible && !layout.zen,
-        analysisView,
+        codexrView,
         agentsView,
         extensionsView,
         settingsView,
         keybindingsView,
         showView: (id: ViewId) => showView(id),
+        get currentView() {
+            return layout.sideBarVisible && !layout.zen ? shownView : null;
+        },
         setPythonStatus(text: string, tooltip: string, state: string): void {
             pythonItem.hidden = false;
             pythonItem.textContent = text;
             pythonItem.title = tooltip;
             pythonItem.dataset['state'] = state;
+        },
+        onPythonStatusClick(listener: () => void): void {
+            pythonListener = listener;
         },
         editorArea,
         sceneArea,
@@ -349,7 +384,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         setProblemCounts(errors: number, warnings: number): void {
             errorCount.textContent = String(errors);
             warningCount.textContent = String(warnings);
-            const label = errors + warnings === 0 ? 'No Problems' : `Errors: ${errors}, Warnings: ${warnings}`;
+            const label = errors + warnings === 0 ? t('status.noProblems') : t('status.problems', { errors, warnings });
             problemsItem.title = label;
             problemsItem.setAttribute('aria-label', label);
         },
@@ -358,18 +393,18 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         },
         showInfo(info: AppInfo): void {
             const rows: Array<[string, string]> = [
-                ['Version', info.version],
-                ['Platform', `${info.platform} (${info.arch})`],
+                [t('welcome.version'), info.version],
+                [t('welcome.platform'), `${info.platform} (${info.arch})`],
                 ['Electron', info.versions.electron],
                 ['Chromium', info.versions.chrome],
                 ['Node.js', info.versions.node],
-                ['Mode', info.isDevelopment ? 'development' : 'production'],
+                [t('welcome.mode'), info.isDevelopment ? t('welcome.development') : t('welcome.production')],
             ];
             infoList.replaceChildren(...rows.flatMap(([term, value]) => [
                 el('dt', { text: term }),
                 el('dd', { text: value }),
             ]));
-            status.textContent = 'Sandboxed renderer, context isolation on, strict CSP.';
+            status.textContent = t('welcome.security');
             statusLeft.textContent = `Code-XR IDE ${info.version}`;
             statusRight.textContent = `${info.platform} · Electron ${info.versions.electron}`;
             welcome.setAttribute('data-ready', 'true');

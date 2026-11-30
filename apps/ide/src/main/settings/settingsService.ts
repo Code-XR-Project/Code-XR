@@ -42,8 +42,8 @@ export function fileStorage(file: string): SettingsStorage {
     };
 }
 
-export function memoryStorage(): SettingsStorage {
-    let text: string | null = null;
+export function memoryStorage(initial: string | null = null): SettingsStorage {
+    let text = initial;
     return { read: async () => text, write: async (next) => { text = next; } };
 }
 

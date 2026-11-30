@@ -1,6 +1,7 @@
 import type { CodeXRApi, SettingsReport } from '../../shared/api.ts';
 import { resolveSettings, type SettingDefinition, type SettingScope, type SettingValue } from '../../shared/settings.ts';
 import { el, icon } from '../dom.ts';
+import { t } from '../../shared/i18n/i18n.ts';
 import { parseControlValue, settingRows, type SettingRow } from './settingsModel.ts';
 
 /**
@@ -34,7 +35,7 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
 
     const search = el('input', {
         className: 'search-input settings-filter',
-        attrs: { type: 'search', placeholder: 'Search settings', 'aria-label': 'Search settings', 'data-testid': 'settings-filter', spellcheck: 'false' },
+        attrs: { type: 'search', placeholder: t('settings.search'), 'aria-label': t('settings.search'), 'data-testid': 'settings-filter', spellcheck: 'false' },
     });
     const scopeButton = (id: SettingScope, label: string): HTMLButtonElement => {
         const button = el('button', { className: 'settings-scope', text: label, attrs: { type: 'button', role: 'tab', 'data-scope': id, 'data-testid': `settings-scope-${id}` } });
@@ -44,21 +45,21 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
         });
         return button;
     };
-    const userTab = scopeButton('user', 'User');
-    const folderTab = scopeButton('folder', 'Folder');
-    const openFile = el('button', { className: 'link-button settings-open-file', text: 'Edit .codexr/settings.json', attrs: { type: 'button', 'data-testid': 'settings-open-file' } });
+    const userTab = scopeButton('user', t('settings.scope.user'));
+    const folderTab = scopeButton('folder', t('settings.scope.folder'));
+    const openFile = el('button', { className: 'link-button settings-open-file', text: t('settings.editFolderFile'), attrs: { type: 'button', 'data-testid': 'settings-open-file' } });
     openFile.addEventListener('click', () => hooks.openFolderFile());
-    const keybindings = el('button', { className: 'link-button', text: 'Keyboard Shortcuts', attrs: { type: 'button', 'data-testid': 'settings-open-keybindings' } });
+    const keybindings = el('button', { className: 'link-button', text: t('view.keyboardShortcuts'), attrs: { type: 'button', 'data-testid': 'settings-open-keybindings' } });
     keybindings.addEventListener('click', () => hooks.openKeybindings());
     const errors = el('div', { className: 'settings-errors', attrs: { role: 'status' } });
     const list = el('div', { className: 'settings-list', attrs: { 'data-testid': 'settings-list' } });
     const scopeNote = el('p', { className: 'muted small settings-scope-note' });
 
     container.replaceChildren(
-        el('h2', { className: 'side-bar-title', text: 'Settings' }),
+        el('h2', { className: 'side-bar-title', text: t('view.settings') }),
         el('div', { className: 'settings-head' }, [
             search,
-            el('div', { className: 'settings-scopes', attrs: { role: 'tablist', 'aria-label': 'Settings scope' } }, [userTab, folderTab]),
+            el('div', { className: 'settings-scopes', attrs: { role: 'tablist', 'aria-label': t('settings.scope') } }, [userTab, folderTab]),
             scopeNote,
             openFile,
             keybindings,
@@ -73,7 +74,7 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
 
     function update(setting: SettingDefinition, value: SettingValue | null): void {
         api.update(scope, setting.key, value).then(show, (error: unknown) => {
-            hooks.onError(`Could not change ${setting.title}: ${String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`);
+            hooks.onError(`${t('settings.couldNotChange', { setting: setting.title })} ${String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`);
             render();
         });
     }
@@ -112,7 +113,7 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
                     const value = parseControlValue(setting, input.value);
                     if (value === null) {
                         input.setAttribute('aria-invalid', 'true');
-                        input.title = setting.type === 'number' ? `A number from ${setting.min} to ${setting.max}.` : 'Too long.';
+                        input.title = setting.type === 'number' ? t('settings.numberRange', { min: setting.min, max: setting.max }) : t('settings.tooLong');
                         return;
                     }
                     input.removeAttribute('aria-invalid');
@@ -140,7 +141,7 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
     function renderRow(row: SettingRow): HTMLElement {
         const { setting } = row;
         const id = `setting-${setting.key.replace(/[^a-zA-Z0-9]/g, '-')}`;
-        const reset = el('button', { className: 'icon-button settings-reset', attrs: { type: 'button', title: 'Reset this setting', 'aria-label': `Reset ${setting.title}` } }, [icon(RESET)]);
+        const reset = el('button', { className: 'icon-button settings-reset', attrs: { type: 'button', title: t('settings.reset'), 'aria-label': t('settings.resetNamed', { setting: setting.title }) } }, [icon(RESET)]);
         reset.hidden = !row.modified;
         reset.addEventListener('click', () => update(setting, null));
         const title = el('label', { className: 'settings-title', attrs: { for: id } }, [
@@ -162,21 +163,21 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
             scope = 'user';
         }
         folderTab.disabled = !hasFolder;
-        folderTab.title = hasFolder ? 'Settings of the open folder, in .codexr/settings.json' : 'Open a folder to give it its own settings';
+        folderTab.title = hasFolder ? t('settings.scope.folderTitle') : t('settings.scope.folderNone');
         for (const tab of [userTab, folderTab]) {
             const selected = tab.dataset['scope'] === scope;
             tab.setAttribute('aria-selected', String(selected));
             tab.classList.toggle('is-active', selected);
         }
         scopeNote.textContent = scope === 'user'
-            ? 'Yours, in every folder. A folder\'s own settings win over these.'
-            : 'This folder\'s, in .codexr/settings.json: they travel with the project.';
+            ? t('settings.scope.userNote')
+            : t('settings.scope.folderNote');
         openFile.hidden = scope !== 'folder';
         errors.replaceChildren(...report.errors.map((message) => el('p', { className: 'settings-error small', text: message })));
         const focused = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement.id : null;
         const groups = settingRows(report, scope, filter);
         list.replaceChildren(...(groups.length === 0
-            ? [el('p', { className: 'muted side-note', text: 'No setting matches.' })]
+            ? [el('p', { className: 'muted side-note', text: t('settings.noMatch') })]
             : groups.map((group) => el('section', { className: 'settings-group' }, [
                 el('h3', { className: 'side-bar-subtitle', text: group.category }),
                 ...group.rows.map(renderRow),

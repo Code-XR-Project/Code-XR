@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentSessionsApi, AgentView, ImportableSession, InstallDescription } from '../../shared/agentSession.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el } from '../dom.ts';
@@ -118,8 +119,8 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
                     });
             });
         } else if (action === 'install' || action === 'update') {
-            const label = action === 'install' ? 'Install' : 'Update';
-            button(label, action === 'install' ? `See what installing ${agent.name} downloads, then confirm` : `See whether a newer ${agent.name} exists`, (self) => {
+            const label = action === 'install' ? t('agent.install') : t('agent.update');
+            button(label, action === 'install' ? t('agent.installTitle', { name: agent.name }) : t('agent.updateTitle', { name: agent.name }), (self) => {
                 if (!agent.preset) {
                     return;
                 }

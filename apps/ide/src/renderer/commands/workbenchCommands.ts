@@ -1,15 +1,15 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CommandDefinition, CommandRegistry } from './commandRegistry.ts';
 import type { CloseKind } from '../editor/tabsModel.ts';
-import { MENU_KEYBINDINGS } from '../../shared/keybindings.ts';
-import type { FileAnalysisKind, ProjectAnalysisKind } from '../../shared/api.ts';
-
-export { MENU_KEYBINDINGS };
+import { EDITOR_COMMANDS, EDITOR_INDEX_COMMANDS } from '../../shared/defaultKeybindings.ts';
+import { ANALYSIS_KINDS, ANALYSIS_KIND_INFO, type AnalysisKind } from '../../shared/analysisKinds.ts';
 
 /**
  * The IDE's built-in commands (#18). Each feature hands in what it can do and
- * this module gives it a name, a category and a key. Keys marked `menu` come
- * from `MENU_KEYBINDINGS` (shared/keybindings.ts), the same table
- * `src/main/menu.ts` reads, so the two cannot disagree.
+ * this module gives it a name and a category. Their keys live in one table,
+ * shared/defaultKeybindings.ts (CI14, #406), which the registry, the
+ * application menu (`src/main/menu.ts`) and the tests read, so they cannot
+ * disagree.
  */
 
 export interface WorkbenchCommandTargets {
@@ -30,6 +30,8 @@ export interface WorkbenchCommandTargets {
     newFile(): void;
     newFolder(): void;
     save(): void;
+    /** A text editor is active, or the keybindings.json tab (CI14). */
+    canSave(): boolean;
     saveAll(): void;
     closeEditor(): void;
     toggleTerminal(): void;
@@ -40,18 +42,20 @@ export interface WorkbenchCommandTargets {
     terminalHasFocus(): boolean;
     showOutput(): void;
     showProblems(): void;
-    showView(view: 'explorer' | 'search' | 'analysis' | 'xr' | 'settings'): void;
+    showView(view: 'explorer' | 'search' | 'scm' | 'settings'): void;
+    /** #396: the Code-XR view, with one of its sections opened. */
+    showCodeXr(section?: 'analyse' | 'scene'): void;
     openSettings(): void;
     openFolderSettingsFile(): void;
     openKeybindings(): void;
     selectColorTheme(): void;
+    /** CI13 (#405): the language picker; the window reloads in the chosen language. */
+    configureDisplayLanguage(): void;
     formatDocument(): void;
     showSearch(): void;
-    analyseProject(kind: ProjectAnalysisKind): void;
-    canAnalyse(): boolean;
-    /** #16: the active editor's file, in XR or as a LivePanel. */
-    analyseActiveFile(kind: FileAnalysisKind): void;
-    canAnalyseActiveFile(): boolean;
+    /** #398: a kind of the catalogue on the project, the active editor's file or that file's folder. */
+    analyse(kind: AnalysisKind): void;
+    canAnalyse(kind: AnalysisKind): boolean;
     setUpPython(): void;
     closeScene(): void;
     hasScene(): boolean;
@@ -88,78 +92,132 @@ export interface WorkbenchCommandTargets {
     configureTasks(): void;
     /** #175: turns the cursor line's blame on or off (the user setting). */
     toggleInlineBlame(): void;
+    /** CI9 (#401): auto save on (after a delay) or off. */
+    toggleAutoSave(): void;
+    /** CI12 (#404): the welcome card and the guided tour, again. */
+    startTour(): void;
+    /** CI10 (#402): the file and editor basics. */
+    saveAs(): void;
+    revertFile(): void;
+    reopenClosedEditor(): void;
+    closeFolder(): void;
+    toggleWordWrap(): void;
+    toggleMinimap(): void;
+    /** Find in the focused terminal, else in the active editor. */
+    find(): void;
+    /** Runs a Monaco action on the active editor (`editor.action.startFindReplaceAction`, `editor.action.commentLine`...). */
+    editorAction(actionId: string): void;
+    /** CI14 (#406): activates the tab at `index` of the active group (-1: the last one). */
+    openEditorAtIndex(index: number): void;
+    /** CI14 (#406): keybindings.json in an editor tab. */
+    openKeybindingsFile(): void;
 }
 
 export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefinition[] {
-    const menu = (id: string): Pick<CommandDefinition, 'keybinding' | 'keybindingSource'> => {
-        const keybinding = MENU_KEYBINDINGS[id];
-        return keybinding ? { keybinding, keybindingSource: 'menu' } : {};
-    };
     return [
-        { id: 'workbench.commandPalette', category: 'View', title: 'Command Palette…', ...menu('workbench.commandPalette'), secondaryKeybindings: ['F1'], recordRecent: false, run: targets.openCommandPalette },
-        { id: 'workbench.quickOpen', category: 'Go', title: 'Go to File…', ...menu('workbench.quickOpen'), recordRecent: false, run: targets.quickOpen },
-        { id: 'editor.goToSymbol', category: 'Go', title: 'Go to Symbol in Editor…', ...menu('editor.goToSymbol'), enabled: targets.hasActiveEditor, run: targets.goToSymbol },
-        { id: 'workbench.action.showAllSymbols', category: 'Go', title: 'Go to Symbol in Workspace…', keybinding: 'CmdOrCtrl+T', enabled: targets.hasFolder, recordRecent: false, run: targets.showAllSymbols },
-        { id: 'editor.goToLine', category: 'Go', title: 'Go to Line/Column…', ...menu('editor.goToLine'), enabled: targets.hasActiveEditor, run: targets.goToLine },
-        { id: 'editor.formatDocument', category: 'Editor', title: 'Format Document', keybinding: 'Shift+Alt+F', enabled: targets.hasActiveEditor, run: targets.formatDocument },
-        { id: 'editor.changeIndentation', category: 'Editor', title: 'Indent Using…', enabled: targets.hasActiveEditor, run: targets.changeIndentation },
-        { id: 'editor.changeEndOfLine', category: 'Editor', title: 'Change End of Line Sequence', enabled: targets.hasActiveEditor, run: targets.changeEndOfLine },
-        { id: 'editor.changeLanguageMode', category: 'Editor', title: 'Change Language Mode', enabled: targets.hasActiveEditor, run: targets.changeLanguageMode },
-        { id: 'workspace.openFolder', category: 'File', title: 'Open Folder…', ...menu('workspace.openFolder'), run: targets.openFolder },
-        { id: 'file.newFile', category: 'File', title: 'New File…', ...menu('file.newFile'), enabled: targets.hasFolder, run: targets.newFile },
-        { id: 'file.newFolder', category: 'File', title: 'New Folder…', enabled: targets.hasFolder, run: targets.newFolder },
-        { id: 'file.save', category: 'File', title: 'Save', ...menu('file.save'), enabled: targets.hasActiveEditor, run: targets.save },
-        { id: 'file.saveAll', category: 'File', title: 'Save All', ...menu('file.saveAll'), run: targets.saveAll },
-        { id: 'editor.close', category: 'View', title: 'Close Editor', ...menu('editor.close'), enabled: targets.hasActiveTab, run: targets.closeEditor },
-        { id: 'editor.closeOthers', category: 'View', title: 'Close Other Editors', enabled: targets.hasActiveTab, run: () => targets.closeEditors('others') },
-        { id: 'editor.closeToTheRight', category: 'View', title: 'Close Editors to the Right', enabled: targets.hasActiveTab, run: () => targets.closeEditors('right') },
-        { id: 'editor.closeSaved', category: 'View', title: 'Close Saved Editors', keybinding: 'CmdOrCtrl+K U', enabled: targets.hasEditors, run: () => targets.closeEditors('saved') },
-        { id: 'editor.closeAll', category: 'View', title: 'Close All Editors', keybinding: 'CmdOrCtrl+K W', enabled: targets.hasEditors, run: () => targets.closeEditors('all') },
-        { id: 'editor.next', category: 'View', title: 'Open Next Editor', keybinding: 'Ctrl+PageDown', secondaryKeybindings: ['Ctrl+Tab'], enabled: targets.hasEditors, recordRecent: false, run: () => targets.cycleEditor(1) },
-        { id: 'editor.previous', category: 'View', title: 'Open Previous Editor', keybinding: 'Ctrl+PageUp', secondaryKeybindings: ['Ctrl+Shift+Tab'], enabled: targets.hasEditors, recordRecent: false, run: () => targets.cycleEditor(-1) },
-        { id: 'editor.splitRight', category: 'View', title: 'Split Editor Right', keybinding: 'CmdOrCtrl+\\', enabled: targets.hasActiveTab, run: targets.splitEditor },
-        { id: 'workbench.focusFirstEditorGroup', category: 'View', title: 'Focus First Editor Group', keybinding: 'CmdOrCtrl+1', recordRecent: false, run: () => { targets.focusEditorGroup(0); } },
-        { id: 'workbench.focusSecondEditorGroup', category: 'View', title: 'Focus Second Editor Group', keybinding: 'CmdOrCtrl+2', recordRecent: false, run: () => { if (!targets.focusEditorGroup(1)) { targets.splitEditor(); } } },
-        { id: 'workbench.trust.manage', category: 'Workspaces', title: 'Manage Workspace Trust', enabled: targets.hasFolder, run: targets.manageWorkspaceTrust },
-        { id: 'markdown.showPreviewToSide', category: 'Markdown', title: 'Open Preview to the Side', keybinding: 'CmdOrCtrl+K V', enabled: targets.canPreviewMarkdown, run: targets.openMarkdownPreview },
-        { id: 'workbench.files.action.compareWithSaved', category: 'File', title: 'Compare Active File with Saved', keybinding: 'CmdOrCtrl+K D', enabled: targets.hasActiveEditor, run: targets.compareWithSaved },
-        { id: 'markdown.showPreview', category: 'Markdown', title: 'Open Preview', keybinding: 'CmdOrCtrl+Shift+V', enabled: targets.canPreviewMarkdown, run: targets.openMarkdownPreviewTab },
-        { id: 'editor.keep', category: 'View', title: 'Keep Editor', keybinding: 'CmdOrCtrl+K Enter', enabled: targets.hasActiveTab, run: targets.keepEditor },
-        { id: 'file.copyPath', category: 'File', title: 'Copy Path of Active File', enabled: targets.hasActiveTab, run: () => targets.copyActivePath('absolute') },
-        { id: 'file.copyRelativePath', category: 'File', title: 'Copy Relative Path of Active File', enabled: targets.hasActiveTab, run: () => targets.copyActivePath('relative') },
-        { id: 'file.revealInExplorer', category: 'File', title: 'Reveal Active File in Explorer', enabled: targets.hasActiveTab, run: targets.revealActiveFile },
-        { id: 'workbench.action.tasks.runTask', category: 'Tasks', title: 'Run Task', enabled: targets.hasFolder, run: targets.runTask },
-        { id: 'workbench.action.tasks.configureTaskRunner', category: 'Tasks', title: 'Configure Tasks', enabled: targets.hasFolder, run: targets.configureTasks },
-        { id: 'workbench.action.runCurrentFile', category: 'Run', title: 'Run Current File', keybinding: 'CmdOrCtrl+F5', enabled: targets.hasActiveEditor, run: targets.runCurrentFile },
-        { id: 'git.blame.toggleInline', category: 'Git', title: 'Toggle Inline Blame', run: targets.toggleInlineBlame },
-        { id: 'terminal.toggle', category: 'View', title: 'Toggle Terminal', ...menu('terminal.toggle'), run: targets.toggleTerminal },
-        { id: 'terminal.new', category: 'Terminal', title: 'Create New Terminal', ...menu('terminal.new'), run: targets.newTerminal },
+        { id: 'workbench.commandPalette', category: t('category.view'), title: t('command.workbench.commandPalette'), recordRecent: false, run: targets.openCommandPalette },
+        { id: 'workbench.quickOpen', category: t('category.go'), title: t('command.workbench.quickOpen'), recordRecent: false, run: targets.quickOpen },
+        { id: 'editor.goToSymbol', category: t('category.go'), title: t('command.editor.goToSymbol'), enabled: targets.hasActiveEditor, run: targets.goToSymbol },
+        { id: 'workbench.action.showAllSymbols', category: t('category.go'), title: t('command.workbench.action.showAllSymbols'), enabled: targets.hasFolder, recordRecent: false, run: targets.showAllSymbols },
+        { id: 'editor.goToLine', category: t('category.go'), title: t('command.editor.goToLine'), enabled: targets.hasActiveEditor, run: targets.goToLine },
+        { id: 'editor.formatDocument', category: t('category.editor'), title: t('command.editor.formatDocument'), enabled: targets.hasActiveEditor, run: targets.formatDocument },
+        { id: 'editor.changeIndentation', category: t('category.editor'), title: t('command.editor.changeIndentation'), enabled: targets.hasActiveEditor, run: targets.changeIndentation },
+        { id: 'editor.changeEndOfLine', category: t('category.editor'), title: t('command.editor.changeEndOfLine'), enabled: targets.hasActiveEditor, run: targets.changeEndOfLine },
+        { id: 'editor.changeLanguageMode', category: t('category.editor'), title: t('command.editor.changeLanguageMode'), enabled: targets.hasActiveEditor, run: targets.changeLanguageMode },
+        { id: 'workspace.openFolder', category: t('category.file'), title: t('command.workspace.openFolder'), run: targets.openFolder },
+        { id: 'file.newFile', category: t('category.file'), title: t('command.file.newFile'), enabled: targets.hasFolder, run: targets.newFile },
+        { id: 'file.newFolder', category: t('category.file'), title: t('command.file.newFolder'), enabled: targets.hasFolder, run: targets.newFolder },
+        { id: 'file.save', category: t('category.file'), title: t('command.file.save'), enabled: targets.canSave, run: targets.save },
+        { id: 'file.saveAll', category: t('category.file'), title: t('command.file.saveAll'), run: targets.saveAll },
+        // CI10 (#402): the file and editor basics every IDE has.
+        { id: 'file.saveAs', category: t('category.file'), title: t('command.file.saveAs'), enabled: targets.hasActiveEditor, run: targets.saveAs },
+        { id: 'file.revert', category: t('category.file'), title: t('command.file.revert'), enabled: targets.hasActiveEditor, run: targets.revertFile },
+        // CI9 (#401): File > Auto Save; the status bar shows it while it is on.
+        { id: 'file.toggleAutoSave', category: t('category.file'), title: t('command.file.toggleAutoSave'), run: targets.toggleAutoSave },
+        { id: 'help.startTour', category: t('category.help'), title: t('command.help.startTour'), run: targets.startTour },
+        { id: 'editor.reopenClosed', category: t('category.view'), title: t('command.editor.reopenClosed'), enabled: targets.hasFolder, run: targets.reopenClosedEditor },
+        { id: 'workspace.closeFolder', category: t('category.file'), title: t('command.workspace.closeFolder'), enabled: targets.hasFolder, run: targets.closeFolder },
+        { id: 'editor.toggleWordWrap', category: t('category.view'), title: t('command.editor.toggleWordWrap'), run: targets.toggleWordWrap },
+        { id: 'editor.toggleMinimap', category: t('category.view'), title: t('command.editor.toggleMinimap'), run: targets.toggleMinimap },
+        { id: 'editor.find', category: t('category.edit'), title: t('command.editor.find'), enabled: () => targets.hasActiveEditor() || targets.terminalHasFocus(), recordRecent: false, run: targets.find },
+        { id: 'editor.replace', category: t('category.edit'), title: t('command.editor.replace'), enabled: targets.hasActiveEditor, recordRecent: false, run: () => targets.editorAction('editor.action.startFindReplaceAction') },
+        { id: 'editor.toggleLineComment', category: t('category.edit'), title: t('command.editor.toggleLineComment'), enabled: targets.hasActiveEditor, run: () => targets.editorAction('editor.action.commentLine') },
+        { id: 'editor.toggleBlockComment', category: t('category.edit'), title: t('command.editor.toggleBlockComment'), enabled: targets.hasActiveEditor, run: () => targets.editorAction('editor.action.blockComment') },
+        { id: 'editor.close', category: t('category.view'), title: t('command.editor.close'), enabled: targets.hasActiveTab, run: targets.closeEditor },
+        { id: 'editor.closeOthers', category: t('category.view'), title: t('command.editor.closeOthers'), enabled: targets.hasActiveTab, run: () => targets.closeEditors('others') },
+        { id: 'editor.closeToTheRight', category: t('category.view'), title: t('command.editor.closeToTheRight'), enabled: targets.hasActiveTab, run: () => targets.closeEditors('right') },
+        { id: 'editor.closeSaved', category: t('category.view'), title: t('command.editor.closeSaved'), enabled: targets.hasEditors, run: () => targets.closeEditors('saved') },
+        { id: 'editor.closeAll', category: t('category.view'), title: t('command.editor.closeAll'), enabled: targets.hasEditors, run: () => targets.closeEditors('all') },
+        { id: 'editor.next', category: t('category.view'), title: t('command.editor.next'), enabled: targets.hasEditors, recordRecent: false, run: () => targets.cycleEditor(1) },
+        { id: 'editor.previous', category: t('category.view'), title: t('command.editor.previous'), enabled: targets.hasEditors, recordRecent: false, run: () => targets.cycleEditor(-1) },
+        { id: 'editor.splitRight', category: t('category.view'), title: t('command.editor.splitRight'), enabled: targets.hasActiveTab, run: targets.splitEditor },
+        { id: 'workbench.focusFirstEditorGroup', category: t('category.view'), title: t('command.workbench.focusFirstEditorGroup'), recordRecent: false, run: () => { targets.focusEditorGroup(0); } },
+        { id: 'workbench.focusSecondEditorGroup', category: t('category.view'), title: t('command.workbench.focusSecondEditorGroup'), recordRecent: false, run: () => { if (!targets.focusEditorGroup(1)) { targets.splitEditor(); } } },
+        { id: 'workbench.trust.manage', category: t('category.workspaces'), title: t('command.workbench.trust.manage'), enabled: targets.hasFolder, run: targets.manageWorkspaceTrust },
+        { id: 'markdown.showPreviewToSide', category: t('category.markdown'), title: t('command.markdown.showPreviewToSide'), enabled: targets.canPreviewMarkdown, run: targets.openMarkdownPreview },
+        { id: 'workbench.files.action.compareWithSaved', category: t('category.file'), title: t('command.workbench.files.action.compareWithSaved'), enabled: targets.hasActiveEditor, run: targets.compareWithSaved },
+        { id: 'markdown.showPreview', category: t('category.markdown'), title: t('command.markdown.showPreview'), enabled: targets.canPreviewMarkdown, run: targets.openMarkdownPreviewTab },
+        { id: 'editor.keep', category: t('category.view'), title: t('command.editor.keep'), enabled: targets.hasActiveTab, run: targets.keepEditor },
+        { id: 'file.copyPath', category: t('category.file'), title: t('command.file.copyPath'), enabled: targets.hasActiveTab, run: () => targets.copyActivePath('absolute') },
+        { id: 'file.copyRelativePath', category: t('category.file'), title: t('command.file.copyRelativePath'), enabled: targets.hasActiveTab, run: () => targets.copyActivePath('relative') },
+        { id: 'file.revealInExplorer', category: t('category.file'), title: t('command.file.revealInExplorer'), enabled: targets.hasActiveTab, run: targets.revealActiveFile },
+        { id: 'workbench.action.tasks.runTask', category: t('category.tasks'), title: t('command.workbench.action.tasks.runTask'), enabled: targets.hasFolder, run: targets.runTask },
+        { id: 'workbench.action.tasks.configureTaskRunner', category: t('category.tasks'), title: t('command.workbench.action.tasks.configureTaskRunner'), enabled: targets.hasFolder, run: targets.configureTasks },
+        { id: 'workbench.action.runCurrentFile', category: t('category.run'), title: t('command.workbench.action.runCurrentFile'), enabled: targets.hasActiveEditor, run: targets.runCurrentFile },
+        { id: 'git.blame.toggleInline', category: t('category.git'), title: t('command.git.blame.toggleInline'), run: targets.toggleInlineBlame },
+        { id: 'terminal.toggle', category: t('category.view'), title: t('command.terminal.toggle'), run: targets.toggleTerminal },
+        { id: 'terminal.new', category: t('category.terminal'), title: t('command.terminal.new'), run: targets.newTerminal },
         // #286: Ctrl+F belongs to the terminal only while it has focus; elsewhere the key is left to Monaco's own find.
-        { id: 'terminal.find', category: 'Terminal', title: 'Find in Terminal', keybinding: 'CmdOrCtrl+F', enabled: targets.terminalHasFocus, recordRecent: false, run: targets.findInTerminal },
-        { id: 'terminal.closePanel', category: 'Terminal', title: 'Close Terminal Panel', run: targets.closeTerminalPanel },
-        { id: 'workbench.problems.show', category: 'View', title: 'Show Problems', keybinding: 'CmdOrCtrl+Shift+M', run: targets.showProblems },
-        { id: 'workbench.output.show', category: 'View', title: 'Show Output', keybinding: 'CmdOrCtrl+Shift+U', run: targets.showOutput },
-        { id: 'view.showExplorer', category: 'View', title: 'Show Explorer', keybinding: 'CmdOrCtrl+Shift+E', run: () => targets.showView('explorer') },
-        { id: 'search.show', category: 'View', title: 'Search in Files', keybinding: 'CmdOrCtrl+Shift+F', enabled: targets.hasFolder, run: targets.showSearch },
-        { id: 'view.toggleSideBar', category: 'View', title: 'Toggle Side Bar Visibility', ...menu('view.toggleSideBar'), run: targets.toggleSideBar },
-        { id: 'view.togglePanel', category: 'View', title: 'Toggle Panel Visibility', ...menu('view.togglePanel'), run: targets.togglePanel },
-        { id: 'view.toggleMaximizedPanel', category: 'View', title: 'Toggle Maximized Panel', enabled: targets.hasPanel, run: targets.toggleMaximizedPanel },
-        { id: 'view.toggleZenMode', category: 'View', title: 'Toggle Zen Mode', keybinding: 'CmdOrCtrl+K Z', run: targets.toggleZenMode },
-        { id: 'view.resetLayout', category: 'View', title: 'Reset Layout', run: targets.resetLayout },
-        { id: 'workbench.openSettings', category: 'Preferences', title: 'Open Settings', ...menu('workbench.openSettings'), run: targets.openSettings },
-        { id: 'workbench.selectTheme', category: 'Preferences', title: 'Color Theme', keybinding: 'CmdOrCtrl+K CmdOrCtrl+T', run: targets.selectColorTheme },
-        { id: 'workbench.openKeybindings', category: 'Preferences', title: 'Open Keyboard Shortcuts', keybinding: 'CmdOrCtrl+K S', run: targets.openKeybindings },
-        { id: 'workbench.openFolderSettingsFile', category: 'Preferences', title: 'Open Folder Settings (JSON)', enabled: targets.hasFolder, run: targets.openFolderSettingsFile },
-        { id: 'view.showAnalysis', category: 'View', title: 'Show Analysis', run: () => targets.showView('analysis') },
-        { id: 'view.showXrScene', category: 'View', title: 'Show XR Scene', run: () => targets.showView('xr') },
-        { id: 'codexr.analyseProjectXrDeep', category: 'Code-XR', title: 'Analyse Project in XR (Deep)', enabled: targets.canAnalyse, run: () => targets.analyseProject('xr-deep') },
-        { id: 'codexr.analyseProjectLivePanelDeep', category: 'Code-XR', title: 'Analyse Project as LivePanel (Deep)', enabled: targets.canAnalyse, run: () => targets.analyseProject('livepanel-deep') },
-        { id: 'codexr.analyseFileXr', category: 'Code-XR', title: 'Analyse Active File in XR', enabled: targets.canAnalyseActiveFile, run: () => targets.analyseActiveFile('xr-file') },
-        { id: 'codexr.analyseFileLivePanel', category: 'Code-XR', title: 'Analyse Active File as LivePanel', enabled: targets.canAnalyseActiveFile, run: () => targets.analyseActiveFile('livepanel-file') },
-        { id: 'codexr.setUpPython', category: 'Code-XR', title: 'Set Up or Repair the Python Environment', run: targets.setUpPython },
-        { id: 'codexr.revealInScene', category: 'Code-XR', title: 'Reveal Active File in XR Scene', enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.revealActiveFileInScene },
-        { id: 'codexr.analyzeInScene', category: 'Code-XR', title: 'Analyze Active File in XR Scene', enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.analyzeActiveFileInScene },
-        { id: 'codexr.closeScene', category: 'Code-XR', title: 'Close the XR Scene', enabled: targets.hasScene, run: targets.closeScene },
+        { id: 'terminal.find', category: t('category.terminal'), title: t('command.terminal.find'), enabled: targets.terminalHasFocus, recordRecent: false, run: targets.findInTerminal },
+        { id: 'terminal.closePanel', category: t('category.terminal'), title: t('command.terminal.closePanel'), run: targets.closeTerminalPanel },
+        { id: 'workbench.problems.show', category: t('category.view'), title: t('command.workbench.problems.show'), run: targets.showProblems },
+        { id: 'workbench.output.show', category: t('category.view'), title: t('command.workbench.output.show'), run: targets.showOutput },
+        { id: 'view.showExplorer', category: t('category.view'), title: t('command.view.showExplorer'), run: () => targets.showView('explorer') },
+        { id: 'search.show', category: t('category.view'), title: t('command.search.show'), enabled: targets.hasFolder, run: targets.showSearch },
+        { id: 'view.toggleSideBar', category: t('category.view'), title: t('command.view.toggleSideBar'), run: targets.toggleSideBar },
+        { id: 'view.togglePanel', category: t('category.view'), title: t('command.view.togglePanel'), run: targets.togglePanel },
+        { id: 'view.toggleMaximizedPanel', category: t('category.view'), title: t('command.view.toggleMaximizedPanel'), enabled: targets.hasPanel, run: targets.toggleMaximizedPanel },
+        { id: 'view.toggleZenMode', category: t('category.view'), title: t('command.view.toggleZenMode'), run: targets.toggleZenMode },
+        { id: 'view.resetLayout', category: t('category.view'), title: t('command.view.resetLayout'), run: targets.resetLayout },
+        { id: 'workbench.openSettings', category: t('category.preferences'), title: t('command.workbench.openSettings'), run: targets.openSettings },
+        { id: 'workbench.selectTheme', category: t('category.preferences'), title: t('command.workbench.selectTheme'), run: targets.selectColorTheme },
+        { id: 'workbench.openKeybindings', category: t('category.preferences'), title: t('command.workbench.openKeybindings'), run: targets.openKeybindings },
+        { id: 'workbench.openFolderSettingsFile', category: t('category.preferences'), title: t('command.workbench.openFolderSettingsFile'), enabled: targets.hasFolder, run: targets.openFolderSettingsFile },
+        { id: 'workbench.configureDisplayLanguage', category: t('category.preferences'), title: t('command.workbench.configureDisplayLanguage'), run: targets.configureDisplayLanguage },
+        // #396: the Analysis and XR scene views became the Code-XR view; both commands land on its section.
+        { id: 'view.showAnalysis', category: t('category.view'), title: t('command.view.showAnalysis'), run: () => targets.showCodeXr('analyse') },
+        { id: 'view.showXrScene', category: t('category.view'), title: t('command.view.showXrScene'), run: () => targets.showCodeXr('scene') },
+        // #398: every analysis kind, from the one table the menus read too.
+        ...ANALYSIS_KINDS.map((kind: AnalysisKind): CommandDefinition => ({
+            id: ANALYSIS_KIND_INFO[kind].commandId,
+            category: t('category.codeXr'),
+            title: ANALYSIS_KIND_INFO[kind].label,
+            enabled: () => targets.canAnalyse(kind),
+            run: () => targets.analyse(kind),
+        })),
+        { id: 'codexr.setUpPython', category: t('category.codeXr'), title: t('command.codexr.setUpPython'), run: targets.setUpPython },
+        { id: 'codexr.revealInScene', category: t('category.codeXr'), title: t('command.codexr.revealInScene'), enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.revealActiveFileInScene },
+        { id: 'codexr.analyzeInScene', category: t('category.codeXr'), title: t('command.codexr.analyzeInScene'), enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.analyzeActiveFileInScene },
+        { id: 'codexr.closeScene', category: t('category.codeXr'), title: t('command.codexr.closeScene'), enabled: targets.hasScene, run: targets.closeScene },
+        // CI14 (#406): VS Code's keys for the views and tabs, and keybindings.json as text.
+        { id: 'view.showScm', category: t('category.view'), title: t('command.view.showScm'), run: () => targets.showView('scm') },
+        ...EDITOR_INDEX_COMMANDS.map((id, index): CommandDefinition => ({
+            id,
+            category: t('category.view'),
+            title: index === EDITOR_INDEX_COMMANDS.length - 1 ? t('command.editor.openLastInGroup') : t('command.editor.openAtIndex', { index: index + 1 }),
+            enabled: targets.hasEditors,
+            recordRecent: false,
+            run: () => targets.openEditorAtIndex(index === EDITOR_INDEX_COMMANDS.length - 1 ? -1 : index),
+        })),
+        { id: 'workbench.openKeybindingsFile', category: t('category.preferences'), title: t('command.workbench.openKeybindingsFile'), run: targets.openKeybindingsFile },
+        // Monaco's own actions, listed so they can be found and given other keys (Monaco listens for them).
+        ...EDITOR_COMMANDS.map(({ id, title }): CommandDefinition => ({
+            id,
+            category: t('category.editor'),
+            title,
+            enabled: targets.hasActiveEditor,
+            run: () => targets.editorAction(id),
+        })),
     ];
 }
 

@@ -10,10 +10,12 @@ function run(...actions: ShareAction[]): ShareView {
 
 describe('scene header labels', () => {
     it('names the analysis kind', () => {
-        assert.equal(analysisKindLabel('xr-deep'), 'XR · deep');
-        assert.equal(analysisKindLabel('livepanel-deep'), 'LivePanel · deep');
-        assert.equal(analysisKindLabel('xr-file'), 'XR · file');
-        assert.equal(analysisKindLabel('livepanel-file'), 'LivePanel · file');
+        assert.equal(analysisKindLabel('project-xr-deep'), 'XR · project, deep');
+        assert.equal(analysisKindLabel('project-livepanel-deep'), 'LivePanel · project, deep');
+        assert.equal(analysisKindLabel('directory-xr'), 'XR · folder');
+        assert.equal(analysisKindLabel('file-xr'), 'XR · file');
+        assert.equal(analysisKindLabel('file-livepanel'), 'LivePanel · file');
+        assert.equal(analysisKindLabel('dom'), 'DOM · file');
     });
 
     it('shows a root URL as its origin', () => {
