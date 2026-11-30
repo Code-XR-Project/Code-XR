@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentView, InstallDescription, InstallProgress } from '../../shared/agentSession.ts';
 
 /**
@@ -121,24 +122,24 @@ export function onboardingSteps(input: OnboardingInput): OnboardingStep[] {
     const steps: Omit<OnboardingStep, 'state'>[] = [
         {
             id: 'folder',
-            title: 'Open a project folder',
-            text: done.folder ? 'A folder is open. Agents work inside it, and only once you trust it.' : 'Agents read and change the files of the folder you open, nothing outside it.',
+            title: t('guide.step.folder'),
+            text: done.folder ? t('guide.step.folderDone') : t('guide.step.folderTodo'),
         },
         {
             id: 'agent',
-            title: 'Pick a coding agent',
+            title: t('guide.step.agent'),
             text: agent
-                ? `${agent.name} is ${agent.availability === 'ready' ? 'ready' : agent.local ? 'added' : 'installed'}.`
+                ? t(agent.availability === 'ready' ? 'guide.step.agentReady' : agent.local ? 'guide.step.agentAdded' : 'guide.step.agentInstalled', { name: agent.name })
                 : needsLogin
-                    ? 'Sign in to an agent with its own login: your subscription or API key stays with the vendor\'s tool.'
+                    ? t('guide.step.agentLogin')
                     : installed
-                        ? 'Check an agent to see whether it is ready.'
-                        : 'Install Claude Code, Codex or Gemini CLI (nothing is downloaded until you confirm), or use a model of your own with Add local model under Agents.',
+                        ? t('guide.step.agentCheck')
+                        : t('guide.step.agentInstall'),
         },
         {
             id: 'chat',
-            title: 'Start your first chat',
-            text: done.chat ? 'You have a chat. Open it from the Chats view.' : 'Ask the agent to explain, fix or build something in this project.',
+            title: t('guide.step.chat'),
+            text: done.chat ? t('guide.step.chatDone') : t('guide.step.chatTodo'),
         },
     ];
     let current = false;

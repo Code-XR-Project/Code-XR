@@ -5,6 +5,7 @@ import { electronAccelerator, isChord, isValidKeybinding, menuAccelerator } from
 import { defaultKeybindings, isMenuOwned } from '../shared/defaultKeybindings.ts';
 import { menuToggles, type MenuToggles } from '../shared/settings.ts';
 import { menuTemplate } from './menuTemplate.ts';
+import { t } from '../shared/i18n/i18n.ts';
 import { clearRecentFolders, openRecentFromMenu } from './workspace/workspaceWindows.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
 
@@ -27,18 +28,18 @@ async function showAbout(win: BrowserWindow | undefined): Promise<void> {
     if (aboutDependencies) {
         try {
             const described = await aboutDependencies.describe();
-            dependencies = `\n\nDependencies\n${described.text}`;
+            dependencies = `\n\n${t('about.dependencies')}\n${described.text}`;
             repairable = described.repairable;
         } catch (error) {
-            dependencies = `\n\nDependencies\nCould not be checked: ${String(error)}`;
+            dependencies = `\n\n${t('about.dependencies')}\n${t('about.dependenciesUnchecked', { error: String(error) })}`;
         }
     }
     const options = {
         type: 'info' as const,
-        title: 'About Code-XR IDE',
+        title: t('menu.about'),
         message: `Code-XR IDE ${app.getVersion()}`,
-        detail: `${versions}${dependencies}\n\nLicensed under GPL-3.0.`,
-        buttons: repairable ? ['OK', 'Install missing dependencies'] : ['OK'],
+        detail: `${versions}${dependencies}\n\n${t('about.license')}`,
+        buttons: repairable ? [t('dialog.ok'), t('about.installMissing')] : [t('dialog.ok')],
         defaultId: 0,
         cancelId: 0,
         noLink: true,
@@ -94,6 +95,11 @@ export function setMenuToggles(next: MenuToggles): void {
     reinstall();
 }
 
+/** CI13 (#405): draws the menu again, in the display language now in force. */
+export function reinstallApplicationMenu(): void {
+    reinstall();
+}
+
 function reinstall(): void {
     if (lastMenu) {
         installApplicationMenu(lastMenu.isDevelopment, lastMenu.recentFolders);
@@ -144,12 +150,12 @@ export function installApplicationMenu(isDevelopment: boolean, recentFolders: re
         help: [
             {
                 // #20: the only way an update check happens unasked is the opt-in setting.
-                label: 'Check for Updates...',
+                label: t('menu.checkForUpdates'),
                 click: (_item, win) => void checkForUpdates(win instanceof BrowserWindow ? win : undefined, { manual: true }),
             },
             { type: 'separator' },
             {
-                label: 'About Code-XR IDE',
+                label: t('menu.about'),
                 // #161: the dependencies and their state, with a way to install what is missing.
                 click: (_item, win) => void showAbout(win instanceof BrowserWindow ? win : undefined),
             },
@@ -160,7 +166,7 @@ export function installApplicationMenu(isDevelopment: boolean, recentFolders: re
 
 function recentSubmenu(folders: readonly string[]): MenuItemConstructorOptions[] {
     if (folders.length === 0) {
-        return [{ label: 'No Recent Folders', enabled: false }];
+        return [{ label: t('menu.noRecentFolders'), enabled: false }];
     }
     return [
         ...folders.map((folder): MenuItemConstructorOptions => ({
@@ -171,7 +177,7 @@ function recentSubmenu(folders: readonly string[]): MenuItemConstructorOptions[]
             },
         })),
         { type: 'separator' },
-        { label: 'Clear Recently Opened', click: () => void clearRecentFolders() },
+        { label: t('menu.clearRecent'), click: () => void clearRecentFolders() },
     ];
 }
 

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi, SceneInfo } from '../../shared/api.ts';
 import type { CodeXrViewApi, SceneModes } from '../../shared/codexr.ts';
 import { el } from '../dom.ts';
@@ -33,39 +34,39 @@ export function createSceneSection(
         sharingAllowed(): boolean;
     },
 ): SceneSection {
-    const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'codexr-scene-empty' }, text: 'No scene is open. Analyse the project above: its scene opens beside the code.' });
+    const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'codexr-scene-empty' }, text: t('scene.empty') });
 
     const kind = el('span', { className: 'codexr-chip', attrs: { 'data-testid': 'codexr-scene-kind' } });
     const title = el('span', { className: 'codexr-row-name', attrs: { 'data-testid': 'codexr-scene-title' } });
     const files = el('span', { className: 'codexr-row-detail muted', attrs: { 'data-testid': 'codexr-scene-files' } });
     const local = el('span', { className: 'codexr-address-value', attrs: { 'data-testid': 'codexr-scene-local' } });
     const publicUrl = el('span', { className: 'codexr-address-value', attrs: { 'data-testid': 'codexr-scene-public' } });
-    const publicLine = el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label muted', text: 'Shared' }), publicUrl]);
+    const publicLine = el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label muted', text: t('scene.shared') }), publicUrl]);
 
     const mode = el('select', { className: 'settings-select codexr-scene-mode', attrs: { id: 'codexr-scene-mode', 'data-testid': 'codexr-scene-mode' } });
     const modeField = el('div', { className: 'codexr-field' }, [
-        el('label', { className: 'codexr-field-label', text: 'Analysis', attrs: { for: 'codexr-scene-mode' } }),
+        el('label', { className: 'codexr-field-label', text: t('scene.analysis'), attrs: { for: 'codexr-scene-mode' } }),
         mode,
-        el('p', { className: 'muted small codexr-field-help', text: 'Switches the scene for everyone in it, as its own Analyses menu does.' }),
+        el('p', { className: 'muted small codexr-field-help', text: t('scene.analysisHelp') }),
     ]);
 
     const button = (text: string, testId: string, titleText: string): HTMLButtonElement =>
         el('button', { className: 'secondary-button', text, attrs: { type: 'button', title: titleText, 'data-testid': testId } });
-    const enter = button('Enter XR', 'codexr-scene-enter-xr', 'Enter the scene on a headset connected to this computer');
-    const browser = button('Open in browser', 'codexr-scene-open-browser', 'Open the scene in your browser');
-    const headsetToggle = button('On a headset', 'codexr-scene-on-headset', 'The address and QR code a standalone headset opens');
+    const enter = button(t('scene.enterXr'), 'codexr-scene-enter-xr', t('scene.enterXrTitle'));
+    const browser = button(t('codexr.openInBrowser'), 'codexr-scene-open-browser', t('scene.openInBrowserTitle'));
+    const headsetToggle = button(t('scene.onHeadset'), 'codexr-scene-on-headset', t('scene.onHeadsetTitle'));
     headsetToggle.setAttribute('aria-expanded', 'false');
     headsetToggle.setAttribute('aria-controls', 'codexr-scene-headset');
-    const share = button('Share', 'codexr-scene-share', 'Share the scene beyond this computer through a Cloudflare quick tunnel');
-    const stop = button('Stop sharing', 'codexr-scene-stop-sharing', 'Stop sharing and revoke remote sessions');
-    const reveal = button('Reveal active file', 'codexr-scene-reveal', 'Mark the file open in the editor in the scene');
-    const close = button('Close scene', 'codexr-scene-close', 'Close the scene (its server keeps running)');
+    const share = button(t('scene.share'), 'codexr-scene-share', t('scene.shareTitle'));
+    const stop = button(t('scene.stopSharing'), 'codexr-scene-stop-sharing', t('scene.stopSharingTitle'));
+    const reveal = button(t('scene.revealActive'), 'codexr-scene-reveal', t('scene.revealActiveTitle'));
+    const close = button(t('scene.close'), 'codexr-scene-close', t('scene.closeTitle'));
     const note = el('p', { className: 'muted small codexr-field-help', attrs: { role: 'status', 'data-testid': 'codexr-scene-note' } });
     const headset = el('div', { className: 'codexr-headset', attrs: { id: 'codexr-scene-headset', 'data-testid': 'codexr-scene-headset' } });
 
     const body = el('div', { className: 'env-body codexr-scene', attrs: { 'data-testid': 'codexr-scene' } }, [
         el('div', { className: 'codexr-scene-head' }, [kind, title, files]),
-        el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label muted', text: 'Local' }), local]),
+        el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label muted', text: t('scene.local') }), local]),
         publicLine,
         modeField,
         el('div', { className: 'env-actions' }, [enter, browser, headsetToggle]),
@@ -116,9 +117,9 @@ export function createSceneSection(
         const allowed = hooks.sharingAllowed();
         share.hidden = !controls.shareVisible;
         // The side bar is narrow: the header's longer label only while the tunnel starts.
-        share.textContent = shareView.status === 'starting' ? controls.shareLabel : 'Share';
+        share.textContent = shareView.status === 'starting' ? controls.shareLabel : t('scene.share');
         share.disabled = controls.shareDisabled || !allowed;
-        share.title = allowed ? 'Share the scene beyond this computer through a Cloudflare quick tunnel' : 'Cross-network connections are off (Settings).';
+        share.title = allowed ? t('scene.shareTitle') : t('scene.shareOff');
         stop.hidden = !controls.stopVisible;
         stop.disabled = controls.stopDisabled;
         publicLine.hidden = controls.publicUrl === null;
@@ -152,7 +153,7 @@ export function createSceneSection(
             headset.replaceChildren(...(link
                 ? [
                     qrSvg(link, 'codexr-scene-headset-qr'),
-                    el('p', { className: 'muted small', text: 'On the headset, scan this code or type the link, then enter the pairing code this window shows.' }),
+                    el('p', { className: 'muted small', text: t('scene.headsetHelp') }),
                     el('p', { className: 'codexr-address-value', text: link, attrs: { title: link } }),
                 ]
                 : [el('p', { className: 'muted small', text: 'A standalone headset needs an address it can reach: share the scene, and the code to scan appears here.' })]));

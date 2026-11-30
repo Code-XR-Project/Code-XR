@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi, KeybindingsReport } from '../../shared/api.ts';
 import { vscodeKeybinding, withCommandKey, withCommandReset, withKeyAdded, withKeyRemoved, type UserKeybinding } from '../../shared/keybindings.ts';
 import { strokeFromEvent, type KeyPlatform } from '../commands/keybindings.ts';
@@ -68,18 +69,18 @@ export function createKeybindingsView(
 
     const search = el('input', {
         className: 'search-input settings-filter',
-        attrs: { type: 'search', placeholder: 'Search by name, command ID or key', 'aria-label': 'Search keybindings', 'data-testid': 'keybindings-filter', spellcheck: 'false' },
+        attrs: { type: 'search', placeholder: t('keybindings.search'), 'aria-label': t('keybindings.searchLabel'), 'data-testid': 'keybindings-filter', spellcheck: 'false' },
     });
     const recordKeys = el('button', {
         className: 'icon-button',
-        attrs: { type: 'button', title: 'Record Keys: search by pressing a key', 'aria-label': 'Record Keys', 'aria-pressed': 'false', 'data-testid': 'keybindings-record-search' },
+        attrs: { type: 'button', title: t('keybindings.recordKeysTitle'), 'aria-label': t('keybindings.recordKeys'), 'aria-pressed': 'false', 'data-testid': 'keybindings-record-search' },
     }, [icon(KEYBOARD)]);
     const openJson = el('button', {
         className: 'icon-button',
-        attrs: { type: 'button', title: 'Open Keyboard Shortcuts (JSON)', 'aria-label': 'Open Keyboard Shortcuts (JSON)', 'data-testid': 'keybindings-open-json' },
+        attrs: { type: 'button', title: t('command.workbench.openKeybindingsFile'), 'aria-label': t('command.workbench.openKeybindingsFile'), 'data-testid': 'keybindings-open-json' },
     }, [icon(JSON_FILE)]);
     openJson.addEventListener('click', () => hooks.openJson());
-    const back = el('button', { className: 'link-button', text: 'Settings', attrs: { type: 'button', 'data-testid': 'keybindings-back' } });
+    const back = el('button', { className: 'link-button', text: t('keybindings.back'), attrs: { type: 'button', 'data-testid': 'keybindings-back' } });
     back.addEventListener('click', () => hooks.openSettings());
     const fileNote = el('p', { className: 'muted small settings-scope-note', attrs: { 'data-testid': 'keybindings-file' } });
     const count = el('p', { className: 'muted small settings-scope-note', attrs: { 'data-testid': 'keybindings-count', role: 'status' } });
@@ -87,7 +88,7 @@ export function createKeybindingsView(
     const list = el('div', { className: 'settings-list keybindings-list', attrs: { 'data-testid': 'keybindings-list' } });
 
     container.replaceChildren(
-        el('h2', { className: 'side-bar-title', text: 'Keyboard Shortcuts' }),
+        el('h2', { className: 'side-bar-title', text: t('keybindings.title') }),
         el('div', { className: 'settings-head' }, [
             el('div', { className: 'keybindings-search' }, [search, recordKeys, openJson]),
             fileNote,
@@ -112,7 +113,7 @@ export function createKeybindingsView(
         recordKeys.setAttribute('aria-pressed', String(on));
         recordKeys.classList.toggle('is-active', on);
         search.toggleAttribute('data-keybinding-recorder', on);
-        search.placeholder = on ? 'Press a key or a chord (Escape stops)' : 'Search by name, command ID or key';
+        search.placeholder = on ? t('keybindings.recording') : t('keybindings.search');
         searchRecorder.clear();
         search.value = '';
         filter = '';
@@ -161,14 +162,14 @@ export function createKeybindingsView(
             recordKeys.setAttribute('aria-pressed', 'false');
             recordKeys.classList.remove('is-active');
             search.removeAttribute('data-keybinding-recorder');
-            search.placeholder = 'Search by name, command ID or key';
+            search.placeholder = t('keybindings.search');
             hooks.onRecording(recording !== null);
         }
     });
 
     function save(entries: UserKeybinding[], what: string): void {
         api.update(entries).then(show, (error: unknown) => {
-            hooks.onError(`Could not change ${what}: ${String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`);
+            hooks.onError(t('keybindings.couldNotChange', { what, error: String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') }));
             render();
         });
     }
@@ -201,14 +202,14 @@ export function createKeybindingsView(
             className: 'settings-input keybinding-recorder',
             attrs: {
                 type: 'text', readonly: '', 'data-keybinding-recorder': '', 'data-testid': 'keybinding-recorder',
-                'aria-label': `${mode === 'add' ? 'Another' : 'New'} key for ${row.label}`, placeholder: 'Press the keys, then Enter',
+                'aria-label': mode === 'add' ? t('keybindings.anotherKeyFor', { name: row.label }) : t('keybindings.newKeyFor', { name: row.label }), placeholder: t('keybindings.pressKeys'),
             },
         });
         const hint = el('p', {
             className: 'muted small settings-description',
             text: mode === 'add'
-                ? 'Adds a key; the command keeps the ones it has. Enter saves, Escape cancels. Press a second key for a chord.'
-                : 'Replaces the command\'s keys. Enter saves, Escape cancels. Press a second key for a chord.',
+                ? t('keybindings.addHint')
+                : t('keybindings.replaceHint'),
         });
         const conflict = el('p', { className: 'settings-note small keybinding-conflict', attrs: { 'data-testid': 'keybinding-conflict', role: 'status' } });
         const update = (): void => {
@@ -217,7 +218,7 @@ export function createKeybindingsView(
             const others = value === null ? [] : conflictsOf(source, row.id, value, platform);
             conflict.textContent = others.length === 0
                 ? ''
-                : `${others.length === 1 ? '1 command has' : `${others.length} commands have`} this key and will lose it: ${others.map(commandLabel).join(', ')}.`;
+                : others.length === 1 ? t('keybindings.conflictOne', { list: others.map(commandLabel).join(', ') }) : t('keybindings.conflictMany', { count: others.length, list: others.map(commandLabel).join(', ') });
         };
         input.addEventListener('keydown', (event) => {
             event.preventDefault();
@@ -279,27 +280,27 @@ export function createKeybindingsView(
         if (recording?.id === row.id) {
             return recorderRow(row, recording.mode);
         }
-        const change = iconButton(EDIT, row.keys.length === 0 ? 'Add keybinding' : 'Change keybinding', row, 'keybinding-change', () => startRecording(row.id, 'change'));
-        const add = iconButton(ADD, 'Add another keybinding', row, 'keybinding-add', () => startRecording(row.id, 'add'));
+        const change = iconButton(EDIT, row.keys.length === 0 ? t('keybindings.add') : t('keybindings.change'), row, 'keybinding-change', () => startRecording(row.id, 'change'));
+        const add = iconButton(ADD, t('keybindings.addAnother'), row, 'keybinding-add', () => startRecording(row.id, 'add'));
         add.hidden = row.keys.length === 0;
-        const remove = iconButton(REMOVE, 'Remove all keybindings', row, 'keybinding-remove', () => save(withCommandKey(report.entries, row.id, null, row.defaults.length > 0), row.label));
+        const remove = iconButton(REMOVE, t('keybindings.removeAll'), row, 'keybinding-remove', () => save(withCommandKey(report.entries, row.id, null, row.defaults.length > 0), row.label));
         remove.hidden = row.keys.length === 0;
-        const reset = iconButton(RESET, 'Reset keybinding', row, 'keybinding-reset', () => save(withCommandReset(report.entries, row.id, row.defaults, platform), row.label));
+        const reset = iconButton(RESET, t('keybindings.reset'), row, 'keybinding-reset', () => save(withCommandReset(report.entries, row.id, row.defaults, platform), row.label));
         reset.hidden = !row.modified;
         // Each key: the key, where it comes from (built in or the user's) and a button that removes that key alone.
         const keys = row.keys.length === 0
-            ? [el('span', { className: 'muted small', text: 'No key' })]
+            ? [el('span', { className: 'muted small', text: t('keybindings.noKey') })]
             : row.keys.map((key, index) => {
                 const label = row.labels[index] ?? key;
                 const user = row.sources[index] === 'user';
                 const drop = el('button', {
                     className: 'icon-button keybinding-drop',
-                    attrs: { type: 'button', title: `Remove ${label}`, 'aria-label': `Remove ${label} from ${row.label}`, 'data-testid': 'keybinding-remove-key' },
+                    attrs: { type: 'button', title: t('keybindings.removeKey', { key: label }), 'aria-label': t('keybindings.removeKeyFrom', { key: label, name: row.label }), 'data-testid': 'keybinding-remove-key' },
                 }, [icon(REMOVE)]);
                 drop.addEventListener('click', () => save(withKeyRemoved(report.entries, row.id, key, row.defaults, platform), row.label));
                 return el('span', { className: user ? 'keybinding-key is-user' : 'keybinding-key', attrs: { 'data-key': key } }, [
                     el('kbd', { className: 'quick-input-key', text: label }),
-                    el('span', { className: 'keybinding-source small', text: user ? 'User' : 'Default', attrs: { 'data-testid': 'keybinding-source' } }),
+                    el('span', { className: 'keybinding-source small', text: user ? t('keybindings.user') : t('keybindings.default'), attrs: { 'data-testid': 'keybinding-source' } }),
                     drop,
                 ]);
             });
@@ -312,8 +313,8 @@ export function createKeybindingsView(
 
     function render(): void {
         fileNote.textContent = report.file
-            ? 'Yours, in every folder. Stored in keybindings.json, in VS Code\'s format.'
-            : 'Yours, in every folder.';
+            ? t('keybindings.fileNote')
+            : t('keybindings.fileNoteMemory');
         fileNote.title = report.file ?? '';
         errors.replaceChildren(...report.errors.map((message) => el('p', { className: 'settings-error small', text: message })));
         const rows = keybindingRows(source, filter, hooks.formatKey, platform);
@@ -321,9 +322,9 @@ export function createKeybindingsView(
             stopRecording();
         }
         const total = source.list().length;
-        count.textContent = rows.length === total ? `${total} commands` : `${rows.length} of ${total} commands`;
+        count.textContent = rows.length === total ? t('keybindings.countAll', { total }) : t('keybindings.countSome', { shown: rows.length, total });
         list.replaceChildren(...(rows.length === 0
-            ? [el('p', { className: 'muted side-note', text: typeof filter === 'string' ? 'No command matches.' : 'No command has this key.' })]
+            ? [el('p', { className: 'muted side-note', text: typeof filter === 'string' ? t('keybindings.noMatch') : t('keybindings.noKeyMatch') })]
             : rows.map(renderRow)));
     }
 

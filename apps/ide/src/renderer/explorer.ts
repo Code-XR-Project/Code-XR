@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/i18n.ts';
 import type { CodeXRApi, DirEntry, WorkspaceInfo } from '../shared/api.ts';
 import { el, fileIcon, icon } from './dom.ts';
 import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
@@ -91,17 +92,17 @@ export function createExplorer(
         confirmOpenRecent?(): boolean;
     },
 ): Explorer {
-    const title = el('h2', { className: 'side-bar-title', text: 'Explorer' });
+    const title = el('h2', { className: 'side-bar-title', text: t('view.explorer') });
     const actionButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
         const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
         button.addEventListener('click', run);
         return button;
     };
     const actions = el('div', { className: 'side-bar-actions' }, [
-        actionButton('New File…', NEW_FILE, 'new-file', () => void createEntry('file')),
-        actionButton('New Folder…', NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
-        actionButton('Refresh Explorer', REFRESH, 'explorer-refresh', () => void refreshAll()),
-        actionButton('Collapse Folders in Explorer', COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
+        actionButton(t('explorer.newFile'), NEW_FILE, 'new-file', () => void createEntry('file')),
+        actionButton(t('explorer.newFolder'), NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
+        actionButton(t('explorer.refresh'), REFRESH, 'explorer-refresh', () => void refreshAll()),
+        actionButton(t('explorer.collapseAll'), COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
     ]);
     actions.hidden = true;
     const header = el('div', { className: 'side-bar-header' }, [title, actions]);
@@ -131,7 +132,7 @@ export function createExplorer(
     });
 
     const openButton = (): HTMLButtonElement => {
-        const button = el('button', { className: 'primary-button', text: 'Open Folder…', attrs: { type: 'button', 'data-testid': 'open-folder' } });
+        const button = el('button', { className: 'primary-button', text: t('explorer.openFolder'), attrs: { type: 'button', 'data-testid': 'open-folder' } });
         button.addEventListener('click', openFolder);
         return button;
     };
@@ -374,8 +375,8 @@ export function createExplorer(
         clipboard = null;
         actions.hidden = !workspace;
         if (!workspace) {
-            title.textContent = 'Explorer';
-            body.replaceChildren(el('p', { className: 'muted', text: 'No folder opened.' }), openButton());
+            title.textContent = t('view.explorer');
+            body.replaceChildren(el('p', { className: 'muted', text: t('explorer.noFolder') }), openButton());
             void showRecent();
             return;
         }
@@ -383,7 +384,7 @@ export function createExplorer(
         title.title = workspace.root;
         const root = await loadChildren('', 1);
         root.className = 'tree';
-        root.setAttribute('aria-label', `Files of ${workspace.name}`);
+        root.setAttribute('aria-label', t('explorer.filesOf', { name: workspace.name }));
         root.setAttribute('data-testid', 'explorer-tree');
         root.addEventListener('click', (event) => {
             if ((event.target as HTMLElement).tagName === 'INPUT') {
@@ -404,7 +405,7 @@ export function createExplorer(
         const first = root.querySelector<HTMLElement>('[role="treeitem"]');
         first?.setAttribute('tabindex', '0');
         if (!first) {
-            body.append(el('p', { className: 'muted', text: 'This folder is empty.' }));
+            body.append(el('p', { className: 'muted', text: t('explorer.emptyFolder') }));
         }
         callbacks.onExpandedChange?.();
     }
@@ -420,7 +421,7 @@ export function createExplorer(
         if (tree || folders.length === 0) {
             return;
         }
-        const list = el('ul', { className: 'recent-list', attrs: { 'aria-label': 'Recent folders', 'data-testid': 'recent-folders' } });
+        const list = el('ul', { className: 'recent-list', attrs: { 'aria-label': t('explorer.recentFolders'), 'data-testid': 'recent-folders' } });
         for (const folder of folders) {
             const name = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
             const button = el('button', { className: 'recent-item', attrs: { type: 'button', title: folder } }, [
@@ -441,7 +442,7 @@ export function createExplorer(
             });
             list.append(el('li', {}, [button]));
         }
-        body.append(el('h3', { className: 'side-bar-subtitle', text: 'Recent' }), list);
+        body.append(el('h3', { className: 'side-bar-subtitle', text: t('explorer.recent') }), list);
     }
 
     function selectedNode(): TreeNode | undefined {
@@ -497,7 +498,7 @@ export function createExplorer(
         row.style.paddingLeft = `${4 + (level - 1) * 12}px`;
         const placeholder = el('li', { attrs: { role: 'none' } }, [row]);
         group.prepend(placeholder);
-        const name = await askName(row, '', kind === 'directory' ? 'New folder name' : 'New file name');
+        const name = await askName(row, '', kind === 'directory' ? t('explorer.newFolderName') : t('explorer.newFileName'));
         placeholder.remove();
         if (!name) {
             return;

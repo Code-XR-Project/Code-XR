@@ -210,7 +210,7 @@ describe('guided tour: strings and wiring (CI12)', () => {
     it('is a menu command and a setting the smoke run turns off', () => {
         assert.ok((IDE_COMMANDS as readonly string[]).includes('help.startTour'));
         const template = readFileSync(new URL('../src/main/menuTemplate.ts', import.meta.url), 'utf8');
-        assert.match(template, /command\('Start the Guided Tour', 'help\.startTour'\)/);
+        assert.match(template, /command\(t\('menu\.startTour'\), 'help\.startTour'\)/);
         assert.equal(SETTINGS.find((setting) => setting.key === 'workbench.welcomeTour')?.default, true);
         const main = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
         assert.match(main, /'workbench\.welcomeTour': false/);

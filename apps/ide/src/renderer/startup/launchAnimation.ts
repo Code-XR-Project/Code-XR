@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { ProgressEvent } from '../../shared/api.ts';
 import { el } from '../dom.ts';
 import {
@@ -102,7 +103,7 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
     const host = options.host ?? document.body;
     const canvas = el('canvas', { className: 'launch-canvas', attrs: { 'aria-hidden': 'true' } });
     const mark = el('div', { className: 'launch-mark', attrs: { 'aria-hidden': 'true' } });
-    const step = el('span', { className: 'launch-step', text: 'Starting the analysis...', attrs: { 'data-testid': 'launch-step' } });
+    const step = el('span', { className: 'launch-step', text: t('launch.starting'), attrs: { 'data-testid': 'launch-step' } });
     const percent = el('span', { className: 'launch-percent', attrs: { 'data-testid': 'launch-percent' } });
     const file = el('span', { className: 'launch-file' });
     const fill = el('div', { className: 'launch-bar-fill' });
@@ -111,16 +112,16 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
     const announcement = el('p', { className: 'sr-only', attrs: { role: 'status' } });
     const topBlock = el('div', { className: 'launch-top' }, [
         mark,
-        el('p', { className: 'launch-eyebrow', text: 'Entering XR' }),
+        el('p', { className: 'launch-eyebrow', text: t('launch.eyebrow') }),
         title,
-        el('p', { className: 'launch-tagline', text: 'Building the city of your code' }),
+        el('p', { className: 'launch-tagline', text: t('launch.tagline') }),
     ]);
     const bottomBlock = el('div', { className: 'launch-bottom' }, [
         el('div', { className: 'launch-status' }, [step, file, percent]),
         bar,
         el('p', { className: 'launch-hint', attrs: { 'data-testid': 'launch-hint' } }, [
-            el('span', { className: 'launch-key', text: 'Press any key' }),
-            document.createTextNode(' or click to skip'),
+            el('span', { className: 'launch-key', text: t('launch.pressAnyKey') }),
+            document.createTextNode(t('launch.orClickToSkip')),
         ]),
     ]);
     const overlay = el('div', { className: 'launch-overlay', attrs: { 'data-testid': 'launch-animation', 'data-state': 'entering' } }, [
@@ -132,9 +133,9 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
     // One announcement, not one per progress tick.
     options.projectName.then((name) => {
         title.textContent = name;
-        announcement.textContent = `Analysing ${name} in XR. Press any key or click to skip.`;
+        announcement.textContent = t('launch.announce', { name });
     }, () => {
-        announcement.textContent = 'Analysing the project in XR. Press any key or click to skip.';
+        announcement.textContent = t('launch.announceProject');
     });
 
     const context = canvas.getContext('2d');
@@ -250,7 +251,7 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
         }
         if (event.done) {
             // Every file is measured: the whole city stands while the scene is generated, and no file is named any more.
-            setStep({ text: 'Generating the XR scene...', counted: lastStep?.counted ? { ...lastStep.counted, percent: 100, current: lastStep.counted.total, file: null } : null });
+            setStep({ text: t('launch.generating'), counted: lastStep?.counted ? { ...lastStep.counted, percent: 100, current: lastStep.counted.total, file: null } : null });
             currentFile = null;
             file.textContent = '';
             percent.textContent = '100%';
@@ -272,12 +273,12 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
             return;
         }
         if (!ok) {
-            step.textContent = 'The analysis did not finish';
+            step.textContent = t('launch.notFinished');
             startExit('fade');
             return;
         }
         finishedAt = performance.now();
-        step.textContent = 'Scene ready';
+        step.textContent = t('launch.ready');
         file.textContent = '';
         currentFile = null;
         percent.textContent = '100%';

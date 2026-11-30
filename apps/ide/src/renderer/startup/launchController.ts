@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi } from '../../shared/api.ts';
 import { playLaunchAnimation, type LaunchAnimation } from './launchAnimation.ts';
 import { shouldPlayLaunchAnimation } from './launchModel.ts';
@@ -43,7 +44,7 @@ export function createStartupAnimation(deps: {
                 return;
             }
             const animation = playLaunchAnimation({
-                projectName: deps.workspace.current().then((workspace) => workspace?.name ?? 'Your project'),
+                projectName: deps.workspace.current().then((workspace) => workspace?.name ?? t('launch.yourProject')),
                 files: deps.workspace.listFiles().then((list) => list.files, () => []),
                 logoUrl: codeXrLogoUrl,
                 reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,

@@ -1,3 +1,5 @@
+import { t } from '../../shared/i18n/i18n.ts';
+
 /**
  * The launch animation's model (#403): when it plays, how the analysis
  * progress reads, how the open folder becomes a city of buildings, where
@@ -82,7 +84,7 @@ export function readAnalysisStep(message: string | undefined): AnalysisStep | nu
     const rawFile = (match[4] ?? '').trim();
     const file = rawFile === '' || rawFile === 'Processing file...' ? null : baseName(rawFile);
     return {
-        text: `Analysing file ${Math.min(current, total)} of ${total}`,
+        text: t('launch.fileOf', { current: Math.min(current, total), total }),
         counted: { current: Math.min(current, total), total, percent, file },
     };
 }

@@ -170,6 +170,8 @@ export const IDE_COMMANDS = [
     'workbench.selectTheme',
     // CI9 (#401): File > Auto Save.
     'file.toggleAutoSave',
+    // CI13 (#405): File > Preferences > Display Language.
+    'workbench.configureDisplayLanguage',
     // CI10 (#402): the file and editor basics of the File, Edit and View menus.
     'file.saveAs', 'file.revert', 'editor.reopenClosed', 'workspace.closeFolder', 'editor.toggleWordWrap', 'editor.toggleMinimap',
     'editor.find', 'editor.replace', 'search.show', 'editor.toggleLineComment', 'editor.toggleBlockComment',
@@ -375,6 +377,8 @@ export interface CodeXRApi {
     readonly codexr: CodeXrViewApi;
     readonly app: {
         getInfo(): Promise<AppInfo>;
+        /** CI13 (#405): loads the window again in the display language the settings now choose. */
+        reloadWindow(): Promise<void>;
         /** Messages from the core (environment set up, a server stopped ...). */
         onNotification(listener: (notification: HostNotification) => void): Unsubscribe;
         /** Progress of long tasks (#153): the Python set-up steps, the language parsers... */
@@ -655,6 +659,7 @@ export interface SettingsReport extends SettingsSnapshot {
  */
 export const IPC_CHANNELS = {
     appGetInfo: 'codexr:app:get-info',
+    appReloadWindow: 'codexr:app:reload-window',
     workspaceOpenFolder: 'codexr:workspace:open-folder',
     workspaceCurrent: 'codexr:workspace:current',
     workspaceListDirectory: 'codexr:workspace:list-directory',

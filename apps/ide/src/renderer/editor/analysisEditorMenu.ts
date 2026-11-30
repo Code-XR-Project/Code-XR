@@ -3,7 +3,7 @@ import { MenuId, MenuRegistry } from 'monaco-editor/platform/actions/common/acti
 import { CommandsRegistry } from 'monaco-editor/platform/commands/common/commands.js';
 import { ContextKeyExpr } from 'monaco-editor/platform/contextkey/common/contextkey.js';
 import { ANALYSIS_KIND_INFO, ANALYSIS_KINDS, kindAppliesTo, type AnalysisKind } from '../../shared/analysisKinds.ts';
-import { ANALYSIS_SUBMENU_LABEL, pathForKind, runLastLabel } from '../analysisMenu.ts';
+import { analysisSubmenuLabel, pathForKind, runLastLabel } from '../analysisMenu.ts';
 
 /**
  * #398: the analyses in the editor's own (Monaco) context menu, as the
@@ -74,7 +74,7 @@ function register(hooks: AnalysisEditorMenuHooks): void {
             when: ContextKeyExpr.and(ContextKeyExpr.has(appliesKey(kind)), ContextKeyExpr.equals(LAST_KIND, kind)),
         });
     });
-    MenuRegistry.appendMenuItem(MenuId.EditorContext, { submenu, title: ANALYSIS_SUBMENU_LABEL, group: 'codexr', order: 11 });
+    MenuRegistry.appendMenuItem(MenuId.EditorContext, { submenu, title: analysisSubmenuLabel(), group: 'codexr', order: 11 });
 }
 
 export function installAnalysisEditorMenu(hooks: AnalysisEditorMenuHooks): AnalysisEditorMenu {

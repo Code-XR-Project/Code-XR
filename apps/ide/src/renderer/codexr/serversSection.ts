@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXrViewApi, ParticipantInfo, ServerAction, ServerInfo, ServersSnapshot } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
 import { showContextMenu } from '../contextMenu.ts';
@@ -40,10 +41,10 @@ export function createServersSection(
         rightInset(): number;
     },
 ): ServersSection {
-    const stopAll = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Stop all servers', 'aria-label': 'Stop all servers', 'data-testid': 'servers-stop-all' } }, [icon(STOP_ICON)]);
+    const stopAll = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('servers.stopAll'), 'aria-label': t('servers.stopAll'), 'data-testid': 'servers-stop-all' } }, [icon(STOP_ICON)]);
     section.actions.append(stopAll);
     const list = el('ul', { className: 'codexr-list', attrs: { 'data-testid': 'servers-list' } });
-    const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'servers-empty' }, text: 'No server is running. Analyse the project: each analysis is served by its own local server.' });
+    const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'servers-empty' }, text: t('servers.empty') });
     section.body.replaceChildren(list, empty);
 
     let servers: ServerInfo[] = [];
@@ -125,9 +126,9 @@ export function createServersSection(
             render();
         });
         const count = el('span', { className: 'codexr-count', text: userCountLabel(participants.length), attrs: { 'data-testid': 'server-user-count', title: `${userCountLabel(participants.length)} connected` } });
-        const openButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Open in browser', 'aria-label': 'Open in browser', 'data-testid': 'server-open' } }, [icon(OPEN_ICON)]);
+        const openButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('codexr.openInBrowser'), 'aria-label': t('codexr.openInBrowser'), 'data-testid': 'server-open' } }, [icon(OPEN_ICON)]);
         openButton.addEventListener('click', () => act(server, 'open-browser'));
-        const copyButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Copy local address', 'aria-label': 'Copy local address', 'data-testid': 'server-copy-local' } }, [icon(COPY_ICON)]);
+        const copyButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('servers.copyLocal'), 'aria-label': t('servers.copyLocal'), 'data-testid': 'server-copy-local' } }, [icon(COPY_ICON)]);
         copyButton.addEventListener('click', () => act(server, 'copy-local'));
         const more = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'More actions', 'aria-label': `More actions for ${server.name}`, 'aria-haspopup': 'menu', 'data-testid': 'server-more' } }, [icon(MORE_ICON)]);
         more.addEventListener('click', () => {
@@ -145,15 +146,15 @@ export function createServersSection(
         const head = el('div', { className: 'codexr-row' }, [toggle, count, el('div', { className: 'codexr-row-actions' }, [openButton, copyButton, more])]);
         const lines: HTMLElement[] = [
             el('div', { className: 'codexr-address' }, [
-                el('span', { className: 'codexr-address-label muted', text: 'Local' }),
+                el('span', { className: 'codexr-address-label muted', text: t('scene.local') }),
                 el('span', { className: 'codexr-address-value', text: server.localUrl, attrs: { title: server.localUrl, 'data-testid': 'server-local-url' } }),
             ]),
         ];
         lines.push(el('div', { className: 'codexr-address' }, [
-            el('span', { className: 'codexr-address-label muted', text: 'Network' }),
+            el('span', { className: 'codexr-address-label muted', text: t('servers.network') }),
             server.lanUrl
                 ? el('span', { className: 'codexr-address-value', text: server.lanUrl, attrs: { title: server.lanUrl } })
-                : el('span', { className: 'codexr-address-value muted', text: 'This computer only', attrs: { title: 'The IDE serves its scenes on loopback; share a server to reach it from another device.' } }),
+                : el('span', { className: 'codexr-address-value muted', text: t('servers.thisComputerOnly'), attrs: { title: t('servers.thisComputerOnlyTitle') } }),
         ]));
         const badge = shareBadge(server);
         if (badge !== '') {
@@ -168,7 +169,7 @@ export function createServersSection(
         if (open) {
             group.append(...(participants.length > 0
                 ? participants.map((participant) => participantRow(server, participant, now))
-                : [el('li', { className: 'muted small codexr-participant-empty', text: 'Nobody is connected. Open the scene, or share it to invite someone.' })]));
+                : [el('li', { className: 'muted small codexr-participant-empty', text: t('servers.nobody') })]));
         }
         item.append(group);
         return item;

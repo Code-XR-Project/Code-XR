@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
 import { instructionEntries, otherRuleFiles, splitWorkspacePath, type InstructionEntry } from './instructionsModel.ts';
 
@@ -26,7 +27,7 @@ export function createInstructionsView(deps: InstructionsViewDeps): Instructions
     const list = el('ul', { className: 'af-instr-list', attrs: { 'data-testid': 'af-instructions' } });
     const note = el('p', { className: 'muted af-agents-note', text: 'Write the project\'s rules once: every agent reads its file at the start of a chat.' });
     const element = el('details', { className: 'af-agents af-instructions' }, [
-        el('summary', { className: 'af-section-title' }, [el('span', { text: 'Project instructions' })]),
+        el('summary', { className: 'af-section-title' }, [el('span', { text: t('chats.projectInstructions') })]),
         list,
         note,
     ]);

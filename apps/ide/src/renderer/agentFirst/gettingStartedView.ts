@@ -1,3 +1,4 @@
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { AgentView } from '../../shared/agentSession.ts';
 import { el } from '../dom.ts';
 import { agentActions, type AgentSetupDeps } from './agentSetup.ts';
@@ -30,18 +31,18 @@ export interface GettingStartedView {
     render(): void;
 }
 
-const MARK: Record<OnboardingStep['state'], string> = { done: 'Done', current: 'Next', todo: 'Then' };
+const MARK: Record<OnboardingStep['state'], MessageKey> = { done: 'guide.mark.done', current: 'guide.mark.next', todo: 'guide.mark.then' };
 
 export function createGettingStartedView(deps: GettingStartedDeps): GettingStartedView {
     let chosen: string | null = null;
     const steps = el('ol', { className: 'af-guide-steps' });
-    const skip = el('button', { className: 'af-link-button af-guide-skip', text: 'Skip', attrs: { type: 'button', title: 'Close the guide; reopen it with Chat: Show Getting Started', 'data-testid': 'af-guide-skip' } });
+    const skip = el('button', { className: 'af-link-button af-guide-skip', text: t('guide.skip'), attrs: { type: 'button', title: t('guide.skipTitle'), 'data-testid': 'af-guide-skip' } });
     skip.addEventListener('click', () => deps.skip());
     const element = el('section', { className: 'af-guide', attrs: { 'data-testid': 'af-guide', 'aria-labelledby': 'af-guide-title' } }, [
         el('header', { className: 'af-guide-head' }, [
             el('div', {}, [
-                el('h2', { className: 'af-guide-title', text: 'Get started', attrs: { id: 'af-guide-title' } }),
-                el('p', { className: 'muted af-guide-lead', text: 'Three steps to your first chat with a coding agent on your project.' }),
+                el('h2', { className: 'af-guide-title', text: t('guide.title'), attrs: { id: 'af-guide-title' } }),
+                el('p', { className: 'muted af-guide-lead', text: t('guide.lead') }),
             ]),
             skip,
         ]),
@@ -52,7 +53,7 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
         if (step.state === 'done') {
             return [];
         }
-        const open = el('button', { className: 'primary-button af-small-button', text: 'Open Folder...', attrs: { type: 'button', 'data-testid': 'af-guide-open-folder' } });
+        const open = el('button', { className: 'primary-button af-small-button', text: t('menu.openFolder'), attrs: { type: 'button', 'data-testid': 'af-guide-open-folder' } });
         open.addEventListener('click', () => deps.openFolder());
         return [el('div', { className: 'af-guide-actions' }, [open])];
     }
@@ -60,11 +61,11 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
     function agentBody(): HTMLElement[] {
         const agents = deps.agents().filter((agent) => agent.kind === 'acp' && agent.preset);
         if (agents.length === 0) {
-            return [el('p', { className: 'muted', text: 'Looking for agents...' })];
+            return [el('p', { className: 'muted', text: t('guide.lookingForAgents') })];
         }
         const selected = guideAgent({ agents: deps.agents(), chosen })?.ref ?? null;
         return [el('ul', { className: 'af-guide-agents' }, agents.map((agent) => {
-            const radio = el('input', { attrs: { type: 'radio', name: 'af-guide-agent', value: agent.ref, 'aria-label': `Use ${agent.name}` } });
+            const radio = el('input', { attrs: { type: 'radio', name: 'af-guide-agent', value: agent.ref, 'aria-label': t('guide.useAgent', { name: agent.name }) } });
             radio.checked = agent.ref === selected;
             radio.disabled = !isUsable(agent);
             radio.addEventListener('change', () => {
@@ -85,9 +86,9 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
 
     function chatBody(step: OnboardingStep): HTMLElement[] {
         const agent = guideAgent({ agents: deps.agents(), chosen });
-        const start = el('button', { className: 'primary-button af-small-button', text: agent ? `Start a chat with ${agent.name}` : 'Start a chat', attrs: { type: 'button', 'data-testid': 'af-guide-start' } });
+        const start = el('button', { className: 'primary-button af-small-button', text: agent ? t('guide.startChatWith', { name: agent.name }) : t('guide.startChat'), attrs: { type: 'button', 'data-testid': 'af-guide-start' } });
         start.disabled = !agent || !deps.hasFolder();
-        start.title = !deps.hasFolder() ? 'Open a folder first' : !agent ? 'Install or sign in to an agent first' : '';
+        start.title = !deps.hasFolder() ? t('guide.openFolderFirst') : !agent ? t('guide.agentFirst') : '';
         start.addEventListener('click', () => {
             if (agent) {
                 start.disabled = true;
@@ -106,7 +107,7 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
             el('div', { className: 'af-guide-body' }, [
                 el('h3', { className: 'af-guide-step-title' }, [
                     el('span', { text: step.title }),
-                    el('span', { className: 'af-guide-state', text: MARK[step.state] }),
+                    el('span', { className: 'af-guide-state', text: t(MARK[step.state]) }),
                 ]),
                 el('p', { className: 'muted af-guide-text', text: step.text }),
                 ...(step.id === 'folder' ? folderBody(step) : step.id === 'agent' ? agentBody() : chatBody(step)),

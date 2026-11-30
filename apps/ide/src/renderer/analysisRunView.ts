@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n/i18n.ts';
 import { ANALYSIS_KIND_INFO, ANALYSIS_KINDS, DEFAULT_LAST_ANALYSIS_KIND, type AnalysisKind } from '../shared/analysisKinds.ts';
 import type { AnalysisStartResult, AutoStartMode, CodeXRApi, PythonEnvStatus } from '../shared/api.ts';
 import { el } from './dom.ts';
@@ -38,11 +39,10 @@ interface AnalysisRequest {
 /** How an analysis is named while it runs, and once its view is ready. */
 function describe(kind: AnalysisKind): { readonly how: string; readonly ready: string } {
     const { mode, deep } = ANALYSIS_KIND_INFO[kind];
-    const depth = deep ? ' (deep)' : '';
     switch (mode) {
-        case 'XR': return { how: `in XR${depth}`, ready: `The XR${depth} scene` };
-        case 'LivePanel': return { how: `as a LivePanel${depth}`, ready: `The LivePanel${depth}` };
-        case 'VisualizeDOM': return { how: 'as a DOM scene', ready: 'The DOM scene' };
+        case 'XR': return deep ? { how: t('analysis.how.xrDeep'), ready: t('analysis.ready.xrDeep') } : { how: t('analysis.how.xr'), ready: t('analysis.ready.xr') };
+        case 'LivePanel': return deep ? { how: t('analysis.how.livePanelDeep'), ready: t('analysis.ready.livePanelDeep') } : { how: t('analysis.how.livePanel'), ready: t('analysis.ready.livePanel') };
+        case 'VisualizeDOM': return { how: t('analysis.how.dom'), ready: t('analysis.ready.dom') };
     }
 }
 
@@ -66,10 +66,10 @@ export function createAnalysisRunView(
     });
     const note = el('p', { className: 'muted small', attrs: { 'data-testid': 'analysis-note' } });
     const auto = el('input', { attrs: { type: 'checkbox', id: 'analysis-auto-start', 'data-testid': 'analysis-auto-start' } });
-    const autoLabel = el('label', { className: 'checkbox-row small', attrs: { for: 'analysis-auto-start' } }, [auto, el('span', { text: 'Analyse in XR when a folder opens' })]);
+    const autoLabel = el('label', { className: 'checkbox-row small', attrs: { for: 'analysis-auto-start' } }, [auto, el('span', { text: t('analysis.autoStart') })]);
     // #396: `container` is the Analyse section of the Code-XR view, which draws its header.
     container.append(el('div', { className: 'env-body' }, [
-        el('p', { className: 'small', text: 'Every file of the open folder as an XR scene or a 2D LivePanel beside the code; deep follows the subfolders. A file or a folder is analysed from its menu in the explorer (Code-XR: Analysis).' }),
+        el('p', { className: 'small', text: t('analysis.intro') }),
         el('div', { className: 'env-actions' }, buttons),
         autoLabel,
         note,
@@ -92,9 +92,9 @@ export function createAnalysisRunView(
         for (const listener of listeners) {
             listener();
         }
-        note.textContent = running ? 'Analysing… the scene opens when it is ready.'
-            : !hasFolder ? 'Open a folder to analyse it.'
-            : !pythonReady ? 'Set up the Python environment (below) first.'
+        note.textContent = running ? t('analysis.note.running')
+            : !hasFolder ? t('analysis.note.noFolder')
+            : !pythonReady ? t('analysis.note.noPython')
             : '';
     };
 
@@ -105,16 +105,16 @@ export function createAnalysisRunView(
         }
         update();
         const { how, ready } = describe(request.kind);
-        const what = ANALYSIS_KIND_INFO[request.kind].target === 'project' ? 'the project' : request.path || 'the folder';
-        const title = automatic ? `Analysing the opened project ${how}…` : `Analysing ${what} ${how}…`;
+        const what = ANALYSIS_KIND_INFO[request.kind].target === 'project' ? t('analysis.theProject') : request.path || t('analysis.theFolder');
+        const title = automatic ? t('analysis.startedAuto', { how }) : t('analysis.started', { what, how });
         callbacks.onStatus(title);
         callbacks.onStarted?.(title, automatic);
         api.analyse(request.kind, request.path, { auto: automatic }).then((result: AnalysisStartResult) => {
-            callbacks.onStatus(result.ok ? 'Analysis ready.' : result.message);
-            callbacks.onFinished?.(result.ok, result.ok ? `${ready} is ready beside the code.` : result.message);
+            callbacks.onStatus(result.ok ? t('analysis.done') : result.message);
+            callbacks.onFinished?.(result.ok, result.ok ? t('analysis.readyBeside', { ready }) : result.message);
         }, (error: unknown) => {
-            callbacks.onStatus(`The analysis failed: ${String(error)}`);
-            callbacks.onFinished?.(false, `The analysis failed: ${String(error)}`);
+            callbacks.onStatus(t('analysis.failed', { error: String(error) }));
+            callbacks.onFinished?.(false, t('analysis.failed', { error: String(error) }));
         }).finally(() => {
             running = false;
             if (automatic && !pendingAuto) {
@@ -192,7 +192,7 @@ export function createAnalysisRunView(
             autoRoot = root;
             pendingAuto = true;
             if (autoMode === 'xr-deep' && !pythonReady) {
-                callbacks.onStatus('The XR analysis starts once the analysis dependencies are installed.');
+                callbacks.onStatus(t('analysis.waitingForDependencies'));
             }
             startPendingAuto();
         },

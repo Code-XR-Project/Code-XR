@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi } from '../../shared/api.ts';
 import { emptyGitStatus, type GitChange, type GitRemoteOperation, type GitStatus } from '../../shared/git.ts';
 import type { QuickInputProvider } from '../commands/quickInput.ts';
@@ -119,17 +120,17 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
 
     const message = el('textarea', {
         className: 'scm-message',
-        attrs: { rows: '3', placeholder: 'Message (Ctrl+Enter to commit)', 'aria-label': 'Commit message', spellcheck: 'true', 'data-testid': 'scm-message' },
+        attrs: { rows: '3', placeholder: 'Message (Ctrl+Enter to commit)', 'aria-label': t('scm.commitMessage'), spellcheck: 'true', 'data-testid': 'scm-message' },
     });
-    const commitButton = el('button', { className: 'primary-button scm-commit', attrs: { type: 'button', 'data-testid': 'scm-commit' } }, [icon(ICONS.commit), el('span', { text: 'Commit' })]);
+    const commitButton = el('button', { className: 'primary-button scm-commit', attrs: { type: 'button', 'data-testid': 'scm-commit' } }, [icon(ICONS.commit), el('span', { text: t('scm.commit') })]);
     const commitBox = el('div', { className: 'scm-commit-box' }, [message, commitButton]);
     const empty = el('div', { className: 'scm-empty', attrs: { 'data-testid': 'scm-empty' } });
-    const list = el('div', { className: 'scm-groups', attrs: { role: 'tree', 'aria-label': 'Changes', 'data-testid': 'scm-groups' } });
+    const list = el('div', { className: 'scm-groups', attrs: { role: 'tree', 'aria-label': t('scm.changes'), 'data-testid': 'scm-groups' } });
     const header = el('div', { className: 'side-bar-header' }, [
-        el('h2', { className: 'side-bar-title', text: 'Source Control' }),
+        el('h2', { className: 'side-bar-title', text: t('view.scm') }),
         el('div', { className: 'side-bar-actions' }, [
-            iconButton('Commit', ICONS.commit, 'scm-commit-action', () => void commit()),
-            iconButton('Refresh', ICONS.refresh, 'scm-refresh', () => void refresh()),
+            iconButton(t('scm.commit'), ICONS.commit, 'scm-commit-action', () => void commit()),
+            iconButton(t('action.refresh'), ICONS.refresh, 'scm-refresh', () => void refresh()),
             moreButton(),
         ]),
     ]);

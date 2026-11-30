@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentView, ProjectSessions, SessionStatus, SessionSummary } from '../../shared/agentSession.ts';
 
 /**
@@ -88,15 +89,15 @@ export function defaultAgent(agents: readonly AgentView[], lastUsed: string | nu
 export function availabilityLabel(agent: AgentView): string {
     switch (agent.availability) {
         case 'missing':
-            return 'Not installed';
+            return t('agent.availability.missing');
         case 'available':
             // #313: a local model is not installed by the IDE; it is known, and checked by starting it.
-            return agent.local ? 'Added' : 'Installed';
+            return agent.local ? t('agent.availability.added') : t('agent.availability.installed');
         case 'ready':
-            return 'Ready';
+            return t('agent.availability.ready');
         case 'needs-login':
-            return 'Needs login';
+            return t('agent.availability.needsLogin');
         case 'error':
-            return 'Error';
+            return t('agent.availability.error');
     }
 }

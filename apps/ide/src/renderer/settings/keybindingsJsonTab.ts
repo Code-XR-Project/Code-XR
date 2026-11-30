@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi } from '../../shared/api.ts';
 import type { CustomEditorInput } from '../editor/customEditor.ts';
 import { monaco } from '../editor/monaco.ts';
@@ -45,9 +46,9 @@ function setSchema(commandIds: readonly string[]): void {
             type: 'object',
             required: ['command'],
             properties: {
-                key: { type: 'string', description: 'The key, as VS Code writes it: "ctrl+shift+k", or two strokes for a chord: "ctrl+k ctrl+s".' },
-                command: { anyOf: [{ enum: ids }, { enum: ids.map((id) => `-${id}`) }, { type: 'string' }], description: 'The command ID; a "-" before it removes a key.' },
-                when: { type: 'string', description: 'Kept as written; the IDE does not evaluate it.' },
+                key: { type: 'string', description: t('keybindingsJson.schemaKey') },
+                command: { anyOf: [{ enum: ids }, { enum: ids.map((id) => `-${id}`) }, { type: 'string' }], description: t('keybindingsJson.schemaCommand') },
+                when: { type: 'string', description: t('keybindingsJson.schemaWhen') },
             },
         },
     };
@@ -76,7 +77,7 @@ export function keybindingsJsonInput(options: KeybindingsJsonTabOptions): Custom
                 ?? monaco.editor.createModel('', 'json', monaco.Uri.parse('codexr-user:/keybindings.json'));
             const path = el('span', { className: 'muted small keybindings-json-path', attrs: { 'data-testid': 'keybindings-json-path' } });
             const errors = el('div', { className: 'settings-errors keybindings-json-errors', attrs: { role: 'status', 'data-testid': 'keybindings-json-errors' } });
-            const save = el('button', { className: 'secondary-button', text: 'Save', attrs: { type: 'button', 'data-testid': 'keybindings-json-save' } });
+            const save = el('button', { className: 'secondary-button', text: t('keybindingsJson.save'), attrs: { type: 'button', 'data-testid': 'keybindings-json-save' } });
             const host = el('div', { className: 'keybindings-json-host' });
             const element = el('div', { className: 'keybindings-json-view', attrs: { 'data-testid': 'keybindings-json-view' } }, [
                 el('div', { className: 'keybindings-json-bar' }, [path, save]),
@@ -97,7 +98,7 @@ export function keybindingsJsonInput(options: KeybindingsJsonTabOptions): Custom
             };
             async function load(): Promise<void> {
                 const { text, file } = await options.api.readText();
-                path.textContent = file ?? 'keybindings.json (kept in memory for this run)';
+                path.textContent = file ?? t('keybindingsJson.inMemory');
                 if (model.getValue() !== text) {
                     model.setValue(text);
                 }
@@ -111,9 +112,9 @@ export function keybindingsJsonInput(options: KeybindingsJsonTabOptions): Custom
                     saved = text;
                     context.setDirty(dirty());
                     showErrors(report.errors);
-                    context.status(report.errors.length === 0 ? 'Keyboard shortcuts saved.' : 'Saved; some rules could not be read (see the list above the file).');
+                    context.status(report.errors.length === 0 ? t('keybindingsJson.saved') : t('keybindingsJson.savedWithErrors'));
                 } catch (error) {
-                    context.status(`Could not save keybindings.json: ${String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`);
+                    context.status(t('keybindingsJson.couldNotSave', { error: String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') }));
                 }
             }
             save.addEventListener('click', () => void write());
@@ -125,7 +126,7 @@ export function keybindingsJsonInput(options: KeybindingsJsonTabOptions): Custom
                     void load().catch(() => undefined);
                 }
             });
-            load().catch((error: unknown) => context.status(`Could not read keybindings.json: ${String(error)}`));
+            load().catch((error: unknown) => context.status(t('keybindingsJson.couldNotRead', { error: String(error) })));
 
             return {
                 element,
