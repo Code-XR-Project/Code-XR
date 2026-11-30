@@ -636,7 +636,7 @@ export function playLaunchAnimation(options: LaunchAnimationOptions): LaunchAnim
             return;
         }
         ctx.save();
-        ctx.globalAlpha = clamp01((now - beacon.since) / 180);
+        ctx.globalAlpha = options.reducedMotion ? 1 : clamp01((now - beacon.since) / 180);
         ctx.strokeStyle = css(palette.fg, 0.7);
         ctx.lineWidth = 1;
         ctx.beginPath();
