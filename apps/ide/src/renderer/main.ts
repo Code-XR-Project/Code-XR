@@ -5,6 +5,7 @@ import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
 import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
 import type { AnalysisSubject } from '../shared/analysisKinds.ts';
+import { createStartupAnimation } from './startup/launchController.ts';
 import { createScenePanel } from './scenePanel.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
@@ -1135,18 +1136,26 @@ const pythonView = createPythonView(workbench.analysisView, api.python, {
     onError: (message) => workbench.setStatus(message),
 });
 
+// #403: the launch animation over the first automatic analysis of the window.
+const startupAnimation = createStartupAnimation({
+    app: api.app,
+    workspace: api.workspace,
+    enabled: () => settingsReport === null || settingOf<boolean>(settingsReport, 'workbench.startupAnimation'),
+});
 // #16: analyses of the open folder, and their scene beside the code.
 /** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
 let runningAnalysis: string | null = null;
 const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
     onStatus: (message) => workbench.setStatus(message),
-    onStarted: (title) => {
+    onStarted: (title, automatic) => {
         runningAnalysis = title;
+        startupAnimation.analysisStarted(automatic);
         notifications.progress('analysis', { title });
         agentWorkbench.analysisProgress({ title });
     },
     onFinished: (ok, message) => {
         runningAnalysis = null;
+        startupAnimation.analysisFinished(ok);
         notifications.endProgress('analysis');
         agentWorkbench.analysisProgress(null);
         // A launched scene is announced by the core itself ("... Server running on port N").
@@ -1165,7 +1174,7 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
     },
     onError: (message) => workbench.setStatus(message),
 });
-api.analysis.onDidOpenScene((scene) => scenePanel.show(scene));
+api.analysis.onDidOpenScene((scene) => startupAnimation.afterAnimation(() => scenePanel.show(scene)));
 // #16: "Open in editor" on a dependency-graph node, a LivePanel row. The
 // path was resolved and checked against the open folder by the main process.
 api.analysis.onDidRequestOpenInEditor(({ path, line }) => {
