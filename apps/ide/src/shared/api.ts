@@ -173,6 +173,8 @@ export const IDE_COMMANDS = [
     // CI10 (#402): the file and editor basics of the File, Edit and View menus.
     'file.saveAs', 'file.revert', 'editor.reopenClosed', 'workspace.closeFolder', 'editor.toggleWordWrap', 'editor.toggleMinimap',
     'editor.find', 'editor.replace', 'search.show', 'editor.toggleLineComment', 'editor.toggleBlockComment',
+    // CI12 (#404): Help > Start the Guided Tour.
+    'help.startTour',
 ] as const;
 export type IdeCommand = (typeof IDE_COMMANDS)[number];
 

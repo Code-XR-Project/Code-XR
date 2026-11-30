@@ -6,6 +6,9 @@ import { createAnalysisRunView } from './analysisRunView.ts';
 import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
 import type { AnalysisSubject } from '../shared/analysisKinds.ts';
 import { createStartupAnimation } from './startup/launchController.ts';
+import { createGuidedTour } from './tour/tourView.ts';
+import { shouldAutoStartTour, TOUR_DONE_KEY, TOUR_SETTING, TOUR_SETTLE_MS } from './tour/tourModel.ts';
+import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
@@ -992,6 +995,7 @@ registerWorkbenchCommands(registry, {
     runCurrentFile: () => tasks.runCurrentFile(),
     configureTasks: () => tasks.configure(),
     toggleAutoSave: () => flipSetting(AUTO_SAVE_SETTING),
+    startTour: () => guidedTour.start(),
     saveAs: () => void editors?.saveAs(),
     revertFile: () => void editors?.revert(),
     reopenClosedEditor: () => void editorGroup().then((group) => group.reopenClosed()),
@@ -1246,6 +1250,47 @@ const startupAnimation = createStartupAnimation({
     workspace: api.workspace,
     enabled: () => settingsReport === null || settingOf<boolean>(settingsReport, 'workbench.startupAnimation'),
 });
+// CI12 (#404): the welcome card and the guided tour. On the first launch it
+// opens once the window has settled, after the launch animation if one plays;
+// an animation that starts while it is open puts it aside until it ends.
+const guidedTour = createGuidedTour({
+    platform: () => platform,
+    logoUrl: codeXrLogoUrl,
+    currentView: () => workbench.currentView,
+    showView: (id) => workbench.showView(id),
+    setSideBarVisible: (visible) => workbench.layout.setSideBarVisible(visible),
+    isZen: () => workbench.layout.zen,
+    suspendScene: (suspended) => scenePanel.setSuspended(suspended),
+    markDone: (how) => {
+        try {
+            localStorage.setItem(TOUR_DONE_KEY, how);
+        } catch {
+            // Without storage the welcome may show again; nothing else depends on it.
+        }
+    },
+});
+startupAnimation.onDidStart(() => {
+    guidedTour.hold();
+    startupAnimation.afterAnimation(() => guidedTour.release());
+});
+function readTourDone(): string | null {
+    try {
+        return localStorage.getItem(TOUR_DONE_KEY);
+    } catch {
+        return 'unavailable';
+    }
+}
+api.settings.get().then((report) => {
+    if (!shouldAutoStartTour({ enabled: settingOf<boolean>(report, TOUR_SETTING), done: readTourDone() })) {
+        return;
+    }
+    // The folder opened at launch starts its analysis (and the animation) in the first moments.
+    setTimeout(() => startupAnimation.afterAnimation(() => {
+        if (!guidedTour.isOpen && readTourDone() === null) {
+            guidedTour.start();
+        }
+    }), TOUR_SETTLE_MS);
+}, () => undefined);
 // #16: analyses of the open folder, and their scene beside the code.
 /** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
 let runningAnalysis: string | null = null;

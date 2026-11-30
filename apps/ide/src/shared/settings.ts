@@ -49,6 +49,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: COLOR_THEME_SETTING, category: 'Workbench', title: 'Color Theme', description: 'Dark or light, or follow the operating system as it changes. Applies to every window.', type: 'enum', options: COLOR_THEMES, optionLabels: ['Follow the OS', 'Dark', 'Light'], default: 'system', userOnly: true },
     // #403: the animation over the workbench while the folder opened at launch is analysed.
     { key: 'workbench.startupAnimation', category: 'Workbench', title: 'Startup Animation', description: 'When the IDE opens a folder and analyses it in XR, play the Code-XR city animation over the workbench until the scene is ready (any key or click skips it).', type: 'boolean', default: true, userOnly: true },
+    // CI12 (#404): the welcome card and its guided tour, on the first launch only.
+    { key: 'workbench.welcomeTour', category: 'Workbench', title: 'Welcome Tour', description: 'On the first launch, welcome you and offer a guided tour of the workbench. Help: Start the Guided Tour opens it at any time.', type: 'boolean', default: true, userOnly: true },
     { key: 'editor.fontSize', category: 'Editor', title: 'Font Size', description: 'The editor font size, in pixels.', type: 'number', min: 6, max: 72, integer: true, default: 13 },
     { key: 'editor.fontFamily', category: 'Editor', title: 'Font Family', description: 'The editor fonts, as a CSS font-family list.', type: 'string', maxLength: 300, default: MONO },
     { key: 'editor.lineHeight', category: 'Editor', title: 'Line Height', description: 'The line height in pixels; 0 computes it from the font size.', type: 'number', min: 0, max: 150, integer: true, default: 0 },
