@@ -17,10 +17,11 @@ import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
-import { AUTO_START_MODES, FILE_ANALYSIS_KINDS, IPC_EVENTS, type AnalysisKind, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type FileAnalysisKind, type ProjectAnalysisKind, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneShareEvent, type SceneShareState } from '../../shared/api.ts';
+import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind } from '../../shared/analysisKinds.ts';
+import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneShareEvent, type SceneShareState } from '../../shared/api.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
-import { resolveInWorkspace } from '../workspace/workspacePath.ts';
+import { resolveAnalysisTarget } from './analysisTarget.ts';
 import { readAnalysedFileCount, watchAnalysedFileCount } from './analysedFiles.ts';
 import { readMetrics, type FileMetrics } from '../agents/tools/analysisQueries.ts';
 import { computeMetricDelta, type MetricDeltaReport } from './metricDelta.ts';
@@ -63,8 +64,9 @@ export type SceneSettleResult = SettleResult | 'no-scene' | 'not-following';
 
 const NO_WORKSPACE: AnalysisStartResult = { ok: false, reason: 'no-workspace', message: 'Open a folder first.' };
 
-function isFileKind(kind: AnalysisKind): kind is FileAnalysisKind {
-    return (FILE_ANALYSIS_KINDS as readonly string[]).includes(kind);
+/** A single file's analysis (XR, LivePanel or DOM) records its functions, not files. */
+function isFileKind(kind: AnalysisKind): boolean {
+    return ANALYSIS_KIND_INFO[kind].target === 'file';
 }
 
 /** The analysis a window is showing: its folder, and the core server that serves it. */
@@ -72,7 +74,7 @@ interface WindowScene {
     /** The window's open folder when the analysis ran. */
     readonly folder: string;
     readonly kind: AnalysisKind;
-    /** What was analysed: the folder itself, or one file of it. */
+    /** What was analysed: the folder itself, one of its folders, or one file. */
     readonly target: string;
     readonly serverId: string;
     /** The core's analysis session behind the server (AF8), when the registry names it. */
@@ -90,7 +92,7 @@ export class AnalysisService {
     /** The window whose request is launching, so its scene opens there. */
     private owner: BrowserWindow | null = null;
     private ownerFolder = '';
-    private ownerKind: AnalysisKind = 'xr-deep';
+    private ownerKind: AnalysisKind = 'project-xr-deep';
     private ownerTarget = '';
     /** #155: analysis launches and share requests never overlap (see `startShareOnce`). */
     private readonly launches = new SerialQueue();
@@ -223,8 +225,10 @@ export class AnalysisService {
     async sceneMetrics(contents: WebContents): Promise<FileMetrics[] | null> {
         const scene = this.scenes.get(contents.id);
         const dir = this.outputDirectory(contents);
-        // A single file's analysis records its functions, not files: no per-file delta there.
-        if (!scene || !dir || isFileKind(scene.kind)) {
+        // A single file's analysis records its functions, not files, and a
+        // folder's records are not relative to the window's folder: only a
+        // project scene has a per-file delta.
+        if (!scene || !dir || ANALYSIS_KIND_INFO[scene.kind].target !== 'project') {
             return null;
         }
         try {
@@ -251,38 +255,30 @@ export class AnalysisService {
     }
 
     /**
-     * `auto` marks an analysis the person did not click for (#139, a folder
-     * just opened). It reuses a scene that is still being served for the same
-     * folder. It never asks first, whatever the project's size (#203): the
-     * scene's header then says how many files the analysis took.
+     * #398: runs a kind of the catalogue on a workspace path (see
+     * `resolveAnalysisTarget`), through the same core call as the extension's
+     * commands. `auto` marks an analysis the person did not click for (#139,
+     * a folder just opened): it reuses a scene that is still being served for
+     * the same folder. It never asks first, whatever the project's size
+     * (#203): the scene's header then says how many files the analysis took.
      */
-    async analyseProject(win: BrowserWindow, folder: string | undefined, kind: ProjectAnalysisKind, options: { auto?: boolean } = {}): Promise<AnalysisStartResult> {
+    async analyse(win: BrowserWindow, folder: string | undefined, kind: AnalysisKind, relativePath: unknown, options: { auto?: boolean } = {}): Promise<AnalysisStartResult> {
         const refused = await this.refusal(folder);
         if (refused || !folder) {
             return refused ?? NO_WORKSPACE;
         }
+        const target = await resolveAnalysisTarget(folder, kind, relativePath);
+        if (!target.ok) {
+            return { ok: false, reason: 'invalid-target', message: target.message };
+        }
         const running = this.scenes.get(win.webContents.id);
-        if (options.auto && running && running.target === folder && getActiveServerRegistry().getServer(running.serverId)) {
+        if (options.auto && ANALYSIS_KIND_INFO[kind].target === 'project' && running && running.target === folder && getActiveServerRegistry().getServer(running.serverId)) {
             this.setOwner(win, folder, running.kind, folder);
             await this.open(running.url, running.serverId);
             return { ok: true };
         }
-        const mode = kind === 'livepanel-deep' ? 'LivePanel' : 'XR';
-        return this.launch(win, folder, kind, folder, (context) => AnalysisOrchestrator.orchestrateAnalysis(folder, mode, 'directory', context, true));
-    }
-
-    /**
-     * Analyses one file of the window's folder (#16), named by its workspace
-     * path: the same launches as the extension's explorer menu.
-     */
-    async analyseFile(win: BrowserWindow, folder: string | undefined, kind: FileAnalysisKind, relativePath: unknown): Promise<AnalysisStartResult> {
-        const refused = await this.refusal(folder);
-        if (refused || !folder) {
-            return refused ?? NO_WORKSPACE;
-        }
-        const file = resolveInWorkspace(folder, relativePath);
-        const mode = kind === 'livepanel-file' ? 'LivePanel' : 'XR';
-        return this.launch(win, folder, kind, file, (context) => AnalysisOrchestrator.orchestrateAnalysis(file, mode, 'file', context, false));
+        const args = orchestratorArgs(kind, target.absolute);
+        return this.launch(win, folder, kind, target.absolute, (context) => AnalysisOrchestrator.orchestrateAnalysis(args.targetPath, args.mode, args.targetType, context, args.deep));
     }
 
     /** Why an analysis cannot start, or null: nothing is queued and nothing is downloaded from here. */
@@ -432,7 +428,7 @@ export class AnalysisService {
      */
     async enterXr(win: BrowserWindow): Promise<EnterXrResult> {
         const scene = this.liveScene(win);
-        if (scene.kind.startsWith('livepanel')) {
+        if (ANALYSIS_KIND_INFO[scene.kind].mode === 'LivePanel') {
             return { ok: false, reason: 'failed', message: 'A LivePanel is a 2D page: analyse in XR to enter a scene.' };
         }
         if (!await sceneSupportsImmersiveXr(win)) {
@@ -589,7 +585,7 @@ export class AnalysisService {
         }
         const scene: SceneInfo = {
             url: serverUrl,
-            title: sceneTitle(this.ownerTarget, this.ownerKind.startsWith('livepanel') ? 'LivePanel' : 'XR'),
+            title: sceneTitle(this.ownerTarget, sceneViewName(this.ownerKind)),
             kind: this.ownerKind,
             target: targetName(this.ownerTarget),
             targetPath: this.ownerTarget,

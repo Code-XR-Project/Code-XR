@@ -1,5 +1,5 @@
 {
-  "//": "Renderer: DOM types only. No Node types, so a Node API used here fails the type check. Of the core it may use only the pure core/metrics (#173/#178) and core/xr (#19).",
+  "//": "Renderer: DOM types only. No Node types, so a Node API used here fails the type check. Of the core it may use only the pure core/metrics (#173/#178), core/xr (#19) and core/analysis/languages (#398).",
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
@@ -7,7 +7,8 @@
     "paths": {
       "@codexr/local-models/*": ["../../packages/local-models/src/*"],
       "@codexr/core/metrics/*": ["./.core-types/core/metrics/*"],
-      "@codexr/core/xr/*": ["./.core-types/core/xr/*"]
+      "@codexr/core/xr/*": ["./.core-types/core/xr/*"],
+      "@codexr/core/analysis/languages/*": ["./.core-types/core/analysis/languages/*"]
     }
   },
   "include": ["src/renderer/**/*.ts", "src/shared/**/*.ts"]

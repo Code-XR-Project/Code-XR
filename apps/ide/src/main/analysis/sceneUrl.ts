@@ -53,6 +53,6 @@ export function targetName(target: string): string {
 }
 
 /** A short title for the scene's header: how it is shown, and the analysed folder or file's name. */
-export function sceneTitle(target: string, view: 'XR' | 'LivePanel' = 'XR'): string {
+export function sceneTitle(target: string, view = 'XR'): string {
     return `${view} · ${targetName(target)}`;
 }

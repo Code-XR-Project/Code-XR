@@ -7,6 +7,7 @@ import type { FileFunctionMetrics, MetricThresholds, Problem, ProblemSeverity } 
 import { installMetricLens } from './metricLens.ts';
 import { installGitDecorations, type GitDecorationsHooks } from './gitDecorations.ts';
 import { installDebugDecorations, type DebugDecorationsHooks } from './debugDecorations.ts';
+import { installAnalysisEditorMenu, type AnalysisEditorMenuHooks } from './analysisEditorMenu.ts';
 import { createMarkdownPreview, type MarkdownPreview } from './markdownPreview.ts';
 import { isMarkdownPath } from './markdownPath.ts';
 import { applyTextEdits, type FileTextEdits, type WorkspaceEditOutcome } from '../lsp/lspEdits.ts';
@@ -257,6 +258,8 @@ export interface EditorGroup {
     setFunctionMetrics(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void;
     /** #178: a scene is shown beside the code; the editor's context menu offers "Reveal in XR Scene" only then. */
     setSceneShown(shown: boolean): void;
+    /** #398: an analysis started or ended, or could start now: the editor's context menu follows. */
+    refreshAnalysisMenu(): void;
     /** #175: the repository changed (commit, checkout, stage): the gutter markers and the blame are read again. */
     gitChanged(): void;
     /** #180: the breakpoints of `path` (every file when null) changed; redraw them. */
@@ -296,6 +299,10 @@ export function createEditorGroup(
         onDidSave?(path: string): void;
         /** #178: "Reveal in XR Scene" from the editor's context menu, on the active file. */
         revealInScene?(path: string): void;
+        /** #398: "Analyze in XR Scene" from the editor's context menu, on the active file. */
+        analyzeInScene?(path: string): void;
+        /** #398: the analyses of the editor's context menu ("Run Last", the "Code-XR: Analysis" submenu). */
+        analysis?: Pick<AnalysisEditorMenuHooks, 'state' | 'run'>;
         /** #175: the files' text at HEAD and their blame, from the main process (null when Git has nothing to say). */
         git?: GitDecorationsHooks;
         /** #180: the breakpoints in the glyph margin, owned by the debugger. */
@@ -433,6 +440,14 @@ export function createEditorGroup(
     const gitDecorations = callbacks.git ? installGitDecorations(callbacks.git) : null;
     // #180: breakpoints and the paused line.
     const debugDecorations = callbacks.debug ? installDebugDecorations(callbacks.debug) : null;
+    // #398: the analyses of the editor's context menu, on the file of the folder it shows.
+    const analysisMenu = callbacks.analysis ? installAnalysisEditorMenu({
+        ...callbacks.analysis,
+        pathOf: (uri) => {
+            const key = uri.toString();
+            return uri.scheme === FILE_SCHEME ? [...docs.values()].find((doc) => doc.model.uri.toString() === key)?.path ?? null : null;
+        },
+    }) : null;
     monaco.editor.onDidChangeMarkers((resources) => {
         if (resources.some((uri) => uri.scheme === FILE_SCHEME)) {
             callbacks.onMarkersChange?.();
@@ -1113,7 +1128,22 @@ export function createEditorGroup(
                     }
                 },
             }),
+            editor.addAction({
+                id: 'codexr.analyzeInScene',
+                label: 'Analyze in XR Scene',
+                precondition: 'codexrSceneShown',
+                contextMenuGroupId: 'codexr',
+                contextMenuOrder: 0,
+                run: () => {
+                    if (group.active) {
+                        callbacks.analyzeInScene?.(group.active.doc.path);
+                    }
+                },
+            }),
         );
+        if (analysisMenu) {
+            group.disposables.push(analysisMenu.addEditor(editor));
+        }
         if (gitDecorations) {
             group.disposables.push(gitDecorations.addEditor(editor));
         }
@@ -1660,6 +1690,9 @@ export function createEditorGroup(
         },
         languages: () => monaco.languages.getLanguages(),
         breadcrumbBar,
+        refreshAnalysisMenu(): void {
+            analysisMenu?.refresh();
+        },
         setSceneShown(shown): void {
             sceneIsShown = shown;
             for (const group of groups) {

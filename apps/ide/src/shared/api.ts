@@ -1,5 +1,6 @@
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
 import type { UserKeybinding } from './keybindings.ts';
+import type { AnalysisKind } from './analysisKinds.ts';
 import type { OutputChannelId } from './output.ts';
 import type { FileFunctionMetrics, FunctionMetricsSnapshot } from './problems.ts';
 /**
@@ -209,15 +210,8 @@ export interface ProgressEvent {
     readonly done: boolean;
 }
 
-/** The analyses of the whole open folder the IDE can start (#16). */
-export const PROJECT_ANALYSIS_KINDS = ['xr-deep', 'livepanel-deep'] as const;
-export type ProjectAnalysisKind = (typeof PROJECT_ANALYSIS_KINDS)[number];
-/** The analyses of one file of the open folder (#16), as the extension's explorer menu offers them. */
-export const FILE_ANALYSIS_KINDS = ['xr-file', 'livepanel-file'] as const;
-export type FileAnalysisKind = (typeof FILE_ANALYSIS_KINDS)[number];
-/** Every analysis the IDE can start (#16). */
-export const ANALYSIS_KINDS = [...PROJECT_ANALYSIS_KINDS, ...FILE_ANALYSIS_KINDS] as const;
-export type AnalysisKind = (typeof ANALYSIS_KINDS)[number];
+/** #398: the analysis kinds live in their own table (menus, palette, main-process validation). */
+export type { AnalysisKind } from './analysisKinds.ts';
 
 /** What runs when a folder opens (#139): nothing, or the whole project in XR (deep). */
 export const AUTO_START_MODES = ['off', 'xr-deep'] as const;
@@ -226,7 +220,7 @@ export type AutoStartMode = (typeof AUTO_START_MODES)[number];
 /** Why an analysis did not start; `message` is for display. */
 export type AnalysisStartResult =
     | { readonly ok: true }
-    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'failed'; readonly message: string };
+    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed'; readonly message: string };
 
 /**
  * Whether a scene is shared beyond this machine through a Cloudflare quick
@@ -385,13 +379,14 @@ export interface CodeXRApi {
     };
     readonly analysis: {
         /**
-         * Analyses the whole open folder (#16). Refused, not queued, when no
-         * folder is open or the Python environment is not ready: nothing is
-         * ever downloaded from here.
+         * #398: starts an analysis of the catalogue (`analysisKinds.ts`) on
+         * `path`, a workspace path: a file for a file kind, a folder for a
+         * folder kind, `''` (the open folder) for a project kind. Refused, not
+         * queued, when no folder is open, the Python environment is not ready
+         * (nothing is ever downloaded from here) or the path does not fit the
+         * kind. `auto` marks the analysis of a folder that just opened (#139).
          */
-        analyseProject(kind: ProjectAnalysisKind, options?: { readonly auto?: boolean }): Promise<AnalysisStartResult>;
-        /** Analyses one file of the open folder (#16), named by its workspace path; refused as `analyseProject` is. */
-        analyseFile(kind: FileAnalysisKind, path: string): Promise<AnalysisStartResult>;
+        analyse(kind: AnalysisKind, path: string, options?: { readonly auto?: boolean }): Promise<AnalysisStartResult>;
         /** What runs when a folder opens (#139); `xr-deep` unless the person turned it off. */
         autoStart(): Promise<AutoStartMode>;
         setAutoStart(mode: AutoStartMode): Promise<AutoStartMode>;
@@ -665,8 +660,7 @@ export const IPC_CHANNELS = {
     pythonStatus: 'codexr:python:status',
     pythonSetUp: 'codexr:python:set-up',
     pythonRemove: 'codexr:python:remove',
-    analysisAnalyseProject: 'codexr:analysis:analyse-project',
-    analysisAnalyseFile: 'codexr:analysis:analyse-file',
+    analysisAnalyse: 'codexr:analysis:analyse',
     analysisSetSceneBounds: 'codexr:analysis:set-scene-bounds',
     analysisCloseScene: 'codexr:analysis:close-scene',
     analysisGetAutoStart: 'codexr:analysis:get-auto-start',

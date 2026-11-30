@@ -3,6 +3,8 @@ import { isSchemeId } from './editor/customEditorRegistry.ts';
 import { createExplorer } from './explorer.ts';
 import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
+import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
+import type { AnalysisSubject } from '../shared/analysisKinds.ts';
 import { createScenePanel } from './scenePanel.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
@@ -148,6 +150,11 @@ function editorGroup(): Promise<EditorGroup> {
             onFileClean: (path) => outline?.fileClean(path),
             onDidSave: (path) => extensions.documentSaved(path),
             revealInScene: (path) => revealInScene(path),
+            analyzeInScene: (path) => analyzeInScene(path),
+            analysis: {
+                state: () => ({ enabled: runView.canAnalyse(), lastKind: runView.lastKind() }),
+                run: (kind, path) => { runView.analyse(kind, path); },
+            },
             titleActions: (tabId) => editorTitleButtons(tabId),
         });
         editors.setSceneShown(!workbench.sceneArea.hidden);
@@ -341,7 +348,7 @@ function showTabMenu(path: string, x: number, y: number): void {
             { label: 'Reveal in XR Scene', run: () => revealInScene(path), testId: 'tab-menu-reveal-in-scene' },
         ]),
         { separator: true },
-        ...fileAnalysisItems(path, 'tab-menu'),
+        ...analysisItems({ type: 'file', path }, 'tab-menu'),
     ];
     showContextMenu(items, x, y, {
         label: `Actions for ${path}`,
@@ -398,13 +405,14 @@ function editorTitleButtons(tabId: string | null): HTMLElement[] {
     return buttons;
 }
 
-/** #16: the analyses of one file, as the extension's explorer menu offers them. */
-function fileAnalysisItems(path: string, prefix: string): ContextMenuItem[] {
-    const enabled = runView.canAnalyse();
-    return [
-        { label: 'Analyse File in XR', enabled, run: () => void runView.analyseFile('xr-file', path), testId: `${prefix}-analyse-xr` },
-        { label: 'Analyse File as LivePanel', enabled, run: () => void runView.analyseFile('livepanel-file', path), testId: `${prefix}-analyse-livepanel` },
-    ];
+/** #16, #398: "Run Last" and the "Code-XR: Analysis" submenu, with the kinds that apply to what the menu was opened on. */
+function analysisItems(subject: AnalysisSubject, testPrefix: string): ContextMenuItem[] {
+    return analysisMenuItems(subject, {
+        enabled: runView.canAnalyse(),
+        lastKind: runView.lastKind(),
+        run: (kind, path) => { runView.analyse(kind, path); },
+        testPrefix,
+    });
 }
 
 /** #285: the system file manager's name, as each OS's own menus say it. */
@@ -442,7 +450,8 @@ function showExplorerMenu(path: string, kind: 'file' | 'directory', x: number, y
         ]),
         ...(workbench.sceneArea.hidden ? [] : [{ label: 'Analyze in XR Scene', run: () => analyzeInScene(path), testId: 'explorer-menu-analyze-in-scene' }]),
         ...(isFile && !workbench.sceneArea.hidden ? [{ label: 'Reveal in XR Scene', run: () => revealInScene(path), testId: 'explorer-menu-reveal-in-scene' }] : []),
-        ...(isFile ? [{ separator: true } as const, ...fileAnalysisItems(path, 'explorer-menu')] : []),
+        { separator: true },
+        ...analysisItems(isRoot ? { type: 'project' } : { type: kind, path }, 'explorer-menu'),
         ...extensionMenuItems('explorer/context', path),
     ];
     showContextMenu(items, x, y, {
@@ -956,10 +965,13 @@ registerWorkbenchCommands(registry, {
         workbench.showView('search');
         searchView.focus(editors?.selectedText());
     },
-    analyseProject: (kind) => void runView.analyse(kind),
-    canAnalyse: () => runView.canAnalyse(),
-    analyseActiveFile: (kind) => { if (activeFile) { runView.analyseFile(kind, activeFile); } },
-    canAnalyseActiveFile: () => activeFile !== null && runView.canAnalyse(),
+    analyse: (kind) => {
+        const target = paletteTarget(kind, activeFile);
+        if (target !== null) {
+            runView.analyse(kind, target);
+        }
+    },
+    canAnalyse: (kind) => runView.canAnalyse() && paletteTarget(kind, activeFile) !== null,
     setUpPython: () => void api.python.setUp(),
     closeScene: () => {
         scenePanel.close();
@@ -1101,7 +1113,7 @@ const agentWorkbench = installAgentWorkbench({
     },
     runInTerminal: (label, start) => terminal.runTask(label, start),
     analyseProject: () => {
-        if (!runView.analyse('xr-deep')) {
+        if (!runView.analyse('project-xr-deep')) {
             workbench.showView('analysis');
         }
     },
@@ -1143,6 +1155,8 @@ const runView = createAnalysisRunView(workbench.analysisView, api.analysis, {
         }
     },
 });
+// #398: the editor's context menu offers "Run Last" and enables its analyses as this view allows.
+runView.onDidChange(() => editors?.refreshAnalysisMenu());
 const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
     setVisible: (visible) => {
         workbench.setSceneVisible(visible);
