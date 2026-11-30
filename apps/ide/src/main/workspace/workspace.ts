@@ -1,7 +1,7 @@
 import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { MODIFIED_ON_DISK, type DirEntry, type ReplaceResult, type SearchMatch, type SearchQuery, type FileContent, type SaveResult, type WorkspaceInfo } from '../../shared/api.ts';
+import { MODIFIED_ON_DISK, type DirEntry, type ReplaceResult, type SearchMatch, type SearchQuery, type FileContent, type SaveAsResult, type SaveResult, type WorkspaceInfo } from '../../shared/api.ts';
 import { EXCLUDED_NAMES, isIgnored, parseGitignore, type IgnoreRule } from './ignoreRules.ts';
 import { childPath, isInside, parentPath, parseWorkspacePath, resolveInWorkspace, validateEntryName } from './workspacePath.ts';
 import { foldersToWatch, WorkspaceWatcher } from './watcher.ts';
@@ -225,6 +225,50 @@ export class Workspace {
         }
         await fs.writeFile(absolute, text, 'utf8');
         return { mtimeMs: (await fs.stat(absolute)).mtimeMs };
+    }
+
+    /**
+     * CI10 (#402): Save As. Writes `text` to `absolute`, the path the save
+     * dialog returned, which must be inside the folder (its parent folder
+     * really inside, by real path, as for any write): the file is created if
+     * it is new, else overwritten (the dialog already asked). Returns its
+     * workspace path.
+     */
+    async saveAs(absolute: unknown, text: unknown): Promise<SaveAsResult> {
+        if (typeof absolute !== 'string' || !path.isAbsolute(absolute)) {
+            throw new Error('Save As needs an absolute path.');
+        }
+        if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_EDITOR_FILE_BYTES) {
+            throw new Error('File is too large to save from the editor.');
+        }
+        const relative = this.workspacePathOf(absolute);
+        if (relative === null) {
+            throw new Error(`Save As saves inside the open folder only (${this.root}).`);
+        }
+        const segments = parseWorkspacePath(relative);
+        const name = segments.at(-1);
+        if (name === undefined) {
+            throw new Error('Save As needs a file name.');
+        }
+        const parent = segments.slice(0, -1).join('/');
+        const folder = await this.folderInside(parent);
+        const exists = await fs.lstat(path.join(folder, name)).then(() => true, () => false);
+        if (!exists) {
+            await this.createEntry(parent, name, 'file');
+        }
+        const result = await this.writeFile(relative, text);
+        return { path: segments.join('/'), mtimeMs: result.mtimeMs };
+    }
+
+    /** The workspace path of an absolute path under the folder (as opened, or its real path); null outside. */
+    private workspacePathOf(absolute: string): string | null {
+        for (const base of [this.root, this.realRoot]) {
+            const relative = path.relative(base, path.resolve(absolute));
+            if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) {
+                return relative.split(path.sep).join('/');
+            }
+        }
+        return null;
     }
 
     /**

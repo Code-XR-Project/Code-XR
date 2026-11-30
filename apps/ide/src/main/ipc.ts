@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
 import { ALLOWED_IPC_CHANNELS, AUTO_START_MODES, IPC_CHANNELS, IPC_EVENTS, SCENE_ADDRESSES, type AppInfo, type AutoStartMode, type SceneAddress } from '../shared/api.ts';
@@ -19,13 +19,14 @@ import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
-import { currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
+import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
 import type { KeybindingsService } from './settings/keybindingsService.ts';
 import type { OutputService } from './outputPanel/outputService.ts';
-import { setMenuAccelerators } from './menu.ts';
+import { setMenuAccelerators, setMenuToggles } from './menu.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
-import { COLOR_THEME_SETTING } from '../shared/settings.ts';
+import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
+import type { SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
@@ -104,10 +105,27 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.workspaceReportUnsaved, (event, count) => reportUnsaved(event.sender, count));
     handle(IPC_CHANNELS.workspaceCreateEntry, (event, parent, name, kind) => workspaceOf(event.sender).createEntry(parent, name, kind));
     handle(IPC_CHANNELS.workspaceRename, (event, path, newName) => workspaceOf(event.sender).rename(path, newName));
+    // CI9 (#401): the menu's checkboxes (Auto Save, Word Wrap, Minimap) show the settings of the
+    // focused window: refreshed when that window reads or changes them, and when another window takes the focus.
+    const followSettings = (contents: WebContents, report: SettingsReport): void => {
+        const focused = BrowserWindow.getFocusedWindow();
+        if (!focused || focused.webContents === contents) {
+            setMenuToggles(menuToggles(report.effective));
+        }
+    };
+    app.on('browser-window-focus', (_event, win) => {
+        const contents = win.webContents;
+        settings.snapshot(workspaceOrNull(contents)).then((report) => followSettings(contents, report), (error: unknown) => log.warn(`Menu toggles not updated: ${String(error)}`));
+    });
     // #18: settings. A change to the user's settings reaches every window; a folder's, its own window.
-    handle(IPC_CHANNELS.settingsGet, (event) => settings.snapshot(workspaceOrNull(event.sender)));
+    handle(IPC_CHANNELS.settingsGet, async (event) => {
+        const report = await settings.snapshot(workspaceOrNull(event.sender));
+        followSettings(event.sender, report);
+        return report;
+    });
     handle(IPC_CHANNELS.settingsUpdate, async (event, scope, key, value) => {
         const report = await settings.update(workspaceOrNull(event.sender), scope, key, value);
+        followSettings(event.sender, report);
         if (key === COLOR_THEME_SETTING) {
             applyColorTheme(report.effective[COLOR_THEME_SETTING]);
         }
@@ -117,7 +135,9 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             if (contents === event.sender) {
                 contents.send(IPC_EVENTS.settingsChanged, report);
             } else if (scope === 'user') {
-                contents.send(IPC_EVENTS.settingsChanged, await settings.snapshot(workspaceOrNull(contents)));
+                const other = await settings.snapshot(workspaceOrNull(contents));
+                followSettings(contents, other);
+                contents.send(IPC_EVENTS.settingsChanged, other);
             }
         }
         return report;
@@ -166,6 +186,9 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     });
     handle(IPC_CHANNELS.workspaceRecentFolders, () => recentFolderList());
     handle(IPC_CHANNELS.workspaceOpenRecent, (event, folder) => openRecentFolder(event.sender, folder));
+    // CI10 (#402): Save As goes through the save dialog and lands inside the folder; Close Folder empties the window.
+    handle(IPC_CHANNELS.workspaceSaveAs, (event, path, text) => saveWorkspaceFileAs(event.sender, path, text));
+    handle(IPC_CHANNELS.workspaceCloseFolder, (event) => closeWorkspace(event.sender));
 
     // #15: the Python environment. #154: set-up asks nothing; the IDE installs its own dependencies.
     handle(IPC_CHANNELS.problemsFunctionMetrics, (event) => core.metrics.snapshot(event.sender));

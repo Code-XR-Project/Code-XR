@@ -45,7 +45,39 @@ export const MENU_KEYBINDINGS: Readonly<Record<string, string>> = {
     'view.toggleSideBar': 'CmdOrCtrl+B',
     'view.togglePanel': 'CmdOrCtrl+J',
     'workbench.openSettings': 'CmdOrCtrl+,',
+    // CI10 (#402): the file and editor basics, with VS Code's keys.
+    'file.saveAs': 'CmdOrCtrl+Shift+S',
+    'editor.reopenClosed': 'CmdOrCtrl+Shift+T',
+    // Monaco's own keys: while an editor has the focus Monaco handles the key and the menu never sees it.
+    'editor.find': 'CmdOrCtrl+F',
+    'editor.replace': 'Ctrl+H',
+    'editor.toggleLineComment': 'CmdOrCtrl+/',
+    'editor.toggleBlockComment': 'Shift+Alt+A',
 };
+
+/**
+ * Keys the menu shows but does not listen for: the workbench's key handler
+ * owns them (CI10, #402). Edit > Find in Files keeps the Search view's
+ * Ctrl/Cmd+Shift+F, which the workbench runs from anywhere, the terminal too.
+ * View > Word Wrap's Alt+Z is taken in the page, so the key is consumed there:
+ * left to the menu, the letter would also be typed into the editor.
+ */
+export const MENU_SHOWN_KEYBINDINGS: Readonly<Record<string, string>> = {
+    'search.show': 'CmdOrCtrl+Shift+F',
+    'editor.toggleWordWrap': 'Alt+Z',
+};
+
+/** Where an OS's key differs from `MENU_KEYBINDINGS`, as in VS Code (and Monaco): Replace and Toggle Block Comment. */
+const MENU_KEYBINDINGS_BY_PLATFORM: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    darwin: { 'editor.replace': 'Cmd+Alt+F' },
+    linux: { 'editor.toggleBlockComment': 'Ctrl+Shift+A' },
+};
+
+/** A menu command's built-in key on `platform` (`process.platform`), or undefined when it has none. */
+export function menuKeybinding(id: string, platform: string): string | undefined {
+    const own = MENU_KEYBINDINGS_BY_PLATFORM[platform];
+    return own && Object.hasOwn(own, id) ? own[id] : MENU_KEYBINDINGS[id];
+}
 
 export const KEYBINDINGS_FILE_NAME = 'keybindings.json';
 export const MAX_USER_KEYBINDINGS = 500;

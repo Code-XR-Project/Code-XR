@@ -140,6 +140,12 @@ export interface SaveResult {
     readonly mtimeMs: number;
 }
 
+/** CI10 (#402): where Save As wrote the text (a workspace path) and the file's modification time. */
+export interface SaveAsResult {
+    readonly path: string;
+    readonly mtimeMs: number;
+}
+
 /**
  * Commands the main process asks the renderer to run, from the application
  * menu and its accelerators (#14). A closed list, so the renderer can ignore
@@ -161,6 +167,11 @@ export const IDE_COMMANDS = [
     'workbench.openKeybindings',
     // #171: File > Preferences > Color Theme (its Ctrl/Cmd+K Ctrl/Cmd+T chord is the workbench's).
     'workbench.selectTheme',
+    // CI9 (#401): File > Auto Save.
+    'file.toggleAutoSave',
+    // CI10 (#402): the file and editor basics of the File, Edit and View menus.
+    'file.saveAs', 'file.revert', 'editor.reopenClosed', 'workspace.closeFolder', 'editor.toggleWordWrap', 'editor.toggleMinimap',
+    'editor.find', 'editor.replace', 'search.show', 'editor.toggleLineComment', 'editor.toggleBlockComment',
 ] as const;
 export type IdeCommand = (typeof IDE_COMMANDS)[number];
 
@@ -504,7 +515,15 @@ export interface CodeXRApi {
         recentFolders(): Promise<readonly string[]>;
         /** Opens a folder from `recentFolders()`; any other path is refused. */
         openRecent(folder: string): Promise<WorkspaceInfo>;
-        /** Fires when the workspace changes from outside the renderer (`--folder=` at startup, File > Open Recent). */
+        /**
+         * CI10 (#402): Save As. Shows the system's save dialog at `path` (a
+         * workspace path) and writes `text` where the person chose, which must
+         * be inside the open folder; null when cancelled.
+         */
+        saveAs(path: string, text: string): Promise<SaveAsResult | null>;
+        /** CI10 (#402): File > Close Folder; the window goes back to its welcome state (`onDidChange` with null). */
+        closeFolder(): Promise<void>;
+        /** Fires when the workspace changes from outside the renderer (`--folder=` at startup, File > Open Recent, Close Folder). */
         onDidChange(listener: (workspace: WorkspaceInfo | null) => void): Unsubscribe;
         /** #177: the open folder's trust. */
         trust(): Promise<WorkspaceTrustInfo>;
@@ -657,6 +676,8 @@ export const IPC_CHANNELS = {
     workspaceRevealInOs: 'codexr:workspace:reveal-in-os',
     workspaceRecentFolders: 'codexr:workspace:recent-folders',
     workspaceOpenRecent: 'codexr:workspace:open-recent',
+    workspaceSaveAs: 'codexr:workspace:save-as',
+    workspaceCloseFolder: 'codexr:workspace:close-folder',
     pythonStatus: 'codexr:python:status',
     pythonSetUp: 'codexr:python:set-up',
     pythonRemove: 'codexr:python:remove',

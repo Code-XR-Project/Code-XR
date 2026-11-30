@@ -48,7 +48,10 @@ import { el, icon } from './dom.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { menuAccelerators } from './settings/keybindingsModel.ts';
-import { COLOR_THEME_SETTING, isColorTheme, settingOf, type ColorTheme } from '../shared/settings.ts';
+import {
+    AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, toggledSetting, WORD_WRAP_SETTING,
+    type ColorTheme, type ToggleSetting,
+} from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
 import { isMarkdownPath } from './editor/markdownPath.ts';
 import { installExtensions } from './extensions/extensionsWiring.ts';
@@ -203,6 +206,9 @@ let watchTimer: ReturnType<typeof setTimeout> | undefined;
 function updateWatched(): void {
     clearTimeout(watchTimer);
     watchTimer = setTimeout(() => {
+        if (!folderIsOpen) {
+            return; // CI10 (#402): Close Folder emptied the editors; there is nothing to watch.
+        }
         const entries: WatchedEntry[] = [
             ...explorer.expandedFolders().map((path) => ({ path, kind: 'directory' as const })),
             ...(editors?.openPaths() ?? []).map((path) => ({ path, kind: 'file' as const })),
@@ -604,6 +610,7 @@ function applySettings(report: SettingsReport): void {
     workbenchContextChanged();
     settingsView.show(report);
     editors?.applySettings(report.effective);
+    showAutoSave(report);
     terminal.setFontSize(settingOf<number>(report, 'terminal.integrated.fontSize'));
     metricThresholds = {
         complexity: settingOf<number>(report, 'problems.metrics.maxComplexity'),
@@ -622,6 +629,31 @@ function applySettings(report: SettingsReport): void {
     }
 }
 let appliedExtensionTheme = '';
+
+/**
+ * CI9 (#401), CI10 (#402): File > Auto Save, View > Word Wrap and Minimap
+ * flip their setting where its value comes from (the folder's, else the
+ * user's); the main process redraws the menu's checkboxes from the result.
+ */
+function flipSetting(key: ToggleSetting): void {
+    const { scope, value } = toggledSetting(settingsReport ?? { folder: null, effective: {} }, key);
+    api.settings.update(scope, key, value).then(applySettings, (error: unknown) => notifications.notify('error', `Could not change the setting: ${String(error)}`));
+}
+
+/** CI9 (#401): the status bar says while auto save is on, and how; a click turns it off. */
+const AUTO_SAVE_ICON = 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6';
+workbench.autoSaveStatus.replaceChildren(icon(AUTO_SAVE_ICON, 'status-autosave-icon'), document.createTextNode('Auto Save'));
+workbench.autoSaveStatus.addEventListener('click', () => registry.execute('file.toggleAutoSave'));
+function showAutoSave(report: SettingsReport): void {
+    const item = workbench.autoSaveStatus;
+    item.hidden = !isToggleOn(report.effective, AUTO_SAVE_SETTING);
+    const when = settingOf<string>(report, AUTO_SAVE_SETTING) === 'onFocusChange'
+        ? 'when the editor loses the focus'
+        : `${settingOf<number>(report, 'files.autoSaveDelay')} ms after the last edit`;
+    item.title = `Auto save is on: files are saved ${when}, and the live analysis follows them. Click to turn it off.`;
+    item.setAttribute('aria-label', item.title);
+}
+
 function loadSettings(): Promise<void> {
     return api.settings.get().then(applySettings, (error: unknown) => workbench.setStatus(`Could not read the settings: ${String(error)}`));
 }
@@ -953,6 +985,25 @@ registerWorkbenchCommands(registry, {
     },
     runCurrentFile: () => tasks.runCurrentFile(),
     configureTasks: () => tasks.configure(),
+    toggleAutoSave: () => flipSetting(AUTO_SAVE_SETTING),
+    saveAs: () => void editors?.saveAs(),
+    revertFile: () => void editors?.revert(),
+    reopenClosedEditor: () => void editorGroup().then((group) => group.reopenClosed()),
+    closeFolder: () => {
+        if (confirmDiscard('Closing the folder')) {
+            api.workspace.closeFolder().catch((error: unknown) => notifications.notify('error', `Could not close the folder: ${String(error)}`));
+        }
+    },
+    toggleWordWrap: () => flipSetting(WORD_WRAP_SETTING),
+    toggleMinimap: () => flipSetting(MINIMAP_SETTING),
+    find: () => {
+        if (terminal.hasFocus()) {
+            terminal.find();
+        } else {
+            editors?.runEditorAction('actions.find');
+        }
+    },
+    editorAction: (actionId) => { editors?.runEditorAction(actionId); },
     canPreviewMarkdown: () => editors?.canPreviewMarkdown() ?? false,
     toggleTerminal: () => terminal.toggle(),
     newTerminal: () => void terminal.newTerminal(),
@@ -1020,7 +1071,7 @@ registerWorkbenchCommands(registry, {
     revealActiveFileInScene: () => { if (activeFile) { revealInScene(activeFile); } },
     analyzeActiveFileInScene: () => { if (activeFile) { analyzeInScene(activeFile); } },
     hasEditors: () => (editors?.openPaths().length ?? 0) > 0,
-});
+}, platform);
 api.commands.onCommand((command: IdeCommand) => {
     registry.execute(command);
 });

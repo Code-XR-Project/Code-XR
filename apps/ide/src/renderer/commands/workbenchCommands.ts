@@ -1,6 +1,6 @@
 import type { CommandDefinition, CommandRegistry } from './commandRegistry.ts';
 import type { CloseKind } from '../editor/tabsModel.ts';
-import { MENU_KEYBINDINGS } from '../../shared/keybindings.ts';
+import { menuKeybinding, MENU_KEYBINDINGS, MENU_SHOWN_KEYBINDINGS } from '../../shared/keybindings.ts';
 import { ANALYSIS_KINDS, ANALYSIS_KIND_INFO, type AnalysisKind } from '../../shared/analysisKinds.ts';
 
 export { MENU_KEYBINDINGS };
@@ -8,8 +8,9 @@ export { MENU_KEYBINDINGS };
 /**
  * The IDE's built-in commands (#18). Each feature hands in what it can do and
  * this module gives it a name, a category and a key. Keys marked `menu` come
- * from `MENU_KEYBINDINGS` (shared/keybindings.ts), the same table
- * `src/main/menu.ts` reads, so the two cannot disagree.
+ * from `MENU_KEYBINDINGS` (shared/keybindings.ts, `menuKeybinding` for the
+ * platform), the same table `src/main/menu.ts` reads, so the two cannot
+ * disagree.
  */
 
 export interface WorkbenchCommandTargets {
@@ -86,12 +87,30 @@ export interface WorkbenchCommandTargets {
     configureTasks(): void;
     /** #175: turns the cursor line's blame on or off (the user setting). */
     toggleInlineBlame(): void;
+    /** CI9 (#401): auto save on (after a delay) or off. */
+    toggleAutoSave(): void;
+    /** CI10 (#402): the file and editor basics. */
+    saveAs(): void;
+    revertFile(): void;
+    reopenClosedEditor(): void;
+    closeFolder(): void;
+    toggleWordWrap(): void;
+    toggleMinimap(): void;
+    /** Find in the focused terminal, else in the active editor. */
+    find(): void;
+    /** Runs a Monaco action on the active editor (`editor.action.startFindReplaceAction`, `editor.action.commentLine`...). */
+    editorAction(actionId: string): void;
 }
 
-export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefinition[] {
+export function workbenchCommands(targets: WorkbenchCommandTargets, platform = 'linux'): CommandDefinition[] {
     const menu = (id: string): Pick<CommandDefinition, 'keybinding' | 'keybindingSource'> => {
-        const keybinding = MENU_KEYBINDINGS[id];
+        const keybinding = menuKeybinding(id, platform);
         return keybinding ? { keybinding, keybindingSource: 'menu' } : {};
+    };
+    /** A key the menu only shows: the workbench's handler listens for it. */
+    const shownInMenu = (id: string): Pick<CommandDefinition, 'keybinding'> => {
+        const keybinding = MENU_SHOWN_KEYBINDINGS[id];
+        return keybinding ? { keybinding } : {};
     };
     return [
         { id: 'workbench.commandPalette', category: 'View', title: 'Command Palette…', ...menu('workbench.commandPalette'), secondaryKeybindings: ['F1'], recordRecent: false, run: targets.openCommandPalette },
@@ -108,6 +127,19 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'file.newFolder', category: 'File', title: 'New Folder…', enabled: targets.hasFolder, run: targets.newFolder },
         { id: 'file.save', category: 'File', title: 'Save', ...menu('file.save'), enabled: targets.hasActiveEditor, run: targets.save },
         { id: 'file.saveAll', category: 'File', title: 'Save All', ...menu('file.saveAll'), run: targets.saveAll },
+        // CI10 (#402): the file and editor basics every IDE has.
+        { id: 'file.saveAs', category: 'File', title: 'Save As...', ...menu('file.saveAs'), enabled: targets.hasActiveEditor, run: targets.saveAs },
+        { id: 'file.revert', category: 'File', title: 'Revert File', enabled: targets.hasActiveEditor, run: targets.revertFile },
+        // CI9 (#401): File > Auto Save; the status bar shows it while it is on.
+        { id: 'file.toggleAutoSave', category: 'File', title: 'Toggle Auto Save', run: targets.toggleAutoSave },
+        { id: 'editor.reopenClosed', category: 'View', title: 'Reopen Closed Editor', ...menu('editor.reopenClosed'), enabled: targets.hasFolder, run: targets.reopenClosedEditor },
+        { id: 'workspace.closeFolder', category: 'File', title: 'Close Folder', keybinding: 'CmdOrCtrl+K F', enabled: targets.hasFolder, run: targets.closeFolder },
+        { id: 'editor.toggleWordWrap', category: 'View', title: 'Toggle Word Wrap', ...shownInMenu('editor.toggleWordWrap'), run: targets.toggleWordWrap },
+        { id: 'editor.toggleMinimap', category: 'View', title: 'Toggle Minimap', run: targets.toggleMinimap },
+        { id: 'editor.find', category: 'Edit', title: 'Find', ...menu('editor.find'), enabled: () => targets.hasActiveEditor() || targets.terminalHasFocus(), recordRecent: false, run: targets.find },
+        { id: 'editor.replace', category: 'Edit', title: 'Replace', ...menu('editor.replace'), enabled: targets.hasActiveEditor, recordRecent: false, run: () => targets.editorAction('editor.action.startFindReplaceAction') },
+        { id: 'editor.toggleLineComment', category: 'Edit', title: 'Toggle Line Comment', ...menu('editor.toggleLineComment'), enabled: targets.hasActiveEditor, run: () => targets.editorAction('editor.action.commentLine') },
+        { id: 'editor.toggleBlockComment', category: 'Edit', title: 'Toggle Block Comment', ...menu('editor.toggleBlockComment'), enabled: targets.hasActiveEditor, run: () => targets.editorAction('editor.action.blockComment') },
         { id: 'editor.close', category: 'View', title: 'Close Editor', ...menu('editor.close'), enabled: targets.hasActiveTab, run: targets.closeEditor },
         { id: 'editor.closeOthers', category: 'View', title: 'Close Other Editors', enabled: targets.hasActiveTab, run: () => targets.closeEditors('others') },
         { id: 'editor.closeToTheRight', category: 'View', title: 'Close Editors to the Right', enabled: targets.hasActiveTab, run: () => targets.closeEditors('right') },
@@ -138,7 +170,7 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'workbench.problems.show', category: 'View', title: 'Show Problems', keybinding: 'CmdOrCtrl+Shift+M', run: targets.showProblems },
         { id: 'workbench.output.show', category: 'View', title: 'Show Output', keybinding: 'CmdOrCtrl+Shift+U', run: targets.showOutput },
         { id: 'view.showExplorer', category: 'View', title: 'Show Explorer', keybinding: 'CmdOrCtrl+Shift+E', run: () => targets.showView('explorer') },
-        { id: 'search.show', category: 'View', title: 'Search in Files', keybinding: 'CmdOrCtrl+Shift+F', enabled: targets.hasFolder, run: targets.showSearch },
+        { id: 'search.show', category: 'View', title: 'Search in Files', ...shownInMenu('search.show'), enabled: targets.hasFolder, run: targets.showSearch },
         { id: 'view.toggleSideBar', category: 'View', title: 'Toggle Side Bar Visibility', ...menu('view.toggleSideBar'), run: targets.toggleSideBar },
         { id: 'view.togglePanel', category: 'View', title: 'Toggle Panel Visibility', ...menu('view.togglePanel'), run: targets.togglePanel },
         { id: 'view.toggleMaximizedPanel', category: 'View', title: 'Toggle Maximized Panel', enabled: targets.hasPanel, run: targets.toggleMaximizedPanel },
@@ -166,8 +198,8 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
 }
 
 /** Registers the built-in commands; throws on a duplicate ID like any registration. */
-export function registerWorkbenchCommands(registry: CommandRegistry, targets: WorkbenchCommandTargets): void {
-    for (const command of workbenchCommands(targets)) {
+export function registerWorkbenchCommands(registry: CommandRegistry, targets: WorkbenchCommandTargets, platform?: string): void {
+    for (const command of workbenchCommands(targets, platform)) {
         registry.register(command);
     }
 }

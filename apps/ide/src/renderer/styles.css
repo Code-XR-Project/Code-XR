@@ -670,6 +670,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .status-item.status-trust { display: inline-flex; align-items: center; gap: 4px; background: var(--warn); color: var(--on-warn); font-weight: 600; }
 .status-item.status-trust[hidden] { display: none; }
 .status-trust-icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+/* CI9 (#401): Auto Save, while it is on; a click turns it off. */
+.status-item.status-autosave { display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
+.status-item.status-autosave[hidden] { display: none; }
+.status-autosave-icon { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .status-item {
   padding: 0 6px;
   height: 20px;
