@@ -7,6 +7,7 @@ import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyEventLike
 import { paletteView, parseLinePosition, type PaletteContext } from '../src/renderer/commands/paletteModel.ts';
 import { MENU_KEYBINDINGS, workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
 import { IDE_COMMANDS } from '../src/shared/api.ts';
+import { menuKeybinding } from '../src/shared/keybindings.ts';
 
 const noop = (): void => undefined;
 
@@ -199,7 +200,8 @@ describe('workbench commands', () => {
 
     it('give the menu an item for every command it owns a key for (#18, part 3)', () => {
         const menu = readFileSync(new URL('../src/main/menu.ts', import.meta.url), 'utf8');
-        const ids = new Set([...menu.matchAll(/command\('[^']+', '([^']+)'\)/g)].map((match) => match[1]));
+        const template = readFileSync(new URL('../src/main/menuTemplate.ts', import.meta.url), 'utf8');
+        const ids = new Set([...template.matchAll(/(?:command|toggle)\('[^']+', '([^']+)'/g)].map((match) => match[1]));
         assert.ok(ids.size >= 14, 'the menu items were not found; did the menu format change?');
         for (const id of Object.keys(MENU_KEYBINDINGS)) {
             assert.ok(ids.has(id), `MENU_KEYBINDINGS has ${id} but the menu has no item for it`);
@@ -210,8 +212,8 @@ describe('workbench commands', () => {
         for (const command of workbenchCommands(targets)) {
             registry.register(command);
         }
-        for (const [id, key] of Object.entries(MENU_KEYBINDINGS)) {
-            assert.equal(registry.get(id)?.keybinding, key);
+        for (const id of Object.keys(MENU_KEYBINDINGS)) {
+            assert.equal(registry.get(id)?.keybinding, menuKeybinding(id, 'linux'));
             assert.equal(registry.get(id)?.keybindingSource, 'menu');
         }
     });

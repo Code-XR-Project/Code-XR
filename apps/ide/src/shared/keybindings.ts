@@ -45,7 +45,29 @@ export const MENU_KEYBINDINGS: Readonly<Record<string, string>> = {
     'view.toggleSideBar': 'CmdOrCtrl+B',
     'view.togglePanel': 'CmdOrCtrl+J',
     'workbench.openSettings': 'CmdOrCtrl+,',
+    // CI10 (#402): the file and editor basics, with VS Code's keys.
+    'file.saveAs': 'CmdOrCtrl+Shift+S',
+    'editor.reopenClosed': 'CmdOrCtrl+Shift+T',
+    'editor.toggleWordWrap': 'Alt+Z',
+    'search.show': 'CmdOrCtrl+Shift+F',
+    // Monaco's own keys: while an editor has the focus Monaco handles the key and the menu never sees it.
+    'editor.find': 'CmdOrCtrl+F',
+    'editor.replace': 'Ctrl+H',
+    'editor.toggleLineComment': 'CmdOrCtrl+/',
+    'editor.toggleBlockComment': 'Shift+Alt+A',
 };
+
+/** Where an OS's key differs from `MENU_KEYBINDINGS`, as in VS Code (and Monaco): Replace and Toggle Block Comment. */
+const MENU_KEYBINDINGS_BY_PLATFORM: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+    darwin: { 'editor.replace': 'Cmd+Alt+F' },
+    linux: { 'editor.toggleBlockComment': 'Ctrl+Shift+A' },
+};
+
+/** A menu command's built-in key on `platform` (`process.platform`), or undefined when it has none. */
+export function menuKeybinding(id: string, platform: string): string | undefined {
+    const own = MENU_KEYBINDINGS_BY_PLATFORM[platform];
+    return own && Object.hasOwn(own, id) ? own[id] : MENU_KEYBINDINGS[id];
+}
 
 export const KEYBINDINGS_FILE_NAME = 'keybindings.json';
 export const MAX_USER_KEYBINDINGS = 500;

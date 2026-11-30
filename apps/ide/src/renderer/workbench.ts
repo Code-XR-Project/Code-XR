@@ -74,6 +74,8 @@ export interface Workbench {
     readonly branchStatus: HTMLElement;
     /** #177: the Restricted Mode item, at the start of the status bar (trustView.ts fills it). */
     readonly trustStatus: HTMLButtonElement;
+    /** CI9 (#401): the Auto Save item, at the right of the status bar while auto save is on (main.ts fills it). */
+    readonly autoSaveStatus: HTMLButtonElement;
     /** Whether a side-bar view is the one shown (and the side bar visible). */
     isViewVisible(id: ViewId): boolean;
     /** The Analysis view's pane of the side bar (#15: the Python environment). */
@@ -279,9 +281,10 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     const editorStatus = el('span', { className: 'status-editor', attrs: { 'data-testid': 'editor-status' } });
     const branchStatus = el('span', { className: 'status-branch', attrs: { 'data-testid': 'branch-status' } });
     const trustStatus = el('button', { className: 'status-item status-trust', attrs: { type: 'button', 'data-testid': 'trust-status', hidden: '' } });
+    const autoSaveStatus = el('button', { className: 'status-item status-autosave', attrs: { type: 'button', 'data-testid': 'autosave-status', hidden: '' } });
     const extensionStatusLeft = el('span', { className: 'status-extensions', attrs: { 'data-testid': 'extension-status-left' } });
     const extensionStatusRight = el('span', { className: 'status-extensions', attrs: { 'data-testid': 'extension-status-right' } });
-    const statusBar = el('footer', { className: 'status-bar' }, [el('span', { className: 'status-left' }, [trustStatus, branchStatus, problemsItem, extensionStatusLeft, statusLeft]), el('span', { className: 'status-right' }, [extensionStatusRight, editorStatus, pythonItem, statusRight])]);
+    const statusBar = el('footer', { className: 'status-bar' }, [el('span', { className: 'status-left' }, [trustStatus, branchStatus, problemsItem, extensionStatusLeft, statusLeft]), el('span', { className: 'status-right' }, [extensionStatusRight, editorStatus, autoSaveStatus, pythonItem, statusRight])]);
 
     const sceneArea = el('section', { className: 'scene-area', attrs: { 'aria-label': 'Analysis scene', 'data-testid': 'scene-area', hidden: '' } });
     // #137: the bottom panel (hidden until the terminal opens).
@@ -313,6 +316,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         },
         branchStatus,
         trustStatus,
+        autoSaveStatus,
         isViewVisible: (id: ViewId) => !panes.get(id)?.hidden && layout.sideBarVisible && !layout.zen,
         analysisView,
         agentsView,

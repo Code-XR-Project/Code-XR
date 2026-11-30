@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from 'electron';
 import { appIconPath } from './appIcon.ts';
 import { IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
-import { isChord, isValidKeybinding, MENU_KEYBINDINGS } from '../shared/keybindings.ts';
+import { isChord, isValidKeybinding, menuKeybinding, MENU_KEYBINDINGS } from '../shared/keybindings.ts';
+import { menuToggles, type MenuToggles } from '../shared/settings.ts';
+import { menuTemplate } from './menuTemplate.ts';
 import { clearRecentFolders, openRecentFromMenu } from './workspace/workspaceWindows.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
 
@@ -50,6 +52,8 @@ async function showAbout(win: BrowserWindow | undefined): Promise<void> {
 /** The accelerators the renderer resolved from the user's keybindings (#18, part 3), by command ID. */
 let acceleratorOverrides: Readonly<Record<string, string | null>> = {};
 let lastMenu: { readonly isDevelopment: boolean; readonly recentFolders: readonly string[] } | null = null;
+/** CI9, CI10: the checkboxes' state, from the focused window's settings (ipc.ts keeps it current). */
+let toggles: MenuToggles = menuToggles({});
 
 /**
  * Takes the menu accelerators the renderer resolved (#18, part 3) and
@@ -75,115 +79,73 @@ export function setMenuAccelerators(value: unknown): void {
         return;
     }
     acceleratorOverrides = next;
+    reinstall();
+}
+
+/** CI9 (#401): the checkboxes follow the settings in force; the menu is rebuilt when one moves. */
+export function setMenuToggles(next: MenuToggles): void {
+    if (JSON.stringify(next) === JSON.stringify(toggles)) {
+        return;
+    }
+    toggles = next;
+    reinstall();
+}
+
+function reinstall(): void {
     if (lastMenu) {
         installApplicationMenu(lastMenu.isDevelopment, lastMenu.recentFolders);
     }
 }
 
 function acceleratorFor(id: string): string | undefined {
-    return Object.hasOwn(acceleratorOverrides, id) ? acceleratorOverrides[id] ?? undefined : MENU_KEYBINDINGS[id];
-}
-
-/** A menu item that runs a renderer command, with the command's accelerator (built-in or the user's). */
-function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
-    const accelerator = acceleratorFor(id);
-    return { label, ...(accelerator ? { accelerator } : {}), click: (_item, win) => sendCommand(win, id) };
+    return Object.hasOwn(acceleratorOverrides, id) ? acceleratorOverrides[id] ?? undefined : menuKeybinding(id, process.platform);
 }
 
 /**
- * The application menu. File > Open Folder… arrived with #14; Edit and View
- * keep the standard roles until the command palette (#18). Command items take
+ * A menu item that runs a renderer command, with the command's accelerator
+ * (built-in or the user's). A checkbox is drawn again from the settings after
+ * the click: Electron flips it at once, but only the setting says what it is.
+ */
+function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
+    const accelerator = acceleratorFor(id);
+    return {
+        label,
+        ...(accelerator ? { accelerator } : {}),
+        click: (item, win) => {
+            sendCommand(win, id);
+            if (item.type === 'checkbox') {
+                reinstall();
+            }
+        },
+    };
+}
+
+/**
+ * The application menu (`menuTemplate.ts` lays it out). Command items take
  * their accelerators from `MENU_KEYBINDINGS` and the user's keybindings.
  */
 export function installApplicationMenu(isDevelopment: boolean, recentFolders: readonly string[] = []): void {
     lastMenu = { isDevelopment, recentFolders };
-    const isMac = process.platform === 'darwin';
-    const template: MenuItemConstructorOptions[] = [
-        ...(isMac ? [{ role: 'appMenu' } as MenuItemConstructorOptions] : []),
-        {
-            label: 'File',
-            submenu: [
-                // The renderer asks first if editors hold unsaved changes, then opens the picker.
-                command('Open Folder…', 'workspace.openFolder'),
-                { label: 'Open Recent', submenu: recentSubmenu(recentFolders) },
-                { type: 'separator' },
-                command('New File…', 'file.newFile'),
-                command('New Folder…', 'file.newFolder'),
-                { type: 'separator' },
-                command('Save', 'file.save'),
-                command('Save All', 'file.saveAll'),
-                { type: 'separator' },
-                command('Close Editor', 'editor.close'),
-                { type: 'separator' },
-                // #18: the Settings view (the renderer owns it).
-                { label: 'Preferences', submenu: [command('Settings', 'workbench.openSettings'), command('Keyboard Shortcuts', 'workbench.openKeybindings'), command('Color Theme', 'workbench.selectTheme')] },
-                { type: 'separator' },
-                isMac ? { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' } : { role: 'quit' },
-            ],
-        },
-        { role: 'editMenu' },
-        {
-            label: 'View',
-            submenu: [
-                // #18: every action, by name. The accelerator lives here so it also works while the
-                // terminal or the scene view has the focus; F1 is the workbench's own alias.
-                command('Command Palette…', 'workbench.commandPalette'),
-                { type: 'separator' },
-                {
-                    // #169: the renderer owns the layout. Zen mode's Ctrl/Cmd+K Z is a chord, which a menu
-                    // accelerator cannot express: the workbench listens for it.
-                    label: 'Appearance',
-                    submenu: [
-                        command('Side Bar', 'view.toggleSideBar'),
-                        command('Panel', 'view.togglePanel'),
-                        command('Maximize Panel', 'view.toggleMaximizedPanel'),
-                        command('Zen Mode', 'view.toggleZenMode'),
-                        { type: 'separator' },
-                        command('Reset Layout', 'view.resetLayout'),
-                    ],
-                },
-                { type: 'separator' },
-                ...(isDevelopment
-                    ? ([{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }] as MenuItemConstructorOptions[])
-                    : []),
-                // #137: the renderer owns the panel; Ctrl+` on every OS, as in VS Code.
-                command('Terminal', 'terminal.toggle'),
-                command('New Terminal', 'terminal.new'),
-                command('Close Terminal Panel', 'terminal.closePanel'),
-                { type: 'separator' },
-                { role: 'resetZoom' },
-                { role: 'zoomIn' },
-                { role: 'zoomOut' },
-                { type: 'separator' },
-                { role: 'togglefullscreen' },
-            ],
-        },
-        {
-            label: 'Go',
-            submenu: [
-                command('Go to File…', 'workbench.quickOpen'),
-                command('Go to Symbol in Editor…', 'editor.goToSymbol'),
-                command('Go to Line/Column…', 'editor.goToLine'),
-            ],
-        },
-        { role: 'windowMenu' },
-        {
-            role: 'help',
-            submenu: [
-                {
-                    // #20: the only way an update check happens unasked is the opt-in setting.
-                    label: 'Check for Updates…',
-                    click: (_item, win) => void checkForUpdates(win instanceof BrowserWindow ? win : undefined, { manual: true }),
-                },
-                { type: 'separator' },
-                {
-                    label: 'About Code-XR IDE',
-                    // #161: the dependencies and their state, with a way to install what is missing.
-                    click: (_item, win) => void showAbout(win instanceof BrowserWindow ? win : undefined),
-                },
-            ],
-        },
-    ];
+    const template = menuTemplate({
+        platform: process.platform,
+        isDevelopment,
+        toggles,
+        command,
+        recent: recentSubmenu(recentFolders),
+        help: [
+            {
+                // #20: the only way an update check happens unasked is the opt-in setting.
+                label: 'Check for Updates...',
+                click: (_item, win) => void checkForUpdates(win instanceof BrowserWindow ? win : undefined, { manual: true }),
+            },
+            { type: 'separator' },
+            {
+                label: 'About Code-XR IDE',
+                // #161: the dependencies and their state, with a way to install what is missing.
+                click: (_item, win) => void showAbout(win instanceof BrowserWindow ? win : undefined),
+            },
+        ],
+    });
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 

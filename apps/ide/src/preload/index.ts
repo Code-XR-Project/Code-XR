@@ -273,6 +273,8 @@ const api: CodeXRApi = Object.freeze({
         revealInOs: (path: string) => ipcRenderer.invoke(IPC_CHANNELS.workspaceRevealInOs, path),
         recentFolders: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceRecentFolders),
         openRecent: (folder: string) => ipcRenderer.invoke(IPC_CHANNELS.workspaceOpenRecent, folder),
+        saveAs: (path: string, text: string) => ipcRenderer.invoke(IPC_CHANNELS.workspaceSaveAs, path, text),
+        closeFolder: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceCloseFolder),
         onDidChange: (listener: (workspace: WorkspaceInfo | null) => void) => {
             const wrapped = (_event: IpcRendererEvent, workspace: WorkspaceInfo | null): void => listener(workspace);
             ipcRenderer.on(IPC_EVENTS.workspaceChanged, wrapped);
