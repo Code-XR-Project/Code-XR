@@ -45,6 +45,8 @@ try {
     }, vsix);
     const win = await app.firstWindow();
     await win.waitForSelector('[data-testid="welcome"]', { timeout: 60_000 });
+    // The folder from --folder opens after the first paint (behind the startup animation): wait for it.
+    await win.waitForFunction(() => window.codexr.workspace.current().then((info) => info !== null), undefined, { timeout: 60_000, polling: 250 });
     // Extensions with code run in a trusted folder only (Restricted Mode keeps them off).
     await win.evaluate(() => window.codexr.workspace.setTrust('folder'));
 
