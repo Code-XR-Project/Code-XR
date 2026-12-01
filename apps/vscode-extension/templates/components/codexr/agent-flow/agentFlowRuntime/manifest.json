@@ -11,6 +11,7 @@
     "agentEffects.js",
     "constructionSite.js",
     "sceneOverlays.js",
+    "floorAccordion.js",
     "tableTimeline.js",
     "viewController.js",
     "controllerPanel.js",

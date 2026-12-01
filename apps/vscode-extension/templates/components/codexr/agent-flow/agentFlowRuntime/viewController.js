@@ -45,6 +45,7 @@
 
   function destroyView(v) {
     if (!v) { return; }
+    closeAccordionNow(v);
     clearEffects(v);
     destroyWorkers(v);
     replaceArcTubes(v, 'blastLines', [], 0);
@@ -117,6 +118,7 @@
     var animate = !!options?.animate && state.motion && !!step;
     var workers = workersAt(v.timeline, cityState.stepIndex);
     v.workerInfo = workers;
+    syncAccordion(v, cityState, animate);
     if (animate) {
       var hopMs = hopDuration();
       state.playback?.hopStarted();
@@ -125,6 +127,7 @@
           if (view === v && v.cityState === cityState) {
             applyHeights(v, cityState, true, hopMs * 2.4);
             applyColors(v, cityState, true);
+            syncAccordion(v, cityState, true);
             updateOverlays(v, cityState);
             syncSite(v, cityState, workers);
             updateFloatingLabel(v, cityState);
@@ -160,13 +163,14 @@
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);
     }
+    var accordionMoving = tickAccordion(v, dt, camera);
     tickWorkers(v, dt, time || 0, camera);
     tickEffects(v, dt);
     tickPillar(v, dt);
     tickTower(v, dt);
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
-      if (heightsMoving && v.cityState) { updateFloatingLabel(v, v.cityState); }
+      if ((heightsMoving || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
     if (v.tooltip?.root?.object3D?.visible) { faceYaw(v.tooltip.root, camera); }
     pollHover(v, time || 0);

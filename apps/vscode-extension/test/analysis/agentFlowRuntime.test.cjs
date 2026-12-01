@@ -512,3 +512,48 @@ test('passive entity contract: a ready entity never fetches nor changes the mode
         status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false, message: '',
     });
 });
+
+test('accordion: only a read/write/search on one file with two or more floors opens it, with the step\'s floors as active', () => {
+    const t = loadPure().__testing;
+    const files = [{ floors: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] }, { floors: [{ name: 'only' }] }, {}];
+    const step = (kind, primary, floors) => ({ kind, target: { type: 'file', primary }, floors });
+    assert.deepEqual(plain(t.accordionTargetAt(files, step('write', 0, [{ file: 0, floors: [2, 9] }]))), { file: 0, active: [2], count: 3 });
+    assert.deepEqual(plain(t.accordionTargetAt(files, step('read', 0, undefined))), { file: 0, active: [], count: 3 });
+    assert.equal(t.accordionTargetAt(files, step('write', 1, [])), null, 'one floor: nothing to unfold');
+    assert.equal(t.accordionTargetAt(files, step('write', 2, [])), null, 'no function data');
+    assert.equal(t.accordionTargetAt(files, step('execute', 0, [])), null);
+    assert.equal(t.accordionTargetAt(files, { kind: 'read', target: { type: 'files', files: [0, 1] } }), null);
+    assert.equal(t.accordionTargetAt(files, null), null);
+});
+
+test('accordion layout lifts the stack over the skyline, spreads it, and caps a long file\'s span', () => {
+    const t = loadPure().__testing;
+    const A = t.ACCORDION;
+    // 4 floors of a 0.30 m building standing at 0.04, neighbours up to 0.50.
+    const open = t.accordionLayout(4, 0.3, 0.04, 0.5);
+    assert.ok(Math.abs(open.lift - (0.5 + A.clearance - 0.04)) < 1e-9, 'bottom floor clears the roof line');
+    assert.equal(t.accordionLayout(6, 0.53, 0.04, 2).lift, A.maxLift, 'the lift is capped');
+    assert.equal(open.offsets.length, 4);
+    assert.equal(open.offsets[0], open.lift);
+    assert.ok(Math.abs(open.gap - (0.3 / 4) * A.gapRatio) < 1e-9, 'even gaps when they fit');
+    assert.ok(Math.abs(open.top - (0.04 + 0.3 + open.lift + open.gap * 3)) < 1e-9);
+    // Nothing around it (or only lower plates): no lift.
+    assert.equal(t.accordionLayout(4, 0.8, 0.04, 0).lift, 0);
+    assert.equal(t.accordionLayout(4, 0.8, 0.2, 0.1).lift, 0);
+    // 60 functions: the opened span stays within maxSpan, and the gaps
+    // round the worked floor (rank 30) open wider than the rest.
+    const long = t.accordionLayout(60, 0.8, 0.04, 0, [30]);
+    assert.ok(0.8 + long.spread <= A.maxSpan + 1e-9);
+    const gapAt = (layout, j) => layout.offsets[j + 1] - layout.offsets[j];
+    assert.ok(gapAt(long, 30) > gapAt(long, 5) * (A.focusWeight - 0.01));
+    // A tiny building still gets label room between its floors.
+    assert.ok(t.accordionLayout(3, 0.05, 0, 0).gap >= A.minGap);
+    assert.deepEqual(plain(t.accordionLayout(0, 0.5, 0.1, 0).offsets), []);
+});
+
+test('accordion labels: every floor when the pitch is roomy, else the worked floors and their neighbours', () => {
+    const t = loadPure().__testing;
+    assert.deepEqual(plain(t.accordionLabelSet(5, [2], 0.08)), [0, 1, 2, 3, 4]);
+    assert.deepEqual(plain(t.accordionLabelSet(20, [10], 0.02)), [8, 9, 10, 11, 12]);
+    assert.deepEqual(plain(t.accordionLabelSet(20, [], 0.02)), []);
+});
