@@ -10,6 +10,7 @@
   - Reads scan the building, searches send a radar, edits put up scaffolding and new floors, commands light up a test tower (green or red), permission requests raise a sign.
   - Hazard marks for files edited without being read, and for the files that import an edited file and were never read.
   - Timeline with replay, step by step or by turn, and live follow while the agent works.
+  - See-through: the buildings that hide the one an agent works on fade to an outline, so the work stays visible from wherever you stand. It follows your point of view and can be turned off in the controller.
   - Session metrics: reads, writes, searches, runs, failures, blind writes, unverified edits, code line and complexity deltas.
   - Sources: Claude Code and Codex sessions of the workspace, read locally from their transcripts. Nothing leaves your machine.
   - Open it from the AI Agents section of the sidebar or with **Code-XR: Watch an Agent in XR (Agent Flow)**.
