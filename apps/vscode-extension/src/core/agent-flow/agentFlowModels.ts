@@ -39,6 +39,40 @@ export interface AgentTraceLocation {
 }
 
 /**
+ * One hunk of an edit, in the file's line numbers before (`old*`) and after
+ * (`new*`) the step, 1-based, as a unified diff states it (context included).
+ * `added` lists the runs of lines it introduced and `removedAt` where it took
+ * lines out (both in the new numbering); without them the whole new range
+ * counts as written.
+ */
+export interface AgentTraceHunk {
+    oldStart: number;
+    oldLines: number;
+    newStart: number;
+    newLines: number;
+    added?: Array<[number, number]>;
+    removedAt?: number[];
+}
+
+/**
+ * Which lines of a file a step wrote (`hunks`) or looked at (`start`..`end`,
+ * a Read with an offset). Function floors are lit from these; a step without
+ * them lights its whole building.
+ */
+export interface AgentTraceLineTouch {
+    path: string;
+    hunks?: AgentTraceHunk[];
+    start?: number;
+    end?: number;
+    /**
+     * Identifiers on the lines the edit removed (capped): a function whose
+     * signature line was added is new unless its name was among them (then
+     * it was rewritten, not created).
+     */
+    removedIdentifiers?: string[];
+}
+
+/**
  * One normalized event of an agent session. Producers emit these; the builder
  * folds them into a dataset. `id` identifies a tool step across its updates
  * (an ACP toolCallId, a Claude Code tool_use id, a Codex call_id): a second
@@ -75,6 +109,8 @@ export type AgentTraceEvent =
         actorLabel?: string;
         /** A delegate step: the sub-agent it spawns. */
         spawns?: { id: string; label?: string };
+        /** The lines it wrote or read, per file, when the source knows them (floors). */
+        lines?: AgentTraceLineTouch[];
     }
     | {
         type: 'metric-delta';
@@ -91,6 +127,42 @@ export interface AgentFlowFileMetrics {
     complexity?: number;
     functions?: number;
     language?: string;
+}
+
+/**
+ * One function of a file, from the backend's functions mode (the file as it
+ * is now). Floors of the agent city are built from these.
+ */
+export interface AgentFlowFunctionSpan {
+    name: string;
+    lineStart: number;
+    lineEnd: number;
+}
+
+/** A file's functions, path relative to the analysed root. */
+export interface AgentFlowFileFunctions {
+    path: string;
+    functions: AgentFlowFunctionSpan[];
+}
+
+/**
+ * A floor of a building: one function of the file, bottom to top in source
+ * order. The building's height is split evenly between the floors standing
+ * at the playhead.
+ */
+export interface AgentFlowFloor {
+    name: string;
+    /** Span in the file as it is now (1-based, inclusive). */
+    lineStart: number;
+    lineEnd: number;
+    /** Seq of the write step that created the function; -1 when it existed before the session. */
+    bornStep: number;
+}
+
+/** The floors one step read or wrote in one file (indexes into `files[file].floors`). */
+export interface AgentFlowStepFloors {
+    file: number;
+    floors: number[];
 }
 
 /** Touch counters of one file. */
@@ -136,6 +208,8 @@ export interface AgentFlowFile {
     delta: AgentFlowMetricDelta | null;
     /** Files that import this one (from the dependency graph), -1 when unknown. */
     dependents: number;
+    /** One floor per function, bottom to top; absent when the functions are unknown. */
+    floors?: AgentFlowFloor[];
 }
 
 /** A folder plate of the city ("quarter" in babia-boats); nested plates rise one level each. */
@@ -170,6 +244,11 @@ export interface AgentFlowStep {
     actor: number;
     /** A delegate step: index into `actors` of the sub-agent it spawned. */
     spawns?: number;
+    /**
+     * The floors it read or wrote, per file it names, when the step knows its
+     * lines. A file of `files` missing here gets its whole building lit.
+     */
+    floors?: AgentFlowStepFloors[];
 }
 
 /**

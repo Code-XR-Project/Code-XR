@@ -172,6 +172,7 @@ export class AnalysisFeatureHost {
     private agentFlowWiring(enabled: boolean, target: AgentFlowWiringInput['target'], sessionId: string, staticRoot: string): AgentFlowWiringInput {
         return {
             enabled, target, sessionId, staticRoot,
+            context: this.config.extensionContext,
             disposables: this.refreshCoordinatorDisposables,
             publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
             activate: () => { void this.activateAnalysisViewMode('agent-flow', 'agent-flow'); },

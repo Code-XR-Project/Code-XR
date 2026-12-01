@@ -143,3 +143,18 @@ browser console (F12) usually names the cause.
 - `apps/ide/test/agentFlowFeed.test.ts`: the IDE feed and Watch in XR.
 - `apps/vscode-extension/test/manual/agent-flow-harness.html`: the scene alone,
   on the scripted session, for screenshots.
+
+## Function floors (one floor per function)
+
+Design and data flow: [floors.md](floors.md).
+
+1. Open a folder analysis, switch to Agent Flow and open a Claude Code session in which the agent edited code.
+2. Wait a few seconds after opening: the functions are read once in the background, then the buildings split into floors (two tones of grey per pair of floors). Files without functions (Markdown, JSON) stay one block.
+3. Step to a **Read** with an offset (a partial read): only the floors of the functions in that window light up cyan, with a white outline.
+4. Step to an **Edit** inside an existing function: exactly that floor lights orange; the rest of the building keeps its soft tint.
+5. Step to an **Edit** that adds a new function: its floor is not there before the step; when the step plays it grows in green between its neighbours.
+6. Seek backwards past that step: the new floor disappears again. Seek forwards: it is back.
+7. Rest the pointer on a floor: the card title is the function name, the subtitle its file, lines, floor number and reads/writes.
+8. Heat and Blast radius toggles: floors only two-tone the building's colour (no per-floor tint) while a view owns the colour.
+9. Live: let the agent add a function while you follow live. After the save is analysed, the new floor is built on the building.
+10. Code-XR IDE: the same with a chat agent ("Watch in XR"). Steps whose tool reports a line light the floor at that line.

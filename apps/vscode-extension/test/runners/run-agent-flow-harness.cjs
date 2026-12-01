@@ -177,6 +177,57 @@ async function runScenario(browser, port) {
     assert.equal(state.workers[0].kind, 'wait');
     await shot(page, '06-permission-wait');
 
+    // (e) Function floors: one floor per function, the floors a step works on lit.
+    const floorsOf = (suffix) => page.evaluate((s) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const index = view.files.findIndex((file) => file.path.endsWith(s));
+        const c = view.city.state;
+        const lit = (c.floorOutlines || []).filter((outline) => outline.visible && outline.userData.target).map((outline) => outline.userData.target);
+        return {
+            index,
+            total: c.floorTotal,
+            names: (view.files[index].floors || []).map((floor) => floor.name),
+            rects: view.city.getFloorRects(index).map((rect) => rect.floor),
+            lit: lit.filter((entry) => entry.file === index).map((entry) => view.files[index].floors[entry.floor].name),
+        };
+    }, suffix);
+    const expectedFloors = sample.files.reduce((sum, file) => sum + (file.floors?.length ?? 0), 0);
+    const tooltips = 'tooltipsAndSelection.js';
+    const tooltipsTop = await fileTop(tooltips);
+    await lookAtLocal({ x: tooltipsTop.x, y: tooltipsTop.y * 0.6, z: tooltipsTop.z }, { x: 0.42, y: 0.18, z: 0.62 });
+    // A read window lights the three functions it covered.
+    state = await stepTo(6, 900);
+    let floors = await floorsOf(tooltips);
+    assert.equal(floors.total, expectedFloors, 'one floor instance per function');
+    assert.deepEqual(floors.lit, ['releaseLegendCard', 'renderLegendCard', 'relayoutLegends']);
+    assert.ok(!floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'a function written later is not built yet');
+    await shot(page, '14-floors-read-window');
+    // The edit that writes fanInOutRows builds its floor and lights exactly that one.
+    state = await stepTo(15, 1600);
+    floors = await floorsOf(tooltips);
+    assert.deepEqual(floors.lit, ['fanInOutRows']);
+    assert.ok(floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'the new floor stands once built');
+    await shot(page, '15-floors-new-function');
+    // An edit inside an existing function lights that floor only.
+    state = await stepTo(22, 1400);
+    floors = await floorsOf(tooltips);
+    assert.deepEqual(floors.lit, ['fanInOutRows']);
+    await shot(page, '16-floors-edit-existing');
+    // Hovering a floor names its function.
+    const hover = await page.evaluate((s) => {
+        const runtime = window.CodeXRAgentFlowRuntime.__testing;
+        const view = runtime.getView();
+        const index = view.files.findIndex((file) => file.path.endsWith(s));
+        const floor = view.files[index].floors.findIndex((entry) => entry.name === 'fanInOutRows');
+        runtime.showTooltip(view, index, floor);
+        return runtime.tooltipModel(view, index, view.cityState.files[index], floor);
+    }, tooltips);
+    assert.equal(hover.title, 'fanInOutRows()');
+    assert.match(hover.subtitle, /tooltipsAndSelection\.js {2}L\d+-\d+ {2}floor \d+\/\d+/);
+    await sleep(500);
+    await shot(page, '17-floors-hover-function');
+    await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime.__testing; runtime.showTooltip(runtime.getView(), -1, -1); });
+
     // See-through: from low in front of the city, the blocks that hide the
     // written file fade to outlines; with the toggle off they are solid again.
     const hidden = await fileTop('datasetProjection.js');

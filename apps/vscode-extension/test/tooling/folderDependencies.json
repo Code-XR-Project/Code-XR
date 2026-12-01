@@ -101,6 +101,7 @@
       "core/drilldown",
       "core/history",
       "core/host",
+      "core/metrics",
       "core/remote-access",
       "platform",
       "shared"

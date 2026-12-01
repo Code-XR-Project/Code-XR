@@ -14,6 +14,7 @@ import {
     AGENT_FLOW_TABLE,
     type AgentFlowDataset,
     type AgentFlowFile,
+    type AgentFlowFileFunctions,
     type AgentFlowFileMetrics,
     type AgentFlowSessionInfo,
     type AgentTraceEvent,
@@ -21,6 +22,7 @@ import {
 import { type CityLayout, type LayoutRect, layoutCity, PLATE_HEIGHT } from './agentFlowLayout';
 import { relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
+import { buildFloors } from './agentFlowFloors';
 import { applyMetricDeltas, computeBlastRadius, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
 
 export { relativeToRoot } from './agentFlowPaths';
@@ -43,6 +45,8 @@ export interface AgentFlowBuildInput {
     now?: number;
     /** A previous layout to keep (so a rebuild never moves a building). */
     layout?: CityLayout;
+    /** The functions of each file as it is now: one floor per function. */
+    functions?: ReadonlyArray<AgentFlowFileFunctions>;
 }
 
 export interface AgentFlowBuildResult {
@@ -187,6 +191,34 @@ function datasetDistricts(layout: CityLayout): AgentFlowDataset['districts'] {
     }));
 }
 
+/** Floors for every file whose functions are known; returns the floors each step touched. */
+function applyFloors(
+    input: AgentFlowBuildInput,
+    files: AgentFlowFile[],
+    steps: MutableStep[],
+    indexByPath: Map<string, number>,
+    warnings: string[],
+): Map<number, NonNullable<AgentFlowDataset['steps'][number]['floors']>> {
+    if (!input.functions || input.functions.length === 0) { return new Map(); }
+    const functionsByPath = new Map<string, AgentFlowFileFunctions['functions']>();
+    for (const entry of input.functions) {
+        const rel = relativeToRoot(input.root, entry.path) ?? entry.path.replace(/\\/g, '/');
+        functionsByPath.set(rel, entry.functions);
+    }
+    const createdBy = new Map<number, number>();
+    for (const step of steps) {
+        for (const path of step.createdPaths) {
+            const index = indexByPath.get(path);
+            if (index !== undefined && !createdBy.has(index)) { createdBy.set(index, step.seq); }
+        }
+    }
+    const result = buildFloors(files, steps, functionsByPath, createdBy);
+    if (result.tooMany > 0) {
+        warnings.push(`${result.tooMany} file(s) have too many functions to draw as floors and stay one block.`);
+    }
+    return result.stepFloors;
+}
+
 export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuildResult {
     const warnings: string[] = [];
     const now = input.now ?? Date.now();
@@ -208,6 +240,9 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const totalDelta = applyMetricDeltas({ steps, turns, files, indexByPath, baseByPath, currentByPath, turnDeltas });
     const { blastRadius, unreadDependents } = computeBlastRadius(files, indexByPath, input.dependencyEdges);
 
+    // ---- 7. Function floors -------------------------------------------------
+    const stepFloors = applyFloors(input, files, steps, indexByPath, warnings);
+
     const dataset: AgentFlowDataset = {
         schemaVersion: AGENT_FLOW_SCHEMA_VERSION,
         revision: input.revision,
@@ -218,7 +253,10 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, ...step }) => step),
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, ...step }) => {
+            const floors = stepFloors.get(step.seq);
+            return floors ? { ...step, floors } : step;
+        }),
         transitions: touches.transitions,
         metrics: sessionMetrics({
             steps, turns, files, touches, unreadDependents, totalDelta, sessionStartedAt: input.session.startedAt,
