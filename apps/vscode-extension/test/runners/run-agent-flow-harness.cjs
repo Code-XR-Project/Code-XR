@@ -177,6 +177,22 @@ async function runScenario(browser, port) {
     assert.equal(state.workers[0].kind, 'wait');
     await shot(page, '06-permission-wait');
 
+    // See-through: from low in front of the city, the blocks that hide the
+    // written file fade to outlines; with the toggle off they are solid again.
+    const hidden = await fileTop('datasetProjection.js');
+    await lookAtLocal({ x: hidden.x, y: hidden.y * 0.6, z: hidden.z }, { x: 0.25, y: 0.4, z: 2.4 });
+    state = await stepTo(16, 1200);
+    assert.deepEqual(state.seeThrough.focus, [hidden.index], 'the written file is the focus');
+    assert.ok(state.seeThrough.faded.length >= 1, 'the blocks in front of it fade');
+    assert.ok(!state.seeThrough.faded.includes(hidden.index), 'the focus never fades');
+    assert.equal(state.seeThrough.style, 'transparent');
+    await shot(page, '13-see-through');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', false));
+    await sleep(900);
+    state = await snapshot(page);
+    assert.deepEqual(state.seeThrough.faded, [], 'toggle off: every building solid again');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', true));
+
     // (b) The test tower: a failing run, red siren and warning tape.
     await lookAtLocal({ x: -2.78, y: 0.3, z: 1.2 }, { x: 1.0, y: 0.55, z: 1.25 });
     state = await stepTo(20, 1800);
