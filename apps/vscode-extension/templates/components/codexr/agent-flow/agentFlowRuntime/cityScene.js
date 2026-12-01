@@ -172,7 +172,7 @@
     var file = c.files[index];
     var tint = c.tints[index];
     var height = c.heights[index];
-    if (!tint || height <= 0.0005) {
+    if (!tint || height <= 0.0005 || c.hiddenRoofs?.[index]) {
       c.roofs.setMatrixAt(index, c.zero);
     } else {
       c.matrix.makeScale(file.w * FOOTPRINT_FILL + 0.004, 0.006, file.d * FOOTPRINT_FILL + 0.004);
@@ -508,6 +508,13 @@
     addScaffold: addScaffold,
     removeScaffold: removeScaffold,
     hasScaffold: function (c, index) { return !!c.scaffolds[index]; },
+    /** Shows or hides a building's roof tint (the accordion hides it while the floors are out). */
+    setRoofVisible: function (c, index, visible) {
+      c.hiddenRoofs = c.hiddenRoofs || {};
+      if (!!visible === !c.hiddenRoofs[index]) { return; }
+      if (visible) { delete c.hiddenRoofs[index]; } else { c.hiddenRoofs[index] = true; }
+      if (c.files[index]) { writeRoofMatrix(c, index); flushRoofs(c); }
+    },
     /** Shows or hides a building's scaffold without removing it (the accordion hides it while open). */
     setScaffoldVisible: function (c, index, visible) {
       c.hiddenScaffolds = c.hiddenScaffolds || {};

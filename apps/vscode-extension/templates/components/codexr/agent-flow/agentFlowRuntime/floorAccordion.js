@@ -28,6 +28,8 @@
     // and their neighbours.
     labelPitch: 0.03,
     labelReach: 2,
+    // When floors must share the span, gaps round the worked floors weigh this much more.
+    focusWeight: 6,
     openMs: 650,
     foldMs: 450,
     // Floors below this count stay a plain building (nothing to unfold).
@@ -71,20 +73,34 @@
    * become a 3 m mast. `height` is the building's current height, `base` its
    * foot, `skyline` the highest roof around it.
    */
-  function accordionLayout(count, height, base, skyline) {
+  function accordionLayout(count, height, base, skyline, activeRanks) {
     var n = Math.max(0, Math.floor(count));
     var h = Math.max(0, Number(height) || 0);
     if (n < 1) { return { lift: 0, gap: 0, pitch: 0, top: base + h, offsets: [] }; }
     var floorH = h / n;
-    var gap = Math.max(ACCORDION.minGap, floorH * ACCORDION.gapRatio);
-    if (n > 1 && h + gap * (n - 1) > ACCORDION.maxSpan) {
-      gap = Math.max(0, (ACCORDION.maxSpan - h) / (n - 1));
+    var wanted = Math.max(ACCORDION.minGap, floorH * ACCORDION.gapRatio);
+    var gaps = [];
+    var j;
+    for (j = 0; j < n - 1; j += 1) { gaps.push(wanted); }
+    if (n > 1 && h + wanted * (n - 1) > ACCORDION.maxSpan) {
+      // Too many floors for even gaps: share the span, the gaps round the
+      // worked floors getting a bigger share so those floors still read.
+      var budget = Math.max(0, ACCORDION.maxSpan - h);
+      var active = activeRanks || [];
+      var weights = gaps.map(function (unused, gapIndex) {
+        var near = active.some(function (rank) { return gapIndex >= rank - ACCORDION.labelReach - 1 && gapIndex <= rank + ACCORDION.labelReach; });
+        return near ? ACCORDION.focusWeight : 1;
+      });
+      var total = weights.reduce(function (sum, w) { return sum + w; }, 0);
+      gaps = weights.map(function (w) { return budget * w / total; });
     }
     var roofLine = Number(skyline) || 0;
     var lift = roofLine > base ? Math.min(ACCORDION.maxLift, roofLine + ACCORDION.clearance - base) : 0;
-    var offsets = [];
-    for (var k = 0; k < n; k += 1) { offsets.push(lift + k * gap); }
-    return { lift: lift, gap: gap, pitch: floorH + gap, top: base + h + lift + gap * (n - 1), offsets: offsets };
+    var offsets = [lift];
+    for (j = 0; j < gaps.length; j += 1) { offsets.push(offsets[j] + gaps[j]); }
+    var spread = gaps.reduce(function (sum, g) { return sum + g; }, 0);
+    var minGap = gaps.length ? Math.min.apply(null, gaps) : 0;
+    return { lift: lift, gap: minGap, spread: spread, pitch: floorH + minGap, top: base + h + lift + spread, offsets: offsets };
   }
 
   /** Floors that carry a name label: all of them if they fit, else the worked ones and their neighbours. */
@@ -123,12 +139,15 @@
   function targetLayout(v, target) {
     var rects = (v.city.getFloorRects(target.file) || []).slice().sort(function (a, b) { return a.y0 - b.y0; });
     var height = Math.max(v.heights[target.file] || 0, v.heightAnims[target.file]?.to || 0);
-    var layout = accordionLayout(rects.length, height, v.baseY[target.file], skylineAround(v, target.file));
+    var activeRanks = [];
+    rects.forEach(function (rect, order) { if ((target.active || []).indexOf(rect.floor) >= 0) { activeRanks.push(order); } });
+    var layout = accordionLayout(rects.length, height, v.baseY[target.file], skylineAround(v, target.file), activeRanks);
     var byFloor = [];
     var rank = {};
     rects.forEach(function (rect, order) { byFloor[rect.floor] = layout.offsets[order]; rank[rect.floor] = order; });
     for (var k = 0; k < byFloor.length; k += 1) { if (byFloor[k] === undefined) { byFloor[k] = 0; } }
     layout.byFloor = byFloor;
+    if (v.accordion && v.accordion.file === target.file) { v.accordion.standing = rects.map(function (rect) { return rect.floor; }).sort(function (a, b) { return a - b; }).join(','); }
     layout.rects = rects;
     layout.rank = rank;
     return layout;
@@ -144,11 +163,27 @@
     var target = accordionTargetAt(v.files, step);
     if (!target || !target.active.length) { return null; }
     var layout = targetLayout(v, target);
+    if (!layout.rects.length) { return null; }
     var rect = layout.rects.find(function (r) { return target.active.indexOf(r.floor) >= 0; });
-    if (!rect) { return null; }
+    var y;
+    if (rect) {
+      y = rect.y0 + layout.byFloor[rect.floor];
+    } else {
+      // A function this step creates is not standing yet: stand where it
+      // will grow, on the floor just below it in source order.
+      var below = layout.rects.filter(function (r) { return r.floor < target.active[0]; }).pop() || layout.rects[0];
+      y = below.y1 + layout.byFloor[below.floor];
+    }
     var file = v.files[target.file];
     var foot = v.city.getFootprint(target.file);
-    return { x: file.x - foot.w / 2 - 0.035, y: rect.y0 + layout.byFloor[rect.floor], z: file.z + foot.d / 2 };
+    return { x: file.x - foot.w / 2 - 0.035, y: y, z: file.z + foot.d / 2 };
+  }
+
+  /** True when the accordion opens `fileIndex` for this step (props drawn on the folded building skip it). */
+  function accordionOwns(v, step, fileIndex) {
+    if (!hasFloorApi(v)) { return false; }
+    var target = accordionTargetAt(v.files, step);
+    return !!target && target.file === fileIndex;
   }
 
   /** Top of the opened stack for anchors (the floating file label), or null. */
@@ -236,7 +271,7 @@
     var file = v.files[open.file];
     var foot = v.city.getFootprint(open.file);
     var base = v.baseY[open.file];
-    var spread = open.layout.lift + open.layout.gap * Math.max(0, open.layout.rects.length - 1);
+    var spread = open.layout.lift + open.layout.spread;
     var top = open.layout.top - spread * (1 - eased);
     var p = spine.geometry.attributes.position.array;
     var i = 0;
@@ -256,6 +291,7 @@
     writeSpine(v, open, eased);
     // The scaffold wraps the folded building: hidden while the floors are out.
     v.city.setScaffoldVisible?.(open.file, eased < 0.05);
+    v.city.setRoofVisible?.(open.file, eased < 0.05);
   }
 
   function closeAccordionNow(v) {
@@ -263,6 +299,7 @@
     if (!open) { return; }
     if (hasFloorApi(v)) { v.city.setFloorOffsets(open.file, null); }
     v.city.setScaffoldVisible?.(open.file, true);
+    v.city.setRoofVisible?.(open.file, true);
     clearAccordionLabels(open);
     removeSpine(v, open);
     v.accordion = null;
@@ -302,6 +339,14 @@
   function tickAccordion(v, dt, camera) {
     var open = v.accordion;
     if (!open || !hasFloorApi(v)) { return false; }
+    // A floor built (or removed) after the render, e.g. a new function
+    // growing in when the hop lands: lay the stack out again.
+    var standing = (v.city.getFloorRects(open.file) || []).map(function (rect) { return rect.floor; }).sort(function (a, b) { return a - b; }).join(',');
+    if (open.target > 0 && open.layout && standing !== open.standing) {
+      open.layout = targetLayout(v, { file: open.file, count: 0, active: open.active });
+      buildAccordionLabels(v, open);
+      writeAccordionOffsets(v, open);
+    }
     var moving = open.t !== open.target;
     if (moving) {
       var span = open.target > open.t ? ACCORDION.openMs : ACCORDION.foldMs;
