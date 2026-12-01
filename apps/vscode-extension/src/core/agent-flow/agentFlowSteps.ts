@@ -10,6 +10,7 @@ import {
     type AgentFlowStep,
     type AgentFlowTurn,
     type AgentTraceEvent,
+    type AgentTraceLineTouch,
 } from './agentFlowModels';
 import { relativeToRoot } from './agentFlowPaths';
 
@@ -17,6 +18,8 @@ export interface MutableStep extends AgentFlowStep {
     paths: string[];
     createdPaths: string[];
     deletedPaths: string[];
+    /** The lines it wrote or read, paths relative to the root (feeds the floors). */
+    lineTouches: AgentTraceLineTouch[];
 }
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
@@ -56,6 +59,16 @@ function resolvePaths(state: FoldState, locations: ReadonlyArray<{ path: string 
         const rel = relativeToRoot(state.root, location.path);
         if (rel === null) { state.outside += 1; continue; }
         if (!out.includes(rel)) { out.push(rel); }
+    }
+    return out;
+}
+
+/** Line touches with root-relative paths; those outside the root are dropped. */
+function resolveLineTouches(state: FoldState, touches: ReadonlyArray<AgentTraceLineTouch> | undefined): AgentTraceLineTouch[] {
+    const out: AgentTraceLineTouch[] = [];
+    for (const touch of touches ?? []) {
+        const rel = relativeToRoot(state.root, touch.path);
+        if (rel !== null) { out.push({ ...touch, path: rel }); }
     }
     return out;
 }
@@ -130,6 +143,12 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     // An update that only now names its files (search hits, a diff) adds them.
     appendUnique(existing.paths, resolvePaths(state, event.locations));
     appendUnique(existing.createdPaths, resolvePaths(state, asLocations(event.created)));
+    // A result that states the lines (a patch, a read window) replaces what the call guessed.
+    const touches = resolveLineTouches(state, event.lines);
+    if (touches.length > 0) {
+        const named = new Set(touches.map((touch) => touch.path));
+        existing.lineTouches = [...existing.lineTouches.filter((touch) => !named.has(touch.path)), ...touches];
+    }
     if (event.spawns && existing.spawns === undefined) {
         existing.spawns = linkSpawn(state, event.spawns, existing.actor, existing.seq);
     }
@@ -160,6 +179,7 @@ function addStep(state: FoldState, event: StepEvent): void {
         paths: resolvePaths(state, event.locations),
         createdPaths: resolvePaths(state, asLocations(event.created)),
         deletedPaths: resolvePaths(state, asLocations(event.deleted)),
+        lineTouches: resolveLineTouches(state, event.lines),
     };
     applyStepExtras(step, event, actor);
     if (event.spawns) { step.spawns = linkSpawn(state, event.spawns, actor.index, step.seq); }

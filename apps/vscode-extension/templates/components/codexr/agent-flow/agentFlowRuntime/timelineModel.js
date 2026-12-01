@@ -38,7 +38,8 @@
       delta: file?.delta && typeof file.delta === 'object'
         ? { codeLines: toNumber(file.delta.codeLines, 0), complexity: toNumber(file.delta.complexity, 0) }
         : null,
-      dependents: toNumber(file?.dependents, -1)
+      dependents: toNumber(file?.dependents, -1),
+      floors: normalizeFloors(file?.floors)
     };
   }
 
@@ -100,7 +101,8 @@
           files: (Array.isArray(step.files) ? step.files : []).map(Number).filter(validFile),
           actor: Math.max(0, Math.floor(toNumber(step.actor, 0))),
           spawns: step.spawns === undefined || step.spawns === null ? null : Math.floor(toNumber(step.spawns, -1)),
-          deletes: deletedFilesOf(step, files, validFile)
+          deletes: deletedFilesOf(step, files, validFile),
+          floors: normalizeStepFloors(step.floors, files)
         });
       })
       .sort(function (a, b) { return a.seq - b.seq; });
@@ -325,6 +327,8 @@
   function initialFileState(file, plan) {
     var entry = plan[file.index];
     return {
+      fileIndex: file.index,
+      floors: initialFloorStates(file),
       touches: { reads: 0, writes: 0, searches: 0, executes: 0 },
       turns: [],
       created: file.created,
@@ -355,6 +359,7 @@
       fileState.deleted = true;
     }
     if (step.blind && step.blind.indexOf(file.index) >= 0) { fileState.blind = true; }
+    applyStepToFloors(fileState, step);
   }
 
   /**

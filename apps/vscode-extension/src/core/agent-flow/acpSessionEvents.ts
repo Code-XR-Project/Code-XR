@@ -7,7 +7,8 @@
  *
  * The input types are structural on purpose: core cannot import the IDE.
  */
-import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLocation } from './agentFlowModels';
+import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
+import { touchFromCreatedContent } from './lineTouches';
 import { classifyShellCommand } from './shellCommandClassifier';
 
 export type AcpToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other';
@@ -118,6 +119,7 @@ function permissionResolvedEvent(done: AcpEventOf<'permission-resolved'>, at: nu
 interface ToolContentSummary {
     kind: AgentStepKind;
     created: string[];
+    lines: AgentTraceLineTouch[];
     added?: number;
     removed?: number;
 }
@@ -133,6 +135,28 @@ interface ToolStepFields {
     added?: number;
     removed?: number;
     command?: string;
+}
+
+/**
+ * The lines a read or write tool names (the function floors): a created
+ * file's whole content, else the line its location points at.
+ */
+function withLineTouches(step: StepEvent, locations: AgentTraceLocation[], created: AgentTraceLineTouch[]): StepEvent {
+    if (step.kind !== 'read' && step.kind !== 'write') { return step; }
+    const touches = [...created];
+    for (const loc of locations) {
+        if (loc.line && loc.line > 0 && !touches.some((touch) => touch.path === loc.path)) {
+            touches.push({ path: loc.path, start: loc.line, end: loc.line });
+        }
+    }
+    if (touches.length > 0) { step.lines = touches; }
+    return step;
+}
+
+/** A created diff's lines (every line new), when it has any. */
+function createdTouch(path: string, newText: string, into: AgentTraceLineTouch[]): void {
+    const touch = touchFromCreatedContent(path, newText);
+    if (touch) { into.push(touch); }
 }
 
 function toolStep(id: string, kind: AgentStepKind, at: number, fields: ToolStepFields): StepEvent {
@@ -206,11 +230,14 @@ export class AcpSessionEventMapper {
 
     /** Reads the tool's diffs into `locations` and remembers which terminal it runs. */
     private readContent(event: AcpEventOf<'tool'>, initialKind: AgentStepKind, locations: AgentTraceLocation[]): ToolContentSummary {
-        const summary: ToolContentSummary = { kind: initialKind, created: [] };
+        const summary: ToolContentSummary = { kind: initialKind, created: [], lines: [] };
         for (const content of event.content ?? []) {
             if (content.type === 'diff') {
                 if (!locations.some((loc) => loc.path === content.path)) { locations.push({ path: content.path }); }
-                if (content.oldText === null) { summary.created.push(content.path); }
+                if (content.oldText === null) {
+                    summary.created.push(content.path);
+                    createdTouch(content.path, content.newText, summary.lines);
+                }
                 summary.added = (summary.added ?? 0) + lineCount(content.newText);
                 summary.removed = (summary.removed ?? 0) + lineCount(content.oldText);
                 if (summary.kind === 'other') { summary.kind = 'write'; }
@@ -237,7 +264,7 @@ export class AcpSessionEventMapper {
         }
         this.kinds.set(event.id, kind);
         if (locations.length > 0) { this.locations.set(event.id, locations); }
-        return toolStep(event.id, kind, at, {
+        return withLineTouches(toolStep(event.id, kind, at, {
             status: acpStatus(event.status),
             title: event.title,
             tool: event.toolKind,
@@ -247,6 +274,6 @@ export class AcpSessionEventMapper {
             added: content.added,
             removed: content.removed,
             command,
-        });
+        }), locations, content.lines);
     }
 }

@@ -14,6 +14,72 @@ const path = require('path');
 const EXT_ROOT = path.resolve(__dirname, '..', '..', '..');
 const T0 = Date.parse('2026-11-28T09:00:00Z');
 
+const TOOLTIPS = 'templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js';
+const PROJECTION = 'templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js';
+const SUMMARY = 'templates/components/livepanel/dependencySummaryPanel.js';
+const NEW_TEST = 'test/analysis/dependencyGraphTooltip.test.cjs';
+
+/**
+ * The lines each step read or wrote (the function floors), as a Claude Code
+ * transcript states them: read windows and patch hunks, numbered against the
+ * extension's sources when the sample was made. `sampleFunctions` below
+ * applies the same edits to those files' real functions.
+ */
+const SAMPLE_LINES = {
+    readLegendCard: [{ path: TOOLTIPS, start: 90, end: 200 }],
+    // A new `fanInOutRows` right after positionPinnedTooltip (13 lines in).
+    addFanRows: [{ path: TOOLTIPS, hunks: [{ oldStart: 244, oldLines: 1, newStart: 244, newLines: 14, added: [[245, 257]] }] }],
+    // Inside buildExternalSummaryDataset.
+    editSummary: [{ path: PROJECTION, hunks: [{ oldStart: 200, oldLines: 1, newStart: 200, newLines: 6, added: [[200, 205]], removedAt: [200] }], removedIdentifiers: ['confidence'] }],
+    readFanRows: [{ path: TOOLTIPS, start: 244, end: 257 }],
+    fixFanRows: [{ path: TOOLTIPS, hunks: [{ oldStart: 250, oldLines: 2, newStart: 250, newLines: 2, added: [[250, 251]], removedAt: [250] }], removedIdentifiers: ['fanIn', 'length'] }],
+    // nodeRows changes one line and a new `fanRows` follows it.
+    panelRows: [{ path: SUMMARY, hunks: [
+        { oldStart: 141, oldLines: 1, newStart: 141, newLines: 1, added: [[141, 141]], removedAt: [141] },
+        { oldStart: 149, oldLines: 1, newStart: 149, newLines: 18, added: [[150, 166]] },
+    ], removedIdentifiers: ['rows'] }],
+};
+
+/** Shifts the functions below `after` by `delta` lines (a function spanning it grows). */
+function shiftFunctions(functions, after, delta) {
+    return functions.map((fn) => {
+        if (fn.lineStart > after) { return { ...fn, lineStart: fn.lineStart + delta, lineEnd: fn.lineEnd + delta }; }
+        if (fn.lineEnd > after) { return { ...fn, lineEnd: fn.lineEnd + delta }; }
+        return fn;
+    });
+}
+
+/** The backend's functions of every analysable file under `folder` (root-relative paths). */
+function backendFunctions(root, folder) {
+    const { execFileSync } = require('child_process');
+    const main = path.resolve(root, '..', '..', 'backend', 'src', 'main.py');
+    const output = execFileSync('python3', [main, '--mode', 'functions', '--type', 'directory', '--target', path.join(root, folder), '--deep'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const json = output.slice(output.indexOf('=== JSON_START ===') + 18, output.indexOf('=== JSON_END ==='));
+    return JSON.parse(json).map((entry) => ({
+        path: `${folder}/${entry.relativePath}`,
+        functions: (entry.functions || []).map((fn) => ({ name: fn.functionName, lineStart: fn.lineStart, lineEnd: fn.lineEnd })),
+    }));
+}
+
+/**
+ * The files' functions after the sample session: the real ones, with the
+ * session's edits (SAMPLE_LINES) applied, plus the test file it creates.
+ */
+function sampleFunctions(root, folders) {
+    const files = folders.filter((folder) => fs.existsSync(path.join(root, folder))).flatMap((folder) => backendFunctions(root, folder));
+    const edit = (rel, change) => { const entry = files.find((file) => file.path === rel); if (entry) { entry.functions = change(entry.functions); } };
+    edit(TOOLTIPS, (list) => [...shiftFunctions(list, 244, 13), { name: 'fanInOutRows', lineStart: 246, lineEnd: 257 }]);
+    edit(PROJECTION, (list) => shiftFunctions(list, 200, 5));
+    edit(SUMMARY, (list) => [...shiftFunctions(list, 149, 17), { name: 'fanRows', lineStart: 151, lineEnd: 165 }]);
+    files.push({ path: NEW_TEST, functions: [
+        { name: 'sampleGraph', lineStart: 6, lineEnd: 18 },
+        { name: 'tooltipRowsFor', lineStart: 20, lineEnd: 31 },
+        { name: '(anonymous)', lineStart: 33, lineEnd: 44 },
+        { name: '(anonymous)', lineStart: 46, lineEnd: 57 },
+    ] });
+    return files;
+}
+
 function sampleEvents(root) {
     const abs = (rel) => path.join(root, rel);
     let t = T0;
@@ -23,7 +89,8 @@ function sampleEvents(root) {
     const step = (kind, tool, files, extra = {}) => {
         const id = `tool-${++n}`;
         events.push({ type: 'step', at: tick(extra.wait ?? 4), id, kind, tool, title: extra.title ?? `${tool} ${files.map((f) => path.basename(f)).join(', ')}`.trim(), status: 'running', locations: files.map((f) => ({ path: abs(f) })), ...(extra.fields ?? {}) });
-        events.push({ type: 'step', at: tick(1), id, kind, status: extra.failed ? 'failed' : 'done', ...(extra.update ?? {}) });
+        const lines = extra.lines ? { lines: extra.lines.map((touch) => ({ ...touch, path: abs(touch.path) })) } : {};
+        events.push({ type: 'step', at: tick(1), id, kind, status: extra.failed ? 'failed' : 'done', ...(extra.update ?? {}), ...lines });
     };
     events.push({ type: 'turn-start', at: tick(0), prompt: 'The dependency graph tooltip should show fan-in and fan-out. Find where it is built and add both.' });
     step('search', 'Grep', [], { title: 'Grep tooltip', update: { locations: [
@@ -48,7 +115,7 @@ function sampleEvents(root) {
     sub('tool-sub-b', spawnB + 1500, 'search', 'Glob', [], { title: 'Glob test/analysis/dependency*', update: { locations: ['test/analysis/dependencyGraph.test.cjs'].map((p) => ({ path: abs(p) })) } });
     sub('tool-sub-b', spawnB + 5500, 'read', 'Read', ['test/analysis/dependencyGraph.test.cjs']);
     sub('tool-sub-b', spawnB + 9500, 'read', 'Read', ['src/core/server/analysis/dependencyGraphBridge.ts']);
-    step('read', 'Read', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js']);
+    step('read', 'Read', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'], { lines: SAMPLE_LINES.readLegendCard });
     step('read', 'Read', ['src/core/dependencies/dependencyGraphModels.ts']);
     step('read', 'Read', ['src/core/dependencies/dependencyGraphService.ts']);
     step('search', 'Glob', [], { title: 'Glob **/datasetProjection*', update: { locations: [{ path: abs('templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js') }] } });
@@ -57,8 +124,8 @@ function sampleEvents(root) {
 
     events.push({ type: 'turn-start', at: tick(40), prompt: 'Go ahead and implement it, with a unit test.' });
     step('read', 'Read', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js']);
-    step('write', 'Edit', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'], { fields: { added: 14, removed: 3 } });
-    step('write', 'Edit', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js'], { fields: { added: 6, removed: 1 } });
+    step('write', 'Edit', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'], { fields: { added: 14, removed: 3 }, lines: SAMPLE_LINES.addFanRows });
+    step('write', 'Edit', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js'], { fields: { added: 6, removed: 1 }, lines: SAMPLE_LINES.editSummary });
     step('read', 'Read', ['test/analysis/dependencyGraph.test.cjs']);
     step('write', 'Write', ['test/analysis/dependencyGraphTooltip.test.cjs'], { fields: { added: 58, created: [abs('test/analysis/dependencyGraphTooltip.test.cjs')] } });
     // The agent stops for the person's permission before running the tests.
@@ -66,8 +133,8 @@ function sampleEvents(root) {
     events[events.length - 1].at += 5000;
     t += 5000;
     step('execute', 'Bash', [], { title: 'npm run test:unit -- dependencyGraphTooltip', fields: { command: 'npm run test:unit -- dependencyGraphTooltip' }, failed: true, update: { exitCode: 1 }, wait: 8 });
-    step('read', 'Read', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js']);
-    step('write', 'Edit', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'], { fields: { added: 2, removed: 2 } });
+    step('read', 'Read', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'], { lines: SAMPLE_LINES.readFanRows });
+    step('write', 'Edit', ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'], { fields: { added: 2, removed: 2 }, lines: SAMPLE_LINES.fixFanRows });
     step('execute', 'Bash', [], { title: 'npm run test:unit -- dependencyGraphTooltip', fields: { command: 'npm run test:unit -- dependencyGraphTooltip' }, update: { exitCode: 0 }, wait: 8 });
     events.push({ type: 'turn-end', at: tick(5), stopReason: 'end_turn' });
 
@@ -78,7 +145,7 @@ function sampleEvents(root) {
         'templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js',
     ].map((p) => ({ path: abs(p) })) } });
     step('read', 'Read', ['templates/components/livepanel/dependencySummaryPanel.js']);
-    step('write', 'Edit', ['templates/components/livepanel/dependencySummaryPanel.js'], { fields: { added: 21, removed: 4 } });
+    step('write', 'Edit', ['templates/components/livepanel/dependencySummaryPanel.js'], { fields: { added: 21, removed: 4 }, lines: SAMPLE_LINES.panelRows });
     step('write', 'Edit', ['CHANGELOG.md'], { fields: { added: 2, removed: 0 } });
     step('execute', 'Bash', [], { title: 'npm run lint', fields: { command: 'npm run lint' }, update: { exitCode: 0 }, wait: 12 });
     events.push({ type: 'turn-end', at: tick(4), stopReason: 'end_turn' });
@@ -97,9 +164,11 @@ function walk(dir, root, out) {
     }
 }
 
+const SAMPLE_FOLDERS = ['src/core/dependencies', 'src/core/history', 'src/core/server/analysis', 'src/core/charts', 'templates/components/codexr/dependency-graph', 'templates/components/codexr/project-evolution', 'templates/components/livepanel', 'templates/components/common', 'test/analysis'];
+
 function sampleBaseMetrics(root) {
     const out = [];
-    for (const folder of ['src/core/dependencies', 'src/core/history', 'src/core/server/analysis', 'src/core/charts', 'templates/components/codexr/dependency-graph', 'templates/components/codexr/project-evolution', 'templates/components/livepanel', 'templates/components/common', 'test/analysis']) {
+    for (const folder of SAMPLE_FOLDERS) {
         const dir = path.join(root, folder);
         if (fs.existsSync(dir)) { walk(dir, root, out); }
     }
@@ -132,9 +201,13 @@ if (require.main === module) {
         dependencyEdges: edges,
         revision: 1,
         now: T0 + 600000,
+        functions: sampleFunctions(EXT_ROOT, SAMPLE_FOLDERS),
     });
     const out = path.join(__dirname, 'sample-dataset.json');
     fs.writeFileSync(out, JSON.stringify(dataset, null, 1));
     console.log(`wrote ${out}: ${dataset.files.length} files, ${dataset.steps.length} steps, ${dataset.turns.length} turns`);
     console.log(JSON.stringify(dataset.metrics));
+    const floors = dataset.files.reduce((sum, file) => sum + (file.floors?.length ?? 0), 0);
+    const born = dataset.files.flatMap((file) => (file.floors ?? []).filter((floor) => floor.bornStep >= 0).map((floor) => `${file.name}:${floor.name}@${floor.bornStep}`));
+    console.log(`floors: ${floors}; new: ${born.join(', ')}; steps with floor detail: ${dataset.steps.filter((step) => step.floors).map((step) => `${step.seq}:${JSON.stringify(step.floors)}`).join(' ')}`);
 }
