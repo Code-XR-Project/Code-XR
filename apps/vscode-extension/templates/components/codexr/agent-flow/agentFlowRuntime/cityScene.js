@@ -289,6 +289,7 @@
     c.group.add(group);
     var scaffold = { group: group, lattice: lattice, crane: crane, phase: Math.random() * 6, index: index };
     c.scaffolds[index] = scaffold;
+    if (c.hiddenScaffolds?.[index]) { group.visible = false; }
     fitScaffold(c, scaffold);
     return scaffold;
   }
@@ -507,6 +508,12 @@
     addScaffold: addScaffold,
     removeScaffold: removeScaffold,
     hasScaffold: function (c, index) { return !!c.scaffolds[index]; },
+    /** Shows or hides a building's scaffold without removing it (the accordion hides it while open). */
+    setScaffoldVisible: function (c, index, visible) {
+      c.hiddenScaffolds = c.hiddenScaffolds || {};
+      if (visible) { delete c.hiddenScaffolds[index]; } else { c.hiddenScaffolds[index] = true; }
+      if (c.scaffolds[index]) { c.scaffolds[index].group.visible = !!visible; }
+    },
     scaffoldIndexes: function (c) { return Object.keys(c.scaffolds).map(Number); },
     /** Crumbles a building: it leans, shrinks and sinks to nothing. */
     demolish: function (c, index, durationMs) {
