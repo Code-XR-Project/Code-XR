@@ -210,6 +210,37 @@ test('babia-boats has no legend switch: the cards\' views set legend_scale to 0,
     assert.equal(drilled.calls.length, 0, 'a scale we did not change is not ours to restore');
 });
 
+/** A babia-boats component whose interactions pin like Babia's (alreadyActive) and drop on request. */
+function boatsWithPins(chart, ids) {
+    const boxes = new Map(ids.map((id) => [id, { id, alreadyActive: true }]));
+    const dropped = [];
+    chart.components = { 'babia-boats': { boxes, interactions: { drop(el) { el.alreadyActive = false; dropped.push(el.id); }, update() {} } } };
+    return dropped;
+}
+
+test('Babia\'s own pins never outlive the muted views: a click drops them, and so does giving the scale back', () => {
+    let mode = 'single';
+    const classic = boatsChart('chart', { legend_scale: 0.25 });
+    const dropped = boatsWithPins(classic, ['boat-a.py']);
+    const document = { getElementById: (id) => (id === 'chart' ? classic : null), querySelector: () => null };
+    const { __testing: t } = loadRuntime({ document, mode: () => mode });
+
+    assert.equal(t.syncBabiaLegends(), 1);
+    assert.deepEqual(dropped, ['boat-a.py'], 'muting drops what Babia had pinned');
+
+    // A click while muted: Babia pins its invisible legend before our handler runs.
+    classic.components['babia-boats'].boxes.get('boat-a.py').alreadyActive = true;
+    t.handleSceneClick({ target: null });
+    assert.deepEqual(dropped, ['boat-a.py', 'boat-a.py'], 'the card is the pin: Babia\'s goes at once');
+
+    // One slipped through (pinned between two syncs): leaving must not reveal it.
+    classic.components['babia-boats'].boxes.get('boat-a.py').alreadyActive = true;
+    mode = 'selection';
+    assert.equal(t.syncBabiaLegends(), 1, 'the scale comes back');
+    assert.deepEqual(dropped.length, 3, 'but the unseen pin was dropped first, so nothing floats over the table');
+    assert.equal(t.dropBabiaPins({}), 0, 'a chart without Babia interactions is left alone');
+});
+
 test('a chart still carrying its declarative string is muted too', () => {
     const classic = boatsChart('chart', 'from: tree;\nlegend_scale: 0.25;\nheight: totalLines');
     const document = { getElementById: (id) => (id === 'chart' ? classic : null), querySelector: () => null };
