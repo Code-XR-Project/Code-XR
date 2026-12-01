@@ -15,7 +15,8 @@ rectangles and hands the city per-floor Y offsets.
 
 Prototype on the sample session (`tooltipsAndSelection.js`, 12 functions,
 0.53 m tall, step 15 "Edit +14 -3" on `showTooltip`). Screenshots and a video
-in the project files, `agent-flow/accordion/`.
+in the project files, `agent-flow/accordion/` (`screenshots/` the prototype,
+`final/` the implementation on the real floors).
 
 | Variant | What it does | Result |
 |---|---|---|
@@ -41,10 +42,12 @@ Costs, and how the implementation contains them:
 - The building's height stops encoding size while it is open. It is open only
   while the agent works on it, the four corner lines (the "bellows") keep it
   tied to its own plot, and it folds back as soon as the agent moves on.
-- A file with many functions would become a mast. The opened span is capped
-  (`maxSpan` 0.85 m over the building's own height) and, when the pitch gets
-  tight, only the worked floors and their two neighbours each side keep a
-  label.
+- A file with many functions would become a mast. The opened stack is capped
+  at 0.85 m (the building's own height plus every gap) and the lift at 0.6 m.
+  When the floors must share that span, the gaps round the worked floors get
+  six times the share of the rest, so the stack opens like a fan where the
+  agent works, and only the worked floors and two neighbours each side keep
+  a label.
 - Only one building is open at a time: the one of the current step. With
   several workers (subagents) it follows the playhead.
 
@@ -63,7 +66,11 @@ Costs, and how the implementation contains them:
 - The worker stands beside its first worked floor (current step only: past
   steps keep their roof spots so the trail does not move).
 - The floating file label sits just above the opened stack.
-- The scaffold of a written building is hidden while its floors are out.
+- The scaffold and roof tint of the folded building are hidden while its
+  floors are out, and the read cone and stacked write slabs are not drawn on
+  it: the lit floor carries the action.
+- A floor built after the step lands (a new function growing in) re-lays the
+  stack out.
 
 ## Code
 
@@ -72,8 +79,8 @@ Costs, and how the implementation contains them:
   scene side (`syncAccordion` per render, `tickAccordion` per frame).
 - City contract used: `getFloorRects(i)` (visible floors, folded, bottom to
   top), `setFloorOffsets(i, offsets|null)` (indexed by floor index),
-  `setScaffoldVisible(i, bool)`.
-- Hooks: `viewController.renderAt` / `tickView`, `constructionSite.spotForStep`,
-  `sceneOverlays.updateFloatingLabel`.
+  `setScaffoldVisible(i, bool)`, `setRoofVisible(i, bool)`.
+- Hooks: `viewController.renderAt` / `tickView`, `constructionSite.spotForStep`
+  and its read/write props, `sceneOverlays.updateFloatingLabel`.
 - Tests: `test/analysis/agentFlowRuntime.test.cjs` (target, layout, labels) and
   the harness (`test/runners/run-agent-flow-harness.cjs`, accordion shots).

@@ -565,7 +565,7 @@
   function buildReadProps(v, worker, step) {
     var T = three();
     var fileIndex = step.files[0];
-    if (fileIndex === undefined) { return; }
+    if (fileIndex === undefined || accordionOwns(v, step, fileIndex)) { return; }
     var top = v.city.getBuildingTop(fileIndex);
     var base = v.city.getBuildingBase(fileIndex);
     var foot = v.city.getFootprint(fileIndex);
@@ -646,6 +646,8 @@
   function buildWriteProps(v, worker, step) {
     var T = three();
     step.files.slice(0, 3).forEach(function (fileIndex) {
+      // An opened building shows the write on its lit floor instead.
+      if (accordionOwns(v, step, fileIndex)) { return; }
       var heights = writeHeights(v, step, fileIndex);
       if (!heights || heights.after <= heights.before + 0.004) { return; }
       var base = v.city.getBuildingBase(fileIndex);
