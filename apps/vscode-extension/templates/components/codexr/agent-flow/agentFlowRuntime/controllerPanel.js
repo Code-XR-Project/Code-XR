@@ -100,9 +100,9 @@
   }
 
   function buildToggles(panel) {
-    var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings']];
+    var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through']];
     refs.toggleButtons = defs.map(function (def, order) {
-      var button = panelButton(def[1], -2.13 + order * 1.42, PANEL.togglesY, 1.32, function () { setToggle(def[0], !state.toggles[def[0]]); });
+      var button = panelButton(def[1], -2.28 + order * 1.14, PANEL.togglesY, 1.08, function () { setToggle(def[0], !state.toggles[def[0]]); });
       button.key = def[0];
       panel.appendChild(button.el);
       return button;

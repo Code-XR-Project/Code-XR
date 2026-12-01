@@ -83,6 +83,11 @@ the session metrics.
      graph of the analysis, so open it once from the dependency mode if the
      toggle shows nothing).
    - Turn rings: one ring per turn around the files it touched.
+   - See-through (on by default): the buildings that stand between you and
+     the one an agent is working on fade to a light outline, so the work stays
+     visible in the middle of the city. Walk round the table: the faded set
+     follows your point of view, and a building fades back in once it no
+     longer hides the work. Details in `see-through.md`.
 5. **Metrics**: turns, reads, writes, searches, runs, read/write ratio,
    revisit rate, blind writes (edits to a file never read first), unverified
    edits (edits with no command run after them), unread dependents, failures,
