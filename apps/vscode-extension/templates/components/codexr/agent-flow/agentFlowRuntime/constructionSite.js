@@ -303,6 +303,11 @@
       } else if (step.target.type === 'files') {
         var centre = centroidOf(v, step.target.files);
         spot = { x: centre.x + slot.x, y: centre.y + 0.08, z: centre.z + slot.z };
+      } else if (step.target.type === 'file' && stepIndex === v.cityState?.stepIndex && accordionSpot(v, step)) {
+        // The building open now: beside the floor being worked on (past
+        // steps keep their roof spots, so the trail does not move).
+        var opened = accordionSpot(v, step);
+        spot = { x: opened.x + slot.x * 0.5, y: opened.y, z: opened.z + slot.z * 0.5 };
       } else if (step.target.type === 'file') {
         var top = v.city.getBuildingTop(step.target.primary);
         var foot = v.city.getFootprint(step.target.primary);
