@@ -439,6 +439,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/modeLifecycle.js",
     "components/codexr/agent-flow/agentFlowRuntime/playbackMachine.js",
     "components/codexr/agent-flow/agentFlowRuntime/sceneOverlays.js",
+    "components/codexr/agent-flow/agentFlowRuntime/seeThrough.js",
     "components/codexr/agent-flow/agentFlowRuntime/tableTimeline.js",
     "components/codexr/agent-flow/agentFlowRuntime/timelineModel.js",
     "components/codexr/agent-flow/agentFlowRuntime/viewController.js",

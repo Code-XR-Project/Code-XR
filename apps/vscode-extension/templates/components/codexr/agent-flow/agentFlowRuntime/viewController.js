@@ -160,6 +160,7 @@
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);
     }
+    tickSeeThrough(v, time || 0, camera);
     tickWorkers(v, dt, time || 0, camera);
     tickEffects(v, dt);
     tickPillar(v, dt);
