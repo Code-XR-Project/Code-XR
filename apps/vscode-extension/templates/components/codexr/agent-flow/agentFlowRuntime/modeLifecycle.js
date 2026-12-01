@@ -340,6 +340,11 @@
       activate: activate,
       deactivate: deactivate,
       selectMode: selectMode,
+      normalizeFloors: normalizeFloors,
+      floorViewsAt: floorViewsAt,
+      floorStands: floorStands,
+      showTooltip: showTooltip,
+      tooltipModel: tooltipModel,
       getView: function () { return view; }
     },
     destroy: function () {

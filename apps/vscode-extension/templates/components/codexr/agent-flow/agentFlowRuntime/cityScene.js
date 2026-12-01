@@ -158,11 +158,14 @@
       c.matrix.scale(c.scratch.set(w * k, height, d * k));
       c.matrix.setPosition(file.x + Math.sin(sink.t * 60) * 0.004 * (1 - sink.t), c.baseY[index], file.z);
     } else {
-      c.matrix.makeScale(shown ? w : 0.00001, shown ? height : 0.00001, shown ? d : 0.00001);
+      // A building with function floors is drawn by its floors (cityFloors.js); its own block hides.
+      var solid = shown && !hasFloors(c, index);
+      c.matrix.makeScale(solid ? w : 0.00001, solid ? height : 0.00001, solid ? d : 0.00001);
       c.matrix.setPosition(file.x, c.baseY[index], file.z);
     }
     c.buildings.setMatrixAt(index, c.matrix);
     writeRoofMatrix(c, index);
+    writeFloors(c, index);
   }
 
   function writeRoofMatrix(c, index) {
@@ -451,6 +454,7 @@
     c.plateHeight = plateHeightOf(c.districts, data.plateHeight);
     buildPlates(c);
     buildBuildings(c);
+    buildFloors(c, null);
     el.object3D.add(group);
     el.codexrCity = c;
     return c;
@@ -544,13 +548,15 @@
       tickScaffolds(c, dt);
       tickHazards(c, timeMs || 0);
       flushRoofs(c);
-      return keys.length > 0;
+      var floorsMoving = tickFloors(c, dt, timeMs || 0);
+      return keys.length > 0 || floorsMoving;
     },
     /** Pushes pending colour and matrix writes to the GPU. */
     flush: function (c) {
       markBuildingsDirty(c);
       if (c.colorsDirty && c.buildings.instanceColor) { c.buildings.instanceColor.needsUpdate = true; }
       c.colorsDirty = false;
+      markFloorsDirty(c);
     },
     dispose: function (c) {
       c.group.parent?.remove(c.group);
@@ -624,8 +630,12 @@
     if (changed) { v.city.flush(); }
   }
 
-  /** Per-instance colours for the current view (replay tint or heat), plus roof tints. */
-  function applyColors(v, cityState) {
+  /**
+   * Per-instance colours for the current view (replay tint or heat), plus roof
+   * tints, then the function floors (cityFloors.js). `animate`: a floor the
+   * current step builds grows in.
+   */
+  function applyColors(v, cityState, animate) {
     var focus = {};
     var current = cityState.current;
     if (current && !state.toggles.heat && current.kind !== 'execute') {
@@ -634,24 +644,40 @@
     var unread = state.toggles.blast ? unreadDependentSet(v, cityState) : {};
     var involved = state.toggles.blast ? blastInvolvedSet(v, cityState) : null;
     var dirty = false;
+    var paints = [];
+    var context = { focus: focus, unread: unread, involved: involved };
     cityState.files.forEach(function (fileState, index) {
-      var hex;
-      if (unread[index]) {
-        hex = COLORS.unread;
-      } else if (focus[index] === 'failed') {
-        hex = COLORS.failed;
-      } else if (state.toggles.heat) {
-        hex = heatColor(fileState, v.outside[index]);
-      } else {
-        hex = replayColor(fileState, v.outside[index], focus[index]);
-      }
-      // Blast radius: everything outside the written files and their
-      // dependents steps back so the amber oversight signal carries.
-      if (involved && !involved[index] && !unread[index]) { hex = mixHex(hex, '#0b1220', 0.6); }
-      if (v.city.setBuildingColor(index, hex)) { dirty = true; }
+      var paint = buildingPaint(v, fileState, index, context);
+      paints[index] = paint;
+      if (v.city.setBuildingColor(index, paint.hex)) { dirty = true; }
       v.city.setRoofTint(index, state.toggles.heat ? null : roofTintFor(fileState));
     });
     if (dirty) { v.city.flush(); }
+    applyFloors(v, cityState, paints, !!animate);
+  }
+
+  /**
+   * One building's colour, and whether a view owns it (heat, blast radius, a
+   * failure): then its floors only two-tone it.
+   */
+  function buildingPaint(v, fileState, index, context) {
+    var unread = !!context.unread[index];
+    var focus = context.focus[index];
+    var hex;
+    if (unread) {
+      hex = COLORS.unread;
+    } else if (focus === 'failed') {
+      hex = COLORS.failed;
+    } else if (state.toggles.heat) {
+      hex = heatColor(fileState, v.outside[index]);
+    } else {
+      hex = replayColor(fileState, v.outside[index], focus);
+    }
+    var override = unread || focus === 'failed' || state.toggles.heat;
+    // Blast radius: everything outside the written files and their
+    // dependents steps back so the amber oversight signal carries.
+    if (context.involved && !context.involved[index] && !unread) { return { hex: mixHex(hex, '#0b1220', 0.6), override: true }; }
+    return { hex: hex, override: override };
   }
 
   /** Roofs keep what happened to them: cyan read, orange written, green created. */
@@ -702,6 +728,8 @@
 
   /** The building under a raycaster intersection, or -1. */
   function fileFromIntersection(intersection) {
+    var floor = floorFromIntersection(intersection);
+    if (floor) { return floor.file; }
     if (intersection?.object && intersection.object.name && intersection.object.name !== 'agentFlowBuildings') { return -1; }
     var id = intersection?.instanceId;
     return Number.isInteger(id) ? id : -1;

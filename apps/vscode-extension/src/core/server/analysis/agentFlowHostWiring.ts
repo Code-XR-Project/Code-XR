@@ -6,9 +6,17 @@
  *
  * Kept out of AnalysisFeatureHost so the host only holds one slot for the mode.
  */
-import { AgentFlowService, registerAgentFlowController } from '../../agent-flow/agentFlowService';
-import type { AgentFlowEntity } from '../../agent-flow/agentFlowModels';
+import * as fs from 'fs';
+import * as path from 'path';
+import { AgentFlowService, registerAgentFlowController, type AgentFlowFunctionProvider } from '../../agent-flow/agentFlowService';
+import type { AgentFlowEntity, AgentFlowFileFunctions } from '../../agent-flow/agentFlowModels';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
+import { ExecutePython } from '../../analysis/python/executePython';
+import { parseFunctionMetrics } from '../../metrics/functionMetrics';
+import type { CoreContext } from '../../host/hostPaths';
+
+/** Written files re-read per refresh at most (one backend run each). */
+const MAX_FUNCTION_REFRESH_FILES = 40;
 
 export interface AgentFlowSlot {
     readonly service: AgentFlowService | null;
@@ -33,6 +41,40 @@ export interface AgentFlowWiringInput {
     readonly activate: () => void;
     /** Where the wiring's disposers go (the host's refresh disposables). */
     readonly disposables: Array<() => void>;
+    /** Runs the backend's functions mode (the floors); without it buildings have none. */
+    readonly context?: CoreContext;
+}
+
+function toFloorFunctions(payload: unknown): AgentFlowFileFunctions[] {
+    return parseFunctionMetrics(payload).map((file) => ({
+        path: file.path,
+        functions: file.functions.map((fn) => ({ name: fn.name, lineStart: fn.lineStart, lineEnd: fn.lineEnd })),
+    }));
+}
+
+/**
+ * The floors' functions from the Python backend (`--mode functions`): the
+ * whole folder once when a session opens, then only the files the agent
+ * wrote after each re-analysis. Host-neutral: the IDE runs the same core.
+ */
+export function createPythonFunctionProvider(context: CoreContext, root: string): AgentFlowFunctionProvider {
+    return async (paths) => {
+        const python = new ExecutePython(context);
+        if (paths === null) {
+            return toFloorFunctions(await python.executeFunctionMetrics(root, 'directory', root));
+        }
+        const out: AgentFlowFileFunctions[] = [];
+        for (const rel of paths.slice(0, MAX_FUNCTION_REFRESH_FILES)) {
+            const absolute = path.join(root, rel);
+            if (!fs.existsSync(absolute)) { continue; }
+            try {
+                out.push(...toFloorFunctions(await python.executeFunctionMetrics(absolute, 'file', root)));
+            } catch {
+                // One unreadable file keeps its previous floors.
+            }
+        }
+        return out;
+    };
 }
 
 export function wireAgentFlow(input: AgentFlowWiringInput): AgentFlowSlot {
@@ -42,7 +84,12 @@ export function wireAgentFlow(input: AgentFlowWiringInput): AgentFlowSlot {
     if (input.target.targetType === 'file') {
         return { service: null, reason: 'Agent flow needs a folder or project analysis.' };
     }
-    const service = new AgentFlowService({ root: input.target.targetPath, staticRoot: input.staticRoot });
+    const root = input.target.targetPath;
+    const service = new AgentFlowService({
+        root,
+        staticRoot: input.staticRoot,
+        functions: input.context ? createPythonFunctionProvider(input.context, root) : undefined,
+    });
     input.disposables.push(
         service.onEntity((entity) => {
             analysisRefreshCoordinator.setSnapshotAvailable(input.sessionId, 'agent-flow', typeof entity.datasetUrl === 'string');

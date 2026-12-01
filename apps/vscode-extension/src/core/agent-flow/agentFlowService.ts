@@ -13,7 +13,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import type { AgentFlowDataset, AgentFlowEntity, AgentFlowFileMetrics, AgentTraceEvent, AgentTraceSourceSummary } from './agentFlowModels';
+import type { AgentFlowDataset, AgentFlowEntity, AgentFlowFileFunctions, AgentFlowFileMetrics, AgentTraceEvent, AgentTraceSourceSummary } from './agentFlowModels';
 import { buildAgentFlowDataset } from './agentFlowBuilder';
 import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, summarizeSource } from './agentTraceSources';
@@ -24,6 +24,13 @@ const REBUILD_THROTTLE_MS = 600;
 const KEEP_REVISIONS = 3;
 const MAX_JSON_BYTES = 64 * 1024 * 1024;
 
+/**
+ * The functions of files as they are now (the backend's functions mode),
+ * paths relative to the root: `null` asks for every file under the root, a
+ * list for those root-relative files only. One floor per function.
+ */
+export type AgentFlowFunctionProvider = (paths: string[] | null) => Promise<AgentFlowFileFunctions[]>;
+
 export interface AgentFlowServiceOptions {
     /** The analysed folder (absolute). */
     root: string;
@@ -32,6 +39,8 @@ export interface AgentFlowServiceOptions {
     discovery?: DiscoveryOptions;
     throttleMs?: number;
     now?: () => number;
+    /** Without it the buildings have no floors. */
+    functions?: AgentFlowFunctionProvider;
 }
 
 function numberField(record: Record<string, unknown>, ...names: string[]): number | undefined {
@@ -135,6 +144,11 @@ export class AgentFlowService {
     private readonly listeners = new Set<(entity: AgentFlowEntity) => void>();
     private lastDataset: AgentFlowDataset | null = null;
     private disposed = false;
+    /** Functions per root-relative path, filled by the provider (whole root once, written files after). */
+    private functions = new Map<string, AgentFlowFileFunctions>();
+    private functionsRun: Promise<void> | null = null;
+    private functionsQueued: Set<string> | null = null;
+    private functionsAll = false;
 
     private readonly options: AgentFlowServiceOptions;
 
@@ -175,6 +189,8 @@ export class AgentFlowService {
         this.events = [];
         this.layout = undefined;
         this.baseMetrics = readAnalysisMetrics(this.options.staticRoot);
+        this.functions = new Map();
+        this.requestFunctions(null);
         this.setEntity({ status: 'loading', sourceId: source.id, live: source.isLive(), datasetUrl: null, message: undefined });
         this.stopFollow = source.follow((events) => {
             this.events.push(...events);
@@ -205,7 +221,47 @@ export class AgentFlowService {
 
     /** The analysis re-ran (the agent saved files): rebuild for fresh deltas. */
     public requestRefresh(): void {
-        if (this.source) { this.schedule(); }
+        if (!this.source) { return; }
+        this.schedule();
+        // The functions of what the agent wrote moved: re-read those files only.
+        const written = (this.lastDataset?.files ?? []).filter((file) => file.touches.writes > 0 || file.created).map((file) => file.path);
+        if (written.length > 0) { this.requestFunctions(written); }
+    }
+
+    /** Settles when no function read is pending (tests). */
+    public async functionsSettled(): Promise<void> {
+        while (this.functionsRun) { await this.functionsRun; }
+    }
+
+    /** Asks the provider for functions (null: the whole root); one run at a time, later asks merged. */
+    private requestFunctions(paths: string[] | null): void {
+        if (!this.options.functions) { return; }
+        if (this.functionsRun) {
+            if (paths === null) { this.functionsAll = true; } else {
+                this.functionsQueued ??= new Set();
+                for (const path of paths) { this.functionsQueued.add(path); }
+            }
+            return;
+        }
+        const source = this.source;
+        const provider = this.options.functions;
+        this.functionsRun = provider(paths).then((entries) => {
+            if (this.source !== source || this.disposed) { return; }
+            if (paths === null) { this.functions = new Map(); }
+            for (const path of paths ?? []) { this.functions.delete(path); }
+            for (const entry of entries) { this.functions.set(entry.path.replace(/\\/g, '/'), entry); }
+            this.schedule();
+        }, () => {
+            // No floors is a valid scene: the buildings stay single blocks.
+        }).finally(() => {
+            this.functionsRun = null;
+            const all = this.functionsAll;
+            const queued = this.functionsQueued;
+            this.functionsAll = false;
+            this.functionsQueued = null;
+            if (this.source !== source || this.disposed) { return; }
+            if (all) { this.requestFunctions(null); } else if (queued?.size) { this.requestFunctions([...queued]); }
+        });
     }
 
     /** Rebuilds now (tests, and a host that wants the dataset synchronously). */
@@ -247,6 +303,7 @@ export class AgentFlowService {
                 revision: this.revision,
                 now,
                 layout: this.layout,
+                functions: [...this.functions.values()],
             });
             if (this.baseMetrics.length === 0 && dataset.files.length === 0) {
                 dataset.warnings.push('No classic analysis data was found: the city only shows the files the agent touches.');
