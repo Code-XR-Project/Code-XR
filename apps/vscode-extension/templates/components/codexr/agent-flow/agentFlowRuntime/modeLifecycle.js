@@ -125,7 +125,12 @@
   function restoreState(activation) {
     var saved = activation?.savedState;
     if (!saved || typeof saved !== 'object') { return; }
-    if (saved.toggles) { Object.keys(state.toggles).forEach(function (key) { state.toggles[key] = !!saved.toggles[key]; }); }
+    if (saved.toggles) {
+      Object.keys(state.toggles).forEach(function (key) {
+        // A toggle newer than the saved state keeps its default.
+        if (Object.prototype.hasOwnProperty.call(saved.toggles, key)) { state.toggles[key] = !!saved.toggles[key]; }
+      });
+    }
     state.playback?.setSpeed(saved.speed || 1);
     state.playback?.setFollowLive(saved.followLive !== false);
     if (state.dataset && state.dataset.revision === saved.revision) { state.playback?.reset(saved.index); }
@@ -262,6 +267,11 @@
         return { actor: worker.actor, label: worker.lane.label, active: !!info?.active, kind: info?.active ? info.step.kind : null, stepIndex: info ? info.stepIndex : -1 };
       }) : [],
       moving: view ? (view.workers || []).some(function (worker) { return !!worker?.hop; }) || view.city.isAnimating() : false,
+      seeThrough: view ? {
+        style: view.city.getSeeThroughStyle(),
+        focus: (view.seeThrough?.focus || []).slice(),
+        faded: view.city.fadedIndexes()
+      } : null,
       scaffolds: view ? view.city.scaffoldIndexes().length : 0,
       hazards: view ? { blind: view.city.hazardIndexes('blind').length, unread: view.city.hazardIndexes('unread').length, warning: view.city.hazardIndexes('warning').length } : null,
       tower: view?.tower ? view.tower.mode : 'idle',
@@ -320,6 +330,10 @@
       accordionTargetAt: accordionTargetAt,
       accordionLayout: accordionLayout,
       accordionLabelSet: accordionLabelSet,
+      focusFilesOf: focusFilesOf,
+      occludersOf: occludersOf,
+      segmentHitsBox: segmentHitsBox,
+      SEE_THROUGH_STYLES: SEE_THROUGH_STYLES,
       stateAt: stateAt,
       heightForLoc: heightForLoc,
       isOutsideFile: isOutsideFile,

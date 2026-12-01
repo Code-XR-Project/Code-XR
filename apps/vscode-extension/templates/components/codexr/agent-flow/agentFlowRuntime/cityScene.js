@@ -15,6 +15,8 @@
   //   setBuildingHeight(i, h, animate) setBuildingColor(i, hex)
   //   addScaffold(i, options) / removeScaffold(i)   setRoofTint(i, hex|null)
   //   demolish(i)   raise(i, h)   setFoundation(i, on)   setHazard(i, kind|null)
+  //   setFadeTarget(i, alpha)  (see-through: a faded building moves from the
+  //   opaque mesh to the ghost layer, see seeThrough.js)
   // Instanced buildings have no entity of their own: getBuildingEntity returns
   // the shared buildings entity, with the index as instanceId on intersections.
 
@@ -132,6 +134,7 @@
     for (var i = 0; i < count; i += 1) { roofs.setMatrixAt(i, c.zero); roofs.setColorAt(i, c.color.set('#ffffff')); }
     c.group.add(roofs);
     c.roofs = roofs;
+    buildGhostLayer(c, count);
     var el = entity('a-entity', {
       id: 'codexrAgentFlowBuildings',
       class: RAYCAST_CLASS,
@@ -158,12 +161,20 @@
       c.matrix.scale(c.scratch.set(w * k, height, d * k));
       c.matrix.setPosition(file.x + Math.sin(sink.t * 60) * 0.004 * (1 - sink.t), c.baseY[index], file.z);
     } else {
-      // A building with function floors is drawn by its floors (cityFloors.js); its own block hides.
-      var solid = shown && !hasFloors(c, index);
+      // A building with function floors is drawn by its floors (cityFloors.js); its own block hides,
+      // unless it is faded: then the see-through ghost shows its whole volume.
+      var solid = shown && (!hasFloors(c, index) || c.fade[index] < FADE_OPAQUE);
       c.matrix.makeScale(solid ? w : 0.00001, solid ? height : 0.00001, solid ? d : 0.00001);
       c.matrix.setPosition(file.x, c.baseY[index], file.z);
     }
-    c.buildings.setMatrixAt(index, c.matrix);
+    if (c.fade[index] < FADE_OPAQUE) {
+      c.buildings.setMatrixAt(index, c.zero);
+      c.ghosts.setMatrixAt(index, c.matrix);
+    } else {
+      c.buildings.setMatrixAt(index, c.matrix);
+      c.ghosts.setMatrixAt(index, c.zero);
+    }
+    c.ghostsDirty = true;
     writeRoofMatrix(c, index);
     writeFloors(c, index);
   }
@@ -172,7 +183,7 @@
     var file = c.files[index];
     var tint = c.tints[index];
     var height = c.heights[index];
-    if (!tint || height <= 0.0005 || c.hiddenRoofs?.[index]) {
+    if (!tint || height <= 0.0005 || c.hiddenRoofs?.[index] || c.fade[index] < FADE_OPAQUE) {
       c.roofs.setMatrixAt(index, c.zero);
     } else {
       c.matrix.makeScale(file.w * FOOTPRINT_FILL + 0.004, 0.006, file.d * FOOTPRINT_FILL + 0.004);
@@ -188,6 +199,7 @@
     c.buildings.boundingSphere = null;
     c.buildings.boundingBox = null;
     flushRoofs(c);
+    flushGhosts(c);
   }
 
   function flushRoofs(c) {
@@ -432,6 +444,154 @@
     }
   }
 
+  // -- See-through ghost layer ----------------------------------------------------
+  //
+  // A building that hides the one an agent works on fades out: its instance
+  // leaves the opaque mesh (zero matrix) for the ghost mesh, drawn after every
+  // opaque object without writing depth, so whatever stands behind it stays
+  // visible. Each ghost carries its own alpha (an instanced attribute patched
+  // into the material), so buildings fade in and out independently. A light
+  // outline keeps the faded block legible as a building rather than a smudge.
+
+  var FADE_OPAQUE = 0.999;
+  var FADE_MS = 260;
+  var SEE_THROUGH_DEFAULT = 'transparent';
+  // Two looks were prototyped for the same job (docs/agent-flow/see-through.md):
+  // 'transparent' all but removes the block and keeps an outline; 'translucent'
+  // is frosted glass that keeps the building's colour and volume. Transparent
+  // won: frosted ghosts stack, and behind three of them the focus building is
+  // washed out, which is the very thing the feature exists to prevent.
+  var SEE_THROUGH_STYLES = {
+    transparent: { name: 'transparent', alpha: 0.07, edges: 0.55, edgeColor: '#cbd5e1', tint: null, tintMix: 0 },
+    translucent: { name: 'translucent', alpha: 0.42, edges: 0.3, edgeColor: '#e2e8f0', tint: '#cbd5e1', tintMix: 0.3 }
+  };
+
+  function ghostTint(c, hex) {
+    var style = c.seeThroughStyle;
+    return style.tint ? mixHex(hex, style.tint, style.tintMix) : hex;
+  }
+
+  function patchInstanceAlpha(material) {
+    material.onBeforeCompile = function (shader) {
+      shader.vertexShader = 'attribute float codexrAlpha;\nvarying float vCodexrAlpha;\n'
+        + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCodexrAlpha = codexrAlpha;');
+      shader.fragmentShader = 'varying float vCodexrAlpha;\n'
+        + shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= vCodexrAlpha;');
+    };
+    material.customProgramCacheKey = function () { return 'codexr-instance-alpha'; };
+    return material;
+  }
+
+  function buildGhostLayer(c, count) {
+    var T = three();
+    var geometry = track(c, new T.BoxGeometry(1, 1, 1));
+    geometry.translate(0, 0.5, 0);
+    c.ghostAlpha = new T.InstancedBufferAttribute(new Float32Array(count).fill(1), 1);
+    c.ghostAlpha.setUsage?.(T.DynamicDrawUsage);
+    geometry.setAttribute('codexrAlpha', c.ghostAlpha);
+    var material = track(c, patchInstanceAlpha(new T.MeshStandardMaterial({
+      color: '#ffffff', roughness: 0.35, metalness: 0.05, flatShading: true,
+      transparent: true, depthWrite: false, side: T.DoubleSide
+    })));
+    var ghosts = new T.InstancedMesh(geometry, material, count);
+    ghosts.name = 'agentFlowGhostBuildings';
+    ghosts.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
+    // After the opaque city and the translucent effects that sit inside it.
+    ghosts.renderOrder = 2;
+    for (var i = 0; i < count; i += 1) { ghosts.setMatrixAt(i, c.zero); ghosts.setColorAt(i, c.color.set('#ffffff')); }
+    c.group.add(ghosts);
+    c.ghosts = ghosts;
+    var edgeGeometry = track(c, new T.BufferGeometry());
+    var edgeMaterial = track(c, new T.LineBasicMaterial({ color: '#ffffff', vertexColors: true, transparent: true, depthWrite: false }));
+    var edges = new T.LineSegments(edgeGeometry, edgeMaterial);
+    edges.name = 'agentFlowGhostEdges';
+    edges.renderOrder = 3;
+    edges.frustumCulled = false;
+    c.group.add(edges);
+    c.ghostEdges = edges;
+  }
+
+  /** Moves one fade a frame closer to its target; settles it (and its mesh) on arrival. */
+  function stepFade(c, index, dt) {
+    var target = c.fadeTargets[index];
+    if (target === undefined) { return; }
+    var from = c.fade[index];
+    var delta = dt / FADE_MS;
+    var next = target > from ? Math.min(target, from + delta) : Math.max(target, from - delta);
+    var crossed = (from < FADE_OPAQUE) !== (next < FADE_OPAQUE);
+    c.fade[index] = next;
+    if (Math.abs(next - target) < 1e-4) { c.fade[index] = target; delete c.fadeTargets[index]; }
+    if (crossed || c.fade[index] >= FADE_OPAQUE || from >= FADE_OPAQUE) { writeBuildingMatrix(c, index); }
+    writeGhostAlpha(c, index);
+    // Other per-building layers (floors, extrusions) follow the fade here.
+    c.onFadeChange.forEach(function (listener) {
+      try { listener(index, c.fade[index]); } catch { /* a listener must not stall the city */ }
+    });
+  }
+
+  /** Fade 1 -> 0 maps onto the style's alpha range, so a ghost never pops. */
+  function writeGhostAlpha(c, index) {
+    var fade = c.fade[index];
+    var style = c.seeThroughStyle;
+    c.ghostAlpha.setX(index, style.alpha + (1 - style.alpha) * fade);
+    c.ghostsDirty = true;
+  }
+
+  function applyGhostStyle(c) {
+    for (var i = 0; i < c.files.length; i += 1) {
+      if (c.colorKeys[i]) { c.ghosts.setColorAt(i, c.color.set(ghostTint(c, c.colorKeys[i]))); }
+      writeGhostAlpha(c, i);
+    }
+    if (c.ghosts.instanceColor) { c.ghosts.instanceColor.needsUpdate = true; }
+    flushGhosts(c);
+  }
+
+  var BOX_EDGES = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+
+  /** The outline of every faded building, rebuilt when a ghost moves or fades. */
+  function rebuildGhostEdges(c) {
+    var T = three();
+    var style = c.seeThroughStyle;
+    var positions = [];
+    var colors = [];
+    var rgb = c.color.set(style.edgeColor);
+    for (var i = 0; i < c.files.length; i += 1) {
+      var fade = c.fade[i];
+      var height = c.heights[i];
+      if (fade >= FADE_OPAQUE || height <= 0.0005 || !style.edges) { continue; }
+      var file = c.files[i];
+      var hw = file.w * FOOTPRINT_FILL / 2;
+      var hd = file.d * FOOTPRINT_FILL / 2;
+      var y0 = c.baseY[i];
+      var y1 = y0 + height;
+      var corners = [
+        [file.x - hw, y0, file.z - hd], [file.x + hw, y0, file.z - hd], [file.x + hw, y0, file.z + hd], [file.x - hw, y0, file.z + hd],
+        [file.x - hw, y1, file.z - hd], [file.x + hw, y1, file.z - hd], [file.x + hw, y1, file.z + hd], [file.x - hw, y1, file.z + hd]
+      ];
+      var alpha = style.edges * (1 - fade);
+      BOX_EDGES.forEach(function (edge) {
+        positions.push.apply(positions, corners[edge[0]]);
+        positions.push.apply(positions, corners[edge[1]]);
+        colors.push(rgb.r, rgb.g, rgb.b, alpha, rgb.r, rgb.g, rgb.b, alpha);
+      });
+    }
+    var geometry = c.ghostEdges.geometry;
+    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 4));
+    geometry.computeBoundingSphere?.();
+    c.ghostEdges.visible = positions.length > 0;
+  }
+
+  function flushGhosts(c) {
+    if (!c.ghostsDirty) { return; }
+    c.ghostsDirty = false;
+    c.ghosts.instanceMatrix.needsUpdate = true;
+    c.ghostAlpha.needsUpdate = true;
+    c.ghosts.boundingSphere = null;
+    c.ghosts.boundingBox = null;
+    rebuildGhostEdges(c);
+  }
+
   // -- The city object ----------------------------------------------------------
 
   /**
@@ -450,7 +610,8 @@
       disposables: [], matrix: new T.Matrix4(), color: new T.Color(), scratch: new T.Vector3(),
       baseY: new Float32Array(count), heights: new Float32Array(count), heightAnims: {},
       colorKeys: new Array(count).fill(''), tints: new Array(count).fill(null),
-      demolitions: {}, scaffolds: {}, foundations: {}, hazards: {}
+      demolitions: {}, scaffolds: {}, foundations: {}, hazards: {},
+      fade: new Float32Array(count).fill(1), fadeTargets: {}, onFadeChange: [], seeThroughStyle: SEE_THROUGH_STYLES[SEE_THROUGH_DEFAULT]
     };
     c.plateHeight = plateHeightOf(c.districts, data.plateHeight);
     buildPlates(c);
@@ -496,9 +657,35 @@
       if (c.colorKeys[index] === hex) { return false; }
       c.colorKeys[index] = hex;
       c.buildings.setColorAt(index, c.color.set(hex));
+      c.ghosts.setColorAt(index, c.color.set(ghostTint(c, hex)));
       c.colorsDirty = true;
       return true;
     },
+    /** See-through: eases a building toward `alpha` (1 = opaque, solid again). */
+    setFadeTarget: function (c, index, alpha) {
+      if (!c.files[index]) { return; }
+      var target = Math.max(0, Math.min(1, Number(alpha)));
+      if (!Number.isFinite(target)) { return; }
+      var current = c.fadeTargets[index];
+      if (current === target || (current === undefined && Math.abs(c.fade[index] - target) < 1e-4)) { return; }
+      c.fadeTargets[index] = target;
+      if (!state.motion) { stepFade(c, Number(index), 1e9); }
+    },
+    getFade: function (c, index) { return c.fade[index] === undefined ? 1 : c.fade[index]; },
+    fadedIndexes: function (c) {
+      var result = [];
+      for (var i = 0; i < c.files.length; i += 1) { if (c.fade[i] < FADE_OPAQUE) { result.push(i); } }
+      return result;
+    },
+    /** Swaps the ghost look (alpha, edges, tint) and re-applies it to every faded building. */
+    setSeeThroughStyle: function (c, name) {
+      var style = SEE_THROUGH_STYLES[name];
+      if (!style || style === c.seeThroughStyle) { return false; }
+      c.seeThroughStyle = style;
+      applyGhostStyle(c);
+      return true;
+    },
+    getSeeThroughStyle: function (c) { return c.seeThroughStyle.name; },
     setRoofTint: function (c, index, hex) {
       if (!c.files[index] || c.tints[index] === (hex || null)) { return; }
       c.tints[index] = hex || null;
@@ -558,17 +745,20 @@
           if (anim.demolish) { delete c.demolitions[key]; c.heights[key] = 0; writeBuildingMatrix(c, Number(key)); }
         }
       });
-      if (keys.length) { markBuildingsDirty(c); }
+      var fading = Object.keys(c.fadeTargets);
+      fading.forEach(function (key) { stepFade(c, Number(key), dt); });
+      if (keys.length || fading.length) { markBuildingsDirty(c); }
       tickScaffolds(c, dt);
       tickHazards(c, timeMs || 0);
       flushRoofs(c);
       var floorsMoving = tickFloors(c, dt, timeMs || 0);
-      return keys.length > 0 || floorsMoving;
+      return keys.length > 0 || fading.length > 0 || floorsMoving;
     },
     /** Pushes pending colour and matrix writes to the GPU. */
     flush: function (c) {
       markBuildingsDirty(c);
       if (c.colorsDirty && c.buildings.instanceColor) { c.buildings.instanceColor.needsUpdate = true; }
+      if (c.colorsDirty && c.ghosts.instanceColor) { c.ghosts.instanceColor.needsUpdate = true; }
       c.colorsDirty = false;
       markFloorsDirty(c);
     },

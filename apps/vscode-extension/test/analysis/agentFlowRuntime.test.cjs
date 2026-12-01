@@ -557,3 +557,41 @@ test('accordion labels: every floor when the pitch is roomy, else the worked flo
     assert.deepEqual(plain(t.accordionLabelSet(20, [10], 0.02)), [8, 9, 10, 11, 12]);
     assert.deepEqual(plain(t.accordionLabelSet(20, [], 0.02)), []);
 });
+
+test('see-through: the focus is the active workers\' files, minus broad searches, commands and deleted files', () => {
+    const { focusFilesOf } = loadPure().__testing;
+    const cityState = { files: [{}, {}, { deleted: true }, {}, {}, {}], current: { kind: 'read', files: [5] } };
+    const worker = (kind, files, active = true) => ({ active, step: { kind, files } });
+    assert.deepEqual([...focusFilesOf(cityState, [worker('write', [1]), worker('read', [3]), worker('read', [4], false)])], [1, 3]);
+    assert.deepEqual([...focusFilesOf(cityState, [worker('search', [0, 1, 3, 4])])], [5], 'a broad search reveals nothing; the current step is the fallback');
+    assert.deepEqual([...focusFilesOf(cityState, [worker('search', [0, 1])])], [0, 1], 'a narrow search does');
+    assert.deepEqual([...focusFilesOf(cityState, [worker('write', [2, 1])])], [1], 'a deleted file is no focus');
+    assert.deepEqual([...focusFilesOf({ files: [], current: { kind: 'execute', files: [] } }, [])], []);
+});
+
+test('see-through: only the buildings on a sight line to the focus fade', () => {
+    const { occludersOf, segmentHitsBox } = loadPure().__testing;
+    const box = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 1, z: 1 } };
+    assert.equal(segmentHitsBox({ x: -3, y: 0.5, z: 0 }, { x: 3, y: 0.5, z: 0 }, box), true);
+    assert.equal(segmentHitsBox({ x: -3, y: 2, z: 0 }, { x: 3, y: 2, z: 0 }, box), false, 'passes over the roof');
+    assert.equal(segmentHitsBox({ x: -3, y: 0.5, z: 0 }, { x: -2, y: 0.5, z: 0 }, box), false, 'stops short');
+
+    const b = (x, z, h) => ({ x, z, w: 0.2, d: 0.2, y0: 0, h });
+    // A row along +z: the focus at the back (0), then a tall block (1), a low
+    // stump (2), a block off to the side (3), and one behind the focus (4).
+    const buildings = [b(0, -1, 0.5), b(0, 0, 0.6), b(0, 0.5, 0.02), b(1.2, 0, 0.6), b(0, -1.6, 0.9)];
+    const eye = { x: 0, y: 0.4, z: 2 };
+    assert.deepEqual([...occludersOf(buildings, [0], eye)], [1], 'only the block in the way fades');
+    assert.deepEqual([...occludersOf(buildings, [0], { x: 0, y: 3, z: 2 })], [], 'from above nothing hides it');
+    assert.deepEqual([...occludersOf(buildings, [], eye)], [], 'no focus, no ghosts');
+    assert.deepEqual([...occludersOf(buildings, [0], null)], [], 'no eye yet, no ghosts');
+    assert.deepEqual([...occludersOf(buildings, [0], { x: 0, y: 0.3, z: 0 })], [], 'the building the eye stands in never fades');
+    assert.deepEqual([...occludersOf(buildings, [0, 1], eye)], [], 'a focus building never fades for another');
+});
+
+test('see-through: transparent is the default look and the toggle starts on', () => {
+    const runtime = loadPure();
+    const { SEE_THROUGH_STYLES, state } = runtime.__testing;
+    assert.equal(state.toggles.seeThrough, true);
+    assert.ok(SEE_THROUGH_STYLES.transparent.alpha < SEE_THROUGH_STYLES.translucent.alpha);
+});

@@ -84,7 +84,7 @@
     activeSourceId: null,
     sourcePage: 0,
     sourcesRequested: false,
-    toggles: { trail: true, heat: false, blast: false, rings: false },
+    toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true },
     motion: true,
     status: '',
     statusError: false,

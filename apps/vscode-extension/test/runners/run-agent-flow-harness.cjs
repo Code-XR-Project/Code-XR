@@ -202,18 +202,18 @@ async function runScenario(browser, port) {
     assert.equal(floors.total, expectedFloors, 'one floor instance per function');
     assert.deepEqual(floors.lit, ['releaseLegendCard', 'renderLegendCard', 'relayoutLegends']);
     assert.ok(!floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'a function written later is not built yet');
-    await shot(page, '13-floors-read-window');
+    await shot(page, '14-floors-read-window');
     // The edit that writes fanInOutRows builds its floor and lights exactly that one.
     state = await stepTo(15, 1600);
     floors = await floorsOf(tooltips);
     assert.deepEqual(floors.lit, ['fanInOutRows']);
     assert.ok(floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'the new floor stands once built');
-    await shot(page, '14-floors-new-function');
+    await shot(page, '15-floors-new-function');
     // An edit inside an existing function lights that floor only.
     state = await stepTo(22, 1400);
     floors = await floorsOf(tooltips);
     assert.deepEqual(floors.lit, ['fanInOutRows']);
-    await shot(page, '15-floors-edit-existing');
+    await shot(page, '16-floors-edit-existing');
     // Hovering a floor names its function.
     const hover = await page.evaluate((s) => {
         const runtime = window.CodeXRAgentFlowRuntime.__testing;
@@ -226,8 +226,24 @@ async function runScenario(browser, port) {
     assert.equal(hover.title, 'fanInOutRows()');
     assert.match(hover.subtitle, /tooltipsAndSelection\.js {2}L\d+-\d+ {2}floor \d+\/\d+/);
     await sleep(500);
-    await shot(page, '16-floors-hover-function');
+    await shot(page, '17-floors-hover-function');
     await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime.__testing; runtime.showTooltip(runtime.getView(), -1, -1); });
+
+    // See-through: from low in front of the city, the blocks that hide the
+    // written file fade to outlines; with the toggle off they are solid again.
+    const hidden = await fileTop('datasetProjection.js');
+    await lookAtLocal({ x: hidden.x, y: hidden.y * 0.6, z: hidden.z }, { x: 0.25, y: 0.4, z: 2.4 });
+    state = await stepTo(16, 1200);
+    assert.deepEqual(state.seeThrough.focus, [hidden.index], 'the written file is the focus');
+    assert.ok(state.seeThrough.faded.length >= 1, 'the blocks in front of it fade');
+    assert.ok(!state.seeThrough.faded.includes(hidden.index), 'the focus never fades');
+    assert.equal(state.seeThrough.style, 'transparent');
+    await shot(page, '13-see-through');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', false));
+    await sleep(900);
+    state = await snapshot(page);
+    assert.deepEqual(state.seeThrough.faded, [], 'toggle off: every building solid again');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', true));
 
     // (f) The accordion: the worked building is pulled out above the city,
     // its floors spread and named; a command folds it back.

@@ -164,6 +164,7 @@
       updateDeltaCaps(v, v.cityState);
     }
     var accordionMoving = tickAccordion(v, dt, camera);
+    tickSeeThrough(v, time || 0, camera);
     tickWorkers(v, dt, time || 0, camera);
     tickEffects(v, dt);
     tickPillar(v, dt);
