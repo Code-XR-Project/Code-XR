@@ -4,11 +4,13 @@
  * works, so a follower can feed lines as they land and the scene moves live,
  * whether Claude Code runs in the IDE, in a VS Code terminal or anywhere else.
  *
- * Only the structure is read: tool names, file paths, commands, exit status
- * and the first characters of each prompt (the turn label). Pure: no fs.
+ * Only the structure is read: tool names, file paths, commands, exit status,
+ * the line numbers an edit or a read covered (the function floors) and the
+ * first characters of each prompt (the turn label). Pure: no fs.
  */
-import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLocation } from './agentFlowModels';
+import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLineTouch, type AgentTraceLocation } from './agentFlowModels';
 import { classifyShellCommand } from './shellCommandClassifier';
+import { touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
 
 const PROMPT_LABEL_MAX = 160;
 
@@ -114,6 +116,22 @@ function applyToolResult(update: StepEvent, tool: ToolUse, result: Json): void {
         update.created = [String(result.filePath)];
     }
     if (tool.kind === 'execute') { applyExecuteResult(update, result); }
+    const touch = lineTouchOf(tool, result);
+    if (touch) { update.lines = [touch]; }
+}
+
+/** The lines a Read, Edit, MultiEdit or Write result states (feeds the function floors). */
+function lineTouchOf(tool: ToolUse, result: Json): AgentTraceLineTouch | null {
+    if (tool.kind === 'read') {
+        const file = asObject(result.file);
+        const filePath = file ? str(file.filePath) : undefined;
+        return filePath ? touchFromReadWindow(filePath, file?.startLine, file?.numLines) : null;
+    }
+    if (tool.kind !== 'write') { return null; }
+    const filePath = str(result.filePath);
+    if (!filePath) { return null; }
+    if (tool.name === 'Write' && result.type === 'create') { return touchFromCreatedContent(filePath, result.content); }
+    return touchFromPatch(filePath, result.structuredPatch);
 }
 
 /** Lines an Edit, MultiEdit or Write adds and removes, when the input says. */

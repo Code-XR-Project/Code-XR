@@ -68,6 +68,8 @@
     view.files = dataset.files;
     view.timeline = buildTimeline(dataset);
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
+    // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
+    view.city.rebuildFloors(dataset.files);
     // New actors may have joined: their workers are created on demand.
     destroyWorkers(view);
     replaceArcLines(view, 'pathLines', []);
@@ -122,7 +124,7 @@
         try {
           if (view === v && v.cityState === cityState) {
             applyHeights(v, cityState, true, hopMs * 2.4);
-            applyColors(v, cityState);
+            applyColors(v, cityState, true);
             updateOverlays(v, cityState);
             syncSite(v, cityState, workers);
             updateFloatingLabel(v, cityState);
