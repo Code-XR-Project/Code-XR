@@ -158,3 +158,18 @@ Design and data flow: [floors.md](floors.md).
 8. Heat and Blast radius toggles: floors only two-tone the building's colour (no per-floor tint) while a view owns the colour.
 9. Live: let the agent add a function while you follow live. After the save is analysed, the new floor is built on the building.
 10. Code-XR IDE: the same with a chat agent ("Watch in XR"). Steps whose tool reports a line light the floor at that line.
+
+## Floor accordion (the worked building pulled out)
+
+Design and the exploration behind it: [accordion.md](accordion.md).
+
+1. Open the sample (or any session) and wait for the floors.
+2. Step to a **Read** or **Edit** on one file with functions: within about half a second its floors rise above the neighbouring roofs and spread apart. Four thin lines tie the stack to its plot.
+3. Check the labels: the worked floor's name is orange, its neighbours' names white. In a small file every floor is named.
+4. The agent stands beside the worked floor, not on the roof; the file name card floats just above the stack.
+5. Step to a **command** (test tower) or a multi-file search: the stack folds back into the building.
+6. Step between two different files: the first closes at once and the second opens.
+7. Seek backwards and forwards over an edit: the stack appears already open, without animation.
+8. Reduced motion (or a slow headset): opening and folding snap.
+9. Files without functions (Markdown, JSON) never open.
+10. Code-XR IDE: the same with a chat agent ("Watch in XR").

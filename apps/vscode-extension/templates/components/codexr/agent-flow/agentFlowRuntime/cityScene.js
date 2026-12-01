@@ -183,7 +183,7 @@
     var file = c.files[index];
     var tint = c.tints[index];
     var height = c.heights[index];
-    if (!tint || height <= 0.0005 || c.fade[index] < FADE_OPAQUE) {
+    if (!tint || height <= 0.0005 || c.hiddenRoofs?.[index] || c.fade[index] < FADE_OPAQUE) {
       c.roofs.setMatrixAt(index, c.zero);
     } else {
       c.matrix.makeScale(file.w * FOOTPRINT_FILL + 0.004, 0.006, file.d * FOOTPRINT_FILL + 0.004);
@@ -301,6 +301,7 @@
     c.group.add(group);
     var scaffold = { group: group, lattice: lattice, crane: crane, phase: Math.random() * 6, index: index };
     c.scaffolds[index] = scaffold;
+    if (c.hiddenScaffolds?.[index]) { group.visible = false; }
     fitScaffold(c, scaffold);
     return scaffold;
   }
@@ -694,6 +695,19 @@
     addScaffold: addScaffold,
     removeScaffold: removeScaffold,
     hasScaffold: function (c, index) { return !!c.scaffolds[index]; },
+    /** Shows or hides a building's roof tint (the accordion hides it while the floors are out). */
+    setRoofVisible: function (c, index, visible) {
+      c.hiddenRoofs = c.hiddenRoofs || {};
+      if (!!visible === !c.hiddenRoofs[index]) { return; }
+      if (visible) { delete c.hiddenRoofs[index]; } else { c.hiddenRoofs[index] = true; }
+      if (c.files[index]) { writeRoofMatrix(c, index); flushRoofs(c); }
+    },
+    /** Shows or hides a building's scaffold without removing it (the accordion hides it while open). */
+    setScaffoldVisible: function (c, index, visible) {
+      c.hiddenScaffolds = c.hiddenScaffolds || {};
+      if (visible) { delete c.hiddenScaffolds[index]; } else { c.hiddenScaffolds[index] = true; }
+      if (c.scaffolds[index]) { c.scaffolds[index].group.visible = !!visible; }
+    },
     scaffoldIndexes: function (c) { return Object.keys(c.scaffolds).map(Number); },
     /** Crumbles a building: it leans, shrinks and sinks to nothing. */
     demolish: function (c, index, durationMs) {

@@ -265,8 +265,10 @@
     } else {
       var primary = step.target.type === 'file' ? step.target.primary : step.target.files[0];
       title = step.target.type === 'files' ? compact(step.title, 34) : compact(v.files[primary]?.name || step.title, 34);
-      var point = step.target.type === 'files' ? centroidOf(v, step.target.files) : roofPoint(v, primary);
-      anchor = { x: point.x, y: point.y + (step.target.type === 'files' ? 0.5 : 0.46), z: point.z };
+      var opened = step.target.type === 'file' ? accordionTop(v, primary) : null;
+      var point = step.target.type === 'files' ? centroidOf(v, step.target.files) : (opened || roofPoint(v, primary));
+      // Over an opened stack the label sits just above its top floor.
+      anchor = { x: point.x, y: point.y + (step.target.type === 'files' ? 0.5 : (opened ? 0.16 : 0.46)), z: point.z };
     }
     setText(label.title, title);
     setText(label.verb, stepVerb(step, v.files[step.files[0]]), color);

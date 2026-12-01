@@ -194,7 +194,8 @@ async function runScenario(browser, port) {
     const expectedFloors = sample.files.reduce((sum, file) => sum + (file.floors?.length ?? 0), 0);
     const tooltips = 'tooltipsAndSelection.js';
     const tooltipsTop = await fileTop(tooltips);
-    await lookAtLocal({ x: tooltipsTop.x, y: tooltipsTop.y * 0.6, z: tooltipsTop.z }, { x: 0.42, y: 0.18, z: 0.62 });
+    // The worked building opens (the accordion, below): frame the lifted stack.
+    await lookAtLocal({ x: tooltipsTop.x, y: tooltipsTop.y + 0.5, z: tooltipsTop.z }, { x: 0.75, y: 0.2, z: 1.1 });
     // A read window lights the three functions it covered.
     state = await stepTo(6, 900);
     let floors = await floorsOf(tooltips);
@@ -243,6 +244,30 @@ async function runScenario(browser, port) {
     state = await snapshot(page);
     assert.deepEqual(state.seeThrough.faded, [], 'toggle off: every building solid again');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', true));
+
+    // (f) The accordion: the worked building is pulled out above the city,
+    // its floors spread and named; a command folds it back.
+    state = await stepTo(15, 1800);
+    const opened = state.accordion;
+    assert.ok(opened, 'a write on a file with floors opens it');
+    assert.equal(opened.file, (await floorsOf(tooltips)).index);
+    assert.equal(opened.t, 1, 'fully open once settled');
+    assert.ok(opened.lift > 0, 'lifted over the neighbours');
+    assert.ok(opened.labels > 0, 'floors carry their function names');
+    assert.ok(opened.top > tooltipsTop.y + 0.2, 'the opened stack stands above the folded building');
+    const stack = await page.evaluate((s) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const index = view.files.findIndex((file) => file.path.endsWith(s));
+        return { worker: view.workers[0].rest, rects: view.city.getFloorRects(index), base: view.baseY[index] };
+    }, tooltips);
+    assert.ok(stack.worker.y > tooltipsTop.y, 'the worker stands beside the lifted floor, not on the roof');
+    await lookAtLocal({ x: tooltipsTop.x, y: (opened.top + tooltipsTop.y) / 2, z: tooltipsTop.z }, { x: 1.2, y: 0.55, z: 1.7 });
+    await shot(page, '17-accordion-open');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    await sleep(600);
+    await shot(page, '18-accordion-overview');
+    state = await stepTo(20, 1200);
+    assert.equal(state.accordion, null, 'a command folds the stack back');
 
     // (b) The test tower: a failing run, red siren and warning tape.
     await lookAtLocal({ x: -2.78, y: 0.3, z: 1.2 }, { x: 1.0, y: 0.55, z: 1.25 });

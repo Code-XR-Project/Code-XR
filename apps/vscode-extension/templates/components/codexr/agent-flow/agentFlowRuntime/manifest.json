@@ -12,6 +12,7 @@
     "constructionSite.js",
     "sceneOverlays.js",
     "seeThrough.js",
+    "floorAccordion.js",
     "tableTimeline.js",
     "viewController.js",
     "controllerPanel.js",

@@ -20,6 +20,11 @@
     - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
+  - Floor accordion: while the agent reads, edits or searches one file, its building is pulled out of the city.
+    - The floors lift above the roofs around it and spread apart, so none is hidden behind other buildings.
+    - The worked floors and their neighbours carry the function's name; the agent stands beside the floor it works on.
+    - In a file with many functions the gaps round the worked floors open widest, and the opened stack has a height cap.
+    - When the agent moves to another file, or runs a command, the floors fold back into the building.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.

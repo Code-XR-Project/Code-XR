@@ -303,6 +303,11 @@
       } else if (step.target.type === 'files') {
         var centre = centroidOf(v, step.target.files);
         spot = { x: centre.x + slot.x, y: centre.y + 0.08, z: centre.z + slot.z };
+      } else if (step.target.type === 'file' && stepIndex === v.cityState?.stepIndex && accordionSpot(v, step)) {
+        // The building open now: beside the floor being worked on (past
+        // steps keep their roof spots, so the trail does not move).
+        var opened = accordionSpot(v, step);
+        spot = { x: opened.x + slot.x * 0.5, y: opened.y, z: opened.z + slot.z * 0.5 };
       } else if (step.target.type === 'file') {
         var top = v.city.getBuildingTop(step.target.primary);
         var foot = v.city.getFootprint(step.target.primary);
@@ -560,7 +565,7 @@
   function buildReadProps(v, worker, step) {
     var T = three();
     var fileIndex = step.files[0];
-    if (fileIndex === undefined) { return; }
+    if (fileIndex === undefined || accordionOwns(v, step, fileIndex)) { return; }
     var top = v.city.getBuildingTop(fileIndex);
     var base = v.city.getBuildingBase(fileIndex);
     var foot = v.city.getFootprint(fileIndex);
@@ -641,6 +646,8 @@
   function buildWriteProps(v, worker, step) {
     var T = three();
     step.files.slice(0, 3).forEach(function (fileIndex) {
+      // An opened building shows the write on its lit floor instead.
+      if (accordionOwns(v, step, fileIndex)) { return; }
       var heights = writeHeights(v, step, fileIndex);
       if (!heights || heights.after <= heights.before + 0.004) { return; }
       var base = v.city.getBuildingBase(fileIndex);
