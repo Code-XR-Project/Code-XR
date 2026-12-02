@@ -46,6 +46,7 @@
       "platform"
     ],
     "core/agent-flow": [],
+    "core/claude-sessions": [],
     "core/analysis": [
       "core/charts",
       "core/history",
@@ -117,6 +118,7 @@
     ],
     "features/ai-agents": [
       "core/agent-flow",
+      "core/claude-sessions",
       "platform"
     ],
     "features/analysis": [

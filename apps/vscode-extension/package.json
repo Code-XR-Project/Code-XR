@@ -375,6 +375,18 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.claudeSessions.importFromWeb",
+        "title": "Code-XR: Import a Claude Code Chat from claude.ai"
+      },
+      {
+        "command": "codeXR.claudeSessions.continueOnClaudeAi",
+        "title": "Code-XR: Continue a Claude Code Chat on claude.ai (Remote Control)"
+      },
+      {
+        "command": "codeXR.claudeSessions.continueInTerminal",
+        "title": "Code-XR: Continue a Claude Code Chat in the Terminal"
+      },
+      {
         "command": "codeXR.analysis.analyzeProjectXRDeep",
         "title": "Code-XR: Analyze Project (XR Deep)",
         "icon": "$(layers-dot)",
@@ -709,6 +721,17 @@
           "command": "codeXR.activeServers.removeParticipant",
           "when": "view == codexrTree && viewItem == activeServerParticipantGuest && !codeXR.pythonEnv.uiLocked",
           "group": "activeServerParticipant@1"
+        }
+     ,
+        {
+          "command": "codeXR.claudeSessions.continueOnClaudeAi",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
+          "group": "claudeSession@1"
+        },
+        {
+          "command": "codeXR.claudeSessions.continueInTerminal",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
+          "group": "claudeSession@2"
         }
       ],
       "codeXR.analysis.contextMenu": [
