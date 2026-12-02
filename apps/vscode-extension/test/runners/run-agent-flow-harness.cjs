@@ -142,6 +142,44 @@ async function runScenario(browser, port) {
     assert.equal(busy.length, 3, 'three workers active at once');
     await shot(page, '02-overview-three-workers');
 
+    // (a2) The agents fly UFOs: above the skyline, below the legends, and
+    // each one hovering over a building beams down on it.
+    const sky = await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const workers = (view.workers || []).filter((worker) => worker && worker.group.visible);
+        return {
+            skyline: view.city ? skylineOf(view) : 0,
+            workers: workers.map((worker) => ({
+                y: worker.group.position.y,
+                x: worker.group.position.x,
+                z: worker.group.position.z,
+                beam: worker.beam.group.visible,
+                file: worker.rest?.ground?.file ?? -1,
+            })),
+        };
+        function skylineOf(v) {
+            let top = 0;
+            v.files.forEach((file, i) => { top = Math.max(top, (v.baseY?.[i] || 0) + Math.max(file.h || 0, v.heights?.[i] || 0)); });
+            return top;
+        }
+    });
+    assert.equal(sky.workers.length, 3, 'three UFOs in the air');
+    sky.workers.forEach((ufo) => {
+        assert.ok(ufo.y > sky.skyline + 0.05, `UFO above the skyline (${ufo.y.toFixed(3)} vs ${sky.skyline.toFixed(3)})`);
+        assert.ok(ufo.y < sky.skyline + 0.45, 'UFO below the legend layer');
+    });
+    const beaming = sky.workers.filter((ufo) => ufo.file >= 0);
+    assert.ok(beaming.length >= 1 && beaming.every((ufo) => ufo.beam), 'a UFO over a building beams down on it');
+    const target = beaming[0];
+    const roof = await page.evaluate((i) => window.CodeXRAgentFlowRuntime.__testing.getView().city.getBuildingTop(i), target.file);
+    await lookAtLocal({ x: roof.x, y: (roof.y + target.y) / 2, z: roof.z }, { x: 0.55, y: 0.12, z: 0.75 });
+    await sleep(900);
+    await shot(page, '17-ufo-beam');
+    await lookAtLocal({ x: roof.x, y: target.y * 0.6, z: roof.z }, { x: 0.15, y: 0.05, z: 2.1 });
+    await sleep(900);
+    await shot(page, '18-ufo-sky-layers');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+
     // Playing advances the playhead.
     await page.evaluate(() => { window.CodeXRAgentFlowRuntime.seek(-1); window.CodeXRAgentFlowRuntime.setSpeed(4); window.CodeXRAgentFlowRuntime.play(); });
     // Software WebGL renders a few frames a second at this size: wait on the
