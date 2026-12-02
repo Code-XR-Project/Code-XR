@@ -35,6 +35,8 @@
       turns: Array.isArray(file?.turns) ? file.turns.map(Number) : [],
       created: file?.created === true,
       deleted: file?.deleted === true,
+      // Did it exist before the session? Older datasets only know "created".
+      existed: typeof file?.existed === 'boolean' ? file.existed : file?.created !== true,
       delta: file?.delta && typeof file.delta === 'object'
         ? { codeLines: toNumber(file.delta.codeLines, 0), complexity: toNumber(file.delta.complexity, 0) }
         : null,
@@ -56,19 +58,30 @@
     files.forEach(function (file) { file.h = CITY.minHeight + (file.h - CITY.minHeight) * k; });
   }
 
-  /**
-   * Files a step removes, as indexes. `step.deleted` may list indexes or
-   * paths; without it a file flagged deleted is removed by its last step
-   * (resolved in stateAt, which knows the file's lastStep).
-   */
-  function deletedFilesOf(step, files, validFile) {
-    if (!Array.isArray(step.deleted)) { return []; }
-    return step.deleted.map(function (entry) {
+  /** Resolves a step's list of files (indexes or paths) to valid indexes. */
+  function fileIndexesOf(list, files, validFile) {
+    return list.map(function (entry) {
       if (typeof entry === 'number') { return entry; }
       var path = String(entry || '');
       var found = files.find(function (file) { return file.path === path || (path && path.endsWith('/' + file.path)); });
       return found ? found.index : -1;
     }).filter(validFile);
+  }
+
+  /**
+   * The lifecycle of the files a step changes: which it brings into being and
+   * which it removes. Datasets carry them per step (`created`, `deleted`);
+   * older ones only flag the file, so a created file appears at its first
+   * step and a deleted one goes at its last.
+   */
+  function createdFilesOf(step, seq, files, validFile) {
+    if (Array.isArray(step.created)) { return fileIndexesOf(step.created, files, validFile); }
+    return files.filter(function (file) { return file.created && file.firstStep === seq; }).map(function (file) { return file.index; });
+  }
+
+  function deletedFilesOf(step, seq, files, validFile) {
+    if (Array.isArray(step.deleted)) { return fileIndexesOf(step.deleted, files, validFile); }
+    return files.filter(function (file) { return file.deleted && file.lastStep === seq; }).map(function (file) { return file.index; });
   }
 
   /**
@@ -105,8 +118,9 @@
     var steps = (Array.isArray(raw.steps) ? raw.steps : [])
       .filter(function (step) { return step && typeof step === 'object'; })
       .map(function (step, order) {
+        var seq = toNumber(step.seq, order);
         return Object.assign({}, step, {
-          seq: toNumber(step.seq, order),
+          seq: seq,
           turn: Math.max(0, toNumber(step.turn, 0)),
           kind: String(step.kind || 'other'),
           status: String(step.status || 'done'),
@@ -115,7 +129,8 @@
           files: (Array.isArray(step.files) ? step.files : []).map(Number).filter(validFile),
           actor: Math.max(0, Math.floor(toNumber(step.actor, 0))),
           spawns: step.spawns === undefined || step.spawns === null ? null : Math.floor(toNumber(step.spawns, -1)),
-          deletes: deletedFilesOf(step, files, validFile),
+          creates: createdFilesOf(step, seq, files, validFile),
+          deletes: deletedFilesOf(step, seq, files, validFile),
           floors: normalizeStepFloors(step.floors, files)
         });
       })
@@ -281,8 +296,8 @@
       if (step.kind === 'write') {
         step.files.forEach(function (fileIndex) {
           var file = data.files[fileIndex];
-          var creates = file?.created && file.firstStep === step.seq;
-          if (!readFiles[fileIndex] && !creates) { step.blind.push(fileIndex); }
+          var creates = step.creates.indexOf(fileIndex) >= 0 || (file && !file.existed && file.firstStep === step.seq);
+          if (!readFiles[fileIndex] && !creates && step.deletes.indexOf(fileIndex) < 0) { step.blind.push(fileIndex); }
         });
       }
       if (step.kind === 'read' || step.kind === 'write') {
@@ -345,10 +360,11 @@
       floors: initialFloorStates(file),
       touches: { reads: 0, writes: 0, searches: 0, executes: 0 },
       turns: [],
-      created: file.created,
+      // Lifecycle at the playhead: brought into being by a step of the session, removed by one.
+      created: false,
       deleted: false,
-      visible: !file.created,
-      height: file.created ? 0 : (entry ? heightForLoc(file, entry.baseLoc) : file.h),
+      visible: file.existed,
+      height: !file.existed ? 0 : (entry ? heightForLoc(file, entry.baseLoc) : file.h),
       lastIndex: -1,
       lastKind: null,
       blind: false
@@ -367,13 +383,27 @@
       var entry = plan[file.index];
       var share = entry ? toNumber(entry.shares[step.index], 1) : 1;
       fileState.height = entry ? heightForLoc(file, entry.baseLoc + entry.totalDelta * share) : file.h;
+      // Something written to exists: a write after a delete brings the file back.
       fileState.visible = true;
-    }
-    if ((file.deleted && step.seq === file.lastStep && !step.deletes.length) || step.deletes.indexOf(file.index) >= 0) {
-      fileState.deleted = true;
+      fileState.deleted = false;
     }
     if (step.blind && step.blind.indexOf(file.index) >= 0) { fileState.blind = true; }
     applyStepToFloors(fileState, step);
+  }
+
+  /**
+   * Creations and removals, after the step's touches: `mv a b` writes both,
+   * then `a` is gone and `b` is new. Every change to which files exist goes
+   * through here, so any position of the timeline shows the tree as it was.
+   */
+  function applyLifecycle(files, step) {
+    step.creates.forEach(function (index) {
+      var fileState = files[index];
+      fileState.created = true;
+      fileState.visible = true;
+      fileState.deleted = false;
+    });
+    step.deletes.forEach(function (index) { files[index].deleted = true; });
   }
 
   /**
@@ -394,9 +424,7 @@
       for (var f = 0; f < step.files.length; f += 1) {
         applyStepToFile(files[step.files[f]], data.files[step.files[f]], step, line.writePlan);
       }
-      for (var d = 0; d < step.deletes.length; d += 1) {
-        if (step.files.indexOf(step.deletes[d]) < 0) { files[step.deletes[d]].deleted = true; }
-      }
+      applyLifecycle(files, step);
     }
     files.forEach(function (fileState) { fileState.heat = heatCategory(fileState); });
     return {

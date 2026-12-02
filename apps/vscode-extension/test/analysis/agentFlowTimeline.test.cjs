@@ -1,0 +1,204 @@
+'use strict';
+
+/**
+ * The Agent Flow timeline replays the session: at any step the city must show
+ * the tree as it was then (docs/agent-flow/timeline.md). These tests cover the
+ * lifecycle every action reduces to: which files a step creates, deletes or
+ * moves (shell commands included), whether a file existed before the session,
+ * floors for functions the session removed, and the runtime's state at a step.
+ * The scene-level check (seek = play = step back, step by step) is section (f)
+ * of the Agent Flow harness.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const projectRoot = path.resolve(__dirname, '..', '..');
+const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
+const { classifyShellCommand, parseApplyPatch } = out('shellCommandClassifier.js');
+const { parseClaudeCodeTranscript } = out('claudeCodeTranscript.js');
+const { buildAgentFlowDataset } = out('agentFlowBuilder.js');
+const { buildLifecycle } = out('agentFlowLifecycle.js');
+const { touchFromPatch, touchFromCreatedContent, definedFunctionName } = out('lineTouches.js');
+const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+
+const ROOT = '/work/demo';
+const session = { id: 's', source: 'fixture', agent: 'Test', label: 'Test', startedAt: 0, updatedAt: 0, live: false };
+
+function runtime() {
+    const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
+    sandbox.window = sandbox;
+    vm.runInNewContext(readAssembledRuntime('agent-flow', 'agentFlowRuntime.js'), sandbox, { filename: 'agentFlowRuntime.js' });
+    return sandbox.CodeXRAgentFlowRuntime.__testing;
+}
+
+// ---- every command that changes the tree ------------------------------------
+
+test('shell commands that remove, move, copy, create or write files say which', () => {
+    const cases = [
+        ['rm src/a.ts', { deleted: ['src/a.ts'] }],
+        ['git rm -f src/a.ts b.js', { deleted: ['src/a.ts', 'b.js'] }],
+        ['Remove-Item -Path src/a.ts', { deleted: ['src/a.ts'] }],
+        ['del src\\a.ts', { deleted: ['src\\a.ts'] }],
+        ['mv src/a.ts src/b.ts', { created: ['src/b.ts'], deleted: ['src/a.ts'] }],
+        ['git mv src/a.ts lib/', { created: ['lib/a.ts'], deleted: ['src/a.ts'] }],
+        ['mv a.ts b.ts dest', { created: ['dest/a.ts', 'dest/b.ts'], deleted: ['a.ts', 'b.ts'] }],
+        ['Move-Item -Path a.ts -Destination b.ts', { created: ['b.ts'], deleted: ['a.ts'] }],
+        ['cp src/a.ts src/c.ts', { created: ['src/c.ts'] }],
+        ['Copy-Item a.ts b.ts', { created: ['b.ts'] }],
+        ['touch src/new.ts', { created: ['src/new.ts'] }],
+        ['New-Item -ItemType File -Path x.ts', { created: ['x.ts'] }],
+        ['mkdir -p lib && git mv src/a.ts lib/a.ts', { created: ['lib/a.ts'], deleted: ['src/a.ts'] }],
+    ];
+    for (const [command, expected] of cases) {
+        const result = classifyShellCommand(command);
+        assert.equal(result.kind, 'write', command);
+        assert.deepEqual(result.created ?? [], expected.created ?? [], `${command}: created`);
+        assert.deepEqual(result.deleted ?? [], expected.deleted ?? [], `${command}: deleted`);
+    }
+    // Writes that keep the file: its building is written, not created.
+    for (const [command, paths] of [
+        ['echo hi > notes.md', ['notes.md']], ['cat a.ts >> b.ts', ['b.ts']], ['npm test 2>&1 | tee out.log', ['out.log']],
+        ['sed -i -e s/a/b/ src/x.ts src/y.ts', ['src/x.ts', 'src/y.ts']], ['Set-Content -Path a.txt -Value x', ['a.txt']],
+    ]) {
+        assert.deepEqual(classifyShellCommand(command), { kind: 'write', paths }, command);
+    }
+    // Not a change to the tree.
+    for (const command of ['git rm --cached a.ts', 'echo x 2> err.log', 'ls > /dev/null', 'npm test', 'rm -rf build']) {
+        assert.notEqual(classifyShellCommand(command).kind, 'write', command);
+    }
+});
+
+test('an apply_patch move removes the old path and adds the new one', () => {
+    const patch = ['*** Begin Patch', '*** Update File: a.ts', '*** Move to: lib/a.ts', '@@', '-x', '+y', '*** End Patch'].join('\n');
+    assert.deepEqual(parseApplyPatch(patch), { updated: [], added: ['lib/a.ts'], deleted: ['a.ts'], plus: 1, minus: 1 });
+});
+
+test('a Claude Code Bash rm / git mv becomes a write step that deletes and creates', () => {
+    const line = (obj) => JSON.stringify({ sessionId: 'x', cwd: ROOT, timestamp: '2026-12-02T10:00:00.000Z', ...obj });
+    const bash = (id, command) => line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
+    const { events } = parseClaudeCodeTranscript([
+        line({ type: 'user', message: { role: 'user', content: 'Tidy up' } }),
+        bash('t1', 'git mv src/old.ts src/new.ts'),
+        bash('t2', 'rm src/dead.ts'),
+    ].join('\n'));
+    const steps = events.filter((event) => event.type === 'step');
+    assert.equal(steps[0].kind, 'write');
+    assert.deepEqual(steps[0].created, ['src/new.ts']);
+    assert.deepEqual(steps[0].deleted, ['src/old.ts']);
+    assert.deepEqual(steps[1].deleted, ['src/dead.ts']);
+});
+
+// ---- the lifecycle the dataset carries ---------------------------------------
+
+test('the lifecycle: created, deleted, moved, recreated, and what existed before the session', () => {
+    const index = new Map([['a.ts', 0], ['b.ts', 1], ['c.ts', 2], ['d.ts', 3]]);
+    const step = (seq, files, createdPaths = [], deletedPaths = []) => ({ seq, files, createdPaths, deletedPaths });
+    const { steps, existed } = buildLifecycle([
+        step(0, [0]), // read a: it existed
+        step(1, [1], ['b.ts']), // b created
+        step(2, [0, 2], ['c.ts'], ['a.ts']), // a moved to c
+        step(3, [3], [], ['d.ts']), // d deleted
+        step(4, [3], ['d.ts']), // d back
+    ], 4, index);
+    assert.deepEqual(existed, [true, false, false, true]);
+    assert.deepEqual(steps.get(2), { created: [2], deleted: [0], moves: [[0, 2]] });
+    assert.deepEqual(steps.get(3), { created: [], deleted: [3], moves: [] });
+    assert.deepEqual(steps.get(4), { created: [3], deleted: [], moves: [] });
+    assert.equal(steps.has(0), false, 'a step that changes no file has no lifecycle');
+});
+
+test('the dataset carries the lifecycle per step and per file', () => {
+    const events = [
+        { type: 'turn-start', at: 0, prompt: 'Rename' },
+        { type: 'step', at: 1, id: 'r', kind: 'read', locations: [{ path: 'src/a.ts' }] },
+        { type: 'step', at: 2, id: 'm', kind: 'write', locations: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }], created: ['src/b.ts'], deleted: ['src/a.ts'] },
+    ];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/b.ts', loc: 10 }], revision: 1 });
+    const a = dataset.files.find((file) => file.path === 'src/a.ts');
+    const b = dataset.files.find((file) => file.path === 'src/b.ts');
+    assert.equal(a.existed, true);
+    assert.equal(b.existed, false);
+    assert.deepEqual(dataset.steps[1].created, [b.index]);
+    assert.deepEqual(dataset.steps[1].deleted, [a.index]);
+    assert.deepEqual(dataset.steps[1].moves, [[a.index, b.index]]);
+    assert.equal(dataset.metrics.blindWrites, 0, 'moving a file is not a blind edit');
+});
+
+// ---- floors for functions the session removed ---------------------------------
+
+test('functions are recognised on the lines that define them, in any language', () => {
+    for (const [line, name] of [
+        ['function render(a) {', 'render'], ['export async function load() {', 'load'], ['def parse(self, text):', 'parse'],
+        ['fn main() {', 'main'], ['func (s *Server) Start() error {', 'Start'], ['const draw = (x) => {', 'draw'],
+        ['  handle = function (event) {', 'handle'], ['    public void close() {', 'close'], ['  render(props) {', 'render'],
+    ]) {
+        assert.equal(definedFunctionName(line), name, line);
+    }
+    for (const line of ['if (x) {', '} else {', 'return f(x);', 'for (const a of b) {', 'call(x);']) {
+        assert.equal(definedFunctionName(line), null, line);
+    }
+    const touch = touchFromPatch('a.js', [{ oldStart: 10, oldLines: 4, newStart: 10, newLines: 1, lines: ['-function old() {', '-  return 1;', '-}', ' keep();', '+function fresh() {}'] }]);
+    assert.deepEqual(touch.hunks[0].removedDefs, [['old', 10]]);
+    assert.deepEqual(touch.hunks[0].addedDefs, [['fresh', 11]], 'after the kept line');
+    assert.deepEqual(touchFromCreatedContent('b.py', 'def a():\n  pass\ndef b():\n  pass\n').hunks[0].addedDefs, [['a', 1], ['b', 3]]);
+});
+
+test('a function the agent deleted keeps a floor until the step that deletes it', () => {
+    const events = [
+        { type: 'turn-start', at: 0, prompt: 'Drop old' },
+        { type: 'step', at: 1, id: 'r', kind: 'read', locations: [{ path: 'src/a.js' }], lines: [{ path: 'src/a.js', start: 1, end: 30 }] },
+        { type: 'step', at: 2, id: 'w', kind: 'write', locations: [{ path: 'src/a.js' }], lines: [{ path: 'src/a.js', hunks: [{ oldStart: 11, oldLines: 5, newStart: 10, newLines: 0, removedAt: [11], removedDefs: [['old', 11]] }], removedIdentifiers: ['old'] }] },
+    ];
+    const functions = [{ path: `${ROOT}/src/a.js`, functions: [{ name: 'first', lineStart: 1, lineEnd: 10 }, { name: 'last', lineStart: 11, lineEnd: 20 }] }];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/a.js', loc: 20 }], revision: 1, functions });
+    const floors = dataset.files[0].floors;
+    assert.deepEqual(floors.map((floor) => floor.name), ['first', 'old', 'last']);
+    assert.equal(floors[1].bornStep, -1);
+    assert.equal(floors[1].diedStep, 1);
+
+    const api = runtime();
+    const data = api.normalizeDataset(dataset);
+    const standing = (index) => data.files[0].floors.map((_, k) => api.floorStands(data.files[0], k, index));
+    assert.deepEqual(standing(0), [true, true, true], 'before the delete: three floors');
+    assert.deepEqual(standing(1), [true, false, true], 'from the delete on: two');
+});
+
+// ---- the runtime's state at a step ---------------------------------------------
+
+test('stateAt shows which files exist at every step: created, deleted, moved and recreated', () => {
+    const api = runtime();
+    const file = (index, path, extra = {}) => ({ index, path, loc: 10, x: index, z: 0, w: 0.1, d: 0.1, h: 0.1, firstStep: -1, lastStep: -1, ...extra });
+    const dataset = api.normalizeDataset({
+        files: [file(0, 'a.ts', { existed: true }), file(1, 'b.ts', { existed: false, created: true }), file(2, 'c.ts', { existed: true, deleted: true })],
+        steps: [
+            { seq: 0, kind: 'read', files: [0] },
+            { seq: 1, kind: 'write', files: [0, 1], created: [1], deleted: [0], moves: [[0, 1]] },
+            { seq: 2, kind: 'write', files: [2], deleted: [2] },
+            { seq: 3, kind: 'write', files: [2], created: [2] },
+        ],
+    });
+    const exists = (index) => api.stateAt(dataset, index).files.map((fileState) => fileState.visible && !fileState.deleted);
+    assert.deepEqual(exists(-1), [true, false, true], 'before the session');
+    assert.deepEqual(exists(0), [true, false, true]);
+    assert.deepEqual(exists(1), [false, true, true], 'the move');
+    assert.deepEqual(exists(2), [false, true, false], 'the delete');
+    assert.deepEqual(exists(3), [false, true, true], 'recreated');
+    for (let index = -1; index <= 3; index += 1) {
+        assert.deepEqual(api.stateAt(dataset, index), api.stateAt(dataset, index), 'pure: the same step gives the same state');
+    }
+});
+
+test('a dataset without per-step lifecycle still replays: created at the first step, deleted at the last', () => {
+    const api = runtime();
+    const file = (index, extra) => ({ index, path: `f${index}.ts`, loc: 10, x: index, z: 0, w: 0.1, d: 0.1, h: 0.1, ...extra });
+    const dataset = api.normalizeDataset({
+        files: [file(0, { created: true, firstStep: 1, lastStep: 1 }), file(1, { deleted: true, firstStep: 0, lastStep: 2 })],
+        steps: [{ seq: 0, kind: 'read', files: [1] }, { seq: 1, kind: 'write', files: [0] }, { seq: 2, kind: 'write', files: [1] }],
+    });
+    const exists = (index) => api.stateAt(dataset, index).files.map((fileState) => fileState.visible && !fileState.deleted);
+    assert.deepEqual(exists(0), [false, true]);
+    assert.deepEqual(exists(1), [true, true]);
+    assert.deepEqual(exists(2), [true, false]);
+});

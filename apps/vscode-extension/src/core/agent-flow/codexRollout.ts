@@ -4,7 +4,7 @@
  * shell commands are classified (cat/sed -n -> read, rg/find -> search) and the
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
-import type { AgentTraceEvent, AgentTraceLocation } from './agentFlowModels';
+import type { AgentTraceEvent } from './agentFlowModels';
 import { classifyShellCommand, parseApplyPatch, unwrapShell } from './shellCommandClassifier';
 
 type Json = Record<string, unknown>;
@@ -91,6 +91,18 @@ function patchStep(id: string, at: number, patch: string): StepEvent {
         added: parsed.plus,
         removed: parsed.minus,
     };
+}
+
+const CALL_KINDS = new Set<string>(['read', 'search', 'write']);
+
+/** A shell call, read as the step it really was: a read, a search, a change to the tree, or a run. */
+function shellStep(id: string, at: number, name: string, command: string): StepEvent {
+    const classified = classifyShellCommand(command);
+    const step: StepEvent = { type: 'step', at, id, kind: classified.kind, tool: name, status: 'running', title: shortTitle(command), command };
+    if (classified.paths.length > 0) { step.locations = classified.paths.map((path) => ({ path })); }
+    if (classified.created?.length) { step.created = classified.created; }
+    if (classified.deleted?.length) { step.deleted = classified.deleted; }
+    return step;
 }
 
 export class CodexRolloutParser {
@@ -211,15 +223,9 @@ export class CodexRolloutParser {
             return patchStep(id, at, patch);
         }
         if (command) {
-            const classified = classifyShellCommand(command);
-            const locations: AgentTraceLocation[] = classified.paths.map((path) => ({ path }));
-            this.calls.set(id, classified.kind === 'read' || classified.kind === 'search' ? classified.kind : 'execute');
-            return {
-                type: 'step', at, id, kind: classified.kind, tool: name, status: 'running',
-                title: shortTitle(command),
-                command,
-                ...(locations.length > 0 ? { locations } : {}),
-            };
+            const step = shellStep(id, at, name, command);
+            this.calls.set(id, CALL_KINDS.has(step.kind) ? step.kind as CallKind : 'execute');
+            return step;
         }
         this.calls.set(id, 'execute');
         return { type: 'step', at, id, kind: name.startsWith('mcp') ? 'fetch' : 'other', tool: name, status: 'running', title: name };
