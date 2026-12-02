@@ -46,6 +46,7 @@
       "platform"
     ],
     "core/agent-flow": [],
+    "core/claude-sessions": [],
     "core/analysis": [
       "core/charts",
       "core/history",
