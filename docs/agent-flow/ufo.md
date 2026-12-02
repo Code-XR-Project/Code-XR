@@ -17,13 +17,22 @@ above the city, in table-local Y:
 | Layer | Height |
 |---|---|
 | Legends (step label, legend cards) | `legendAltitude(v)` = skyline + 0.45 m, bottom edge |
-| UFOs and their name tags | `ufoAltitude(v)` = skyline + 0.18 m |
+| UFOs and their name tags | `ufoAltitude(v)` = skyline + 0.12 m |
 | City | `skylineY(v)` = highest roof of the session (final, current or growing-to height, plus `v.skyExtra`) |
 
 The main UFO flies at `ufoAltitude`; subagents fly 3, 6 or 9 cm lower (three
 layers), so saucers crossing each other never meet. The name tag sits over
 the dome and the thought bubble / permission sign beside it, all under the
 legend layer.
+
+### Heights (2-dec, Adrián: fly at the viewer's height)
+
+The table top is 0.935 m up and A-Frame's camera stands at 1.6 m. Buildings
+are capped at 0.55 m (`AGENT_FLOW_TABLE.maxHeight` in core and `CITY.maxHeight`
+in the runtime, kept equal; a dataset built with taller buildings is scaled
+down by `fitHeights` in `timelineModel.js`), so roofs end around 1.5 m and the
+main UFO cruises about at eye height (~1.6 m). The harness checks the main
+UFO is within 0.2 m of eye height and takes `20-ufo-eye-level.png`.
 
 ## Behaviour
 

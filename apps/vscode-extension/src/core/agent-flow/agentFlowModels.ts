@@ -333,7 +333,8 @@ export interface AgentFlowSessionInfo {
 export const AGENT_FLOW_SCHEMA_VERSION = 1;
 
 /** The table box the city is laid out in (metres), the dependency graph's box. */
-export const AGENT_FLOW_TABLE = Object.freeze({ width: 4.7, depth: 2.35, maxHeight: 0.9, minHeight: 0.04 });
+/** Table size in metres; maxHeight keeps the skyline under a standing viewer's eye line (runtime CITY mirrors it). */
+export const AGENT_FLOW_TABLE = Object.freeze({ width: 4.7, depth: 2.35, maxHeight: 0.55, minHeight: 0.04 });
 
 export interface AgentFlowDataset {
     schemaVersion: number;

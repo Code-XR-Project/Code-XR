@@ -178,6 +178,14 @@ async function runScenario(browser, port) {
     await lookAtLocal({ x: roof.x, y: target.y * 0.6, z: roof.z }, { x: 0.15, y: 0.05, z: 2.1 });
     await sleep(900);
     await shot(page, '18-ufo-sky-layers');
+    // Seen from a standing viewer's eyes (A-Frame's 1.6 m camera; the table
+    // top is 0.935 m up): the main UFO cruises about at eye height.
+    const EYE = 1.6 - 0.935;
+    const mainUfo = sky.workers.reduce((top, ufo) => (ufo.y > top.y ? ufo : top), sky.workers[0]);
+    assert.ok(Math.abs(mainUfo.y - EYE) < 0.2, `the UFO flies near eye height (${mainUfo.y.toFixed(3)} vs ${EYE.toFixed(3)})`);
+    await lookAtLocal({ x: 0, y: EYE, z: 0 }, { x: 0, y: 0, z: 2.4 });
+    await sleep(900);
+    await shot(page, '20-ufo-eye-level');
 
     // (a3) Skins: the UFO dresses for each action (colour + accessory).
     // Shown on the main UFO, one action at a time, then put back.

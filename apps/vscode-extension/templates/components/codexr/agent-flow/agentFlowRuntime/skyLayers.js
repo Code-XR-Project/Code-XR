@@ -10,7 +10,7 @@
   // the playhead does; `v.skyExtra` lets a layer that lifts geometry above
   // the roofs (the floor accordion) push them up.
 
-  var SKY = { ufoLift: 0.18, legendLift: 0.45 };
+  var SKY = { ufoLift: 0.12, legendLift: 0.45 };
 
   function skylineY(v) {
     var top = 0;
