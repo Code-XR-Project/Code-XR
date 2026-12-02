@@ -22,7 +22,7 @@ const { AcpSessionEventMapper } = out('acpSessionEvents.js');
 const { layoutCity } = out('agentFlowLayout.js');
 const { buildAgentFlowDataset, relativeToRoot } = out('agentFlowBuilder.js');
 const { AgentFlowService, readAnalysisMetrics, readDependencyEdges, openAgentFlowInScenes, registerAgentFlowController } = out('agentFlowService.js');
-const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot } = out('agentTraceSources.js');
+const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot, coveredByLive } = out('agentTraceSources.js');
 const { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 } = require('../manual/agent-flow/sampleSession.cjs');
 
 const ROOT = '/work/demo';
@@ -389,6 +389,16 @@ test('Claude Code and Codex sessions of a folder are discovered from the local h
     const codex = discoverCodexSessions(root, options);
     assert.deepEqual(codex.map((s) => [s.id, s.label()]), [['codex:rollout-a', 'Write docs']]);
     assert.equal(listAgentTraceSources(root, options).length, 2);
+    // An IDE chat running Claude Code over ACP writes that same transcript: listed once, as the live chat.
+    const chat = new PushAgentTraceSource('ide-chat:7', 'ide-acp', 'Claude Code', 'Failing tests');
+    const unregisterChat = registerLiveAgentTraceSource(root, chat);
+    assert.deepEqual(listAgentTraceSources(root, options).map((s) => s.id).sort(), ['claude-code:one', 'codex:rollout-a', 'ide-chat:7']);
+    chat.setAgentSessionId('one');
+    assert.deepEqual(listAgentTraceSources(root, options).map((s) => s.id).sort(), ['codex:rollout-a', 'ide-chat:7']);
+    unregisterChat();
+    assert.equal(listAgentTraceSources(root, options).length, 2);
+    assert.equal(coveredByLive('codex:rollout-2026-11-28T10-00-00-abc', ['abc']), true);
+    assert.equal(coveredByLive('claude-code:one', ['on']), false);
     assert.equal(isWithinRoot(root, path.join(root, 'a')), true);
     assert.equal(isWithinRoot(root, path.join(home, 'work')), false);
     assert.deepEqual(discoverClaudeCodeSessions(path.join(home, 'nothing'), options), []);
