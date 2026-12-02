@@ -154,10 +154,23 @@ Design and data flow: [floors.md](floors.md).
 4. Step to an **Edit** inside an existing function: exactly that floor lights orange; the rest of the building keeps its soft tint.
 5. Step to an **Edit** that adds a new function: its floor is not there before the step; when the step plays it grows in green between its neighbours.
 6. Seek backwards past that step: the new floor disappears again. Seek forwards: it is back.
-7. Rest the pointer on a floor: the card title is the function name, the subtitle its file, lines, floor number and reads/writes.
+7. Rest the pointer on a floor: two cards float above the city, the building card and, on top of it, the floor card (function name, floor n of N, lines, reads/writes). See "Legends" below.
 8. Heat and Blast radius toggles: floors only two-tone the building's colour (no per-floor tint) while a view owns the colour.
 9. Live: let the agent add a function while you follow live. After the save is analysed, the new floor is built on the building.
 10. Code-XR IDE: the same with a chat agent ("Watch in XR"). Steps whose tool reports a line light the floor at that line.
+
+## Legends above the city (hover, click to pin)
+
+Design: [legends.md](legends.md). Story #419.
+
+1. Open a session with function floors. Rest the pointer on a building: its card appears **above the tallest building of the city**, never among the roofs, with a thin line down to the roof.
+2. Rest the pointer on a floor: a second card (the function) sits on top of the building card, and the line goes down to that floor.
+3. Click the building (or a floor): the card stays ("Pinned" before the folder path). Move the pointer to other buildings: their cards appear as before, stacked above the pinned one when they are close, and the pinned card does not move.
+4. Play or seek: the pinned card stays and its numbers follow the playhead.
+5. Click the pinned building again: the pin is removed (the hover card takes over while the pointer stays on it). Clicking another building moves the pin there.
+6. The current-step label (file and verb) also floats in that band, with its own line down to the building.
+7. XR headset: the same with the controller ray and trigger.
+8. Code-XR IDE: the same in the scene pane.
 
 ## Agents as UFOs
 
