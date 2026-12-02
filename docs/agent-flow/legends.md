@@ -31,6 +31,10 @@ A leader line with a marker drops from the card's bottom edge to the pointed flo
 - Click on the pinned building: unpins. Click on another building: the pin moves.
 - The pin refreshes its values on every render (step, seek, toggle) and is dropped with the view (new session, mode change).
 
+## History, not the end state
+
+The timeline is a time machine (Adrián, 2026-12-02): every number on a card is the value at the playhead. Reads, writes, searches, turns and the floor's reads/writes come from `stateAt`; lines of code too: `stateAt` carries `loc` per file (the pre-session size, then the write plan's share after each write, the same curve the height follows), and Delta is `loc - baseLoc` ("none" before the first write). A created file reads "not yet" before it is written. Dependents and a floor's line range are the analysed values (no history for those).
+
 ## Kept in sight (see-through)
 
 A pinned or hovered legend's building joins the see-through focus (`legendFocusFiles` in `seeThrough.js`), ahead of the agent's buildings: whatever stands between the viewer and it fades to a ghost, and the building itself never fades. Adrián asked for it after testing see-through (2026-12-02). Moving the pointer away or unpinning restores the ghosts.

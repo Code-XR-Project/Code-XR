@@ -27,6 +27,7 @@
     - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim and the name tag keep the agent's colour.
   - Legends above the city: the building card, and the function card on top when you point at a floor, float above the tallest building with a line down to what they describe, so they no longer hide the buildings around them.
     - Click a building to pin its card; it stays while you look at others and follows the playhead. Click it again to remove it.
+    - The numbers on the cards are those of the moment on the timeline (lines of code, change, reads, writes), not the end of the session.
     - With See-through on, the buildings in front of a pinned or hovered building fade while its card is open, so it is always in sight.
     - The label of the current step floats in the same band.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.

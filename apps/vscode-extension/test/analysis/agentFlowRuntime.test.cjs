@@ -160,6 +160,21 @@ test('stateAt is idempotent: a seek is a recomputation, not an undo log', () => 
     assert.equal(api.stateAt(dataset, -5, timeline).stepIndex, -1);
 });
 
+test('history: lines of code and touches at the playhead, not the end state (legends)', () => {
+    const edited = dataset.files[EDITED];
+    const created = dataset.files[CREATED];
+    const before = api.stateAt(dataset, -1, timeline);
+    assert.equal(before.files[EDITED].loc, before.files[EDITED].baseLoc);
+    assert.equal(before.files[EDITED].loc, edited.loc - edited.delta.codeLines, 'the pre-session size');
+    assert.equal(before.files[EDITED].touches.writes, 0);
+    assert.equal(before.files[CREATED].loc, 0, 'a created file has no lines before it is written');
+    const end = api.stateAt(dataset, 999, timeline);
+    assert.equal(end.files[EDITED].loc, edited.loc, 'the analysed size at the end');
+    assert.equal(end.files[CREATED].loc, created.loc);
+    const midway = api.stateAt(dataset, 10, timeline).files[EDITED];
+    assert.ok(midway.touches.reads <= end.files[EDITED].touches.reads && midway.touches.writes < end.files[EDITED].touches.writes, 'fewer actions earlier in the chat');
+});
+
 test('heights: created files rise from nothing, edited files grow from their pre-session size', () => {
     const created = dataset.files[CREATED];
     const edited = dataset.files[EDITED];

@@ -427,8 +427,20 @@ async function runScenario(browser, port) {
     await sleep(400);
     pinned = await legendState('pinned');
     assert.ok(pinned && pinned.visible, 'the pin survives a seek');
+    // Its numbers are the history at the playhead: before the edits, no writes and no delta.
+    const rowsAt = () => page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime.__testing;
+        const view = runtime.getView();
+        return Object.fromEntries(runtime.legendModel(view, view.pin.file, -1, true).building.rows.map((row) => [row.label, row.value]));
+    });
+    const early = await rowsAt();
+    assert.equal(early.Writes, '0');
+    assert.equal(early.Delta, 'none');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(22));
     await sleep(400);
+    const late = await rowsAt();
+    assert.equal(late.Writes, '2', 'both edits counted by step 22');
+    assert.notEqual(late.LOC, early.LOC, 'the lines of code follow the playhead');
     // A second click on the pinned building unpins it.
     // The cursor raycasts on its own tick: let it settle on the building before clicking.
     await page.mouse.move(floorOnScreen.x, floorOnScreen.y);
