@@ -22,6 +22,22 @@ function whole(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
 }
 
+const NOT_A_NAME = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'function', 'else', 'do', 'try', 'with', 'new', 'typeof', 'await', 'yield', 'super', 'this']);
+/** `function f(`, `def f(`, `fn f(`, `func (r T) f(`, `const f = (...) =>`, `f = function`. */
+const KEYWORD_DEFINITION = /\b(?:function\s*\*?\s*|def\s+|fn\s+|func\s+(?:\([^)]*\)\s*)?|sub\s+|proc\s+)([A-Za-z_$][\w$]*)\s*[(<]/;
+const BOUND_FUNCTION = /\b([A-Za-z_$][\w$]*)\s*[:=]\s*(?:async\s+)?(?:function\b|\([^()]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/;
+/** A method or C-family function whose body opens on the same line: `public int f(a) {`, `  f(a) {`. */
+const BODY_DEFINITION = /^\s*(?:[\w$<>[\],.?*&:]+\s+)*?([A-Za-z_$][\w$]*)\s*\([^;]*\)\s*(?::\s*[^{;=]+)?\{\s*$/;
+
+/** The function a source line defines, when it visibly defines one (any language, best effort). */
+export function definedFunctionName(line: string): string | null {
+    for (const pattern of [KEYWORD_DEFINITION, BOUND_FUNCTION, BODY_DEFINITION]) {
+        const name = pattern.exec(line)?.[1];
+        if (name && !NOT_A_NAME.has(name)) { return name; }
+    }
+    return null;
+}
+
 function addIdentifiers(target: Set<string>, text: string): void {
     for (const match of text.matchAll(IDENTIFIER)) {
         if (target.size >= MAX_REMOVED_IDENTIFIERS) { return; }
@@ -29,25 +45,42 @@ function addIdentifiers(target: Set<string>, text: string): void {
     }
 }
 
+type HunkScan = Pick<AgentTraceHunk, 'added' | 'removedAt' | 'addedDefs' | 'removedDefs'>;
+
+/** An added line at `line`: extends the current run, notes a function it defines. */
+function scanAdded(text: string, line: number, added: Array<[number, number]>, defined: Array<[string, number]>): void {
+    const name = definedFunctionName(text);
+    if (name) { defined.push([name, line]); }
+    const last = added[added.length - 1];
+    if (last && last[1] === line - 1) { last[1] = line; } else { added.push([line, line]); }
+}
+
+/** A removed line before `line`: the removal point, its identifiers and a function it defined. */
+function scanRemoved(text: string, line: number, removedAt: number[], removed: Set<string>, undefinedNames: Array<[string, number]>): void {
+    if (removedAt[removedAt.length - 1] !== line) { removedAt.push(line); }
+    addIdentifiers(removed, text);
+    const name = definedFunctionName(text);
+    if (name) { undefinedNames.push([name, line]); }
+}
+
 /** Walks a hunk's prefixed lines: runs of added lines and where removals happened (new numbering). */
-function scanHunkLines(lines: readonly string[], newStart: number, removed: Set<string>): Pick<AgentTraceHunk, 'added' | 'removedAt'> {
+function scanHunkLines(lines: readonly string[], newStart: number, removed: Set<string>): HunkScan {
     const added: Array<[number, number]> = [];
     const removedAt: number[] = [];
+    const defined: Array<[string, number]> = [];
+    const undefinedNames: Array<[string, number]> = [];
     let line = newStart;
     for (const raw of lines) {
         const mark = raw.charAt(0);
-        if (mark === '+') {
-            const last = added[added.length - 1];
-            if (last && last[1] === line - 1) { last[1] = line; } else { added.push([line, line]); }
-            line += 1;
-        } else if (mark === '-') {
-            if (removedAt[removedAt.length - 1] !== line) { removedAt.push(line); }
-            addIdentifiers(removed, raw.slice(1));
-        } else if (mark !== '\\') {
-            line += 1;
-        }
+        if (mark === '-') { scanRemoved(raw.slice(1), line, removedAt, removed, undefinedNames); continue; }
+        if (mark === '\\') { continue; }
+        if (mark === '+') { scanAdded(raw.slice(1), line, added, defined); }
+        line += 1;
     }
-    return { added, removedAt };
+    const result: HunkScan = { added, removedAt };
+    if (defined.length > 0) { result.addedDefs = defined; }
+    if (undefinedNames.length > 0) { result.removedDefs = undefinedNames; }
+    return result;
 }
 
 /** One hunk of a structured patch, or null when its numbers are missing. */
@@ -89,7 +122,14 @@ export function touchFromCreatedContent(path: string, content: unknown): AgentTr
     if (typeof content !== 'string') { return null; }
     const lines = content.length === 0 ? 0 : content.replace(/\r?\n$/, '').split(/\r?\n/).length;
     if (lines === 0) { return null; }
-    return { path, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: lines, added: [[1, lines]] }] };
+    const hunk: AgentTraceHunk = { oldStart: 0, oldLines: 0, newStart: 1, newLines: lines, added: [[1, lines]] };
+    const defined: Array<[string, number]> = [];
+    content.split(/\r?\n/).forEach((text, i) => {
+        const name = definedFunctionName(text);
+        if (name) { defined.push([name, i + 1]); }
+    });
+    if (defined.length > 0) { hunk.addedDefs = defined.slice(0, MAX_REMOVED_IDENTIFIERS); }
+    return { path, hunks: [hunk] };
 }
 
 /** A read window: `count` lines from `start` (1-based). */

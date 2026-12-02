@@ -18,9 +18,13 @@
     - Untouched floors keep the building's grey; a floor the agent read or edited keeps a soft tint of that action.
     - The floors the current step reads or edits light up in the action's colour, with an outline: exactly the functions it works on, not the whole file.
     - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
-  - Replaying the timeline animates the city as it changed: moving back shows the city as it was at that point of the chat, and playing forward grows new floors, raises and lowers buildings and fades neighbours step by step. Before, every growth and fade finished on the next frame.
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
+  - The timeline is time travel: at any step the city shows the project as it was then, and playing forward builds each change.
+    - Files created, deleted, moved or renamed appear and disappear in their step, whatever tool did it: shell commands (`rm`, `git rm`, `mv`, `git mv`, `cp`, `touch`, `> file`, `tee`, `sed -i` and their PowerShell and cmd forms), Codex patches (including moves) and the IDE's agents.
+    - A function the agent deletes keeps its floor until that step, then the floor comes down.
+    - Growth, fades and floors animate when a step plays; before, they finished on the next frame, so a replayed step showed its result already built.
+    - Deleting or moving a file no longer counts as a blind edit.
   - Legends above the city: the building card, and the function card on top when you point at a floor, float above the tallest building with a line down to what they describe, so they no longer hide the buildings around them.
     - Click a building to pin its card; it stays while you look at others and follows the playhead. Click it again to remove it.
     - The label of the current step floats in the same band.

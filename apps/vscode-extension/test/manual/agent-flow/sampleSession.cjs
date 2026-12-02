@@ -18,6 +18,9 @@ const TOOLTIPS = 'templates/components/codexr/dependency-graph/dependencyGraphRu
 const PROJECTION = 'templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js';
 const SUMMARY = 'templates/components/livepanel/dependencySummaryPanel.js';
 const NEW_TEST = 'test/analysis/dependencyGraphTooltip.test.cjs';
+// The last turn tidies up: the test is renamed, an old module removed (the timeline lifecycle).
+const MOVED_TEST = 'test/analysis/dependencyGraphFanTooltip.test.cjs';
+const REMOVED_MODULE = 'templates/components/livepanel/charts.js';
 
 /**
  * The lines each step read or wrote (the function floors), as a Claude Code
@@ -38,6 +41,8 @@ const SAMPLE_LINES = {
         { oldStart: 141, oldLines: 1, newStart: 141, newLines: 1, added: [[141, 141]], removedAt: [141] },
         { oldStart: 149, oldLines: 1, newStart: 149, newLines: 18, added: [[150, 166]] },
     ], removedIdentifiers: ['rows'] }],
+    // renderBudgetNotice (5 lines after the earlier edit) is deleted: its floor comes down.
+    dropNotice: [{ path: PROJECTION, hunks: [{ oldStart: 483, oldLines: 5, newStart: 482, newLines: 0, removedAt: [483], removedDefs: [['renderBudgetNotice', 483]] }], removedIdentifiers: ['renderBudgetNotice', 'notice'] }],
 };
 
 /** Shifts the functions below `after` by `delta` lines (a function spanning it grows). */
@@ -69,9 +74,11 @@ function sampleFunctions(root, folders) {
     const files = folders.filter((folder) => fs.existsSync(path.join(root, folder))).flatMap((folder) => backendFunctions(root, folder));
     const edit = (rel, change) => { const entry = files.find((file) => file.path === rel); if (entry) { entry.functions = change(entry.functions); } };
     edit(TOOLTIPS, (list) => [...shiftFunctions(list, 244, 13), { name: 'fanInOutRows', lineStart: 246, lineEnd: 257 }]);
-    edit(PROJECTION, (list) => shiftFunctions(list, 200, 5));
+    edit(PROJECTION, (list) => shiftFunctions(shiftFunctions(list, 200, 5).filter((fn) => fn.name !== 'renderBudgetNotice'), 487, -5));
     edit(SUMMARY, (list) => [...shiftFunctions(list, 149, 17), { name: 'fanRows', lineStart: 151, lineEnd: 165 }]);
-    files.push({ path: NEW_TEST, functions: [
+    const removed = files.findIndex((file) => file.path === REMOVED_MODULE);
+    if (removed >= 0) { files.splice(removed, 1); }
+    files.push({ path: MOVED_TEST, functions: [
         { name: 'sampleGraph', lineStart: 6, lineEnd: 18 },
         { name: 'tooltipRowsFor', lineStart: 20, lineEnd: 31 },
         { name: '(anonymous)', lineStart: 33, lineEnd: 44 },
@@ -149,6 +156,17 @@ function sampleEvents(root) {
     step('write', 'Edit', ['CHANGELOG.md'], { fields: { added: 2, removed: 0 } });
     step('execute', 'Bash', [], { title: 'npm run lint', fields: { command: 'npm run lint' }, update: { exitCode: 0 }, wait: 12 });
     events.push({ type: 'turn-end', at: tick(4), stopReason: 'end_turn' });
+
+    // Every kind of change to the tree, for the timeline: a function removed,
+    // a file moved and a file deleted by shell commands.
+    events.push({ type: 'turn-start', at: tick(30), prompt: 'Tidy up: drop the unused render budget notice, give the new test a clearer name and remove the old charts module.' });
+    step('write', 'Edit', [PROJECTION], { fields: { added: 0, removed: 5 }, lines: SAMPLE_LINES.dropNotice });
+    const mv = `git mv ${NEW_TEST} ${MOVED_TEST}`;
+    step('write', 'Bash', [NEW_TEST, MOVED_TEST], { title: mv, fields: { command: mv, created: [abs(MOVED_TEST)], deleted: [abs(NEW_TEST)] }, update: { exitCode: 0 } });
+    const rm = `git rm ${REMOVED_MODULE}`;
+    step('write', 'Bash', [REMOVED_MODULE], { title: rm, fields: { command: rm, deleted: [abs(REMOVED_MODULE)] }, update: { exitCode: 0 } });
+    step('execute', 'Bash', [], { title: 'npm run test:unit', fields: { command: 'npm run test:unit' }, update: { exitCode: 0 }, wait: 8 });
+    events.push({ type: 'turn-end', at: tick(4), stopReason: 'end_turn' });
     return events;
 }
 
@@ -185,7 +203,9 @@ if (require.main === module) {
     bump('templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js', 11, 3);
     bump('templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js', 5, 1);
     bump('templates/components/livepanel/dependencySummaryPanel.js', 17, 4);
-    current.push({ path: 'test/analysis/dependencyGraphTooltip.test.cjs', loc: 52, complexity: 2, language: 'JavaScript' });
+    bump('templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js', -5, 0);
+    current.push({ path: MOVED_TEST, loc: 52, complexity: 2, language: 'JavaScript' });
+    current.splice(current.findIndex((file) => file.path === REMOVED_MODULE), 1);
     const edges = [
         ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/viewLifecycle.js', 'templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'],
         ['templates/components/codexr/dependency-graph/dependencyGraphRuntime/componentCore.js', 'templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js'],
@@ -208,6 +228,7 @@ if (require.main === module) {
     console.log(`wrote ${out}: ${dataset.files.length} files, ${dataset.steps.length} steps, ${dataset.turns.length} turns`);
     console.log(JSON.stringify(dataset.metrics));
     const floors = dataset.files.reduce((sum, file) => sum + (file.floors?.length ?? 0), 0);
-    const born = dataset.files.flatMap((file) => (file.floors ?? []).filter((floor) => floor.bornStep >= 0).map((floor) => `${file.name}:${floor.name}@${floor.bornStep}`));
+    const born = dataset.files.flatMap((file) => (file.floors ?? []).filter((floor) => floor.bornStep >= 0 || floor.diedStep !== undefined).map((floor) => `${file.name}:${floor.name}@${floor.bornStep}${floor.diedStep !== undefined ? `-${floor.diedStep}` : ''}`));
+    console.log(`lifecycle: ${dataset.steps.filter((step) => step.created || step.deleted).map((step) => `${step.seq}:+${JSON.stringify(step.created)}-${JSON.stringify(step.deleted)}${step.moves ? ` moves ${JSON.stringify(step.moves)}` : ''}`).join(' ')}`);
     console.log(`floors: ${floors}; new: ${born.join(', ')}; steps with floor detail: ${dataset.steps.filter((step) => step.floors).map((step) => `${step.seq}:${JSON.stringify(step.floors)}`).join(' ')}`);
 }
