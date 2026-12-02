@@ -22,6 +22,7 @@
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
   - Legends above the city: the building card, and the function card on top when you point at a floor, float above the tallest building with a line down to what they describe, so they no longer hide the buildings around them.
     - Click a building to pin its card; it stays while you look at others and follows the playhead. Click it again to remove it.
+    - With See-through on, the buildings in front of a pinned or hovered building fade while its card is open, so it is always in sight.
     - The label of the current step floats in the same band.
   - Agents fly UFOs: each agent is a flying saucer in its colour, cruising above the tallest building and below the legends, so it is always in sight.
     - It glides from file to file at its altitude; the trail draws the flight path in the sky.

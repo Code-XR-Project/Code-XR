@@ -329,6 +329,8 @@
       ACTOR_PALETTE: ACTOR_PALETTE,
       plateHeightOf: plateHeightOf,
       focusFilesOf: focusFilesOf,
+      legendFocusFiles: legendFocusFiles,
+      mergeFocus: mergeFocus,
       occludersOf: occludersOf,
       segmentHitsBox: segmentHitsBox,
       SEE_THROUGH_STYLES: SEE_THROUGH_STYLES,
