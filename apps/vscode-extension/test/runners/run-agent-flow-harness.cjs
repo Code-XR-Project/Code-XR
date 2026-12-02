@@ -325,7 +325,7 @@ async function runScenario(browser, port) {
     assert.deepEqual(floors.lit, ['fanInOutRows']);
     await shot(page, '15-floors-edit-existing');
     // Legends (#419): hovering a floor shows the building card with the floor
-    // card on top, floating above the skyline with a leader down to the floor.
+    // card beside it, floating above the skyline with a leader down to the floor.
     const legendState = (role) => page.evaluate((r) => {
         const runtime = window.CodeXRAgentFlowRuntime.__testing;
         const view = runtime.getView();
@@ -337,6 +337,8 @@ async function runScenario(browser, port) {
             x: position.x, y: position.y, z: position.z,
             visible: legend.wrap.object3D.visible,
             floorCard: legend.floor.root.object3D.visible,
+            cards: { building: legend.building.root.getAttribute('position'), floor: legend.floor.root.getAttribute('position'), buildingHeight: legend.building.height, floorHeight: legend.floor.height },
+            width: legend.width,
             leader: legend.leader.line.object3D.visible,
             skyline: runtime.skylineY(view), band: runtime.legendAltitude(view), ufo: runtime.ufoAltitude(view),
         };
@@ -392,6 +394,10 @@ async function runScenario(browser, port) {
     let legend = await legendState('hover');
     assert.ok(legend.floor >= 0, 'the pointer is on a floor');
     assert.ok(legend.visible && legend.floorCard && legend.leader, 'hover card, floor card and leader shown');
+    // Side by side, not stacked: building on the left, floor on the right, bottoms level.
+    assert.ok(legend.cards.floor.x > legend.cards.building.x + 1, 'the floor card stands to the right of the building card');
+    assert.ok(Math.abs((legend.cards.building.y - legend.cards.buildingHeight / 2) - (legend.cards.floor.y - legend.cards.floorHeight / 2)) < 1e-6, 'both cards share the bottom edge');
+    assert.ok(legend.width > legend.height, 'a legend with a floor is wider than tall');
     assert.ok(legend.skyline > 0.3, 'a skyline is measured');
     assert.ok(legend.ufo > legend.skyline && legend.band > legend.ufo, 'bands: skyline < UFO lane < legends');
     assert.ok(legend.y >= legend.band - 1e-6, 'the hover card floats above the skyline, not among the roofs');

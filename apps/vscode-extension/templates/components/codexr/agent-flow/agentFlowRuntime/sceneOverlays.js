@@ -305,7 +305,7 @@
 
   // -- Legends: hover and pinned cards (docs/agent-flow/legends.md) ------------
   // A legend is the common Code-XR card (same chrome as every other analysis)
-  // for the building, with a second card stacked on top for the floor
+  // for the building, with a second card beside it for the floor
   // (function) when one is pointed. Hover shows one; a click pins it (it stays
   // while the pointer moves on); a click on the pinned building unpins it.
   // Cards float in the legend band above the skyline and hang a leader line
@@ -454,24 +454,34 @@
   var CARD_OPTIONS = { width: LEGEND.width, columns: 2, rowStep: 0.15, animationDuration: 120, titleLength: 34, subtitleLength: 46, rowValueLength: 16 };
   var FLOOR_CARD_OPTIONS = { width: LEGEND.width, columns: 2, rowStep: 0.15, animationDuration: 120, titleLength: 34, subtitleLength: 46, rowValueLength: 16, minHeight: 0.5 };
 
-  /** Fills a legend's cards and stacks them inside the wrap (bottom edge at y = 0). */
+  /**
+   * Fills a legend's cards and lays them out inside the wrap, bottom edges at
+   * y = 0: the building card alone is centred; with a floor pointed the two
+   * stand side by side, building on the left and floor on the right (the wrap
+   * faces the viewer, so its x is the viewer's right).
+   */
   function fillLegend(legend, model) {
     var common = root.CodeXRCommonRuntime;
     common.updateTooltip(legend.building, model.building, null, CARD_OPTIONS);
     var buildingHeight = legend.building.height;
-    legend.building.root.setAttribute('position', '0 ' + (buildingHeight / 2) + ' 0');
     var height = buildingHeight;
+    var width = LEGEND.width;
     if (model.floor) {
       common.updateTooltip(legend.floor, model.floor, null, FLOOR_CARD_OPTIONS);
       var floorHeight = legend.floor.height;
-      legend.floor.root.setAttribute('position', '0 ' + (buildingHeight + LEGEND.stackGap / LEGEND.scale + floorHeight / 2) + ' 0');
-      height += LEGEND.stackGap / LEGEND.scale + floorHeight;
+      var offset = (LEGEND.width + LEGEND.stackGap / LEGEND.scale) / 2;
+      legend.building.root.setAttribute('position', (-offset) + ' ' + (buildingHeight / 2) + ' 0');
+      legend.floor.root.setAttribute('position', offset + ' ' + (floorHeight / 2) + ' 0');
+      height = Math.max(buildingHeight, floorHeight);
+      width = 2 * LEGEND.width + LEGEND.stackGap / LEGEND.scale;
       legend.color = model.floor.accentColor;
     } else {
+      legend.building.root.setAttribute('position', '0 ' + (buildingHeight / 2) + ' 0');
       common.hideTooltip(legend.floor);
       legend.color = model.building.accentColor;
     }
     legend.height = height * LEGEND.scale;
+    legend.width = width * LEGEND.scale;
   }
 
   function showLegend(v, role, fileIndex, floorIndex) {
@@ -566,7 +576,7 @@
       var legend = v.legends?.[role];
       if (!legend || legend.file < 0) { return; }
       var target = legendTarget(v, legend.file, legend.floorIndex);
-      var at = place(target.x, target.z, LEGEND.width * LEGEND.scale / 2, legend.height);
+      var at = place(target.x, target.z, (legend.width || LEGEND.width * LEGEND.scale) / 2, legend.height);
       legend.wrap.setAttribute('position', at.x + ' ' + at.y + ' ' + at.z);
       setLeader(legend.leader, at, target, legend.color);
     });
