@@ -164,6 +164,8 @@ async function runScenario(browser, port) {
         }
     });
     assert.equal(sky.workers.length, 3, 'three UFOs in the air');
+    const legColours = await page.evaluate(() => new Set(window.CodeXRAgentFlowRuntime.__testing.getView().trail.hops.map((hop) => String(hop.color).toLowerCase())).size);
+    assert.ok(legColours >= 2, `trail legs take the colour of their action (${legColours} colours)`);
     sky.workers.forEach((ufo) => {
         assert.ok(ufo.y > sky.skyline + 0.05, `UFO above the skyline (${ufo.y.toFixed(3)} vs ${sky.skyline.toFixed(3)})`);
         assert.ok(ufo.y < sky.skyline + 0.45, 'UFO below the legend layer');
@@ -216,6 +218,11 @@ async function runScenario(browser, port) {
         assert.ok(dressed.outfit, `the ${kind} skin wears its accessory`);
         await lookAtLocal({ x: main.x, y: main.y + 0.03, z: main.z }, { x: 0.13, y: 0.07, z: 0.3 });
         await sleep(700);
+        const ring = await page.evaluate(() => {
+            const worker = window.CodeXRAgentFlowRuntime.__testing.getView().workers[0];
+            return { ring: '#' + worker.materials.ring.color.getHexString(), skin: String(worker.skin.color).toLowerCase() };
+        });
+        assert.equal(ring.ring, ring.skin, `the ${kind} skin also paints the rim ring`);
         await shot(page, `19-skin-${kind}${failed ? '-failed' : ''}`);
     }
     await page.evaluate(() => {
