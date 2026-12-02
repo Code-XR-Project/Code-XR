@@ -136,6 +136,11 @@ export class AgentFlowFeed {
 
     /** Called by the session service for every event of every chat. */
     onEvent(info: AgentFlowChatInfo, event: SessionEvent): void {
+        if (event.type === 'agent-session') {
+            // Claude Code writes its own transcript of this chat under that id:
+            // naming it keeps the scene's picker from listing the chat twice.
+            this.chats.get(info.state.id)?.source.setAgentSessionId(event.agentSessionId);
+        }
         if (IGNORED.has(event.type)) {
             return;
         }
@@ -201,6 +206,7 @@ export class AgentFlowFeed {
         }
         source.push(rebaseEvents(seed, info.workRoot, info.root));
         source.setLive(info.state.status !== 'error');
+        source.setAgentSessionId(info.state.agentSessionId);
         const chat: ChatFeed = { source, mapper, unregister: registerLiveAgentTraceSource(info.root, source), root: info.root };
         this.chats.set(info.state.id, chat);
         return chat;

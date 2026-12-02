@@ -56,6 +56,28 @@ describe('Agent Flow feed of the IDE chats', () => {
         feed.dispose();
     });
 
+    it('hides the Claude Code transcript of a chat: the scene lists the chat once (#326)', () => {
+        const root = project('once');
+        const home = path.join(temp, 'home-once');
+        const claudeDir = path.join(home, '.claude', 'projects', root.replace(/[^a-zA-Z0-9]/g, '-'));
+        fs.mkdirSync(claudeDir, { recursive: true });
+        fs.writeFileSync(path.join(claudeDir, 'acp-42.jsonl'), `${JSON.stringify({ type: 'user', cwd: root, sessionId: 'acp-42', message: { role: 'user', content: 'Run the tests' } })}\n`);
+        const feed = new AgentFlowFeed(() => 1_000);
+        const info = { state: state('s9', root), root, workRoot: root };
+        feed.onEvent(info, { type: 'status', status: 'running' });
+        const ids = () => listAgentTraceSources(root, { home }).map((source) => source.id).sort();
+        assert.deepEqual(ids(), ['claude-code:acp-42', agentFlowSourceId('s9')]);
+        feed.onEvent(info, { type: 'agent-session', agentSessionId: 'acp-42' });
+        assert.deepEqual(ids(), [agentFlowSourceId('s9')]);
+        // A chat first seen after its agent session exists starts with the id.
+        const restored = { state: state('s10', root, [], { agentSessionId: 'acp-42' }), root, workRoot: root };
+        feed.onEvent(restored, { type: 'status', status: 'idle' });
+        feed.forget('s9');
+        assert.deepEqual(ids(), [agentFlowSourceId('s10')]);
+        feed.dispose();
+        assert.deepEqual(ids(), ['claude-code:acp-42']);
+    });
+
     it('maps later events as they come, and keeps the title and liveness of the chat', () => {
         const root = project('live');
         const feed = new AgentFlowFeed(() => 1_000);
