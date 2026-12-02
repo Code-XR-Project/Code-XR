@@ -186,3 +186,24 @@ Design: [ufo.md](ufo.md).
 8. With reduced motion on, saucers do not spin or bob and the beam is static.
 9. Code-XR IDE: the same with a chat agent ("Watch in XR").
 10. Skins: step through a session and check the UFO's outfit per action (cyan + glasses on a read, violet + magnifier on a search, orange hard hat on an edit and green on a new file, green beacon on a run and red if it fails, orbs while thinking, hourglass while waiting, antennas on a delegate). The rim ring changes with the action; the name tag's stripe keeps the agent's colour. Each leg of the trail has the colour of the action at its end.
+
+## Timeline: the city as it was at every step
+
+Design: [timeline.md](timeline.md). The sample session's last turn tidies up:
+it removes `renderBudgetNotice` from `datasetProjection.js`, `git mv`s the
+new test to `dependencyGraphFanTooltip.test.cjs` and `git rm`s
+`livepanel/charts.js`.
+
+1. Open the sample (or a real session where the agent created, moved or
+   deleted files) and seek to the start: files the session created are not
+   there, files it deleted stand.
+2. Press Play. Each change happens in its own step:
+   - a created file rises from a foundation;
+   - a moved file comes down at its old path and rises at the new one;
+   - a deleted file crumbles;
+   - a new function's floor grows;
+   - a deleted function's floor shrinks away.
+3. Seek back to any point: the city is exactly as it was there. Press Next
+   and Previous around a change, and it comes and goes the same way.
+4. In a real Claude Code or Codex session, ask the agent to run `rm`,
+   `git mv` or `cp` on a file, and check that the building follows.

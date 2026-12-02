@@ -151,8 +151,9 @@
     var target = standing ? 1 : 0;
     if (c.floorTargets[slot] === target && !c.floorAnims[slot]) { return false; }
     c.floorTargets[slot] = target;
-    if (animate && state.motion && target === 1) {
-      c.floorAnims[slot] = { from: c.floorWeights[slot], to: 1, t: 0, dur: FLOOR_BUILD_MS, file: index };
+    if (animate && state.motion) {
+      // Built: grows from nothing. Removed: shrinks away.
+      c.floorAnims[slot] = { from: c.floorWeights[slot], to: target, t: 0, dur: FLOOR_BUILD_MS, file: index, ease: target === 1 ? easeOutBack : easeOutCubic };
       return true;
     }
     delete c.floorAnims[slot];
@@ -219,7 +220,7 @@
     Object.keys(c.floorAnims || {}).forEach(function (key) {
       var anim = c.floorAnims[key];
       anim.t = Math.min(1, anim.t + dt / anim.dur);
-      c.floorWeights[key] = anim.from + (anim.to - anim.from) * easeOutBack(anim.t);
+      c.floorWeights[key] = Math.max(0, anim.from + (anim.to - anim.from) * (anim.ease || easeOutBack)(anim.t));
       moved[anim.file] = true;
       if (anim.t >= 1) { c.floorWeights[key] = anim.to; delete c.floorAnims[key]; }
     });
@@ -284,7 +285,8 @@
       if (!v.city.hasFloors(index)) { return; }
       file.floors.forEach(function (floor, k) {
         var stands = floorStands(file, k, seq);
-        var builds = animate && current && current.kind === 'write' && floor.bornStep === current.seq;
+        // A step that builds or removes the function plays it; any other change (a seek) is instant.
+        var builds = animate && current && current.kind === 'write' && (floor.bornStep === current.seq || floor.diedStep === current.seq);
         if (stands && v.city.consumeFresh(index, k)) { builds = true; }
         v.city.setFloorStanding(index, k, stands, builds);
       });

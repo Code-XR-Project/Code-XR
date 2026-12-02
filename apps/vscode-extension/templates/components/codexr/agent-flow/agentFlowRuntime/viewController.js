@@ -155,6 +155,67 @@
     renderPanel();
   }
 
+  /**
+   * Test hook: runs frames (64 ms each) until nothing moves, so a played step
+   * can be compared with a seek to the same step without waiting on the GPU.
+   */
+  function settleView(maxFrames) {
+    var v = view;
+    if (!v) { return 0; }
+    var frames = 0;
+    var clock = 1e6;
+    var moving = function () {
+      return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating()
+        || Object.keys(v.city.state.fadeTargets).length > 0;
+    };
+    // A few frames at least: the see-through pass runs on its own interval.
+    while (frames < (maxFrames || 2000) && (frames < 12 || moving())) {
+      clock += 64;
+      tickView(clock, 64);
+      frames += 1;
+    }
+    return frames;
+  }
+
+  function round4(value) { return Math.round(Number(value) * 1e4) / 1e4; }
+
+  /**
+   * Test hook: everything the city shows that depends on the playhead, as
+   * plain data. Any position reached by seeking, playing or stepping back must
+   * give the same snapshot (the timeline invariant, see
+   * docs/agent-flow/timeline.md). Transient effects (dust, ripples) and the
+   * worker trail, which keeps the last hops walked, are left out.
+   */
+  function sceneSnapshot() {
+    var v = view;
+    if (!v) { return null; }
+    var c = v.city.state;
+    var floors = {};
+    v.files.forEach(function (file, index) {
+      if (!v.city.hasFloors(index)) { return; }
+      floors[index] = v.city.floorInstances(index).map(function (slot) {
+        // A floor not standing shows no colour.
+        return [round4(c.floorWeights[slot]), c.floorTargets[slot], c.floorWeights[slot] > 0 ? c.floorColorKeys[slot] : ''];
+      });
+    });
+    return {
+      step: v.cityState?.stepIndex,
+      heights: Array.prototype.map.call(c.heights, round4),
+      colors: c.colorKeys.slice(),
+      demolished: Object.keys(c.demolitions).sort(),
+      fade: Array.prototype.map.call(c.fade, round4),
+      floors: floors,
+      foundations: Object.keys(c.foundations).filter(function (key) { return !!c.foundations[key]; }).sort(),
+      hazards: Object.keys(c.hazards).filter(function (key) { return !!c.hazards[key]; }).sort(),
+      scaffolds: Object.keys(c.scaffolds).filter(function (key) { return !!c.scaffolds[key]; }).sort(),
+      ghosts: Object.keys(v.ghosts || {}).filter(function (key) { return v.ghosts[key].visible; }).sort(),
+      workers: (v.workers || []).map(function (worker) {
+        // Where an absent worker last stood is not drawn.
+        return worker ? { present: !!worker.present, rest: worker.present && worker.rest ? [round4(worker.rest.x), round4(worker.rest.z)] : null } : null;
+      })
+    };
+  }
+
   function tickView(time, delta) {
     var v = view;
     if (!v || !state.active) { return; }
