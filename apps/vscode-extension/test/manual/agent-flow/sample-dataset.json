@@ -21,8 +21,8 @@
    "parent": null,
    "spawnStep": null,
    "firstSeq": 0,
-   "lastSeq": 28,
-   "steps": 23
+   "lastSeq": 32,
+   "steps": 27
   },
   {
    "index": 1,
@@ -54,12 +54,12 @@
    "name": "dependencyGraphModels.ts",
    "dir": "src/core/dependencies",
    "loc": 69,
-   "x": 0.3561,
-   "z": -0.2685,
-   "w": 0.0732,
-   "d": 0.0885,
+   "x": 0.3575,
+   "z": -0.2739,
+   "w": 0.0731,
+   "d": 0.0879,
    "baseY": 0.028,
-   "h": 0.2264,
+   "h": 0.1505,
    "touches": {
     "reads": 1,
     "writes": 0,
@@ -77,7 +77,8 @@
    "delta": null,
    "dependents": 1,
    "language": "TypeScript",
-   "complexity": 0
+   "complexity": 0,
+   "existed": true
   },
   {
    "index": 1,
@@ -85,12 +86,12 @@
    "name": "dependencyGraphService.ts",
    "dir": "src/core/dependencies",
    "loc": 328,
-   "x": 0.2272,
-   "z": -0.2107,
-   "w": 0.1689,
-   "d": 0.2041,
+   "x": 0.2287,
+   "z": -0.2164,
+   "w": 0.1687,
+   "d": 0.2029,
    "baseY": 0.028,
-   "h": 0.4464,
+   "h": 0.281,
    "touches": {
     "reads": 1,
     "writes": 0,
@@ -108,6 +109,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 48,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -213,12 +215,12 @@
    "name": "analysisUpdateEvents.ts",
    "dir": "src/core/history",
    "loc": 17,
-   "x": 0.2096,
-   "z": -0.4183,
+   "x": 0.2111,
+   "z": -0.4228,
    "w": 0.0324,
-   "d": 0.0391,
+   "d": 0.0389,
    "baseY": 0.028,
-   "h": 0.1325,
+   "h": 0.0949,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -234,6 +236,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 0,
+   "existed": true,
    "floors": [
     {
      "name": "emit",
@@ -255,12 +258,12 @@
    "name": "gitAnalysisEligibility.ts",
    "dir": "src/core/history",
    "loc": 251,
-   "x": -0.2423,
-   "z": -0.9447,
-   "w": 0.1468,
-   "d": 0.1774,
+   "x": -0.2404,
+   "z": -0.9461,
+   "w": 0.1466,
+   "d": 0.1763,
    "baseY": 0.028,
-   "h": 0.3955,
+   "h": 0.2508,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -276,6 +279,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 34,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -363,12 +367,12 @@
    "name": "gitAnalysisSessionContext.ts",
    "dir": "src/core/history",
    "loc": 321,
-   "x": -0.0082,
-   "z": -0.5483,
-   "w": 0.167,
-   "d": 0.2018,
+   "x": -0.0065,
+   "z": -0.552,
+   "w": 0.1669,
+   "d": 0.2006,
    "baseY": 0.028,
-   "h": 0.442,
+   "h": 0.2784,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -384,6 +388,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 23,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -453,12 +458,12 @@
    "name": "gitAnalysisShared.ts",
    "dir": "src/core/history",
    "loc": 116,
-   "x": 0.3384,
-   "z": -0.7515,
-   "w": 0.0973,
-   "d": 0.1175,
+   "x": 0.3397,
+   "z": -0.7541,
+   "w": 0.0972,
+   "d": 0.1168,
    "baseY": 0.028,
-   "h": 0.2817,
+   "h": 0.1833,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -474,6 +479,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 16,
+   "existed": true,
    "floors": [
     {
      "name": "toPortableRelativePath",
@@ -513,12 +519,12 @@
    "name": "gitBatchObjectReader.ts",
    "dir": "src/core/history",
    "loc": 280,
-   "x": -0.2467,
-   "z": -0.7526,
-   "w": 0.1555,
-   "d": 0.1879,
+   "x": -0.2447,
+   "z": -0.7551,
+   "w": 0.1553,
+   "d": 0.1867,
    "baseY": 0.028,
-   "h": 0.4155,
+   "h": 0.2627,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -534,6 +540,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 37,
+   "existed": true,
    "floors": [
     {
      "name": "gitBatchError",
@@ -645,12 +652,12 @@
    "name": "gitLineStream.ts",
    "dir": "src/core/history",
    "loc": 80,
-   "x": 0.3295,
-   "z": -0.5127,
-   "w": 0.0795,
-   "d": 0.096,
+   "x": 0.3308,
+   "z": -0.5167,
+   "w": 0.0794,
+   "d": 0.0954,
    "baseY": 0.028,
-   "h": 0.2407,
+   "h": 0.159,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -666,6 +673,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 9,
+   "existed": true,
    "floors": [
     {
      "name": "streamGitLines",
@@ -681,12 +689,12 @@
    "name": "gitOfflineEnvironment.ts",
    "dir": "src/core/history",
    "loc": 56,
-   "x": 0.3223,
-   "z": -0.4158,
-   "w": 0.0652,
-   "d": 0.0788,
+   "x": 0.3237,
+   "z": -0.4204,
+   "w": 0.0651,
+   "d": 0.0783,
    "baseY": 0.028,
-   "h": 0.2079,
+   "h": 0.1396,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -702,6 +710,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 7,
+   "existed": true,
    "floors": [
     {
      "name": "gitOfflineEnvironment",
@@ -729,12 +738,12 @@
    "name": "gitRepositoryService.ts",
    "dir": "src/core/history",
    "loc": 626,
-   "x": -0.0429,
-   "z": -0.8015,
-   "w": 0.2364,
-   "d": 0.2856,
+   "x": -0.0411,
+   "z": -0.8037,
+   "w": 0.2361,
+   "d": 0.2839,
    "baseY": 0.028,
-   "h": 0.6014,
+   "h": 0.3729,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -750,6 +759,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 105,
+   "existed": true,
    "floors": [
     {
      "name": "describeGitFailure",
@@ -987,12 +997,12 @@
    "name": "gitSnapshotPlan.ts",
    "dir": "src/core/history",
    "loc": 108,
-   "x": 0.3365,
-   "z": -0.6267,
-   "w": 0.0936,
-   "d": 0.1131,
+   "x": 0.3379,
+   "z": -0.63,
+   "w": 0.0935,
+   "d": 0.1124,
    "baseY": 0.028,
-   "h": 0.2732,
+   "h": 0.1783,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1008,6 +1018,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 20,
+   "existed": true,
    "floors": [
     {
      "name": "relativeToTarget",
@@ -1047,12 +1058,12 @@
    "name": "gitSnapshotWriter.ts",
    "dir": "src/core/history",
    "loc": 148,
-   "x": 0.2911,
-   "z": -1.0208,
-   "w": 0.1109,
-   "d": 0.134,
+   "x": 0.2925,
+   "z": -1.0217,
+   "w": 0.1108,
+   "d": 0.1332,
    "baseY": 0.028,
-   "h": 0.313,
+   "h": 0.2019,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1068,6 +1079,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "openBatchBlobSource",
@@ -1119,12 +1131,12 @@
    "name": "gitTimelineBlobIndex.ts",
    "dir": "src/core/history",
    "loc": 316,
-   "x": -0.1824,
-   "z": -0.5491,
-   "w": 0.1657,
-   "d": 0.2002,
+   "x": -0.1805,
+   "z": -0.5529,
+   "w": 0.1655,
+   "d": 0.199,
    "baseY": 0.028,
-   "h": 0.4389,
+   "h": 0.2765,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1140,6 +1152,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 55,
+   "existed": true,
    "floors": [
     {
      "name": "parseTreeObject",
@@ -1227,12 +1240,12 @@
    "name": "gitTimelineSampler.ts",
    "dir": "src/core/history",
    "loc": 188,
-   "x": 0.044,
-   "z": -1.0299,
-   "w": 0.126,
-   "d": 0.1522,
+   "x": 0.0457,
+   "z": -1.0308,
+   "w": 0.1258,
+   "d": 0.1513,
    "baseY": 0.028,
-   "h": 0.3477,
+   "h": 0.2224,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1248,6 +1261,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 43,
+   "existed": true,
    "floors": [
     {
      "name": "revisionTime",
@@ -1287,12 +1301,12 @@
    "name": "historicalComparisonModels.ts",
    "dir": "src/core/history",
    "loc": 212,
-   "x": -0.094,
-   "z": -1.0349,
-   "w": 0.1343,
-   "d": 0.1622,
+   "x": -0.0921,
+   "z": -1.0357,
+   "w": 0.1341,
+   "d": 0.1613,
    "baseY": 0.028,
-   "h": 0.3667,
+   "h": 0.2337,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1308,6 +1322,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 9,
+   "existed": true,
    "floors": [
     {
      "name": "buildBabiaStyleFilePath",
@@ -1323,12 +1338,12 @@
    "name": "historicalComparisonService.ts",
    "dir": "src/core/history",
    "loc": 448,
-   "x": 0.1825,
-   "z": -0.8242,
-   "w": 0.1988,
-   "d": 0.2401,
+   "x": 0.184,
+   "z": -0.8263,
+   "w": 0.1985,
+   "d": 0.2387,
    "baseY": 0.028,
-   "h": 0.5149,
+   "h": 0.3216,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1344,6 +1359,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 62,
+   "existed": true,
    "floors": [
     {
      "name": "classifyHistoricalComparisonError",
@@ -1521,12 +1537,12 @@
    "name": "historicalComparisonStatus.ts",
    "dir": "src/core/history",
    "loc": 33,
-   "x": 0.2578,
-   "z": -0.4087,
+   "x": 0.2592,
+   "z": -0.4133,
    "w": 0.0482,
-   "d": 0.0583,
+   "d": 0.0579,
    "baseY": 0.028,
-   "h": 0.1689,
+   "h": 0.1164,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1542,6 +1558,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 8,
+   "existed": true,
    "floors": [
     {
      "name": "describeComparisonStatus",
@@ -1557,12 +1574,12 @@
    "name": "projectEvolutionArtifacts.ts",
    "dir": "src/core/history",
    "loc": 153,
-   "x": 0.1713,
-   "z": -1.022,
-   "w": 0.1129,
-   "d": 0.1364,
+   "x": 0.1729,
+   "z": -1.0229,
+   "w": 0.1128,
+   "d": 0.1356,
    "baseY": 0.028,
-   "h": 0.3175,
+   "h": 0.2046,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1578,6 +1595,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 24,
+   "existed": true,
    "floors": [
     {
      "name": "writeEvolutionRevision",
@@ -1635,12 +1653,12 @@
    "name": "projectEvolutionService.ts",
    "dir": "src/core/history",
    "loc": 401,
-   "x": 0.1769,
-   "z": -0.5813,
-   "w": 0.1876,
-   "d": 0.2267,
+   "x": 0.1785,
+   "z": -0.5849,
+   "w": 0.1874,
+   "d": 0.2253,
    "baseY": 0.028,
-   "h": 0.4893,
+   "h": 0.3065,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1656,6 +1674,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 42,
+   "existed": true,
    "floors": [
     {
      "name": "ownExclusion",
@@ -1803,12 +1822,12 @@
    "name": "projectEvolutionTimeline.ts",
    "dir": "src/core/history",
    "loc": 129,
-   "x": 0.3413,
-   "z": -0.882,
-   "w": 0.103,
-   "d": 0.1245,
+   "x": 0.3426,
+   "z": -0.8838,
+   "w": 0.1029,
+   "d": 0.1237,
    "baseY": 0.028,
-   "h": 0.2948,
+   "h": 0.1911,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1824,6 +1843,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 24,
+   "existed": true,
    "floors": [
     {
      "name": "workingCopyOf",
@@ -1881,12 +1901,12 @@
    "name": "agentFlowBridge.ts",
    "dir": "src/core/server/analysis",
    "loc": 70,
-   "x": 0.7993,
-   "z": -0.3455,
-   "w": 0.0738,
-   "d": 0.0892,
+   "x": 0.9114,
+   "z": -0.3363,
+   "w": 0.0737,
+   "d": 0.0887,
    "baseY": 0.028,
-   "h": 0.2277,
+   "h": 0.1513,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1902,6 +1922,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 13,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -1953,12 +1974,12 @@
    "name": "agentFlowHostWiring.ts",
    "dir": "src/core/server/analysis",
    "loc": 104,
-   "x": 0.6156,
-   "z": -0.3563,
-   "w": 0.0917,
-   "d": 0.1108,
+   "x": 0.7278,
+   "z": -0.3471,
+   "w": 0.0916,
+   "d": 0.1101,
    "baseY": 0.028,
-   "h": 0.2688,
+   "h": 0.1757,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -1974,6 +1995,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 13,
+   "existed": true,
    "floors": [
     {
      "name": "toFloorFunctions",
@@ -2013,12 +2035,12 @@
    "name": "analysisBridgeReplies.ts",
    "dir": "src/core/server/analysis",
    "loc": 91,
-   "x": 0.7119,
-   "z": -0.3524,
-   "w": 0.0853,
-   "d": 0.103,
+   "x": 0.8241,
+   "z": -0.3432,
+   "w": 0.0852,
+   "d": 0.1024,
    "baseY": 0.028,
-   "h": 0.254,
+   "h": 0.1669,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2034,6 +2056,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 9,
+   "existed": true,
    "floors": [
     {
      "name": "broadcastFilteredGitReferences",
@@ -2061,12 +2084,12 @@
    "name": "analysisFeatureHost.ts",
    "dir": "src/core/server/analysis",
    "loc": 491,
-   "x": 0.674,
-   "z": -0.1655,
-   "w": 0.2084,
-   "d": 0.2519,
+   "x": 0.675,
+   "z": -0.1574,
+   "w": 0.2082,
+   "d": 0.2503,
    "baseY": 0.028,
-   "h": 0.5372,
+   "h": 0.3348,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2082,6 +2105,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 67,
+   "existed": true,
    "floors": [
     {
      "name": "describeHistoricalRefreshFailure",
@@ -2247,12 +2271,12 @@
    "name": "analysisMessageRouter.ts",
    "dir": "src/core/server/analysis",
    "loc": 162,
-   "x": 0.5037,
-   "z": -0.1098,
-   "w": 0.1164,
-   "d": 0.1406,
+   "x": 0.5049,
+   "z": -0.1021,
+   "w": 0.1163,
+   "d": 0.1398,
    "baseY": 0.028,
-   "h": 0.3256,
+   "h": 0.2094,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2268,6 +2292,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 32,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -2325,12 +2350,12 @@
    "name": "dependencyGraphBridge.ts",
    "dir": "src/core/server/analysis",
    "loc": 442,
-   "x": 0.8847,
-   "z": -0.1722,
-   "w": 0.1974,
-   "d": 0.2385,
+   "x": 0.8855,
+   "z": -0.1641,
+   "w": 0.1972,
+   "d": 0.237,
    "baseY": 0.028,
-   "h": 0.5117,
+   "h": 0.3198,
    "touches": {
     "reads": 1,
     "writes": 0,
@@ -2348,6 +2373,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 73,
+   "existed": true,
    "floors": [
     {
      "name": "sanitizeDependencyScope",
@@ -2441,12 +2467,12 @@
    "name": "drillDownBridge.ts",
    "dir": "src/core/server/analysis",
    "loc": 62,
-   "x": 0.8786,
-   "z": -0.3426,
-   "w": 0.069,
-   "d": 0.0834,
+   "x": 0.9905,
+   "z": -0.3335,
+   "w": 0.0689,
+   "d": 0.0829,
    "baseY": 0.028,
-   "h": 0.2167,
+   "h": 0.1448,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2462,6 +2488,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -2531,12 +2558,12 @@
    "name": "drillDownHostWiring.ts",
    "dir": "src/core/server/analysis",
    "loc": 340,
-   "x": 0.8721,
-   "z": 0.0606,
-   "w": 0.1721,
-   "d": 0.208,
+   "x": 0.8729,
+   "z": 0.0673,
+   "w": 0.1719,
+   "d": 0.2067,
    "baseY": 0.028,
-   "h": 0.4537,
+   "h": 0.2854,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2552,6 +2579,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 59,
+   "existed": true,
    "floors": [
     {
      "name": "createPythonDrillAnalyzer",
@@ -2687,12 +2715,12 @@
    "name": "editorNavigation.ts",
    "dir": "src/core/server/analysis",
    "loc": 130,
-   "x": 0.5102,
-   "z": -0.2521,
-   "w": 0.1034,
-   "d": 0.125,
+   "x": 0.6225,
+   "z": -0.3541,
+   "w": 0.1033,
+   "d": 0.1242,
    "baseY": 0.028,
-   "h": 0.2958,
+   "h": 0.1917,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2708,6 +2736,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 39,
+   "existed": true,
    "floors": [
     {
      "name": "parseOpenInEditorPayload",
@@ -2771,12 +2800,12 @@
    "name": "historicalComparisonBridge.ts",
    "dir": "src/core/server/analysis",
    "loc": 334,
-   "x": 0.6929,
-   "z": 0.073,
-   "w": 0.1705,
-   "d": 0.2061,
+   "x": 0.6939,
+   "z": 0.0796,
+   "w": 0.1704,
+   "d": 0.2048,
    "baseY": 0.028,
-   "h": 0.4501,
+   "h": 0.2832,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2792,6 +2821,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 51,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -2867,12 +2897,12 @@
    "name": "projectEvolutionBridge.ts",
    "dir": "src/core/server/analysis",
    "loc": 272,
-   "x": 0.5232,
-   "z": 0.0625,
-   "w": 0.1531,
-   "d": 0.185,
+   "x": 0.5244,
+   "z": 0.0692,
+   "w": 0.153,
+   "d": 0.1839,
    "baseY": 0.028,
-   "h": 0.4101,
+   "h": 0.2595,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2888,6 +2918,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 38,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -2951,12 +2982,12 @@
    "name": "sceneDrillDown.ts",
    "dir": "src/core/server/analysis",
    "loc": 36,
-   "x": 0.9463,
-   "z": -0.3315,
+   "x": 1.0173,
+   "z": -0.2521,
    "w": 0.0507,
-   "d": 0.0613,
+   "d": 0.0609,
    "baseY": 0.028,
-   "h": 0.1746,
+   "h": 0.1198,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -2972,6 +3003,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 8,
+   "existed": true,
    "floors": [
     {
      "name": "drillKindOf",
@@ -2989,16 +3021,95 @@
   },
   {
    "index": 32,
+   "path": "src/core/server/analysis/sceneModeControl.ts",
+   "name": "sceneModeControl.ts",
+   "dir": "src/core/server/analysis",
+   "loc": 146,
+   "x": 0.508,
+   "z": -0.2476,
+   "w": 0.11,
+   "d": 0.1322,
+   "baseY": 0.028,
+   "h": 0.2008,
+   "touches": {
+    "reads": 0,
+    "writes": 0,
+    "searches": 0,
+    "executes": 0
+   },
+   "firstStep": -1,
+   "lastStep": -1,
+   "turns": [],
+   "created": false,
+   "deleted": false,
+   "delta": null,
+   "dependents": 0,
+   "language": "TypeScript",
+   "complexity": 27,
+   "existed": true,
+   "floors": [
+    {
+     "name": "sceneModeOptions",
+     "lineStart": 54,
+     "lineEnd": 62,
+     "bornStep": -1
+    },
+    {
+     "name": "sceneModeMessage",
+     "lineStart": 69,
+     "lineEnd": 75,
+     "bornStep": -1
+    },
+    {
+     "name": "hostMessageContext",
+     "lineStart": 88,
+     "lineEnd": 101,
+     "bornStep": -1
+    },
+    {
+     "name": "replyError",
+     "lineStart": 104,
+     "lineEnd": 113,
+     "bornStep": -1
+    },
+    {
+     "name": "switchSceneMode",
+     "lineStart": 120,
+     "lineEnd": 142,
+     "bornStep": -1
+    },
+    {
+     "name": "runtimeOf",
+     "lineStart": 144,
+     "lineEnd": 147,
+     "bornStep": -1
+    },
+    {
+     "name": "sceneModesOf",
+     "lineStart": 150,
+     "lineEnd": 153,
+     "bornStep": -1
+    },
+    {
+     "name": "activateSceneMode",
+     "lineStart": 156,
+     "lineEnd": 162,
+     "bornStep": -1
+    }
+   ]
+  },
+  {
+   "index": 33,
    "path": "src/core/server/analysis/sceneReveal.ts",
    "name": "sceneReveal.ts",
    "dir": "src/core/server/analysis",
    "loc": 34,
-   "x": 1.0041,
-   "z": -0.3305,
-   "w": 0.0491,
-   "d": 0.0593,
+   "x": 1.0164,
+   "z": -0.1828,
+   "w": 0.049,
+   "d": 0.0589,
    "baseY": 0.028,
-   "h": 0.1708,
+   "h": 0.1176,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3014,6 +3125,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 7,
+   "existed": true,
    "floors": [
     {
      "name": "scenePathOf",
@@ -3030,17 +3142,17 @@
    ]
   },
   {
-   "index": 33,
+   "index": 34,
    "path": "src/core/charts/chartModels.ts",
    "name": "chartModels.ts",
    "dir": "src/core/charts",
    "loc": 83,
-   "x": 0.789,
-   "z": -0.5942,
-   "w": 0.0811,
-   "d": 0.098,
+   "x": 0.7899,
+   "z": -0.5977,
+   "w": 0.081,
+   "d": 0.0974,
    "baseY": 0.028,
-   "h": 0.2444,
+   "h": 0.1612,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3056,6 +3168,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "isDimensionOff",
@@ -3072,17 +3185,17 @@
    ]
   },
   {
-   "index": 34,
+   "index": 35,
    "path": "src/core/charts/chartPresentation.ts",
    "name": "chartPresentation.ts",
    "dir": "src/core/charts",
    "loc": 226,
-   "x": 0.9068,
-   "z": -0.5593,
-   "w": 0.1389,
-   "d": 0.1678,
+   "x": 0.9076,
+   "z": -0.563,
+   "w": 0.1387,
+   "d": 0.1668,
    "baseY": 0.028,
-   "h": 0.3773,
+   "h": 0.24,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3098,6 +3211,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 12,
+   "existed": true,
    "floors": [
     {
      "name": "getChartPresentationProfile",
@@ -3114,17 +3228,17 @@
    ]
   },
   {
-   "index": 35,
+   "index": 36,
    "path": "src/core/charts/chartRegistry.ts",
    "name": "chartRegistry.ts",
    "dir": "src/core/charts",
    "loc": 81,
-   "x": 0.7006,
-   "z": -0.5949,
-   "w": 0.08,
-   "d": 0.0967,
+   "x": 0.7016,
+   "z": -0.5984,
+   "w": 0.0799,
+   "d": 0.0961,
    "baseY": 0.028,
-   "h": 0.2419,
+   "h": 0.1598,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3140,6 +3254,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 5,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -3210,17 +3325,17 @@
    ]
   },
   {
-   "index": 36,
+   "index": 37,
    "path": "src/core/charts/getVisualizationConfiguration.ts",
    "name": "getVisualizationConfiguration.ts",
    "dir": "src/core/charts",
    "loc": 47,
-   "x": 0.6232,
-   "z": -0.6075,
-   "w": 0.0591,
-   "d": 0.0714,
+   "x": 0.6243,
+   "z": -0.611,
+   "w": 0.059,
+   "d": 0.0709,
    "baseY": 0.028,
-   "h": 0.1938,
+   "h": 0.1312,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3236,6 +3351,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 3,
+   "existed": true,
    "floors": [
     {
      "name": "getVisualizationConfiguration",
@@ -3246,17 +3362,17 @@
    ]
   },
   {
-   "index": 37,
+   "index": 38,
    "path": "src/core/charts/processing/dimensionValidator.ts",
    "name": "dimensionValidator.ts",
    "dir": "src/core/charts/processing",
    "loc": 130,
-   "x": 0.5881,
-   "z": -0.7913,
-   "w": 0.1034,
-   "d": 0.125,
+   "x": 0.5892,
+   "z": -0.7936,
+   "w": 0.1033,
+   "d": 0.1242,
    "baseY": 0.042,
-   "h": 0.2958,
+   "h": 0.1917,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3272,6 +3388,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 25,
+   "existed": true,
    "floors": [
     {
      "name": "checkRequiredDimensionsMapped",
@@ -3318,17 +3435,17 @@
    ]
   },
   {
-   "index": 38,
+   "index": 39,
    "path": "src/core/charts/processing/mappingUiSchema.ts",
    "name": "mappingUiSchema.ts",
    "dir": "src/core/charts/processing",
    "loc": 254,
-   "x": 0.8734,
-   "z": -0.8037,
-   "w": 0.1477,
-   "d": 0.1785,
+   "x": 0.8741,
+   "z": -0.8059,
+   "w": 0.1476,
+   "d": 0.1774,
    "baseY": 0.042,
-   "h": 0.3976,
+   "h": 0.2521,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3344,6 +3461,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 33,
+   "existed": true,
    "floors": [
     {
      "name": "buildSchemaFieldPools",
@@ -3396,17 +3514,17 @@
    ]
   },
   {
-   "index": 39,
+   "index": 40,
    "path": "src/core/charts/processing/placeholders/createChart.ts",
    "name": "createChart.ts",
    "dir": "src/core/charts/processing/placeholders",
    "loc": 235,
-   "x": 0.5613,
-   "z": -0.9761,
-   "w": 0.1418,
-   "d": 0.1713,
+   "x": 0.5624,
+   "z": -0.9773,
+   "w": 0.1416,
+   "d": 0.1703,
    "baseY": 0.056,
-   "h": 0.384,
+   "h": 0.244,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3422,6 +3540,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 41,
+   "existed": true,
    "floors": [
     {
      "name": "escapeChartTitleForComponent",
@@ -3522,17 +3641,17 @@
    ]
   },
   {
-   "index": 40,
+   "index": 41,
    "path": "src/core/charts/processing/placeholders/createStructure.ts",
    "name": "createStructure.ts",
    "dir": "src/core/charts/processing/placeholders",
    "loc": 197,
-   "x": 0.7046,
-   "z": -0.9837,
-   "w": 0.1292,
-   "d": 0.1561,
+   "x": 0.7056,
+   "z": -0.9849,
+   "w": 0.129,
+   "d": 0.1551,
    "baseY": 0.056,
-   "h": 0.3549,
+   "h": 0.2268,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3548,6 +3667,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 24,
+   "existed": true,
    "floors": [
     {
      "name": "createStructuralPlaceholders",
@@ -3624,17 +3744,17 @@
    ]
   },
   {
-   "index": 41,
+   "index": 42,
    "path": "src/core/charts/processing/templateHTMLProcessor.ts",
    "name": "templateHTMLProcessor.ts",
    "dir": "src/core/charts/processing",
    "loc": 242,
-   "x": 0.7197,
-   "z": -0.7668,
-   "w": 0.144,
-   "d": 0.174,
+   "x": 0.7206,
+   "z": -0.7693,
+   "w": 0.1438,
+   "d": 0.1729,
    "baseY": 0.042,
-   "h": 0.3891,
+   "h": 0.247,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3650,6 +3770,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 28,
+   "existed": true,
    "floors": [
     {
      "name": "processHTMLTemplate",
@@ -3708,17 +3829,17 @@
    ]
   },
   {
-   "index": 42,
+   "index": 43,
    "path": "src/core/charts/processing/templateProcessor.ts",
    "name": "templateProcessor.ts",
    "dir": "src/core/charts/processing",
    "loc": 276,
-   "x": 0.8767,
-   "z": -0.9957,
-   "w": 0.1543,
-   "d": 0.1865,
+   "x": 0.8774,
+   "z": -0.9967,
+   "w": 0.1541,
+   "d": 0.1853,
    "baseY": 0.042,
-   "h": 0.4128,
+   "h": 0.2611,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3734,6 +3855,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 37,
+   "existed": true,
    "floors": [
     {
      "name": "generateXRVisualization",
@@ -3798,17 +3920,17 @@
    ]
   },
   {
-   "index": 43,
+   "index": 44,
    "path": "src/core/charts/settings/settingsAccessors.ts",
    "name": "settingsAccessors.ts",
    "dir": "src/core/charts/settings",
    "loc": 145,
-   "x": 1.1931,
-   "z": -0.8777,
-   "w": 0.1097,
-   "d": 0.1325,
+   "x": 1.1935,
+   "z": -0.8795,
+   "w": 0.1096,
+   "d": 0.1317,
    "baseY": 0.042,
-   "h": 0.3102,
+   "h": 0.2002,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3824,6 +3946,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "initializeSettingsAccessors",
@@ -3894,17 +4017,17 @@
    ]
   },
   {
-   "index": 44,
+   "index": 45,
    "path": "src/core/charts/settings/settingsFile.ts",
    "name": "settingsFile.ts",
    "dir": "src/core/charts/settings",
    "loc": 25,
-   "x": 1.1099,
-   "z": -0.905,
-   "w": 0.041,
-   "d": 0.0495,
+   "x": 1.1105,
+   "z": -0.9066,
+   "w": 0.0409,
+   "d": 0.0492,
    "baseY": 0.042,
-   "h": 0.1522,
+   "h": 0.1065,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3920,6 +4043,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 0,
+   "existed": true,
    "floors": [
     {
      "name": "getVisualizationConfigDirectory",
@@ -3936,17 +4060,17 @@
    ]
   },
   {
-   "index": 45,
+   "index": 46,
    "path": "src/core/charts/settings/settingsModel.ts",
    "name": "settingsModel.ts",
    "dir": "src/core/charts/settings",
    "loc": 151,
-   "x": 1.1943,
-   "z": -1.0212,
-   "w": 0.1121,
-   "d": 0.1354,
+   "x": 1.1947,
+   "z": -1.0221,
+   "w": 0.112,
+   "d": 0.1346,
    "baseY": 0.042,
-   "h": 0.3157,
+   "h": 0.2035,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3962,6 +4086,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 12,
+   "existed": true,
    "floors": [
     {
      "name": "isValidHexColor",
@@ -3972,17 +4097,17 @@
    ]
   },
   {
-   "index": 46,
+   "index": 47,
    "path": "src/core/charts/settings/settingsStorage.ts",
    "name": "settingsStorage.ts",
    "dir": "src/core/charts/settings",
    "loc": 182,
-   "x": 1.0685,
-   "z": -1.0141,
-   "w": 0.1238,
-   "d": 0.1496,
+   "x": 1.0691,
+   "z": -1.015,
+   "w": 0.1237,
+   "d": 0.1487,
    "baseY": 0.042,
-   "h": 0.3427,
+   "h": 0.2195,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -3998,6 +4123,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 20,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -4074,17 +4200,17 @@
    ]
   },
   {
-   "index": 47,
+   "index": 48,
    "path": "src/core/charts/templateCharts.ts",
    "name": "templateCharts.ts",
    "dir": "src/core/charts",
    "loc": 467,
-   "x": 1.0857,
-   "z": -0.6521,
-   "w": 0.2031,
-   "d": 0.2454,
+   "x": 1.0862,
+   "z": -0.6552,
+   "w": 0.2029,
+   "d": 0.2439,
    "baseY": 0.028,
-   "h": 0.5249,
+   "h": 0.3276,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -4100,6 +4226,7 @@
    "dependents": 0,
    "language": "TypeScript",
    "complexity": 29,
+   "existed": true,
    "floors": [
     {
      "name": "buildChartEntityHtml",
@@ -4110,17 +4237,17 @@
    ]
   },
   {
-   "index": 48,
+   "index": 49,
    "path": "src/core/charts/xrFieldModels.ts",
    "name": "xrFieldModels.ts",
    "dir": "src/core/charts",
    "loc": 32,
-   "x": 0.5621,
-   "z": -0.6146,
-   "w": 0.0474,
-   "d": 0.0572,
+   "x": 0.5632,
+   "z": -0.618,
+   "w": 0.0473,
+   "d": 0.0569,
    "baseY": 0.028,
-   "h": 0.1669,
+   "h": 0.1153,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -4135,20 +4262,21 @@
    "delta": null,
    "dependents": 0,
    "language": "TypeScript",
-   "complexity": 1
+   "complexity": 1,
+   "existed": true
   },
   {
-   "index": 49,
+   "index": 50,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/componentCore.js",
    "name": "componentCore.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 459,
-   "x": 0.0064,
-   "z": 0.8908,
-   "w": 0.2013,
-   "d": 0.2432,
+   "x": 0.0081,
+   "z": 0.8925,
+   "w": 0.2011,
+   "d": 0.2417,
    "baseY": 0.042,
-   "h": 0.5207,
+   "h": 0.3251,
    "touches": {
     "reads": 1,
     "writes": 0,
@@ -4166,6 +4294,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 95,
+   "existed": true,
    "floors": [
     {
      "name": "registerComponent",
@@ -4176,17 +4305,17 @@
    ]
   },
   {
-   "index": 50,
+   "index": 51,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/configAndStatus.js",
    "name": "configAndStatus.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 232,
-   "x": -0.0368,
-   "z": 0.4062,
-   "w": 0.1408,
-   "d": 0.1702,
+   "x": -0.0351,
+   "z": 0.4108,
+   "w": 0.1407,
+   "d": 0.1691,
    "baseY": 0.042,
-   "h": 0.3818,
+   "h": 0.2427,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -4202,6 +4331,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 40,
+   "existed": true,
    "floors": [
     {
      "name": "registerCodeXRDependencyGraphRuntime",
@@ -4212,38 +4342,40 @@
    ]
   },
   {
-   "index": 51,
+   "index": 52,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js",
    "name": "datasetProjection.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
-   "loc": 523,
-   "x": -0.0001,
-   "z": 0.6302,
-   "w": 0.2143,
-   "d": 0.2589,
+   "loc": 518,
+   "x": 0.0016,
+   "z": 0.6335,
+   "w": 0.2141,
+   "d": 0.2574,
    "baseY": 0.042,
-   "h": 0.5531,
+   "h": 0.3428,
    "touches": {
     "reads": 1,
-    "writes": 1,
+    "writes": 2,
     "searches": 1,
     "executes": 0
    },
    "firstStep": 12,
-   "lastStep": 16,
+   "lastStep": 29,
    "turns": [
     0,
-    1
+    1,
+    3
    ],
    "created": false,
    "deleted": false,
    "delta": {
-    "codeLines": 5,
+    "codeLines": 0,
     "complexity": 1
    },
    "dependents": 1,
    "language": "JavaScript",
    "complexity": 143,
+   "existed": true,
    "floors": [
     {
      "name": "getNormalVisualizationRoots",
@@ -4385,36 +4517,37 @@
     },
     {
      "name": "renderBudgetNotice",
-     "lineStart": 478,
-     "lineEnd": 482,
-     "bornStep": -1
+     "lineStart": 483,
+     "lineEnd": 483,
+     "bornStep": -1,
+     "diedStep": 29
     },
     {
      "name": "filteredDataset",
      "lineStart": 483,
-     "lineEnd": 510,
+     "lineEnd": 505,
      "bornStep": -1
     },
     {
      "name": "publishState",
-     "lineStart": 512,
-     "lineEnd": 533,
+     "lineStart": 507,
+     "lineEnd": 528,
      "bornStep": -1
     }
    ]
   },
   {
-   "index": 52,
+   "index": 53,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/edgeEncoding.js",
    "name": "edgeEncoding.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 89,
-   "x": 0.0835,
-   "z": 0.4404,
-   "w": 0.0842,
-   "d": 0.1018,
+   "x": 0.0852,
+   "z": 0.4448,
+   "w": 0.0841,
+   "d": 0.1012,
    "baseY": 0.042,
-   "h": 0.2517,
+   "h": 0.1655,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -4430,6 +4563,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 23,
+   "existed": true,
    "floors": [
     {
      "name": "intensityBucket",
@@ -4452,17 +4586,17 @@
    ]
   },
   {
-   "index": 53,
+   "index": 54,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/edgesAndHighlights.js",
    "name": "edgesAndHighlights.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 362,
-   "x": -0.2041,
-   "z": 0.6523,
-   "w": 0.1779,
-   "d": 0.2149,
+   "x": -0.2021,
+   "z": 0.6554,
+   "w": 0.1777,
+   "d": 0.2136,
    "baseY": 0.042,
-   "h": 0.4669,
+   "h": 0.2932,
    "touches": {
     "reads": 1,
     "writes": 0,
@@ -4480,6 +4614,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 80,
+   "existed": true,
    "floors": [
     {
      "name": "disposeEdgeBatches",
@@ -4580,17 +4715,17 @@
    ]
   },
   {
-   "index": 54,
+   "index": 55,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/flowAndAxes.js",
    "name": "flowAndAxes.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 315,
-   "x": -0.1978,
-   "z": 0.4354,
-   "w": 0.1654,
-   "d": 0.1998,
+   "x": -0.1959,
+   "z": 0.4398,
+   "w": 0.1652,
+   "d": 0.1986,
    "baseY": 0.042,
-   "h": 0.4382,
+   "h": 0.2762,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -4606,6 +4741,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 68,
+   "existed": true,
    "floors": [
     {
      "name": "ensureFlowLayer",
@@ -4676,17 +4812,17 @@
    ]
   },
   {
-   "index": 55,
+   "index": 56,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/scalesAndControls.js",
    "name": "scalesAndControls.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 497,
-   "x": 0.2198,
-   "z": 0.6275,
-   "w": 0.2098,
-   "d": 0.2534,
+   "x": 0.2213,
+   "z": 0.6308,
+   "w": 0.2095,
+   "d": 0.2519,
    "baseY": 0.042,
-   "h": 0.5402,
+   "h": 0.3366,
    "touches": {
     "reads": 1,
     "writes": 0,
@@ -4704,6 +4840,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 166,
+   "existed": true,
    "floors": [
     {
      "name": "openDirectory",
@@ -4822,17 +4959,17 @@
    ]
   },
   {
-   "index": 56,
+   "index": 57,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/tooltipsAndSelection.js",
    "name": "tooltipsAndSelection.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 464,
-   "x": -0.202,
-   "z": 0.89,
-   "w": 0.1999,
-   "d": 0.2415,
+   "x": -0.2001,
+   "z": 0.8917,
+   "w": 0.1997,
+   "d": 0.2401,
    "baseY": 0.042,
-   "h": 0.5233,
+   "h": 0.3266,
    "touches": {
     "reads": 3,
     "writes": 2,
@@ -4855,6 +4992,7 @@
    "dependents": 2,
    "language": "JavaScript",
    "complexity": 171,
+   "existed": true,
    "floors": [
     {
      "name": "selectionKey",
@@ -5033,17 +5171,17 @@
    ]
   },
   {
-   "index": 57,
+   "index": 58,
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime/viewLifecycle.js",
    "name": "viewLifecycle.js",
    "dir": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "loc": 469,
-   "x": 0.2167,
-   "z": 0.8867,
-   "w": 0.2035,
-   "d": 0.2459,
+   "x": 0.2182,
+   "z": 0.8884,
+   "w": 0.2033,
+   "d": 0.2445,
    "baseY": 0.042,
-   "h": 0.5259,
+   "h": 0.3282,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -5059,6 +5197,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 121,
+   "existed": true,
    "floors": [
     {
      "name": "renderCurrentGraphIfReady",
@@ -5237,17 +5376,17 @@
    ]
   },
   {
-   "index": 58,
+   "index": 59,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/declarativePipeline.js",
    "name": "declarativePipeline.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 547,
-   "x": 0.6492,
-   "z": 0.6186,
-   "w": 0.2204,
-   "d": 0.2664,
+   "x": 0.6502,
+   "z": 0.6219,
+   "w": 0.2202,
+   "d": 0.2648,
    "baseY": 0.042,
-   "h": 0.5648,
+   "h": 0.3512,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -5263,6 +5402,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 119,
+   "existed": true,
    "floors": [
     {
      "name": "ensureEvolutionRoot",
@@ -5453,17 +5593,17 @@
    ]
   },
   {
-   "index": 59,
+   "index": 60,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/frameApplication.js",
    "name": "frameApplication.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 274,
-   "x": 0.4543,
-   "z": 0.6589,
-   "w": 0.1537,
-   "d": 0.1857,
+   "x": 0.4555,
+   "z": 0.662,
+   "w": 0.1536,
+   "d": 0.1846,
    "baseY": 0.042,
-   "h": 0.4114,
+   "h": 0.2603,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -5479,6 +5619,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 78,
+   "existed": true,
    "floors": [
     {
      "name": "handleFrameApplied",
@@ -5591,17 +5732,17 @@
    ]
   },
   {
-   "index": 60,
+   "index": 61,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/framePlaybackEngine.js",
    "name": "framePlaybackEngine.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 355,
-   "x": 0.6714,
-   "z": 0.8676,
-   "w": 0.1761,
-   "d": 0.2127,
+   "x": 0.6724,
+   "z": 0.8695,
+   "w": 0.1759,
+   "d": 0.2115,
    "baseY": 0.042,
-   "h": 0.4628,
+   "h": 0.2907,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -5617,6 +5758,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 87,
+   "existed": true,
    "floors": [
     {
      "name": "bridgeUrl",
@@ -5693,17 +5835,17 @@
    ]
   },
   {
-   "index": 61,
+   "index": 62,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/offlineGitData.js",
    "name": "offlineGitData.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 167,
-   "x": 0.7341,
-   "z": 0.4044,
-   "w": 0.1183,
-   "d": 0.1429,
+   "x": 0.735,
+   "z": 0.4091,
+   "w": 0.1182,
+   "d": 0.1421,
    "baseY": 0.042,
-   "h": 0.33,
+   "h": 0.212,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -5719,6 +5861,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 59,
+   "existed": true,
    "floors": [
     {
      "name": "getOfflineGitData",
@@ -5777,17 +5920,17 @@
    ]
   },
   {
-   "index": 62,
+   "index": 63,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/overlayAndPanel.js",
    "name": "overlayAndPanel.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 267,
-   "x": 0.4553,
-   "z": 0.4649,
-   "w": 0.1516,
-   "d": 0.1832,
+   "x": 0.4566,
+   "z": 0.4692,
+   "w": 0.1515,
+   "d": 0.1821,
    "baseY": 0.042,
-   "h": 0.4066,
+   "h": 0.2574,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -5803,6 +5946,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 38,
+   "existed": true,
    "floors": [
     {
      "name": "ensurePlaybackOverlay",
@@ -5873,17 +6017,17 @@
    ]
   },
   {
-   "index": 63,
+   "index": 64,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/playbackControlsAndMessages.js",
    "name": "playbackControlsAndMessages.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 344,
-   "x": 0.4889,
-   "z": 0.8659,
-   "w": 0.1732,
-   "d": 0.2093,
+   "x": 0.4901,
+   "z": 0.8677,
+   "w": 0.173,
+   "d": 0.208,
    "baseY": 0.042,
-   "h": 0.4562,
+   "h": 0.2868,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -5899,6 +6043,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 112,
+   "existed": true,
    "floors": [
     {
      "name": "render",
@@ -6017,17 +6162,17 @@
    ]
   },
   {
-   "index": 64,
+   "index": 65,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/stateAndUiAtoms.js",
    "name": "stateAndUiAtoms.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 194,
-   "x": 0.6031,
-   "z": 0.3985,
-   "w": 0.1281,
-   "d": 0.1548,
+   "x": 0.6041,
+   "z": 0.4032,
+   "w": 0.128,
+   "d": 0.1539,
    "baseY": 0.042,
-   "h": 0.3525,
+   "h": 0.2253,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -6043,6 +6188,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 37,
+   "existed": true,
    "floors": [
     {
      "name": "registerCodeXRProjectEvolutionRuntime",
@@ -6053,17 +6199,17 @@
    ]
   },
   {
-   "index": 65,
+   "index": 66,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/timelineAndSources.js",
    "name": "timelineAndSources.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 448,
-   "x": 0.8667,
-   "z": 0.6055,
-   "w": 0.1988,
-   "d": 0.2401,
+   "x": 0.8675,
+   "z": 0.6089,
+   "w": 0.1985,
+   "d": 0.2387,
    "baseY": 0.042,
-   "h": 0.5149,
+   "h": 0.3216,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -6079,6 +6225,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 92,
+   "existed": true,
    "floors": [
     {
      "name": "unwrapPayload",
@@ -6245,17 +6392,17 @@
    ]
   },
   {
-   "index": 66,
+   "index": 67,
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime/transportAndRegistration.js",
    "name": "transportAndRegistration.js",
    "dir": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "loc": 378,
-   "x": 0.8583,
-   "z": 0.845,
-   "w": 0.1819,
-   "d": 0.2198,
+   "x": 0.8591,
+   "z": 0.8469,
+   "w": 0.1817,
+   "d": 0.2185,
    "baseY": 0.042,
-   "h": 0.4762,
+   "h": 0.2987,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -6271,6 +6418,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 86,
+   "existed": true,
    "floors": [
     {
      "name": "play",
@@ -6371,143 +6519,51 @@
    ]
   },
   {
-   "index": 67,
+   "index": 68,
    "path": "templates/components/livepanel/charts.js",
    "name": "charts.js",
    "dir": "templates/components/livepanel",
    "loc": 367,
-   "x": 1.4548,
-   "z": 0.4022,
-   "w": 0.1791,
-   "d": 0.2165,
+   "x": 1.455,
+   "z": 0.4069,
+   "w": 0.179,
+   "d": 0.2152,
    "baseY": 0.028,
-   "h": 0.4699,
+   "h": 0.2949,
    "touches": {
     "reads": 0,
-    "writes": 0,
+    "writes": 1,
     "searches": 0,
     "executes": 0
    },
-   "firstStep": -1,
-   "lastStep": -1,
-   "turns": [],
+   "firstStep": 31,
+   "lastStep": 31,
+   "turns": [
+    3
+   ],
    "created": false,
-   "deleted": false,
-   "delta": null,
+   "deleted": true,
+   "delta": {
+    "codeLines": -367,
+    "complexity": -54
+   },
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 54,
-   "floors": [
-    {
-     "name": "codexrSeriesClass",
-     "lineStart": 20,
-     "lineEnd": 22,
-     "bornStep": -1
-    },
-    {
-     "name": "(anonymous)",
-     "lineStart": 42,
-     "lineEnd": 46,
-     "bornStep": -1
-    },
-    {
-     "name": "codexrFormatShare",
-     "lineStart": 72,
-     "lineEnd": 77,
-     "bornStep": -1
-    },
-    {
-     "name": "codexrDefaultValueFormat",
-     "lineStart": 79,
-     "lineEnd": 81,
-     "bornStep": -1
-    },
-    {
-     "name": "constructor",
-     "lineStart": 90,
-     "lineEnd": 99,
-     "bornStep": -1
-    },
-    {
-     "name": "setData",
-     "lineStart": 101,
-     "lineEnd": 118,
-     "bornStep": -1
-    },
-    {
-     "name": "renderEmpty",
-     "lineStart": 120,
-     "lineEnd": 125,
-     "bornStep": -1
-    },
-    {
-     "name": "buildSvg",
-     "lineStart": 127,
-     "lineEnd": 183,
-     "bornStep": -1
-    },
-    {
-     "name": "buildLegend",
-     "lineStart": 185,
-     "lineEnd": 210,
-     "bornStep": -1
-    },
-    {
-     "name": "attachHover",
-     "lineStart": 212,
-     "lineEnd": 225,
-     "bornStep": -1
-    },
-    {
-     "name": "setHighlight",
-     "lineStart": 227,
-     "lineEnd": 231,
-     "bornStep": -1
-    },
-    {
-     "name": "constructor",
-     "lineStart": 240,
-     "lineEnd": 247,
-     "bornStep": -1
-    },
-    {
-     "name": "setData",
-     "lineStart": 249,
-     "lineEnd": 304,
-     "bornStep": -1
-    },
-    {
-     "name": "constructor",
-     "lineStart": 313,
-     "lineEnd": 320,
-     "bornStep": -1
-    },
-    {
-     "name": "setLabels",
-     "lineStart": 322,
-     "lineEnd": 325,
-     "bornStep": -1
-    },
-    {
-     "name": "setData",
-     "lineStart": 327,
-     "lineEnd": 406,
-     "bornStep": -1
-    }
-   ]
+   "existed": true
   },
   {
-   "index": 68,
+   "index": 69,
    "path": "templates/components/livepanel/dataTable.js",
    "name": "dataTable.js",
    "dir": "templates/components/livepanel",
    "loc": 303,
-   "x": 1.4463,
-   "z": 0.6179,
-   "w": 0.1621,
-   "d": 0.1958,
+   "x": 1.4464,
+   "z": 0.6212,
+   "w": 0.1619,
+   "d": 0.1946,
    "baseY": 0.028,
-   "h": 0.4306,
+   "h": 0.2716,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -6523,6 +6579,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 79,
+   "existed": true,
    "floors": [
     {
      "name": "escapeHtml",
@@ -6629,17 +6686,17 @@
    ]
   },
   {
-   "index": 69,
+   "index": 70,
    "path": "templates/components/livepanel/dependencySummaryPanel.js",
    "name": "dependencySummaryPanel.js",
    "dir": "templates/components/livepanel",
    "loc": 319,
-   "x": 1.2765,
-   "z": 0.6504,
-   "w": 0.1618,
-   "d": 0.1955,
+   "x": 1.2768,
+   "z": 0.6536,
+   "w": 0.1616,
+   "d": 0.1943,
    "baseY": 0.028,
-   "h": 0.4408,
+   "h": 0.2777,
    "touches": {
     "reads": 1,
     "writes": 1,
@@ -6660,6 +6717,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 59,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -6772,17 +6830,17 @@
    ]
   },
   {
-   "index": 70,
+   "index": 71,
    "path": "templates/components/livepanel/historicalPanel.js",
    "name": "historicalPanel.js",
    "dir": "templates/components/livepanel",
    "loc": 481,
-   "x": 1.2543,
-   "z": 0.4186,
-   "w": 0.2062,
-   "d": 0.2492,
+   "x": 1.2546,
+   "z": 0.4231,
+   "w": 0.206,
+   "d": 0.2477,
    "baseY": 0.028,
-   "h": 0.5321,
+   "h": 0.3318,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -6798,6 +6856,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 113,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -6928,17 +6987,17 @@
    ]
   },
   {
-   "index": 71,
+   "index": 72,
    "path": "templates/components/livepanel/panelShell.js",
    "name": "panelShell.js",
    "dir": "templates/components/livepanel",
    "loc": 250,
-   "x": 1.1145,
-   "z": 0.6412,
-   "w": 0.1465,
-   "d": 0.177,
+   "x": 1.115,
+   "z": 0.6444,
+   "w": 0.1463,
+   "d": 0.1759,
    "baseY": 0.028,
-   "h": 0.3948,
+   "h": 0.2504,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -6954,6 +7013,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 32,
+   "existed": true,
    "floors": [
     {
      "name": "getStoredTheme",
@@ -7036,17 +7096,17 @@
    ]
   },
   {
-   "index": 72,
+   "index": 73,
    "path": "templates/components/common/codexrCommonRuntime.js",
    "name": "codexrCommonRuntime.js",
    "dir": "templates/components/common",
    "loc": 689,
-   "x": 1.425,
-   "z": 0.9619,
-   "w": 0.2484,
-   "d": 0.3001,
+   "x": 1.4252,
+   "z": 0.9632,
+   "w": 0.2481,
+   "d": 0.2983,
    "baseY": 0.028,
-   "h": 0.629,
+   "h": 0.3893,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -7064,6 +7124,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 212,
+   "existed": true,
    "floors": [
     {
      "name": "registerCodeXRCommonRuntime",
@@ -7074,17 +7135,17 @@
    ]
   },
   {
-   "index": 73,
+   "index": 74,
    "path": "templates/components/common/codexrGitRefPickerRuntime.js",
    "name": "codexrGitRefPickerRuntime.js",
    "dir": "templates/components/common",
    "loc": 707,
-   "x": 1.1671,
-   "z": 0.9639,
-   "w": 0.2517,
-   "d": 0.3041,
+   "x": 1.1676,
+   "z": 0.9652,
+   "w": 0.2514,
+   "d": 0.3023,
    "baseY": 0.028,
-   "h": 0.6366,
+   "h": 0.3938,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -7100,6 +7161,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 250,
+   "existed": true,
    "floors": [
     {
      "name": "registerCodeXRGitRefPickerRuntime",
@@ -7110,17 +7172,17 @@
    ]
   },
   {
-   "index": 74,
+   "index": 75,
    "path": "test/analysis/activeAnalysesActions.test.cjs",
    "name": "activeAnalysesActions.test.cjs",
    "dir": "test/analysis",
    "loc": 202,
-   "x": -2.2345,
-   "z": 0.8068,
-   "w": 0.1309,
-   "d": 0.1581,
+   "x": -2.2318,
+   "z": 0.7996,
+   "w": 0.1307,
+   "d": 0.1572,
    "baseY": 0.014,
-   "h": 0.3589,
+   "h": 0.2291,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -7136,6 +7198,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 12,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -7212,17 +7275,17 @@
    ]
   },
   {
-   "index": 75,
+   "index": 76,
    "path": "test/analysis/activeAnalysesCommands.test.cjs",
    "name": "activeAnalysesCommands.test.cjs",
    "dir": "test/analysis",
    "loc": 401,
-   "x": -1.879,
-   "z": -0.8849,
-   "w": 0.1876,
-   "d": 0.2267,
+   "x": -1.8766,
+   "z": -0.8819,
+   "w": 0.1874,
+   "d": 0.2253,
    "baseY": 0.014,
-   "h": 0.4893,
+   "h": 0.3065,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -7238,6 +7301,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 11,
+   "existed": true,
    "floors": [
     {
      "name": "createRegistry",
@@ -7500,17 +7564,114 @@
    ]
   },
   {
-   "index": 76,
+   "index": 77,
+   "path": "test/analysis/activeAnalysesCore.test.cjs",
+   "name": "activeAnalysesCore.test.cjs",
+   "dir": "test/analysis",
+   "loc": 66,
+   "x": -0.4571,
+   "z": 0.8343,
+   "w": 0.0714,
+   "d": 0.0858,
+   "baseY": 0.014,
+   "h": 0.1481,
+   "touches": {
+    "reads": 0,
+    "writes": 0,
+    "searches": 0,
+    "executes": 0
+   },
+   "firstStep": -1,
+   "lastStep": -1,
+   "turns": [],
+   "created": false,
+   "deleted": false,
+   "delta": null,
+   "dependents": 0,
+   "language": "JavaScript",
+   "complexity": 1,
+   "existed": true,
+   "floors": [
+    {
+     "name": "session",
+     "lineStart": 11,
+     "lineEnd": 16,
+     "bornStep": -1
+    },
+    {
+     "name": "server",
+     "lineStart": 17,
+     "lineEnd": 17,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 19,
+     "lineEnd": 25,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 27,
+     "lineEnd": 41,
+     "bornStep": -1
+    },
+    {
+     "name": "getSession",
+     "lineStart": 50,
+     "lineEnd": 50,
+     "bornStep": -1
+    },
+    {
+     "name": "closeSession",
+     "lineStart": 51,
+     "lineEnd": 51,
+     "bornStep": -1
+    },
+    {
+     "name": "getServersByStatus",
+     "lineStart": 52,
+     "lineEnd": 52,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 54,
+     "lineEnd": 54,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 57,
+     "lineEnd": 57,
+     "bornStep": -1
+    },
+    {
+     "name": "getServersByStatus",
+     "lineStart": 62,
+     "lineEnd": 62,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 63,
+     "lineEnd": 63,
+     "bornStep": -1
+    }
+   ]
+  },
+  {
+   "index": 78,
    "path": "test/analysis/activeAnalysesPresentation.test.cjs",
    "name": "activeAnalysesPresentation.test.cjs",
    "dir": "test/analysis",
    "loc": 168,
-   "x": -2.2545,
-   "z": -0.6457,
-   "w": 0.1187,
-   "d": 0.1434,
+   "x": -2.2546,
+   "z": -0.8041,
+   "w": 0.1185,
+   "d": 0.1425,
    "baseY": 0.014,
-   "h": 0.3308,
+   "h": 0.2125,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -7526,6 +7687,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 15,
+   "existed": true,
    "floors": [
     {
      "name": "render",
@@ -7572,17 +7734,17 @@
    ]
   },
   {
-   "index": 77,
+   "index": 79,
    "path": "test/analysis/agentFlowCore.test.cjs",
    "name": "agentFlowCore.test.cjs",
    "dir": "test/analysis",
-   "loc": 445,
-   "x": -2.0797,
-   "z": 0.06,
-   "w": 0.1981,
-   "d": 0.2393,
+   "loc": 455,
+   "x": -2.0782,
+   "z": 0.0525,
+   "w": 0.2001,
+   "d": 0.2406,
    "baseY": 0.014,
-   "h": 0.5133,
+   "h": 0.3238,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -7598,6 +7760,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 34,
+   "existed": true,
    "floors": [
     {
      "name": "out",
@@ -7900,79 +8063,91 @@
      "bornStep": -1
     },
     {
-     "name": "line",
-     "lineStart": 413,
-     "lineEnd": 413,
+     "name": "(anonymous)",
+     "lineStart": 395,
+     "lineEnd": 395,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 418,
-     "lineEnd": 418,
+     "lineStart": 397,
+     "lineEnd": 397,
+     "bornStep": -1
+    },
+    {
+     "name": "line",
+     "lineStart": 423,
+     "lineEnd": 423,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 428,
+     "lineEnd": 428,
      "bornStep": -1
     },
     {
      "name": "waitFor",
-     "lineStart": 424,
-     "lineEnd": 430,
-     "bornStep": -1
-    },
-    {
-     "name": "(anonymous)",
-     "lineStart": 431,
-     "lineEnd": 431,
-     "bornStep": -1
-    },
-    {
-     "name": "(anonymous)",
-     "lineStart": 440,
+     "lineStart": 434,
      "lineEnd": 440,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 442,
-     "lineEnd": 442,
+     "lineStart": 441,
+     "lineEnd": 441,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 449,
-     "lineEnd": 449,
+     "lineStart": 450,
+     "lineEnd": 450,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 454,
-     "lineEnd": 454,
+     "lineStart": 452,
+     "lineEnd": 452,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 465,
-     "lineEnd": 465,
+     "lineStart": 459,
+     "lineEnd": 459,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 464,
+     "lineEnd": 464,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 475,
+     "lineEnd": 475,
      "bornStep": -1
     },
     {
      "name": "activate",
-     "lineStart": 467,
-     "lineEnd": 467,
+     "lineStart": 477,
+     "lineEnd": 477,
      "bornStep": -1
     }
    ]
   },
   {
-   "index": 78,
+   "index": 80,
    "path": "test/analysis/agentFlowFloors.test.cjs",
    "name": "agentFlowFloors.test.cjs",
    "dir": "test/analysis",
    "loc": 187,
-   "x": -2.258,
-   "z": -0.0126,
-   "w": 0.1256,
-   "d": 0.1518,
+   "x": -2.2581,
+   "z": -0.0149,
+   "w": 0.1255,
+   "d": 0.1509,
    "baseY": 0.014,
-   "h": 0.3468,
+   "h": 0.222,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -7988,6 +8163,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 4,
+   "existed": true,
    "floors": [
     {
      "name": "out",
@@ -8118,17 +8294,17 @@
    ]
   },
   {
-   "index": 79,
+   "index": 81,
    "path": "test/analysis/agentFlowRuntime.test.cjs",
    "name": "agentFlowRuntime.test.cjs",
    "dir": "test/analysis",
-   "loc": 483,
-   "x": -2.084,
-   "z": 0.314,
-   "w": 0.2067,
-   "d": 0.2497,
+   "loc": 521,
+   "x": -1.4979,
+   "z": 0.5724,
+   "w": 0.2147,
+   "d": 0.2582,
    "baseY": 0.014,
-   "h": 0.5331,
+   "h": 0.3437,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -8143,7 +8319,8 @@
    "delta": null,
    "dependents": 0,
    "language": "JavaScript",
-   "complexity": 13,
+   "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "clone",
@@ -8315,90 +8492,241 @@
     },
     {
      "name": "(anonymous)",
-     "lineStart": 343,
-     "lineEnd": 363,
+     "lineStart": 347,
+     "lineEnd": 367,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 365,
-     "lineEnd": 381,
+     "lineStart": 369,
+     "lineEnd": 385,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 386,
-     "lineEnd": 386,
+     "lineStart": 390,
+     "lineEnd": 390,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 394,
-     "lineEnd": 394,
+     "lineStart": 398,
+     "lineEnd": 398,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 415,
-     "lineEnd": 415,
+     "lineStart": 419,
+     "lineEnd": 419,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 417,
-     "lineEnd": 417,
+     "lineStart": 421,
+     "lineEnd": 421,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 423,
-     "lineEnd": 444,
+     "lineStart": 427,
+     "lineEnd": 448,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 446,
-     "lineEnd": 454,
-     "bornStep": -1
-    },
-    {
-     "name": "(anonymous)",
-     "lineStart": 458,
+     "lineStart": 450,
      "lineEnd": 458,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 468,
-     "lineEnd": 468,
+     "lineStart": 462,
+     "lineEnd": 462,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 480,
-     "lineEnd": 494,
+     "lineStart": 472,
+     "lineEnd": 472,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 496,
-     "lineEnd": 514,
+     "lineStart": 484,
+     "lineEnd": 498,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 500,
+     "lineEnd": 518,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 520,
+     "lineEnd": 529,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 531,
+     "lineEnd": 549,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 551,
+     "lineEnd": 556,
      "bornStep": -1
     }
    ]
   },
   {
-   "index": 80,
+   "index": 82,
+   "path": "test/analysis/agentFlowTimeline.test.cjs",
+   "name": "agentFlowTimeline.test.cjs",
+   "dir": "test/analysis",
+   "loc": 186,
+   "x": -2.2579,
+   "z": -0.175,
+   "w": 0.1251,
+   "d": 0.1505,
+   "baseY": 0.014,
+   "h": 0.2215,
+   "touches": {
+    "reads": 0,
+    "writes": 0,
+    "searches": 0,
+    "executes": 0
+   },
+   "firstStep": -1,
+   "lastStep": -1,
+   "turns": [],
+   "created": false,
+   "deleted": false,
+   "delta": null,
+   "dependents": 0,
+   "language": "JavaScript",
+   "complexity": 17,
+   "existed": true,
+   "floors": [
+    {
+     "name": "out",
+     "lineStart": 18,
+     "lineEnd": 18,
+     "bornStep": -1
+    },
+    {
+     "name": "runtime",
+     "lineStart": 29,
+     "lineEnd": 34,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 38,
+     "lineEnd": 71,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 73,
+     "lineEnd": 76,
+     "bornStep": -1
+    },
+    {
+     "name": "line",
+     "lineStart": 79,
+     "lineEnd": 79,
+     "bornStep": -1
+    },
+    {
+     "name": "bash",
+     "lineStart": 80,
+     "lineEnd": 80,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 86,
+     "lineEnd": 86,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 95,
+     "lineEnd": 110,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 119,
+     "lineEnd": 119,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 120,
+     "lineEnd": 120,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 131,
+     "lineEnd": 146,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 157,
+     "lineEnd": 157,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 163,
+     "lineEnd": 163,
+     "bornStep": -1
+    },
+    {
+     "name": "file",
+     "lineStart": 172,
+     "lineEnd": 172,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 182,
+     "lineEnd": 182,
+     "bornStep": -1
+    },
+    {
+     "name": "file",
+     "lineStart": 195,
+     "lineEnd": 195,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 200,
+     "lineEnd": 200,
+     "bornStep": -1
+    }
+   ]
+  },
+  {
+   "index": 83,
    "path": "test/analysis/analysisMessageRouter.test.cjs",
    "name": "analysisMessageRouter.test.cjs",
    "dir": "test/analysis",
    "loc": 132,
-   "x": -1.2036,
-   "z": -1.0707,
-   "w": 0.1043,
-   "d": 0.126,
+   "x": -1.0811,
+   "z": -1.0666,
+   "w": 0.1042,
+   "d": 0.1253,
    "baseY": 0.014,
-   "h": 0.2978,
+   "h": 0.1929,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -8414,6 +8742,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "withRouter",
@@ -8460,17 +8789,17 @@
    ]
   },
   {
-   "index": 81,
+   "index": 84,
    "path": "test/analysis/analysisModeLifecycleContract.test.cjs",
    "name": "analysisModeLifecycleContract.test.cjs",
    "dir": "test/analysis",
    "loc": 249,
-   "x": -1.2266,
-   "z": 0.8161,
-   "w": 0.1462,
-   "d": 0.1766,
+   "x": -1.225,
+   "z": 0.8088,
+   "w": 0.146,
+   "d": 0.1756,
    "baseY": 0.014,
-   "h": 0.3941,
+   "h": 0.25,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -8486,6 +8815,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 9,
+   "existed": true,
    "floors": [
     {
      "name": "error",
@@ -8628,17 +8958,17 @@
    ]
   },
   {
-   "index": 82,
+   "index": 85,
    "path": "test/analysis/analysisModeMegatest.test.cjs",
    "name": "analysisModeMegatest.test.cjs",
    "dir": "test/analysis",
    "loc": 913,
-   "x": -1.8228,
-   "z": -0.5312,
-   "w": 0.2871,
-   "d": 0.3469,
+   "x": -1.8205,
+   "z": -0.5304,
+   "w": 0.2868,
+   "d": 0.3448,
    "baseY": 0.014,
-   "h": 0.718,
+   "h": 0.4421,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -8654,6 +8984,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 72,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -8946,17 +9277,17 @@
    ]
   },
   {
-   "index": 83,
+   "index": 86,
    "path": "test/analysis/analysisNamespace.test.cjs",
    "name": "analysisNamespace.test.cjs",
    "dir": "test/analysis",
    "loc": 96,
-   "x": -0.4498,
-   "z": -0.3462,
-   "w": 0.0878,
-   "d": 0.1061,
+   "x": -0.449,
+   "z": -0.2224,
+   "w": 0.0877,
+   "d": 0.1054,
    "baseY": 0.014,
-   "h": 0.2598,
+   "h": 0.1704,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -8972,6 +9303,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 5,
+   "existed": true,
    "floors": [
     {
      "name": "collectMenuCommandIds",
@@ -9078,17 +9410,17 @@
    ]
   },
   {
-   "index": 84,
+   "index": 87,
    "path": "test/analysis/analysisOrchestratorDuplicate.test.cjs",
    "name": "analysisOrchestratorDuplicate.test.cjs",
    "dir": "test/analysis",
    "loc": 95,
-   "x": -0.45,
-   "z": -0.231,
-   "w": 0.0873,
-   "d": 0.1055,
+   "x": -0.4492,
+   "z": -0.1079,
+   "w": 0.0872,
+   "d": 0.1048,
    "baseY": 0.014,
-   "h": 0.2587,
+   "h": 0.1697,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9104,6 +9436,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "withOrchestrator",
@@ -9120,17 +9453,17 @@
    ]
   },
   {
-   "index": 85,
+   "index": 88,
    "path": "test/analysis/analysisPaths.test.cjs",
    "name": "analysisPaths.test.cjs",
    "dir": "test/analysis",
    "loc": 51,
-   "x": -0.6035,
-   "z": 0.96,
-   "w": 0.0619,
-   "d": 0.0747,
+   "x": -0.7516,
+   "z": 0.9519,
+   "w": 0.0618,
+   "d": 0.0743,
    "baseY": 0.014,
-   "h": 0.2002,
+   "h": 0.135,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9146,6 +9479,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 4,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -9174,17 +9508,17 @@
    ]
   },
   {
-   "index": 86,
+   "index": 89,
    "path": "test/analysis/analysisRefreshCoordinator.test.cjs",
    "name": "analysisRefreshCoordinator.test.cjs",
    "dir": "test/analysis",
    "loc": 274,
-   "x": -0.5955,
-   "z": 0.7765,
-   "w": 0.1537,
-   "d": 0.1857,
+   "x": -0.5945,
+   "z": 0.7695,
+   "w": 0.1536,
+   "d": 0.1846,
    "baseY": 0.014,
-   "h": 0.4114,
+   "h": 0.2603,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9200,6 +9534,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -9312,17 +9647,17 @@
    ]
   },
   {
-   "index": 87,
+   "index": 90,
    "path": "test/analysis/analysisServerCapabilities.test.cjs",
    "name": "analysisServerCapabilities.test.cjs",
    "dir": "test/analysis",
    "loc": 117,
-   "x": -0.6521,
-   "z": -1.0667,
-   "w": 0.0977,
-   "d": 0.1181,
+   "x": -0.5302,
+   "z": -1.0627,
+   "w": 0.0976,
+   "d": 0.1174,
    "baseY": 0.014,
-   "h": 0.2827,
+   "h": 0.1839,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9338,6 +9673,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 15,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -9408,17 +9744,17 @@
    ]
   },
   {
-   "index": 88,
+   "index": 91,
    "path": "test/analysis/analysisTreeBridge.test.cjs",
    "name": "analysisTreeBridge.test.cjs",
    "dir": "test/analysis",
    "loc": 25,
-   "x": -0.9481,
-   "z": 0.9474,
-   "w": 0.041,
-   "d": 0.0495,
+   "x": -1.1641,
+   "z": 0.9393,
+   "w": 0.0409,
+   "d": 0.0492,
    "baseY": 0.014,
-   "h": 0.1522,
+   "h": 0.1065,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9434,6 +9770,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 0,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -9450,17 +9787,17 @@
    ]
   },
   {
-   "index": 89,
+   "index": 92,
    "path": "test/analysis/analysisViewModes.test.cjs",
    "name": "analysisViewModes.test.cjs",
    "dir": "test/analysis",
    "loc": 38,
-   "x": -0.7368,
-   "z": 0.9542,
+   "x": -0.953,
+   "z": 0.9461,
    "w": 0.0523,
-   "d": 0.0632,
+   "d": 0.0628,
    "baseY": 0.014,
-   "h": 0.1783,
+   "h": 0.122,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9476,6 +9813,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -9498,17 +9836,17 @@
    ]
   },
   {
-   "index": 90,
+   "index": 93,
    "path": "test/analysis/audioPolicy.test.cjs",
    "name": "audioPolicy.test.cjs",
    "dir": "test/analysis",
    "loc": 126,
-   "x": -0.7597,
-   "z": -1.0691,
-   "w": 0.1017,
-   "d": 0.1229,
+   "x": -0.6377,
+   "z": -1.0651,
+   "w": 0.1016,
+   "d": 0.1222,
    "baseY": 0.014,
-   "h": 0.2919,
+   "h": 0.1894,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9524,6 +9862,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "walkFiles",
@@ -9570,17 +9909,17 @@
    ]
   },
   {
-   "index": 91,
+   "index": 94,
    "path": "test/analysis/babiaChartDimensionContract.test.cjs",
    "name": "babiaChartDimensionContract.test.cjs",
    "dir": "test/analysis",
    "loc": 74,
-   "x": -0.4556,
-   "z": 0.4195,
-   "w": 0.0761,
-   "d": 0.092,
+   "x": -0.4548,
+   "z": 0.5387,
+   "w": 0.076,
+   "d": 0.0914,
    "baseY": 0.014,
-   "h": 0.233,
+   "h": 0.1545,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9596,6 +9935,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -9618,17 +9958,17 @@
    ]
   },
   {
-   "index": 92,
+   "index": 95,
    "path": "test/analysis/backendScriptPath.test.cjs",
    "name": "backendScriptPath.test.cjs",
    "dir": "test/analysis",
    "loc": 89,
-   "x": -0.4516,
-   "z": -0.1178,
-   "w": 0.0842,
-   "d": 0.1018,
+   "x": -0.4508,
+   "z": 0.0046,
+   "w": 0.0841,
+   "d": 0.1012,
    "baseY": 0.014,
-   "h": 0.2517,
+   "h": 0.1655,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9644,6 +9984,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 3,
+   "existed": true,
    "floors": [
     {
      "name": "makeInstalledLayout",
@@ -9690,17 +10031,17 @@
    ]
   },
   {
-   "index": 93,
+   "index": 96,
    "path": "test/analysis/boatsWindowsGlow.test.cjs",
    "name": "boatsWindowsGlow.test.cjs",
    "dir": "test/analysis",
    "loc": 83,
-   "x": -0.4532,
-   "z": 0.2109,
-   "w": 0.0811,
-   "d": 0.098,
+   "x": -0.4523,
+   "z": 0.3313,
+   "w": 0.081,
+   "d": 0.0974,
    "baseY": 0.014,
-   "h": 0.2444,
+   "h": 0.1612,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9716,6 +10057,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 1,
+   "existed": true,
    "floors": [
     {
      "name": "out",
@@ -9780,17 +10122,17 @@
    ]
   },
   {
-   "index": 94,
+   "index": 97,
    "path": "test/analysis/chartTypeCommands.test.cjs",
    "name": "chartTypeCommands.test.cjs",
    "dir": "test/analysis",
    "loc": 73,
-   "x": -0.4559,
-   "z": 0.5206,
+   "x": -0.4551,
+   "z": 0.6392,
    "w": 0.0755,
-   "d": 0.0913,
+   "d": 0.0907,
    "baseY": 0.014,
-   "h": 0.2317,
+   "h": 0.1537,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9806,6 +10148,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 4,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -9816,17 +10159,17 @@
    ]
   },
   {
-   "index": 95,
+   "index": 98,
    "path": "test/analysis/chartTypeSettings.test.cjs",
    "name": "chartTypeSettings.test.cjs",
    "dir": "test/analysis",
    "loc": 205,
-   "x": -1.9562,
-   "z": 0.8074,
-   "w": 0.1319,
-   "d": 0.1594,
+   "x": -1.9538,
+   "z": 0.8002,
+   "w": 0.1318,
+   "d": 0.1584,
    "baseY": 0.014,
-   "h": 0.3613,
+   "h": 0.2305,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9842,6 +10185,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 17,
+   "existed": true,
    "floors": [
     {
      "name": "silenceConsole",
@@ -9966,17 +10310,78 @@
    ]
   },
   {
-   "index": 96,
+   "index": 99,
+   "path": "test/analysis/claudeSessionContinuity.test.cjs",
+   "name": "claudeSessionContinuity.test.cjs",
+   "dir": "test/analysis",
+   "loc": 49,
+   "x": -0.8206,
+   "z": 0.951,
+   "w": 0.0604,
+   "d": 0.0726,
+   "baseY": 0.014,
+   "h": 0.1331,
+   "touches": {
+    "reads": 0,
+    "writes": 0,
+    "searches": 0,
+    "executes": 0
+   },
+   "firstStep": -1,
+   "lastStep": -1,
+   "turns": [],
+   "created": false,
+   "deleted": false,
+   "delta": null,
+   "dependents": 0,
+   "language": "JavaScript",
+   "complexity": 1,
+   "existed": true,
+   "floors": [
+    {
+     "name": "(anonymous)",
+     "lineStart": 19,
+     "lineEnd": 27,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 29,
+     "lineEnd": 37,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 39,
+     "lineEnd": 46,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 50,
+     "lineEnd": 50,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 54,
+     "lineEnd": 54,
+     "bornStep": -1
+    }
+   ]
+  },
+  {
+   "index": 100,
    "path": "test/analysis/codexrCommonRuntime.test.cjs",
    "name": "codexrCommonRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 346,
-   "x": -0.7429,
-   "z": -0.8765,
-   "w": 0.1737,
-   "d": 0.2099,
+   "x": -0.7353,
+   "z": -0.8736,
+   "w": 0.1735,
+   "d": 0.2086,
    "baseY": 0.014,
-   "h": 0.4574,
+   "h": 0.2875,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -9992,6 +10397,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "createElement",
@@ -10080,17 +10486,17 @@
    ]
   },
   {
-   "index": 97,
+   "index": 101,
    "path": "test/analysis/codexrDebugRuntime.test.cjs",
    "name": "codexrDebugRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 131,
-   "x": -1.0917,
-   "z": -1.0704,
-   "w": 0.1039,
-   "d": 0.1255,
+   "x": -0.9693,
+   "z": -1.0664,
+   "w": 0.1038,
+   "d": 0.1247,
    "baseY": 0.014,
-   "h": 0.2968,
+   "h": 0.1923,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -10106,6 +10512,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 1,
+   "existed": true,
    "floors": [
     {
      "name": "log",
@@ -10218,17 +10625,17 @@
    ]
   },
   {
-   "index": 98,
+   "index": 102,
    "path": "test/analysis/codexrLogoRuntime.test.cjs",
    "name": "codexrLogoRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 286,
-   "x": -0.5937,
-   "z": 0.5792,
-   "w": 0.1572,
-   "d": 0.19,
+   "x": -0.5928,
+   "z": 0.5734,
+   "w": 0.1571,
+   "d": 0.1888,
    "baseY": 0.014,
-   "h": 0.4195,
+   "h": 0.265,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -10244,6 +10651,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 17,
+   "existed": true,
    "floors": [
     {
      "name": "createThreeStub",
@@ -10320,17 +10728,17 @@
    ]
   },
   {
-   "index": 99,
+   "index": 103,
    "path": "test/analysis/collaborationRuntime.test.cjs",
    "name": "collaborationRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 682,
-   "x": -0.8037,
-   "z": -0.287,
-   "w": 0.2471,
-   "d": 0.2985,
+   "x": -0.8025,
+   "z": -0.2876,
+   "w": 0.2468,
+   "d": 0.2967,
    "baseY": 0.014,
-   "h": 0.626,
+   "h": 0.3875,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -10346,6 +10754,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 22,
+   "existed": true,
    "floors": [
     {
      "name": "loadAvatarComponentDefinition",
@@ -10596,17 +11005,17 @@
    ]
   },
   {
-   "index": 100,
+   "index": 104,
    "path": "test/analysis/controllerViewMapSync.test.cjs",
    "name": "controllerViewMapSync.test.cjs",
    "dir": "test/analysis",
    "loc": 621,
-   "x": -0.8096,
-   "z": 0.014,
-   "w": 0.2354,
-   "d": 0.2844,
+   "x": -0.8084,
+   "z": 0.0116,
+   "w": 0.2351,
+   "d": 0.2827,
    "baseY": 0.014,
-   "h": 0.5992,
+   "h": 0.3716,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -10622,6 +11031,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 50,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -10860,17 +11270,17 @@
    ]
   },
   {
-   "index": 101,
+   "index": 105,
    "path": "test/analysis/crossPlatformOffline.test.cjs",
    "name": "crossPlatformOffline.test.cjs",
    "dir": "test/analysis",
    "loc": 273,
-   "x": -0.7569,
-   "z": 0.8204,
-   "w": 0.1534,
-   "d": 0.1854,
+   "x": -0.7558,
+   "z": 0.8132,
+   "w": 0.1533,
+   "d": 0.1843,
    "baseY": 0.014,
-   "h": 0.4107,
+   "h": 0.2599,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -10886,6 +11296,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 24,
+   "existed": true,
    "floors": [
     {
      "name": "out",
@@ -10998,17 +11409,17 @@
    ]
   },
   {
-   "index": 102,
+   "index": 106,
    "path": "test/analysis/dependencyFileScope.test.cjs",
    "name": "dependencyFileScope.test.cjs",
    "dir": "test/analysis",
    "loc": 193,
-   "x": -2.259,
-   "z": 0.4764,
-   "w": 0.1278,
-   "d": 0.1544,
+   "x": -2.2591,
+   "z": 0.4712,
+   "w": 0.1276,
+   "d": 0.1534,
    "baseY": 0.014,
-   "h": 0.3517,
+   "h": 0.2249,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -11024,6 +11435,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 9,
+   "existed": true,
    "floors": [
     {
      "name": "withService",
@@ -11100,17 +11512,17 @@
    ]
   },
   {
-   "index": 103,
+   "index": 107,
    "path": "test/analysis/dependencyGraph.test.cjs",
    "name": "dependencyGraph.test.cjs",
    "dir": "test/analysis",
    "loc": 1376,
-   "x": -1.1202,
-   "z": 0.2249,
-   "w": 0.3542,
-   "d": 0.428,
+   "x": -1.1187,
+   "z": 0.2212,
+   "w": 0.3539,
+   "d": 0.4254,
    "baseY": 0.014,
-   "h": 0.8723,
+   "h": 0.5336,
    "touches": {
     "reads": 2,
     "writes": 0,
@@ -11129,6 +11541,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 52,
+   "existed": true,
    "floors": [
     {
      "name": "read",
@@ -11601,17 +12014,17 @@
    ]
   },
   {
-   "index": 104,
+   "index": 108,
    "path": "test/analysis/dependencyGraphBridge.test.cjs",
    "name": "dependencyGraphBridge.test.cjs",
    "dir": "test/analysis",
    "loc": 444,
-   "x": -2.0796,
-   "z": -0.1886,
-   "w": 0.1978,
-   "d": 0.239,
+   "x": -2.077,
+   "z": -0.1961,
+   "w": 0.1976,
+   "d": 0.2376,
    "baseY": 0.014,
-   "h": 0.5128,
+   "h": 0.3204,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -11627,6 +12040,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "createMessageContext",
@@ -11739,17 +12153,17 @@
    ]
   },
   {
-   "index": 105,
+   "index": 109,
    "path": "test/analysis/dependencyGraphS13.test.cjs",
    "name": "dependencyGraphS13.test.cjs",
    "dir": "test/analysis",
    "loc": 139,
-   "x": -1.5424,
-   "z": -1.0725,
-   "w": 0.1072,
-   "d": 0.1296,
+   "x": -1.4195,
+   "z": -1.0684,
+   "w": 0.1071,
+   "d": 0.1288,
    "baseY": 0.014,
-   "h": 0.3045,
+   "h": 0.1969,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -11765,6 +12179,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "loadRuntime",
@@ -11925,17 +12340,17 @@
    ]
   },
   {
-   "index": 106,
+   "index": 110,
    "path": "test/analysis/devLaunchConfig.test.cjs",
    "name": "devLaunchConfig.test.cjs",
    "dir": "test/analysis",
    "loc": 63,
-   "x": -0.4589,
-   "z": 0.7158,
-   "w": 0.0696,
-   "d": 0.0841,
+   "x": -0.4581,
+   "z": 0.9285,
+   "w": 0.0695,
+   "d": 0.0836,
    "baseY": 0.014,
-   "h": 0.2181,
+   "h": 0.1456,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -11951,6 +12366,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 3,
+   "existed": true,
    "floors": [
     {
      "name": "readJson",
@@ -11997,17 +12413,17 @@
    ]
   },
   {
-   "index": 107,
+   "index": 111,
    "path": "test/analysis/dimensionMappingShared.test.cjs",
    "name": "dimensionMappingShared.test.cjs",
    "dir": "test/analysis",
    "loc": 78,
-   "x": -0.4545,
-   "z": 0.3167,
-   "w": 0.0784,
-   "d": 0.0947,
+   "x": -0.4537,
+   "z": 0.4365,
+   "w": 0.0783,
+   "d": 0.0941,
    "baseY": 0.014,
-   "h": 0.2382,
+   "h": 0.1575,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -12023,6 +12439,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -12045,17 +12462,17 @@
    ]
   },
   {
-   "index": 108,
+   "index": 112,
    "path": "test/analysis/dimensionValidator.test.cjs",
    "name": "dimensionValidator.test.cjs",
    "dir": "test/analysis",
    "loc": 88,
-   "x": -0.4518,
-   "z": -0.0069,
-   "w": 0.0837,
-   "d": 0.1011,
+   "x": -0.451,
+   "z": 0.1149,
+   "w": 0.0836,
+   "d": 0.1005,
    "baseY": 0.014,
-   "h": 0.2505,
+   "h": 0.1648,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -12071,6 +12488,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 6,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -12117,17 +12535,17 @@
    ]
   },
   {
-   "index": 109,
+   "index": 113,
    "path": "test/analysis/directoryAnalysisStartup.test.cjs",
    "name": "directoryAnalysisStartup.test.cjs",
    "dir": "test/analysis",
    "loc": 29,
-   "x": -0.7932,
-   "z": 0.9496,
+   "x": -1.0093,
+   "z": 0.9416,
    "w": 0.0447,
-   "d": 0.054,
+   "d": 0.0537,
    "baseY": 0.014,
-   "h": 0.1608,
+   "h": 0.1117,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -12143,6 +12561,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 1,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -12171,17 +12590,17 @@
    ]
   },
   {
-   "index": 110,
+   "index": 114,
    "path": "test/analysis/directoryLivePanelUi.test.cjs",
    "name": "directoryLivePanelUi.test.cjs",
    "dir": "test/analysis",
    "loc": 747,
-   "x": -1.2723,
-   "z": -0.6021,
-   "w": 0.2589,
-   "d": 0.3129,
+   "x": -1.2706,
+   "z": -0.6009,
+   "w": 0.2587,
+   "d": 0.311,
    "baseY": 0.014,
-   "h": 0.6533,
+   "h": 0.4037,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -12197,6 +12616,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 17,
+   "existed": true,
    "floors": [
     {
      "name": "readTemplate",
@@ -12477,17 +12897,17 @@
    ]
   },
   {
-   "index": 111,
+   "index": 115,
    "path": "test/analysis/directorySnapshotRuntime.test.cjs",
    "name": "directorySnapshotRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 29,
-   "x": -0.8457,
-   "z": 0.9496,
+   "x": -1.0619,
+   "z": 0.9416,
    "w": 0.0447,
-   "d": 0.054,
+   "d": 0.0537,
    "baseY": 0.014,
-   "h": 0.1608,
+   "h": 0.1117,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -12503,6 +12923,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 0,
+   "existed": true,
    "floors": [
     {
      "name": "createTempDir",
@@ -12531,17 +12952,17 @@
    ]
   },
   {
-   "index": 112,
+   "index": 116,
    "path": "test/analysis/domSceneTemplateContract.test.cjs",
    "name": "domSceneTemplateContract.test.cjs",
    "dir": "test/analysis",
    "loc": 254,
-   "x": -1.0718,
-   "z": 0.817,
-   "w": 0.1477,
-   "d": 0.1785,
+   "x": -1.0704,
+   "z": 0.8097,
+   "w": 0.1476,
+   "d": 0.1774,
    "baseY": 0.014,
-   "h": 0.3976,
+   "h": 0.2521,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -12557,6 +12978,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 21,
+   "existed": true,
    "floors": [
     {
      "name": "withoutHtmlComments",
@@ -12675,17 +13097,17 @@
    ]
   },
   {
-   "index": 113,
+   "index": 117,
    "path": "test/analysis/drillDownCore.test.cjs",
    "name": "drillDownCore.test.cjs",
    "dir": "test/analysis",
    "loc": 502,
-   "x": -1.7199,
-   "z": 0.5758,
-   "w": 0.2109,
-   "d": 0.2548,
+   "x": -1.9403,
+   "z": 0.57,
+   "w": 0.2106,
+   "d": 0.2532,
    "baseY": 0.014,
-   "h": 0.5427,
+   "h": 0.3381,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -12701,6 +13123,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 13,
+   "existed": true,
    "floors": [
     {
      "name": "out",
@@ -13035,17 +13458,17 @@
    ]
   },
   {
-   "index": 114,
+   "index": 118,
    "path": "test/analysis/drillDownRuntime.test.cjs",
    "name": "drillDownRuntime.test.cjs",
    "dir": "test/analysis",
-   "loc": 368,
-   "x": -1.1123,
-   "z": -0.8799,
-   "w": 0.1794,
-   "d": 0.2168,
+   "loc": 394,
+   "x": -1.6822,
+   "z": -0.8809,
+   "w": 0.1857,
+   "d": 0.2233,
    "baseY": 0.014,
-   "h": 0.4704,
+   "h": 0.3041,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -13060,7 +13483,8 @@
    "delta": null,
    "dependents": 0,
    "language": "JavaScript",
-   "complexity": 22,
+   "complexity": 24,
+   "existed": true,
    "floors": [
     {
      "name": "loadRuntime",
@@ -13195,121 +13619,139 @@
      "bornStep": -1
     },
     {
-     "name": "(anonymous)",
-     "lineStart": 213,
+     "name": "boatsWithPins",
+     "lineStart": 214,
      "lineEnd": 219,
      "bornStep": -1
     },
     {
+     "name": "getElementById",
+     "lineStart": 225,
+     "lineEnd": 225,
+     "bornStep": -1
+    },
+    {
+     "name": "mode",
+     "lineStart": 226,
+     "lineEnd": 226,
+     "bornStep": -1
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 244,
+     "lineEnd": 250,
+     "bornStep": -1
+    },
+    {
      "name": "manualTimers",
-     "lineStart": 222,
-     "lineEnd": 237,
+     "lineStart": 253,
+     "lineEnd": 268,
      "bornStep": -1
     },
     {
      "name": "fakeDocument",
-     "lineStart": 240,
-     "lineEnd": 260,
+     "lineStart": 271,
+     "lineEnd": 291,
      "bornStep": -1
     },
     {
      "name": "chartWithBuildings",
-     "lineStart": 262,
-     "lineEnd": 266,
+     "lineStart": 293,
+     "lineEnd": 297,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 268,
-     "lineEnd": 282,
+     "lineStart": 299,
+     "lineEnd": 313,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 284,
-     "lineEnd": 315,
+     "lineStart": 315,
+     "lineEnd": 346,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 322,
-     "lineEnd": 322,
+     "lineStart": 353,
+     "lineEnd": 353,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 333,
-     "lineEnd": 333,
+     "lineStart": 364,
+     "lineEnd": 364,
      "bornStep": -1
     },
     {
      "name": "stopPropagation",
-     "lineStart": 342,
-     "lineEnd": 342,
+     "lineStart": 373,
+     "lineEnd": 373,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 345,
-     "lineEnd": 345,
+     "lineStart": 376,
+     "lineEnd": 376,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 354,
-     "lineEnd": 369,
+     "lineStart": 385,
+     "lineEnd": 400,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 371,
-     "lineEnd": 377,
+     "lineStart": 402,
+     "lineEnd": 408,
      "bornStep": -1
     },
     {
      "name": "entity",
-     "lineStart": 380,
-     "lineEnd": 380,
+     "lineStart": 411,
+     "lineEnd": 411,
      "bornStep": -1
     },
     {
      "name": "plain",
-     "lineStart": 381,
-     "lineEnd": 381,
+     "lineStart": 412,
+     "lineEnd": 412,
      "bornStep": -1
     },
     {
      "name": "getState",
-     "lineStart": 388,
-     "lineEnd": 388,
+     "lineStart": 419,
+     "lineEnd": 419,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 396,
-     "lineEnd": 410,
+     "lineStart": 427,
+     "lineEnd": 441,
      "bornStep": -1
     },
     {
      "name": "(anonymous)",
-     "lineStart": 412,
-     "lineEnd": 418,
+     "lineStart": 443,
+     "lineEnd": 449,
      "bornStep": -1
     }
    ]
   },
   {
-   "index": 115,
+   "index": 119,
    "path": "test/analysis/embeddedRuntimeAssets.test.cjs",
    "name": "embeddedRuntimeAssets.test.cjs",
    "dir": "test/analysis",
    "loc": 55,
-   "x": -0.4614,
-   "z": 0.8992,
+   "x": -0.6097,
+   "z": 0.9535,
    "w": 0.0645,
-   "d": 0.078,
+   "d": 0.0775,
    "baseY": 0.014,
-   "h": 0.2064,
+   "h": 0.1387,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -13325,6 +13767,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -13341,17 +13784,17 @@
    ]
   },
   {
-   "index": 116,
+   "index": 120,
    "path": "test/analysis/executePythonResults.test.cjs",
    "name": "executePythonResults.test.cjs",
    "dir": "test/analysis",
    "loc": 301,
-   "x": -0.5916,
-   "z": -0.0263,
-   "w": 0.1615,
-   "d": 0.1951,
+   "x": -0.5906,
+   "z": -0.0285,
+   "w": 0.1613,
+   "d": 0.194,
    "baseY": 0.014,
-   "h": 0.4293,
+   "h": 0.2709,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -13367,6 +13810,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 17,
+   "existed": true,
    "floors": [
     {
      "name": "MARKERS",
@@ -13515,17 +13959,17 @@
    ]
   },
   {
-   "index": 117,
+   "index": 121,
    "path": "test/analysis/exportManifest.test.cjs",
    "name": "exportManifest.test.cjs",
    "dir": "test/analysis",
    "loc": 373,
-   "x": -1.3002,
-   "z": -0.8807,
-   "w": 0.1807,
-   "d": 0.2183,
+   "x": -1.1049,
+   "z": -0.8777,
+   "w": 0.1805,
+   "d": 0.217,
    "baseY": 0.014,
-   "h": 0.4734,
+   "h": 0.297,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -13541,6 +13985,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 9,
+   "existed": true,
    "floors": [
     {
      "name": "selectedModes",
@@ -13677,17 +14122,17 @@
    ]
   },
   {
-   "index": 118,
+   "index": 122,
    "path": "test/analysis/exportManifestSnapshot.test.cjs",
    "name": "exportManifestSnapshot.test.cjs",
    "dir": "test/analysis",
    "loc": 739,
-   "x": -1.0063,
-   "z": -0.6013,
-   "w": 0.2575,
-   "d": 0.3111,
+   "x": -1.0048,
+   "z": -0.6,
+   "w": 0.2572,
+   "d": 0.3093,
    "baseY": 0.014,
-   "h": 0.65,
+   "h": 0.4017,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -13703,6 +14148,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "selectedModes",
@@ -13833,17 +14279,17 @@
    ]
   },
   {
-   "index": 119,
+   "index": 123,
    "path": "test/analysis/exportPackageTransaction.test.cjs",
    "name": "exportPackageTransaction.test.cjs",
    "dir": "test/analysis",
    "loc": 127,
-   "x": -0.8695,
-   "z": -1.0694,
-   "w": 0.1021,
-   "d": 0.1234,
+   "x": -0.7474,
+   "z": -1.0653,
+   "w": 0.102,
+   "d": 0.1227,
    "baseY": 0.014,
-   "h": 0.2929,
+   "h": 0.19,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -13859,6 +14305,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 6,
+   "existed": true,
    "floors": [
     {
      "name": "makeRoot",
@@ -13899,17 +14346,17 @@
    ]
   },
   {
-   "index": 120,
+   "index": 124,
    "path": "test/analysis/exportPackageValidation.test.cjs",
    "name": "exportPackageValidation.test.cjs",
    "dir": "test/analysis",
    "loc": 107,
-   "x": -0.4471,
-   "z": -0.8188,
-   "w": 0.0931,
-   "d": 0.1125,
+   "x": -0.4463,
+   "z": -0.6922,
+   "w": 0.093,
+   "d": 0.1118,
    "baseY": 0.014,
-   "h": 0.2721,
+   "h": 0.1776,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -13925,6 +14372,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 5,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -13983,17 +14431,17 @@
    ]
   },
   {
-   "index": 121,
+   "index": 125,
    "path": "test/analysis/fileHashTrackerRuntime.test.cjs",
    "name": "fileHashTrackerRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 85,
-   "x": -0.4526,
-   "z": 0.1028,
+   "x": -0.4518,
+   "z": 0.2239,
    "w": 0.0821,
-   "d": 0.0992,
+   "d": 0.0987,
    "baseY": 0.014,
-   "h": 0.2469,
+   "h": 0.1627,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14009,6 +14457,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 0,
+   "existed": true,
    "floors": [
     {
      "name": "createTempDir",
@@ -14031,17 +14480,17 @@
    ]
   },
   {
-   "index": 122,
+   "index": 126,
    "path": "test/analysis/functionMetricsBridge.test.cjs",
    "name": "functionMetricsBridge.test.cjs",
    "dir": "test/analysis",
    "loc": 99,
-   "x": -0.4491,
-   "z": -0.5788,
-   "w": 0.0893,
-   "d": 0.1079,
+   "x": -0.4482,
+   "z": -0.4537,
+   "w": 0.0892,
+   "d": 0.1072,
    "baseY": 0.014,
-   "h": 0.2633,
+   "h": 0.1724,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14057,6 +14506,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -14157,17 +14607,17 @@
    ]
   },
   {
-   "index": 123,
+   "index": 127,
    "path": "test/analysis/gitAnalysisShared.test.cjs",
    "name": "gitAnalysisShared.test.cjs",
    "dir": "test/analysis",
    "loc": 69,
-   "x": -0.4571,
-   "z": 0.62,
-   "w": 0.0732,
-   "d": 0.0885,
+   "x": -0.4563,
+   "z": 0.738,
+   "w": 0.0731,
+   "d": 0.0879,
    "baseY": 0.014,
-   "h": 0.2264,
+   "h": 0.1505,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14183,6 +14633,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 0,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -14211,17 +14662,17 @@
    ]
   },
   {
-   "index": 124,
+   "index": 128,
    "path": "test/analysis/gitExportPreflight.test.cjs",
    "name": "gitExportPreflight.test.cjs",
    "dir": "test/analysis",
    "loc": 62,
-   "x": -0.4592,
-   "z": 0.809,
-   "w": 0.069,
-   "d": 0.0834,
+   "x": -0.5351,
+   "z": 0.9562,
+   "w": 0.0689,
+   "d": 0.0829,
    "baseY": 0.014,
-   "h": 0.2167,
+   "h": 0.1448,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14237,6 +14688,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 4,
+   "existed": true,
    "floors": [
     {
      "name": "runGit",
@@ -14271,17 +14723,17 @@
    ]
   },
   {
-   "index": 125,
+   "index": 129,
    "path": "test/analysis/gitHistoryServices.test.cjs",
    "name": "gitHistoryServices.test.cjs",
    "dir": "test/analysis",
    "loc": 1437,
-   "x": -1.1162,
-   "z": -0.2174,
-   "w": 0.3622,
-   "d": 0.4376,
+   "x": -1.1147,
+   "z": -0.2185,
+   "w": 0.3618,
+   "d": 0.435,
    "baseY": 0.014,
-   "h": 0.8906,
+   "h": 0.5444,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14297,6 +14749,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 87,
+   "existed": true,
    "floors": [
     {
      "name": "runGit",
@@ -14619,17 +15072,17 @@
    ]
   },
   {
-   "index": 126,
+   "index": 130,
    "path": "test/analysis/gitListReferences.test.cjs",
    "name": "gitListReferences.test.cjs",
    "dir": "test/analysis",
    "loc": 143,
-   "x": -1.6583,
-   "z": -1.0735,
-   "w": 0.1089,
-   "d": 0.1315,
+   "x": -1.5353,
+   "z": -1.0694,
+   "w": 0.1088,
+   "d": 0.1308,
    "baseY": 0.014,
-   "h": 0.3083,
+   "h": 0.1991,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14645,6 +15098,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "sha",
@@ -14697,17 +15151,17 @@
    ]
   },
   {
-   "index": 127,
+   "index": 131,
    "path": "test/analysis/gitMaterializeDirectory.test.cjs",
    "name": "gitMaterializeDirectory.test.cjs",
    "dir": "test/analysis",
    "loc": 326,
-   "x": -0.5882,
-   "z": -0.4444,
-   "w": 0.1684,
-   "d": 0.2035,
+   "x": -0.5872,
+   "z": -0.4441,
+   "w": 0.1682,
+   "d": 0.2022,
    "baseY": 0.014,
-   "h": 0.4451,
+   "h": 0.2803,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14723,6 +15177,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 21,
+   "existed": true,
    "floors": [
     {
      "name": "blobOf",
@@ -14883,17 +15338,17 @@
    ]
   },
   {
-   "index": 128,
+   "index": 132,
    "path": "test/analysis/gitRefPickerRuntime.test.cjs",
    "name": "gitRefPickerRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 315,
-   "x": -0.5897,
-   "z": -0.2333,
-   "w": 0.1654,
-   "d": 0.1998,
+   "x": -0.5887,
+   "z": -0.2342,
+   "w": 0.1652,
+   "d": 0.1986,
    "baseY": 0.014,
-   "h": 0.4382,
+   "h": 0.2762,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -14909,6 +15364,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 16,
+   "existed": true,
    "floors": [
     {
      "name": "makeElement",
@@ -15075,17 +15531,17 @@
    ]
   },
   {
-   "index": 129,
+   "index": 133,
    "path": "test/analysis/gitRevisionExportPhases.test.cjs",
    "name": "gitRevisionExportPhases.test.cjs",
    "dir": "test/analysis",
    "loc": 291,
-   "x": -0.593,
-   "z": 0.3789,
-   "w": 0.1587,
-   "d": 0.1917,
+   "x": -0.5921,
+   "z": 0.3742,
+   "w": 0.1585,
+   "d": 0.1906,
    "baseY": 0.014,
-   "h": 0.4228,
+   "h": 0.267,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -15101,6 +15557,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 11,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -15243,17 +15700,17 @@
    ]
   },
   {
-   "index": 130,
+   "index": 134,
    "path": "test/analysis/gitRevisionExporter.test.cjs",
    "name": "gitRevisionExporter.test.cjs",
    "dir": "test/analysis",
    "loc": 763,
-   "x": -1.5406,
-   "z": -0.6039,
-   "w": 0.2618,
-   "d": 0.3163,
+   "x": -1.5386,
+   "z": -0.6026,
+   "w": 0.2615,
+   "d": 0.3144,
    "baseY": 0.014,
-   "h": 0.6598,
+   "h": 0.4076,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -15269,6 +15726,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 25,
+   "existed": true,
    "floors": [
     {
      "name": "loadGitRepositoryService",
@@ -15627,17 +16085,17 @@
    ]
   },
   {
-   "index": 131,
+   "index": 135,
    "path": "test/analysis/gitTimeline.test.cjs",
    "name": "gitTimeline.test.cjs",
    "dir": "test/analysis",
    "loc": 190,
-   "x": -2.2585,
-   "z": 0.1493,
-   "w": 0.1267,
-   "d": 0.1531,
+   "x": -2.2586,
+   "z": 0.146,
+   "w": 0.1266,
+   "d": 0.1522,
    "baseY": 0.014,
-   "h": 0.3493,
+   "h": 0.2234,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -15653,6 +16111,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 8,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -15777,17 +16236,17 @@
    ]
   },
   {
-   "index": 132,
+   "index": 136,
    "path": "test/analysis/guideScreenRuntime.test.cjs",
    "name": "guideScreenRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 225,
-   "x": -1.6717,
-   "z": 0.8115,
-   "w": 0.1386,
-   "d": 0.1674,
+   "x": -1.6695,
+   "z": 0.8042,
+   "w": 0.1384,
+   "d": 0.1664,
    "baseY": 0.014,
-   "h": 0.3766,
+   "h": 0.2396,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -15803,6 +16262,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 16,
+   "existed": true,
    "floors": [
     {
      "name": "read",
@@ -15915,17 +16375,17 @@
    ]
   },
   {
-   "index": 133,
+   "index": 137,
    "path": "test/analysis/historicalComparison.test.cjs",
    "name": "historicalComparison.test.cjs",
    "dir": "test/analysis",
    "loc": 1165,
-   "x": -1.4678,
-   "z": 0.2124,
-   "w": 0.3253,
-   "d": 0.3931,
+   "x": -1.4659,
+   "z": 0.2087,
+   "w": 0.325,
+   "d": 0.3907,
    "baseY": 0.014,
-   "h": 0.8059,
+   "h": 0.4942,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -15941,6 +16401,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 55,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -16155,17 +16616,17 @@
    ]
   },
   {
-   "index": 134,
+   "index": 138,
    "path": "test/analysis/historicalComparisonRuntime.test.cjs",
    "name": "historicalComparisonRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 147,
-   "x": -1.893,
-   "z": -1.0744,
-   "w": 0.1105,
-   "d": 0.1335,
+   "x": -1.7697,
+   "z": -1.0704,
+   "w": 0.1104,
+   "d": 0.1327,
    "baseY": 0.014,
-   "h": 0.312,
+   "h": 0.2013,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16181,6 +16642,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "loadRuntime",
@@ -16221,17 +16683,17 @@
    ]
   },
   {
-   "index": 135,
+   "index": 139,
    "path": "test/analysis/historicalStaysCorrect.test.cjs",
    "name": "historicalStaysCorrect.test.cjs",
    "dir": "test/analysis",
    "loc": 203,
-   "x": -2.0956,
-   "z": 0.807,
-   "w": 0.1312,
-   "d": 0.1586,
+   "x": -2.093,
+   "z": 0.7998,
+   "w": 0.1311,
+   "d": 0.1576,
    "baseY": 0.014,
-   "h": 0.3597,
+   "h": 0.2296,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16247,6 +16709,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -16341,17 +16804,17 @@
    ]
   },
   {
-   "index": 136,
+   "index": 140,
    "path": "test/analysis/immersiveRigRuntime.test.cjs",
    "name": "immersiveRigRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 496,
-   "x": -1.938,
-   "z": 0.575,
-   "w": 0.2095,
-   "d": 0.2532,
+   "x": -2.0828,
+   "z": 0.3081,
+   "w": 0.2093,
+   "d": 0.2517,
    "baseY": 0.014,
-   "h": 0.5397,
+   "h": 0.3363,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16367,6 +16830,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 25,
+   "existed": true,
    "floors": [
     {
      "name": "vec3",
@@ -16587,17 +17051,17 @@
    ]
   },
   {
-   "index": 137,
+   "index": 141,
    "path": "test/analysis/jobRunner.test.cjs",
    "name": "jobRunner.test.cjs",
    "dir": "test/analysis",
    "loc": 144,
-   "x": -1.7752,
-   "z": -1.0737,
-   "w": 0.1093,
-   "d": 0.132,
+   "x": -1.6521,
+   "z": -1.0696,
+   "w": 0.1092,
+   "d": 0.1312,
    "baseY": 0.014,
-   "h": 0.3093,
+   "h": 0.1997,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16613,6 +17077,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 8,
+   "existed": true,
    "floors": [
     {
      "name": "withRunner",
@@ -16683,17 +17148,17 @@
    ]
   },
   {
-   "index": 138,
+   "index": 142,
    "path": "test/analysis/launchTransaction.test.cjs",
    "name": "launchTransaction.test.cjs",
    "dir": "test/analysis",
    "loc": 392,
-   "x": -1.4911,
-   "z": -0.8835,
-   "w": 0.1854,
-   "d": 0.224,
+   "x": -1.2956,
+   "z": -0.8806,
+   "w": 0.1852,
+   "d": 0.2227,
    "baseY": 0.014,
-   "h": 0.4843,
+   "h": 0.3035,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16709,6 +17174,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 7,
+   "existed": true,
    "floors": [
     {
      "name": "silenceConsole",
@@ -16827,17 +17293,17 @@
    ]
   },
   {
-   "index": 139,
+   "index": 143,
    "path": "test/analysis/launcherClosures.test.cjs",
    "name": "launcherClosures.test.cjs",
    "dir": "test/analysis",
    "loc": 133,
-   "x": -1.4285,
-   "z": -1.071,
-   "w": 0.1047,
-   "d": 0.1265,
+   "x": -1.3058,
+   "z": -1.0669,
+   "w": 0.1046,
+   "d": 0.1258,
    "baseY": 0.014,
-   "h": 0.2988,
+   "h": 0.1935,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16853,6 +17319,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 10,
+   "existed": true,
    "floors": [
     {
      "name": "withLaunchers",
@@ -16881,17 +17348,17 @@
    ]
   },
   {
-   "index": 140,
+   "index": 144,
    "path": "test/analysis/liveChannelRuntime.test.cjs",
    "name": "liveChannelRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 130,
-   "x": -0.9802,
-   "z": -1.0702,
-   "w": 0.1034,
-   "d": 0.125,
+   "x": -0.8579,
+   "z": -1.0661,
+   "w": 0.1033,
+   "d": 0.1242,
    "baseY": 0.014,
-   "h": 0.2958,
+   "h": 0.1917,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16907,6 +17374,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 2,
+   "existed": true,
    "floors": [
     {
      "name": "loadRuntime",
@@ -16965,17 +17433,17 @@
    ]
   },
   {
-   "index": 141,
+   "index": 145,
    "path": "test/analysis/livePanelBundle.test.cjs",
    "name": "livePanelBundle.test.cjs",
    "dir": "test/analysis",
    "loc": 104,
-   "x": -0.4478,
-   "z": -0.6977,
-   "w": 0.0917,
-   "d": 0.1108,
+   "x": -0.447,
+   "z": -0.5718,
+   "w": 0.0916,
+   "d": 0.1101,
    "baseY": 0.014,
-   "h": 0.2688,
+   "h": 0.1757,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -16991,6 +17459,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 8,
+   "existed": true,
    "floors": [
     {
      "name": "readSharedParts",
@@ -17037,17 +17506,17 @@
    ]
   },
   {
-   "index": 142,
+   "index": 146,
    "path": "test/analysis/livePanelDomIntegration.test.cjs",
    "name": "livePanelDomIntegration.test.cjs",
    "dir": "test/analysis",
    "loc": 226,
-   "x": -1.5251,
-   "z": 0.8117,
-   "w": 0.1389,
-   "d": 0.1678,
+   "x": -1.5231,
+   "z": 0.8044,
+   "w": 0.1387,
+   "d": 0.1668,
    "baseY": 0.014,
-   "h": 0.3773,
+   "h": 0.24,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -17063,6 +17532,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 11,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -17157,17 +17627,17 @@
    ]
   },
   {
-   "index": 143,
+   "index": 147,
    "path": "test/analysis/livePanelHistorical.test.cjs",
    "name": "livePanelHistorical.test.cjs",
    "dir": "test/analysis",
    "loc": 161,
-   "x": -2.2532,
-   "z": -0.9475,
-   "w": 0.116,
-   "d": 0.1402,
+   "x": -2.1295,
+   "z": -1.0737,
+   "w": 0.1159,
+   "d": 0.1393,
    "baseY": 0.014,
-   "h": 0.3247,
+   "h": 0.2088,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -17183,6 +17653,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 21,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -17253,17 +17724,17 @@
    ]
   },
   {
-   "index": 144,
+   "index": 148,
    "path": "test/analysis/livePanelHistoricalCancel.test.cjs",
    "name": "livePanelHistoricalCancel.test.cjs",
    "dir": "test/analysis",
    "loc": 426,
-   "x": -2.0774,
-   "z": -0.6786,
-   "w": 0.1936,
-   "d": 0.2339,
+   "x": -2.0749,
+   "z": -0.6831,
+   "w": 0.1934,
+   "d": 0.2325,
    "baseY": 0.014,
-   "h": 0.5031,
+   "h": 0.3146,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -17279,6 +17750,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 17,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -17451,17 +17923,17 @@
    ]
   },
   {
-   "index": 145,
+   "index": 149,
    "path": "test/analysis/livePanelLiveChannel.test.cjs",
    "name": "livePanelLiveChannel.test.cjs",
    "dir": "test/analysis",
    "loc": 193,
-   "x": -2.259,
-   "z": 0.3125,
-   "w": 0.1278,
-   "d": 0.1544,
+   "x": -2.2591,
+   "z": 0.3083,
+   "w": 0.1276,
+   "d": 0.1534,
    "baseY": 0.014,
-   "h": 0.3517,
+   "h": 0.2249,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -17477,6 +17949,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 3,
+   "existed": true,
    "floors": [
     {
      "name": "readBundle",
@@ -17589,17 +18062,17 @@
    ]
   },
   {
-   "index": 146,
+   "index": 150,
    "path": "test/analysis/liveReloadClient.test.cjs",
    "name": "liveReloadClient.test.cjs",
    "dir": "test/analysis",
    "loc": 230,
-   "x": -1.3777,
-   "z": 0.8124,
-   "w": 0.1402,
-   "d": 0.1694,
+   "x": -1.3759,
+   "z": 0.8052,
+   "w": 0.14,
+   "d": 0.1684,
    "baseY": 0.014,
-   "h": 0.3803,
+   "h": 0.2418,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -17615,6 +18088,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "createDataEntity",
@@ -17709,17 +18183,17 @@
    ]
   },
   {
-   "index": 147,
+   "index": 151,
    "path": "test/analysis/offlineHistoricalDelta.test.cjs",
    "name": "offlineHistoricalDelta.test.cjs",
    "dir": "test/analysis",
    "loc": 581,
-   "x": -0.8136,
-   "z": 0.3031,
-   "w": 0.2274,
-   "d": 0.2748,
+   "x": -0.8123,
+   "z": 0.2989,
+   "w": 0.2272,
+   "d": 0.2732,
    "baseY": 0.014,
-   "h": 0.5808,
+   "h": 0.3607,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -17735,6 +18209,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 45,
+   "existed": true,
    "floors": [
     {
      "name": "loadExtensionDelta",
@@ -17901,17 +18376,17 @@
    ]
   },
   {
-   "index": 148,
+   "index": 152,
    "path": "test/analysis/pointerPolicyRuntime.test.cjs",
    "name": "pointerPolicyRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 428,
-   "x": -2.0777,
-   "z": -0.4349,
-   "w": 0.1941,
-   "d": 0.2345,
+   "x": -2.0751,
+   "z": -0.4409,
+   "w": 0.1939,
+   "d": 0.2331,
    "baseY": 0.014,
-   "h": 0.5042,
+   "h": 0.3153,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -17927,6 +18402,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 17,
+   "existed": true,
    "floors": [
     {
      "name": "mockEntity",
@@ -18069,17 +18545,17 @@
    ]
   },
   {
-   "index": 149,
+   "index": 153,
    "path": "test/analysis/profileConfigurationCommands.test.cjs",
    "name": "profileConfigurationCommands.test.cjs",
    "dir": "test/analysis",
    "loc": 186,
-   "x": -2.2578,
-   "z": -0.1737,
-   "w": 0.1253,
-   "d": 0.1514,
+   "x": -2.2579,
+   "z": -0.3349,
+   "w": 0.1251,
+   "d": 0.1505,
    "baseY": 0.014,
-   "h": 0.346,
+   "h": 0.2215,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18095,6 +18571,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 4,
+   "existed": true,
    "floors": [
     {
      "name": "withProfileCommands",
@@ -18147,17 +18624,17 @@
    ]
   },
   {
-   "index": 150,
+   "index": 154,
    "path": "test/analysis/projectEvolutionRuntime.test.cjs",
    "name": "projectEvolutionRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 561,
-   "x": -1.0468,
-   "z": 0.5833,
-   "w": 0.2233,
-   "d": 0.2699,
+   "x": -1.0453,
+   "z": 0.5775,
+   "w": 0.2231,
+   "d": 0.2682,
    "baseY": 0.014,
-   "h": 0.5715,
+   "h": 0.3552,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18173,6 +18650,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 30,
+   "existed": true,
    "floors": [
     {
      "name": "loadRuntime",
@@ -18387,17 +18865,17 @@
    ]
   },
   {
-   "index": 151,
+   "index": 155,
    "path": "test/analysis/pythonStderrProgress.test.cjs",
    "name": "pythonStderrProgress.test.cjs",
    "dir": "test/analysis",
    "loc": 133,
-   "x": -1.316,
-   "z": -1.071,
-   "w": 0.1047,
-   "d": 0.1265,
+   "x": -1.1934,
+   "z": -1.0669,
+   "w": 0.1046,
+   "d": 0.1258,
    "baseY": 0.014,
-   "h": 0.2988,
+   "h": 0.1935,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18413,6 +18891,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 3,
+   "existed": true,
    "floors": [
     {
      "name": "writeFakeBackend",
@@ -18447,17 +18926,17 @@
    ]
   },
   {
-   "index": 152,
+   "index": 156,
    "path": "test/analysis/pythonStderrStream.test.cjs",
    "name": "pythonStderrStream.test.cjs",
    "dir": "test/analysis",
    "loc": 49,
-   "x": -0.6726,
-   "z": 0.9592,
-   "w": 0.0605,
-   "d": 0.0731,
+   "x": -0.8889,
+   "z": 0.951,
+   "w": 0.0604,
+   "d": 0.0726,
    "baseY": 0.014,
-   "h": 0.1971,
+   "h": 0.1331,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18473,6 +18952,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 1,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -18507,17 +18987,17 @@
    ]
   },
   {
-   "index": 153,
+   "index": 157,
    "path": "test/analysis/reanalysisArchitecture.test.cjs",
    "name": "reanalysisArchitecture.test.cjs",
    "dir": "test/analysis",
    "loc": 163,
-   "x": -2.2536,
-   "z": -0.7974,
-   "w": 0.1168,
-   "d": 0.1411,
+   "x": -2.2537,
+   "z": -0.9549,
+   "w": 0.1166,
+   "d": 0.1402,
    "baseY": 0.014,
-   "h": 0.3265,
+   "h": 0.2099,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18533,6 +19013,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 12,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -18591,17 +19072,17 @@
    ]
   },
   {
-   "index": 154,
+   "index": 158,
    "path": "test/analysis/roomAndGuideAssets.test.cjs",
    "name": "roomAndGuideAssets.test.cjs",
    "dir": "test/analysis",
    "loc": 109,
-   "x": -0.4467,
-   "z": -0.9414,
-   "w": 0.0941,
-   "d": 0.1136,
+   "x": -0.4458,
+   "z": -0.814,
+   "w": 0.094,
+   "d": 0.113,
    "baseY": 0.014,
-   "h": 0.2743,
+   "h": 0.1789,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18617,6 +19098,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 1,
+   "existed": true,
    "floors": [
     {
      "name": "tempDir",
@@ -18669,17 +19151,17 @@
    ]
   },
   {
-   "index": 155,
+   "index": 159,
    "path": "test/analysis/runtimeAssemblyParity.test.cjs",
    "name": "runtimeAssemblyParity.test.cjs",
    "dir": "test/analysis",
    "loc": 210,
-   "x": -1.8156,
-   "z": 0.8085,
-   "w": 0.1336,
-   "d": 0.1614,
+   "x": -1.8133,
+   "z": 0.8012,
+   "w": 0.1335,
+   "d": 0.1605,
    "baseY": 0.014,
-   "h": 0.3652,
+   "h": 0.2328,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18695,6 +19177,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 14,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -18783,17 +19266,17 @@
    ]
   },
   {
-   "index": 156,
+   "index": 160,
    "path": "test/analysis/runtimeSharedHelperSync.test.cjs",
    "name": "runtimeSharedHelperSync.test.cjs",
    "dir": "test/analysis",
    "loc": 518,
-   "x": -1.4995,
-   "z": 0.5779,
-   "w": 0.2143,
-   "d": 0.2589,
+   "x": -1.7201,
+   "z": 0.572,
+   "w": 0.2141,
+   "d": 0.2574,
    "baseY": 0.014,
-   "h": 0.5507,
+   "h": 0.3428,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -18809,6 +19292,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 60,
+   "existed": true,
    "floors": [
     {
      "name": "collectConfiguredIdsTable",
@@ -19095,17 +19579,17 @@
    ]
   },
   {
-   "index": 157,
+   "index": 161,
    "path": "test/analysis/sceneReveal.test.cjs",
    "name": "sceneReveal.test.cjs",
    "dir": "test/analysis",
    "loc": 183,
-   "x": -2.2573,
-   "z": -0.3339,
-   "w": 0.1242,
-   "d": 0.1501,
+   "x": -2.2574,
+   "z": -0.4941,
+   "w": 0.1241,
+   "d": 0.1492,
    "baseY": 0.014,
-   "h": 0.3435,
+   "h": 0.22,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -19121,6 +19605,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 15,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -19269,17 +19754,17 @@
    ]
   },
   {
-   "index": 158,
+   "index": 162,
    "path": "test/analysis/sessionRegistryCreate.test.cjs",
    "name": "sessionRegistryCreate.test.cjs",
    "dir": "test/analysis",
    "loc": 151,
-   "x": -2.1313,
-   "z": -1.0754,
-   "w": 0.1121,
-   "d": 0.1354,
+   "x": -2.0078,
+   "z": -1.0713,
+   "w": 0.112,
+   "d": 0.1346,
    "baseY": 0.014,
-   "h": 0.3157,
+   "h": 0.2035,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -19295,6 +19780,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 5,
+   "existed": true,
    "floors": [
     {
      "name": "silenceConsole",
@@ -19335,17 +19821,17 @@
    ]
   },
   {
-   "index": 159,
+   "index": 163,
    "path": "test/analysis/singleFileRuntimeAssets.test.cjs",
    "name": "singleFileRuntimeAssets.test.cjs",
    "dir": "test/analysis",
    "loc": 97,
-   "x": -0.4495,
-   "z": -0.4621,
-   "w": 0.0883,
-   "d": 0.1067,
+   "x": -0.4487,
+   "z": -0.3376,
+   "w": 0.0882,
+   "d": 0.106,
    "baseY": 0.014,
-   "h": 0.261,
+   "h": 0.1711,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -19361,6 +19847,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 4,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -19377,17 +19864,17 @@
    ]
   },
   {
-   "index": 160,
+   "index": 164,
    "path": "test/analysis/uiPolicy.test.cjs",
    "name": "uiPolicy.test.cjs",
    "dir": "test/analysis",
    "loc": 149,
-   "x": -2.0117,
-   "z": -1.0749,
-   "w": 0.1113,
-   "d": 0.1345,
+   "x": -1.8884,
+   "z": -1.0708,
+   "w": 0.1112,
+   "d": 0.1337,
    "baseY": 0.014,
-   "h": 0.3139,
+   "h": 0.2024,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -19403,6 +19890,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 9,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -19461,17 +19949,17 @@
    ]
   },
   {
-   "index": 161,
+   "index": 165,
    "path": "test/analysis/virtualScreenRuntime.test.cjs",
    "name": "virtualScreenRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 953,
-   "x": -1.826,
-   "z": -0.171,
-   "w": 0.2935,
-   "d": 0.3546,
+   "x": -1.8237,
+   "z": -0.1723,
+   "w": 0.2932,
+   "d": 0.3525,
    "baseY": 0.014,
-   "h": 0.7327,
+   "h": 0.4508,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -19487,6 +19975,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 75,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -19821,17 +20310,17 @@
    ]
   },
   {
-   "index": 162,
+   "index": 166,
    "path": "test/analysis/watcherExtensionContract.test.cjs",
    "name": "watcherExtensionContract.test.cjs",
    "dir": "test/analysis",
    "loc": 294,
-   "x": -0.5926,
-   "z": 0.1771,
-   "w": 0.1595,
-   "d": 0.1927,
+   "x": -0.5916,
+   "z": 0.1737,
+   "w": 0.1593,
+   "d": 0.1916,
    "baseY": 0.014,
-   "h": 0.4247,
+   "h": 0.2682,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -19847,6 +20336,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 19,
+   "existed": true,
    "floors": [
     {
      "name": "uniqueSorted",
@@ -20001,17 +20491,17 @@
    ]
   },
   {
-   "index": 163,
+   "index": 167,
    "path": "test/analysis/workspaceSnapshotModel.test.cjs",
    "name": "workspaceSnapshotModel.test.cjs",
    "dir": "test/analysis",
    "loc": 28,
-   "x": -0.8979,
-   "z": 0.9491,
-   "w": 0.0438,
-   "d": 0.0529,
+   "x": -1.1139,
+   "z": 0.941,
+   "w": 0.0437,
+   "d": 0.0526,
    "baseY": 0.014,
-   "h": 0.1587,
+   "h": 0.1104,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -20027,6 +20517,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 0,
+   "existed": true,
    "floors": [
     {
      "name": "(anonymous)",
@@ -20043,17 +20534,17 @@
    ]
   },
   {
-   "index": 164,
+   "index": 168,
    "path": "test/analysis/xrAnalysisTableRuntime.test.cjs",
    "name": "xrAnalysisTableRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 1469,
-   "x": -1.4883,
-   "z": -0.2149,
-   "w": 0.3663,
-   "d": 0.4426,
+   "x": -1.4864,
+   "z": -0.216,
+   "w": 0.3659,
+   "d": 0.4399,
    "baseY": 0.014,
-   "h": 0.9,
+   "h": 0.55,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -20069,6 +20560,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 51,
+   "existed": true,
    "floors": [
     {
      "name": "loadRuntimeSandbox",
@@ -20469,17 +20961,17 @@
    ]
   },
   {
-   "index": 165,
+   "index": 169,
    "path": "test/analysis/xrChartDebugRuntime.test.cjs",
    "name": "xrChartDebugRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 536,
-   "x": -1.2754,
-   "z": 0.5802,
-   "w": 0.2181,
-   "d": 0.2636,
+   "x": -1.2737,
+   "z": 0.5743,
+   "w": 0.2179,
+   "d": 0.262,
    "baseY": 0.014,
-   "h": 0.5595,
+   "h": 0.3481,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -20495,6 +20987,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 41,
+   "existed": true,
    "floors": [
     {
      "name": "constructor",
@@ -20811,17 +21304,17 @@
    ]
   },
   {
-   "index": 166,
+   "index": 170,
    "path": "test/analysis/xrChartMappingUiRuntime.test.cjs",
    "name": "xrChartMappingUiRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 1151,
-   "x": -1.8,
-   "z": 0.2112,
-   "w": 0.3233,
-   "d": 0.3907,
+   "x": -1.7977,
+   "z": 0.2075,
+   "w": 0.323,
+   "d": 0.3883,
    "baseY": 0.014,
-   "h": 0.8012,
+   "h": 0.4914,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -20837,6 +21330,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 71,
+   "existed": true,
    "floors": [
     {
      "name": "plain",
@@ -21135,17 +21629,17 @@
    ]
   },
   {
-   "index": 167,
+   "index": 171,
    "path": "test/analysis/xrChartTableBounds.test.cjs",
    "name": "xrChartTableBounds.test.cjs",
    "dir": "test/analysis",
    "loc": 257,
-   "x": -0.9158,
-   "z": 0.8175,
-   "w": 0.1486,
-   "d": 0.1796,
+   "x": -0.9145,
+   "z": 0.8103,
+   "w": 0.1485,
+   "d": 0.1785,
    "baseY": 0.014,
-   "h": 0.3997,
+   "h": 0.2533,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -21161,6 +21655,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 12,
+   "existed": true,
    "floors": [
     {
      "name": "makeFakeBabiaAxisClass",
@@ -21267,17 +21762,17 @@
    ]
   },
   {
-   "index": 168,
+   "index": 172,
    "path": "test/analysis/xrDataSource.test.cjs",
    "name": "xrDataSource.test.cjs",
    "dir": "test/analysis",
    "loc": 335,
-   "x": -0.5869,
-   "z": -0.6588,
-   "w": 0.1708,
-   "d": 0.2064,
+   "x": -0.586,
+   "z": -0.6572,
+   "w": 0.1706,
+   "d": 0.2051,
    "baseY": 0.014,
-   "h": 0.4507,
+   "h": 0.2835,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -21293,6 +21788,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 20,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -21417,17 +21913,17 @@
    ]
   },
   {
-   "index": 169,
+   "index": 173,
    "path": "test/analysis/xrFieldSchemaIntegration.test.cjs",
    "name": "xrFieldSchemaIntegration.test.cjs",
    "dir": "test/analysis",
    "loc": 112,
-   "x": -0.5477,
-   "z": -1.0654,
-   "w": 0.0954,
-   "d": 0.1153,
+   "x": -0.4452,
+   "z": -0.9372,
+   "w": 0.0953,
+   "d": 0.1146,
    "baseY": 0.014,
-   "h": 0.2775,
+   "h": 0.1808,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -21443,6 +21939,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 8,
+   "existed": true,
    "floors": [
     {
      "name": "readProjectFile",
@@ -21489,17 +21986,17 @@
    ]
   },
   {
-   "index": 170,
+   "index": 174,
    "path": "test/analysis/xrMappingUiModel.test.cjs",
    "name": "xrMappingUiModel.test.cjs",
    "dir": "test/analysis",
    "loc": 195,
-   "x": -2.2594,
-   "z": 0.6407,
-   "w": 0.1285,
-   "d": 0.1552,
+   "x": -2.2595,
+   "z": 0.6344,
+   "w": 0.1283,
+   "d": 0.1543,
    "baseY": 0.014,
-   "h": 0.3533,
+   "h": 0.2258,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -21515,6 +22012,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 34,
+   "existed": true,
    "floors": [
     {
      "name": "buildCases",
@@ -21561,17 +22059,17 @@
    ]
   },
   {
-   "index": 171,
+   "index": 175,
    "path": "test/analysis/xrPanelLayering.test.cjs",
    "name": "xrPanelLayering.test.cjs",
    "dir": "test/analysis",
    "loc": 53,
-   "x": -0.5332,
-   "z": 0.9608,
-   "w": 0.0632,
-   "d": 0.0764,
+   "x": -0.6813,
+   "z": 0.9527,
+   "w": 0.0631,
+   "d": 0.0759,
    "baseY": 0.014,
-   "h": 0.2034,
+   "h": 0.1369,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -21587,6 +22085,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 4,
+   "existed": true,
    "floors": [
     {
      "name": "listRuntimeFiles",
@@ -21615,17 +22114,17 @@
    ]
   },
   {
-   "index": 172,
+   "index": 176,
    "path": "test/analysis/xrRobustnessPass.test.cjs",
    "name": "xrRobustnessPass.test.cjs",
    "dir": "test/analysis",
    "loc": 359,
-   "x": -0.9262,
-   "z": -0.8785,
-   "w": 0.1771,
-   "d": 0.214,
+   "x": -0.9184,
+   "z": -0.8756,
+   "w": 0.1769,
+   "d": 0.2127,
    "baseY": 0.014,
-   "h": 0.4651,
+   "h": 0.2921,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -21641,6 +22140,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 16,
+   "existed": true,
    "floors": [
     {
      "name": "log",
@@ -21891,17 +22391,17 @@
    ]
   },
   {
-   "index": 173,
+   "index": 177,
    "path": "test/analysis/xrRoomRuntime.test.cjs",
    "name": "xrRoomRuntime.test.cjs",
    "dir": "test/analysis",
    "loc": 174,
-   "x": -2.2556,
-   "z": -0.4915,
-   "w": 0.1209,
-   "d": 0.1461,
+   "x": -2.2557,
+   "z": -0.6508,
+   "w": 0.1208,
+   "d": 0.1452,
    "baseY": 0.014,
-   "h": 0.336,
+   "h": 0.2155,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -21917,6 +22417,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 6,
+   "existed": true,
    "floors": [
     {
      "name": "mockBox",
@@ -21975,17 +22476,17 @@
    ]
   },
   {
-   "index": 174,
+   "index": 178,
    "path": "test/analysis/xrRuntimeManifestAsymmetry.test.cjs",
    "name": "xrRuntimeManifestAsymmetry.test.cjs",
    "dir": "test/analysis",
    "loc": 393,
-   "x": -1.6845,
-   "z": -0.8837,
-   "w": 0.1857,
-   "d": 0.2243,
+   "x": -1.4888,
+   "z": -0.8807,
+   "w": 0.1855,
+   "d": 0.223,
    "baseY": 0.014,
-   "h": 0.4848,
+   "h": 0.3038,
    "touches": {
     "reads": 0,
     "writes": 0,
@@ -22001,6 +22502,7 @@
    "dependents": 0,
    "language": "JavaScript",
    "complexity": 40,
+   "existed": true,
    "floors": [
     {
      "name": "unique",
@@ -22161,37 +22663,37 @@
    ]
   },
   {
-   "index": 175,
+   "index": 179,
    "path": "test/analysis/dependencyGraphTooltip.test.cjs",
    "name": "dependencyGraphTooltip.test.cjs",
    "dir": "test/analysis",
-   "loc": 52,
+   "loc": 0,
    "x": 1.743,
    "z": -1.03,
    "w": 0.172,
    "d": 0.172,
    "baseY": 0,
-   "h": 0.2018,
+   "h": 0.04,
    "touches": {
     "reads": 0,
-    "writes": 1,
+    "writes": 2,
     "searches": 0,
     "executes": 0
    },
    "firstStep": 18,
-   "lastStep": 18,
+   "lastStep": 30,
    "turns": [
-    1
+    1,
+    3
    ],
    "created": true,
-   "deleted": false,
+   "deleted": true,
    "delta": {
-    "codeLines": 52,
-    "complexity": 2
+    "codeLines": 58,
+    "complexity": 0
    },
    "dependents": 0,
-   "language": "JavaScript",
-   "complexity": 2,
+   "existed": false,
    "floors": [
     {
      "name": "sampleGraph",
@@ -22220,7 +22722,7 @@
    ]
   },
   {
-   "index": 176,
+   "index": 180,
    "path": "CHANGELOG.md",
    "name": "CHANGELOG.md",
    "dir": "",
@@ -22248,143 +22750,204 @@
     "codeLines": 2,
     "complexity": 0
    },
-   "dependents": 0
+   "dependents": 0,
+   "existed": true
+  },
+  {
+   "index": 181,
+   "path": "test/analysis/dependencyGraphFanTooltip.test.cjs",
+   "name": "dependencyGraphFanTooltip.test.cjs",
+   "dir": "test/analysis",
+   "loc": 52,
+   "x": 1.743,
+   "z": -0.59,
+   "w": 0.172,
+   "d": 0.172,
+   "baseY": 0,
+   "h": 0.136,
+   "touches": {
+    "reads": 0,
+    "writes": 1,
+    "searches": 0,
+    "executes": 0
+   },
+   "firstStep": 30,
+   "lastStep": 30,
+   "turns": [
+    3
+   ],
+   "created": true,
+   "deleted": false,
+   "delta": {
+    "codeLines": 52,
+    "complexity": 2
+   },
+   "dependents": 0,
+   "language": "JavaScript",
+   "complexity": 2,
+   "existed": false,
+   "floors": [
+    {
+     "name": "sampleGraph",
+     "lineStart": 6,
+     "lineEnd": 18,
+     "bornStep": 30
+    },
+    {
+     "name": "tooltipRowsFor",
+     "lineStart": 20,
+     "lineEnd": 31,
+     "bornStep": 30
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 33,
+     "lineEnd": 44,
+     "bornStep": 30
+    },
+    {
+     "name": "(anonymous)",
+     "lineStart": 46,
+     "lineEnd": 57,
+     "bornStep": 30
+    }
+   ]
   }
  ],
  "districts": [
   {
    "path": "test/analysis",
    "depth": 1,
-   "x": -1.3616,
-   "z": -0.0721,
-   "w": 1.9767,
-   "d": 2.2059,
+   "x": -1.3606,
+   "z": -0.0729,
+   "w": 1.9789,
+   "d": 2.2043,
    "y": 0
   },
   {
    "path": "src/core",
    "depth": 1,
-   "x": 0.4742,
-   "z": -0.47,
-   "w": 1.6949,
-   "d": 1.41,
+   "x": 0.4754,
+   "z": -0.4672,
+   "w": 1.6931,
+   "d": 1.4157,
    "y": 0
   },
   {
    "path": "src/core/history",
    "depth": 2,
-   "x": 0.0342,
-   "z": -0.7462,
-   "w": 0.7699,
-   "d": 0.8033,
+   "x": 0.0358,
+   "z": -0.7488,
+   "w": 0.7691,
+   "d": 0.7985,
    "y": 0.014
   },
   {
    "path": "src/core/charts",
    "depth": 2,
-   "x": 0.8592,
-   "z": -0.7957,
-   "w": 0.88,
-   "d": 0.7043,
+   "x": 0.86,
+   "z": -0.798,
+   "w": 0.8791,
+   "d": 0.7001,
    "y": 0.014
   },
   {
    "path": "src/core/charts/processing",
    "depth": 3,
-   "x": 0.7109,
-   "z": -0.8844,
-   "w": 0.5386,
-   "d": 0.4728,
+   "x": 0.7118,
+   "z": -0.8861,
+   "w": 0.538,
+   "d": 0.4699,
    "y": 0.028
   },
   {
    "path": "src/core/charts/processing/placeholders",
    "depth": 4,
-   "x": 0.6298,
-   "z": -0.9761,
-   "w": 0.3315,
-   "d": 0.2351,
+   "x": 0.6308,
+   "z": -0.9773,
+   "w": 0.3312,
+   "d": 0.2336,
    "y": 0.042
   },
   {
    "path": "src/core/charts/settings",
    "depth": 3,
-   "x": 1.1285,
-   "z": -0.9502,
-   "w": 0.2965,
-   "d": 0.3412,
+   "x": 1.129,
+   "z": -0.9515,
+   "w": 0.2962,
+   "d": 0.3392,
    "y": 0.028
   },
   {
    "path": "src/core/server/analysis",
    "depth": 2,
-   "x": 0.737,
-   "z": -0.1178,
-   "w": 0.6358,
-   "d": 0.6514,
+   "x": 0.7447,
+   "z": -0.1171,
+   "w": 0.6485,
+   "d": 0.6616,
    "y": 0.014
   },
   {
    "path": "src/core/dependencies",
    "depth": 2,
-   "x": 0.2678,
-   "z": -0.2107,
-   "w": 0.3028,
-   "d": 0.2679,
+   "x": 0.2692,
+   "z": -0.2164,
+   "w": 0.3024,
+   "d": 0.2662,
    "y": 0.014
   },
   {
    "path": "templates/components",
    "depth": 1,
-   "x": 0.6124,
-   "z": 0.705,
-   "w": 1.9713,
-   "d": 0.94,
+   "x": 0.6134,
+   "z": 0.7078,
+   "w": 1.9691,
+   "d": 0.9343,
    "y": 0
   },
   {
    "path": "templates/components/codexr",
    "depth": 2,
-   "x": 0.332,
-   "z": 0.6668,
-   "w": 1.3657,
-   "d": 0.8093,
+   "x": 0.3334,
+   "z": 0.6698,
+   "w": 1.3642,
+   "d": 0.8044,
    "y": 0.014
   },
   {
    "path": "templates/components/codexr/dependency-graph/dependencyGraphRuntime",
    "depth": 3,
-   "x": 0.0113,
-   "z": 0.6668,
-   "w": 0.6794,
-   "d": 0.755,
+   "x": 0.0131,
+   "z": 0.6698,
+   "w": 0.6787,
+   "d": 0.7505,
    "y": 0.028
   },
   {
    "path": "templates/components/codexr/project-evolution/projectEvolutionRuntime",
    "depth": 3,
-   "x": 0.6717,
-   "z": 0.6476,
-   "w": 0.6414,
-   "d": 0.7166,
+   "x": 0.6727,
+   "z": 0.6507,
+   "w": 0.6407,
+   "d": 0.7123,
    "y": 0.028
   },
   {
    "path": "templates/components/livepanel",
    "depth": 2,
-   "x": 1.2928,
-   "z": 0.5211,
-   "w": 0.5559,
-   "d": 0.5179,
+   "x": 1.2931,
+   "z": 0.525,
+   "w": 0.5553,
+   "d": 0.5148,
    "y": 0.014
   },
   {
    "path": "templates/components/common",
    "depth": 2,
-   "x": 1.2952,
-   "z": 0.9639,
-   "w": 0.5607,
-   "d": 0.3679,
+   "x": 1.2955,
+   "z": 0.9652,
+   "w": 0.5601,
+   "d": 0.3656,
    "y": 0.014
   }
  ],
@@ -22439,6 +23002,24 @@
     "complexity": 0
    },
    "stopReason": "end_turn"
+  },
+  {
+   "index": 3,
+   "prompt": "Tidy up: drop the unused render budget notice, give the new test a clearer name and remove the old charts module.",
+   "startedAt": 1795856671000,
+   "endedAt": 1795856699000,
+   "stepStart": 29,
+   "stepEnd": 32,
+   "reads": 0,
+   "writes": 3,
+   "searches": 0,
+   "executes": 1,
+   "filesTouched": 4,
+   "delta": {
+    "codeLines": -5,
+    "complexity": 0
+   },
+   "stopReason": "end_turn"
   }
  ],
  "steps": [
@@ -22452,9 +23033,9 @@
    "title": "Grep tooltip",
    "status": "done",
    "files": [
-    56,
-    53,
-    72,
+    57,
+    54,
+    73,
     0
    ]
   },
@@ -22492,7 +23073,7 @@
    "title": "Read edgesAndHighlights.js",
    "status": "done",
    "files": [
-    53
+    54
    ],
    "subagent": true
   },
@@ -22506,7 +23087,7 @@
    "title": "Glob test/analysis/dependency*",
    "status": "done",
    "files": [
-    103
+    107
    ],
    "subagent": true
   },
@@ -22520,7 +23101,7 @@
    "title": "Read componentCore.js",
    "status": "done",
    "files": [
-    49
+    50
    ],
    "subagent": true
   },
@@ -22534,11 +23115,11 @@
    "title": "Read tooltipsAndSelection.js",
    "status": "done",
    "files": [
-    56
+    57
    ],
    "floors": [
     {
-     "file": 56,
+     "file": 57,
      "floors": [
       11,
       12,
@@ -22557,7 +23138,7 @@
    "title": "Read dependencyGraph.test.cjs",
    "status": "done",
    "files": [
-    103
+    107
    ],
    "subagent": true
   },
@@ -22571,7 +23152,7 @@
    "title": "Read scalesAndControls.js",
    "status": "done",
    "files": [
-    55
+    56
    ],
    "subagent": true
   },
@@ -22625,7 +23206,7 @@
    "title": "Glob **/datasetProjection*",
    "status": "done",
    "files": [
-    51
+    52
    ]
   },
   {
@@ -22638,7 +23219,7 @@
    "title": "Read datasetProjection.js",
    "status": "done",
    "files": [
-    51
+    52
    ]
   },
   {
@@ -22651,7 +23232,7 @@
    "title": "Read tooltipsAndSelection.js",
    "status": "done",
    "files": [
-    56
+    57
    ]
   },
   {
@@ -22664,13 +23245,13 @@
    "title": "Edit tooltipsAndSelection.js",
    "status": "done",
    "files": [
-    56
+    57
    ],
    "added": 14,
    "removed": 3,
    "floors": [
     {
-     "file": 56,
+     "file": 57,
      "floors": [
       15
      ]
@@ -22687,13 +23268,13 @@
    "title": "Edit datasetProjection.js",
    "status": "done",
    "files": [
-    51
+    52
    ],
    "added": 6,
    "removed": 1,
    "floors": [
     {
-     "file": 51,
+     "file": 52,
      "floors": [
       13
      ]
@@ -22710,7 +23291,7 @@
    "title": "Read dependencyGraph.test.cjs",
    "status": "done",
    "files": [
-    103
+    107
    ]
   },
   {
@@ -22723,9 +23304,13 @@
    "title": "Write dependencyGraphTooltip.test.cjs",
    "status": "done",
    "files": [
-    175
+    179
    ],
-   "added": 58
+   "added": 58,
+   "created": [
+    179
+   ],
+   "deleted": []
   },
   {
    "actor": 0,
@@ -22761,11 +23346,11 @@
    "title": "Read tooltipsAndSelection.js",
    "status": "done",
    "files": [
-    56
+    57
    ],
    "floors": [
     {
-     "file": 56,
+     "file": 57,
      "floors": [
       14,
       15
@@ -22783,13 +23368,13 @@
    "title": "Edit tooltipsAndSelection.js",
    "status": "done",
    "files": [
-    56
+    57
    ],
    "added": 2,
    "removed": 2,
    "floors": [
     {
-     "file": 56,
+     "file": 57,
      "floors": [
       15
      ]
@@ -22819,9 +23404,9 @@
    "title": "Grep fanIn",
    "status": "done",
    "files": [
-    69,
+    70,
     0,
-    56
+    57
    ]
   },
   {
@@ -22834,7 +23419,7 @@
    "title": "Read dependencySummaryPanel.js",
    "status": "done",
    "files": [
-    69
+    70
    ]
   },
   {
@@ -22847,13 +23432,13 @@
    "title": "Edit dependencySummaryPanel.js",
    "status": "done",
    "files": [
-    69
+    70
    ],
    "added": 21,
    "removed": 4,
    "floors": [
     {
-     "file": 69,
+     "file": 70,
      "floors": [
       5,
       6
@@ -22871,7 +23456,7 @@
    "title": "Edit CHANGELOG.md",
    "status": "done",
    "files": [
-    176
+    180
    ],
    "added": 2,
    "removed": 0
@@ -22888,31 +23473,114 @@
    "files": [],
    "command": "npm run lint",
    "exitCode": 0
+  },
+  {
+   "actor": 0,
+   "seq": 29,
+   "turn": 3,
+   "at": 1795856675000,
+   "kind": "write",
+   "tool": "Edit",
+   "title": "Edit datasetProjection.js",
+   "status": "done",
+   "files": [
+    52
+   ],
+   "added": 0,
+   "removed": 5,
+   "floors": [
+    {
+     "file": 52,
+     "floors": [
+      24
+     ]
+    }
+   ]
+  },
+  {
+   "actor": 0,
+   "seq": 30,
+   "turn": 3,
+   "at": 1795856680000,
+   "kind": "write",
+   "tool": "Bash",
+   "title": "git mv test/analysis/dependencyGraphTooltip.test.cjs test/analysis/dependencyGraphFanTooltip.test.cjs",
+   "status": "done",
+   "files": [
+    179,
+    181
+   ],
+   "command": "git mv test/analysis/dependencyGraphTooltip.test.cjs test/analysis/dependencyGraphFanTooltip.test.cjs",
+   "exitCode": 0,
+   "created": [
+    181
+   ],
+   "deleted": [
+    179
+   ],
+   "moves": [
+    [
+     179,
+     181
+    ]
+   ]
+  },
+  {
+   "actor": 0,
+   "seq": 31,
+   "turn": 3,
+   "at": 1795856685000,
+   "kind": "write",
+   "tool": "Bash",
+   "title": "git rm templates/components/livepanel/charts.js",
+   "status": "done",
+   "files": [
+    68
+   ],
+   "command": "git rm templates/components/livepanel/charts.js",
+   "exitCode": 0,
+   "created": [],
+   "deleted": [
+    68
+   ]
+  },
+  {
+   "actor": 0,
+   "seq": 32,
+   "turn": 3,
+   "at": 1795856694000,
+   "kind": "execute",
+   "tool": "Bash",
+   "title": "npm run test:unit",
+   "status": "done",
+   "files": [],
+   "command": "npm run test:unit",
+   "exitCode": 0
   }
  ],
  "transitions": [
   {
-   "from": 53,
-   "to": 49,
+   "from": 54,
+   "to": 50,
    "count": 1
   },
   {
-   "from": 49,
+   "from": 50,
+   "to": 57,
+   "count": 1
+  },
+  {
+   "from": 57,
+   "to": 107,
+   "count": 1
+  },
+  {
+   "from": 107,
    "to": 56,
    "count": 1
   },
   {
    "from": 56,
-   "to": 103,
-   "count": 1
-  },
-  {
-   "from": 103,
-   "to": 55,
-   "count": 1
-  },
-  {
-   "from": 55,
    "to": 0,
    "count": 1
   },
@@ -22928,79 +23596,94 @@
   },
   {
    "from": 1,
-   "to": 51,
+   "to": 52,
    "count": 1
   },
   {
-   "from": 51,
-   "to": 56,
+   "from": 52,
+   "to": 57,
    "count": 1
   },
   {
-   "from": 56,
-   "to": 51,
+   "from": 57,
+   "to": 52,
    "count": 1
   },
   {
-   "from": 51,
-   "to": 103,
+   "from": 52,
+   "to": 107,
    "count": 1
   },
   {
-   "from": 103,
-   "to": 175,
+   "from": 107,
+   "to": 179,
    "count": 1
   },
   {
-   "from": 175,
-   "to": 56,
+   "from": 179,
+   "to": 57,
    "count": 1
   },
   {
-   "from": 56,
-   "to": 69,
+   "from": 57,
+   "to": 70,
    "count": 1
   },
   {
-   "from": 69,
-   "to": 176,
+   "from": 70,
+   "to": 180,
+   "count": 1
+  },
+  {
+   "from": 180,
+   "to": 52,
+   "count": 1
+  },
+  {
+   "from": 52,
+   "to": 179,
+   "count": 1
+  },
+  {
+   "from": 179,
+   "to": 68,
    "count": 1
   }
  ],
  "metrics": {
-  "turns": 3,
-  "steps": 29,
-  "footprint": 13,
+  "turns": 4,
+  "steps": 33,
+  "footprint": 15,
   "reads": 13,
-  "writes": 6,
+  "writes": 9,
   "searches": 4,
-  "executes": 3,
+  "executes": 4,
   "failures": 1,
-  "readWriteRatio": 2.17,
+  "readWriteRatio": 1.44,
   "revisitRate": 0.231,
   "blindWrites": 1,
   "unverifiedEdits": 0,
   "unreadDependents": 1,
-  "filesCreated": 1,
-  "filesDeleted": 0,
-  "durationMs": 237000,
+  "filesCreated": 2,
+  "filesDeleted": 2,
+  "durationMs": 295000,
   "delta": {
-   "codeLines": 87,
-   "complexity": 10
+   "codeLines": -227,
+   "complexity": -44
   }
  },
  "blastRadius": [
   {
-   "file": 51,
+   "file": 52,
    "dependents": [
-    55
+    56
    ]
   },
   {
-   "file": 56,
+   "file": 57,
    "dependents": [
-    57,
-    49
+    58,
+    50
    ]
   }
  ],

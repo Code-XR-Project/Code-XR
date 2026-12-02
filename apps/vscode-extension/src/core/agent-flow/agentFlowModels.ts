@@ -52,6 +52,10 @@ export interface AgentTraceHunk {
     newLines: number;
     added?: Array<[number, number]>;
     removedAt?: number[];
+    /** Functions the added lines define, as [name, line] (new numbering): best effort, any language. */
+    addedDefs?: Array<[string, number]>;
+    /** Functions the removed lines defined, as [name, removal point] (new numbering). */
+    removedDefs?: Array<[string, number]>;
 }
 
 /**
@@ -157,6 +161,12 @@ export interface AgentFlowFloor {
     lineEnd: number;
     /** Seq of the write step that created the function; -1 when it existed before the session. */
     bornStep: number;
+    /**
+     * Seq of the write step that removed the function, when the agent deleted
+     * it: the floor stands before that step and is gone from it on. Its span
+     * is then the point where it was, in the numbering of the file now.
+     */
+    diedStep?: number;
 }
 
 /** The floors one step read or wrote in one file (indexes into `files[file].floors`). */
@@ -204,6 +214,8 @@ export interface AgentFlowFile {
     turns: number[];
     created: boolean;
     deleted: boolean;
+    /** It existed before the session's first step (false: a step of the session created it). */
+    existed?: boolean;
     /** Net metric change the session caused, null when unknown. */
     delta: AgentFlowMetricDelta | null;
     /** Files that import this one (from the dependency graph), -1 when unknown. */
@@ -249,6 +261,14 @@ export interface AgentFlowStep {
      * lines. A file of `files` missing here gets its whole building lit.
      */
     floors?: AgentFlowStepFloors[];
+    /**
+     * The files this step brought into being / removed (indexes), and the
+     * moves among them ([from, to]). Every change to which files exist is
+     * here, so the timeline can show the tree as it was at any step.
+     */
+    created?: number[];
+    deleted?: number[];
+    moves?: Array<[number, number]>;
 }
 
 /**

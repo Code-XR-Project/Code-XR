@@ -186,3 +186,24 @@ Design: [legends.md](legends.md). Story #419.
 6. The current-step label (file and verb) also floats in that band, with its own line down to the building.
 7. XR headset: the same with the controller ray and trigger.
 8. Code-XR IDE: the same in the scene pane.
+
+## Timeline: the city as it was at every step
+
+Design: [timeline.md](timeline.md). The sample session's last turn tidies up:
+it removes `renderBudgetNotice` from `datasetProjection.js`, `git mv`s the
+new test to `dependencyGraphFanTooltip.test.cjs` and `git rm`s
+`livepanel/charts.js`.
+
+1. Open the sample (or a real session where the agent created, moved or
+   deleted files) and seek to the start: files the session created are not
+   there, files it deleted stand.
+2. Press Play. Each change happens in its own step:
+   - a created file rises from a foundation;
+   - a moved file comes down at its old path and rises at the new one;
+   - a deleted file crumbles;
+   - a new function's floor grows;
+   - a deleted function's floor shrinks away.
+3. Seek back to any point: the city is exactly as it was there. Press Next
+   and Previous around a change, and it comes and goes the same way.
+4. In a real Claude Code or Codex session, ask the agent to run `rm`,
+   `git mv` or `cp` on a file, and check that the building follows.
