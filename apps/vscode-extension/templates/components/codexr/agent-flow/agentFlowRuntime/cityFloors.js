@@ -108,7 +108,8 @@
     if (!count || !c.floors) { return; }
     var start = c.floorStart[index];
     var height = c.heights[index];
-    var hidden = height <= 0.0005 || !!c.demolitions[index];
+    // A ghosted building (see-through) drops its floors: the ghost layer shows its volume.
+    var hidden = height <= 0.0005 || !!c.demolitions[index] || (c.fade && c.fade[index] < FADE_OPAQUE);
     var total = floorWeightTotal(c, start, count);
     var offsets = c.floorOffsets[index] || [];
     var layout = { y: c.baseY[index], w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL, rects: [] };
