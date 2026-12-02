@@ -156,6 +156,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 options.onStatus(written.length === 0 ? 'Nothing to restore.' : `Restored ${written.length} file${written.length === 1 ? '' : 's'}.`);
                 refreshChanges(state.id);
             },
+            runInTerminal: options.runInTerminal,
             ...options.chatHooks,
         };
     }

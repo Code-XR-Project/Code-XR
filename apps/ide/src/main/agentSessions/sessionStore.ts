@@ -93,6 +93,8 @@ function normalize(state: AgentSessionState): AgentSessionState {
         usage: state.usage ?? null,
         agentSessionId: typeof state.agentSessionId === 'string' ? state.agentSessionId : null,
         ...(state.historyPending === true ? { historyPending: true } : {}),
+        // #431: Remote Control ends with the agent, so a chat read from disk is never connected.
+        ...(state.remoteControl && typeof state.remoteControl === 'object' ? { remoteControl: { available: state.remoteControl.available === true, active: false, url: null } } : {}),
     });
 }
 

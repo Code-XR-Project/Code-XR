@@ -1,4 +1,5 @@
 import type { ChatAttachment } from '../../shared/agents.ts';
+import type { TerminalCreated } from '../../shared/api.ts';
 import {
     applySessionEvent, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
     type PlanEntryView, type PromptAttachment, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
@@ -44,6 +45,8 @@ export interface ChatViewDeps {
     openChanges?(state: AgentSessionState): void;
     /** AF9: lets the analysis add its line under a finished turn. */
     decorateTurn?(state: AgentSessionState, turnStart: number, footer: HTMLElement): void;
+    /** #431: runs a program in a terminal of its own in the panel (`TerminalPanel.runTask`), for Continue in terminal. */
+    runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
 }
 
 export interface ChatView {
@@ -68,6 +71,8 @@ const ICONS = {
     chevron: 'M9 6l6 6-6 6',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 4-4 5-12 6',
     flow: 'M3 19h18M6 19v-5M10 19V9M14 19v-7M18 19V6M6 14l4-5 4 3 4-6',
+    remote: 'M4 6h16v10H4zM9 20h6M12 16v4',
+    terminal: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
 } as const;
 
 export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView {
@@ -111,10 +116,54 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 watchButton.disabled = false;
             });
     });
+    // #431: one Claude Code session everywhere: share the chat with claude.ai (Remote Control) or continue it in a terminal.
+    const remoteBadge = el('button', { className: 'af-badge af-remote', attrs: { type: 'button', hidden: '', 'data-testid': 'af-chat-remote-link' } });
+    remoteBadge.addEventListener('click', () => {
+        const url = state?.remoteControl?.url;
+        if (url) {
+            deps.copy(url);
+            deps.onStatus('The claude.ai link of this chat was copied. Open it in the browser or the Claude mobile app.');
+        }
+    });
+    const remoteButton = el('button', { className: 'af-header-button is-quiet', attrs: { type: 'button', hidden: '', 'data-testid': 'af-chat-remote' } }, [icon(ICONS.remote), el('span', { text: 'Share on claude.ai' })]);
+    remoteButton.addEventListener('click', () => {
+        const on = !state?.remoteControl?.active;
+        remoteButton.disabled = true;
+        deps.api.setRemoteControl(sessionId, on)
+            .then((remote) => {
+                if (remote === false) {
+                    return;
+                }
+                deps.onStatus(remote.error
+                    ? `Could not share on claude.ai: ${remote.error}`
+                    : remote.active
+                      ? 'This chat is shared: continue it from claude.ai/code or the Claude mobile app. Click the badge to copy its link.'
+                      : 'This chat is no longer shared with claude.ai.');
+            })
+            .catch((error: unknown) => deps.onStatus(errorText(error)))
+            .finally(() => {
+                remoteButton.disabled = false;
+            });
+    });
+    const terminalButton = el('button', { className: 'af-header-button is-quiet', attrs: { type: 'button', hidden: '', title: 'Continue this Claude Code session in a terminal (claude --resume). The next message here picks up what was done there.', 'data-testid': 'af-chat-terminal' } }, [icon(ICONS.terminal), el('span', { text: 'Continue in terminal' })]);
+    terminalButton.addEventListener('click', () => {
+        const run = deps.runInTerminal;
+        if (!run) {
+            return;
+        }
+        terminalButton.disabled = true;
+        run(`Claude Code: ${state?.title ?? 'chat'}`, (cols, rows) => deps.api.continueInTerminal(sessionId, cols, rows).then((opened) => ({ ...opened.terminal, command: opened.command })))
+            .catch((error: unknown) => deps.onStatus(errorText(error)))
+            .finally(() => {
+                terminalButton.disabled = false;
+            });
+    });
     const header = el('header', { className: 'af-chat-header' }, [
-        el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, statusPill])]),
+        el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, remoteBadge, statusPill])]),
         usageMeter,
         worktreeButton,
+        remoteButton,
+        terminalButton,
         watchButton,
         changesButton,
     ]);
@@ -189,6 +238,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             branchBadge.title = branchTitle(worktree);
             worktreeBar.update(state);
         }
+        renderRemote(state);
         renderItems(state);
         markStreaming(state);
         renderPlan(state.plan);
@@ -241,6 +291,21 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         }
     }
 
+    /** #431: the Share button and the "on claude.ai" badge follow the chat's Remote Control state. */
+    function renderRemote(current: AgentSessionState): void {
+        const remote = current.remoteControl;
+        const claude = current.agentRef === 'acp:claude';
+        remoteButton.hidden = !remote?.available;
+        remoteButton.lastElementChild!.textContent = remote?.active ? 'Stop sharing' : 'Share on claude.ai';
+        remoteButton.title = remote?.active
+            ? 'Disconnect this chat from claude.ai and the Claude mobile app'
+            : 'Continue this chat from claude.ai/code or the Claude mobile app (Remote Control). Asks first.';
+        remoteBadge.hidden = !remote?.active;
+        remoteBadge.textContent = 'On claude.ai';
+        remoteBadge.title = remote?.url ? `Shared with claude.ai: ${remote.url} (click to copy)` : 'Shared with claude.ai';
+        terminalButton.hidden = !claude || !current.agentSessionId || !deps.runInTerminal || !!current.worktree?.removed;
+    }
+
     function renderItem(item: TranscriptItem, index: number, current: AgentSessionState): HTMLElement {
         switch (item.kind) {
             case 'user': {
@@ -262,7 +327,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 const chips = item.attachments?.length
                     ? el('div', { className: 'chat-chips is-static' }, item.attachments.map((label) => el('span', { className: 'chat-chip', attrs: { title: label } }, [el('span', { className: 'chat-chip-label', text: label })])))
                     : null;
-                return el('div', { className: 'af-message is-user', attrs: { 'data-testid': 'af-user' } }, [
+                return el('div', { className: item.remote ? 'af-message is-user is-remote' : 'af-message is-user', attrs: { 'data-testid': 'af-user' } }, [
+                    ...(item.remote ? [el('span', { className: 'af-remote-origin muted', text: 'From claude.ai' })] : []),
                     el('p', { className: 'af-user-text', text: item.text }),
                     ...(chips ? [chips] : []),
                     actions,

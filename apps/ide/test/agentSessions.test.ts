@@ -358,6 +358,27 @@ function fakeAgent(log: FakeAgentLog) {
             if (command === 'auth') {
                 throw RequestError.authRequired();
             }
+            // #431: as Claude Code's ACP adapter: it lists `/remote-control`, answers it without a
+            // model turn, and relays a message typed on claude.ai as a user_message_chunk.
+            if (command === 'rcready') {
+                await update(sid, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Compact' }, { name: 'remote-control', description: 'Remote Control' }] });
+                return { stopReason: 'end_turn' };
+            }
+            if (command === '/remote-control') {
+                const reply = arg === 'off'
+                    ? 'Remote Control is off. Run /remote-control to reconnect.'
+                    : 'Remote Control is active. Continue this session from claude.ai/code or the Claude mobile app:\n\nhttps://claude.ai/code/session_01RemoteFake99\n\nRun /remote-control off to disconnect.';
+                await update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
+                return { stopReason: 'end_turn' };
+            }
+            if (command === 'fromweb') {
+                setTimeout(() => {
+                    void update(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'typed on ' } })
+                        .then(() => update(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'the phone' } }))
+                        .then(() => update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Answered remotely' } }));
+                }, 5);
+                return { stopReason: 'end_turn' };
+            }
             return { stopReason: 'end_turn' };
         });
 }
@@ -694,3 +715,65 @@ describe('AcpConnection over a real child process', () => {
     });
 });
 
+describe('One Claude Code session everywhere (#431)', () => {
+    it('shares a chat on claude.ai through the adapter\'s /remote-control, after consent, and stops sharing it', async () => {
+        const { service, window, ref } = await setup('remote-control');
+        const created = await service.create(window, ref);
+        await assert.rejects(service.setRemoteControl(window, created.id, true, () => Promise.resolve(true)), /cannot share/);
+        await service.prompt(window, created.id, 'rcready', []);
+        let state = await service.get(window, created.id);
+        assert.deepEqual(state.remoteControl, { available: true, active: false, url: null });
+
+        let asked = 0;
+        assert.equal(await service.setRemoteControl(window, created.id, true, () => {
+            asked += 1;
+            return Promise.resolve(false);
+        }), false);
+        assert.equal(asked, 1);
+        state = await service.get(window, created.id);
+        assert.equal(state.items.filter((item) => item.kind === 'user' && item.text.startsWith('/remote-control')).length, 0, 'declined: nothing sent');
+
+        const on = await service.setRemoteControl(window, created.id, true, () => Promise.resolve(true));
+        assert.deepEqual(on, { available: true, active: true, url: 'https://claude.ai/code/session_01RemoteFake99' });
+        const off = await service.setRemoteControl(window, created.id, false, () => Promise.reject(new Error('turning off never asks')));
+        assert.deepEqual(off, { available: true, active: false, url: null });
+        await service.stopAll();
+    });
+
+    it('shows a message typed on claude.ai as the chat\'s own, marked remote, without starting a local turn', async () => {
+        const { service, window, ref, messages } = await setup('remote-user');
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'fromweb', []);
+        await waitFor(() => messages.some((message) => message.kind === 'event' && message.event.type === 'assistant-chunk' && message.event.text === 'Answered remotely'), 'the remote turn');
+        const state = await service.get(window, created.id);
+        const remote = state.items.filter((item) => item.kind === 'user' && item.remote);
+        assert.equal(remote.length, 1);
+        assert.ok(remote[0]?.kind === 'user' && remote[0].text === 'typed on the phone');
+        assert.equal(state.status, 'idle');
+        await service.stopAll();
+    });
+
+    it('refuses an import from claude.ai without a claude.ai link, or for an agent that is not Claude Code', async () => {
+        const { service, window, ref } = await setup('teleport');
+        let asked = false;
+        const confirm = (): Promise<boolean> => {
+            asked = true;
+            return Promise.resolve(true);
+        };
+        await assert.rejects(service.importFromWeb(window, ref, 'https://example.com/session_01abcdefgh', 80, 24, confirm), /claude\.ai\/code session link/);
+        await assert.rejects(service.importFromWeb(window, ref, 'session_01abcdefgh; rm -rf /', 80, 24, confirm), /claude\.ai\/code session link/);
+        assert.equal(asked, false);
+        await assert.rejects(service.importFromWeb(window, ref, 'https://claude.ai/code/session_01abcdefgh', 80, 24, confirm), /Only Claude Code/);
+        assert.equal(await service.importFromWeb(window, ref, 'session_01abcdefgh', 80, 24, () => Promise.resolve(false)), null);
+        await service.stopAll();
+    });
+
+    it('never reads a chat from disk as still shared', async () => {
+        const dir = path.join(base, 'remote-store');
+        const id = '7d1f2c3a-4b5e-4f60-8a9b-0c1d2e3f4a5b';
+        const state = { ...fresh(), id, remoteControl: { available: true, active: true, url: 'https://claude.ai/code/session_01x' } };
+        await new SessionStore(dir, { debounceMs: 5 }).saveNow(state);
+        const loaded = await new SessionStore(dir, { debounceMs: 5 }).load('/p', id);
+        assert.deepEqual(loaded?.remoteControl, { available: true, active: false, url: null });
+    });
+});

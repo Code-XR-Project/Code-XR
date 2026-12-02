@@ -52,6 +52,10 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.worktreeDiscard, (event, id) => service.worktreeDiscard(portOf(event.sender), id));
     handle(C.listImportable, (event, ref) => service.listImportable(portOf(event.sender), ref));
     handle(C.importSessions, (event, ref, sessions) => service.importSessions(portOf(event.sender), ref, sessions));
+    // #431: sharing a chat with claude.ai and bringing one in each ask natively first.
+    handle(C.setRemoteControl, (event, id, on) => service.setRemoteControl(portOf(event.sender), id, on, () => runtime.confirmRemoteControl(event.sender)));
+    handle(C.importFromWeb, (event, ref, link, cols, rows) => service.importFromWeb(portOf(event.sender), ref, link, cols, rows, (line) => runtime.confirmImportFromWeb(event.sender, line)));
+    handle(C.continueInTerminal, (event, id, cols, rows) => service.continueInTerminal(portOf(event.sender), id, cols, rows));
     // AF2: the registry is read only on request; installing and removing ask natively first.
     handle(C.describeInstall, (event, presetId) => service.describeInstall(portOf(event.sender), presetId));
     handle(C.install, (event, presetId) => service.installAgent(portOf(event.sender), presetId, (description) => runtime.confirmInstall(event.sender, description)));
