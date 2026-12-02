@@ -345,6 +345,13 @@
       floorStands: floorStands,
       showTooltip: showTooltip,
       tooltipModel: tooltipModel,
+      legendModel: legendModel,
+      togglePin: togglePin,
+      layoutLegends: layoutLegends,
+      skylineY: skylineY,
+      ufoAltitude: ufoAltitude,
+      legendAltitude: legendAltitude,
+      SKY: SKY,
       getView: function () { return view; }
     },
     destroy: function () {
