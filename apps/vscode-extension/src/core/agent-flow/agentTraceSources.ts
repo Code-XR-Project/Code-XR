@@ -33,6 +33,13 @@ export interface AgentTraceSource {
      * Returns the stop function.
      */
     follow(onEvents: (events: AgentTraceEvent[]) => void): () => void;
+    /**
+     * The agent's own id for this session, when it is known (an IDE chat
+     * running Claude Code over ACP has the id of the transcript Claude Code
+     * writes). A transcript with that id is the same session: the listing
+     * shows the live source only.
+     */
+    agentSessionId?(): string | null;
 }
 
 /** A transcript written in the last few minutes is treated as a running session. */
@@ -90,6 +97,7 @@ export class PushAgentTraceSource implements AgentTraceSource {
     private updated = Date.now();
     private title: string;
     private live = true;
+    private agentSession: string | null = null;
     public readonly id: string;
     public readonly kind: AgentTraceSourceKind;
     public readonly agent: string;
@@ -107,6 +115,8 @@ export class PushAgentTraceSource implements AgentTraceSource {
     public updatedAt(): number { return this.updated; }
     public isLive(): boolean { return this.live; }
     public setLive(live: boolean): void { this.live = live; }
+    public agentSessionId(): string | null { return this.agentSession; }
+    public setAgentSessionId(id: string | null | undefined): void { this.agentSession = id || null; }
 
     public push(events: AgentTraceEvent[]): void {
         if (events.length === 0) { return; }
@@ -399,10 +409,21 @@ export function discoverCodexSessions(root: string, options: DiscoveryOptions = 
     return sources;
 }
 
-/** Every source for a root: live ones first, then transcripts, newest first. */
+/**
+ * True when a transcript id (`claude-code:<session>`, `codex:rollout-<date>-<session>`)
+ * names a session a live source already shows.
+ */
+export function coveredByLive(sourceId: string, agentSessionIds: readonly string[]): boolean {
+    const name = sourceId.slice(sourceId.indexOf(':') + 1);
+    return agentSessionIds.some((id) => name === id || name.endsWith(`-${id}`));
+}
+
+/** Every source for a root: live ones first, then transcripts, newest first (a transcript a live chat already shows is left out). */
 export function listAgentTraceSources(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
     const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isWithinRoot(root, entry.root)).map((entry) => entry.source);
+    const covered = live.map((source) => source.agentSessionId?.() ?? null).filter((id): id is string => !!id);
     const files = [...discoverClaudeCodeSessions(root, options), ...discoverCodexSessions(root, options)]
+        .filter((source) => !coveredByLive(source.id, covered))
         .sort((a, b) => b.updatedAt() - a.updatedAt());
     return [...live.sort((a, b) => b.updatedAt() - a.updatedAt()), ...files];
 }
