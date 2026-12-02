@@ -19,7 +19,9 @@
   var ROOT_ID = 'codexrAgentFlowRoot';
   var ROOT_POSITION = { x: 0, y: 0.935, z: -18 };
   // The city box (AGENT_FLOW_TABLE in agentFlowModels.ts) and the visible table.
-  var CITY = { width: 4.7, depth: 2.35, maxHeight: 0.9, minHeight: 0.04 };
+  // maxHeight keeps the skyline under a standing viewer's eye line (the table
+  // top is 0.935 m up), so the UFO lane above it is at eye height.
+  var CITY = { width: 4.7, depth: 2.35, maxHeight: 0.55, minHeight: 0.04 };
   var SURFACE = { width: 6.514, depth: 4.118 };
   // The timeline is a lectern along the front edge (the side facing the
   // viewer, +z), tilted toward the user: flat on the table it would be read at
