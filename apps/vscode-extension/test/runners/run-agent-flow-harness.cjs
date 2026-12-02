@@ -410,6 +410,9 @@ async function runScenario(browser, port) {
     assert.equal(pinned.file, hover.index);
     assert.equal(pinned.floor, hover.floor, 'the pinned legend keeps the clicked floor');
     assert.equal(await legendState('hover'), null, 'no second card over the pinned building');
+    // See-through keeps the pinned building in sight: it leads the focus, it never fades.
+    await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().seeThrough?.focus?.[0] === i, hover.index, 5000);
+    assert.equal(await page.evaluate((i) => window.CodeXRAgentFlowRuntime.__testing.getView().city.getFade(i), hover.index), 1, 'the pinned building is never ghosted');
     // Hover a neighbour with the real pointer: the nearest buildings, roof first.
     const candidates = await page.evaluate((i) => {
         const view = window.CodeXRAgentFlowRuntime.__testing.getView();
@@ -460,8 +463,20 @@ async function runScenario(browser, port) {
     await sleep(400);
     pinned = await legendState('pinned');
     assert.ok(pinned && pinned.visible, 'the pin survives a seek');
+    // Its numbers are the history at the playhead: before the edits, no writes and no delta.
+    const rowsAt = () => page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime.__testing;
+        const view = runtime.getView();
+        return Object.fromEntries(runtime.legendModel(view, view.pin.file, -1, true).building.rows.map((row) => [row.label, row.value]));
+    });
+    const early = await rowsAt();
+    assert.equal(early.Writes, '0');
+    assert.equal(early.Delta, 'none');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(22));
     await sleep(400);
+    const late = await rowsAt();
+    assert.equal(late.Writes, '2', 'both edits counted by step 22');
+    assert.notEqual(late.LOC, early.LOC, 'the lines of code follow the playhead');
     // A second click on the pinned building unpins it.
     // The cursor raycasts on its own tick: let it settle on the building before clicking.
     await page.mouse.move(floorOnScreen.x, floorOnScreen.y);

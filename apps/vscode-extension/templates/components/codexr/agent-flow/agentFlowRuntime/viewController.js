@@ -239,5 +239,6 @@
       if (heightsMoving && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
     faceLegends(v, camera);
+    followViewer(v);
     pollHover(v, time || 0);
   }
