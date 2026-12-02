@@ -766,6 +766,8 @@
     return bound;
   }
 
+  var AFRAME_LIFECYCLE = ['init', 'update', 'remove', 'tick', 'tock', 'play', 'pause'];
+
   function registerCityComponent() {
     var aframe = root.AFRAME;
     if (!aframe?.registerComponent || aframe.components?.[CITY_COMPONENT]) { return; }
@@ -775,7 +777,13 @@
         if (!c) { return; }
         var api = c.api || (c.api = bindCityApi(c));
         var component = this;
-        Object.keys(api).forEach(function (name) { component[name] = api[name]; });
+        // A-Frame calls a component's tick(time, delta) every frame: copying the
+        // city's tick(dt, time) there fed it the clock as dt, finishing every
+        // tween (heights, fades, floors) on the next frame. The view drives the
+        // city's tick, so lifecycle names stay A-Frame's.
+        Object.keys(api).forEach(function (name) {
+          if (AFRAME_LIFECYCLE.indexOf(name) === -1) { component[name] = api[name]; }
+        });
       },
       remove: function () {
         if (this.el.codexrCity && !this.el.codexrCity.external) { cityApi.dispose(this.el.codexrCity); }

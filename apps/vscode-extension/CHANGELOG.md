@@ -18,6 +18,7 @@
     - Untouched floors keep the building's grey; a floor the agent read or edited keeps a soft tint of that action.
     - The floors the current step reads or edits light up in the action's colour, with an outline: exactly the functions it works on, not the whole file.
     - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
+  - Replaying the timeline animates the city as it changed: moving back shows the city as it was at that point of the chat, and playing forward grows new floors, raises and lowers buildings and fades neighbours step by step. Before, every growth and fade finished on the next frame.
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
   - Agents fly UFOs: each agent is a flying saucer in its colour, cruising above the tallest building and below the legends, so it is always in sight.
