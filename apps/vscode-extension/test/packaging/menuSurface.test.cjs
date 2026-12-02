@@ -48,6 +48,9 @@ const MENU_SURFACE = {
         'codeXR.analysis.activeAnalyses.exportFolder',
         'codeXR.analysis.activeAnalyses.close',
         'codeXR.activeServers.removeParticipant',
+        // #431: a Claude Code session row of AI AGENTS.
+        'codeXR.claudeSessions.continueOnClaudeAi',
+        'codeXR.claudeSessions.continueInTerminal',
     ],
     [SUBMENU]: [
         ...[...RUN_LAST_FILE, ...RUN_LAST_DIRECTORY, ...RUN_LAST_PROJECT, 'visualizeDOM']

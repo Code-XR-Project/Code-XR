@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -63,7 +63,22 @@ export function createAgentSessionItem(session: { id: string; label: string; age
         new vscode.ThemeIcon(session.live ? 'debug-start' : 'history'),
         `${session.agent} session, ${age}${session.live ? ' (running)' : ''}. Click to watch it in XR.`,
         session.live ? `${session.agent} - live` : `${session.agent} - ${age}`,
-        'codeXR.aiAgents.agentFlow.session',
+        // #431: Claude Code rows also offer "Continue on claude.ai" and "Continue in terminal".
+        session.id.startsWith('claude-code:') ? 'codeXR.aiAgents.agentFlow.session.claude' : 'codeXR.aiAgents.agentFlow.session',
+    );
+}
+
+/** #431: brings a claude.ai/code session into the workspace (claude --teleport). */
+export function createImportFromWebItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Import a chat from claude.ai',
+        vscode.TreeItemCollapsibleState.None,
+        'claude-import',
+        { command: 'codeXR.claudeSessions.importFromWeb', title: 'Import a chat from claude.ai' },
+        new vscode.ThemeIcon('cloud-download'),
+        'Bring a Claude Code on the web session (claude.ai/code) into this folder with its branch, to continue it here and watch it in XR. Runs claude --teleport in a terminal after you confirm.',
+        'Claude Code',
+        'codeXR.aiAgents.claude.import',
     );
 }
 

@@ -5,6 +5,7 @@ import {
     AiAgentsTreeItem,
     createAgentSessionItem,
     createComingSoonItem,
+    createImportFromWebItem,
     createNoAgentSessionsItem,
     createWatchAgentFlowItem,
 } from './aiAgentsItems';
@@ -48,6 +49,7 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
             ...(sessions.length > 0
                 ? sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now)))
                 : [createNoAgentSessionsItem()]),
+            createImportFromWebItem(),
             createComingSoonItem(),
         ];
     }
