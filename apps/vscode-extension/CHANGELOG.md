@@ -21,6 +21,7 @@
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
   - Agents fly UFOs: each agent is a flying saucer in its colour, cruising above the tallest building and below the legends, so it is always in sight.
+    - Buildings are at most 0.55 m tall, so the UFOs fly at the height of a standing viewer's eyes.
     - It glides from file to file at its altitude; the trail draws the flight path in the sky.
     - Over the building it works on it lights a tractor beam and a halo on the roof (read colour on a read), following the building while it grows.
     - Subagents fly a little lower than the main agent, so several UFOs never overlap; they are born from the main UFO and fly back to it when done.
