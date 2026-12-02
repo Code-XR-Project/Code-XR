@@ -44,3 +44,22 @@ The shared rules (prompts, reply parsing, id validation, CLI arguments, consent 
 - Teleport needs the same repository (not a fork), a clean git tree and the cloud branch pushed.
 
 Sources: code.claude.com/docs/en/remote-control, code.claude.com/docs/en/claude-code-on-the-web, code.claude.com/docs/en/sessions, and the adapter source named above.
+
+## Manual test
+
+Needs Claude Code signed in with a claude.ai account (Pro or Max) and the Claude Code adapter 0.110 or later (Update it in the agent setup of the IDE).
+
+IDE:
+
+1. Open a chat with Claude Code and send a first message. The header shows **Share on claude.ai** and **Continue in terminal**.
+2. Press **Share on claude.ai**: a native dialog explains what is shared. Press Share. The chat gets the **On claude.ai** badge; clicking it copies the link.
+3. Open the link on claude.ai/code or in the Claude mobile app and send a message there. It appears in the IDE chat marked **From claude.ai**, followed by Claude's answer, and Agent Flow follows it in XR.
+4. Press **Stop sharing**: the badge goes away and the session is no longer reachable from claude.ai.
+5. Press **Continue in terminal**: a terminal runs `claude --resume <id>` with the same conversation. Quit it, send a message in the IDE: the chat picks up what was done in the terminal.
+6. In the agent setup of Claude Code, press **Import from claude.ai**, paste the link of a Claude Code on the web session of this repository and confirm. The terminal runs `claude --teleport`. Quit it, press **Import chats**: the session is in the list.
+
+VS Code extension:
+
+1. AI Agents > **Import a chat from claude.ai**: paste the link, confirm; the terminal runs `claude --teleport ...`.
+2. Right-click a Claude Code session row > **Continue on claude.ai (Remote Control)**: confirm; the terminal runs `claude --resume <id> --remote-control` and prints the claude.ai link.
+3. Right-click > **Continue in the Terminal** resumes it.

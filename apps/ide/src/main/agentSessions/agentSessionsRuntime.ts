@@ -11,6 +11,7 @@ import { terminalEnvironment } from '../terminal/terminalService.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { AgentCatalog } from './agentCatalog.ts';
+import { REMOTE_CONTROL_CONSENT, TELEPORT_HINT } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { KeyVault } from '../agents/keyVault.ts';
 import { electronCipher } from '../agents/electronCipher.ts';
 import { AgentInstaller, consentDetail } from './agentInstaller.ts';
@@ -40,6 +41,10 @@ export interface AgentSessionsRuntime {
     confirmInstall(contents: WebContents, description: InstallDescription): Promise<boolean>;
     /** AF2: the confirmation to remove an adapter the IDE installed. */
     confirmUninstall(contents: WebContents, packageName: string, version: string): Promise<boolean>;
+    /** #431: the consent to make a chat reachable from claude.ai (Remote Control). */
+    confirmRemoteControl(contents: WebContents): Promise<boolean>;
+    /** #431: the confirmation to run `claude --teleport` for a claude.ai session. */
+    confirmImportFromWeb(contents: WebContents, commandLine: string): Promise<boolean>;
 }
 
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
@@ -275,6 +280,32 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 message: `Remove ${packageName}@${version}?`,
                 detail: `It is deleted from ${packagesDir}. Your sign-in, settings and chats are kept; you can install it again at any time.`,
                 buttons: ['Remove', 'Cancel'],
+                defaultId: 1,
+                cancelId: 1,
+                noLink: true,
+            });
+            return response === 0;
+        },
+        async confirmRemoteControl(contents) {
+            const response = await ask(contents, {
+                type: 'warning',
+                title: 'Share on claude.ai',
+                message: 'Share this chat with claude.ai and the Claude mobile app?',
+                detail: REMOTE_CONTROL_CONSENT,
+                buttons: ['Share', 'Cancel'],
+                defaultId: 1,
+                cancelId: 1,
+                noLink: true,
+            });
+            return response === 0;
+        },
+        async confirmImportFromWeb(contents, commandLine) {
+            const response = await ask(contents, {
+                type: 'question',
+                title: 'Import from claude.ai',
+                message: 'Bring this claude.ai/code session into the folder?',
+                detail: `${TELEPORT_HINT}\n\nA terminal runs: ${commandLine}`,
+                buttons: ['Import', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
                 noLink: true,

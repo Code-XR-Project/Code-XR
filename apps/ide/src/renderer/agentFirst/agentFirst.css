@@ -130,6 +130,9 @@
 .af-empty p { margin: 0 auto; max-width: 480px; line-height: 1.5; }
 .af-message { min-width: 0; overflow-wrap: anywhere; line-height: 1.55; }
 .af-message.is-user { align-self: flex-end; max-width: 85%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--hover); }
+.af-remote-origin { display: block; margin-bottom: 2px; font-size: var(--fs-2xs); }
+.af-badge.af-remote { color: var(--accent); border-color: var(--accent); background: none; font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
+.af-badge.af-remote[hidden] { display: none; }
 .af-user-text { margin: 0; white-space: pre-wrap; }
 .af-message-actions { display: flex; gap: 8px; margin-top: 4px; font-size: var(--fs-sm); }
 .af-message-actions:empty { display: none; }

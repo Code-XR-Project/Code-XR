@@ -112,6 +112,10 @@ const api: CodeXRApi = Object.freeze({
         worktreeDiscard: (sessionId: string) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.worktreeDiscard, sessionId),
         listImportable: (ref: string) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.listImportable, ref),
         importSessions: (ref: string, sessions: readonly ImportableSession[]) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.importSessions, ref, sessions),
+        // #431: one Claude Code session everywhere; main validates the chat, the link and asks before sharing.
+        setRemoteControl: (sessionId: string, on: boolean) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.setRemoteControl, sessionId, on === true),
+        importFromWeb: (ref: string, link: string, cols?: number, rows?: number) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.importFromWeb, ref, link, cols, rows),
+        continueInTerminal: (sessionId: string, cols?: number, rows?: number) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.continueInTerminal, sessionId, cols, rows),
         describeInstall: (presetId: string) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.describeInstall, presetId),
         install: (presetId: string) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.install, presetId),
         uninstall: (presetId: string) => ipcRenderer.invoke(AGENT_SESSION_CHANNELS.uninstall, presetId),

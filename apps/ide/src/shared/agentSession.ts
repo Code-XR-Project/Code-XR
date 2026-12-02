@@ -188,6 +188,8 @@ export type TranscriptItem =
           readonly attachments?: readonly string[];
           /** The checkpoint taken just before this message (AF6), if any. */
           readonly checkpoint?: string;
+          /** #431: typed on claude.ai or the Claude mobile app, over Remote Control. */
+          readonly remote?: boolean;
       }
     | { readonly kind: 'assistant'; readonly id: string; readonly text: string }
     | { readonly kind: 'thought'; readonly id: string; readonly text: string }
@@ -382,6 +384,23 @@ export interface WorktreeMergeView {
     readonly nothingToMerge: boolean;
 }
 
+/**
+ * #431: Remote Control of a Claude Code chat, which makes it reachable from
+ * claude.ai/code and the Claude mobile app. Main fills it from the agent's
+ * slash commands and answers (shared rules in `@codexr/core/claude-sessions`);
+ * the renderer only shows it.
+ */
+export interface RemoteControlView {
+    /** The agent offers `/remote-control` (Claude Code's ACP adapter 0.110 or later). */
+    readonly available: boolean;
+    /** The chat is connected now. Always false when the IDE starts: the connection ends with the agent. */
+    readonly active: boolean;
+    /** The session's claude.ai link, while active. */
+    readonly url: string | null;
+    /** Why the last attempt failed, if it did. */
+    readonly error?: string;
+}
+
 export interface AgentSessionState extends SessionSummary {
     readonly items: readonly TranscriptItem[];
     readonly plan: readonly PlanEntryView[];
@@ -397,6 +416,8 @@ export interface AgentSessionState extends SessionSummary {
      * `session/load` fills the transcript from the agent's replay.
      */
     readonly historyPending?: boolean;
+    /** #431: absent until the agent listed its commands. */
+    readonly remoteControl?: RemoteControlView;
 }
 
 /** #298: a chat the agent keeps in its own history (ACP `session/list`), offered for import. */
@@ -425,7 +446,7 @@ export interface ProjectSessions {
  * receives the same events and applies the same function.
  */
 export type SessionEvent =
-    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string }
+    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string; readonly remote?: boolean }
     | { readonly type: 'assistant-chunk'; readonly text: string }
     | { readonly type: 'thought-chunk'; readonly text: string }
     | {
@@ -460,6 +481,8 @@ export type SessionEvent =
     | { readonly type: 'metric-delta'; readonly turnId: string; readonly delta: TurnMetricDeltaView }
     /** AF12: the chat's worktree was created or discarded. */
     | { readonly type: 'worktree'; readonly worktree: SessionWorktree }
+    /** #431: Remote Control became available, connected, disconnected or failed. */
+    | { readonly type: 'remote-control'; readonly remote: RemoteControlView }
     | { readonly type: 'read' };
 
 /** Main -> renderer: an event for one session, or a session list change. */
@@ -507,8 +530,9 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
     switch (event.type) {
         case 'user':
             return touch({
-                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}) }],
-                status: 'running',
+                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}), ...(event.remote ? { remote: true } : {}) }],
+                // #431: a message from claude.ai starts a turn the IDE did not send, so no turn-end follows it here.
+                status: event.remote ? state.status : 'running',
                 // A new prompt starts a new plan only when the agent sends one.
             });
         case 'assistant-chunk':
@@ -631,6 +655,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
         }
         case 'worktree':
             return touch({ worktree: event.worktree });
+        case 'remote-control':
+            return { ...state, remoteControl: event.remote };
         case 'read':
             return state.unread ? { ...state, unread: false } : state;
     }
@@ -722,6 +748,9 @@ export const AGENT_SESSION_CHANNELS = {
     worktreeDiscard: 'codexr:agent-sessions:worktree-discard',
     listImportable: 'codexr:agent-sessions:list-importable',
     importSessions: 'codexr:agent-sessions:import-sessions',
+    setRemoteControl: 'codexr:agent-sessions:set-remote-control',
+    importFromWeb: 'codexr:agent-sessions:import-from-web',
+    continueInTerminal: 'codexr:agent-sessions:continue-in-terminal',
     describeInstall: 'codexr:agent-sessions:describe-install',
     install: 'codexr:agent-sessions:install',
     uninstall: 'codexr:agent-sessions:uninstall',
@@ -825,6 +854,23 @@ export interface AgentSessionsApi {
     listImportable(ref: string): Promise<readonly ImportableSession[]>;
     /** #298: adds those chats to the list; each one's messages are read from the agent when it is first opened. Resolves with how many were added. */
     importSessions(ref: string, sessions: readonly ImportableSession[]): Promise<number>;
+    /**
+     * #431: shares the chat with claude.ai/code and the Claude mobile app (Remote
+     * Control) or stops sharing it. Turning it on asks first, in a native dialog.
+     * Resolves with the chat's new Remote Control state; false when the person declined.
+     */
+    setRemoteControl(sessionId: string, on: boolean): Promise<RemoteControlView | false>;
+    /**
+     * #431: brings a claude.ai/code session (its link or `session_...` id) into
+     * the folder with `claude --teleport`, run by the agent's own Claude CLI in a
+     * new integrated terminal, after a native confirmation. Null when declined.
+     */
+    importFromWeb(ref: string, link: string, cols?: number, rows?: number): Promise<LoginTerminal | null>;
+    /**
+     * #431: continues the chat with the Claude CLI in a new integrated terminal
+     * (`claude --resume`). The IDE lets go of the chat first, so one process writes it.
+     */
+    continueInTerminal(sessionId: string, cols?: number, rows?: number): Promise<LoginTerminal>;
     /**
      * AF2: reads from the npm registry what installing a preset's adapter
      * would download (the only network call, made because the person asked).

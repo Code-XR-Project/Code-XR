@@ -118,6 +118,10 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
                         showError(panel, `Could not read ${agent.name}'s chats: ${errorText(error)}`);
                     });
             });
+            // #431: a Claude Code on the web session comes in with `claude --teleport`, then Import chats adds it.
+            if (agent.preset === 'claude' && deps.runInTerminal) {
+                button('Import from claude.ai', 'Bring a Claude Code on the web session (claude.ai/code) into this folder, with its branch', () => showImportFromWeb(panel, agent, deps));
+            }
         } else if (action === 'install' || action === 'update') {
             const label = action === 'install' ? t('agent.install') : t('agent.update');
             button(label, action === 'install' ? t('agent.installTitle', { name: agent.name }) : t('agent.updateTitle', { name: agent.name }), (self) => {
@@ -178,6 +182,58 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
 }
 
 /** #297: an API-key login method: one password field, kept by the main process in the OS secret store. */
+/** #431: asks for the claude.ai/code link, then runs `claude --teleport` in a terminal of the panel (main confirms natively first). */
+function showImportFromWeb(panel: HTMLElement, agent: AgentView, deps: AgentSetupDeps): void {
+    const input = el('input', { className: 'agents-input', attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://claude.ai/code/session_...', 'aria-label': 'claude.ai/code session link or id', 'data-testid': 'af-web-import-input' } });
+    const go = el('button', { className: 'primary-button af-small-button', text: 'Import', attrs: { type: 'submit', 'data-testid': 'af-web-import-confirm' } });
+    const cancel = el('button', { className: 'secondary-button af-small-button', text: 'Cancel', attrs: { type: 'button' } });
+    const close = (): void => {
+        panel.hidden = true;
+        panel.replaceChildren();
+    };
+    cancel.addEventListener('click', (event) => {
+        event.stopPropagation();
+        close();
+    });
+    const form = el('form', { className: 'af-key-form' }, [
+        el('p', { className: 'af-install-title', text: `${agent.name}: import a chat from claude.ai` }),
+        el('p', { className: 'muted af-install-note', text: 'Paste the link of a Claude Code on the web session of this repository. Claude Code copies its conversation and checks out its branch here; then press Import chats to add it to the list.' }),
+        input,
+        el('div', { className: 'af-install-actions' }, [go, cancel]),
+    ]);
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const link = input.value.trim();
+        const run = deps.runInTerminal;
+        if (!link || !run) {
+            return;
+        }
+        go.disabled = true;
+        let declined = false;
+        run(`${agent.name}: import from claude.ai`, (cols, rows) => deps.api.importFromWeb(agent.ref, link, cols, rows).then((opened) => {
+            if (!opened) {
+                declined = true;
+                throw new Error('Import cancelled.');
+            }
+            return { ...opened.terminal, command: opened.command };
+        }))
+            .then(() => {
+                deps.onStatus(`${agent.name}: follow the import in the terminal, then quit it and press Import chats.`);
+                close();
+            })
+            .catch((error: unknown) => {
+                go.disabled = false;
+                if (!declined) {
+                    showError(panel, errorText(error));
+                }
+            });
+    });
+    panel.hidden = false;
+    panel.replaceChildren(form);
+    input.focus();
+}
+
 function showKeyForm(panel: HTMLElement, agent: AgentView, methodId: string, methodName: string, deps: AgentSetupDeps): void {
     const input = el('input', { className: 'agents-input', attrs: { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${methodName} for ${agent.name}`, 'data-testid': 'af-key-input' } });
     const go = el('button', { className: 'primary-button af-small-button', text: 'Save and sign in', attrs: { type: 'submit', 'data-testid': 'af-key-confirm' } });
