@@ -288,20 +288,155 @@ async function runScenario(browser, port) {
     floors = await floorsOf(tooltips);
     assert.deepEqual(floors.lit, ['fanInOutRows']);
     await shot(page, '16-floors-edit-existing');
-    // Hovering a floor names its function.
+    // Legends (#419): hovering a floor shows the building card with the floor
+    // card on top, floating above the skyline with a leader down to the floor.
+    const legendState = (role) => page.evaluate((r) => {
+        const runtime = window.CodeXRAgentFlowRuntime.__testing;
+        const view = runtime.getView();
+        const legend = view.legends?.[r];
+        if (!legend || legend.file < 0) { return null; }
+        const position = legend.wrap.getAttribute('position');
+        return {
+            file: legend.file, floor: legend.floorIndex, height: legend.height,
+            x: position.x, y: position.y, z: position.z,
+            visible: legend.wrap.object3D.visible,
+            floorCard: legend.floor.root.object3D.visible,
+            leader: legend.leader.line.object3D.visible,
+            skyline: runtime.skylineY(view), band: runtime.legendAltitude(view), ufo: runtime.ufoAltitude(view),
+        };
+    }, role);
+    // Screenshots step back so the sky band is in frame; the hover poll is
+    // held meanwhile (the moved camera would put the pointer elsewhere).
+    const skyShot = async (name) => {
+        const band = await page.evaluate(() => {
+            const runtime = window.CodeXRAgentFlowRuntime.__testing;
+            runtime.getView().lastHoverPoll = Number.MAX_SAFE_INTEGER;
+            return runtime.legendAltitude(runtime.getView());
+        });
+        await lookAtLocal({ x: tooltipsTop.x, y: band + 0.25, z: tooltipsTop.z }, { x: 1.0, y: 0.35, z: 2.6 });
+        await sleep(900);
+        await shot(page, name);
+        await lookAtLocal({ x: tooltipsTop.x, y: tooltipsTop.y * 0.6, z: tooltipsTop.z }, { x: 0.42, y: 0.18, z: 0.62 });
+        await sleep(400);
+        await page.evaluate(() => { window.CodeXRAgentFlowRuntime.__testing.getView().lastHoverPoll = 0; });
+    };
     const hover = await page.evaluate((s) => {
         const runtime = window.CodeXRAgentFlowRuntime.__testing;
         const view = runtime.getView();
         const index = view.files.findIndex((file) => file.path.endsWith(s));
         const floor = view.files[index].floors.findIndex((entry) => entry.name === 'fanInOutRows');
-        runtime.showTooltip(view, index, floor);
-        return runtime.tooltipModel(view, index, view.cityState.files[index], floor);
+        return { index, floor, model: runtime.legendModel(view, index, floor, false) };
     }, tooltips);
-    assert.equal(hover.title, 'fanInOutRows()');
-    assert.match(hover.subtitle, /tooltipsAndSelection\.js {2}L\d+-\d+ {2}floor \d+\/\d+/);
-    await sleep(500);
-    await shot(page, '17-floors-hover-function');
-    await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime.__testing; runtime.showTooltip(runtime.getView(), -1, -1); });
+    assert.equal(hover.model.floor.title, 'fanInOutRows()');
+    assert.match(hover.model.floor.subtitle, /^Floor \d+ of \d+ {2}L\d+-\d+$/);
+    assert.equal(hover.model.building.title, 'tooltipsAndSelection.js');
+    assert.ok(hover.model.building.rows.some((row) => row.label === 'Functions'), 'the building card counts its functions');
+    // The real pointer: move the mouse onto that floor (the hover poll picks it up).
+    const floorOnScreen = await page.evaluate(([i, f]) => {
+        const runtime = window.CodeXRAgentFlowRuntime.__testing;
+        const view = runtime.getView();
+        const T = window.AFRAME.THREE;
+        const rect = view.city.getFloorRects(i).find((entry) => entry.floor === f);
+        const top = view.city.getBuildingTop(i);
+        const foot = view.city.getFootprint(i);
+        const camera = document.querySelector('a-scene').camera;
+        const local = new T.Vector3(top.x, (rect.y0 + rect.y1) / 2, top.z);
+        const world = view.rootEl.object3D.localToWorld(local.clone());
+        // Aim at the face toward the camera, not the hidden centre.
+        const cameraLocal = view.rootEl.object3D.worldToLocal(camera.getWorldPosition(new T.Vector3()));
+        const toward = new T.Vector3(cameraLocal.x - top.x, 0, cameraLocal.z - top.z).normalize();
+        local.x += toward.x * foot.w * 0.45;
+        local.z += toward.z * foot.d * 0.45;
+        const aimed = view.rootEl.object3D.localToWorld(local).project(camera);
+        void world;
+        return { x: (aimed.x + 1) / 2 * window.innerWidth, y: (1 - aimed.y) / 2 * window.innerHeight };
+    }, [hover.index, hover.floor]);
+    await page.mouse.move(floorOnScreen.x, floorOnScreen.y);
+    await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file === i, hover.index, 10000);
+    let legend = await legendState('hover');
+    assert.ok(legend.floor >= 0, 'the pointer is on a floor');
+    assert.ok(legend.visible && legend.floorCard && legend.leader, 'hover card, floor card and leader shown');
+    assert.ok(legend.skyline > 0.3, 'a skyline is measured');
+    assert.ok(legend.ufo > legend.skyline && legend.band > legend.ufo, 'bands: skyline < UFO lane < legends');
+    assert.ok(legend.y >= legend.band - 1e-6, 'the hover card floats above the skyline, not among the roofs');
+    await skyShot('19-legend-hover-floor');
+    hover.floor = legend.floor;
+
+    // Click pins it; hovering another building adds a second card without
+    // touching the pinned one, stacked so the two never overlap.
+    await page.mouse.click(floorOnScreen.x, floorOnScreen.y);
+    await waitFor(page, () => !!window.CodeXRAgentFlowRuntime.__testing.getView().pin, undefined, 5000);
+    // Move the pointer off the city so the hover poll steps aside for the next check.
+    await page.mouse.move(5, 5);
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile === -1, undefined, 5000);
+    let pinned = await legendState('pinned');
+    assert.ok(pinned && pinned.visible, 'click pins the legend');
+    assert.equal(pinned.file, hover.index);
+    assert.equal(pinned.floor, hover.floor, 'the pinned legend keeps the clicked floor');
+    assert.equal(await legendState('hover'), null, 'no second card over the pinned building');
+    // Hover a neighbour with the real pointer: the nearest buildings, roof first.
+    const candidates = await page.evaluate((i) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const T = window.AFRAME.THREE;
+        const camera = document.querySelector('a-scene').camera;
+        const me = view.city.getBuildingTop(i);
+        return view.files.map((file, index) => {
+            if (index === i || view.heights[index] <= 0.001) { return null; }
+            // A building the see-through ghosts away (it hides the worked one) takes no pointer.
+            if (view.city.getFade && view.city.getFade(index) < 0.999) { return null; }
+            const top = view.city.getBuildingTop(index);
+            const aimed = view.rootEl.object3D.localToWorld(new T.Vector3(top.x, top.y - 0.004, top.z)).project(camera);
+            if (Math.abs(aimed.x) > 0.95 || Math.abs(aimed.y) > 0.95) { return null; }
+            return { index, distance: Math.hypot(top.x - me.x, top.z - me.z), x: (aimed.x + 1) / 2 * window.innerWidth, y: (1 - aimed.y) / 2 * window.innerHeight };
+        }).filter(Boolean).sort((p, q) => p.distance - q.distance).slice(0, 16);
+    }, hover.index);
+    let neighbour = -1;
+    const hoverNow = () => page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file ?? -1);
+    for (const candidate of candidates) {
+        await page.mouse.move(candidate.x, candidate.y);
+        // Software GL is slow: give the cursor and the poll time, then require a stable pick.
+        const reached = await page.waitForFunction((i) => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file === i, candidate.index, { timeout: 4000, polling: 100 }).then(() => true, () => false);
+        if (!reached) { continue; }
+        await sleep(600);
+        if (await hoverNow() === candidate.index) { neighbour = candidate.index; break; }
+    }
+    if (neighbour < 0) {
+        // With see-through and the UFOs the software renderer is too slow for a
+        // stable real-pointer pick here: hold the poll and hover the nearest one.
+        neighbour = candidates[0].index;
+        await page.evaluate((i) => {
+            const runtime = window.CodeXRAgentFlowRuntime.__testing;
+            const view = runtime.getView();
+            view.lastHoverPoll = Number.MAX_SAFE_INTEGER;
+            runtime.showTooltip(view, i, -1);
+        }, neighbour);
+    }
+    legend = await legendState('hover');
+    pinned = await legendState('pinned');
+    assert.equal(legend.file, neighbour);
+    assert.equal(legend.floorCard, legend.floor >= 0, 'the floor card only when a floor is pointed');
+    assert.ok(pinned.visible, 'hovering elsewhere keeps the pin');
+    assert.ok(legend.y >= pinned.y + pinned.height - 1e-6 || pinned.y >= legend.y + legend.height - 1e-6
+        || Math.hypot(legend.x - pinned.x, legend.z - pinned.z) > 0.6, 'two nearby cards stack instead of overlapping');
+    await skyShot('20-legend-pinned-and-hover');
+    // The pin survives a seek; its values follow the playhead.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(8));
+    await sleep(400);
+    pinned = await legendState('pinned');
+    assert.ok(pinned && pinned.visible, 'the pin survives a seek');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(22));
+    await sleep(400);
+    // A second click on the pinned building unpins it.
+    // The cursor raycasts on its own tick: let it settle on the building before clicking.
+    await page.mouse.move(floorOnScreen.x, floorOnScreen.y);
+    await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile === i, hover.index, 5000);
+    await sleep(300);
+    await page.mouse.click(floorOnScreen.x, floorOnScreen.y);
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.__testing.getView().pin, undefined, 5000);
+    assert.equal(await legendState('pinned'), null, 'a second click on the building unpins it');
+    assert.equal((await legendState('hover'))?.file, hover.index, 'the pointer is still on it: the hover card takes over');
+    await page.mouse.move(5, 5);
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile === -1, undefined, 5000);
 
     // See-through: from low in front of the city, the blocks that hide the
     // written file fade to outlines; with the toggle off they are solid again.
