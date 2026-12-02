@@ -166,6 +166,7 @@ Design: [legends.md](legends.md). Story #419.
 6. The current-step label (file and verb) also floats in that band, with its own line down to the building.
 7. XR headset: the same with the controller ray and trigger.
 8. Code-XR IDE: the same in the scene pane.
+
 ## Agents as UFOs
 
 Design: [ufo.md](ufo.md).
