@@ -185,4 +185,4 @@ Design: [ufo.md](ufo.md).
 7. Function floors still light the floor the agent works on.
 8. With reduced motion on, saucers do not spin or bob and the beam is static.
 9. Code-XR IDE: the same with a chat agent ("Watch in XR").
-10. Skins: step through a session and check the UFO's outfit per action (cyan + glasses on a read, violet + magnifier on a search, orange hard hat on an edit and green on a new file, green beacon on a run and red if it fails, orbs while thinking, hourglass while waiting, antennas on a delegate). The rim ring and the name tag keep the agent's colour.
+10. Skins: step through a session and check the UFO's outfit per action (cyan + glasses on a read, violet + magnifier on a search, orange hard hat on an edit and green on a new file, green beacon on a run and red if it fails, orbs while thinking, hourglass while waiting, antennas on a delegate). The rim ring changes with the action; the name tag's stripe keeps the agent's colour. Each leg of the trail has the colour of the action at its end.
