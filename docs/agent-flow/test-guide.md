@@ -187,6 +187,7 @@ Design: [ufo.md](ufo.md).
 8. With reduced motion on, saucers do not spin or bob and the beam is static.
 9. Code-XR IDE: the same with a chat agent ("Watch in XR").
 10. Skins: step through a session and check the UFO's outfit per action (cyan + glasses on a read, violet + magnifier on a search, orange hard hat on an edit and green on a new file, green beacon on a run and red if it fails, orbs while thinking, hourglass while waiting, antennas on a delegate). The rim ring changes with the action; the name tag's stripe keeps the agent's colour. Each leg of the trail has the colour of the action at its end.
+11. Smooth flight on battery: unplug the laptop (or open the scene on a slow machine) and play a session for a minute. The UFO glides between buildings and never jumps from one to the next.
 
 ## Timeline: the city as it was at every step
 
