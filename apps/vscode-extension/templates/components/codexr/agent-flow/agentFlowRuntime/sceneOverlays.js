@@ -383,6 +383,18 @@
     return rects && rects.length ? rects.length : file.floors.length;
   }
 
+  /** Lines of code at the playhead (fileState.loc), else the analysed count. */
+  function historicLoc(file, fileState) {
+    return Number.isFinite(fileState?.loc) ? fileState.loc : file.loc;
+  }
+
+  /** The change so far at the playhead: 'none' before the first write. */
+  function historicDelta(file, fileState) {
+    if (!fileState) { return file.delta ? formatSigned(file.delta.codeLines) + ' lines' : 'none'; }
+    if (!(fileState.touches?.writes > 0) || !Number.isFinite(fileState.loc) || !Number.isFinite(fileState.baseLoc)) { return 'none'; }
+    return formatSigned(fileState.loc - fileState.baseLoc) + ' lines';
+  }
+
   function buildingCardModel(v, fileIndex, fileState, pinned) {
     var file = v.files[fileIndex];
     var touches = fileState ? fileState.touches : { reads: 0, writes: 0, searches: 0 };
@@ -393,15 +405,15 @@
       subtitle: (pinned ? 'Pinned  ' : '') + where,
       accentColor: state.toggles.heat ? heatColor(fileState, v.outside[fileIndex]) : ACCENT,
       rows: [
-        { label: 'LOC', value: String(file.loc) },
-        { label: 'Delta', value: file.delta ? formatSigned(file.delta.codeLines) + ' lines' : 'none' },
+        { label: 'LOC', value: String(historicLoc(file, fileState)) },
+        { label: 'Delta', value: historicDelta(file, fileState) },
         { label: 'Reads', value: String(touches.reads) },
         { label: 'Writes', value: String(touches.writes) },
         { label: 'Searches', value: String(touches.searches) },
         { label: 'Functions', value: floors },
         { label: 'Turns', value: fileState?.turns.length ? fileState.turns.map(function (t) { return 'T' + (t + 1); }).join(' ') : '-' },
         { label: 'Dependents', value: file.dependents < 0 ? '?' : String(file.dependents) },
-        { label: 'Scope', value: fileState?.deleted ? 'deleted' : (v.outside[fileIndex] ? 'outside' : (file.created ? 'created' : 'analysed')) }
+        { label: 'Scope', value: fileState?.deleted ? 'deleted' : (v.outside[fileIndex] ? 'outside' : (file.created ? (fileState && !fileState.visible ? 'not yet' : 'created') : 'analysed')) }
       ]
     };
   }

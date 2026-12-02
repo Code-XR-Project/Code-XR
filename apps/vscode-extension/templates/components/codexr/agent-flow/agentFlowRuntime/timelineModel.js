@@ -335,6 +335,9 @@
       deleted: false,
       visible: !file.created,
       height: file.created ? 0 : (entry ? heightForLoc(file, entry.baseLoc) : file.h),
+      // Lines of code at the playhead (the legend shows the history, not the end state).
+      loc: file.created ? 0 : (entry ? entry.baseLoc : toNumber(file.loc, 0)),
+      baseLoc: file.created ? 0 : (entry ? entry.baseLoc : toNumber(file.loc, 0)),
       lastIndex: -1,
       lastKind: null,
       blind: false
@@ -353,6 +356,7 @@
       var entry = plan[file.index];
       var share = entry ? toNumber(entry.shares[step.index], 1) : 1;
       fileState.height = entry ? heightForLoc(file, entry.baseLoc + entry.totalDelta * share) : file.h;
+      fileState.loc = entry ? Math.max(0, Math.round(entry.baseLoc + entry.totalDelta * share)) : toNumber(file.loc, 0);
       fileState.visible = true;
     }
     if ((file.deleted && step.seq === file.lastStep && !step.deletes.length) || step.deletes.indexOf(file.index) >= 0) {
