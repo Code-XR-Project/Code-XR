@@ -524,6 +524,16 @@ test('see-through: the focus is the active workers\' files, minus broad searches
     assert.deepEqual([...focusFilesOf({ files: [], current: { kind: 'execute', files: [] } }, [])], []);
 });
 
+test('see-through: a pinned or hovered legend\'s building joins the focus ahead of the agent\'s', () => {
+    const { legendFocusFiles, mergeFocus } = loadPure().__testing;
+    const cityState = { files: [{}, {}, { deleted: true }, {}] };
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 3, floor: -1 }, hoverFile: 1, cityState })], [3, 1]);
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 1, floor: 0 }, hoverFile: 1, cityState })], [1], 'no repeats');
+    assert.deepEqual([...legendFocusFiles({ pin: null, hoverFile: -1, cityState })], []);
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 2, floor: -1 }, hoverFile: -1, cityState })], [], 'a deleted building has nothing to show');
+    assert.deepEqual([...mergeFocus([3, 1], [1, 0, 4, 5, 6, 7])], [3, 1, 0, 4, 5, 6], 'legend first, agent after, within the cap');
+});
+
 test('see-through: only the buildings on a sight line to the focus fade', () => {
     const { occludersOf, segmentHitsBox } = loadPure().__testing;
     const box = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 1, z: 1 } };

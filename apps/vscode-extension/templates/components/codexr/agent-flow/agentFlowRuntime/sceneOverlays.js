@@ -311,7 +311,7 @@
   // Cards float in the legend band above the skyline and hang a leader line
   // down to the roof or the floor they describe.
 
-  var LEGEND = { width: 1.7, scale: 0.42, gap: 0.05, stackGap: 0.04 };
+  var LEGEND = { width: 1.7, scale: 0.36, gap: 0.04, stackGap: 0.03 };
 
   function createLeader(v, role) {
     var line = entity('a-entity', { visible: 'false', 'data-codexr-role': 'agent-flow legend leader ' + role });
@@ -488,36 +488,65 @@
     return roof;
   }
 
+  /** The viewer's right, flat on the table (city-local), or +x without a camera. */
+  function viewerRight(v) {
+    var camera = v.rootEl?.sceneEl?.camera;
+    var T = three();
+    if (!camera?.getWorldPosition || !v.rootEl.object3D || !T) { return { x: 1, z: 0 }; }
+    var eye = camera.getWorldPosition(new T.Vector3());
+    v.rootEl.object3D.updateWorldMatrix(true, false);
+    v.rootEl.object3D.worldToLocal(eye);
+    var length = Math.hypot(eye.x, eye.z);
+    if (length < 1e-6) { return { x: 1, z: 0 }; }
+    // Toward the eye is (eye.x, eye.z); its right-hand perpendicular.
+    return { x: eye.z / length, z: -eye.x / length };
+  }
+
   /**
-   * Places the step label and the legends in the band above the skyline:
-   * each over its own building, and lifted over an earlier one it would
-   * overlap (label first, then the pinned legend, then the hover one).
+   * Places the step label and the legends in the band above the skyline,
+   * each over its own target (label first, then the pinned legend, then the
+   * hover one). One that would overlap an earlier item slides sideways
+   * (across the viewer's line of sight) rather than climbing on top of it,
+   * so the band stays one card high; it only stacks when no side is free.
    */
   function layoutLegends(v) {
     if (!v?.rootEl) { return; }
     var base = legendAltitude(v);
+    var right = viewerRight(v);
+    v.legendRight = right;
     var placed = [];
+    function clashes(x, z, y, halfWidth, height) {
+      return placed.some(function (other) {
+        var apart = Math.hypot(x - other.x, z - other.z) >= halfWidth + other.halfWidth + 0.04;
+        var overlapY = y < other.y + other.height + LEGEND.gap && other.y < y + height + LEGEND.gap;
+        return !apart && overlapY;
+      });
+    }
     function place(x, z, halfWidth, height) {
-      var y = base;
-      var moved = true;
-      while (moved) {
-        moved = false;
-        for (var i = 0; i < placed.length; i += 1) {
-          var other = placed[i];
-          var overlapX = Math.hypot(x - other.x, z - other.z) < halfWidth + other.halfWidth + 0.04;
-          var overlapY = y < other.y + other.height + LEGEND.gap && other.y < y + height + LEGEND.gap;
-          if (overlapX && overlapY) { y = other.y + other.height + LEGEND.gap; moved = true; }
+      var widest = placed.reduce(function (max, other) { return Math.max(max, other.halfWidth); }, 0);
+      var step = halfWidth + widest + 0.06;
+      var slots = [0, 1, -1, 2, -2];
+      for (var k = 0; k < slots.length; k += 1) {
+        var sx = x + right.x * step * slots[k];
+        var sz = z + right.z * step * slots[k];
+        if (!clashes(sx, sz, base, halfWidth, height)) {
+          placed.push({ x: sx, z: sz, halfWidth: halfWidth, y: base, height: height });
+          return { x: sx, y: base, z: sz };
         }
       }
+      var y = base;
+      while (clashes(x, z, y, halfWidth, height)) {
+        y = Math.max.apply(null, placed.map(function (other) { return other.y + other.height; })) + LEGEND.gap;
+      }
       placed.push({ x: x, z: z, halfWidth: halfWidth, y: y, height: height });
-      return y;
+      return { x: x, y: y, z: z };
     }
     var label = v.label;
     if (label && label.target) {
-      var labelY = place(label.target.x, label.target.z, LABEL.width / 2, LABEL.height);
-      label.anchor = { x: label.target.x, y: labelY + LABEL.height / 2, z: label.target.z };
+      var spot = place(label.target.x, label.target.z, LABEL.width / 2, LABEL.height);
+      label.anchor = { x: spot.x, y: spot.y + LABEL.height / 2, z: spot.z };
       label.el.setAttribute('position', label.anchor.x + ' ' + label.anchor.y + ' ' + label.anchor.z);
-      setLeader(label.leader, label.target.y === null ? null : { x: label.target.x, y: labelY, z: label.target.z }, label.target, label.color);
+      setLeader(label.leader, label.target.y === null ? null : spot, label.target, label.color);
     } else if (label) {
       setLeader(label.leader, null);
     }
@@ -525,10 +554,17 @@
       var legend = v.legends?.[role];
       if (!legend || legend.file < 0) { return; }
       var target = legendTarget(v, legend.file, legend.floorIndex);
-      var y = place(target.x, target.z, LEGEND.width * LEGEND.scale / 2, legend.height);
-      legend.wrap.setAttribute('position', target.x + ' ' + y + ' ' + target.z);
-      setLeader(legend.leader, { x: target.x, y: y, z: target.z }, target, legend.color);
+      var at = place(target.x, target.z, LEGEND.width * LEGEND.scale / 2, legend.height);
+      legend.wrap.setAttribute('position', at.x + ' ' + at.y + ' ' + at.z);
+      setLeader(legend.leader, at, target, legend.color);
     });
+  }
+
+  /** Relayout when the viewer walks round the table far enough to change "sideways". */
+  function followViewer(v) {
+    if (!v?.legendRight || !(v.label?.target || v.legends?.pinned?.file >= 0 || v.legends?.hover?.file >= 0)) { return; }
+    var now = viewerRight(v);
+    if (now.x * v.legendRight.x + now.z * v.legendRight.z < 0.985) { layoutLegends(v); }
   }
 
   /** Hover (showTooltip keeps its name: the harness drives it). */
