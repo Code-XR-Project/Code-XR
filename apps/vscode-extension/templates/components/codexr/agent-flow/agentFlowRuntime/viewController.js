@@ -4,6 +4,7 @@
   // component on the mounted root.
 
   var view = null;
+  var OVERLAY_FOLLOW_MS = 90;
 
   function registerComponent() {
     registerCityComponent();
@@ -223,7 +224,15 @@
     var dt = Math.min(64, Math.max(0, Number(delta) || 16));
     var camera = v.rootEl.sceneEl?.camera;
     var heightsMoving = v.city.tick(dt, time || 0);
-    if (heightsMoving && v.cityState) {
+    // What rides on the roofs (turn rings, delta caps, legend leaders, the
+    // step label) follows a growing city at OVERLAY_FOLLOW_MS, plus one last
+    // pass when it stops: every frame was enough work to drop the frame rate.
+    if (heightsMoving) { v.overlaysDirty = true; }
+    var followRoofs = !!v.overlaysDirty && !!v.cityState
+      && (!heightsMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
+    if (followRoofs) {
+      v.overlaysDirty = heightsMoving;
+      v.overlaysAt = time || 0;
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);
       // Leaders follow a roof that grows; the band itself only rises with the skyline.
@@ -236,7 +245,7 @@
     tickTower(v, dt);
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
-      if (heightsMoving && v.cityState) { updateFloatingLabel(v, v.cityState); }
+      if (followRoofs) { updateFloatingLabel(v, v.cityState); }
     }
     faceLegends(v, camera);
     followViewer(v);
