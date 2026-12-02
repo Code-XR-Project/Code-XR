@@ -20,6 +20,11 @@
     - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
+  - The timeline is time travel: at any step the city shows the project as it was then, and playing forward builds each change.
+    - Files created, deleted, moved or renamed appear and disappear in their step, whatever tool did it: shell commands (`rm`, `git rm`, `mv`, `git mv`, `cp`, `touch`, `> file`, `tee`, `sed -i` and their PowerShell and cmd forms), Codex patches (including moves) and the IDE's agents.
+    - A function the agent deletes keeps its floor until that step, then the floor comes down.
+    - Growth, fades and floors animate when a step plays; before, they finished on the next frame, so a replayed step showed its result already built.
+    - Deleting or moving a file no longer counts as a blind edit.
   - Legends above the city: the building card, and the function card on top when you point at a floor, float above the tallest building with a line down to what they describe, so they no longer hide the buildings around them.
     - Click a building to pin its card; it stays while you look at others and follows the playhead. Click it again to remove it.
     - The numbers on the cards are those of the moment on the timeline (lines of code, change, reads, writes), not the end of the session.
@@ -30,7 +35,8 @@
     - It glides from file to file at its altitude; the trail draws the flight path in the sky.
     - Over the building it works on it lights a tractor beam and a halo on the roof (read colour on a read), following the building while it grows.
     - Subagents fly a little lower than the main agent, so several UFOs never overlap; they are born from the main UFO and fly back to it when done.
-    - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim and the name tag keep the agent's colour.
+    - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim ring and its lights change with it; the name tag keeps the agent's colour.
+    - Each leg of the flight path is drawn in the colour of the action the UFO flew there to do.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.

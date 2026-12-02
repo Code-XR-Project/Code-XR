@@ -125,8 +125,9 @@ async function runScenario(browser, port) {
         await sleep(300);
         await page.evaluate(() => { window.CodeXRAgentFlowRuntime.stepForward(); });
         await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.getState().stepIndex === i, index, 10000);
-        // Software GL runs at a few frames a second: wait for the hop to land.
-        await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().moving, undefined, 15000);
+        // Software GL runs at a few frames a second and a frame advances the
+        // tweens by at most 64 ms: wait for the hop and the growth to land.
+        await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().moving, undefined, 60000);
         await sleep(settleMs);
         return snapshot(page);
     };
@@ -164,6 +165,8 @@ async function runScenario(browser, port) {
         }
     });
     assert.equal(sky.workers.length, 3, 'three UFOs in the air');
+    const legColours = await page.evaluate(() => new Set(window.CodeXRAgentFlowRuntime.__testing.getView().trail.hops.map((hop) => String(hop.color).toLowerCase())).size);
+    assert.ok(legColours >= 2, `trail legs take the colour of their action (${legColours} colours)`);
     sky.workers.forEach((ufo) => {
         assert.ok(ufo.y > sky.skyline + 0.05, `UFO above the skyline (${ufo.y.toFixed(3)} vs ${sky.skyline.toFixed(3)})`);
         assert.ok(ufo.y < sky.skyline + 0.45, 'UFO below the legend layer');
@@ -216,6 +219,11 @@ async function runScenario(browser, port) {
         assert.ok(dressed.outfit, `the ${kind} skin wears its accessory`);
         await lookAtLocal({ x: main.x, y: main.y + 0.03, z: main.z }, { x: 0.13, y: 0.07, z: 0.3 });
         await sleep(700);
+        const ring = await page.evaluate(() => {
+            const worker = window.CodeXRAgentFlowRuntime.__testing.getView().workers[0];
+            return { ring: '#' + worker.materials.ring.color.getHexString(), skin: String(worker.skin.color).toLowerCase() };
+        });
+        assert.equal(ring.ring, ring.skin, `the ${kind} skin also paints the rim ring`);
         await shot(page, `19-skin-${kind}${failed ? '-failed' : ''}`);
     }
     await page.evaluate(() => {
@@ -286,7 +294,27 @@ async function runScenario(browser, port) {
     assert.ok(!floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'a function written later is not built yet');
     await shot(page, '13-floors-read-window');
     // The edit that writes fanInOutRows builds its floor and lights exactly that one.
+    // Replayed (not live), the floor still grows in its step: sample its height every frame.
+    await page.evaluate((s) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const index = view.files.findIndex((file) => file.path === s || file.path.endsWith('/' + s));
+        const slot = view.city.floorInstances(index)[view.files[index].floors.findIndex((floor) => floor.name === 'fanInOutRows')];
+        let mesh = null;
+        view.rootEl.object3D.traverse((object) => { if (object.name === 'agentFlowFloors') { mesh = object; } });
+        const matrix = new window.AFRAME.THREE.Matrix4();
+        window.__floorGrowth = [];
+        const sample = () => {
+            mesh.getMatrixAt(slot, matrix);
+            window.__floorGrowth.push(matrix.elements[5]);
+            if (window.__floorGrowth.length < 400) { window.requestAnimationFrame(sample); }
+        };
+        window.requestAnimationFrame(sample);
+    }, tooltips);
     state = await stepTo(15, 1600);
+    const growth = await page.evaluate(() => window.__floorGrowth.slice());
+    const grown = growth.at(-1);
+    const between = new Set(growth.filter((value) => value > 0.0005 && Math.abs(value - grown) > 0.0005).map((value) => value.toFixed(4)));
+    assert.ok(grown > 0 && between.size >= 2, `the new floor grows over several frames (${growth.length} frames, ${between.size} in between)`);
     floors = await floorsOf(tooltips);
     assert.deepEqual(floors.lit, ['fanInOutRows']);
     assert.ok(floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'the new floor stands once built');
@@ -472,7 +500,8 @@ async function runScenario(browser, port) {
     assert.equal(state.seeThrough.style, 'transparent');
     await shot(page, '17-see-through');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', false));
-    await sleep(900);
+    // The fade back runs on frames (at most 64 ms each): software GL needs a few seconds.
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().seeThrough.faded.length === 0, undefined, 20000).catch(() => {});
     state = await snapshot(page);
     assert.deepEqual(state.seeThrough.faded, [], 'toggle off: every building solid again');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', true));
@@ -512,7 +541,13 @@ async function runScenario(browser, port) {
     });
     await sleep(700);
     state = await snapshot(page);
-    const expectedRings = sample.files.reduce((sum, file) => sum + file.turns.length, 0);
+    // A file gone at the end of the session (deleted, or moved away) carries no rings.
+    const goneAtEnd = new Set();
+    sample.steps.forEach((step) => {
+        (step.deleted || []).forEach((index) => goneAtEnd.add(index));
+        (step.created || []).forEach((index) => goneAtEnd.delete(index));
+    });
+    const expectedRings = sample.files.reduce((sum, file) => sum + (goneAtEnd.has(file.index) ? 0 : file.turns.length), 0);
     assert.equal(state.turnRings, expectedRings);
     await shot(page, '10-turn-rings');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('rings', false));
@@ -521,6 +556,61 @@ async function runScenario(browser, port) {
     await page.evaluate(() => { window.CodeXRAgentFlowRuntime.seek(7); window.CodeXRAgentFlowHarness.camera('panel'); });
     await sleep(700);
     await shot(page, '11-controller-panel');
+
+    // (f) The timeline invariant: the city at a step is the same whether the
+    // playhead jumped there, played into it from the step before, or stepped
+    // back to it. Every building, floor, colour, fade, foundation, hazard,
+    // scaffold, ghost and worker position is compared, step by step, with all
+    // animations run to their end. Any action that draws something not
+    // derived from the step's state breaks this.
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    const at = (mode, index) => page.evaluate(([m, i]) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const hooks = runtime.__testing;
+        if (m === 'seek') { runtime.seek(i); }
+        if (m === 'play') { runtime.seek(i - 1); hooks.settleView(); runtime.stepForward(); }
+        if (m === 'back') { runtime.seek(Math.min(i + 2, runtime.getState().steps - 1)); hooks.settleView(); while (runtime.getState().stepIndex > i) { runtime.stepBack(); hooks.settleView(); } }
+        hooks.settleView();
+        return hooks.sceneSnapshot();
+    }, [mode, index]);
+    const firstDifference = (a, b, where = '') => {
+        if (JSON.stringify(a) === JSON.stringify(b)) { return null; }
+        if (a && b && typeof a === 'object' && typeof b === 'object') {
+            for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+                const found = firstDifference(a[key], b[key], `${where}.${key}`);
+                if (found) { return found; }
+            }
+        }
+        return `${where}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
+    };
+    const timeline = [];
+    for (let index = 0; index < sample.steps.length; index += 1) {
+        const jumped = await at('seek', index);
+        const played = await at('play', index);
+        const back = await at('back', index);
+        assert.equal(firstDifference(jumped, played), null, `step ${index}: playing into it draws what seeking draws`);
+        assert.equal(firstDifference(jumped, back), null, `step ${index}: stepping back to it draws what seeking draws`);
+        timeline.push(jumped);
+    }
+    // The lifecycle the sample's last turn exercises, read off the same snapshots.
+    const fileIndex = (suffix) => sample.files.findIndex((file) => file.path.endsWith(suffix));
+    const standing = (index, file) => timeline[index].heights[file] > 0.0005 && !timeline[index].demolished.includes(String(file));
+    const lifecycleSteps = sample.steps.filter((step) => step.created || step.deleted);
+    const createdTest = fileIndex('/dependencyGraphTooltip.test.cjs');
+    const movedTest = fileIndex('/dependencyGraphFanTooltip.test.cjs');
+    const removedModule = fileIndex('livepanel/charts.js');
+    const createStep = lifecycleSteps.find((step) => step.created?.includes(createdTest)).seq;
+    const moveStep = lifecycleSteps.find((step) => step.moves?.length).seq;
+    const removeStep = lifecycleSteps.find((step) => step.deleted?.includes(removedModule)).seq;
+    assert.ok(!standing(createStep - 1, createdTest) && standing(createStep, createdTest), 'a created file is not there before its step');
+    assert.ok(standing(moveStep - 1, createdTest) && !standing(moveStep, createdTest), 'a moved file leaves its old path in the move');
+    assert.ok(!standing(moveStep - 1, movedTest) && standing(moveStep, movedTest), 'and appears at its new path in the same step');
+    assert.ok(standing(removeStep - 1, removedModule) && !standing(removeStep, removedModule), 'a deleted file stands until its step');
+    const projection = fileIndex('/datasetProjection.js');
+    const notice = sample.files[projection].floors.findIndex((floor) => floor.name === 'renderBudgetNotice');
+    const noticeDies = sample.files[projection].floors[notice].diedStep;
+    assert.ok(timeline[noticeDies - 1].floors[projection][notice][0] > 0.5, 'a removed function has its floor before the step that removes it');
+    assert.equal(timeline[noticeDies].floors[projection][notice][0], 0, 'and none from that step on');
 
     // Follow live: a newer revision with three more steps animates them in.
     await page.evaluate(() => { window.CodeXRAgentFlowHarness.camera('overview'); window.CodeXRAgentFlowRuntime.seek(1000); });

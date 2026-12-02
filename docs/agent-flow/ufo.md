@@ -51,8 +51,10 @@ UFO is within 0.2 m of eye height and takes `20-ufo-eye-level.png`.
 
 ## Skins: one outfit per action (Code-XR#423)
 
-Hull and dome take the action's colour; the rim ring and the name tag keep
-the agent's colour, so several agents still read apart.
+Hull, dome, rim ring, rim lamps and glow take the action's colour (Adrián,
+2-dec); the agent keeps its own colour on the name tag's stripe, so several
+agents still read apart. Each leg of the trail is drawn in the colour of
+the action the UFO flew there to do (`actionColor`), live and after a seek.
 
 | Action | Colour | Accessory |
 |---|---|---|
