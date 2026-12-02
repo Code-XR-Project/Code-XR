@@ -44,6 +44,19 @@
   }
 
   /**
+   * A dataset built with taller buildings than the city allows (an older
+   * server, or a saved export) is scaled down to CITY.maxHeight, keeping
+   * the proportions between buildings, so the city always stays below the
+   * UFO lane and the viewer's eye line.
+   */
+  function fitHeights(files) {
+    var tallest = files.reduce(function (top, file) { return Math.max(top, file.h); }, 0);
+    if (!(tallest > CITY.maxHeight)) { return; }
+    var k = (CITY.maxHeight - CITY.minHeight) / Math.max(1e-6, tallest - CITY.minHeight);
+    files.forEach(function (file) { file.h = CITY.minHeight + (file.h - CITY.minHeight) * k; });
+  }
+
+  /**
    * Files a step removes, as indexes. `step.deleted` may list indexes or
    * paths; without it a file flagged deleted is removed by its last step
    * (resolved in stateAt, which knows the file's lastStep).
@@ -86,6 +99,7 @@
   function normalizeDataset(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.files)) { return null; }
     var files = raw.files.map(normalizeFile);
+    fitHeights(files);
     var fileCount = files.length;
     var validFile = function (index) { return Number.isInteger(index) && index >= 0 && index < fileCount; };
     var steps = (Array.isArray(raw.steps) ? raw.steps : [])

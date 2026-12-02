@@ -9,7 +9,7 @@ Story Code-XR#419 (epic #319). Proposed by Adrián on 2026-12-02 after testing t
 | Band | Height | Used by |
 |---|---|---|
 | Skyline | `skylineY(v)`: highest roof of the session (final, current or growing height) + `v.skyExtra` | reference |
-| UFO lane | `ufoAltitude(v)` = skyline + 0.18 | the worker's saucer (UFO thread, PRs #421/#422) |
+| UFO lane | `ufoAltitude(v)` = skyline + 0.12 | the worker's saucer (UFO thread, PRs #421/#422) |
 | Legends | `legendAltitude(v)` = skyline + 0.45 | bottom edge of every legend card and of the current-step label |
 
 The skyline counts every building at its tallest, so the bands do not jump while the playhead moves. A layer that lifts geometry above the roofs (the floor accordion, #412) sets `v.skyExtra` to push the bands up.
