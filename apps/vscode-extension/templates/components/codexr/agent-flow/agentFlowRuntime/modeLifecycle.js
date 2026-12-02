@@ -65,14 +65,20 @@
     refs.hint = null;
   }
 
+  function prefersReducedMotion() {
+    try { return root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch (error) { return false; }
+  }
+
   function bindRenderBudget() {
     if (state.unsubscribeBudget) { return; }
     var budget = root.CodeXRRenderBudgetRuntime;
     if (!budget?.subscribe) { return; }
     // 'static' is both the low-frame-rate verdict and how prefers-reduced-motion
-    // arrives: no hops, no pulses, the probe jumps (the logo's rule).
+    // arrives. Only reduced motion stops the hops: a UFO that jumps from file
+    // to file because a few frames ran slow loses the story it tells (#420),
+    // and a hop costs one transform per frame.
     state.unsubscribeBudget = budget.subscribe(function (snapshot) {
-      var motion = !snapshot || snapshot.quality !== 'static';
+      var motion = !(snapshot && snapshot.quality === 'static' && prefersReducedMotion());
       if (motion === state.motion) { return; }
       state.motion = motion;
       if (!motion && view?.cityState) {

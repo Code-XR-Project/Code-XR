@@ -87,6 +87,18 @@ async function runScenario(browser, port) {
     page.on('console', (message) => log(`${message.type()}: ${message.text()}`));
     page.on('pageerror', (error) => log(`pageerror: ${error.message}\n${error.stack || ''}`));
     await routeFonts(page);
+    // The scene's render budget, stubbed so the harness can hand Agent Flow a
+    // low-frame-rate verdict (see the smooth-flight check).
+    await page.addInitScript(() => {
+        const subscribers = new Set();
+        let snapshot = { quality: 'full', averageFps: 60, frameTimeP95: 16.7, targetFps: 60, xrSession: false };
+        window.CodeXRRenderBudgetRuntime = {
+            getSnapshot: () => ({ ...snapshot }),
+            subscribe: (fn) => { subscribers.add(fn); fn({ ...snapshot }); return () => subscribers.delete(fn); },
+            start: () => {},
+            __emit: (next) => { snapshot = { ...snapshot, ...next }; subscribers.forEach((fn) => fn({ ...snapshot })); },
+        };
+    });
     await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
     await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
     await page.evaluate(() => window.CodeXRAgentFlowHarness.hideControls());
@@ -189,6 +201,51 @@ async function runScenario(browser, port) {
     await lookAtLocal({ x: 0, y: EYE, z: 0 }, { x: 0, y: 0, z: 2.4 });
     await sleep(900);
     await shot(page, '20-ufo-eye-level');
+
+    // (a4) The UFO flies, it does not jump: a forward step moves it over
+    // several frames, also after the render budget reports a low frame rate
+    // (only reduced motion turns the flight off).
+    const flight = (budget) => page.evaluate(async (quality) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        window.CodeXRRenderBudgetRuntime.__emit({ quality });
+        const view = runtime.__testing.getView();
+        // A step whose actor flies somewhere else than where it stands.
+        const steps = view.timeline.steps;
+        let index = -1;
+        for (let i = 1; i < steps.length && index < 0; i += 1) {
+            if (steps[i].actor !== 0 || steps[i].target.type === 'none') { continue; }
+            runtime.seek(i - 1);
+            const before = view.workers[0]?.group.position.clone();
+            runtime.stepForward();
+            const hop = view.workers[0]?.hop;
+            if (hop && before && Math.hypot(hop.to.x - before.x, hop.to.z - before.z) > 0.05) { index = i; }
+        }
+        if (index < 0) { return { index, positions: [] }; }
+        const worker = view.workers[0];
+        const from = { x: worker.hop.from.x, z: worker.hop.from.z };
+        const to = { x: worker.hop.to.x, z: worker.hop.to.z };
+        const positions = [];
+        for (let frame = 0; frame < 400 && worker.hop; frame += 1) {
+            await new Promise((resolve) => window.requestAnimationFrame(resolve));
+            positions.push({ x: worker.group.position.x, z: worker.group.position.z });
+        }
+        const span = Math.hypot(to.x - from.x, to.z - from.z);
+        const between = positions.filter((p) => {
+            const done = Math.hypot(p.x - from.x, p.z - from.z) / span;
+            return done > 0.05 && done < 0.95;
+        }).length;
+        const largest = positions.reduce((max, p, i) => (i ? Math.max(max, Math.hypot(p.x - positions[i - 1].x, p.z - positions[i - 1].z) / span) : max), 0);
+        return { index, frames: positions.length, between, largest, motion: runtime.getState().motion };
+    }, budget);
+    for (const quality of ['full', 'static']) {
+        const result = await flight(quality);
+        assert.ok(result.index > 0, `a step that flies the main UFO (${quality})`);
+        assert.equal(result.motion, true, `motion stays on with the budget at ${quality}`);
+        assert.ok(result.between >= 3, `the UFO flies through ${result.between} in-between positions (${quality}, ${result.frames} frames)`);
+        assert.ok(result.largest < 0.6, `no frame jumps most of the way (${result.largest.toFixed(2)} of the leg, ${quality})`);
+    }
+    await page.evaluate(() => window.CodeXRRenderBudgetRuntime.__emit({ quality: 'full' }));
+    state = await stepTo(7, 700);
 
     // (a3) Skins: the UFO dresses for each action (colour + accessory).
     // Shown on the main UFO, one action at a time, then put back.
