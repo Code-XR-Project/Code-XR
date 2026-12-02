@@ -31,6 +31,8 @@
     - Deleting or moving a file no longer counts as a blind edit.
   - Legends above the city: the building card, and the function card on top when you point at a floor, float above the tallest building with a line down to what they describe, so they no longer hide the buildings around them.
     - Click a building to pin its card; it stays while you look at others and follows the playhead. Click it again to remove it.
+    - The numbers on the cards are those of the moment on the timeline (lines of code, change, reads, writes), not the end of the session.
+    - With See-through on, the buildings in front of a pinned or hovered building fade while its card is open, so it is always in sight.
     - The label of the current step floats in the same band.
   - Agents fly UFOs: each agent is a flying saucer in its colour, cruising above the tallest building and below the legends, so it is always in sight.
     - Buildings are at most 0.55 m tall, so the UFOs fly at the height of a standing viewer's eyes.

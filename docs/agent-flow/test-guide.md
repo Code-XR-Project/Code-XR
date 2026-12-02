@@ -165,12 +165,13 @@ Design: [legends.md](legends.md). Story #419.
 
 1. Open a session with function floors. Rest the pointer on a building: its card appears **above the tallest building of the city**, never among the roofs, with a thin line down to the roof.
 2. Rest the pointer on a floor: a second card (the function) sits on top of the building card, and the line goes down to that floor.
-3. Click the building (or a floor): the card stays ("Pinned" before the folder path). Move the pointer to other buildings: their cards appear as before, stacked above the pinned one when they are close, and the pinned card does not move.
-4. Play or seek: the pinned card stays and its numbers follow the playhead.
+3. Click the building (or a floor): the card stays ("Pinned" before the folder path). Move the pointer to other buildings: their cards appear as before, beside the pinned one when they are close, and the pinned card does not move.
+4. Play or seek: the pinned card stays and its numbers follow the playhead. Seek to before the agent edited the file: Writes 0, Delta none and the LOC of the file before the session; seek forward and they grow.
 5. Click the pinned building again: the pin is removed (the hover card takes over while the pointer stays on it). Clicking another building moves the pin there.
 6. The current-step label (file and verb) also floats in that band, with its own line down to the building.
-7. XR headset: the same with the controller ray and trigger.
-8. Code-XR IDE: the same in the scene pane.
+7. See-through on: hover or pin a building hidden behind others; the buildings in front fade to ghosts while its card is open, and come back when you move away or unpin.
+8. XR headset: the same with the controller ray and trigger.
+9. Code-XR IDE: the same in the scene pane.
 
 ## Agents as UFOs
 

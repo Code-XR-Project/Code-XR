@@ -160,6 +160,25 @@ test('stateAt is idempotent: a seek is a recomputation, not an undo log', () => 
     assert.equal(api.stateAt(dataset, -5, timeline).stepIndex, -1);
 });
 
+test('history: lines of code and touches at the playhead, not the end state (legends)', () => {
+    const edited = dataset.files[EDITED];
+    const created = dataset.files[CREATED];
+    const before = api.stateAt(dataset, -1, timeline);
+    assert.equal(before.files[EDITED].loc, before.files[EDITED].baseLoc);
+    assert.equal(before.files[EDITED].loc, edited.loc - edited.delta.codeLines, 'the pre-session size');
+    assert.equal(before.files[EDITED].touches.writes, 0);
+    assert.equal(before.files[CREATED].loc, 0, 'a created file has no lines before it is written');
+    const end = api.stateAt(dataset, 999, timeline);
+    assert.equal(end.files[EDITED].loc, edited.loc, 'the analysed size at the end');
+    // The sample writes the created file at step 18 and again at step 30, where it is moved away:
+    // its lines grow with its writes and reach the whole delta at the last one.
+    const firstWrite = api.stateAt(dataset, 18, timeline).files[CREATED].loc;
+    assert.ok(firstWrite > 0 && firstWrite <= created.delta.codeLines, 'lines once written');
+    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, created.delta.codeLines);
+    const midway = api.stateAt(dataset, 10, timeline).files[EDITED];
+    assert.ok(midway.touches.reads <= end.files[EDITED].touches.reads && midway.touches.writes < end.files[EDITED].touches.writes, 'fewer actions earlier in the chat');
+});
+
 test('heights: created files rise from nothing, edited files grow from their pre-session size', () => {
     const created = dataset.files[CREATED];
     const edited = dataset.files[EDITED];
@@ -526,6 +545,16 @@ test('see-through: the focus is the active workers\' files, minus broad searches
     assert.deepEqual([...focusFilesOf(cityState, [worker('search', [0, 1])])], [0, 1], 'a narrow search does');
     assert.deepEqual([...focusFilesOf(cityState, [worker('write', [2, 1])])], [1], 'a deleted file is no focus');
     assert.deepEqual([...focusFilesOf({ files: [], current: { kind: 'execute', files: [] } }, [])], []);
+});
+
+test('see-through: a pinned or hovered legend\'s building joins the focus ahead of the agent\'s', () => {
+    const { legendFocusFiles, mergeFocus } = loadPure().__testing;
+    const cityState = { files: [{}, {}, { deleted: true }, {}] };
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 3, floor: -1 }, hoverFile: 1, cityState })], [3, 1]);
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 1, floor: 0 }, hoverFile: 1, cityState })], [1], 'no repeats');
+    assert.deepEqual([...legendFocusFiles({ pin: null, hoverFile: -1, cityState })], []);
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 2, floor: -1 }, hoverFile: -1, cityState })], [], 'a deleted building has nothing to show');
+    assert.deepEqual([...mergeFocus([3, 1], [1, 0, 4, 5, 6, 7])], [3, 1, 0, 4, 5, 6], 'legend first, agent after, within the cap');
 });
 
 test('see-through: only the buildings on a sight line to the focus fade', () => {
