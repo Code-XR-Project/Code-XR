@@ -2,7 +2,8 @@
   // The static summaries that answer questions without playing anything
   // (research.md section 3.2): turn rings, Heat delta caps, deletion ghosts,
   // blast-radius arcs with the unread dependents, and the agent's path. Plus
-  // the floating label and the hover tooltip. All
+  // the current-step label and the building legends (hover and pinned), both
+  // floating in the legend band above the skyline (skyLayers.js). All
   // decoration: none of it carries the raycaster class.
 
   function buildTurnRings(v) {
@@ -229,11 +230,15 @@
   }
 
   // -- Floating label over the current building --------------------------------
+  // It floats in the legend band (skyLayers.js), above every roof, with a
+  // leader line down to what the step works on.
+
+  var LABEL = { width: 1.0, height: 0.2 };
 
   function buildFloatingLabel(v) {
     var label = entity('a-entity', { visible: 'false', 'data-codexr-role': 'agent-flow current-step-label' });
-    var backing = entity('a-plane', { width: 1.0, height: 0.2, material: 'color: #0b1220; opacity: 0.86; transparent: true; shader: flat' });
-    var accent = entity('a-plane', { position: '-0.49 0 0.001', width: 0.02, height: 0.2, material: 'color: ' + COLORS.read + '; shader: flat' });
+    var backing = entity('a-plane', { width: LABEL.width, height: LABEL.height, material: 'color: #0b1220; opacity: 0.86; transparent: true; shader: flat' });
+    var accent = entity('a-plane', { position: '-0.49 0 0.001', width: 0.02, height: LABEL.height, material: 'color: ' + COLORS.read + '; shader: flat' });
     var title = text('', '-0.45 0.042 0.002', 0.95, '#f8fafc', 'left', 30);
     var verb = text('', '-0.45 -0.048 0.002', 0.85, COLORS.read, 'left', 34);
     label.appendChild(backing);
@@ -241,7 +246,7 @@
     label.appendChild(title);
     label.appendChild(verb);
     v.rootEl.appendChild(label);
-    v.label = { el: label, backing: backing, accent: accent, title: title, verb: verb, anchor: null };
+    v.label = { el: label, backing: backing, accent: accent, title: title, verb: verb, anchor: null, target: null, color: COLORS.read, leader: createLeader(v, 'current-step-label') };
   }
 
   function updateFloatingLabel(v, cityState) {
@@ -250,30 +255,34 @@
     if (!step) {
       setNodeVisible(label.el, false);
       label.anchor = null;
+      label.target = null;
+      layoutLegends(v);
       return;
     }
     var color = kindColor(step.kind, step.failed);
     var title;
-    var anchor;
+    var target;
     if (step.target.type === 'console') {
       title = compact(step.command || step.title, 34);
-      anchor = { x: CONSOLE_PILLAR.x + 0.62, y: CONSOLE_PILLAR.height + 0.66, z: CONSOLE_PILLAR.z };
+      target = { x: CONSOLE_PILLAR.x, y: CONSOLE_PILLAR.height, z: CONSOLE_PILLAR.z };
     } else if (step.target.type === 'none') {
       title = compact(step.title, 34);
       var rest = workerRest(v, step.actor) || { x: 0, y: 0.3, z: 0 };
-      anchor = { x: rest.x, y: rest.y + 0.46, z: rest.z };
+      // The worker is the subject: no leader, the label just floats over it.
+      target = { x: rest.x, y: null, z: rest.z };
     } else {
       var primary = step.target.type === 'file' ? step.target.primary : step.target.files[0];
       title = step.target.type === 'files' ? compact(step.title, 34) : compact(v.files[primary]?.name || step.title, 34);
-      var point = step.target.type === 'files' ? centroidOf(v, step.target.files) : roofPoint(v, primary);
-      anchor = { x: point.x, y: point.y + (step.target.type === 'files' ? 0.5 : 0.46), z: point.z };
+      target = step.target.type === 'files' ? centroidOf(v, step.target.files) : roofPoint(v, primary);
+      if (step.target.type === 'files') { target = { x: target.x, y: null, z: target.z }; }
     }
     setText(label.title, title);
     setText(label.verb, stepVerb(step, v.files[step.files[0]]), color);
     label.accent.setAttribute('material', 'color', color);
-    label.anchor = anchor;
-    label.el.setAttribute('position', anchor.x + ' ' + anchor.y + ' ' + anchor.z);
+    label.color = color;
+    label.target = target;
     setNodeVisible(label.el, true);
+    layoutLegends(v);
   }
 
   function faceYaw(el, camera) {
@@ -294,33 +303,94 @@
     return scratchVector.set(0, 0, 0);
   }
 
-  // -- Hover tooltip (instanceId -> file) ---------------------------------------
+  // -- Legends: hover and pinned cards (docs/agent-flow/legends.md) ------------
+  // A legend is the common Code-XR card (same chrome as every other analysis)
+  // for the building, with a second card stacked on top for the floor
+  // (function) when one is pointed. Hover shows one; a click pins it (it stays
+  // while the pointer moves on); a click on the pinned building unpins it.
+  // Cards float in the legend band above the skyline and hang a leader line
+  // down to the roof or the floor they describe.
 
-  function ensureTooltip(v) {
-    if (v.tooltip !== undefined) { return v.tooltip; }
-    var common = root.CodeXRCommonRuntime;
-    v.tooltip = common?.createTooltip ? common.createTooltip({ width: 1.5, height: 0.6, accentColor: ACCENT, raycastClass: '' }) : null;
-    if (v.tooltip) {
-      v.tooltip.root.setAttribute('scale', '0.5 0.5 0.5');
-      v.rootEl.appendChild(v.tooltip.root);
+  var LEGEND = { width: 1.7, scale: 0.42, gap: 0.05, stackGap: 0.04 };
+
+  function createLeader(v, role) {
+    var line = entity('a-entity', { visible: 'false', 'data-codexr-role': 'agent-flow legend leader ' + role });
+    var marker = entity('a-sphere', {
+      visible: 'false', radius: 0.018, 'segments-width': 10, 'segments-height': 6,
+      'data-codexr-role': 'agent-flow legend marker ' + role,
+      material: 'color: ' + ACCENT + '; shader: flat; opacity: 0.95; transparent: true'
+    });
+    v.rootEl.appendChild(line);
+    v.rootEl.appendChild(marker);
+    return { line: line, marker: marker, key: '' };
+  }
+
+  /** Draws (or hides, with from = null) a leader from a card's bottom edge to its target. */
+  function setLeader(leader, from, to, color) {
+    if (!leader) { return; }
+    if (!from || !to || to.y === null || to.y === undefined) {
+      setNodeVisible(leader.line, false);
+      setNodeVisible(leader.marker, false);
+      leader.key = '';
+      return;
     }
-    return v.tooltip;
+    var start = from.x.toFixed(4) + ' ' + from.y.toFixed(4) + ' ' + from.z.toFixed(4);
+    var end = to.x.toFixed(4) + ' ' + to.y.toFixed(4) + ' ' + to.z.toFixed(4);
+    var key = start + '|' + end + '|' + color;
+    if (leader.key !== key) {
+      leader.line.setAttribute('line', { start: start, end: end, color: color, opacity: 0.85 });
+      leader.marker.setAttribute('position', end);
+      leader.marker.setAttribute('material', 'color', color);
+      leader.key = key;
+    }
+    setNodeVisible(leader.line, true);
+    setNodeVisible(leader.marker, true);
   }
 
-  /** "file.js  L40-58  floor 3/12  R1 W2  new" */
-  function floorSubtitle(file, floor, floorIndex, fileState) {
-    var touches = fileState?.floors?.[floorIndex];
-    return file.name + '  L' + floor.lineStart + '-' + floor.lineEnd + '  floor ' + (floorIndex + 1) + '/' + file.floors.length
-      + (touches ? '  R' + touches.reads + ' W' + touches.writes : '') + (floor.bornStep >= 0 ? '  new' : '');
+  function ensureLegend(v, role) {
+    v.legends = v.legends || {};
+    if (v.legends[role] !== undefined) { return v.legends[role]; }
+    var common = root.CodeXRCommonRuntime;
+    if (!common?.createTooltip) { v.legends[role] = null; return null; }
+    var wrap = entity('a-entity', {
+      visible: 'false', scale: LEGEND.scale + ' ' + LEGEND.scale + ' ' + LEGEND.scale,
+      'data-codexr-role': 'agent-flow legend ' + role
+    });
+    // raycastClass '' : a card never swallows the pointer meant for the city.
+    var building = common.createTooltip({ width: LEGEND.width, height: 0.6, accentColor: ACCENT, raycastClass: '' });
+    var floor = common.createTooltip({ width: LEGEND.width, height: 0.6, accentColor: ACCENT, raycastClass: '' });
+    building.root.setAttribute('data-codexr-role', 'agent-flow legend building card');
+    floor.root.setAttribute('data-codexr-role', 'agent-flow legend floor card');
+    wrap.appendChild(building.root);
+    wrap.appendChild(floor.root);
+    v.rootEl.appendChild(wrap);
+    v.legends[role] = {
+      role: role, wrap: wrap, building: building, floor: floor, leader: createLeader(v, role),
+      file: -1, floorIndex: -1, height: 0, color: ACCENT
+    };
+    return v.legends[role];
   }
 
-  function tooltipModel(v, fileIndex, fileState, floorIndex) {
+  /** "Floor 3 of 12  L40-58" */
+  function floorSubtitle(file, floor, floorIndex) {
+    return 'Floor ' + (floorIndex + 1) + ' of ' + file.floors.length + '  L' + floor.lineStart + '-' + floor.lineEnd;
+  }
+
+  function standingFloorCount(v, fileIndex) {
+    var file = v.files[fileIndex];
+    if (!file?.floors?.length) { return 0; }
+    var rects = v.city?.getFloorRects ? v.city.getFloorRects(fileIndex) : null;
+    return rects && rects.length ? rects.length : file.floors.length;
+  }
+
+  function buildingCardModel(v, fileIndex, fileState, pinned) {
     var file = v.files[fileIndex];
     var touches = fileState ? fileState.touches : { reads: 0, writes: 0, searches: 0 };
-    var floor = floorIndex >= 0 ? file.floors?.[floorIndex] : null;
+    var where = file.dir || v.dataset.rootName || '(root)';
+    var floors = file.floors?.length ? standingFloorCount(v, fileIndex) + ' / ' + file.floors.length : '-';
     return {
-      title: floor ? compact(floor.name, 40) + '()' : file.name,
-      subtitle: floor ? floorSubtitle(file, floor, floorIndex, fileState) : file.dir || v.dataset.rootName || '(root)',
+      title: file.name,
+      subtitle: (pinned ? 'Pinned  ' : '') + where,
       accentColor: state.toggles.heat ? heatColor(fileState, v.outside[fileIndex]) : ACCENT,
       rows: [
         { label: 'LOC', value: String(file.loc) },
@@ -328,31 +398,212 @@
         { label: 'Reads', value: String(touches.reads) },
         { label: 'Writes', value: String(touches.writes) },
         { label: 'Searches', value: String(touches.searches) },
+        { label: 'Functions', value: floors },
         { label: 'Turns', value: fileState?.turns.length ? fileState.turns.map(function (t) { return 'T' + (t + 1); }).join(' ') : '-' },
         { label: 'Dependents', value: file.dependents < 0 ? '?' : String(file.dependents) },
-        { label: 'Scope', value: v.outside[fileIndex] ? 'outside' : (file.created ? 'created' : 'analysed') }
+        { label: 'Scope', value: fileState?.deleted ? 'deleted' : (v.outside[fileIndex] ? 'outside' : (file.created ? 'created' : 'analysed')) }
       ]
     };
   }
 
-  function showTooltip(v, fileIndex, floorIndex) {
-    var tooltip = ensureTooltip(v);
+  function floorCardModel(v, fileIndex, fileState, floorIndex) {
+    var file = v.files[fileIndex];
+    var floor = floorIndex >= 0 ? file.floors?.[floorIndex] : null;
+    if (!floor) { return null; }
+    var touches = fileState?.floors?.[floorIndex] || { reads: 0, writes: 0, lastKind: null };
+    var lit = touches.lastKind === 'write' ? COLORS.write : (touches.lastKind === 'read' ? COLORS.read : ACCENT);
+    return {
+      title: compact(floor.name, 40) + '()',
+      subtitle: floorSubtitle(file, floor, floorIndex),
+      accentColor: lit,
+      rows: [
+        { label: 'Lines', value: String(Math.max(1, floor.lineEnd - floor.lineStart + 1)) },
+        { label: 'Origin', value: floor.bornStep >= 0 ? 'new' : 'existing' },
+        { label: 'Reads', value: String(touches.reads) },
+        { label: 'Writes', value: String(touches.writes) },
+        { label: 'Last', value: touches.lastKind || '-' }
+      ]
+    };
+  }
+
+  /** Both cards of a legend: { building, floor|null }. */
+  function legendModel(v, fileIndex, floorIndex, pinned) {
+    var fileState = v.cityState?.files[fileIndex];
     var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
-    if (!tooltip || (v.hoverFile === fileIndex && v.hoverFloor === floor)) { return; }
-    v.hoverFile = fileIndex;
-    v.hoverFloor = floor;
-    if (fileIndex < 0) {
-      root.CodeXRCommonRuntime.hideTooltip(tooltip);
+    return { building: buildingCardModel(v, fileIndex, fileState, !!pinned), floor: floorCardModel(v, fileIndex, fileState, floor) };
+  }
+
+  /** Kept for the harness: the floor card when a floor is pointed, else the building card. */
+  function tooltipModel(v, fileIndex, fileState, floorIndex) {
+    var model = legendModel(v, fileIndex, floorIndex, false);
+    return model.floor || model.building;
+  }
+
+  var CARD_OPTIONS = { width: LEGEND.width, columns: 2, rowStep: 0.15, animationDuration: 120, titleLength: 34, subtitleLength: 46, rowValueLength: 16 };
+  var FLOOR_CARD_OPTIONS = { width: LEGEND.width, columns: 2, rowStep: 0.15, animationDuration: 120, titleLength: 34, subtitleLength: 46, rowValueLength: 16, minHeight: 0.5 };
+
+  /** Fills a legend's cards and stacks them inside the wrap (bottom edge at y = 0). */
+  function fillLegend(legend, model) {
+    var common = root.CodeXRCommonRuntime;
+    common.updateTooltip(legend.building, model.building, null, CARD_OPTIONS);
+    var buildingHeight = legend.building.height;
+    legend.building.root.setAttribute('position', '0 ' + (buildingHeight / 2) + ' 0');
+    var height = buildingHeight;
+    if (model.floor) {
+      common.updateTooltip(legend.floor, model.floor, null, FLOOR_CARD_OPTIONS);
+      var floorHeight = legend.floor.height;
+      legend.floor.root.setAttribute('position', '0 ' + (buildingHeight + LEGEND.stackGap / LEGEND.scale + floorHeight / 2) + ' 0');
+      height += LEGEND.stackGap / LEGEND.scale + floorHeight;
+      legend.color = model.floor.accentColor;
+    } else {
+      common.hideTooltip(legend.floor);
+      legend.color = model.building.accentColor;
+    }
+    legend.height = height * LEGEND.scale;
+  }
+
+  function showLegend(v, role, fileIndex, floorIndex) {
+    var legend = ensureLegend(v, role);
+    if (!legend) { return; }
+    if (fileIndex < 0 || !v.files[fileIndex]) {
+      legend.file = -1;
+      legend.floorIndex = -1;
+      setNodeVisible(legend.wrap, false);
+      setLeader(legend.leader, null);
       return;
     }
+    legend.file = fileIndex;
+    legend.floorIndex = Number.isInteger(floorIndex) ? floorIndex : -1;
+    fillLegend(legend, legendModel(v, fileIndex, legend.floorIndex, role === 'pinned'));
+    setNodeVisible(legend.wrap, true);
+  }
+
+  /** Where a legend's leader lands: the middle of the pointed floor, else the roof. */
+  function legendTarget(v, fileIndex, floorIndex) {
     var roof = roofPoint(v, fileIndex);
-    root.CodeXRCommonRuntime.updateTooltip(
-      tooltip,
-      tooltipModel(v, fileIndex, v.cityState?.files[fileIndex], floor),
-      { x: roof.x, y: roof.y + 0.32, z: roof.z },
-      { width: 1.7, columns: 2, animationDuration: 120 }
-    );
-    tooltip.root.setAttribute('scale', '0.5 0.5 0.5');
+    if (floorIndex >= 0 && v.city?.getFloorRects) {
+      var rect = v.city.getFloorRects(fileIndex).find(function (entry) { return entry.floor === floorIndex; });
+      if (rect) { return { x: roof.x, y: (rect.y0 + rect.y1) / 2, z: roof.z }; }
+    }
+    return roof;
+  }
+
+  /**
+   * Places the step label and the legends in the band above the skyline:
+   * each over its own building, and lifted over an earlier one it would
+   * overlap (label first, then the pinned legend, then the hover one).
+   */
+  function layoutLegends(v) {
+    if (!v?.rootEl) { return; }
+    var base = legendAltitude(v);
+    var placed = [];
+    function place(x, z, halfWidth, height) {
+      var y = base;
+      var moved = true;
+      while (moved) {
+        moved = false;
+        for (var i = 0; i < placed.length; i += 1) {
+          var other = placed[i];
+          var overlapX = Math.hypot(x - other.x, z - other.z) < halfWidth + other.halfWidth + 0.04;
+          var overlapY = y < other.y + other.height + LEGEND.gap && other.y < y + height + LEGEND.gap;
+          if (overlapX && overlapY) { y = other.y + other.height + LEGEND.gap; moved = true; }
+        }
+      }
+      placed.push({ x: x, z: z, halfWidth: halfWidth, y: y, height: height });
+      return y;
+    }
+    var label = v.label;
+    if (label && label.target) {
+      var labelY = place(label.target.x, label.target.z, LABEL.width / 2, LABEL.height);
+      label.anchor = { x: label.target.x, y: labelY + LABEL.height / 2, z: label.target.z };
+      label.el.setAttribute('position', label.anchor.x + ' ' + label.anchor.y + ' ' + label.anchor.z);
+      setLeader(label.leader, label.target.y === null ? null : { x: label.target.x, y: labelY, z: label.target.z }, label.target, label.color);
+    } else if (label) {
+      setLeader(label.leader, null);
+    }
+    ['pinned', 'hover'].forEach(function (role) {
+      var legend = v.legends?.[role];
+      if (!legend || legend.file < 0) { return; }
+      var target = legendTarget(v, legend.file, legend.floorIndex);
+      var y = place(target.x, target.z, LEGEND.width * LEGEND.scale / 2, legend.height);
+      legend.wrap.setAttribute('position', target.x + ' ' + y + ' ' + target.z);
+      setLeader(legend.leader, { x: target.x, y: y, z: target.z }, target, legend.color);
+    });
+  }
+
+  /** Hover (showTooltip keeps its name: the harness drives it). */
+  function showTooltip(v, fileIndex, floorIndex) {
+    var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
+    if (v.hoverFile === fileIndex && v.hoverFloor === floor) { return; }
+    v.hoverFile = fileIndex;
+    v.hoverFloor = floor;
+    // The pinned building already has its card: no second one over it.
+    var file = v.pin && v.pin.file === fileIndex ? -1 : fileIndex;
+    showLegend(v, 'hover', file, floor);
+    layoutLegends(v);
+  }
+
+  /** Click: pin a building's legend, or unpin it when it is the pinned one. */
+  function togglePin(v, fileIndex, floorIndex) {
+    if (!v || !Number.isInteger(fileIndex) || fileIndex < 0 || !v.files[fileIndex]) { return null; }
+    var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
+    if (v.pin && v.pin.file === fileIndex) {
+      v.pin = null;
+      showLegend(v, 'pinned', -1, -1);
+      // The pointer is still on it: the hover card takes over.
+      showLegend(v, 'hover', v.hoverFile, v.hoverFloor);
+    } else {
+      v.pin = { file: fileIndex, floor: floor };
+      showLegend(v, 'pinned', fileIndex, floor);
+      if (v.hoverFile === fileIndex) { showLegend(v, 'hover', -1, -1); }
+    }
+    layoutLegends(v);
+    return v.pin;
+  }
+
+  /** The values at the new playhead, the cards where they were. */
+  function refreshLegends(v) {
+    ['pinned', 'hover'].forEach(function (role) {
+      var legend = v.legends?.[role];
+      if (legend && legend.file >= 0) { fillLegend(legend, legendModel(v, legend.file, legend.floorIndex, role === 'pinned')); }
+    });
+    layoutLegends(v);
+  }
+
+  function faceLegends(v, camera) {
+    ['pinned', 'hover'].forEach(function (role) {
+      var legend = v.legends?.[role];
+      if (legend && legend.file >= 0) { faceYaw(legend.wrap, camera); }
+    });
+  }
+
+  function legendNodes(v) {
+    var nodes = [];
+    [v.label?.leader].concat(['pinned', 'hover'].map(function (role) { return v.legends?.[role]; })).forEach(function (item) {
+      if (!item) { return; }
+      if (item.wrap) { nodes.push(item.wrap); }
+      var leader = item.leader || item;
+      nodes.push(leader.line, leader.marker);
+    });
+    return nodes;
+  }
+
+  /** The building (and floor) under a pointer intersection: { file, floor }. */
+  function pickFromIntersection(intersection) {
+    return { file: fileFromIntersection(intersection), floor: floorFromIntersection(intersection)?.floor ?? -1 };
+  }
+
+  /** Clicks on the buildings entity pin; one listener per view, removed with it. */
+  function bindLegendClicks(v) {
+    if (!v.buildingsEl?.addEventListener) { return; }
+    var handler = function (event) {
+      var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor };
+      if (pick.file < 0) { return; }
+      event.stopPropagation?.();
+      togglePin(v, pick.file, pick.floor);
+    };
+    v.buildingsEl.addEventListener('click', handler);
+    v.unbindLegendClicks = function () { v.buildingsEl?.removeEventListener?.('click', handler); };
   }
 
   /** Polls the active pointer: instanced buildings emit no per-instance mouseenter. */
@@ -364,9 +615,9 @@
     doc().querySelectorAll?.('[raycaster]').forEach(function (el) {
       var raycaster = el.components?.raycaster;
       if (hovered >= 0 || !raycaster || raycaster.data?.enabled === false) { return; }
-      var intersection = raycaster.getIntersection?.(v.buildingsEl);
-      hovered = fileFromIntersection(intersection);
-      hoveredFloor = floorFromIntersection(intersection)?.floor ?? -1;
+      var pick = pickFromIntersection(raycaster.getIntersection?.(v.buildingsEl));
+      hovered = pick.file;
+      hoveredFloor = pick.floor;
     });
     showTooltip(v, hovered, hoveredFloor);
   }

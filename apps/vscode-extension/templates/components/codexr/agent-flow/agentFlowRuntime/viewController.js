@@ -36,6 +36,7 @@
     buildTestTower(v);
     buildTrail(v);
     buildFloatingLabel(v);
+    bindLegendClicks(v);
     buildTimelineLectern(v);
     buildTimelineGraphics(v);
     return v;
@@ -51,8 +52,11 @@
     replaceArcLines(v, 'pathLines', []);
     updateUnreadHalos(v, []);
     clearTimelineGraphics(v);
+    v.unbindLegendClicks?.();
+    v.pin = null;
+    var legendParts = legendNodes(v);
     v.city?.dispose();
-    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel, v.tooltip?.root, v.tooltip?.connectorRoot].forEach(removeNode);
+    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts).forEach(removeNode);
     v.rootEl.removeObject3D?.('agentFlowCity');
     disposeTracked(v);
   }
@@ -105,6 +109,7 @@
     updateOverlays(view, view.cityState);
     syncSite(view, view.cityState, workersAt(view.timeline, view.cityState.stepIndex));
     refreshTrail(view);
+    refreshLegends(view);
   }
 
   /** Draws the city at the playhead; a forward single step animates. */
@@ -144,6 +149,7 @@
       updateFloatingLabel(v, cityState);
       state.playback?.hopFinished();
     }
+    refreshLegends(v);
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
@@ -159,6 +165,8 @@
     if (heightsMoving && v.cityState) {
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);
+      // Leaders follow a roof that grows; the band itself only rises with the skyline.
+      layoutLegends(v);
     }
     tickSeeThrough(v, time || 0, camera);
     tickWorkers(v, dt, time || 0, camera);
@@ -169,6 +177,6 @@
       faceYaw(v.label.el, camera);
       if (heightsMoving && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
-    if (v.tooltip?.root?.object3D?.visible) { faceYaw(v.tooltip.root, camera); }
+    faceLegends(v, camera);
     pollHover(v, time || 0);
   }
