@@ -158,3 +158,17 @@ Design and data flow: [floors.md](floors.md).
 8. Heat and Blast radius toggles: floors only two-tone the building's colour (no per-floor tint) while a view owns the colour.
 9. Live: let the agent add a function while you follow live. After the save is analysed, the new floor is built on the building.
 10. Code-XR IDE: the same with a chat agent ("Watch in XR"). Steps whose tool reports a line light the floor at that line.
+
+## Agents as UFOs
+
+Design: [ufo.md](ufo.md).
+
+1. Open a Claude Code session with subagents in Agent Flow and press Play.
+2. Every agent is a flying saucer in its colour, above the tallest building and below the legends. No agent is hidden behind a building from any side of the table.
+3. When an agent moves to another file it glides at its altitude (no jumps); the trail draws the path in the sky.
+4. Once it stops over a building, a beam lights down onto the roof with a halo ring; on a read the beam is cyan. During a write the building grows inside the beam.
+5. A run sends the UFO over the test tower, beaming on its deck. A rejected permission backs it off with the beam off.
+6. Subagents are born from the main UFO, fly a little lower and fly back to it when they finish.
+7. Function floors still light the floor the agent works on.
+8. With reduced motion on, saucers do not spin or bob and the beam is static.
+9. Code-XR IDE: the same with a chat agent ("Watch in XR").

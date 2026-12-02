@@ -110,9 +110,10 @@
     };
   }
 
+  /** UFOs glide at their altitude: a flight path with only a slight rise in the middle. */
   function hopControl(from, to) {
     var distance = Math.hypot(to.x - from.x, to.z - from.z);
-    return { x: (from.x + to.x) / 2, y: Math.max(from.y, to.y) + 0.1 + distance * 0.2, z: (from.z + to.z) / 2 };
+    return { x: (from.x + to.x) / 2, y: Math.max(from.y, to.y) + 0.015 + distance * 0.025, z: (from.z + to.z) / 2 };
   }
 
   function samplesOf(from, to, upTo) {
