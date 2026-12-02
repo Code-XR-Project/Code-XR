@@ -37,7 +37,7 @@ function tmpDir(prefix) {
 test('shell commands are read as the step they really are', () => {
     assert.deepEqual(classifyShellCommand('cat src/a.ts'), { kind: 'read', paths: ['src/a.ts'] });
     assert.deepEqual(classifyShellCommand("sed -n '1,80p' src/b.ts"), { kind: 'read', paths: ['src/b.ts'] });
-    assert.equal(classifyShellCommand("sed -i 's/a/b/' src/b.ts").kind, 'execute', 'an in-place sed edits, it is not a read');
+    assert.deepEqual(classifyShellCommand("sed -i 's/a/b/' src/b.ts"), { kind: 'write', paths: ['src/b.ts'] }, 'an in-place sed edits, it is not a read');
     assert.deepEqual(classifyShellCommand('rg -n "fanIn" src'), { kind: 'search', paths: [] });
     assert.deepEqual(classifyShellCommand('cd apps/x && cat README.md | head -20'), { kind: 'read', paths: ['README.md'] });
     assert.equal(classifyShellCommand('npm test').kind, 'execute');
@@ -213,11 +213,11 @@ test('the sample session builds the dataset the scene draws: turns, touches, pat
     assert.equal(dataset.schemaVersion, 1);
     assert.equal(dataset.revision, 7);
     assert.equal(dataset.rootName, 'vscode-extension');
-    assert.equal(dataset.turns.length, 3);
-    assert.equal(dataset.steps.length, 29);
-    assert.deepEqual(dataset.turns.map((t) => [t.stepStart, t.stepEnd]), [[0, 13], [14, 23], [24, 28]]);
+    assert.equal(dataset.turns.length, 4);
+    assert.equal(dataset.steps.length, 33);
+    assert.deepEqual(dataset.turns.map((t) => [t.stepStart, t.stepEnd]), [[0, 13], [14, 23], [24, 28], [29, 32]]);
     assert.deepEqual(dataset.actors.map((a) => [a.id, a.kind, a.parent, a.steps]), [
-        ['main', 'main', null, 23], ['tool-sub-a', 'subagent', 0, 3], ['tool-sub-b', 'subagent', 0, 3],
+        ['main', 'main', null, 27], ['tool-sub-a', 'subagent', 0, 3], ['tool-sub-b', 'subagent', 0, 3],
     ]);
     assert.equal(dataset.actors[1].label, 'Map the tooltip code');
     assert.equal(dataset.steps[dataset.actors[1].spawnStep].kind, 'delegate');

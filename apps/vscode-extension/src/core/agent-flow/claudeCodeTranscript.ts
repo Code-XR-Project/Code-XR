@@ -160,6 +160,8 @@ interface ToolCallShape {
     locations: AgentTraceLocation[];
     title: string;
     command?: string;
+    created?: string[];
+    deleted?: string[];
 }
 
 /** A shell command: its own label, and a read or search verb when it is one. */
@@ -169,6 +171,8 @@ function applyCommand(shape: ToolCallShape, command: string): void {
     if (classified.kind !== 'execute') {
         shape.kind = classified.kind;
         for (const path of classified.paths) { shape.locations.push({ path }); }
+        if (classified.created?.length) { shape.created = classified.created; }
+        if (classified.deleted?.length) { shape.deleted = classified.deleted; }
     }
     shape.title = command.length > 80 ? `${command.slice(0, 77)}...` : command;
 }
@@ -360,7 +364,7 @@ export class ClaudeCodeTranscriptParser {
     }
 
     private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): AgentTraceEvent {
-        const { kind, locations, title, command } = toolCallShape(name, input);
+        const { kind, locations, title, command, created, deleted } = toolCallShape(name, input);
         const { added, removed } = editLineCounts(name, input);
         this.tools.set(id, { name, kind });
         const step: StepEvent = {
@@ -372,6 +376,8 @@ export class ClaudeCodeTranscriptParser {
         }
         if (locations.length > 0) { step.locations = locations; }
         if (command) { step.command = command; }
+        if (created) { step.created = created; }
+        if (deleted) { step.deleted = deleted; }
         if (added !== undefined) { step.added = added; }
         if (removed !== undefined) { step.removed = removed; }
         return step;

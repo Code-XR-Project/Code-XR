@@ -314,6 +314,8 @@
     setToggle: setToggle,
     getState: debugSnapshot,
     __testing: {
+      settleView: settleView,
+      sceneSnapshot: sceneSnapshot,
       MODE: MODE,
       COLORS: COLORS,
       ROOT_POSITION: ROOT_POSITION,

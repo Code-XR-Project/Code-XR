@@ -160,7 +160,12 @@
     var eye = focus.length ? eyeInCity(v, camera) : null;
     var moved = !!eye && (!st.eye || Math.hypot(eye.x - st.eye.x, eye.y - st.eye.y, eye.z - st.eye.z) > SEE_THROUGH.eyeEpsilon);
     var due = timeMs - st.at >= SEE_THROUGH.intervalMs;
-    if (key === st.key && !(due && (moved || v.city.isAnimating()))) { return; }
+    var animating = v.city.isAnimating();
+    // Heights that just stopped moving get one last pass, so what is faded
+    // matches the final city and not a frame of its growth.
+    var settled = !!st.animating && !animating;
+    st.animating = animating;
+    if (key === st.key && !settled && !(due && (moved || animating))) { return; }
     st.at = timeMs;
     st.key = key;
     st.eye = eye;

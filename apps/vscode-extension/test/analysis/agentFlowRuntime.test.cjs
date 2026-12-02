@@ -117,10 +117,10 @@ test('normalizeDataset rejects non-datasets and drops step file indexes that poi
 });
 
 test('buildTimeline orders the steps, marks turn boundaries, failures and per-step targets', () => {
-    assert.equal(timeline.count, 29);
-    assert.equal(timeline.turns.length, 3);
-    assert.deepEqual(plain(timeline.turnStarts), [0, 14, 24]);
-    assert.deepEqual(plain(timeline.turns.map((turn) => [turn.start, turn.end, turn.label])), [[0, 13, 'T1'], [14, 23, 'T2'], [24, 28, 'T3']]);
+    assert.equal(timeline.count, 33);
+    assert.equal(timeline.turns.length, 4);
+    assert.deepEqual(plain(timeline.turnStarts), [0, 14, 24, 29]);
+    assert.deepEqual(plain(timeline.turns.map((turn) => [turn.start, turn.end, turn.label])), [[0, 13, 'T1'], [14, 23, 'T2'], [24, 28, 'T3'], [29, 32, 'T4']]);
     assert.deepEqual(
         plain(timeline.turns[1].counts),
         { read: 3, search: 0, write: 4, execute: 2, other: 1, failed: 1 },
@@ -156,7 +156,7 @@ test('stateAt is idempotent: a seek is a recomputation, not an undo log', () => 
     // The timeline is optional: stateAt builds it when absent.
     assert.deepEqual(JSON.parse(JSON.stringify(api.stateAt(clone(sample), 8))), JSON.parse(JSON.stringify(direct)));
     const clamped = api.stateAt(dataset, 999, timeline);
-    assert.equal(clamped.stepIndex, 28);
+    assert.equal(clamped.stepIndex, 32);
     assert.equal(api.stateAt(dataset, -5, timeline).stepIndex, -1);
 });
 
@@ -170,7 +170,11 @@ test('history: lines of code and touches at the playhead, not the end state (leg
     assert.equal(before.files[CREATED].loc, 0, 'a created file has no lines before it is written');
     const end = api.stateAt(dataset, 999, timeline);
     assert.equal(end.files[EDITED].loc, edited.loc, 'the analysed size at the end');
-    assert.equal(end.files[CREATED].loc, created.loc);
+    // The sample writes the created file at step 18 and again at step 30, where it is moved away:
+    // its lines grow with its writes and reach the whole delta at the last one.
+    const firstWrite = api.stateAt(dataset, 18, timeline).files[CREATED].loc;
+    assert.ok(firstWrite > 0 && firstWrite <= created.delta.codeLines, 'lines once written');
+    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, created.delta.codeLines);
     const midway = api.stateAt(dataset, 10, timeline).files[EDITED];
     assert.ok(midway.touches.reads <= end.files[EDITED].touches.reads && midway.touches.writes < end.files[EDITED].touches.writes, 'fewer actions earlier in the chat');
 });
@@ -212,7 +216,7 @@ test('heat categories and colours follow what happened so far', () => {
 test('actors: workers get lanes, spawn at their delegate step and work in parallel', () => {
     assert.equal(timeline.actors.length, 3);
     assert.deepEqual(plain(timeline.actors.map((lane) => [lane.kind, lane.spawnIndex, lane.firstIndex, lane.lastIndex])),
-        [['main', -1, 0, 28], ['subagent', 1, 3, 8], ['subagent', 2, 4, 10]]);
+        [['main', -1, 0, 32], ['subagent', 1, 3, 8], ['subagent', 2, 4, 10]]);
     assert.equal(api.actorColor(0), '#10b981');
     assert.equal(api.actorColor(1), api.ACTOR_PALETTE[0]);
     assert.equal(api.actorColor(6), api.ACTOR_PALETTE[0], 'the palette cycles');
@@ -267,7 +271,7 @@ test('a deleted file turns into a ghost after its last step', () => {
 
 test('files outside the analysis are detected from the district chain', () => {
     const outside = dataset.files.filter((file) => api.isOutsideFile(file, dataset.districts)).map((file) => file.path);
-    assert.deepEqual(outside.sort(), ['CHANGELOG.md', 'test/analysis/dependencyGraphTooltip.test.cjs']);
+    assert.deepEqual(outside.sort(), ['CHANGELOG.md', 'test/analysis/dependencyGraphFanTooltip.test.cjs', 'test/analysis/dependencyGraphTooltip.test.cjs']);
 });
 
 test('colour encodings: verb hues, turn ramp, delta caps, district tones', () => {
@@ -343,7 +347,11 @@ test('playback: seeking, stepping and turn jumps never animate backwards', () =>
     playback.nextTurn();
     assert.equal(playback.getState().index, 24);
     playback.nextTurn();
-    assert.equal(playback.getState().index, 28, 'past the last turn: the end');
+    assert.equal(playback.getState().index, 29);
+    playback.nextTurn();
+    assert.equal(playback.getState().index, 32, 'past the last turn: the end');
+    playback.previousTurn();
+    assert.equal(playback.getState().index, 29);
     playback.previousTurn();
     assert.equal(playback.getState().index, 24);
     playback.previousTurn();
@@ -351,7 +359,7 @@ test('playback: seeking, stepping and turn jumps never animate backwards', () =>
     playback.seek(0);
     playback.previousTurn();
     assert.equal(playback.getState().index, -1);
-    assert.equal(playback.seek(500), 28, 'clamped');
+    assert.equal(playback.seek(500), 32, 'clamped');
     assert.equal(playback.setSpeed(-3), 1, 'an invalid speed falls back to 1x');
 });
 
@@ -379,17 +387,17 @@ test('playback: follow live waits at the end and animates appended steps', () =>
 
 test('planLiveUpdate: rebuild on a new layout, animate new steps only when following at the end', () => {
     const first = api.planLiveUpdate(null, dataset, -1, { followLive: true });
-    assert.deepEqual(plain(first), { rebuild: true, index: 28, animateFrom: null });
+    assert.deepEqual(plain(first), { rebuild: true, index: 32, animateFrom: null });
     const grown = clone(sample);
     grown.session.live = true;
-    grown.steps.push({ ...grown.steps[3], seq: 29 }, { ...grown.steps[5], seq: 30 });
+    grown.steps.push({ ...grown.steps[3], seq: 33 }, { ...grown.steps[5], seq: 34 });
     const next = api.normalizeDataset(grown);
-    assert.deepEqual(plain(api.planLiveUpdate(dataset, next, 28, { followLive: true })), { rebuild: false, index: 28, animateFrom: 29 });
+    assert.deepEqual(plain(api.planLiveUpdate(dataset, next, 32, { followLive: true })), { rebuild: false, index: 32, animateFrom: 33 });
     assert.deepEqual(plain(api.planLiveUpdate(dataset, next, 7, { followLive: true })), { rebuild: false, index: 7, animateFrom: null });
-    assert.equal(api.planLiveUpdate(dataset, next, 28, { followLive: false }).animateFrom, null);
+    assert.equal(api.planLiveUpdate(dataset, next, 32, { followLive: false }).animateFrom, null);
     const moved = clone(grown);
     moved.files.push({ ...moved.files[0], path: 'src/new.ts', index: moved.files.length });
-    assert.equal(api.planLiveUpdate(dataset, api.normalizeDataset(moved), 28, { followLive: true }).rebuild, true);
+    assert.equal(api.planLiveUpdate(dataset, api.normalizeDataset(moved), 32, { followLive: true }).rebuild, true);
     assert.equal(api.layoutSignature(dataset), api.layoutSignature(api.normalizeDataset(clone(sample))));
     const empty = api.normalizeDataset({ ...clone(sample), steps: [] });
     assert.equal(api.planLiveUpdate(null, empty, -1, {}).index, -1);
@@ -399,13 +407,13 @@ test('panel text: metric rows, step line and verbs are plain ASCII', () => {
     const rows = api.metricsModel(dataset);
     assert.equal(rows.length, 10);
     const byLabel = Object.fromEntries(rows.map((row) => [row.label, row.value]));
-    assert.equal(byLabel.Footprint, '13 files');
-    assert.equal(byLabel['Read / write / search / run'], '13 / 6 / 4 / 3');
-    assert.equal(byLabel['Read/write ratio'], '2.17');
+    assert.equal(byLabel.Footprint, '15 files');
+    assert.equal(byLabel['Read / write / search / run'], '13 / 9 / 4 / 4');
+    assert.equal(byLabel['Read/write ratio'], '1.44');
     assert.equal(byLabel['Revisit rate'], '23%');
     assert.equal(byLabel['Unread dependents'], '1');
-    assert.equal(byLabel['Delta code lines'], '+87');
-    assert.equal(byLabel['Delta complexity'], '+10');
+    assert.equal(byLabel['Delta code lines'], '-227', 'the tidy-up turn deletes livepanel/charts.js');
+    assert.equal(byLabel['Delta complexity'], '-44');
     rows.forEach((row) => assert.match(row.label + row.value, /^[\x20-\x7e]*$/));
     assert.equal(api.stepLine(timeline, 15), 'Turn 2: Edit tooltipsAndSelection.js');
     assert.equal(api.stepLine(timeline, 20), 'Turn 2: npm run test:unit -- dependencyGraphTooltip (failed)');

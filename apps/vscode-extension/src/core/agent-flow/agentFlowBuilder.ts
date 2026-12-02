@@ -22,6 +22,7 @@ import {
 import { type CityLayout, type LayoutRect, layoutCity, PLATE_HEIGHT } from './agentFlowLayout';
 import { relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
+import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
 import { applyMetricDeltas, computeBlastRadius, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
 
@@ -196,7 +197,7 @@ function applyFloors(
     input: AgentFlowBuildInput,
     files: AgentFlowFile[],
     steps: MutableStep[],
-    indexByPath: Map<string, number>,
+    lifecycle: LifecycleResult,
     warnings: string[],
 ): Map<number, NonNullable<AgentFlowDataset['steps'][number]['floors']>> {
     if (!input.functions || input.functions.length === 0) { return new Map(); }
@@ -206,13 +207,12 @@ function applyFloors(
         functionsByPath.set(rel, entry.functions);
     }
     const createdBy = new Map<number, number>();
-    for (const step of steps) {
-        for (const path of step.createdPaths) {
-            const index = indexByPath.get(path);
-            if (index !== undefined && !createdBy.has(index)) { createdBy.set(index, step.seq); }
-        }
+    const movedTo = new Map<number, number>();
+    for (const [seq, change] of [...lifecycle.steps].sort((a, b) => a[0] - b[0])) {
+        for (const index of change.created) { if (!createdBy.has(index)) { createdBy.set(index, seq); } }
+        for (const [from, to] of change.moves) { movedTo.set(from, to); }
     }
-    const result = buildFloors(files, steps, functionsByPath, createdBy);
+    const result = buildFloors(files, steps, functionsByPath, createdBy, movedTo);
     if (result.tooMany > 0) {
         warnings.push(`${result.tooMany} file(s) have too many functions to draw as floors and stay one block.`);
     }
@@ -240,8 +240,12 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const totalDelta = applyMetricDeltas({ steps, turns, files, indexByPath, baseByPath, currentByPath, turnDeltas });
     const { blastRadius, unreadDependents } = computeBlastRadius(files, indexByPath, input.dependencyEdges);
 
-    // ---- 7. Function floors -------------------------------------------------
-    const stepFloors = applyFloors(input, files, steps, indexByPath, warnings);
+    // ---- 7. Lifecycle: which files exist at every step ----------------------
+    const lifecycle = buildLifecycle(steps, files.length, indexByPath);
+    files.forEach((file) => { file.existed = lifecycle.existed[file.index]; });
+
+    // ---- 8. Function floors -------------------------------------------------
+    const stepFloors = applyFloors(input, files, steps, lifecycle, warnings);
 
     const dataset: AgentFlowDataset = {
         schemaVersion: AGENT_FLOW_SCHEMA_VERSION,
@@ -255,7 +259,12 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         turns,
         steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, ...step }) => {
             const floors = stepFloors.get(step.seq);
-            return floors ? { ...step, floors } : step;
+            const change = lifecycle.steps.get(step.seq);
+            return {
+                ...step,
+                ...(floors ? { floors } : {}),
+                ...(change ? { created: change.created, deleted: change.deleted, ...(change.moves.length ? { moves: change.moves } : {}) } : {}),
+            };
         }),
         transitions: touches.transitions,
         metrics: sessionMetrics({
