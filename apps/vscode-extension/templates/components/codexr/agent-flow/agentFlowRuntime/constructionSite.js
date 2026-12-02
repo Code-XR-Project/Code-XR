@@ -1,7 +1,9 @@
 // == agentFlowRuntime.js | constructionSite (assembled per manifest.json; see COMPONENTS.md) ==
-  // The construction site on top of the city: every agent is a worker on the
-  // table (the main agent emerald, each subagent its own colour), working in
-  // parallel. A worker's action lasts until that worker's next step, so
+  // The construction site on top of the city: every agent is a UFO cruising
+  // above the skyline (the main agent emerald, each subagent its own colour),
+  // working in parallel. A UFO glides from target to target at its altitude
+  // (skyLayers.js: above the highest roof, below the legends) and beams down
+  // on the building it works on: a light cone and a halo on the roof. A worker's action lasts until that worker's next step, so
   // several stay busy at once: a scanning cone on a read, a radar ripple and
   // beacons on a search, scaffolding with a crane and new floors on a write,
   // the test tower on a run, a thought bubble, an amber "!" while waiting for
@@ -11,6 +13,9 @@
 
   var WORKER_HOVER = 0.006;
   var MAIN_HOME = { x: -2.3, y: 0, z: 1.42 };
+  // Subagents fly a little lower than the main UFO, in three layers, so
+  // saucers crossing each other never meet.
+  var UFO_LAYER_STEP = 0.03;
 
   // -- Test tower (the control station every run goes to) -----------------------
 
@@ -205,16 +210,25 @@
     if (v.workerGeometries) { return v.workerGeometries; }
     var T = three();
     var shared = function (geometry) { geometry.userData.shared = true; return track(v, geometry); };
-    var ring = new T.TorusGeometry(0.024, 0.0035, 6, 24);
+    var ring = new T.TorusGeometry(0.036, 0.0022, 6, 32);
     ring.rotateX(Math.PI / 2);
+    // The saucer: a flattened lens, a glass dome and a keel underneath.
+    var hull = new T.SphereGeometry(0.034, 24, 10);
+    hull.scale(1, 0.24, 1);
+    var dome = new T.SphereGeometry(0.0145, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    var keel = new T.CylinderGeometry(0.014, 0.009, 0.007, 16);
+    var beamCone = new T.CylinderGeometry(0.5, 1, 1, 28, 1, true);
+    beamCone.translate(0, -0.5, 0);
+    var halo = new T.RingGeometry(0.78, 1, 40);
+    halo.rotateX(-Math.PI / 2);
     v.workerGeometries = {
       ring: shared(ring),
-      body: shared(new T.CylinderGeometry(0.014, 0.02, 0.036, 8)),
-      head: shared(new T.SphereGeometry(0.016, 12, 8)),
-      visor: shared(new T.BoxGeometry(0.022, 0.008, 0.006)),
-      antenna: shared(new T.BoxGeometry(0.0025, 0.016, 0.0025)),
-      tip: shared(new T.SphereGeometry(0.0045, 8, 6)),
-      dot: shared(new T.SphereGeometry(0.0055, 8, 6))
+      hull: shared(hull),
+      dome: shared(dome),
+      keel: shared(keel),
+      lamp: shared(new T.SphereGeometry(0.0034, 8, 6)),
+      beam: shared(beamCone),
+      halo: shared(halo)
     };
     return v.workerGeometries;
   }
@@ -224,31 +238,47 @@
     var g = workerGeometries(v);
     var group = new T.Group();
     group.name = 'agentFlowWorker-' + lane.index;
+    // body: banks into the flight; lights: the rim lamps, spinning.
     var body = new T.Group();
-    var paint = track(v, new T.MeshStandardMaterial({ color: lane.color, roughness: 0.5, metalness: 0.1, flatShading: true }));
-    var shell = track(v, new T.MeshStandardMaterial({ color: mixHex(lane.color, '#ffffff', 0.6), roughness: 0.4, flatShading: true }));
-    var ringMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0.9, depthWrite: false, blending: T.AdditiveBlending }));
+    var paint = track(v, new T.MeshStandardMaterial({ color: mixHex(lane.color, '#cbd5e1', 0.35), roughness: 0.35, metalness: 0.45, flatShading: true }));
+    var glass = track(v, new T.MeshStandardMaterial({ color: mixHex(lane.color, '#ffffff', 0.55), roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.82, emissive: lane.color, emissiveIntensity: 0.35 }));
+    var under = track(v, new T.MeshBasicMaterial({ color: mixHex(lane.color, '#ffffff', 0.25) }));
+    var hull = new T.Mesh(g.hull, paint);
+    var dome = new T.Mesh(g.dome, glass);
+    dome.position.y = 0.0055;
+    var keel = new T.Mesh(g.keel, under);
+    keel.position.y = -0.0075;
+    var lights = new T.Group();
+    var lampMaterial = track(v, new T.MeshBasicMaterial({ color: mixHex(lane.color, '#ffffff', 0.4) }));
+    for (var i = 0; i < 10; i += 1) {
+      var angle = (i / 10) * Math.PI * 2;
+      var lamp = new T.Mesh(g.lamp, lampMaterial);
+      lamp.position.set(Math.cos(angle) * 0.03, -0.0005, Math.sin(angle) * 0.03);
+      lights.add(lamp);
+    }
+    var ringMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0.7, depthWrite: false, blending: T.AdditiveBlending }));
     var ring = new T.Mesh(g.ring, ringMaterial);
-    ring.position.y = 0.008;
-    var torso = new T.Mesh(g.body, paint);
-    torso.position.y = 0.032;
-    var head = new T.Mesh(g.head, shell);
-    head.position.y = 0.064;
-    var visor = new T.Mesh(g.visor, track(v, new T.MeshBasicMaterial({ color: '#0b1220' })));
-    visor.position.set(0, 0.066, 0.0135);
-    var antenna = new T.Mesh(g.antenna, paint);
-    antenna.position.y = 0.085;
-    var tip = new T.Mesh(g.tip, track(v, new T.MeshBasicMaterial({ color: mixHex(lane.color, '#ffffff', 0.3) })));
-    tip.position.y = 0.095;
-    body.add(torso, head, visor, antenna, tip);
-    var glow = new T.Sprite(track(v, new T.SpriteMaterial({ map: glowTexture(v), color: lane.color, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0.55 })));
-    glow.scale.set(0.12, 0.12, 0.12);
-    glow.position.y = 0.04;
-    group.add(ring, body, glow);
-    var scale = lane.kind === 'main' ? 2.0 : 1.55;
+    ring.position.y = -0.001;
+    body.add(hull, dome, keel, lights, ring);
+    var glow = new T.Sprite(track(v, new T.SpriteMaterial({ map: glowTexture(v), color: lane.color, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0.5 })));
+    glow.scale.set(0.11, 0.06, 0.11);
+    glow.position.y = -0.006;
+    group.add(body, glow);
+    var scale = lane.kind === 'main' ? 2.3 : 1.8;
     group.scale.setScalar(scale);
     group.visible = false;
     v.group.add(group);
+    // The tractor beam: a cone from under the saucer down to the roof and a
+    // halo on the roof. In the table group (not the saucer's), so it stays
+    // upright while the saucer banks and does not scale with its pop-in.
+    var beamMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+    var haloMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+    var beam = { group: new T.Group(), cone: new T.Mesh(g.beam, beamMaterial), halo: new T.Mesh(g.halo, haloMaterial), pulse: new T.Mesh(g.halo, haloMaterial.clone()), level: 0, color: lane.color };
+    track(v, beam.pulse.material);
+    beam.group.name = 'agentFlowUfoBeam-' + lane.index;
+    beam.group.add(beam.cone, beam.halo, beam.pulse);
+    beam.group.visible = false;
+    v.group.add(beam.group);
     // Name tag: a small dark card with a colour stripe, turned to the viewer.
     var tag = entity('a-entity', { visible: 'false', scale: '1.9 1.9 1.9', 'data-codexr-role': 'agent-flow worker-tag' });
     var label = compact(lane.label, lane.kind === 'main' ? 22 : 26);
@@ -258,9 +288,10 @@
     tag.appendChild(text(label, (-width / 2 + 0.014) + ' 0 0.002', 0.36, '#f8fafc', 'left', 30));
     v.rootEl.appendChild(tag);
     return {
-      actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, glow: glow, tag: tag,
+      actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, beam: beam,
       scale: scale, rest: null, hop: null, phase: lane.index * 1.7, present: false, pop: 1, dissolve: null,
-      props: [], propKey: '', spot: null
+      props: [], propKey: '', spot: null, beamColor: lane.color, bank: { x: 0, z: 0 },
+      materials: { paint: paint, glass: glass, under: under }, skin: { key: '', color: lane.color, from: null, t: 1, outfits: {} }
     };
   }
 
@@ -280,6 +311,7 @@
       if (!worker) { return; }
       clearWorkerProps(v, worker);
       v.group.remove(worker.group);
+      if (worker.beam) { v.group.remove(worker.beam.group); }
       worker.tag?.parentNode?.removeChild?.(worker.tag);
     });
     v.workers = [];
@@ -291,33 +323,47 @@
     return { x: Math.cos(angle) * 0.03, z: Math.sin(angle) * 0.03 };
   }
 
-  /** Where a step puts its worker (table-local feet position); deterministic, memoized per render. */
+  /** The altitude a worker's UFO cruises at: the sky layer, subagents a little lower. */
+  function cruiseAltitude(v, actorIndex) {
+    var layer = actorIndex ? 1 + ((actorIndex - 1) % 3) : 0;
+    return ufoAltitude(v) - layer * UFO_LAYER_STEP;
+  }
+
+  /**
+   * Where a step puts its worker (table-local); deterministic, memoized per
+   * render. The UFO hovers over its target at its cruise altitude; `ground`
+   * is what it beams down on (radius 0: no beam).
+   */
   function spotForStep(v, stepIndex, memo) {
     if (memo && memo[stepIndex]) { return memo[stepIndex]; }
     var step = v.timeline.steps[stepIndex];
     var spot = null;
     if (step) {
       var slot = slotOffset(step.actor);
+      var ground = null;
       if (step.target.type === 'console') {
-        spot = towerDeck(v, step.actor);
+        var deck = towerDeck(v, step.actor);
+        ground = { x: deck.x, y: deck.y, z: deck.z, radius: 0.05, file: -1 };
       } else if (step.target.type === 'files') {
         var centre = centroidOf(v, step.target.files);
-        spot = { x: centre.x + slot.x, y: centre.y + 0.08, z: centre.z + slot.z };
+        ground = { x: centre.x + slot.x, y: centre.y, z: centre.z + slot.z, radius: 0, file: -1 };
       } else if (step.target.type === 'file') {
         var top = v.city.getBuildingTop(step.target.primary);
         var foot = v.city.getFootprint(step.target.primary);
-        // A write stands on the corner away from the crane; a read in the middle.
-        var dx = step.kind === 'write' ? -foot.w * 0.22 : 0;
-        var dz = step.kind === 'write' ? foot.d * 0.22 : 0;
-        spot = { x: top.x + dx + slot.x * 0.5, y: top.y, z: top.z + dz + slot.z * 0.5 };
+        ground = { x: top.x, y: top.y, z: top.z, radius: Math.max(foot.w, foot.d) * 0.62 + 0.012, file: step.target.primary };
+      }
+      if (ground) {
+        // Over the target, nudged by the slot so two UFOs on one building do not merge.
+        var nudge = ground.file >= 0 ? 0.5 : 1;
+        spot = { x: ground.x + slot.x * nudge, y: cruiseAltitude(v, step.actor), z: ground.z + slot.z * nudge, ground: ground };
       } else if (step.actorPrev !== null) {
         spot = spotForStep(v, step.actorPrev, memo);
       } else {
         spot = startSpot(v, step.actor, memo);
       }
       if (step.kind === 'wait' && step.failed && spot) {
-        // Rejected: the worker steps back from what it wanted to do.
-        spot = { x: spot.x, y: spot.y, z: spot.z + 0.07 };
+        // Rejected: the UFO backs off and switches its beam off.
+        spot = { x: spot.x, y: spot.y, z: spot.z + 0.07, ground: null };
       }
     }
     if (memo) { memo[stepIndex] = spot; }
@@ -327,10 +373,11 @@
   /** Before its first step: the main agent waits at home, a subagent beside the worker that spawned it. */
   function startSpot(v, actorIndex, memo) {
     var lane = v.timeline.actors[actorIndex];
-    if (!lane || lane.kind === 'main') { return MAIN_HOME; }
-    var parentSpot = lane.spawnIndex >= 0 ? spotForStep(v, lane.spawnIndex, memo) : MAIN_HOME;
+    var altitude = cruiseAltitude(v, actorIndex);
+    if (!lane || lane.kind === 'main') { return { x: MAIN_HOME.x, y: altitude, z: MAIN_HOME.z, ground: null }; }
+    var parentSpot = (lane.spawnIndex >= 0 ? spotForStep(v, lane.spawnIndex, memo) : null) || MAIN_HOME;
     var slot = slotOffset(actorIndex);
-    return { x: (parentSpot || MAIN_HOME).x + slot.x * 2.2, y: (parentSpot || MAIN_HOME).y, z: (parentSpot || MAIN_HOME).z + slot.z * 2.2 };
+    return { x: parentSpot.x + slot.x * 2.2, y: altitude, z: parentSpot.z + slot.z * 2.2, ground: null };
   }
 
   function workerSpot(v, info, memo) {
@@ -377,7 +424,8 @@
     refreshTrail(v);
   }
 
-  function lift(point) { return { x: point.x, y: point.y + 0.04, z: point.z }; }
+  /** Trail points run just under the saucers' rims. */
+  function lift(point) { return { x: point.x, y: point.y - 0.004, z: point.z }; }
 
   /**
    * Forward single step: the stepping worker hops to its new spot (the
@@ -414,8 +462,8 @@
       worker.group.visible = true;
       setNodeVisible(worker.tag, true);
       if (appearing) {
-        // Born from the main worker (or, for the main agent, dropped in).
-        var origin = info.actor === 0 ? { x: spot.x, y: spot.y + 0.3, z: spot.z } : (v.workers[0]?.rest || mainSpot || spot);
+        // Born from the main UFO (or, for the main agent, coming down from higher up).
+        var origin = info.actor === 0 ? { x: spot.x, y: spot.y + 0.2, z: spot.z } : (v.workers[0]?.rest || mainSpot || spot);
         worker.rest = origin;
         setWorkerPosition(worker, origin);
         worker.pop = state.motion ? 0 : 1;
@@ -437,7 +485,8 @@
     });
     refreshTrail(v);
     if (!waited) {
-      spawnArrivalEffects(v, step, durationMs * 2, step ? workerSpot(v, workers[step.actor] || {}, memo) : null);
+      var arrived = step ? workerSpot(v, workers[step.actor] || {}, memo) : null;
+      spawnArrivalEffects(v, step, durationMs * 2, arrived ? (arrived.ground || arrived) : null);
       onDone?.();
     }
   }
@@ -459,9 +508,15 @@
         var point = bezierPoint(hop.from, hopControl(hop.from, hop.to), hop.to, hop.eased);
         var before = worker.group.position.clone();
         setWorkerPosition(worker, point);
+        // Bank into the flight: tilt towards the direction of travel, by speed.
         var dx = worker.group.position.x - before.x;
         var dz = worker.group.position.z - before.z;
-        if (dx * dx + dz * dz > 1e-9) { worker.group.rotation.y = Math.atan2(dx, dz); }
+        var speed = dt > 0 ? Math.hypot(dx, dz) / dt * 1000 : 0;
+        var lean = Math.min(0.32, speed * 0.35);
+        if (speed > 1e-4) {
+          worker.bank.x = (dz / Math.hypot(dx, dz)) * lean;
+          worker.bank.z = -(dx / Math.hypot(dx, dz)) * lean;
+        }
         moved = true;
         if (hop.t >= 1) {
           worker.hop = null;
@@ -471,16 +526,25 @@
           }
           if (hop.onDone) {
             var step = v.cityState?.current;
-            spawnArrivalEffects(v, step, hop.dur * 2, hop.to);
+            spawnArrivalEffects(v, step, hop.dur * 2, hop.to.ground || hop.to);
             hop.onDone();
           }
         }
       } else if (state.motion && worker.rest) {
         worker.group.position.y = worker.rest.y + WORKER_HOVER + Math.sin(worker.phase * 2.6) * 0.004;
-        // Ease back to facing the viewer when idle.
-        worker.group.rotation.y *= Math.max(0, 1 - dt / 400);
       }
-      if (state.motion) { worker.ring.rotation.y += dt / 500; }
+      if (!worker.hop) {
+        // Level out once it stops.
+        var settle = state.motion ? Math.max(0, 1 - dt / 300) : 0;
+        worker.bank.x *= settle;
+        worker.bank.z *= settle;
+      }
+      worker.body.rotation.x = worker.bank.x;
+      worker.body.rotation.z = worker.bank.z;
+      if (state.motion) {
+        worker.lights.rotation.y += dt / 350;
+        worker.ring.rotation.y -= dt / 700;
+      }
       var size = worker.scale;
       if (worker.pop < 1) {
         worker.pop = Math.min(1, worker.pop + dt / 420);
@@ -501,12 +565,62 @@
       worker.group.scale.setScalar(size);
       if (worker.tag?.object3D) {
         var p = worker.group.position;
-        worker.tag.object3D.position.set(p.x, p.y + 0.135 * worker.scale, p.z);
+        // Over the dome, still well under the legend layer.
+        worker.tag.object3D.position.set(p.x, p.y + 0.06 * worker.scale, p.z);
         faceYaw(worker.tag, camera);
       }
+      tickSkin(worker, dt, timeMs);
+      tickBeam(v, worker, dt, timeMs);
       tickWorkerProps(v, worker, dt, timeMs, camera);
     });
+    (v.workers || []).forEach(function (worker) {
+      if (worker && !worker.group.visible && worker.beam) { worker.beam.level = 0; worker.beam.group.visible = false; }
+    });
     if (moved) { refreshTrail(v); }
+  }
+
+  /**
+   * The tractor beam of a hovering UFO: fades in once it stops over a
+   * target with a ground (a building, the test tower), out while it flies.
+   * Follows the roof live, so a building growing under a write stays lit.
+   */
+  function tickBeam(v, worker, dt, timeMs) {
+    var beam = worker.beam;
+    if (!beam) { return; }
+    var ground = !worker.hop && !worker.dissolve && worker.present ? worker.rest?.ground : null;
+    var on = !!(ground && ground.radius > 0);
+    var target = on ? 1 : 0;
+    beam.level = state.motion ? approach(beam.level, target, dt / 260) : target;
+    beam.group.visible = beam.level > 0.01;
+    if (!beam.group.visible) { return; }
+    var floorY = ground ? (ground.file >= 0 ? v.city.getBuildingTop(ground.file).y : ground.y) : beam.floorY;
+    if (ground) { beam.floorY = floorY; beam.radius = ground.radius; beam.x = ground.x; beam.z = ground.z; }
+    var p = worker.group.position;
+    var topY = p.y - 0.008 * worker.scale;
+    var length = Math.max(0.01, topY - floorY);
+    var radius = beam.radius || 0.05;
+    // The cone hangs straight under the saucer; the halo sits on the target's centre.
+    beam.group.position.set(beam.x, floorY, beam.z);
+    beam.cone.position.set(p.x - beam.x, length, p.z - beam.z);
+    beam.cone.scale.set(radius, length, radius);
+    beam.cone.material.color.set(worker.beamColor);
+    beam.halo.material.color.set(worker.beamColor);
+    beam.pulse.material.color.set(worker.beamColor);
+    beam.halo.position.set(0, 0.004, 0);
+    beam.halo.scale.setScalar(radius);
+    var flicker = state.motion ? 0.03 * Math.sin(timeMs / 150 + worker.phase) : 0;
+    beam.cone.material.opacity = (0.1 + flicker * 0.6) * beam.level;
+    beam.halo.material.opacity = 0.85 * beam.level;
+    // A ring of light running down the beam onto the roof, over and over.
+    var k = state.motion ? ((timeMs + worker.phase * 1000) / 1100) % 1 : 0.85;
+    beam.pulse.position.set((p.x - beam.x) * (1 - k), 0.004 + length * (1 - k), (p.z - beam.z) * (1 - k));
+    beam.pulse.scale.setScalar(radius * (0.5 + 0.5 * k));
+    beam.pulse.material.opacity = 0.7 * beam.level * Math.sin(k * Math.PI);
+  }
+
+  function approach(value, target, rate) {
+    if (value < target) { return Math.min(target, value + rate); }
+    return Math.max(target, value - rate);
   }
 
   // -- Per-worker action props (what the worker is doing right now) ------------
@@ -565,21 +679,7 @@
     var base = v.city.getBuildingBase(fileIndex);
     var foot = v.city.getFootprint(fileIndex);
     var height = Math.max(0.03, top.y - base.y);
-    var coneGeometry = sharedGeometry(v, 'cone', function () {
-      var geometry = new T.ConeGeometry(1, 1, 24, 1, true);
-      geometry.translate(0, -0.5, 0);
-      return geometry;
-    });
-    // The scanning cone: from the worker's eye down over the facade.
-    var cone = new T.Mesh(coneGeometry, glowMaterial(COLORS.read, 0.14));
-    var radius = Math.max(foot.w, foot.d) * 0.78 + 0.01;
-    var apex = top.y + 0.1 * worker.scale;
-    cone.scale.set(radius, apex - base.y, radius);
-    cone.position.set(top.x, apex, top.z);
-    addProp(v, worker, cone, function (prop, dt, timeMs) {
-      cone.rotation.y = state.motion ? timeMs / 700 : 0;
-      cone.material.opacity = state.motion ? 0.1 + 0.06 * Math.sin(timeMs / 180) : 0.14;
-    });
+    // The UFO's beam (read colour) is the scanning cone now.
     // A bright band sweeping down the building, top to base, over and over.
     var sweep = new T.Mesh(bandGeometryOf(v), glowMaterial(COLORS.read, 0.95));
     sweep.scale.set(foot.w + 0.02, 0.006, foot.d + 0.02);
@@ -675,29 +775,232 @@
     var sprite = new T.Sprite(new T.SpriteMaterial({ map: badgeTexture(v, kind), transparent: true, depthWrite: false }));
     var size = kind === 'bubble' ? 0.075 : 0.07;
     sprite.scale.set(size, kind === 'bubble' ? size * 0.75 : size, 1);
-    // Above the name tag, never behind it.
-    sprite.position.set(0, 0.25, 0);
+    // Beside the saucer, above its rim and below the legend layer.
+    sprite.position.set(0, 0.09, 0);
     // A post holding the "!" sign up, like a placard.
     var holder = new T.Group();
     holder.add(sprite);
     if (kind !== 'bubble') {
       var post = new T.Mesh(unitBoxGeometry(v), new T.MeshBasicMaterial({ color: '#94a3b8' }));
-      post.scale.set(0.003, 0.2, 0.003);
-      post.position.set(0, 0.11, 0);
+      post.scale.set(0.003, 0.07, 0.003);
+      post.position.set(0, 0.045, 0);
       holder.add(post);
     }
     addProp(v, worker, holder, function (prop, dt, timeMs) {
       var p = worker.group.position;
-      holder.position.set(p.x + 0.055 * worker.scale, p.y, p.z);
+      holder.position.set(p.x + 0.05 * worker.scale, p.y, p.z);
       holder.scale.setScalar(worker.scale * 0.8);
       if (!state.motion) { return; }
       if (pulse) {
         var k = 1 + 0.18 * Math.abs(Math.sin(timeMs / 260));
         sprite.scale.set(size * k, size * k, 1);
       } else {
-        sprite.position.y = 0.25 + Math.sin(timeMs / 400) * 0.006;
+        sprite.position.y = 0.09 + Math.sin(timeMs / 400) * 0.006;
       }
     });
+  }
+
+  // -- Skins: the UFO dresses for what it is doing ------------------------------
+  //
+  // Hull and dome take the action's colour (the rim ring and the name tag keep
+  // the agent's own colour, so several agents still read apart) and the saucer
+  // wears an accessory: reading glasses on a read, a magnifying glass on a
+  // search, a hard hat on a write, a rotating beacon on a run, thought orbs
+  // while thinking, an hourglass while waiting, two antennas on a delegate.
+
+  var SKIN_KINDS = ['read', 'search', 'write', 'execute', 'think', 'wait', 'delegate'];
+
+  /** The skin of a step: { kind, color }; idle is the agent's own colour. */
+  function skinFor(v, worker, step) {
+    if (!step) { return { kind: 'idle', color: worker.color }; }
+    var kind = step.kind;
+    if (kind === 'execute') { return { kind: 'execute', color: step.failed ? COLORS.executeFailed : COLORS.executeOk }; }
+    if (kind === 'write') {
+      // Writing a new file: the same green as its foundation and scaffold.
+      var created = (step.files || []).some(function (fileIndex) {
+        return v.files[fileIndex]?.created && (v.cityState?.files?.[fileIndex]?.touches.writes || 0) <= 1;
+      });
+      return { kind: 'write', color: created ? COLORS.created : COLORS.write };
+    }
+    if (kind === 'read' || kind === 'search' || kind === 'think' || kind === 'wait' || kind === 'delegate') {
+      return { kind: kind, color: kindColor(kind, step.failed && kind !== 'wait') };
+    }
+    return { kind: 'think', color: COLORS.think };
+  }
+
+  function skinMaterial(v, color, options) {
+    var T = three();
+    return track(v, new T.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.45, metalness: 0.2, flatShading: true }, options || {})));
+  }
+
+  /** Builds an accessory once per worker and kind; returns { group, tick }. */
+  function buildOutfit(v, kind) {
+    var T = three();
+    var group = new T.Group();
+    var tick = null;
+    var dark = skinMaterial(v, '#0f172a', { metalness: 0.6, roughness: 0.3 });
+    if (kind === 'read') {
+      // Round reading glasses across the front of the dome.
+      var lens = track(v, new T.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.45, depthWrite: false }));
+      var rim = new T.TorusGeometry(0.0052, 0.0011, 6, 18);
+      var disc = new T.CircleGeometry(0.0052, 18);
+      [-1, 1].forEach(function (side) {
+        var frame = new T.Mesh(track(v, rim), dark);
+        frame.position.set(side * 0.0062, 0.0105, 0.0128);
+        var glassDisc = new T.Mesh(track(v, disc), lens);
+        glassDisc.position.copy(frame.position);
+        glassDisc.position.z += 0.0002;
+        var arm = new T.Mesh(track(v, new T.BoxGeometry(0.0012, 0.0012, 0.009)), dark);
+        arm.position.set(side * 0.0112, 0.0105, 0.0085);
+        group.add(frame, glassDisc, arm);
+      });
+      var bridge = new T.Mesh(track(v, new T.BoxGeometry(0.0028, 0.0011, 0.0011)), dark);
+      bridge.position.set(0, 0.0112, 0.0128);
+      group.add(bridge);
+    } else if (kind === 'search') {
+      // A magnifying glass held out to the side, sweeping.
+      var holder = new T.Group();
+      var ring = new T.Mesh(track(v, new T.TorusGeometry(0.0085, 0.0016, 8, 24)), skinMaterial(v, '#e2e8f0', { metalness: 0.7, roughness: 0.25 }));
+      var glassFace = new T.Mesh(track(v, new T.CircleGeometry(0.0085, 24)), track(v, new T.MeshBasicMaterial({ color: '#ede9fe', transparent: true, opacity: 0.4, side: T.DoubleSide, depthWrite: false })));
+      var handle = new T.Mesh(track(v, new T.CylinderGeometry(0.0014, 0.0018, 0.014, 8)), dark);
+      handle.position.y = -0.0155;
+      holder.add(ring, glassFace, handle);
+      holder.position.set(0.04, 0.006, 0.004);
+      holder.rotation.z = -0.5;
+      group.add(holder);
+      tick = function (timeMs) { holder.rotation.y = state.motion ? Math.sin(timeMs / 380) * 0.7 : 0; };
+    } else if (kind === 'write') {
+      // A construction hard hat on the dome.
+      var hat = skinMaterial(v, '#facc15', { roughness: 0.35 });
+      var crown = new T.Mesh(track(v, new T.SphereGeometry(0.0158, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), hat);
+      crown.position.y = 0.0075;
+      var brim = new T.Mesh(track(v, new T.CylinderGeometry(0.0205, 0.0205, 0.0016, 24)), hat);
+      brim.position.set(0, 0.0078, 0.002);
+      var ridge = new T.Mesh(track(v, new T.BoxGeometry(0.0026, 0.0035, 0.03)), hat);
+      ridge.position.y = 0.0222;
+      group.add(crown, brim, ridge);
+    } else if (kind === 'execute') {
+      // A rotating beacon light on top: the test is running.
+      var base = new T.Mesh(track(v, new T.CylinderGeometry(0.0045, 0.0055, 0.004, 12)), dark);
+      base.position.y = 0.0205;
+      var bulbMaterial = track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }));
+      var bulb = new T.Mesh(track(v, new T.SphereGeometry(0.0042, 12, 8)), bulbMaterial);
+      bulb.position.y = 0.0255;
+      var flare = new T.Mesh(track(v, new T.ConeGeometry(0.009, 0.03, 10, 1, true)), track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending })));
+      flare.rotation.z = Math.PI / 2;
+      flare.position.set(0.015, 0, 0);
+      var spinner = new T.Group();
+      spinner.position.y = 0.0255;
+      spinner.add(flare);
+      group.add(base, bulb, spinner);
+      group.userData.tint = [bulbMaterial, flare.material];
+      tick = function (timeMs) { spinner.rotation.y = state.motion ? timeMs / 160 : 0.6; };
+    } else if (kind === 'think') {
+      // Thought orbs circling the dome.
+      var orbs = new T.Group();
+      var orbMaterial = track(v, new T.MeshBasicMaterial({ color: '#f8fafc' }));
+      [0.0028, 0.0036, 0.0046].forEach(function (radius, i) {
+        var orb = new T.Mesh(track(v, new T.SphereGeometry(radius, 10, 8)), orbMaterial);
+        var angle = (i / 3) * Math.PI * 2;
+        orb.position.set(Math.cos(angle) * 0.022, 0.016 + i * 0.003, Math.sin(angle) * 0.022);
+        orbs.add(orb);
+      });
+      group.add(orbs);
+      tick = function (timeMs) { orbs.rotation.y = state.motion ? timeMs / 900 : 0; };
+    } else if (kind === 'wait') {
+      // An hourglass on top, turning over every few seconds.
+      var sand = skinMaterial(v, '#fde68a', { emissive: '#b45309', emissiveIntensity: 0.4 });
+      var frameMaterial = skinMaterial(v, '#78350f', { roughness: 0.6 });
+      var glassGroup = new T.Group();
+      var top = new T.Mesh(track(v, new T.ConeGeometry(0.0062, 0.0075, 12)), sand);
+      top.rotation.x = Math.PI;
+      top.position.y = 0.0038;
+      var bottom = new T.Mesh(track(v, new T.ConeGeometry(0.0062, 0.0075, 12)), sand);
+      bottom.position.y = -0.0038;
+      var capA = new T.Mesh(track(v, new T.CylinderGeometry(0.0075, 0.0075, 0.0015, 12)), frameMaterial);
+      capA.position.y = 0.0083;
+      var capB = capA.clone();
+      capB.position.y = -0.0083;
+      glassGroup.add(top, bottom, capA, capB);
+      glassGroup.position.y = 0.034;
+      glassGroup.scale.setScalar(1.4);
+      group.add(glassGroup);
+      tick = function (timeMs) {
+        if (!state.motion) { glassGroup.rotation.z = 0; return; }
+        var phase = (timeMs / 2600) % 1;
+        glassGroup.rotation.z = phase > 0.8 ? Math.PI * easeInOutCubic((phase - 0.8) / 0.2) : 0;
+      };
+    } else if (kind === 'delegate') {
+      // Two antennas with blinking tips: calling a helper in.
+      var tipMaterial = track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 1 }));
+      [-1, 1].forEach(function (side) {
+        var mast = new T.Mesh(track(v, new T.CylinderGeometry(0.0008, 0.0008, 0.02, 6)), dark);
+        mast.position.set(side * 0.006, 0.024, 0);
+        mast.rotation.z = -side * 0.35;
+        var tip = new T.Mesh(track(v, new T.SphereGeometry(0.0026, 8, 6)), tipMaterial);
+        tip.position.set(side * 0.0095, 0.0335, 0);
+        group.add(mast, tip);
+      });
+      tick = function (timeMs) { tipMaterial.opacity = state.motion ? 0.45 + 0.55 * Math.abs(Math.sin(timeMs / 220)) : 1; };
+    }
+    group.name = 'agentFlowSkin-' + kind;
+    return { group: group, tick: tick };
+  }
+
+  /** Dresses a worker for a step (or idle): action colour plus accessory. */
+  function setWorkerSkin(v, worker, step) {
+    var skin = skinFor(v, worker, step);
+    var key = skin.kind + ':' + skin.color;
+    if (worker.skin.key === key) { return; }
+    var T = three();
+    worker.skin.key = key;
+    worker.skin.kind = skin.kind;
+    worker.skin.from = new T.Color(worker.skin.color);
+    worker.skin.color = skin.color;
+    worker.skin.t = state.motion && worker.group.visible ? 0 : 1;
+    Object.keys(worker.skin.outfits).forEach(function (kind) { worker.skin.outfits[kind].group.visible = false; });
+    if (skin.kind !== 'idle') {
+      var outfit = worker.skin.outfits[skin.kind];
+      if (!outfit) {
+        outfit = buildOutfit(v, skin.kind);
+        worker.skin.outfits[skin.kind] = outfit;
+        worker.body.add(outfit.group);
+      }
+      outfit.group.visible = true;
+      (outfit.group.userData.tint || []).forEach(function (material) { material.color.set(skin.color); });
+      outfit.pop = worker.skin.t;
+    }
+    worker.beamColor = skin.color;
+    paintSkin(worker);
+  }
+
+  /** Blends hull and dome from the previous action colour to the current one. */
+  function paintSkin(worker) {
+    var T = three();
+    var target = new T.Color(worker.skin.color);
+    var colour = worker.skin.from ? worker.skin.from.clone().lerp(target, easeInOutCubic(worker.skin.t)) : target;
+    var hex = '#' + colour.getHexString();
+    worker.materials.paint.color.set(mixHex(hex, '#cbd5e1', 0.3));
+    worker.materials.glass.color.set(mixHex(hex, '#ffffff', 0.55));
+    worker.materials.glass.emissive.set(hex);
+    worker.materials.under.color.set(mixHex(hex, '#ffffff', 0.25));
+  }
+
+  function tickSkin(worker, dt, timeMs) {
+    var skin = worker.skin;
+    if (skin.t < 1) {
+      skin.t = Math.min(1, skin.t + dt / 320);
+      paintSkin(worker);
+    }
+    var outfit = skin.kind && skin.kind !== 'idle' ? skin.outfits[skin.kind] : null;
+    if (!outfit) { return; }
+    if (outfit.pop < 1) {
+      outfit.pop = Math.min(1, outfit.pop + dt / 360);
+      outfit.group.scale.setScalar(Math.max(0.01, easeOutBack(outfit.pop)));
+    } else {
+      outfit.group.scale.setScalar(1);
+    }
+    outfit.tick?.(timeMs);
   }
 
   /** (Re)builds a worker's props when its current action changes. */
@@ -707,6 +1010,7 @@
     if (worker.propKey === key) { return; }
     clearWorkerProps(v, worker);
     worker.propKey = key;
+    setWorkerSkin(v, worker, step);
     if (!step || !worker.group.visible) { return; }
     if (step.kind === 'read') { buildReadProps(v, worker, step); }
     if (step.kind === 'search') { buildSearchProps(v, worker, step); }

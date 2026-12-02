@@ -142,6 +142,81 @@ async function runScenario(browser, port) {
     assert.equal(busy.length, 3, 'three workers active at once');
     await shot(page, '02-overview-three-workers');
 
+    // (a2) The agents fly UFOs: above the skyline, below the legends, and
+    // each one hovering over a building beams down on it.
+    const sky = await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const workers = (view.workers || []).filter((worker) => worker && worker.group.visible);
+        return {
+            skyline: view.city ? skylineOf(view) : 0,
+            workers: workers.map((worker) => ({
+                y: worker.group.position.y,
+                x: worker.group.position.x,
+                z: worker.group.position.z,
+                beam: worker.beam.group.visible,
+                file: worker.rest?.ground?.file ?? -1,
+            })),
+        };
+        function skylineOf(v) {
+            let top = 0;
+            v.files.forEach((file, i) => { top = Math.max(top, (v.baseY?.[i] || 0) + Math.max(file.h || 0, v.heights?.[i] || 0)); });
+            return top;
+        }
+    });
+    assert.equal(sky.workers.length, 3, 'three UFOs in the air');
+    sky.workers.forEach((ufo) => {
+        assert.ok(ufo.y > sky.skyline + 0.05, `UFO above the skyline (${ufo.y.toFixed(3)} vs ${sky.skyline.toFixed(3)})`);
+        assert.ok(ufo.y < sky.skyline + 0.45, 'UFO below the legend layer');
+    });
+    const beaming = sky.workers.filter((ufo) => ufo.file >= 0);
+    assert.ok(beaming.length >= 1 && beaming.every((ufo) => ufo.beam), 'a UFO over a building beams down on it');
+    const target = beaming[0];
+    const roof = await page.evaluate((i) => window.CodeXRAgentFlowRuntime.__testing.getView().city.getBuildingTop(i), target.file);
+    await lookAtLocal({ x: roof.x, y: (roof.y + target.y) / 2, z: roof.z }, { x: 0.55, y: 0.12, z: 0.75 });
+    await sleep(900);
+    await shot(page, '17-ufo-beam');
+    await lookAtLocal({ x: roof.x, y: target.y * 0.6, z: roof.z }, { x: 0.15, y: 0.05, z: 2.1 });
+    await sleep(900);
+    await shot(page, '18-ufo-sky-layers');
+
+    // (a3) Skins: the UFO dresses for each action (colour + accessory).
+    // Shown on the main UFO, one action at a time, then put back.
+    const main = await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const p = view.workers[0].group.position;
+        return { x: p.x, y: p.y, z: p.z };
+    });
+    const skins = [
+        ['read', false], ['search', false], ['write', false], ['write-new', false],
+        ['execute', false], ['execute', true], ['think', false], ['wait', false], ['delegate', false],
+    ];
+    for (const [kind, failed] of skins) {
+        const dressed = await page.evaluate(([k, f]) => {
+            const t = window.CodeXRAgentFlowRuntime.__testing;
+            const view = t.getView();
+            const worker = view.workers[0];
+            const created = view.files.findIndex((file) => file.created);
+            const step = { kind: k === 'write-new' ? 'write' : k, failed: f, files: k === 'write-new' ? [created] : [] };
+            t.setWorkerSkin(view, worker, step);
+            worker.skin.t = 0.999; // finish the colour blend on the next frame
+            // A clean model shot: no floating labels in front of the saucer.
+            if (view.label?.el?.object3D) { view.label.el.object3D.visible = false; }
+            view.workers.forEach((w) => { if (w?.tag?.object3D) { w.tag.object3D.visible = false; } });
+            const outfit = worker.skin.outfits[step.kind];
+            return { kind: worker.skin.kind, color: worker.skin.color, outfit: !!outfit && outfit.group.visible && outfit.group.children.length > 0 };
+        }, [kind, failed]);
+        assert.ok(dressed.outfit, `the ${kind} skin wears its accessory`);
+        await lookAtLocal({ x: main.x, y: main.y + 0.03, z: main.z }, { x: 0.13, y: 0.07, z: 0.3 });
+        await sleep(700);
+        await shot(page, `19-skin-${kind}${failed ? '-failed' : ''}`);
+    }
+    await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        view.workers.forEach((worker) => { if (worker) { worker.propKey = 'reset'; } });
+    });
+    await stepTo(7, 400);
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+
     // Playing advances the playhead.
     await page.evaluate(() => { window.CodeXRAgentFlowRuntime.seek(-1); window.CodeXRAgentFlowRuntime.setSpeed(4); window.CodeXRAgentFlowRuntime.play(); });
     // Software WebGL renders a few frames a second at this size: wait on the
@@ -177,6 +252,57 @@ async function runScenario(browser, port) {
     assert.equal(state.workers[0].kind, 'wait');
     await shot(page, '06-permission-wait');
 
+    // (e) Function floors: one floor per function, the floors a step works on lit.
+    const floorsOf = (suffix) => page.evaluate((s) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const index = view.files.findIndex((file) => file.path.endsWith(s));
+        const c = view.city.state;
+        const lit = (c.floorOutlines || []).filter((outline) => outline.visible && outline.userData.target).map((outline) => outline.userData.target);
+        return {
+            index,
+            total: c.floorTotal,
+            names: (view.files[index].floors || []).map((floor) => floor.name),
+            rects: view.city.getFloorRects(index).map((rect) => rect.floor),
+            lit: lit.filter((entry) => entry.file === index).map((entry) => view.files[index].floors[entry.floor].name),
+        };
+    }, suffix);
+    const expectedFloors = sample.files.reduce((sum, file) => sum + (file.floors?.length ?? 0), 0);
+    const tooltips = 'tooltipsAndSelection.js';
+    const tooltipsTop = await fileTop(tooltips);
+    await lookAtLocal({ x: tooltipsTop.x, y: tooltipsTop.y * 0.6, z: tooltipsTop.z }, { x: 0.42, y: 0.18, z: 0.62 });
+    // A read window lights the three functions it covered.
+    state = await stepTo(6, 900);
+    let floors = await floorsOf(tooltips);
+    assert.equal(floors.total, expectedFloors, 'one floor instance per function');
+    assert.deepEqual(floors.lit, ['releaseLegendCard', 'renderLegendCard', 'relayoutLegends']);
+    assert.ok(!floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'a function written later is not built yet');
+    await shot(page, '13-floors-read-window');
+    // The edit that writes fanInOutRows builds its floor and lights exactly that one.
+    state = await stepTo(15, 1600);
+    floors = await floorsOf(tooltips);
+    assert.deepEqual(floors.lit, ['fanInOutRows']);
+    assert.ok(floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'the new floor stands once built');
+    await shot(page, '14-floors-new-function');
+    // An edit inside an existing function lights that floor only.
+    state = await stepTo(22, 1400);
+    floors = await floorsOf(tooltips);
+    assert.deepEqual(floors.lit, ['fanInOutRows']);
+    await shot(page, '15-floors-edit-existing');
+    // Hovering a floor names its function.
+    const hover = await page.evaluate((s) => {
+        const runtime = window.CodeXRAgentFlowRuntime.__testing;
+        const view = runtime.getView();
+        const index = view.files.findIndex((file) => file.path.endsWith(s));
+        const floor = view.files[index].floors.findIndex((entry) => entry.name === 'fanInOutRows');
+        runtime.showTooltip(view, index, floor);
+        return runtime.tooltipModel(view, index, view.cityState.files[index], floor);
+    }, tooltips);
+    assert.equal(hover.title, 'fanInOutRows()');
+    assert.match(hover.subtitle, /tooltipsAndSelection\.js {2}L\d+-\d+ {2}floor \d+\/\d+/);
+    await sleep(500);
+    await shot(page, '16-floors-hover-function');
+    await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime.__testing; runtime.showTooltip(runtime.getView(), -1, -1); });
+
     // See-through: from low in front of the city, the blocks that hide the
     // written file fade to outlines; with the toggle off they are solid again.
     const hidden = await fileTop('datasetProjection.js');
@@ -186,7 +312,7 @@ async function runScenario(browser, port) {
     assert.ok(state.seeThrough.faded.length >= 1, 'the blocks in front of it fade');
     assert.ok(!state.seeThrough.faded.includes(hidden.index), 'the focus never fades');
     assert.equal(state.seeThrough.style, 'transparent');
-    await shot(page, '13-see-through');
+    await shot(page, '17-see-through');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', false));
     await sleep(900);
     state = await snapshot(page);

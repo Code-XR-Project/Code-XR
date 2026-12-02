@@ -307,12 +307,20 @@
     return v.tooltip;
   }
 
-  function tooltipModel(v, fileIndex, fileState) {
+  /** "file.js  L40-58  floor 3/12  R1 W2  new" */
+  function floorSubtitle(file, floor, floorIndex, fileState) {
+    var touches = fileState?.floors?.[floorIndex];
+    return file.name + '  L' + floor.lineStart + '-' + floor.lineEnd + '  floor ' + (floorIndex + 1) + '/' + file.floors.length
+      + (touches ? '  R' + touches.reads + ' W' + touches.writes : '') + (floor.bornStep >= 0 ? '  new' : '');
+  }
+
+  function tooltipModel(v, fileIndex, fileState, floorIndex) {
     var file = v.files[fileIndex];
     var touches = fileState ? fileState.touches : { reads: 0, writes: 0, searches: 0 };
+    var floor = floorIndex >= 0 ? file.floors?.[floorIndex] : null;
     return {
-      title: file.name,
-      subtitle: file.dir || v.dataset.rootName || '(root)',
+      title: floor ? compact(floor.name, 40) + '()' : file.name,
+      subtitle: floor ? floorSubtitle(file, floor, floorIndex, fileState) : file.dir || v.dataset.rootName || '(root)',
       accentColor: state.toggles.heat ? heatColor(fileState, v.outside[fileIndex]) : ACCENT,
       rows: [
         { label: 'LOC', value: String(file.loc) },
@@ -327,10 +335,12 @@
     };
   }
 
-  function showTooltip(v, fileIndex) {
+  function showTooltip(v, fileIndex, floorIndex) {
     var tooltip = ensureTooltip(v);
-    if (!tooltip || v.hoverFile === fileIndex) { return; }
+    var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
+    if (!tooltip || (v.hoverFile === fileIndex && v.hoverFloor === floor)) { return; }
     v.hoverFile = fileIndex;
+    v.hoverFloor = floor;
     if (fileIndex < 0) {
       root.CodeXRCommonRuntime.hideTooltip(tooltip);
       return;
@@ -338,7 +348,7 @@
     var roof = roofPoint(v, fileIndex);
     root.CodeXRCommonRuntime.updateTooltip(
       tooltip,
-      tooltipModel(v, fileIndex, v.cityState?.files[fileIndex]),
+      tooltipModel(v, fileIndex, v.cityState?.files[fileIndex], floor),
       { x: roof.x, y: roof.y + 0.32, z: roof.z },
       { width: 1.7, columns: 2, animationDuration: 120 }
     );
@@ -350,10 +360,13 @@
     if (!v.buildingsEl || timeMs - (v.lastHoverPoll || 0) < 90) { return; }
     v.lastHoverPoll = timeMs;
     var hovered = -1;
+    var hoveredFloor = -1;
     doc().querySelectorAll?.('[raycaster]').forEach(function (el) {
       var raycaster = el.components?.raycaster;
       if (hovered >= 0 || !raycaster || raycaster.data?.enabled === false) { return; }
-      hovered = fileFromIntersection(raycaster.getIntersection?.(v.buildingsEl));
+      var intersection = raycaster.getIntersection?.(v.buildingsEl);
+      hovered = fileFromIntersection(intersection);
+      hoveredFloor = floorFromIntersection(intersection)?.floor ?? -1;
     });
-    showTooltip(v, hovered);
+    showTooltip(v, hovered, hoveredFloor);
   }

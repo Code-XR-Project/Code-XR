@@ -322,6 +322,9 @@
       normalizeDataset: normalizeDataset,
       buildTimeline: buildTimeline,
       workersAt: workersAt,
+      skinFor: skinFor,
+      setWorkerSkin: setWorkerSkin,
+      SKIN_KINDS: SKIN_KINDS,
       actorColor: actorColor,
       ACTOR_PALETTE: ACTOR_PALETTE,
       plateHeightOf: plateHeightOf,
@@ -354,6 +357,11 @@
       activate: activate,
       deactivate: deactivate,
       selectMode: selectMode,
+      normalizeFloors: normalizeFloors,
+      floorViewsAt: floorViewsAt,
+      floorStands: floorStands,
+      showTooltip: showTooltip,
+      tooltipModel: tooltipModel,
       getView: function () { return view; }
     },
     destroy: function () {

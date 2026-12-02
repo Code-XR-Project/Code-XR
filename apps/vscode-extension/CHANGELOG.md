@@ -14,6 +14,17 @@
   - Session metrics: reads, writes, searches, runs, failures, blind writes, unverified edits, code line and complexity deltas.
   - Sources: Claude Code and Codex sessions of the workspace, read locally from their transcripts. Nothing leaves your machine.
   - Open it from the AI Agents section of the sidebar or with **Code-XR: Watch an Agent in XR (Agent Flow)**.
+  - Function floors: each building is split into one floor per function of its file, bottom to top in source order, in two tones so neighbouring floors read apart.
+    - Untouched floors keep the building's grey; a floor the agent read or edited keeps a soft tint of that action.
+    - The floors the current step reads or edits light up in the action's colour, with an outline: exactly the functions it works on, not the whole file.
+    - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
+    - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
+    - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
+  - Agents fly UFOs: each agent is a flying saucer in its colour, cruising above the tallest building and below the legends, so it is always in sight.
+    - It glides from file to file at its altitude; the trail draws the flight path in the sky.
+    - Over the building it works on it lights a tractor beam and a halo on the roof (read colour on a read), following the building while it grows.
+    - Subagents fly a little lower than the main agent, so several UFOs never overlap; they are born from the main UFO and fly back to it when done.
+    - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim and the name tag keep the agent's colour.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.
