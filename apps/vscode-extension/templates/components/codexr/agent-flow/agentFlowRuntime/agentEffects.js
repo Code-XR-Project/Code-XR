@@ -137,7 +137,7 @@
     var points = [];
     var colors = [];
     var live = (v.workers || []).filter(function (worker) { return worker?.hop && !worker.hop.silent; }).map(function (worker) {
-      return { from: worker.hop.from, to: worker.hop.to, color: worker.color, upTo: worker.hop.eased };
+      return { from: worker.hop.from, to: worker.hop.to, color: worker.hop.color || worker.color, upTo: worker.hop.eased };
     });
     v.trail.hops.slice(-TRAIL_HOPS).concat(live).forEach(function (hop) {
       var last = points[points.length - 1];

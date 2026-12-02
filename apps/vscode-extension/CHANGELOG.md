@@ -25,7 +25,8 @@
     - It glides from file to file at its altitude; the trail draws the flight path in the sky.
     - Over the building it works on it lights a tractor beam and a halo on the roof (read colour on a read), following the building while it grows.
     - Subagents fly a little lower than the main agent, so several UFOs never overlap; they are born from the main UFO and fly back to it when done.
-    - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim and the name tag keep the agent's colour.
+    - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim ring and its lights change with it; the name tag keeps the agent's colour.
+    - Each leg of the flight path is drawn in the colour of the action the UFO flew there to do.
   - Legends above the city: the building card, and the function card on top when you point at a floor, float above the tallest building with a line down to what they describe, so they no longer hide the buildings around them.
     - Click a building to pin its card; it stays while you look at others and follows the playhead. Click it again to remove it.
     - The label of the current step floats in the same band.

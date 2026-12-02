@@ -291,7 +291,7 @@
       actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, beam: beam,
       scale: scale, rest: null, hop: null, phase: lane.index * 1.7, present: false, pop: 1, dissolve: null,
       props: [], propKey: '', spot: null, beamColor: lane.color, bank: { x: 0, z: 0 },
-      materials: { paint: paint, glass: glass, under: under }, skin: { key: '', color: lane.color, from: null, t: 1, outfits: {} }
+      materials: { paint: paint, glass: glass, under: under, ring: ringMaterial, lamp: lampMaterial, glow: glow.material }, skin: { key: '', color: lane.color, from: null, t: 1, outfits: {} }
     };
   }
 
@@ -417,7 +417,8 @@
       if (!step || step.target.type === 'none') { continue; }
       var spot = spotForStep(v, i, memo);
       var from = previous[step.actor] || (step.actorPrev !== null ? spotForStep(v, step.actorPrev, memo) : startSpot(v, step.actor, memo));
-      if (spot && from) { hops.push({ from: lift(from), to: lift(spot), color: actorColor(step.actor) }); }
+      // Each leg of the flight in the colour of what the UFO flew there to do.
+      if (spot && from) { hops.push({ from: lift(from), to: lift(spot), color: actionColor(v, step) }); }
       previous[step.actor] = spot;
     }
     v.trail.hops = hops.slice(-TRAIL_HOPS);
@@ -471,16 +472,16 @@
       }
       if (!spot) { return; }
       if (!state.motion || samePoint(worker.rest, spot)) {
-        if (worker.rest && !samePoint(worker.rest, spot) && stepping) { pushTrailHop(v, lift(worker.rest), lift(spot), worker.color); }
+        if (worker.rest && !samePoint(worker.rest, spot) && stepping) { pushTrailHop(v, lift(worker.rest), lift(spot), actionColor(v, info.step) || worker.color); }
         worker.rest = spot;
         setWorkerPosition(worker, spot);
         return;
       }
       if (stepping) {
         waited = true;
-        startHop(v, worker, spot, durationMs, onDone, false);
+        startHop(v, worker, spot, durationMs, onDone, false, actionColor(v, info.step));
       } else {
-        startHop(v, worker, spot, durationMs * 1.4, null, false);
+        startHop(v, worker, spot, durationMs * 1.4, null, false, actionColor(v, info.step));
       }
     });
     refreshTrail(v);
@@ -491,9 +492,9 @@
     }
   }
 
-  function startHop(v, worker, to, durationMs, onDone, silent) {
+  function startHop(v, worker, to, durationMs, onDone, silent, color) {
     var from = worker.rest || to;
-    worker.hop = { from: from, to: to, t: 0, eased: 0, dur: Math.max(140, durationMs), onDone: onDone, silent: !!silent, liftFrom: lift(from), liftTo: lift(to) };
+    worker.hop = { from: from, to: to, t: 0, eased: 0, dur: Math.max(140, durationMs), onDone: onDone, silent: !!silent, liftFrom: lift(from), liftTo: lift(to), color: color || worker.color };
   }
 
   function tickWorkers(v, dt, timeMs, camera) {
@@ -522,7 +523,7 @@
           worker.hop = null;
           worker.rest = hop.to;
           if (!hop.silent) {
-            pushTrailHop(v, hop.liftFrom, hop.liftTo, worker.color);
+            pushTrailHop(v, hop.liftFrom, hop.liftTo, hop.color);
           }
           if (hop.onDone) {
             var step = v.cityState?.current;
@@ -817,8 +818,12 @@
     if (kind === 'execute') { return { kind: 'execute', color: step.failed ? COLORS.executeFailed : COLORS.executeOk }; }
     if (kind === 'write') {
       // Writing a new file: the same green as its foundation and scaffold.
+      // Decided from the step itself (no earlier write to the file), so the
+      // live skin and a trail rebuilt after a seek agree.
       var created = (step.files || []).some(function (fileIndex) {
-        return v.files[fileIndex]?.created && (v.cityState?.files?.[fileIndex]?.touches.writes || 0) <= 1;
+        if (!v.files[fileIndex]?.created) { return false; }
+        var shares = v.timeline?.writePlan?.[fileIndex]?.shares || {};
+        return !Object.keys(shares).some(function (key) { return Number(key) < step.index; });
       });
       return { kind: 'write', color: created ? COLORS.created : COLORS.write };
     }
@@ -947,6 +952,11 @@
     return { group: group, tick: tick };
   }
 
+  /** The colour of the action a step does (its skin colour): rings, trail. */
+  function actionColor(v, step) {
+    return step ? skinFor(v, { color: actorColor(step.actor) }, step).color : null;
+  }
+
   /** Dresses a worker for a step (or idle): action colour plus accessory. */
   function setWorkerSkin(v, worker, step) {
     var skin = skinFor(v, worker, step);
@@ -984,6 +994,11 @@
     worker.materials.glass.color.set(mixHex(hex, '#ffffff', 0.55));
     worker.materials.glass.emissive.set(hex);
     worker.materials.under.color.set(mixHex(hex, '#ffffff', 0.25));
+    // The rim ring, its lamps and the glow follow the action too; the agent
+    // keeps its own colour on the name tag's stripe.
+    worker.materials.ring.color.set(hex);
+    worker.materials.lamp.color.set(mixHex(hex, '#ffffff', 0.4));
+    worker.materials.glow.color.set(hex);
   }
 
   function tickSkin(worker, dt, timeMs) {
