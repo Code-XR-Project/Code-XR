@@ -290,7 +290,8 @@
     return {
       actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, beam: beam,
       scale: scale, rest: null, hop: null, phase: lane.index * 1.7, present: false, pop: 1, dissolve: null,
-      props: [], propKey: '', spot: null, beamColor: lane.color, bank: { x: 0, z: 0 }
+      props: [], propKey: '', spot: null, beamColor: lane.color, bank: { x: 0, z: 0 },
+      materials: { paint: paint, glass: glass, under: under }, skin: { key: '', color: lane.color, from: null, t: 1, outfits: {} }
     };
   }
 
@@ -568,6 +569,7 @@
         worker.tag.object3D.position.set(p.x, p.y + 0.06 * worker.scale, p.z);
         faceYaw(worker.tag, camera);
       }
+      tickSkin(worker, dt, timeMs);
       tickBeam(v, worker, dt, timeMs);
       tickWorkerProps(v, worker, dt, timeMs, camera);
     });
@@ -798,6 +800,209 @@
     });
   }
 
+  // -- Skins: the UFO dresses for what it is doing ------------------------------
+  //
+  // Hull and dome take the action's colour (the rim ring and the name tag keep
+  // the agent's own colour, so several agents still read apart) and the saucer
+  // wears an accessory: reading glasses on a read, a magnifying glass on a
+  // search, a hard hat on a write, a rotating beacon on a run, thought orbs
+  // while thinking, an hourglass while waiting, two antennas on a delegate.
+
+  var SKIN_KINDS = ['read', 'search', 'write', 'execute', 'think', 'wait', 'delegate'];
+
+  /** The skin of a step: { kind, color }; idle is the agent's own colour. */
+  function skinFor(v, worker, step) {
+    if (!step) { return { kind: 'idle', color: worker.color }; }
+    var kind = step.kind;
+    if (kind === 'execute') { return { kind: 'execute', color: step.failed ? COLORS.executeFailed : COLORS.executeOk }; }
+    if (kind === 'write') {
+      // Writing a new file: the same green as its foundation and scaffold.
+      var created = (step.files || []).some(function (fileIndex) {
+        return v.files[fileIndex]?.created && (v.cityState?.files?.[fileIndex]?.touches.writes || 0) <= 1;
+      });
+      return { kind: 'write', color: created ? COLORS.created : COLORS.write };
+    }
+    if (kind === 'read' || kind === 'search' || kind === 'think' || kind === 'wait' || kind === 'delegate') {
+      return { kind: kind, color: kindColor(kind, step.failed && kind !== 'wait') };
+    }
+    return { kind: 'think', color: COLORS.think };
+  }
+
+  function skinMaterial(v, color, options) {
+    var T = three();
+    return track(v, new T.MeshStandardMaterial(Object.assign({ color: color, roughness: 0.45, metalness: 0.2, flatShading: true }, options || {})));
+  }
+
+  /** Builds an accessory once per worker and kind; returns { group, tick }. */
+  function buildOutfit(v, kind) {
+    var T = three();
+    var group = new T.Group();
+    var tick = null;
+    var dark = skinMaterial(v, '#0f172a', { metalness: 0.6, roughness: 0.3 });
+    if (kind === 'read') {
+      // Round reading glasses across the front of the dome.
+      var lens = track(v, new T.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.45, depthWrite: false }));
+      var rim = new T.TorusGeometry(0.0052, 0.0011, 6, 18);
+      var disc = new T.CircleGeometry(0.0052, 18);
+      [-1, 1].forEach(function (side) {
+        var frame = new T.Mesh(track(v, rim), dark);
+        frame.position.set(side * 0.0062, 0.0105, 0.0128);
+        var glassDisc = new T.Mesh(track(v, disc), lens);
+        glassDisc.position.copy(frame.position);
+        glassDisc.position.z += 0.0002;
+        var arm = new T.Mesh(track(v, new T.BoxGeometry(0.0012, 0.0012, 0.009)), dark);
+        arm.position.set(side * 0.0112, 0.0105, 0.0085);
+        group.add(frame, glassDisc, arm);
+      });
+      var bridge = new T.Mesh(track(v, new T.BoxGeometry(0.0028, 0.0011, 0.0011)), dark);
+      bridge.position.set(0, 0.0112, 0.0128);
+      group.add(bridge);
+    } else if (kind === 'search') {
+      // A magnifying glass held out to the side, sweeping.
+      var holder = new T.Group();
+      var ring = new T.Mesh(track(v, new T.TorusGeometry(0.0085, 0.0016, 8, 24)), skinMaterial(v, '#e2e8f0', { metalness: 0.7, roughness: 0.25 }));
+      var glassFace = new T.Mesh(track(v, new T.CircleGeometry(0.0085, 24)), track(v, new T.MeshBasicMaterial({ color: '#ede9fe', transparent: true, opacity: 0.4, side: T.DoubleSide, depthWrite: false })));
+      var handle = new T.Mesh(track(v, new T.CylinderGeometry(0.0014, 0.0018, 0.014, 8)), dark);
+      handle.position.y = -0.0155;
+      holder.add(ring, glassFace, handle);
+      holder.position.set(0.04, 0.006, 0.004);
+      holder.rotation.z = -0.5;
+      group.add(holder);
+      tick = function (timeMs) { holder.rotation.y = state.motion ? Math.sin(timeMs / 380) * 0.7 : 0; };
+    } else if (kind === 'write') {
+      // A construction hard hat on the dome.
+      var hat = skinMaterial(v, '#facc15', { roughness: 0.35 });
+      var crown = new T.Mesh(track(v, new T.SphereGeometry(0.0158, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), hat);
+      crown.position.y = 0.0075;
+      var brim = new T.Mesh(track(v, new T.CylinderGeometry(0.0205, 0.0205, 0.0016, 24)), hat);
+      brim.position.set(0, 0.0078, 0.002);
+      var ridge = new T.Mesh(track(v, new T.BoxGeometry(0.0026, 0.0035, 0.03)), hat);
+      ridge.position.y = 0.0222;
+      group.add(crown, brim, ridge);
+    } else if (kind === 'execute') {
+      // A rotating beacon light on top: the test is running.
+      var base = new T.Mesh(track(v, new T.CylinderGeometry(0.0045, 0.0055, 0.004, 12)), dark);
+      base.position.y = 0.0205;
+      var bulbMaterial = track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }));
+      var bulb = new T.Mesh(track(v, new T.SphereGeometry(0.0042, 12, 8)), bulbMaterial);
+      bulb.position.y = 0.0255;
+      var flare = new T.Mesh(track(v, new T.ConeGeometry(0.009, 0.03, 10, 1, true)), track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending })));
+      flare.rotation.z = Math.PI / 2;
+      flare.position.set(0.015, 0, 0);
+      var spinner = new T.Group();
+      spinner.position.y = 0.0255;
+      spinner.add(flare);
+      group.add(base, bulb, spinner);
+      group.userData.tint = [bulbMaterial, flare.material];
+      tick = function (timeMs) { spinner.rotation.y = state.motion ? timeMs / 160 : 0.6; };
+    } else if (kind === 'think') {
+      // Thought orbs circling the dome.
+      var orbs = new T.Group();
+      var orbMaterial = track(v, new T.MeshBasicMaterial({ color: '#f8fafc' }));
+      [0.0028, 0.0036, 0.0046].forEach(function (radius, i) {
+        var orb = new T.Mesh(track(v, new T.SphereGeometry(radius, 10, 8)), orbMaterial);
+        var angle = (i / 3) * Math.PI * 2;
+        orb.position.set(Math.cos(angle) * 0.022, 0.016 + i * 0.003, Math.sin(angle) * 0.022);
+        orbs.add(orb);
+      });
+      group.add(orbs);
+      tick = function (timeMs) { orbs.rotation.y = state.motion ? timeMs / 900 : 0; };
+    } else if (kind === 'wait') {
+      // An hourglass on top, turning over every few seconds.
+      var sand = skinMaterial(v, '#fde68a', { emissive: '#b45309', emissiveIntensity: 0.4 });
+      var frameMaterial = skinMaterial(v, '#78350f', { roughness: 0.6 });
+      var glassGroup = new T.Group();
+      var top = new T.Mesh(track(v, new T.ConeGeometry(0.0062, 0.0075, 12)), sand);
+      top.rotation.x = Math.PI;
+      top.position.y = 0.0038;
+      var bottom = new T.Mesh(track(v, new T.ConeGeometry(0.0062, 0.0075, 12)), sand);
+      bottom.position.y = -0.0038;
+      var capA = new T.Mesh(track(v, new T.CylinderGeometry(0.0075, 0.0075, 0.0015, 12)), frameMaterial);
+      capA.position.y = 0.0083;
+      var capB = capA.clone();
+      capB.position.y = -0.0083;
+      glassGroup.add(top, bottom, capA, capB);
+      glassGroup.position.y = 0.034;
+      glassGroup.scale.setScalar(1.4);
+      group.add(glassGroup);
+      tick = function (timeMs) {
+        if (!state.motion) { glassGroup.rotation.z = 0; return; }
+        var phase = (timeMs / 2600) % 1;
+        glassGroup.rotation.z = phase > 0.8 ? Math.PI * easeInOutCubic((phase - 0.8) / 0.2) : 0;
+      };
+    } else if (kind === 'delegate') {
+      // Two antennas with blinking tips: calling a helper in.
+      var tipMaterial = track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 1 }));
+      [-1, 1].forEach(function (side) {
+        var mast = new T.Mesh(track(v, new T.CylinderGeometry(0.0008, 0.0008, 0.02, 6)), dark);
+        mast.position.set(side * 0.006, 0.024, 0);
+        mast.rotation.z = -side * 0.35;
+        var tip = new T.Mesh(track(v, new T.SphereGeometry(0.0026, 8, 6)), tipMaterial);
+        tip.position.set(side * 0.0095, 0.0335, 0);
+        group.add(mast, tip);
+      });
+      tick = function (timeMs) { tipMaterial.opacity = state.motion ? 0.45 + 0.55 * Math.abs(Math.sin(timeMs / 220)) : 1; };
+    }
+    group.name = 'agentFlowSkin-' + kind;
+    return { group: group, tick: tick };
+  }
+
+  /** Dresses a worker for a step (or idle): action colour plus accessory. */
+  function setWorkerSkin(v, worker, step) {
+    var skin = skinFor(v, worker, step);
+    var key = skin.kind + ':' + skin.color;
+    if (worker.skin.key === key) { return; }
+    var T = three();
+    worker.skin.key = key;
+    worker.skin.kind = skin.kind;
+    worker.skin.from = new T.Color(worker.skin.color);
+    worker.skin.color = skin.color;
+    worker.skin.t = state.motion && worker.group.visible ? 0 : 1;
+    Object.keys(worker.skin.outfits).forEach(function (kind) { worker.skin.outfits[kind].group.visible = false; });
+    if (skin.kind !== 'idle') {
+      var outfit = worker.skin.outfits[skin.kind];
+      if (!outfit) {
+        outfit = buildOutfit(v, skin.kind);
+        worker.skin.outfits[skin.kind] = outfit;
+        worker.body.add(outfit.group);
+      }
+      outfit.group.visible = true;
+      (outfit.group.userData.tint || []).forEach(function (material) { material.color.set(skin.color); });
+      outfit.pop = worker.skin.t;
+    }
+    worker.beamColor = skin.color;
+    paintSkin(worker);
+  }
+
+  /** Blends hull and dome from the previous action colour to the current one. */
+  function paintSkin(worker) {
+    var T = three();
+    var target = new T.Color(worker.skin.color);
+    var colour = worker.skin.from ? worker.skin.from.clone().lerp(target, easeInOutCubic(worker.skin.t)) : target;
+    var hex = '#' + colour.getHexString();
+    worker.materials.paint.color.set(mixHex(hex, '#cbd5e1', 0.3));
+    worker.materials.glass.color.set(mixHex(hex, '#ffffff', 0.55));
+    worker.materials.glass.emissive.set(hex);
+    worker.materials.under.color.set(mixHex(hex, '#ffffff', 0.25));
+  }
+
+  function tickSkin(worker, dt, timeMs) {
+    var skin = worker.skin;
+    if (skin.t < 1) {
+      skin.t = Math.min(1, skin.t + dt / 320);
+      paintSkin(worker);
+    }
+    var outfit = skin.kind && skin.kind !== 'idle' ? skin.outfits[skin.kind] : null;
+    if (!outfit) { return; }
+    if (outfit.pop < 1) {
+      outfit.pop = Math.min(1, outfit.pop + dt / 360);
+      outfit.group.scale.setScalar(Math.max(0.01, easeOutBack(outfit.pop)));
+    } else {
+      outfit.group.scale.setScalar(1);
+    }
+    outfit.tick?.(timeMs);
+  }
+
   /** (Re)builds a worker's props when its current action changes. */
   function syncWorkerProps(v, worker, info) {
     var step = info.active ? info.step : null;
@@ -805,7 +1010,7 @@
     if (worker.propKey === key) { return; }
     clearWorkerProps(v, worker);
     worker.propKey = key;
-    worker.beamColor = step && step.kind === 'read' ? COLORS.read : worker.color;
+    setWorkerSkin(v, worker, step);
     if (!step || !worker.group.visible) { return; }
     if (step.kind === 'read') { buildReadProps(v, worker, step); }
     if (step.kind === 'search') { buildSearchProps(v, worker, step); }

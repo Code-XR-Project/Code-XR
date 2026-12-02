@@ -178,6 +178,43 @@ async function runScenario(browser, port) {
     await lookAtLocal({ x: roof.x, y: target.y * 0.6, z: roof.z }, { x: 0.15, y: 0.05, z: 2.1 });
     await sleep(900);
     await shot(page, '18-ufo-sky-layers');
+
+    // (a3) Skins: the UFO dresses for each action (colour + accessory).
+    // Shown on the main UFO, one action at a time, then put back.
+    const main = await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const p = view.workers[0].group.position;
+        return { x: p.x, y: p.y, z: p.z };
+    });
+    const skins = [
+        ['read', false], ['search', false], ['write', false], ['write-new', false],
+        ['execute', false], ['execute', true], ['think', false], ['wait', false], ['delegate', false],
+    ];
+    for (const [kind, failed] of skins) {
+        const dressed = await page.evaluate(([k, f]) => {
+            const t = window.CodeXRAgentFlowRuntime.__testing;
+            const view = t.getView();
+            const worker = view.workers[0];
+            const created = view.files.findIndex((file) => file.created);
+            const step = { kind: k === 'write-new' ? 'write' : k, failed: f, files: k === 'write-new' ? [created] : [] };
+            t.setWorkerSkin(view, worker, step);
+            worker.skin.t = 0.999; // finish the colour blend on the next frame
+            // A clean model shot: no floating labels in front of the saucer.
+            if (view.label?.el?.object3D) { view.label.el.object3D.visible = false; }
+            view.workers.forEach((w) => { if (w?.tag?.object3D) { w.tag.object3D.visible = false; } });
+            const outfit = worker.skin.outfits[step.kind];
+            return { kind: worker.skin.kind, color: worker.skin.color, outfit: !!outfit && outfit.group.visible && outfit.group.children.length > 0 };
+        }, [kind, failed]);
+        assert.ok(dressed.outfit, `the ${kind} skin wears its accessory`);
+        await lookAtLocal({ x: main.x, y: main.y + 0.03, z: main.z }, { x: 0.13, y: 0.07, z: 0.3 });
+        await sleep(700);
+        await shot(page, `19-skin-${kind}${failed ? '-failed' : ''}`);
+    }
+    await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        view.workers.forEach((worker) => { if (worker) { worker.propKey = 'reset'; } });
+    });
+    await stepTo(7, 400);
     await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
 
     // Playing advances the playhead.

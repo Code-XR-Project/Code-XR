@@ -40,6 +40,29 @@ legend layer.
   UFO only changes who points at the building.
 - Reduced motion: no spin, no bobbing, no banking, a static beam.
 
+## Skins: one outfit per action (Code-XR#423)
+
+Hull and dome take the action's colour; the rim ring and the name tag keep
+the agent's colour, so several agents still read apart.
+
+| Action | Colour | Accessory |
+|---|---|---|
+| Read | cyan | round reading glasses |
+| Search | violet | magnifying glass, sweeping |
+| Edit | orange (green when it creates the file) | construction hard hat |
+| Run | green (red when it fails) | rotating beacon |
+| Think | light grey | thought orbs circling the dome |
+| Waiting for permission | amber | hourglass turning over |
+| Delegate | white | two antennas, blinking |
+| Idle | the agent's colour | none |
+
+`skinFor` / `setWorkerSkin` / `buildOutfit` / `tickSkin` in
+`constructionSite.js`; accessories are built once per worker and kind and
+hang off the saucer's body, so they bank with it. The colour blends in
+320 ms, the accessory pops in. Contact sheet:
+`/mnt/project-files/agent-flow/ufo/skins/ufo-skins.png` (harness shots
+`19-skin-*.png`).
+
 ## Code
 
 - `templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js`:
