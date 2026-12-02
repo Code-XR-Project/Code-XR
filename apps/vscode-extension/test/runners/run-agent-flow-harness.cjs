@@ -125,8 +125,9 @@ async function runScenario(browser, port) {
         await sleep(300);
         await page.evaluate(() => { window.CodeXRAgentFlowRuntime.stepForward(); });
         await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.getState().stepIndex === i, index, 10000);
-        // Software GL runs at a few frames a second: wait for the hop to land.
-        await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().moving, undefined, 15000);
+        // Software GL runs at a few frames a second and a frame advances the
+        // tweens by at most 64 ms: wait for the hop and the growth to land.
+        await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().moving, undefined, 60000);
         await sleep(settleMs);
         return snapshot(page);
     };
@@ -278,7 +279,27 @@ async function runScenario(browser, port) {
     assert.ok(!floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'a function written later is not built yet');
     await shot(page, '13-floors-read-window');
     // The edit that writes fanInOutRows builds its floor and lights exactly that one.
+    // Replayed (not live), the floor still grows in its step: sample its height every frame.
+    await page.evaluate((s) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const index = view.files.findIndex((file) => file.path === s || file.path.endsWith('/' + s));
+        const slot = view.city.floorInstances(index)[view.files[index].floors.findIndex((floor) => floor.name === 'fanInOutRows')];
+        let mesh = null;
+        view.rootEl.object3D.traverse((object) => { if (object.name === 'agentFlowFloors') { mesh = object; } });
+        const matrix = new window.AFRAME.THREE.Matrix4();
+        window.__floorGrowth = [];
+        const sample = () => {
+            mesh.getMatrixAt(slot, matrix);
+            window.__floorGrowth.push(matrix.elements[5]);
+            if (window.__floorGrowth.length < 400) { window.requestAnimationFrame(sample); }
+        };
+        window.requestAnimationFrame(sample);
+    }, tooltips);
     state = await stepTo(15, 1600);
+    const growth = await page.evaluate(() => window.__floorGrowth.slice());
+    const grown = growth.at(-1);
+    const between = new Set(growth.filter((value) => value > 0.0005 && Math.abs(value - grown) > 0.0005).map((value) => value.toFixed(4)));
+    assert.ok(grown > 0 && between.size >= 2, `the new floor grows over several frames (${growth.length} frames, ${between.size} in between)`);
     floors = await floorsOf(tooltips);
     assert.deepEqual(floors.lit, ['fanInOutRows']);
     assert.ok(floors.rects.includes(floors.names.indexOf('fanInOutRows')), 'the new floor stands once built');
@@ -449,7 +470,8 @@ async function runScenario(browser, port) {
     assert.equal(state.seeThrough.style, 'transparent');
     await shot(page, '17-see-through');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', false));
-    await sleep(900);
+    // The fade back runs on frames (at most 64 ms each): software GL needs a few seconds.
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().seeThrough.faded.length === 0, undefined, 20000).catch(() => {});
     state = await snapshot(page);
     assert.deepEqual(state.seeThrough.faded, [], 'toggle off: every building solid again');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', true));
