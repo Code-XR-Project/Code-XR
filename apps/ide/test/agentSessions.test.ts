@@ -118,6 +118,11 @@ describe('ACP mapping', () => {
             rawInput: '{"command":"npm test"}',
         });
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'failed' }, ctx), [{ type: 'tool', id: 't1', status: 'failed' }]);
+        // Claude Code names its tool and the sub-agent a call ran in (Agent Flow's hangar needs both).
+        assert.deepEqual(
+            mapSessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed', _meta: { claudeCode: { toolName: 'Read', parentToolUseId: 'agent-1' } } }, ctx),
+            [{ type: 'tool', id: 't2', status: 'completed', toolName: 'Read', parentToolUseId: 'agent-1' }],
+        );
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'plan', entries: [{ content: 'Test', priority: 'high', status: 'pending' }] }, ctx), [{ type: 'plan', entries: [{ content: 'Test', priority: 'high', status: 'pending' }] }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review', description: 'Review', input: { hint: 'what' } }] }, ctx), [{ type: 'commands', commands: [{ name: 'review', description: 'Review', hint: 'what' }] }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' }, ctx), [{ type: 'modes', current: 'plan' }]);

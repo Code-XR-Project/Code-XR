@@ -108,6 +108,39 @@ describe('Agent Flow feed of the IDE chats', () => {
         assert.equal(listAgentTraceSources(root, { home: temp }).some((candidate) => candidate.id === agentFlowSourceId('s2')), false);
     });
 
+    it('draws the sub-agents of a Claude Code chat, live and when seeded from its transcript (hangar fix)', () => {
+        const root = project('subagents');
+        const parser = path.join(root, 'src/parser.ts');
+        const events: SessionEvent[] = [
+            { type: 'user', id: 'u1', text: 'Map the parser', at: '2026-11-28T09:00:02.000Z' },
+            { type: 'tool', id: 'agent-1', title: 'Map the parser', toolKind: 'think', status: 'in_progress', toolName: 'Agent', rawInput: '{"description":"Map the parser"}' },
+            { type: 'tool', id: 'r1', title: 'Read parser.ts', toolKind: 'read', status: 'completed', toolName: 'Read', parentToolUseId: 'agent-1', locations: [{ path: parser }] },
+            { type: 'tool', id: 'agent-1', status: 'completed' },
+            { type: 'turn-end', id: 'e1', stopReason: 'end_turn', at: '2026-11-28T09:00:09.000Z' },
+        ];
+        const check = (followed: AgentTraceEvent[]) => {
+            const steps = followed.filter((event): event is Extract<AgentTraceEvent, { type: 'step' }> => event.type === 'step');
+            const delegate = steps.find((step) => step.id === 'agent-1');
+            assert.equal(delegate?.kind, 'delegate');
+            assert.deepEqual(delegate?.spawns, { id: 'agent-1', label: 'Map the parser' });
+            assert.equal(steps.find((step) => step.id === 'r1')?.actor, 'agent-1');
+        };
+        const feed = new AgentFlowFeed(() => 1_000);
+        const live = { state: state('s-live', root), root, workRoot: root };
+        for (const event of events) {
+            feed.onEvent(live, event);
+        }
+        check(follow(agentFlowSourceId('s-live'), root));
+        const items: TranscriptItem[] = [
+            { kind: 'user', id: 'u1', text: 'Map the parser', at: '2026-11-28T09:00:02.000Z' },
+            { kind: 'tool', id: 'agent-1', title: 'Map the parser', toolKind: 'think', status: 'completed', locations: [], content: [], rawInput: '{"description":"Map the parser"}', toolName: 'Agent' },
+            { kind: 'tool', id: 'r1', title: 'Read parser.ts', toolKind: 'read', status: 'completed', locations: [{ path: parser }], content: [], toolName: 'Read', parentToolUseId: 'agent-1' },
+        ];
+        const seeded = transcriptAsEvents(items).map((entry) => entry.event);
+        assert.deepEqual(seeded.filter((event) => event.type === 'tool').map((event) => [(event as { toolName?: string }).toolName, (event as { parentToolUseId?: string }).parentToolUseId]), [['Agent', undefined], ['Read', 'agent-1']]);
+        feed.forget('s-live');
+    });
+
     it('moves the paths of a chat that works in a worktree onto the project folder', () => {
         const root = project('rebased');
         const worktree = path.join(temp, 'worktrees', 'rebased-1');

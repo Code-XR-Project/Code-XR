@@ -204,6 +204,10 @@ export type TranscriptItem =
           readonly content: readonly ToolContentView[];
           /** The raw input as compact JSON, for the expanded card. */
           readonly rawInput?: string;
+          /** Claude Code's own tool name (`Agent`, `Read`...), from the update's `_meta`. */
+          readonly toolName?: string;
+          /** The Agent/Task call a sub-agent's tool belongs to, from the update's `_meta`. */
+          readonly parentToolUseId?: string;
       }
     | {
           readonly kind: 'permission';
@@ -459,6 +463,10 @@ export type SessionEvent =
           /** Replaces the card's content when present (ACP semantics). */
           readonly content?: readonly ToolContentView[];
           readonly rawInput?: string;
+          /** Claude Code's own tool name (`_meta.claudeCode.toolName`). */
+          readonly toolName?: string;
+          /** The sub-agent's launching Agent/Task call (`_meta.claudeCode.parentToolUseId`). */
+          readonly parentToolUseId?: string;
       }
     /** Appends output to one terminal shown in a tool card (the IDE runs the terminal itself). */
     | { readonly type: 'terminal-output'; readonly terminalId: string; readonly output: string; readonly exitCode?: number | null; readonly truncated?: boolean }
@@ -557,6 +565,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
                     locations: event.locations ?? [],
                     content: event.content ?? [],
                     ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
+                    ...(event.toolName !== undefined ? { toolName: event.toolName } : {}),
+                    ...(event.parentToolUseId !== undefined ? { parentToolUseId: event.parentToolUseId } : {}),
                 };
                 return touch({ items: [...items, card] });
             }
@@ -569,6 +579,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
                 ...(event.locations !== undefined ? { locations: event.locations } : {}),
                 ...(event.content !== undefined ? { content: mergeTerminalOutput(old.content, event.content) } : {}),
                 ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
+                ...(event.toolName !== undefined ? { toolName: event.toolName } : {}),
+                ...(event.parentToolUseId !== undefined ? { parentToolUseId: event.parentToolUseId } : {}),
             };
             const copy = items.slice();
             copy[index] = updated;

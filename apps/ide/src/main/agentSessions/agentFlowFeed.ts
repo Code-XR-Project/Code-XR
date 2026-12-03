@@ -103,6 +103,8 @@ export function transcriptAsEvents(items: readonly TranscriptItem[]): { readonly
                 event: {
                     type: 'tool', id: item.id, title: item.title, toolKind: item.toolKind, status: item.status,
                     locations: item.locations, content: item.content, ...(item.rawInput !== undefined ? { rawInput: item.rawInput } : {}),
+                    ...(item.toolName !== undefined ? { toolName: item.toolName } : {}),
+                    ...(item.parentToolUseId !== undefined ? { parentToolUseId: item.parentToolUseId } : {}),
                 },
             });
         } else if (item.kind === 'permission') {
