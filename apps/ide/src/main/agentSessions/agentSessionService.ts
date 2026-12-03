@@ -71,6 +71,8 @@ import {
     parseCloudSessionRef,
     parseRemoteControlReply,
     remoteControlPrompt,
+    remoteControlSessionMeta,
+    type AutoRemoteControlMode,
     resumeArgs,
     teleportArgs,
     type RemoteControlReply,
@@ -155,6 +157,17 @@ export interface AgentSessionServiceOptions {
      * live trace sources) and opens a chat on the table. Absent, "Watch in XR"
      * refuses.
      */
+    /**
+     * #456: whether Claude Code chats start with Remote Control (the
+     * `agents.claude.remoteControl` setting). `ask` is answered once, on the
+     * first Claude Code chat, and the answer is remembered. Absent, chats
+     * start without it.
+     */
+    readonly claudeRemoteControl?: {
+        mode(): Promise<AutoRemoteControlMode>;
+        ask(window: WindowPort): Promise<boolean>;
+        remember(mode: 'always' | 'never'): Promise<void>;
+    };
     readonly agentFlow?: {
         onEvent(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }, event: SessionEvent): void;
         watch(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }): number;
@@ -316,6 +329,8 @@ export class AgentSessionService {
     private readonly now: () => string;
     private sessionsChangedTimer: ReturnType<typeof setTimeout> | null = null;
     private stopped = false;
+    /** #456: the one pending "continue Claude Code chats on claude.ai?" question. */
+    private remoteControlQuestion: Promise<boolean> | null = null;
     private storageReal: string | null | undefined = undefined;
 
     constructor(options: AgentSessionServiceOptions) {
@@ -915,6 +930,30 @@ export class AgentSessionService {
               ? { available, active: false, url: null }
               : { available, active: false, url: null, error: reply.reason };
         this.emit(live, { type: 'remote-control', remote: next });
+    }
+
+    /**
+     * #456: whether this chat's agent starts with Remote Control. Only Claude
+     * Code chats, only with the person's consent: `always`, or `ask` answered
+     * yes once (concurrent chats share the one question).
+     */
+    private async startsWithRemoteControl(preset: string | undefined, window: WindowPort): Promise<boolean> {
+        const policy = this.options.claudeRemoteControl;
+        if (!policy || preset !== 'claude') {
+            return false;
+        }
+        const mode = await policy.mode();
+        if (mode !== 'ask') {
+            return mode === 'always';
+        }
+        this.remoteControlQuestion ??= (async () => {
+            const yes = await policy.ask(window);
+            await policy.remember(yes ? 'always' : 'never');
+            return yes;
+        })().finally(() => {
+            this.remoteControlQuestion = null;
+        });
+        return this.remoteControlQuestion.catch(() => false);
     }
 
     /** #431: the agent ended, and its Remote Control with it. */
@@ -1596,6 +1635,8 @@ export class AgentSessionService {
         if (!resolution.found) {
             throw new Error(resolution.detail);
         }
+        // #456: asked (once) before the agent starts, so the answer never races the start timeout.
+        const sessionMeta = remoteControlSessionMeta(await this.startsWithRemoteControl(definition.preset, window));
         // AF12: a worktree chat's agent works, reads, writes and runs commands in its worktree only.
         const workRoot = this.workRoot(live);
         if (live.state.worktree && !(await isDirectory(workRoot))) {
@@ -1634,7 +1675,7 @@ export class AgentSessionService {
                 const importing = live.state.historyPending === true;
                 live.replaying = !importing;
                 try {
-                    const loaded = await withTimeout(connection.loadSession(previous, workRoot, mcpServers), timeout, 'The agent did not reopen the chat in time.');
+                    const loaded = await withTimeout(connection.loadSession(previous, workRoot, mcpServers, sessionMeta), timeout, 'The agent did not reopen the chat in time.');
                     sessionId = previous;
                     if (importing) {
                         this.flushImportedUser(live);
@@ -1655,7 +1696,7 @@ export class AgentSessionService {
                 }
             }
             if (!sessionId) {
-                const created = await withTimeout(connection.newSession(workRoot, mcpServers), timeout, 'The agent did not open a session in time.');
+                const created = await withTimeout(connection.newSession(workRoot, mcpServers, sessionMeta), timeout, 'The agent did not open a session in time.');
                 sessionId = created.sessionId;
                 const hadHistory = live.state.items.some((item) => item.kind === 'turn-end');
                 if (hadHistory && !(previous && init.agentCapabilities?.loadSession)) {

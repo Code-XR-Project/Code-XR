@@ -11,7 +11,7 @@ import { terminalEnvironment } from '../terminal/terminalService.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { AgentCatalog } from './agentCatalog.ts';
-import { REMOTE_CONTROL_CONSENT, TELEPORT_HINT } from '@codexr/core/claude-sessions/claudeSessionContinuity';
+import { AUTO_REMOTE_CONTROL_CONSENT, AUTO_REMOTE_CONTROL_QUESTION, REMOTE_CONTROL_CONSENT, TELEPORT_HINT, isAutoRemoteControlMode } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { KeyVault } from '../agents/keyVault.ts';
 import { electronCipher } from '../agents/electronCipher.ts';
 import { AgentInstaller, consentDetail } from './agentInstaller.ts';
@@ -85,6 +85,11 @@ export interface AgentSessionsRuntimeOptions {
     readonly analysisOutput?: (contents: WebContents) => string | null;
     /** AF9: the window's live analysis, measured before and after each turn. */
     readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'>;
+    /** #456: reads and stores the user's `agents.claude.remoteControl` setting. Absent (the smoke run), chats never start with it. */
+    readonly claudeRemoteControlSetting?: {
+        get(): Promise<unknown>;
+        set(mode: 'always' | 'never'): Promise<void>;
+    };
 }
 
 /** How long the metric delta waits for the scene to catch up with a turn's edits. */
@@ -189,6 +194,33 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         ...(options.isSmoke ? {} : { installer: new AgentInstaller({ packagesDir, fetchJson: fetchRegistryJson, env: process.env, platform: process.platform, arch: process.arch }) }),
         store: new SessionStore(dir),
         decisions: new JsonKeyValueStore(path.join(dir, 'permissions.json')),
+        ...(options.claudeRemoteControlSetting ? {
+            claudeRemoteControl: {
+                mode: async () => {
+                    const value = await options.claudeRemoteControlSetting?.get();
+                    return isAutoRemoteControlMode(value) ? value : 'ask';
+                },
+                // #456: one native question, on the first Claude Code chat; the answer becomes the setting.
+                ask: async (port: WindowPort) => {
+                    const contents = contentsOf(port);
+                    if (!contents) {
+                        return false;
+                    }
+                    const response = await ask(contents, {
+                        type: 'question',
+                        title: 'Claude Code on claude.ai',
+                        message: AUTO_REMOTE_CONTROL_QUESTION,
+                        detail: `${AUTO_REMOTE_CONTROL_CONSENT}\n\nSettings > Agents > Continue Claude Code Chats On claude.ai.`,
+                        buttons: ['Yes, every chat', 'No'],
+                        defaultId: 0,
+                        cancelId: 1,
+                        noLink: true,
+                    });
+                    return response === 0;
+                },
+                remember: (mode: 'always' | 'never') => options.claudeRemoteControlSetting?.set(mode) ?? Promise.resolve(),
+            },
+        } : {}),
         rootOf: (port) => {
             const contents = contentsOf(port);
             return contents ? (currentWorkspaceInfo(contents)?.root ?? null) : null;

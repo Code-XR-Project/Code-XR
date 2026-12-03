@@ -222,6 +222,8 @@ export class AcpConnection {
                 fs: { readTextFile: true, writeTextFile: true },
                 terminal: true,
                 auth: { terminal: true },
+                // #456: the agent's notices (such as Claude Code's "Remote Control connected") arrive as notices, not as reply text.
+                session: { notices: {} },
             },
         }));
     }
@@ -248,8 +250,9 @@ export class AcpConnection {
         return this.explain(this.connection.agent.request(methods.agent.authenticate, { methodId }));
     }
 
-    newSession(cwd: string, mcpServers: readonly McpServer[]): Promise<NewSessionResponse> {
-        return this.explain(this.connection.agent.request(methods.agent.session.new, { cwd, mcpServers: [...mcpServers] }));
+    /** `meta` is the request's `_meta` (#456: Claude Code's per-session settings). */
+    newSession(cwd: string, mcpServers: readonly McpServer[], meta?: Record<string, unknown> | null): Promise<NewSessionResponse> {
+        return this.explain(this.connection.agent.request(methods.agent.session.new, { cwd, mcpServers: [...mcpServers], ...(meta ? { _meta: meta } : {}) }));
     }
 
     /** #298: one page of the agent's own history for `cwd` (ACP `session/list`). */
@@ -257,8 +260,8 @@ export class AcpConnection {
         return this.explain(this.connection.agent.request(methods.agent.session.list, { cwd, ...(cursor ? { cursor } : {}) }));
     }
 
-    loadSession(sessionId: string, cwd: string, mcpServers: readonly McpServer[]): Promise<LoadSessionResponse> {
-        return this.explain(this.connection.agent.request(methods.agent.session.load, { sessionId, cwd, mcpServers: [...mcpServers] }));
+    loadSession(sessionId: string, cwd: string, mcpServers: readonly McpServer[], meta?: Record<string, unknown> | null): Promise<LoadSessionResponse> {
+        return this.explain(this.connection.agent.request(methods.agent.session.load, { sessionId, cwd, mcpServers: [...mcpServers], ...(meta ? { _meta: meta } : {}) }));
     }
 
     prompt(sessionId: string, prompt: readonly ContentBlock[]): Promise<PromptResponse> {
