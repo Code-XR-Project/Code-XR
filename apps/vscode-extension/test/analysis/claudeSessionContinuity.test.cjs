@@ -54,3 +54,19 @@ test('CLI arguments are validated', () => {
     assert.throws(() => resumeArgs('x; y'));
     assert.equal(commandLine(resumeArgs(UUID, { remoteControl: true })), `claude --resume ${UUID} --remote-control`);
 });
+
+test('#456: automatic Remote Control (session _meta and Claude Code settings.json)', () => {
+    const core = require(path.join(projectRoot, 'out', 'core', 'claude-sessions', 'claudeSessionContinuity.js'));
+    assert.deepEqual(core.remoteControlSessionMeta(true), { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } });
+    assert.equal(core.remoteControlSessionMeta(false), null);
+    assert.ok(core.isAutoRemoteControlMode('ask') && core.isAutoRemoteControlMode('always') && !core.isAutoRemoteControlMode('yes'));
+    const before = '{\n  "model": "opus",\n  "permissions": { "allow": ["Bash(ls)"] }\n}\n';
+    const on = core.withRemoteControlAtStartup(before, true);
+    assert.deepEqual(JSON.parse(on), { model: 'opus', permissions: { allow: ['Bash(ls)'] }, remoteControlAtStartup: true });
+    assert.ok(core.remoteControlAtStartupIn(on));
+    assert.deepEqual(JSON.parse(core.withRemoteControlAtStartup(on, false)), { model: 'opus', permissions: { allow: ['Bash(ls)'] } });
+    assert.deepEqual(JSON.parse(core.withRemoteControlAtStartup(null, true)), { remoteControlAtStartup: true });
+    assert.throws(() => core.withRemoteControlAtStartup('{ nope', true), /not valid JSON/);
+    assert.throws(() => core.withRemoteControlAtStartup('[1]', true), /not a JSON object/);
+    assert.equal(core.remoteControlAtStartupIn('{ nope'), false);
+});
