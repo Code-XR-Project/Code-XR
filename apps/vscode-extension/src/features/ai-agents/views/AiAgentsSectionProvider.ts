@@ -5,11 +5,13 @@ import {
     AiAgentsTreeItem,
     createAgentSessionItem,
     createComingSoonItem,
+    createAutoRemoteControlItem,
     createImportFromWebItem,
     createNoAgentSessionsItem,
     createWatchAgentFlowItem,
 } from './aiAgentsItems';
 import { describeAge, listWorkspaceAgentSessions } from '../commands/agentFlowCommands';
+import { autoRemoteControlEnabled } from '../commands/claudeSessionCommands';
 
 /** Recent sessions listed under the entry point; the quick pick offers all of them. */
 const RECENT_SESSIONS = 5;
@@ -50,6 +52,7 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
                 ? sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now)))
                 : [createNoAgentSessionsItem()]),
             createImportFromWebItem(),
+            createAutoRemoteControlItem(autoRemoteControlEnabled()),
             createComingSoonItem(),
         ];
     }

@@ -1,7 +1,14 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import {
+    AUTO_REMOTE_CONTROL_CONSENT,
+    AUTO_REMOTE_CONTROL_QUESTION,
     REMOTE_CONTROL_CONSENT,
+    remoteControlAtStartupIn,
+    withRemoteControlAtStartup,
     TELEPORT_HINT,
     commandLine,
     isLocalSessionId,
@@ -23,6 +30,52 @@ import { agentFlowWorkspaceRoot, describeAge, listWorkspaceAgentSessions } from 
 export const IMPORT_FROM_WEB_COMMAND = 'codeXR.claudeSessions.importFromWeb';
 export const CONTINUE_ON_CLAUDE_AI_COMMAND = 'codeXR.claudeSessions.continueOnClaudeAi';
 export const CONTINUE_IN_TERMINAL_COMMAND = 'codeXR.claudeSessions.continueInTerminal';
+export const TOGGLE_AUTO_REMOTE_CONTROL_COMMAND = 'codeXR.claudeSessions.toggleAutoRemoteControl';
+
+/**
+ * #456: Claude Code's user settings file. Its `remoteControlAtStartup` is the
+ * single source of truth for "every Claude Code session continues on
+ * claude.ai": the extension does not host chats, so it turns Claude Code's own
+ * switch on or off rather than keeping a setting of its own.
+ */
+export function claudeSettingsFile(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
+    return path.join(env['CLAUDE_CONFIG_DIR'] || path.join(home, '.claude'), 'settings.json');
+}
+
+function readClaudeSettings(file: string): string | null {
+    try {
+        return fs.readFileSync(file, 'utf8');
+    } catch {
+        return null;
+    }
+}
+
+/** Whether every Claude Code session starts with Remote Control (Claude Code's own setting). */
+export function autoRemoteControlEnabled(file = claudeSettingsFile()): boolean {
+    return remoteControlAtStartupIn(readClaudeSettings(file));
+}
+
+/** Turns Claude Code's `remoteControlAtStartup` on (after consent) or off, keeping every other setting. */
+export async function toggleAutoRemoteControl(file = claudeSettingsFile()): Promise<void> {
+    const on = !autoRemoteControlEnabled(file);
+    if (on) {
+        const go = await vscode.window.showWarningMessage(
+            AUTO_REMOTE_CONTROL_QUESTION,
+            { modal: true, detail: `${AUTO_REMOTE_CONTROL_CONSENT}\n\nCode-XR turns on Claude Code's own "remoteControlAtStartup" in ${file}, so it applies to every Claude Code session: in this editor, the terminal, Claude Desktop and the Code-XR IDE.` },
+            'Turn on',
+        );
+        if (go !== 'Turn on') {
+            return;
+        }
+    }
+    const next = withRemoteControlAtStartup(readClaudeSettings(file), on);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, next, 'utf8');
+    void vscode.commands.executeCommand('codeXR.modularTree.refresh');
+    void vscode.window.showInformationMessage(on
+        ? 'Claude Code sessions now start with Remote Control: open them from claude.ai/code or the Claude mobile app. Sessions already running pick it up when they start again.'
+        : 'Claude Code sessions no longer start with Remote Control.');
+}
 
 const CLAUDE_SOURCE_PREFIX = 'claude-code:';
 
@@ -161,6 +214,13 @@ export function getClaudeSessionCommandRegistrations(): ExtensionCommandRegistra
             description: 'Continue a Claude Code session of the workspace from claude.ai and the mobile app (Remote Control)',
             handler: (arg?: unknown) => continueOnClaudeAi(arg),
             errorMessage: 'The chat could not be shared with claude.ai',
+        },
+        {
+            id: TOGGLE_AUTO_REMOTE_CONTROL_COMMAND,
+            module: 'AI_AGENTS',
+            description: 'Turn Claude Code\'s Remote Control at startup on or off, so every session continues on claude.ai automatically',
+            handler: () => toggleAutoRemoteControl(),
+            errorMessage: 'Remote Control at startup could not be changed',
         },
         {
             id: CONTINUE_IN_TERMINAL_COMMAND,

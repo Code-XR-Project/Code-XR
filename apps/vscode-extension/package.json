@@ -383,6 +383,10 @@
         "title": "Code-XR: Continue a Claude Code Chat on claude.ai (Remote Control)"
       },
       {
+        "command": "codeXR.claudeSessions.toggleAutoRemoteControl",
+        "title": "Code-XR: Continue Claude Code Sessions on claude.ai Automatically (On/Off)"
+      },
+      {
         "command": "codeXR.claudeSessions.continueInTerminal",
         "title": "Code-XR: Continue a Claude Code Chat in the Terminal"
       },
