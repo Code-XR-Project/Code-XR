@@ -122,3 +122,75 @@ export const REMOTE_CONTROL_CONSENT =
 export const TELEPORT_HINT =
     'Claude Code copies the claude.ai/code session into this folder (its conversation and its branch). It needs the same repository, a clean git tree and the branch pushed. '
     + 'When it is done, quit Claude Code in the terminal; the chat is then in this folder\'s Claude Code history.';
+
+// ---- #456: automatic continuity (Remote Control at startup) -----------------
+
+/** How a host treats Remote Control for its Claude Code chats: ask once, always on, or never. */
+export const AUTO_REMOTE_CONTROL_MODES = ['ask', 'always', 'never'] as const;
+export type AutoRemoteControlMode = (typeof AUTO_REMOTE_CONTROL_MODES)[number];
+
+export function isAutoRemoteControlMode(value: unknown): value is AutoRemoteControlMode {
+    return typeof value === 'string' && (AUTO_REMOTE_CONTROL_MODES as readonly string[]).includes(value);
+}
+
+/** Claude Code's own setting: start Remote Control with every session. */
+export const REMOTE_CONTROL_AT_STARTUP = 'remoteControlAtStartup';
+
+/**
+ * The ACP `_meta` that makes Claude Code's adapter start Remote Control with
+ * this session only (`session/new` and `session/load`), as the setting would
+ * for all of them. The adapter then sends a `Remote Control connected` notice
+ * with the claude.ai link. Null when Remote Control is not wanted.
+ */
+export function remoteControlSessionMeta(on: boolean): { claudeCode: { options: { settings: Record<string, boolean> } } } | null {
+    return on ? { claudeCode: { options: { settings: { [REMOTE_CONTROL_AT_STARTUP]: true } } } } : null;
+}
+
+/** The one-time question a host asks before it shares chats automatically. */
+export const AUTO_REMOTE_CONTROL_QUESTION = 'Continue your Claude Code chats on claude.ai automatically?';
+
+export const AUTO_REMOTE_CONTROL_CONSENT =
+    'Every Claude Code chat will start with Remote Control, so you can open it from claude.ai/code or the Claude mobile app, signed in with the same Claude account, without pressing anything. '
+    + 'The code keeps running on this computer; messages and tool results travel through Anthropic\'s servers. It needs a claude.ai sign-in (Pro, Max, Team or Enterprise), not an API key. '
+    + 'You can change it at any time in the settings, and stop sharing any single chat.';
+
+/**
+ * #456: Claude Code's `settings.json` with `remoteControlAtStartup` set (`on`)
+ * or removed, every other key kept. `text` is the file's content, or null when
+ * it does not exist. Throws on a file that is not a JSON object, so a host
+ * never overwrites settings it could not read.
+ */
+export function withRemoteControlAtStartup(text: string | null, on: boolean): string {
+    let settings: Record<string, unknown> = {};
+    if (text !== null && text.trim() !== '') {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(text);
+        } catch {
+            throw new Error('Claude Code\'s settings.json is not valid JSON; fix it first.');
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Claude Code\'s settings.json is not a JSON object; fix it first.');
+        }
+        settings = { ...(parsed as Record<string, unknown>) };
+    }
+    if (on) {
+        settings[REMOTE_CONTROL_AT_STARTUP] = true;
+    } else {
+        delete settings[REMOTE_CONTROL_AT_STARTUP];
+    }
+    return `${JSON.stringify(settings, null, 2)}\n`;
+}
+
+/** Whether Claude Code's `settings.json` text turns Remote Control on for every session. */
+export function remoteControlAtStartupIn(text: string | null): boolean {
+    if (!text) {
+        return false;
+    }
+    try {
+        const parsed: unknown = JSON.parse(text);
+        return !!parsed && typeof parsed === 'object' && (parsed as Record<string, unknown>)[REMOTE_CONTROL_AT_STARTUP] === true;
+    } catch {
+        return false;
+    }
+}

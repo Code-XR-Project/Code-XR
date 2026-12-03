@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -79,6 +79,22 @@ export function createImportFromWebItem(): AiAgentsTreeItem {
         'Bring a Claude Code on the web session (claude.ai/code) into this folder with its branch, to continue it here and watch it in XR. Runs claude --teleport in a terminal after you confirm.',
         'Claude Code',
         'codeXR.aiAgents.claude.import',
+    );
+}
+
+/** #456: whether every Claude Code session continues on claude.ai on its own; a click toggles it. */
+export function createAutoRemoteControlItem(enabled: boolean): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        enabled ? 'Sessions continue on claude.ai' : 'Continue sessions on claude.ai automatically',
+        vscode.TreeItemCollapsibleState.None,
+        'claude-auto-remote',
+        { command: 'codeXR.claudeSessions.toggleAutoRemoteControl', title: 'Continue sessions on claude.ai automatically' },
+        new vscode.ThemeIcon(enabled ? 'broadcast' : 'circle-slash'),
+        enabled
+            ? 'Every Claude Code session starts with Remote Control (Claude Code\'s own remoteControlAtStartup), so you can open it from claude.ai/code or the Claude mobile app. Click to turn it off.'
+            : 'Turn on Claude Code\'s Remote Control at startup, so every Claude Code session can be opened from claude.ai/code or the Claude mobile app without any action. Asks first.',
+        enabled ? 'On' : 'Off',
+        'codeXR.aiAgents.claude.autoRemote',
     );
 }
 

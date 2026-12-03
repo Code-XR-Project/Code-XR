@@ -8,6 +8,7 @@
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
   - Right-click a Claude Code session of the workspace: **Continue on claude.ai** (Remote Control, after you confirm) or **Continue in the terminal**.
   - Remote Control needs a claude.ai sign-in, not an API key. Nothing is shared until you confirm.
+  - **Continue sessions on claude.ai automatically** in the AI Agents section: one switch, after one confirmation, turns on Claude Code's own `remoteControlAtStartup`, so every Claude Code session (VS Code, terminal, Claude Desktop, Code-XR IDE) is reachable from claude.ai/code and the mobile app without any extra step. Off by default.
 - **Agent Flow, the fifth analysis type.** Watch an AI coding agent work on the XR analysis table.
   - The project is a city: folders are plates, files are buildings.
   - Every agent is a worker. Sub-agents get their own worker and work in parallel.
