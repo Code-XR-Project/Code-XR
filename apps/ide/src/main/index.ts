@@ -12,7 +12,7 @@ import { KeybindingsService } from './settings/keybindingsService.ts';
 import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
 import { applyColorTheme } from './settings/theme.ts';
 import { OutputService } from './outputPanel/outputService.ts';
-import { COLOR_THEME_SETTING, formatSettingsFile } from '../shared/settings.ts';
+import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, formatSettingsFile } from '../shared/settings.ts';
 import { startCore, type CoreServices } from './core/coreRuntime.ts';
 import { installApplicationMenu, setAboutDependencies } from './menu.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
@@ -129,7 +129,17 @@ async function start(): Promise<void> {
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);
     agentServices = startAgents({ isSmoke, commandRunner: terminalHost.commandRunner });
     // The smoke run may never start an agent: the service refuses to spawn there.
-    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis });
+    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis,
+        // #456: Claude Code chats on claude.ai, from the user's settings (the smoke run never asks).
+        ...(isSmoke ? {} : {
+            claudeRemoteControlSetting: {
+                get: async () => (await settings.snapshot(null)).effective[CLAUDE_REMOTE_CONTROL_SETTING],
+                set: async (mode: 'always' | 'never') => {
+                    await settings.update(null, 'user', CLAUDE_REMOTE_CONTROL_SETTING, mode);
+                },
+            },
+        }),
+    });
     // #177: workspace trust decisions, in the user-data folder (in memory for the smoke run).
     const trustFile = isSmoke ? null : new JsonKeyValueStore(path.join(app.getPath('userData'), 'workspace-trust.json'));
     let smokeTrust: unknown = [];

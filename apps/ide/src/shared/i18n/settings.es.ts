@@ -19,6 +19,7 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Run: 'Ejecutar',
     Extensions: 'Extensiones',
     Terminal: 'Terminal',
+    Agents: 'Agentes',
 };
 
 export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
@@ -111,6 +112,11 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     'update.checkOnStartup': {
         title: 'Buscar actualizaciones al iniciar',
         description: 'Al iniciar, el IDE pregunta a GitHub si se ha publicado una versión más reciente de Code-XR IDE y ofrece su página. Desactivado de forma predeterminada: es una llamada de red. Ayuda > Buscar actualizaciones... pregunta una vez, diga lo que diga este ajuste.',
+    },
+    'agents.claude.remoteControl': {
+        title: 'Continuar los chats de Claude Code en claude.ai',
+        description: 'Inicia cada chat de Claude Code con Remote Control, para seguirlo desde claude.ai/code o la app móvil de Claude sin pulsar nada. Preguntar (lo predeterminado) pregunta una vez, en el primer chat de Claude Code. El código sigue ejecutándose en este equipo; los mensajes pasan por los servidores de Anthropic. Necesita iniciar sesión con claude.ai. Dejar de compartir en un chat lo termina para ese chat.',
+        optionLabels: ['Preguntar una vez', 'Siempre', 'Nunca'],
     },
     'git.blame.inline': {
         title: 'Blame en línea',

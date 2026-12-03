@@ -34,6 +34,9 @@ export type SettingValue = boolean | number | string;
 const MONO = "ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace";
 
 /** #171: the colour theme. `system` follows the OS, live. */
+/** #456: whether Claude Code chats start on claude.ai (Remote Control). */
+export const CLAUDE_REMOTE_CONTROL_SETTING = 'agents.claude.remoteControl';
+
 export const COLOR_THEME_SETTING = 'workbench.colorTheme';
 export const COLOR_THEMES = ['system', 'dark', 'light'] as const;
 export type ColorTheme = (typeof COLOR_THEMES)[number];
@@ -86,6 +89,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: 'problems.metrics.maxFunctionLines', category: 'Problems', title: 'Max Function Lines', description: 'A function with more lines of code (NLOC) than this is a warning in the Problems panel. 0 turns the check off.', type: 'number', min: 0, max: 100000, integer: true, default: 50 },
     { key: 'problems.metrics.maxParameters', category: 'Problems', title: 'Max Parameters', description: 'A function that takes more parameters than this is a warning in the Problems panel. 0 turns the check off.', type: 'number', min: 0, max: 1000, integer: true, default: 5 },
     { key: 'update.checkOnStartup', category: 'Application', title: 'Check For Updates On Start-up', description: 'When the IDE starts, ask GitHub whether a newer Code-XR IDE was released, and offer its page. Off by default: it is a network call. Help > Check for Updates… asks once, whatever this says.', type: 'boolean', default: false, userOnly: true },
+    // #456: Claude Code chats on claude.ai (Remote Control at start). Asked once when it is `ask`.
+    { key: CLAUDE_REMOTE_CONTROL_SETTING, category: 'Agents', title: 'Continue Claude Code Chats On claude.ai', description: 'Start every Claude Code chat with Remote Control, so you can continue it from claude.ai/code or the Claude mobile app without pressing anything. Ask (the default) asks once, on the first Claude Code chat. The code keeps running on this computer; messages go through Anthropic\'s servers. Needs a claude.ai sign-in. Stop sharing in a chat ends it for that chat.', type: 'enum', options: ['ask', 'always', 'never'], optionLabels: ['Ask once', 'Always', 'Never'], default: 'ask', userOnly: true },
     // #175: Git in the editor.
     { key: 'git.blame.inline', category: 'Git', title: 'Inline Blame', description: 'At the end of the cursor line, show who last changed it, when, and the commit\'s summary (from git blame on the editor\'s text).', type: 'boolean', default: true },
     // #176: Run Current File. Empty means the usual name on PATH (python3, or python on Windows; node).

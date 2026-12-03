@@ -35,6 +35,15 @@ So no fallback is needed in the IDE. The fallback that remains for hosts that do
 
 The shared rules (prompts, reply parsing, id validation, CLI arguments, consent text) are in `apps/vscode-extension/src/core/claude-sessions/claudeSessionContinuity.ts`; each host only adds its UI.
 
+## Automatic continuity (#456)
+
+Sharing chat by chat is still there, but the default way is that every Claude Code chat is on claude.ai without pressing anything. Claude Code already has the switch: `remoteControlAtStartup` in its user `settings.json` starts Remote Control with every session, and the ACP adapter honours it for a single session too when the client passes `_meta.claudeCode.options.settings.remoteControlAtStartup: true` on `session/new` or `session/load`. The adapter then sends a `Remote Control connected` notice with the claude.ai link, which `parseRemoteControlReply` already reads.
+
+- **VS Code extension**: AI Agents > **Continue sessions on claude.ai automatically** (On/Off). Turning it on asks once, then writes `remoteControlAtStartup: true` into Claude Code's own `settings.json` (`$CLAUDE_CONFIG_DIR` or `~/.claude`), keeping every other key; turning it off removes the key. The extension keeps no setting of its own: Claude Code's file is the single source of truth, so the switch covers the terminal, Claude Desktop and the IDE as well.
+- **Code-XR IDE**: setting `agents.claude.remoteControl` (`ask`, `always`, `never`; default `ask`). On the first Claude Code chat with `ask`, a native dialog asks once and stores `always` or `never`. With `always`, every Claude Code chat (new or reopened) starts with Remote Control through the session `_meta`, and shows the **On claude.ai** badge with the link as soon as it connects. **Stop sharing** still ends it for one chat.
+
+The shared helpers (`remoteControlSessionMeta`, `withRemoteControlAtStartup`, `remoteControlAtStartupIn`, the consent text) live in the same core module.
+
 ## Requirements and limits
 
 - A claude.ai sign-in (Pro, Max, Team or Enterprise). API keys, Bedrock, Vertex, Foundry and a custom `ANTHROPIC_BASE_URL` do not support Remote Control or teleport. Team and Enterprise need an owner to allow Remote Control; ZDR and HIPAA organizations cannot use it. `disableRemoteControl` turns it off.
@@ -63,3 +72,8 @@ VS Code extension:
 1. AI Agents > **Import a chat from claude.ai**: paste the link, confirm; the terminal runs `claude --teleport ...`.
 2. Right-click a Claude Code session row > **Continue on claude.ai (Remote Control)**: confirm; the terminal runs `claude --resume <id> --remote-control` and prints the claude.ai link.
 3. Right-click > **Continue in the Terminal** resumes it.
+
+Automatic continuity (#456):
+
+1. VS Code extension: AI Agents > **Continue sessions on claude.ai automatically**: confirm. The row shows On and `~/.claude/settings.json` has `"remoteControlAtStartup": true`. Run `claude` in a terminal: it prints the claude.ai link without any flag. Press the row again: Off, and the key is gone.
+2. IDE: with the setting on `ask`, open a new Claude Code chat: the dialog asks once. Answer Yes: the chat shows **On claude.ai** with the link after the first connection, without pressing Share. Open another chat: no question, also shared. Set the setting to `never`: new chats are not shared.
