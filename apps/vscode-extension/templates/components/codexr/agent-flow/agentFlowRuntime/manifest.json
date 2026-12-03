@@ -11,6 +11,7 @@
     "skyLayers.js",
     "agentEffects.js",
     "constructionSite.js",
+    "airfield.js",
     "sceneOverlays.js",
     "seeThrough.js",
     "tableTimeline.js",

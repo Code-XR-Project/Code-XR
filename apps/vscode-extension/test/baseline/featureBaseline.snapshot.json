@@ -435,6 +435,7 @@
     "analysis_livePanel/file/fileAnalysisstyle.css",
     "components/COMPONENTS.md",
     "components/codexr/agent-flow/agentFlowRuntime/agentEffects.js",
+    "components/codexr/agent-flow/agentFlowRuntime/airfield.js",
     "components/codexr/agent-flow/agentFlowRuntime/cityFloors.js",
     "components/codexr/agent-flow/agentFlowRuntime/cityScene.js",
     "components/codexr/agent-flow/agentFlowRuntime/colorEncoding.js",
