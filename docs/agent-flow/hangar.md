@@ -64,6 +64,22 @@ saucers are placed directly, the doors snap and no packets are sent.
 The runtime is shared, so the VS Code extension and the Code-XR IDE get it
 alike; the core and the server are unchanged.
 
+### Where sub-agents come from
+
+The hangar only has something to launch when the trace names sub-agents
+(`actor` on a step, `spawns` on its delegate):
+
+- Claude Code transcripts (the extension, and IDE chats followed by their
+  transcript): `claudeCodeTranscript.ts` reads the Agent/Task call and each
+  `subagents/agent-<id>.jsonl`.
+- IDE chats over ACP (#459): Claude Code's adapter names each tool and its
+  sub-agent only in `_meta.claudeCode` (`toolName`, `parentToolUseId`). The
+  IDE keeps both on its tool events and transcript cards (`acpMapping.ts`,
+  `agentSession.ts`, `agentFlowFeed.ts`), and `acpSessionEvents.ts` turns an
+  `Agent`/`Task` tool into a `delegate` that spawns a sub-agent and runs every
+  tool stamped with its call id as that sub-agent. Chats stored before #459
+  have no `_meta` and show the main agent only.
+
 ## Tests
 
 - `test/analysis/agentFlowRuntime.test.cjs`: docked/controlling, bay plan
