@@ -21,7 +21,9 @@ above the city, in table-local Y:
 | City | `skylineY(v)` = highest roof of the session (final, current or growing-to height, plus `v.skyExtra`) |
 
 The main UFO flies at `ufoAltitude`; subagents fly 3, 6 or 9 cm lower (three
-layers), so saucers crossing each other never meet. The name tag sits over
+layers), so saucers crossing each other never meet. Subagents take off from
+and land in the hangar beside the control tower, where the main UFO docks while
+it delegates ([hangar.md](hangar.md)). The name tag sits over
 the dome and the thought bubble / permission sign beside it, all under the
 legend layer.
 

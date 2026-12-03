@@ -637,6 +637,75 @@ async function runScenario(browser, port) {
     await sleep(700);
     await shot(page, '11-controller-panel');
 
+    // (g) The airfield (#453): on a delegate the main UFO docks on the control
+    // tower and its sub-agents wait in their hangar bays; each takes off on its
+    // first step with a radio link home, and lands back in its bay when done.
+    const airfieldAt = (index) => page.evaluate((i) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const t = runtime.__testing;
+        runtime.seek(i);
+        t.settleView();
+        return { workers: t.sceneSnapshot().workers, airfield: t.airfieldSnapshot(), dock: t.towerDock() };
+    }, index);
+    let field = await airfieldAt(2);
+    assert.deepEqual(field.workers[0].rest, [field.dock.x, field.dock.z], 'delegating, the main UFO docks on the control tower');
+    assert.equal(field.workers[0].skin, 'control', 'in its control outfit');
+    assert.deepEqual(field.workers.slice(1).map((worker) => [worker.docked, worker.shown, worker.present]), [[true, true, false], [true, true, false]], 'both sub-agents wait in their bays');
+    assert.deepEqual(field.airfield, { doors: 1, bays: ['ready', 'ready'], controller: 0, links: [] });
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.lookAtLocal({ x: -2.66, y: 0.08, z: 0.8 }, { x: 0.75, y: 0.32, z: 0.42 }));
+    await sleep(900);
+    await shot(page, '21-hangar-docked');
+    field = await airfieldAt(5);
+    assert.deepEqual(field.airfield, { doors: 1, bays: ['out', 'out'], controller: 0, links: [1, 2] }, 'out working, each linked to the tower');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.lookAtLocal({ x: -1.9, y: 0.25, z: 0.5 }, { x: 1.4, y: 1.1, z: 1.9 }));
+    await sleep(900);
+    await shot(page, '22-hangar-radio-links');
+    field = await airfieldAt(9);
+    assert.equal(field.workers[0].skin === 'control', false, 'working on its own again, the main UFO leaves the tower');
+    assert.deepEqual([field.workers[1].shown, field.airfield.bays], [false, ['idle', 'out']], 'the first sub-agent is back in its bay');
+    field = await airfieldAt(11);
+    assert.deepEqual([field.workers[2].shown, field.airfield.doors], [false, 0], 'all back: the doors close');
+    // Legends: the pointer picks the stations through their hit boxes; cards pin like a building's.
+    const legends = await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const t = runtime.__testing;
+        const view = t.getView();
+        const T = window.AFRAME.THREE;
+        runtime.seek(3);
+        t.settleView();
+        const pick = (x, z) => {
+            const origin = view.rootEl.object3D.localToWorld(new T.Vector3(x, 1, z));
+            const below = view.rootEl.object3D.localToWorld(new T.Vector3(x, 0, z));
+            const ray = new T.Raycaster(origin, below.sub(origin).normalize());
+            const hit = ray.intersectObject(view.buildingsEl.object3D, true)[0];
+            return t.pickFromIntersection(hit);
+        };
+        const hangarPick = pick(t.HANGAR.x, t.HANGAR.frontZ - 0.1);
+        const towerPick = pick(t.towerDock().x, t.towerDock().z);
+        t.togglePin(view, hangarPick.file, hangarPick.floor, hangarPick.station);
+        t.showTooltip(view, towerPick.file, towerPick.floor, towerPick.station);
+        const card = (role) => ({ station: view.legends[role].station, shown: view.legends[role].wrap.object3D.visible });
+        return {
+            hangarPick, towerPick, pinned: card('pinned'), hover: card('hover'),
+            hangar: t.stationCardModel(view, 'hangar', true), tower: t.stationCardModel(view, 'tower', false)
+        };
+    });
+    assert.deepEqual([legends.hangarPick.station, legends.towerPick.station], ['hangar', 'tower']);
+    assert.deepEqual([legends.pinned, legends.hover], [{ station: 'hangar', shown: true }, { station: 'tower', shown: true }]);
+    assert.equal(legends.hangar.title, 'Hangar');
+    assert.equal(legends.hangar.subtitle, 'Pinned  1 out  1 in bay  0 back');
+    assert.deepEqual(legends.hangar.rows.map((row) => row.value), ['out  1 steps', 'in bay']);
+    assert.equal(legends.tower.subtitle, 'Controlling 2 sub-agents');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.lookAtLocal({ x: -2.6, y: 0.5, z: 0.8 }, { x: 0.9, y: 0.7, z: 1.9 }));
+    await sleep(900);
+    await shot(page, '23-hangar-legends');
+    await page.evaluate(() => {
+        const t = window.CodeXRAgentFlowRuntime.__testing;
+        const view = t.getView();
+        t.togglePin(view, -1, -1, 'hangar');
+        t.showTooltip(view, -1, -1, null);
+    });
+
     // (f) The timeline invariant: the city at a step is the same whether the
     // playhead jumped there, played into it from the step before, or stepped
     // back to it. Every building, floor, colour, fade, foundation, hazard,

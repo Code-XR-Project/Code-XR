@@ -234,6 +234,32 @@ test('actors: workers get lanes, spawn at their delegate step and work in parall
     assert.deepEqual(plain(api.workersAt(timeline, 4).map((worker) => worker.present)), [true, true, true]);
     // A finished subagent leaves the table.
     assert.deepEqual(plain(api.workersAt(timeline, 11).map((worker) => worker.present)), [true, false, false]);
+    // The hangar (#453): a sub-agent waits docked in its bay from its delegate to its first step,
+    // and the main agent controls them from the tower while its latest step is that delegate.
+    assert.deepEqual(plain(timeline.actors.map((lane) => lane.parentActor)), [null, 0, 0]);
+    assert.deepEqual(plain(timeline.hangar), { bays: 2, slots: { 1: { bay: 0, row: 0 }, 2: { bay: 1, row: 0 } } });
+    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => [worker.docked, worker.controlling])), [[false, true], [true, false], [true, false]]);
+    assert.deepEqual(plain(api.workersAt(timeline, 3).map((worker) => [worker.docked, worker.controlling])), [[false, true], [false, false], [true, false]]);
+    assert.equal(api.workersAt(timeline, 6)[0].controlling, false, 'working on its own again: no longer at the tower');
+    const field = (index) => plain(api.airfieldAt(timeline, api.workersAt(timeline, index)));
+    assert.deepEqual(field(0), { doorsOpen: false, bays: [{ state: 'idle', actor: -1 }, { state: 'idle', actor: -1 }], controller: -1 });
+    assert.deepEqual(field(1).bays.map((bay) => bay.state), ['ready', 'idle']);
+    assert.deepEqual(field(3), { doorsOpen: true, bays: [{ state: 'out', actor: 1 }, { state: 'ready', actor: 2 }], controller: 0 });
+    assert.deepEqual(field(9).bays.map((bay) => bay.state), ['idle', 'out'], 'a sub-agent back in its bay');
+    assert.equal(field(11).doorsOpen, false, 'doors close when nobody is out');
+    // Bays: the most sub-agents out at once, a bay reused once free, queues past four.
+    const lanes = (spans) => spans.map(([from, to], i) => ({ index: i + 1, kind: 'subagent', spawnIndex: from, firstIndex: from, lastIndex: to }));
+    assert.deepEqual(plain(api.hangarPlan(lanes([[0, 3], [4, 6]]))), { bays: 1, slots: { 1: { bay: 0, row: 0 }, 2: { bay: 0, row: 0 } } });
+    const crowd = plain(api.hangarPlan(lanes([[0, 9], [0, 9], [0, 9], [0, 9], [0, 9]])));
+    assert.equal(crowd.bays, 4);
+    assert.deepEqual(crowd.slots[5], { bay: 0, row: 1 });
+    assert.deepEqual(plain(api.hangarPlan([{ index: 0, kind: 'main', firstIndex: 0, lastIndex: 3 }])), { bays: 0, slots: {} });
+    // A failed last step leaves its bay light red until the bay is used again.
+    const failing = clone(sample);
+    const lastOfB = failing.steps.filter((step) => step.actor === 2).at(-1);
+    lastOfB.status = 'failed';
+    const failingTimeline = api.buildTimeline(failing);
+    assert.equal(plain(api.airfieldAt(failingTimeline, api.workersAt(failingTimeline, 11))).bays[1].state, 'failed');
     // A dataset from before multi-agent tracing gets one synthesized main actor.
     const legacy = api.normalizeDataset({ session: { agent: 'Codex' }, files: [{ path: 'a.js', loc: 3 }], steps: [{ seq: 0, kind: 'read', files: [0], actor: 4 }] });
     assert.deepEqual(plain(legacy.actors.map((actor) => [actor.label, actor.kind])), [['Codex', 'main']]);

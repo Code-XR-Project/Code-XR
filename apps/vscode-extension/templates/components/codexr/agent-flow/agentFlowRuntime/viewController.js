@@ -35,6 +35,7 @@
     buildDeltaCaps(v);
     buildGhosts(v);
     buildTestTower(v);
+    buildAirfield(v);
     buildTrail(v);
     buildFloatingLabel(v);
     bindLegendClicks(v);
@@ -49,6 +50,7 @@
     if (!v) { return; }
     clearEffects(v);
     destroyWorkers(v);
+    destroyAirfield(v);
     replaceArcTubes(v, 'blastLines', [], 0);
     replaceArcLines(v, 'pathLines', []);
     updateUnreadHalos(v, []);
@@ -75,8 +77,11 @@
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
     // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
     view.city.rebuildFloors(dataset.files);
-    // New actors may have joined: their workers are created on demand.
+    // New actors may have joined: their workers are created on demand, and
+    // the hangar is rebuilt for its bays.
     destroyWorkers(view);
+    destroyAirfield(view);
+    buildAirfield(view);
     replaceArcLines(view, 'pathLines', []);
     buildTimelineGraphics(view);
   }
@@ -212,8 +217,11 @@
       ghosts: Object.keys(v.ghosts || {}).filter(function (key) { return v.ghosts[key].visible; }).sort(),
       workers: (v.workers || []).map(function (worker) {
         // Where an absent worker last stood is not drawn.
-        return worker ? { present: !!worker.present, rest: worker.present && worker.rest ? [round4(worker.rest.x), round4(worker.rest.z)] : null } : null;
-      })
+        if (!worker) { return null; }
+        var placed = (worker.present || worker.docked) && worker.rest;
+        return { present: !!worker.present, docked: !!worker.docked, shown: !!worker.group.visible, skin: worker.skin.kind || 'idle', rest: placed ? [round4(worker.rest.x), round4(worker.rest.z)] : null };
+      }),
+      airfield: airfieldSnapshot(v)
     };
   }
 
@@ -240,6 +248,7 @@
     }
     tickSeeThrough(v, time || 0, camera);
     tickWorkers(v, dt, time || 0, camera);
+    tickAirfield(v, dt, time || 0);
     tickEffects(v, dt);
     tickPillar(v, dt);
     tickTower(v, dt);
