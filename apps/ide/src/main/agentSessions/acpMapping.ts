@@ -120,6 +120,23 @@ export function rawInputText(value: unknown): string | undefined {
     return text.length > MAX_RAW_INPUT ? `${text.slice(0, MAX_RAW_INPUT)}...` : text;
 }
 
+/**
+ * What Claude Code's adapter stamps on a tool update's `_meta.claudeCode`: the
+ * tool's own name (`Agent`, `Read`...) and, for a call a sub-agent made, the
+ * Agent/Task call it belongs to. Agent Flow needs both to draw sub-agents.
+ */
+export function claudeCodeToolMeta(meta: unknown): { toolName?: string; parentToolUseId?: string } {
+    const claudeCode = meta && typeof meta === 'object' ? (meta as Record<string, unknown>).claudeCode : undefined;
+    if (!claudeCode || typeof claudeCode !== 'object') {
+        return {};
+    }
+    const { toolName, parentToolUseId } = claudeCode as Record<string, unknown>;
+    return {
+        ...(typeof toolName === 'string' && toolName ? { toolName } : {}),
+        ...(typeof parentToolUseId === 'string' && parentToolUseId ? { parentToolUseId } : {}),
+    };
+}
+
 /** A `tool_call` or `tool_call_update` (also the `toolCall` of a permission request) as a `tool` event. */
 export function toolEvent(update: ToolCallUpdate, ctx: MappingContext, isNew: boolean): Extract<SessionEvent, { type: 'tool' }> {
     const status = toolStatusOf(update.status);
@@ -133,6 +150,7 @@ export function toolEvent(update: ToolCallUpdate, ctx: MappingContext, isNew: bo
         ...(update.locations ? { locations: mapLocations(update.locations) } : {}),
         ...(update.content ? { content: mapToolContent(update.content, ctx) } : {}),
         ...(rawInput !== undefined ? { rawInput } : {}),
+        ...claudeCodeToolMeta(update._meta),
     };
 }
 
