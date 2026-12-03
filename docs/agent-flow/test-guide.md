@@ -48,7 +48,7 @@ emerald, each sub-agent in its own colour. Check each action while it plays:
 
 | What the agent did | What you should see |
 |---|---|
-| Handed a task to a sub-agent (Claude Code's Agent/Task tool) | A beam from the main worker, and a new smaller worker that pops out and works in parallel; when its work ends it flies back and dissolves |
+| Handed a task to a sub-agent (Claude Code's Agent/Task tool) | The main UFO puts on its delegate outfit. The sub-agent's own UFO pops out of it with a beam when the sub-agent takes its first step (never earlier, so saucers never pile up on the main one) and works in parallel; when its work ends it flies back and dissolves |
 | Read a file | The worker stands on the roof and sweeps a cyan scanning cone down the facade; the roof stays tinted cyan |
 | Searched (grep, glob, find) | A violet radar ripple on the table, and beacons popping up on the matched buildings |
 | Edited a file | Scaffolding and a small crane on the building, orange floors stacking up by the added lines (a red slice drops off for removed lines) |

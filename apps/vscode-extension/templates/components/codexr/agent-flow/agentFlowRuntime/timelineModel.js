@@ -315,8 +315,12 @@
   }
 
   /**
-   * Where every worker is at the playhead. A worker is present from its spawn
-   * (main: always) until its last step is over; its current action is its
+   * Where every worker is at the playhead. A worker is present from its first
+   * step (main: always) until its last step is over. A subagent is not shown
+   * between the delegate that spawns it and its first step: it would only
+   * hover idle on top of the main UFO, a pile of saucers with overlapping
+   * name tags (Adrián, demo video). It pops out of the main UFO when it starts
+   * working instead; its current action is its
    * latest step at or before the playhead, and that action is ongoing until
    * the same worker's next step starts (or, for its final step, while the
    * playhead is on it or the step is still running).
@@ -329,7 +333,7 @@
         if (lane.steps[i] <= at) { current = lane.steps[i]; break; }
       }
       var step = current >= 0 ? timeline.steps[current] : null;
-      var start = lane.kind === 'main' ? -Infinity : (lane.spawnIndex >= 0 ? lane.spawnIndex : lane.firstIndex);
+      var start = lane.kind === 'main' ? -Infinity : lane.firstIndex;
       var ended = lane.kind !== 'main' && lane.lastIndex >= 0 && at > lane.lastIndex
         && timeline.steps[lane.lastIndex].status !== 'running';
       var present = timeline.count > 0 && (lane.kind === 'main' || (start >= 0 && at >= start && !ended));
