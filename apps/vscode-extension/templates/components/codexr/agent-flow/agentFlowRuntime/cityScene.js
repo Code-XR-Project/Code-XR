@@ -124,13 +124,18 @@
         c.baseY[index] = (c.outside[index] ? 1 : containingDepth(file, c.districts)) * PLATE_STEP;
       }
     });
+    c.zero = new T.Matrix4().makeScale(0.00001, 0.00001, 0.00001);
+    // An InstancedMesh starts every instance at the identity matrix: a 1 m box at
+    // the city's origin. A file with no height at the opened step (deleted by the
+    // session, or not created yet) is never written by setBuildingHeight, so it
+    // would stand there as a huge block. Every building starts hidden instead.
+    for (var b = 0; b < count; b += 1) { mesh.setMatrixAt(b, c.zero); }
     if (!c.files.length) { mesh.count = 0; }
     c.buildings = mesh;
     // Roof tints: a thin cap per building, hidden (zero scale) until tinted.
     var roofs = new T.InstancedMesh(track(c, new T.BoxGeometry(1, 1, 1)), track(c, new T.MeshBasicMaterial({ color: '#ffffff' })), count);
     roofs.name = 'agentFlowRoofs';
     roofs.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
-    c.zero = new T.Matrix4().makeScale(0.00001, 0.00001, 0.00001);
     for (var i = 0; i < count; i += 1) { roofs.setMatrixAt(i, c.zero); roofs.setColorAt(i, c.color.set('#ffffff')); }
     c.group.add(roofs);
     c.roofs = roofs;
