@@ -50,6 +50,12 @@ UFO is within 0.2 m of eye height and takes `20-ufo-eye-level.png`.
 - Function floors, see-through neighbours and blast radius are untouched: the
   UFO only changes who points at the building.
 - Reduced motion: no spin, no bobbing, no banking, a static beam.
+- Low frame rate: the scene's render budget may report `static` (a slow
+  laptop on battery, a 30-48 Hz panel). Agent Flow keeps flying then: only
+  the system's reduced-motion setting stops the hops, because a UFO that
+  jumps from file to file loses the story it tells. While buildings grow,
+  turn rings, delta caps, legend leaders and the step label follow the roofs
+  about 11 times a second (plus a last pass when they stop), not every frame.
 
 ## Skins: one outfit per action (Code-XR#423)
 
