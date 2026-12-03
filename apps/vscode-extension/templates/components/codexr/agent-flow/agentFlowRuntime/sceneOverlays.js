@@ -366,7 +366,7 @@
     v.rootEl.appendChild(wrap);
     v.legends[role] = {
       role: role, wrap: wrap, building: building, floor: floor, leader: createLeader(v, role),
-      file: -1, floorIndex: -1, height: 0, color: ACCENT
+      file: -1, floorIndex: -1, station: null, height: 0, color: ACCENT
     };
     return v.legends[role];
   }
@@ -484,19 +484,31 @@
     legend.width = width * LEGEND.scale;
   }
 
-  function showLegend(v, role, fileIndex, floorIndex) {
+  /** A legend on a building or on a station of the airfield ('hangar', 'tower'). */
+  function legendShown(legend) {
+    return !!legend && (legend.file >= 0 || !!legend.station);
+  }
+
+  function legendCards(v, legend, pinned) {
+    return legend.station
+      ? { building: stationCardModel(v, legend.station, pinned), floor: null }
+      : legendModel(v, legend.file, legend.floorIndex, pinned);
+  }
+
+  function showLegend(v, role, fileIndex, floorIndex, station) {
     var legend = ensureLegend(v, role);
     if (!legend) { return; }
-    if (fileIndex < 0 || !v.files[fileIndex]) {
+    legend.station = station || null;
+    if (!legend.station && (fileIndex < 0 || !v.files[fileIndex])) {
       legend.file = -1;
       legend.floorIndex = -1;
       setNodeVisible(legend.wrap, false);
       setLeader(legend.leader, null);
       return;
     }
-    legend.file = fileIndex;
-    legend.floorIndex = Number.isInteger(floorIndex) ? floorIndex : -1;
-    fillLegend(legend, legendModel(v, fileIndex, legend.floorIndex, role === 'pinned'));
+    legend.file = legend.station ? -1 : fileIndex;
+    legend.floorIndex = !legend.station && Number.isInteger(floorIndex) ? floorIndex : -1;
+    fillLegend(legend, legendCards(v, legend, role === 'pinned'));
     setNodeVisible(legend.wrap, true);
   }
 
@@ -574,8 +586,8 @@
     }
     ['pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
-      if (!legend || legend.file < 0) { return; }
-      var target = legendTarget(v, legend.file, legend.floorIndex);
+      if (!legendShown(legend)) { return; }
+      var target = legend.station ? stationAnchor(v, legend.station) : legendTarget(v, legend.file, legend.floorIndex);
       var at = place(target.x, target.z, (legend.width || LEGEND.width * LEGEND.scale) / 2, legend.height);
       legend.wrap.setAttribute('position', at.x + ' ' + at.y + ' ' + at.z);
       setLeader(legend.leader, at, target, legend.color);
@@ -584,36 +596,50 @@
 
   /** Relayout when the viewer walks round the table far enough to change "sideways". */
   function followViewer(v) {
-    if (!v?.legendRight || !(v.label?.target || v.legends?.pinned?.file >= 0 || v.legends?.hover?.file >= 0)) { return; }
+    if (!v?.legendRight || !(v.label?.target || legendShown(v.legends?.pinned) || legendShown(v.legends?.hover))) { return; }
     var now = viewerRight(v);
     if (now.x * v.legendRight.x + now.z * v.legendRight.z < 0.985) { layoutLegends(v); }
   }
 
-  /** Hover (showTooltip keeps its name: the harness drives it). */
-  function showTooltip(v, fileIndex, floorIndex) {
+  function samePick(pin, fileIndex, station) {
+    return !!pin && (station ? pin.station === station : (!pin.station && pin.file === fileIndex));
+  }
+
+  /**
+   * Hover (showTooltip keeps its name: the harness drives it). `station`
+   * ('hangar' or 'tower') points an airfield station instead of a building.
+   */
+  function showTooltip(v, fileIndex, floorIndex, station) {
     var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
-    if (v.hoverFile === fileIndex && v.hoverFloor === floor) { return; }
-    v.hoverFile = fileIndex;
-    v.hoverFloor = floor;
-    // The pinned building already has its card: no second one over it.
-    var file = v.pin && v.pin.file === fileIndex ? -1 : fileIndex;
-    showLegend(v, 'hover', file, floor);
+    var pointed = station || null;
+    if (v.hoverFile === fileIndex && v.hoverFloor === floor && (v.hoverStation || null) === pointed) { return; }
+    v.hoverFile = pointed ? -1 : fileIndex;
+    v.hoverFloor = pointed ? -1 : floor;
+    v.hoverStation = pointed;
+    // The pinned building (or station) already has its card: no second one over it.
+    if (samePick(v.pin, fileIndex, pointed)) {
+      showLegend(v, 'hover', -1, -1);
+    } else {
+      showLegend(v, 'hover', v.hoverFile, floor, pointed);
+    }
     layoutLegends(v);
   }
 
-  /** Click: pin a building's legend, or unpin it when it is the pinned one. */
-  function togglePin(v, fileIndex, floorIndex) {
-    if (!v || !Number.isInteger(fileIndex) || fileIndex < 0 || !v.files[fileIndex]) { return null; }
-    var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
-    if (v.pin && v.pin.file === fileIndex) {
+  /** Click: pin a building's (or station's) legend, or unpin it when it is the pinned one. */
+  function togglePin(v, fileIndex, floorIndex, station) {
+    if (!v) { return null; }
+    var pointed = station || null;
+    if (!pointed && (!Number.isInteger(fileIndex) || fileIndex < 0 || !v.files[fileIndex])) { return null; }
+    var floor = Number.isInteger(floorIndex) && !pointed ? floorIndex : -1;
+    if (samePick(v.pin, fileIndex, pointed)) {
       v.pin = null;
       showLegend(v, 'pinned', -1, -1);
       // The pointer is still on it: the hover card takes over.
-      showLegend(v, 'hover', v.hoverFile, v.hoverFloor);
+      showLegend(v, 'hover', v.hoverFile, v.hoverFloor, v.hoverStation);
     } else {
-      v.pin = { file: fileIndex, floor: floor };
-      showLegend(v, 'pinned', fileIndex, floor);
-      if (v.hoverFile === fileIndex) { showLegend(v, 'hover', -1, -1); }
+      v.pin = pointed ? { file: -1, floor: -1, station: pointed } : { file: fileIndex, floor: floor };
+      showLegend(v, 'pinned', v.pin.file, floor, pointed);
+      if (pointed ? v.hoverStation === pointed : (!v.hoverStation && v.hoverFile === fileIndex)) { showLegend(v, 'hover', -1, -1); }
     }
     layoutLegends(v);
     return v.pin;
@@ -623,7 +649,7 @@
   function refreshLegends(v) {
     ['pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
-      if (legend && legend.file >= 0) { fillLegend(legend, legendModel(v, legend.file, legend.floorIndex, role === 'pinned')); }
+      if (legendShown(legend)) { fillLegend(legend, legendCards(v, legend, role === 'pinned')); }
     });
     layoutLegends(v);
   }
@@ -631,7 +657,7 @@
   function faceLegends(v, camera) {
     ['pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
-      if (legend && legend.file >= 0) { faceYaw(legend.wrap, camera); }
+      if (legendShown(legend)) { faceYaw(legend.wrap, camera); }
     });
   }
 
@@ -646,19 +672,21 @@
     return nodes;
   }
 
-  /** The building (and floor) under a pointer intersection: { file, floor }. */
+  /** The building (and floor), or the airfield station, under a pointer intersection: { file, floor, station }. */
   function pickFromIntersection(intersection) {
-    return { file: fileFromIntersection(intersection), floor: floorFromIntersection(intersection)?.floor ?? -1 };
+    var station = intersection?.object?.userData?.station || null;
+    if (station) { return { file: -1, floor: -1, station: station }; }
+    return { file: fileFromIntersection(intersection), floor: floorFromIntersection(intersection)?.floor ?? -1, station: null };
   }
 
   /** Clicks on the buildings entity pin; one listener per view, removed with it. */
   function bindLegendClicks(v) {
     if (!v.buildingsEl?.addEventListener) { return; }
     var handler = function (event) {
-      var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor };
-      if (pick.file < 0) { return; }
+      var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor, station: v.hoverStation };
+      if (pick.file < 0 && !pick.station) { return; }
       event.stopPropagation?.();
-      togglePin(v, pick.file, pick.floor);
+      togglePin(v, pick.file, pick.floor, pick.station);
     };
     v.buildingsEl.addEventListener('click', handler);
     v.unbindLegendClicks = function () { v.buildingsEl?.removeEventListener?.('click', handler); };
@@ -670,12 +698,14 @@
     v.lastHoverPoll = timeMs;
     var hovered = -1;
     var hoveredFloor = -1;
+    var hoveredStation = null;
     doc().querySelectorAll?.('[raycaster]').forEach(function (el) {
       var raycaster = el.components?.raycaster;
-      if (hovered >= 0 || !raycaster || raycaster.data?.enabled === false) { return; }
+      if (hovered >= 0 || hoveredStation || !raycaster || raycaster.data?.enabled === false) { return; }
       var pick = pickFromIntersection(raycaster.getIntersection?.(v.buildingsEl));
       hovered = pick.file;
       hoveredFloor = pick.floor;
+      hoveredStation = pick.station;
     });
-    showTooltip(v, hovered, hoveredFloor);
+    showTooltip(v, hovered, hoveredFloor, hoveredStation);
   }

@@ -17,7 +17,8 @@
   // saucers crossing each other never meet.
   var UFO_LAYER_STEP = 0.03;
 
-  // -- Test tower (the control station every run goes to) -----------------------
+  // -- Test tower (the control station every run goes to; also the control tower
+  // the main agent coordinates its sub-agents from, see airfield.js) ----------
 
   function buildTestTower(v) {
     var T = three();
@@ -92,7 +93,7 @@
     v.tower = { group: tower, lights: lights, siren: siren, sirenGlow: sirenGlow, beamPivot: beamPivot, check: check, mode: 'idle', since: 0, phase: 0 };
     v.pillar = { body: cabin, cap: deck, material: cabinMaterial, idleCap: '#64748b', flash: null, lastColor: null };
     // At the foot of the tower, so it never collides with a worker's name tag on the deck.
-    var label = text('test tower', x + ' 0.03 ' + (z + 0.17), 0.9, '#94a3b8', 'center', 20);
+    var label = text('control tower', x + ' 0.03 ' + (z + 0.17), 0.9, '#94a3b8', 'center', 20);
     label.setAttribute('rotation', '-60 0 0');
     v.rootEl.appendChild(label);
     v.pillarLabel = label;
@@ -289,7 +290,7 @@
     v.rootEl.appendChild(tag);
     return {
       actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, beam: beam,
-      scale: scale, rest: null, hop: null, phase: lane.index * 1.7, present: false, pop: 1, dissolve: null,
+      scale: scale, rest: null, hop: null, phase: lane.index * 1.7, present: false, docked: false, landing: false, route: null, pop: 1,
       props: [], propKey: '', spot: null, beamColor: lane.color, bank: { x: 0, z: 0 },
       materials: { paint: paint, glass: glass, under: under, ring: ringMaterial, lamp: lampMaterial, glow: glow.material }, skin: { key: '', color: lane.color, from: null, t: 1, outfits: {} }
     };
@@ -338,7 +339,10 @@
     if (memo && memo[stepIndex]) { return memo[stepIndex]; }
     var step = v.timeline.steps[stepIndex];
     var spot = null;
-    if (step) {
+    if (step && step.kind === 'delegate' && v.timeline.actors[step.actor]?.kind === 'main') {
+      // Delegating: the main agent docks on top of the control tower and coordinates from there.
+      spot = towerDock();
+    } else if (step) {
       var slot = slotOffset(step.actor);
       var ground = null;
       if (step.target.type === 'console') {
@@ -370,19 +374,29 @@
     return spot;
   }
 
-  /** Before its first step: the main agent waits at home, a subagent beside the worker that spawned it. */
-  function startSpot(v, actorIndex, memo) {
+  /** Before its first step: the main agent waits at home, a sub-agent in its hangar bay. */
+  function startSpot(v, actorIndex) {
     var lane = v.timeline.actors[actorIndex];
-    var altitude = cruiseAltitude(v, actorIndex);
-    if (!lane || lane.kind === 'main') { return { x: MAIN_HOME.x, y: altitude, z: MAIN_HOME.z, ground: null }; }
-    var parentSpot = (lane.spawnIndex >= 0 ? spotForStep(v, lane.spawnIndex, memo) : null) || MAIN_HOME;
-    var slot = slotOffset(actorIndex);
-    return { x: parentSpot.x + slot.x * 2.2, y: altitude, z: parentSpot.z + slot.z * 2.2, ground: null };
+    if (!lane || lane.kind === 'main') { return { x: MAIN_HOME.x, y: cruiseAltitude(v, actorIndex), z: MAIN_HOME.z, ground: null }; }
+    return baySpot(v, actorIndex);
   }
 
   function workerSpot(v, info, memo) {
+    if (info.docked) { return baySpot(v, info.actor); }
     if (!info.present) { return null; }
-    return info.step ? spotForStep(v, info.stepIndex, memo) : startSpot(v, info.actor, memo);
+    return info.step ? spotForStep(v, info.stepIndex, memo) : startSpot(v, info.actor);
+  }
+
+  /** Shows a worker parked in its bay (docked: lit, no name tag) or hides it. */
+  function showDocked(v, worker, info) {
+    worker.present = false;
+    worker.docked = true;
+    worker.landing = false;
+    worker.group.visible = true;
+    setNodeVisible(worker.tag, false);
+    var bay = baySpot(v, info.actor);
+    worker.rest = bay;
+    setWorkerPosition(worker, bay);
   }
 
   function setWorkerPosition(worker, point) {
@@ -393,11 +407,18 @@
   function placeWorkersAt(v, index, workers) {
     var memo = {};
     workers.forEach(function (info) {
-      var worker = info.present ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
+      var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
       if (!worker) { return; }
       worker.hop = null;
-      worker.dissolve = null;
+      worker.route = null;
+      worker.landing = false;
       worker.pop = 1;
+      if (info.docked) {
+        showDocked(v, worker, info);
+        worker.group.scale.setScalar(worker.scale);
+        return;
+      }
+      worker.docked = false;
       worker.present = info.present;
       var spot = workerSpot(v, info, memo);
       if (spot) { worker.rest = spot; setWorkerPosition(worker, spot); }
@@ -416,7 +437,7 @@
       var step = v.timeline.steps[i];
       if (!step || step.target.type === 'none') { continue; }
       var spot = spotForStep(v, i, memo);
-      var from = previous[step.actor] || (step.actorPrev !== null ? spotForStep(v, step.actorPrev, memo) : startSpot(v, step.actor, memo));
+      var from = previous[step.actor] || (step.actorPrev !== null ? spotForStep(v, step.actorPrev, memo) : startSpot(v, step.actor));
       // Each leg of the flight in the colour of what the UFO flew there to do.
       if (spot && from) { hops.push({ from: lift(from), to: lift(spot), color: actionColor(v, step) }); }
       previous[step.actor] = spot;
@@ -430,60 +451,94 @@
 
   /**
    * Forward single step: the stepping worker hops to its new spot (the
-   * transport waits for that hop), a delegate pops the new worker out of the
-   * main one, and a finished subagent flies back to the main worker and
-   * dissolves. Other workers keep working where they are.
+   * transport waits for that hop). A delegate lights a sub-agent up in its
+   * hangar bay; on its first step it taxis out to its pad and lifts off; a
+   * finished sub-agent flies back, lands on its pad and rolls into its bay.
+   * A sub-agent's step also sends a packet home along its radio link. Other
+   * workers keep working where they are.
    */
   function animateWorkers(v, index, workers, step, durationMs, onDone) {
     var memo = {};
-    var mainSpot = null;
-    var main = workers[0];
-    if (main) { mainSpot = workerSpot(v, main, memo); }
     var waited = false;
     workers.forEach(function (info) {
-      var worker = info.present ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
+      var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
       if (!worker) { return; }
       var spot = workerSpot(v, info, memo);
       var stepping = step && info.actor === step.actor;
+      if (info.docked) {
+        if (!worker.docked) {
+          // Called in: the bay lights up and its saucer powers on.
+          showDocked(v, worker, info);
+          worker.pop = state.motion ? 0 : 1;
+        }
+        return;
+      }
       if (!info.present) {
-        if (worker.present && state.motion && mainSpot) {
-          // Done: back to the main worker, then dissolve.
-          startHop(v, worker, mainSpot, durationMs, null, true);
-          worker.dissolve = { t: 0 };
+        if (worker.present && state.motion && worker.lane.kind !== 'main') {
+          // Done: back to the airfield, down on its pad, into its bay.
+          var pad = padSpot(v, info.actor);
+          var from = worker.group.position;
+          worker.landing = true;
+          startRoute(v, worker, [
+            { to: pad, share: 0.75, control: { x: pad.x, y: from.y, z: pad.z }, silent: true },
+            { to: baySpot(v, info.actor), share: 0.25, silent: true }
+          ], durationMs * 2.2, null, null, function () { parkWorker(v, worker); });
         } else {
-          worker.group.visible = false;
-          setNodeVisible(worker.tag, false);
+          parkWorker(v, worker);
         }
         worker.present = false;
+        worker.docked = false;
         return;
       }
       var appearing = !worker.present;
+      var fromHangar = appearing && worker.lane.kind !== 'main';
+      var wasShown = worker.group.visible;
       worker.present = true;
-      worker.dissolve = null;
+      worker.docked = false;
       worker.group.visible = true;
       setNodeVisible(worker.tag, true);
-      if (appearing) {
-        // Born from the main UFO (or, for the main agent, coming down from higher up).
-        var origin = info.actor === 0 ? { x: spot.x, y: spot.y + 0.2, z: spot.z } : (v.workers[0]?.rest || mainSpot || spot);
+      if (appearing && !fromHangar) {
+        // The main agent comes down from higher up.
+        var origin = { x: spot.x, y: spot.y + 0.2, z: spot.z };
         worker.rest = origin;
         setWorkerPosition(worker, origin);
         worker.pop = state.motion ? 0 : 1;
-        if (info.actor !== 0 && state.motion) { delegateBeam(v, origin, spot, worker.color, durationMs * 2.5); }
+      } else if (fromHangar && !wasShown) {
+        worker.pop = state.motion ? 0 : 1;
+      }
+      if (fromHangar && (!worker.rest || !worker.rest.bay)) {
+        // Never seen docked (a dataset without its delegate): it starts in its bay all the same.
+        var bay = baySpot(v, info.actor);
+        worker.rest = bay;
+        setWorkerPosition(worker, bay);
       }
       if (!spot) { return; }
+      var color = actionColor(v, info.step) || worker.color;
       if (!state.motion || samePoint(worker.rest, spot)) {
-        if (worker.rest && !samePoint(worker.rest, spot) && stepping) { pushTrailHop(v, lift(worker.rest), lift(spot), actionColor(v, info.step) || worker.color); }
+        if (worker.rest && !samePoint(worker.rest, spot) && stepping) { pushTrailHop(v, lift(worker.rest), lift(spot), color); }
         worker.rest = spot;
         setWorkerPosition(worker, spot);
         return;
       }
+      if (fromHangar) {
+        // Taxi to the pad, then a vertical lift-off curving into the cruise.
+        var launchPad = padSpot(v, info.actor);
+        worker.landing = true;
+        startRoute(v, worker, [
+          { to: launchPad, share: 0.3, silent: true },
+          { to: spot, share: 0.7, control: { x: launchPad.x, y: spot.y, z: launchPad.z } }
+        ], durationMs * 1.8, stepping ? onDone : null, color, function () { worker.landing = false; });
+        if (stepping) { waited = true; }
+        return;
+      }
       if (stepping) {
         waited = true;
-        startHop(v, worker, spot, durationMs, onDone, false, actionColor(v, info.step));
+        startHop(v, worker, spot, durationMs, onDone, false, color);
       } else {
-        startHop(v, worker, spot, durationMs * 1.4, null, false, actionColor(v, info.step));
+        startHop(v, worker, spot, durationMs * 1.4, null, false, color);
       }
     });
+    if (step && v.timeline.actors[step.actor]?.kind !== 'main') { sendPacket(v, step.actor, durationMs * 3); }
     refreshTrail(v);
     if (!waited) {
       var arrived = step ? workerSpot(v, workers[step.actor] || {}, memo) : null;
@@ -492,9 +547,38 @@
     }
   }
 
-  function startHop(v, worker, to, durationMs, onDone, silent, color) {
+  /** Back in its bay: hidden behind the closing doors. */
+  function parkWorker(v, worker) {
+    worker.landing = false;
+    worker.docked = false;
+    worker.route = null;
+    worker.group.visible = false;
+    setNodeVisible(worker.tag, false);
+  }
+
+  function startHop(v, worker, to, durationMs, onDone, silent, color, control) {
     var from = worker.rest || to;
-    worker.hop = { from: from, to: to, t: 0, eased: 0, dur: Math.max(140, durationMs), onDone: onDone, silent: !!silent, liftFrom: lift(from), liftTo: lift(to), color: color || worker.color };
+    worker.hop = { from: from, to: to, t: 0, eased: 0, dur: Math.max(140, durationMs), onDone: onDone, silent: !!silent, liftFrom: lift(from), liftTo: lift(to), color: color || worker.color, control: control || null };
+  }
+
+  /**
+   * A flight in legs ({ to, share, control?, silent? }) over `durationMs`:
+   * `onDone` (the transport) fires when the last leg lands, `onEnd` after it.
+   */
+  function startRoute(v, worker, legs, durationMs, onDone, color, onEnd) {
+    var queue = legs.map(function (leg) { return Object.assign({}, leg); });
+    worker.route = { legs: queue, dur: durationMs, onDone: onDone, color: color, onEnd: onEnd };
+    nextLeg(v, worker);
+  }
+
+  function nextLeg(v, worker) {
+    var route = worker.route;
+    var leg = route?.legs.shift();
+    if (!leg) { return false; }
+    var last = !route.legs.length;
+    startHop(v, worker, leg.to, route.dur * leg.share, last ? route.onDone : null, leg.silent, route.color, leg.control);
+    worker.hop.last = last;
+    return true;
   }
 
   function tickWorkers(v, dt, timeMs, camera) {
@@ -506,7 +590,7 @@
         var hop = worker.hop;
         hop.t = Math.min(1, hop.t + dt / hop.dur);
         hop.eased = easeInOutCubic(hop.t);
-        var point = bezierPoint(hop.from, hopControl(hop.from, hop.to), hop.to, hop.eased);
+        var point = bezierPoint(hop.from, hop.control || hopControl(hop.from, hop.to), hop.to, hop.eased);
         var before = worker.group.position.clone();
         setWorkerPosition(worker, point);
         // Bank into the flight: tilt towards the direction of travel, by speed.
@@ -530,8 +614,14 @@
             spawnArrivalEffects(v, step, hop.dur * 2, hop.to.ground || hop.to);
             hop.onDone();
           }
+          // A route flies on to its next leg; after its last one, its end.
+          if (worker.route && !nextLeg(v, worker)) {
+            var onEnd = worker.route.onEnd;
+            worker.route = null;
+            onEnd?.();
+          }
         }
-      } else if (state.motion && worker.rest) {
+      } else if (state.motion && worker.rest && !worker.docked) {
         worker.group.position.y = worker.rest.y + WORKER_HOVER + Math.sin(worker.phase * 2.6) * 0.004;
       }
       if (!worker.hop) {
@@ -550,18 +640,6 @@
       if (worker.pop < 1) {
         worker.pop = Math.min(1, worker.pop + dt / 420);
         size *= Math.max(0.01, easeOutBack(worker.pop));
-      }
-      if (worker.dissolve) {
-        if (!worker.hop) {
-          worker.dissolve.t = Math.min(1, worker.dissolve.t + dt / 380);
-          size *= Math.max(0.01, 1 - worker.dissolve.t);
-          if (worker.dissolve.t >= 1) {
-            worker.dissolve = null;
-            worker.group.visible = false;
-            setNodeVisible(worker.tag, false);
-            if (worker.rest) { pulseRing(v, worker.rest, worker.color, 0.02, 0.12, 500); }
-          }
-        }
       }
       worker.group.scale.setScalar(size);
       if (worker.tag?.object3D) {
@@ -588,7 +666,7 @@
   function tickBeam(v, worker, dt, timeMs) {
     var beam = worker.beam;
     if (!beam) { return; }
-    var ground = !worker.hop && !worker.dissolve && worker.present ? worker.rest?.ground : null;
+    var ground = !worker.hop && worker.present ? worker.rest?.ground : null;
     var on = !!(ground && ground.radius > 0);
     var target = on ? 1 : 0;
     beam.level = state.motion ? approach(beam.level, target, dt / 260) : target;
@@ -809,11 +887,16 @@
   // search, a hard hat on a write, a rotating beacon on a run, thought orbs
   // while thinking, an hourglass while waiting, two antennas on a delegate.
 
-  var SKIN_KINDS = ['read', 'search', 'write', 'execute', 'think', 'wait', 'delegate'];
+  var SKIN_KINDS = ['read', 'search', 'write', 'execute', 'think', 'wait', 'delegate', 'control'];
 
-  /** The skin of a step: { kind, color }; idle is the agent's own colour. */
-  function skinFor(v, worker, step) {
+  /**
+   * The skin of a step: { kind, color }; idle is the agent's own colour.
+   * `controlling`: a delegate whose sub-agents are still docked or out wears
+   * the control outfit (headset and a turning radar dish).
+   */
+  function skinFor(v, worker, step, controlling) {
     if (!step) { return { kind: 'idle', color: worker.color }; }
+    if (controlling && step.kind === 'delegate') { return { kind: 'control', color: kindColor('delegate') }; }
     var kind = step.kind;
     if (kind === 'execute') { return { kind: 'execute', color: step.failed ? COLORS.executeFailed : COLORS.executeOk }; }
     if (kind === 'write') {
@@ -947,6 +1030,30 @@
         group.add(mast, tip);
       });
       tick = function (timeMs) { tipMaterial.opacity = state.motion ? 0.45 + 0.55 * Math.abs(Math.sin(timeMs / 220)) : 1; };
+    } else if (kind === 'control') {
+      // A headset over the dome with a boom mic, and a radar dish turning on top.
+      var band = new T.Mesh(track(v, new T.TorusGeometry(0.0155, 0.0014, 6, 24, Math.PI)), dark);
+      band.position.y = 0.0075;
+      var cups = skinMaterial(v, '#e2e8f0', { metalness: 0.5, roughness: 0.3 });
+      [-1, 1].forEach(function (side) {
+        var cup = new T.Mesh(track(v, new T.CylinderGeometry(0.0045, 0.0045, 0.003, 12)), cups);
+        cup.rotation.z = Math.PI / 2;
+        cup.position.set(side * 0.0158, 0.0078, 0);
+        group.add(cup);
+      });
+      var boom = new T.Mesh(track(v, new T.CylinderGeometry(0.0007, 0.0007, 0.012, 6)), dark);
+      boom.rotation.x = Math.PI / 2;
+      boom.rotation.y = 0.5;
+      boom.position.set(0.0135, 0.0055, 0.006);
+      var dishPivot = new T.Group();
+      dishPivot.position.y = 0.0235;
+      var mast2 = new T.Mesh(track(v, new T.CylinderGeometry(0.0009, 0.0009, 0.008, 6)), dark);
+      mast2.position.y = -0.004;
+      var dish = new T.Mesh(track(v, new T.SphereGeometry(0.0075, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2.6)), skinMaterial(v, '#f8fafc', { side: T.DoubleSide, metalness: 0.4, roughness: 0.3 }));
+      dish.rotation.x = -Math.PI / 2.4;
+      dishPivot.add(mast2, dish);
+      group.add(band, boom, dishPivot);
+      tick = function (timeMs) { dishPivot.rotation.y = state.motion ? timeMs / 500 : 0.8; };
     }
     group.name = 'agentFlowSkin-' + kind;
     return { group: group, tick: tick };
@@ -958,8 +1065,8 @@
   }
 
   /** Dresses a worker for a step (or idle): action colour plus accessory. */
-  function setWorkerSkin(v, worker, step) {
-    var skin = skinFor(v, worker, step);
+  function setWorkerSkin(v, worker, step, controlling) {
+    var skin = skinFor(v, worker, step, controlling);
     var key = skin.kind + ':' + skin.color;
     if (worker.skin.key === key) { return; }
     var T = three();
@@ -1021,11 +1128,11 @@
   /** (Re)builds a worker's props when its current action changes. */
   function syncWorkerProps(v, worker, info) {
     var step = info.active ? info.step : null;
-    var key = step ? step.index + ':' + step.status + ':' + (state.motion ? 1 : 0) : 'idle';
+    var key = step ? step.index + ':' + step.status + ':' + (state.motion ? 1 : 0) + ':' + (info.controlling ? 'c' : '') : 'idle';
     if (worker.propKey === key) { return; }
     clearWorkerProps(v, worker);
     worker.propKey = key;
-    setWorkerSkin(v, worker, step);
+    setWorkerSkin(v, worker, step, info.controlling);
     if (!step || !worker.group.visible) { return; }
     if (step.kind === 'read') { buildReadProps(v, worker, step); }
     if (step.kind === 'search') { buildSearchProps(v, worker, step); }
@@ -1097,6 +1204,7 @@
       var worker = v.workers?.[info.actor];
       if (worker) { syncWorkerProps(v, worker, info); }
     });
+    syncAirfield(v, workers);
   }
 
   /** The worker standing for a step's actor (for labels), or null. */

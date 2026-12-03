@@ -302,19 +302,6 @@
     });
   }
 
-  /** The main worker hands work over: a bright beam to the newborn worker. */
-  function delegateBeam(v, from, to, color, durationMs) {
-    var T = three();
-    var curve = new T.QuadraticBezierCurve3(
-      new T.Vector3(from.x, from.y + 0.05, from.z),
-      new T.Vector3((from.x + to.x) / 2, Math.max(from.y, to.y) + 0.18, (from.z + to.z) / 2),
-      new T.Vector3(to.x, to.y + 0.05, to.z)
-    );
-    var beam = new T.Mesh(new T.TubeGeometry(curve, 20, 0.004, 6, false),
-      new T.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending }));
-    addEffect(v, beam, durationMs, function (t) { beam.material.opacity = 0.95 * (1 - t * t); });
-  }
-
   /** One-shot effects when a worker arrives for a step (motion only). */
   function spawnArrivalEffects(v, step, durationMs, spot) {
     if (!step || !state.motion) { return; }
