@@ -19,6 +19,125 @@ export interface ClassifiedCommand {
 const READ_COMMANDS = new Set(['cat', 'head', 'tail', 'less', 'more', 'nl', 'bat', 'wc', 'sed', 'awk', 'type', 'get-content']);
 const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'find', 'fd', 'ls', 'tree', 'dir', 'git-grep', 'select-string']);
 
+/** Searches whose output is `path:line:text` (or just the line when they search one file). */
+const GREP_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'git-grep']);
+/** Searches that print one path per line. */
+const LISTING_COMMANDS = new Set(['find', 'fd']);
+/** grep / rg options that take the next word as their value. */
+const GREP_VALUE_OPTIONS = new Set([
+    '-e', '--regexp', '-f', '--file', '-m', '--max-count', '-A', '-B', '-C', '--after-context', '--before-context', '--context',
+    '-g', '--glob', '-t', '--type', '-T', '--type-not', '--include', '--exclude', '--exclude-dir', '-d', '--directories',
+    '-D', '--devices', '--color', '--colour', '-M', '--max-columns', '-j', '--threads', '--label', '--max-depth',
+]);
+const MAX_SEARCH_HITS = 200;
+
+interface GrepOperands { paths: string[]; listsFiles: boolean; recursive: boolean; counts: boolean; withNames: boolean }
+
+/** A short-flag cluster (`-rnl`) or a long flag contains one of these. */
+function hasFlag(flag: string, short: string, long: string[]): boolean {
+    if (flag.startsWith('--')) { return long.includes(flag); }
+    return new RegExp(`^-[a-zA-Z]*[${short}]`).test(flag);
+}
+
+/** What one option of a grep says about its output. */
+function readGrepFlag(flag: string, found: GrepOperands): void {
+    found.listsFiles ||= hasFlag(flag, 'lL', ['--files-with-matches', '--files', '--files-without-match']);
+    found.recursive ||= hasFlag(flag, 'rR', ['--recursive', '--dereference-recursive']);
+    found.counts ||= hasFlag(flag, 'c', ['--count', '--count-matches']);
+    found.withNames ||= hasFlag(flag, 'H', ['--with-filename']);
+}
+
+/**
+ * A grep's operands without its options: the pattern (the first operand,
+ * unless `-e`/`-f` gave it) and the files or folders it searched.
+ */
+function grepOperands(args: string[]): GrepOperands {
+    const found: GrepOperands = { paths: [], listsFiles: false, recursive: false, counts: false, withNames: false };
+    let patternGiven = false;
+    const end = args.indexOf('--');
+    const options = end < 0 ? args : args.slice(0, end);
+    for (let i = 0; i < options.length; i += 1) {
+        const word = options[i];
+        if (!word.startsWith('-') || word.length < 2) { found.paths.push(word); continue; }
+        const flag = word.split('=')[0];
+        patternGiven ||= ['-e', '--regexp', '-f', '--file'].includes(flag);
+        readGrepFlag(flag, found);
+        if (GREP_VALUE_OPTIONS.has(flag) && !word.includes('=')) { i += 1; }
+    }
+    if (end >= 0) { found.paths.push(...args.slice(end + 1)); }
+    if (!patternGiven) { found.paths = found.paths.slice(1); }
+    return found;
+}
+
+/** `C:\x\y.ts:12:text` -> `C:\x\y.ts`; `src/a.ts:12:text` -> `src/a.ts`; null when the line names no file. */
+function hitPathOf(line: string, listsFiles: boolean): string | null {
+    const text = line.trim();
+    if (!text) { return null; }
+    if (listsFiles) { return looksLikePath(text) ? text : null; }
+    const match = /^((?:[A-Za-z]:[\\/])?[^:]+?):\d+[:-]/.exec(text) ?? /^((?:[A-Za-z]:[\\/])?[^:]+?):/.exec(text);
+    return match && looksLikePath(match[1]) ? match[1] : null;
+}
+
+/** The distinct paths an output names, line by line (at most MAX_SEARCH_HITS). */
+function outputPaths(output: string, pathOf: (line: string) => string | null): string[] {
+    const paths: string[] = [];
+    for (const line of String(output || '').split(/\r?\n/)) {
+        const hit = pathOf(line);
+        if (hit && !paths.includes(hit)) { paths.push(hit); }
+        if (paths.length >= MAX_SEARCH_HITS) { break; }
+    }
+    return paths;
+}
+
+/** The files named by `path:line:text` lines (a Grep tool's content mode prints those too). */
+export function grepLinePaths(output: string): string[] {
+    return outputPaths(output, (line) => hitPathOf(line, false));
+}
+
+/** The search of a command line and the folder it ran in (`cd x && grep ...`); null when a pipe reshapes its output. */
+function searchSegment(command: string): { words: string[]; dir: string } | null {
+    const segments = allSegments(command);
+    let dir = '';
+    const index = segments.findIndex((segment) => {
+        if (segment[0] === 'cd' && segment[1]) { dir = segment[1]; return false; }
+        return segment[0] !== 'export' && segment[0] !== 'set';
+    });
+    if (index < 0) { return null; }
+    // Piped into a count or anything else, the output names no paths.
+    const reshaped = segments.slice(index + 1).some((next) => !['head', 'tail', 'sort', 'uniq'].includes(commandName(next).name));
+    return reshaped ? null : { words: segments[index], dir };
+}
+
+/** A grep's hits: one file searched prints only the lines, otherwise each line names its file. */
+function grepHits(args: string[], output: string): string[] {
+    const parsed = grepOperands(args);
+    if (parsed.counts) { return []; }
+    const files = parsed.paths.filter((p) => !p.includes('*'));
+    const oneFile = files.length === 1 && /\.[A-Za-z0-9]+$/.test(files[0]) && looksLikePath(files[0]);
+    if (oneFile && !parsed.recursive && !parsed.listsFiles && !parsed.withNames) { return [files[0]]; }
+    return outputPaths(output, (line) => hitPathOf(line, parsed.listsFiles));
+}
+
+/**
+ * The files a shell search found, read from what it printed: `grep -rn`,
+ * `rg`, `git grep` (`path:line:text`), `grep -l` / `rg -l` / `find` / `fd`
+ * (one path per line), and a grep over one file (just the matching lines).
+ * Paths are relative to where the command ran (`cd x &&` included), as the
+ * other shell operands are. Empty for any other command or when nothing matched.
+ */
+export function searchHitsFromOutput(command: string, output: string): string[] {
+    const search = output?.trim() ? searchSegment(command) : null;
+    if (!search) { return []; }
+    const { name, args } = commandName(search.words);
+    let paths: string[] = [];
+    if (GREP_COMMANDS.has(name)) { paths = grepHits(args, output); }
+    if (LISTING_COMMANDS.has(name)) { paths = outputPaths(output, (line) => (looksLikePath(line.trim()) ? line.trim() : null)); }
+    return paths.map((path) => {
+        const clean = path.replace(/^\.[\\/]/, '');
+        return search.dir && !/^([A-Za-z]:)?[\\/]/.test(clean) ? joinPath(search.dir, clean) : clean;
+    });
+}
+
 /** Splits a command line into words, honouring simple quotes. Not a full shell parser. */
 export function splitShellWords(command: string): string[] {
     const words: string[] = [];
@@ -107,7 +226,9 @@ export function classifyShellCommand(command: string): ClassifiedCommand {
         return { kind: 'read', paths: args.filter(looksLikePath) };
     }
     if (SEARCH_COMMANDS.has(name)) {
-        return { kind: 'search', paths: args.filter(looksLikePath) };
+        // A grep's pattern (`backend\.utils\.validation`) is not a path.
+        const operands = GREP_COMMANDS.has(name) ? grepOperands(args).paths : args;
+        return { kind: 'search', paths: operands.filter(looksLikePath) };
     }
     return { kind: 'execute', paths: [] };
 }
