@@ -201,6 +201,36 @@ test('ACP chat events map to trace events: kinds kept across updates, diffs as w
     assert.equal(all.length, 8);
 });
 
+test('ACP chats of Claude Code draw their sub-agents: the Agent call delegates and the tools stamped with it run in the sub-agent', () => {
+    const mapper = new AcpSessionEventMapper();
+    const all = [];
+    const push = (event, at) => all.push(...mapper.map(event, at));
+    const sub = { parentToolUseId: 'agent-1' };
+    push({ type: 'user', text: 'Map the parser' }, 1);
+    // Claude Code's adapter reports the Agent tool as a `think` card; its `_meta` names the tool.
+    push({ type: 'tool', id: 'agent-1', title: 'Map the parser', toolKind: 'think', status: 'pending', toolName: 'Agent', rawInput: JSON.stringify({ description: 'Map the parser', subagent_type: 'Explore', prompt: 'p' }) }, 2);
+    push({ type: 'tool', id: 'agent-1', status: 'in_progress' }, 3);
+    push({ type: 'tool', id: 'r1', title: 'Read parser.ts', toolKind: 'read', status: 'in_progress', toolName: 'Read', locations: [{ path: `${ROOT}/src/parser.ts` }], ...sub }, 4);
+    push({ type: 'tool', id: 'r1', status: 'completed' }, 5);
+    push({ type: 'tool', id: 'x1', title: 'npm test', toolKind: 'execute', status: 'in_progress', toolName: 'Bash', rawInput: JSON.stringify({ command: 'npm test' }), ...sub }, 6);
+    push({ type: 'permission', id: 'p1', toolCallId: 'x1', title: 'Run npm test?' }, 7);
+    push({ type: 'tool', id: 'agent-1', status: 'completed' }, 8);
+    push({ type: 'turn-end', stopReason: 'end_turn' }, 9);
+    const steps = all.filter((event) => event.type === 'step');
+    assert.deepEqual(steps[0].spawns, { id: 'agent-1', label: 'Map the parser' });
+    assert.equal(steps[0].kind, 'delegate');
+    assert.equal(steps[0].actor, undefined, 'the main agent made the Agent call');
+    assert.equal(steps[1].kind, 'delegate', 'an update without the tool name stays a delegate');
+    assert.deepEqual(steps.slice(2, 4).map((step) => [step.id, step.actor, step.subagent]), [['r1', 'agent-1', true], ['r1', 'agent-1', true]]);
+    assert.equal(steps[4].actor, 'agent-1');
+    assert.deepEqual([steps[5].kind, steps[5].actor], ['wait', 'agent-1'], 'a permission asked inside the sub-agent waits there');
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session: session(), events: all, baseMetrics: [{ path: 'src/parser.ts', loc: 40 }], revision: 1 });
+    assert.deepEqual(dataset.actors.map((actor) => [actor.id, actor.kind, actor.label, actor.spawnStep, actor.steps]), [
+        ['main', 'main', 'Test', null, 1],
+        ['agent-1', 'subagent', 'Map the parser', 0, 3],
+    ]);
+});
+
 // ---- layout -----------------------------------------------------------------
 
 function overlaps(a, b) {
