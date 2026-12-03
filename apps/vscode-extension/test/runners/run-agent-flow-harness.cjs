@@ -118,6 +118,23 @@ async function runScenario(browser, port) {
     assert.equal(state.actors, sample.actors.length, 'one worker lane per actor');
     assert.ok(state.workers.length >= 1, 'the main worker stands on the table');
     assert.ok(state.trailPoints > 2, 'the trail is drawn');
+    // A file with no height at the opened step is hidden, not left at the
+    // InstancedMesh default (identity: a 1 m box at the city's origin).
+    const unbuiltScales = () => page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const mesh = view.city.state.buildings;
+        const matrix = new T.Matrix4();
+        const scale = new T.Vector3();
+        return view.files.map((file, index) => index).filter((index) => view.city.getHeight(index) <= 0.0005).map((index) => {
+            mesh.getMatrixAt(index, matrix);
+            matrix.decompose(new T.Vector3(), new T.Quaternion(), scale);
+            return { path: view.files[index].path, scale: Math.max(scale.x, scale.y, scale.z) };
+        });
+    });
+    let unbuilt = await unbuiltScales();
+    assert.ok(unbuilt.some((entry) => entry.path.endsWith('livepanel/charts.js')), 'the file deleted by the session has no height at its end');
+    unbuilt.forEach((entry) => assert.ok(entry.scale < 0.001, `${entry.path} is hidden at the end of the session (scale ${entry.scale})`));
 
     const lookAtLocal = (point, offset) => page.evaluate(([p, o]) => window.CodeXRAgentFlowHarness.lookAtLocal(p, o), [point, offset]);
     const stepTo = async (index, settleMs) => {
