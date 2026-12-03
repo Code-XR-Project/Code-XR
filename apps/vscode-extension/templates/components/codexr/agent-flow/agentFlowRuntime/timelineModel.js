@@ -261,7 +261,8 @@
       turnStarts: turns.filter(function (turn) { return turn.start >= 0; }).map(function (turn) { return turn.start; }),
       count: steps.length,
       writePlan: buildWritePlan(steps, data.files),
-      actors: actors
+      actors: actors,
+      hangar: hangarPlan(actors)
     };
   }
 
@@ -310,24 +311,53 @@
       if (lane.spawnIndex < 0 && spawnSeq !== null && spawnSeq !== undefined) {
         lane.spawnIndex = steps.findIndex(function (step) { return step.seq === spawnSeq; });
       }
+      // Who it reports to: the actor of the step that spawned it (the main agent when unknown).
+      lane.parentActor = lane.kind === 'main' ? null : (lane.spawnIndex >= 0 ? steps[lane.spawnIndex].actor : 0);
     });
     return actors;
   }
 
   /**
-   * Where every worker is at the playhead. A worker is present from its first
-   * step (main: always) until its last step is over. A subagent is not shown
-   * between the delegate that spawns it and its first step: it would only
-   * hover idle on top of the main UFO, a pile of saucers with overlapping
-   * name tags (Adrián, demo video). It pops out of the main UFO when it starts
-   * working instead; its current action is its
-   * latest step at or before the playhead, and that action is ongoing until
-   * the same worker's next step starts (or, for its final step, while the
-   * playhead is on it or the step is still running).
+   * Hangar bays: each sub-agent gets the lowest bay free from its spawn (or
+   * first step) to its last step, so two sub-agents out at the same time
+   * never share one. Bays = most sub-agents out at once, 1 to HANGAR.maxBays;
+   * past that they queue behind one another (row 1, 2...) in the same bays.
+   * { bays, slots: { actor: { bay, row } } }; no sub-agents, no bays.
+   */
+  function hangarPlan(actors) {
+    var lanes = (actors || []).filter(function (lane) { return lane.kind !== 'main' && lane.firstIndex >= 0; })
+      .map(function (lane) {
+        var from = lane.spawnIndex >= 0 ? Math.min(lane.spawnIndex, lane.firstIndex) : lane.firstIndex;
+        return { actor: lane.index, from: from, to: lane.lastIndex };
+      })
+      .sort(function (a, b) { return a.from - b.from || a.actor - b.actor; });
+    var busyUntil = [];
+    var slots = {};
+    lanes.forEach(function (lane) {
+      var bay = 0;
+      while (bay < busyUntil.length && busyUntil[bay] >= lane.from) { bay += 1; }
+      busyUntil[bay] = lane.to;
+      slots[lane.actor] = { bay: bay % HANGAR.maxBays, row: Math.floor(bay / HANGAR.maxBays) };
+    });
+    return { bays: lanes.length ? Math.max(1, Math.min(HANGAR.maxBays, busyUntil.length)) : 0, slots: slots };
+  }
+
+  /**
+   * Where every worker is at the playhead. A worker is present (out flying)
+   * from its first step (main: always) until its last step is over. Between
+   * the delegate that spawns a sub-agent and its first step it is `docked`:
+   * waiting in its hangar bay, never stacked on the main UFO (Adrián, demo
+   * video). Its current action is its latest step at or before the playhead,
+   * and that action is ongoing until the same worker's next step starts (or,
+   * for its final step, while the playhead is on it or the step is still
+   * running). A worker whose current step is a delegate and that has a
+   * sub-agent docked or out is `controlling` them (the main agent does it
+   * from the control tower).
    */
   function workersAt(timeline, index) {
     var at = Math.floor(toNumber(index, -1));
-    return (timeline?.actors || []).map(function (lane) {
+    var lanes = timeline?.actors || [];
+    var infos = lanes.map(function (lane) {
       var current = -1;
       for (var i = lane.steps.length - 1; i >= 0; i -= 1) {
         if (lane.steps[i] <= at) { current = lane.steps[i]; break; }
@@ -337,16 +367,64 @@
       var ended = lane.kind !== 'main' && lane.lastIndex >= 0 && at > lane.lastIndex
         && timeline.steps[lane.lastIndex].status !== 'running';
       var present = timeline.count > 0 && (lane.kind === 'main' || (start >= 0 && at >= start && !ended));
+      var docked = lane.kind !== 'main' && lane.spawnIndex >= 0 && lane.firstIndex >= 0 && at >= lane.spawnIndex && at < lane.firstIndex;
       var ongoing = !!step && (step.actorNext !== null ? at < step.actorNext : (at === current || step.status === 'running'));
       return {
         actor: lane.index,
+        parent: lane.parentActor === undefined ? null : lane.parentActor,
         present: present,
+        docked: docked,
         stepIndex: current,
         step: step,
         active: present && ongoing,
-        finished: ended
+        finished: ended,
+        controlling: false
       };
     });
+    infos.forEach(function (info) {
+      if (!info.present || info.step?.kind !== 'delegate') { return; }
+      info.controlling = infos.some(function (other) { return other.parent === info.actor && (other.present || other.docked); });
+    });
+    return infos;
+  }
+
+  /**
+   * The airfield at the playhead (from workersAt): the hangar doors are open
+   * while any sub-agent is docked or out; each bay is 'idle', 'ready' (a
+   * sub-agent docked in it), 'out' (its sub-agent is away) or 'failed' (its
+   * last sub-agent came back from a failed final step, until the bay is used
+   * again); `controller` is the actor coordinating from the tower (the main
+   * agent), or -1.
+   */
+  function airfieldAt(timeline, workers) {
+    var plan = timeline?.hangar || { bays: 0, slots: {} };
+    var bays = [];
+    for (var b = 0; b < plan.bays; b += 1) { bays.push({ state: 'idle', actor: -1 }); }
+    var open = false;
+    var lanes = timeline?.actors || [];
+    workers.forEach(function (info) {
+      var slot = plan.slots[info.actor];
+      if (!slot || !bays[slot.bay]) { return; }
+      var bay = bays[slot.bay];
+      var lane = lanes[info.actor];
+      if (info.docked || info.present) {
+        open = true;
+        bay.state = info.docked ? 'ready' : 'out';
+        bay.actor = info.actor;
+      } else if (info.finished && bay.state !== 'ready' && bay.state !== 'out') {
+        var last = lane ? timeline.steps[lane.lastIndex] : null;
+        // The latest sub-agent to come back to the bay decides its light.
+        if (bay.actor < 0 || (lanes[bay.actor]?.lastIndex ?? -1) <= lane.lastIndex) {
+          bay.state = last?.failed ? 'failed' : 'idle';
+          bay.actor = info.actor;
+        }
+      }
+    });
+    var controller = -1;
+    workers.forEach(function (info) {
+      if (controller < 0 && info.controlling && lanes[info.actor]?.kind === 'main') { controller = info.actor; }
+    });
+    return { doorsOpen: open, bays: bays, controller: controller };
   }
 
   /** Building height for a line count, on the builder's sqrt(loc) scale anchored at the file's final height. */

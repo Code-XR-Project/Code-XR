@@ -48,7 +48,7 @@ emerald, each sub-agent in its own colour. Check each action while it plays:
 
 | What the agent did | What you should see |
 |---|---|
-| Handed a task to a sub-agent (Claude Code's Agent/Task tool) | The main UFO puts on its delegate outfit. The sub-agent's own UFO pops out of it with a beam when the sub-agent takes its first step (never earlier, so saucers never pile up on the main one) and works in parallel; when its work ends it flies back and dissolves |
+| Handed a task to a sub-agent (Claude Code's Agent/Task tool) | The main UFO flies to the top of the control tower (front-left corner) and puts on its control outfit (headset and radar dish) with a radar ring round the cab. The hangar beside the tower opens and the sub-agent waits in its bay. On its first step it taxis to its pad, lifts off and works in parallel, joined to the tower by a dashed radio link; when its work ends it flies back, lands and rolls into its bay, and the doors close once nobody is out. See [hangar.md](hangar.md) |
 | Read a file | The worker stands on the roof and sweeps a cyan scanning cone down the facade; the roof stays tinted cyan |
 | Searched (grep, glob, find) | A violet radar ripple on the table, and beacons popping up on the matched buildings |
 | Edited a file | Scaffolding and a small crane on the building, orange floors stacking up by the added lines (a red slice drops off for removed lines) |
@@ -168,7 +168,7 @@ Design: [ufo.md](ufo.md).
 3. When an agent moves to another file it glides at its altitude (no jumps); the trail draws the path in the sky.
 4. Once it stops over a building, a beam lights down onto the roof with a halo ring; on a read the beam is cyan. During a write the building grows inside the beam.
 5. A run sends the UFO over the test tower, beaming on its deck. A rejected permission backs it off with the beam off.
-6. Subagents are born from the main UFO, fly a little lower and fly back to it when they finish.
+6. Subagents take off from the hangar beside the control tower, fly a little lower and land back in their bay when they finish (see "Sub-agent hangar" below).
 7. Function floors still light the floor the agent works on.
 8. With reduced motion on, saucers do not spin or bob and the beam is static.
 9. Code-XR IDE: the same with a chat agent ("Watch in XR").
@@ -187,6 +187,22 @@ Design: [legends.md](legends.md). Story #419.
 7. See-through on: hover or pin a building hidden behind others; the buildings in front fade to ghosts while its card is open, and come back when you move away or unpin.
 8. XR headset: the same with the controller ray and trigger.
 9. Code-XR IDE: the same in the scene pane.
+
+## Sub-agent hangar and the control tower
+
+Design: [hangar.md](hangar.md).
+
+1. Open a Claude Code session where the agent delegates to sub-agents (Agent/Task tool) and step to the delegate.
+2. The main UFO flies to the top of the control tower and wears the control outfit (headset, turning radar dish); a radar ring pulses round the cab.
+3. The hangar doors slide open; each sub-agent waits in its own bay, its bay light amber, no name tag. Saucers never pile up on the main UFO.
+4. Step on: on its first step a sub-agent taxis to its pad, lifts off vertically and flies to its building; its name tag appears and its bay light turns blue.
+5. While it is out, a dashed line in its colour joins it to the tower; each of its steps sends a small ball home along the line.
+6. If the main agent works on its own meanwhile (background sub-agents), it leaves the tower and the lines follow its UFO.
+7. When a sub-agent finishes it flies back, lands on its pad and rolls into its bay; a failed last step leaves the bay light red. The doors close when nobody is out.
+8. Point the hangar: its card lists each sub-agent (in bay, out with its step count, back, failed). Point the tower: runs, last run and how many sub-agents it controls. Click pins either card like a building's.
+9. Rewind and replay over the delegation: at every step the tower, the bays, the doors and the saucers are where they were, whether you jump there or play into it.
+10. With reduced motion, saucers are placed without flying, the doors snap and no balls travel the lines.
+11. In the headset, the hangar and the tower are on the front-left corner of the table, within reach of the controller ray. Code-XR IDE: the same with a chat agent ("Watch in XR").
 
 ## Timeline: the city as it was at every step
 
