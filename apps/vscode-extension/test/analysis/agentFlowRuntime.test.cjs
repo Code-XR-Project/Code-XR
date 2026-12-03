@@ -226,9 +226,12 @@ test('actors: workers get lanes, spawn at their delegate step and work in parall
     // Mid-session three workers are busy at once.
     const mid = api.workersAt(timeline, 7);
     assert.deepEqual(plain(mid.map((worker) => [worker.present, worker.active, worker.stepIndex])), [[true, true, 6], [true, true, 5], [true, true, 7]]);
-    // Before its first step a spawned worker is present but idle; before its spawn it is absent.
-    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => [worker.present, worker.active])), [[true, true], [true, false], [true, false]]);
+    // A spawned worker appears with its first step, not with the delegate: until then only the main UFO flies.
+    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => [worker.present, worker.active])), [[true, true], [false, false], [false, false]]);
     assert.equal(api.workersAt(timeline, 0)[1].present, false);
+    // Each subagent pops out on its own first step: one at step 3, the second at step 4.
+    assert.deepEqual(plain(api.workersAt(timeline, 3).map((worker) => worker.present)), [true, true, false]);
+    assert.deepEqual(plain(api.workersAt(timeline, 4).map((worker) => worker.present)), [true, true, true]);
     // A finished subagent leaves the table.
     assert.deepEqual(plain(api.workersAt(timeline, 11).map((worker) => worker.present)), [true, false, false]);
     // A dataset from before multi-agent tracing gets one synthesized main actor.
