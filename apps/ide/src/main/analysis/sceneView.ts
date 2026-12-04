@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, desktopCapturer, dialog, net, session, type Session, type WebContents } from 'electron';
+import { BrowserWindow, WebContentsView, desktopCapturer, dialog, net, session, type Session, type WebContents } from '../host/desktop.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SceneBounds } from '../../shared/api.ts';

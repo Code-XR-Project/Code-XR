@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,6 +26,7 @@ import { inlineTreeIcons } from './viewIcons.ts';
 import { ExtensionSettingsStore } from './extensionSettings.ts';
 import type { ActivationSource, ExtensionsService } from './extensionsService.ts';
 import type { LoadedExtension } from './extensionStore.ts';
+import { nodeModeEnv } from '../nodeRuntime.ts';
 
 type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
 
@@ -143,7 +144,7 @@ export class ExtensionHostManager implements ActivationSource {
         const child = fork(this.hostScript, [], {
             execPath: process.execPath,
             cwd: folder ?? app.getPath('home'),
-            env: serverEnvironment(process.env, { ELECTRON_RUN_AS_NODE: '1', CODEXR_EXTENSION_HOST: '1' }),
+            env: serverEnvironment(process.env, { ...nodeModeEnv(), CODEXR_EXTENSION_HOST: '1' }),
             stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
             serialization: 'advanced',
             ...(this.isDevelopment ? { execArgv: ['--enable-source-maps'] } : {}),

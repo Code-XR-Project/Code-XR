@@ -1,4 +1,4 @@
-import { net, protocol } from 'electron';
+import { net, protocol } from '../host/desktop.ts';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

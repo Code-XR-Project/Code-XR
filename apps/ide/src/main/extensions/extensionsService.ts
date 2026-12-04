@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, net, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { BrowserWindow, dialog, net, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent } from 'electron';
+import type { IpcMainInvokeEvent } from '../host/desktop.ts';
 import { AGENT_SESSION_CHANNELS } from '../../shared/agentSession.ts';
 import type { AgentSessionsRuntime } from './agentSessionsRuntime.ts';
 

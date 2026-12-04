@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

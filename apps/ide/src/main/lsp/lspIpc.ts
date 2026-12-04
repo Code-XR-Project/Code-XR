@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent } from 'electron';
+import type { IpcMainInvokeEvent } from '../host/desktop.ts';
 import { LSP_IPC_CHANNELS } from '../../shared/lsp.ts';
 import type { LspHost } from './lspHost.ts';
 

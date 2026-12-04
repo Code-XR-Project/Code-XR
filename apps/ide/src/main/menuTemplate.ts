@@ -1,4 +1,4 @@
-import type { MenuItemConstructorOptions } from 'electron';
+import type { MenuItemConstructorOptions } from './host/desktop.ts';
 import type { IdeCommand } from '../shared/api.ts';
 import type { MenuToggles } from '../shared/settings.ts';
 import { getLocale, t, type MessageKey } from '../shared/i18n/i18n.ts';

@@ -1,4 +1,4 @@
-import { net, protocol } from 'electron';
+import { net, protocol } from './host/desktop.ts';
 import { pathToFileURL } from 'node:url';
 import { APP_HOST, APP_SCHEME, buildContentSecurityPolicy } from './security.ts';
 import { resolveRendererAsset } from './assetPath.ts';

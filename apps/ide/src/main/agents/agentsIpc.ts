@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent } from '../../shared/agents.ts';
 import { currentWorkspaceInfo, workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import type { AgentServices } from './agentsRuntime.ts';

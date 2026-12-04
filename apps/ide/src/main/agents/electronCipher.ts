@@ -1,4 +1,4 @@
-import { safeStorage } from 'electron';
+import { safeStorage } from '../host/desktop.ts';
 import type { SecretCipher } from './keyVault.ts';
 
 /**

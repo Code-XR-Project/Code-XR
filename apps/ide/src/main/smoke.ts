@@ -1,4 +1,4 @@
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow } from './host/desktop.ts';
 import { APP_ORIGIN, originOf } from './security.ts';
 import { IPC_EVENTS } from '../shared/api.ts';
 

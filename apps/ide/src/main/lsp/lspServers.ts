@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { nodeModeEnv } from '../nodeRuntime.ts';
 
 /**
  * Which program serves each language (#21). The renderer never names one:
@@ -40,7 +41,7 @@ export function typescriptServerCommand(paths: { readonly execPath: string; read
         name: 'typescript-language-server',
         command: paths.execPath,
         args: [paths.cliPath, '--stdio', '--log-level', '2'],
-        env: serverEnvironment(env, { ELECTRON_RUN_AS_NODE: '1' }),
+        env: serverEnvironment(env, { ...nodeModeEnv() }),
         initializationOptions: {
             hostInfo: 'code-xr-ide',
             tsserver: { path: paths.tsserverPath },

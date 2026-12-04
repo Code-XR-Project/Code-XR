@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { nodeModeEnv } from '../nodeRuntime.ts';
 
 /**
  * The stdio MCP server spec that hands Code-XR's analysis to an external
@@ -49,6 +50,6 @@ export function codexrMcpServerSpec(options: CodexrMcpSpecOptions): CodexrMcpSer
         name: CODEXR_MCP_SERVER_NAME,
         command: options.execPath,
         args: [codexrMcpEntry(options.appPath), '--root', options.root, '--analysis', options.analysisDir ?? ''],
-        env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }],
+        env: Object.entries(nodeModeEnv()).map(([name, value]) => ({ name, value })),
     };
 }

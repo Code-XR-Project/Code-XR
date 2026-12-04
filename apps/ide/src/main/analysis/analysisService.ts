@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, webContents, type WebContents } from 'electron';
+import { BrowserWindow, clipboard, webContents, type WebContents } from '../host/desktop.ts';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';

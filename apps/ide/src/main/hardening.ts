@@ -1,4 +1,4 @@
-import { app, session, type WebContents, type WebFrameMain } from 'electron';
+import { app, session, type WebContents, type WebFrameMain } from './host/desktop.ts';
 import { buildContentSecurityPolicy, isAllowedNavigation } from './security.ts';
 import { log } from './log.ts';
 

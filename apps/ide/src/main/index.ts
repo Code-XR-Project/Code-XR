@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme } from 'electron';
+import { app, BrowserWindow, nativeTheme } from './host/desktop.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyProcessHardening } from './hardening.ts';

@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, type WebContents } from 'electron';
+import { BrowserWindow, dialog, type WebContents } from './host/desktop.ts';
 import { IPC_EVENTS } from '../shared/api.ts';
 import { closePrompt, type ClosePromptChoice } from './closePrompt.ts';
 import { log } from './log.ts';
