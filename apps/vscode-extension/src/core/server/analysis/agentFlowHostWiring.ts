@@ -45,8 +45,14 @@ export interface AgentFlowWiringInput {
     readonly context?: CoreContext;
 }
 
-function toFloorFunctions(payload: unknown): AgentFlowFileFunctions[] {
-    return parseFunctionMetrics(payload).map((file) => ({
+export function toFloorFunctions(payload: unknown): AgentFlowFileFunctions[] {
+    // A file the analyzer could not read (held open by the agent on Windows, a
+    // parse error) answers status 'error' with no functions: it says nothing
+    // about the file's functions, so it must not replace the ones known (#465).
+    const readable = Array.isArray(payload)
+        ? payload.filter((entry) => !(entry && typeof entry === 'object' && (entry as { status?: unknown }).status === 'error'))
+        : payload;
+    return parseFunctionMetrics(readable).map((file) => ({
         path: file.path,
         functions: file.functions.map((fn) => ({ name: fn.name, lineStart: fn.lineStart, lineEnd: fn.lineEnd })),
     }));
@@ -66,7 +72,8 @@ export function createPythonFunctionProvider(context: CoreContext, root: string)
         const out: AgentFlowFileFunctions[] = [];
         for (const rel of paths.slice(0, MAX_FUNCTION_REFRESH_FILES)) {
             const absolute = path.join(root, rel);
-            if (!fs.existsSync(absolute)) { continue; }
+            // Gone from disk: no functions (its floors come down); unreadable: no answer (they stay).
+            if (!fs.existsSync(absolute)) { out.push({ path: rel, functions: [] }); continue; }
             try {
                 out.push(...toFloorFunctions(await python.executeFunctionMetrics(absolute, 'file', root)));
             } catch {

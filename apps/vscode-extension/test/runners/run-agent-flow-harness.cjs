@@ -773,6 +773,85 @@ async function runScenario(browser, port) {
     await sleep(500);
     await shot(page, '12-live-follow');
 
+    // (h) A dataset refresh while playing (#465): a re-analysis or a live
+    // append republishes the session on the same layout. The UFOs must stay
+    // in the sky, the floors keep their two tones, and the transport keeps
+    // stepping. Before the fix, every UFO was destroyed and never placed
+    // again, the swapped-in floors stayed one flat tone and a hop that died
+    // with its worker held the transport forever.
+    const sceneHealth = () => page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const view = runtime.__testing.getView();
+        const city = view.city.state;
+        const matrix = new T.Matrix4();
+        const scale = new T.Vector3();
+        const color = new T.Color();
+        let flat = 0;
+        for (let i = 0; i < view.files.length; i += 1) {
+            if (!view.city.hasFloors(i) || view.city.getHeight(i) <= 0.0005 || view.city.floorInstances(i).length < 2) { continue; }
+            const tones = new Set();
+            for (const slot of view.city.floorInstances(i)) {
+                city.floors.getMatrixAt(slot, matrix);
+                matrix.decompose(new T.Vector3(), new T.Quaternion(), scale);
+                if (scale.y > 1e-4) { city.floors.getColorAt(slot, color); tones.add(color.getHexString()); }
+            }
+            if (tones.size === 1) { flat += 1; }
+        }
+        const state = runtime.getState();
+        return {
+            index: state.stepIndex,
+            playing: state.playing,
+            workers: (view.workers || []).filter((worker) => worker && worker.present && worker.group.visible && worker.group.parent).length,
+            flat,
+        };
+    });
+    const republish = () => page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const dataset = runtime.__testing.getView().dataset;
+        return runtime.applyDataset(Object.assign({}, dataset, { revision: dataset.revision + 1 }));
+    });
+    // A live session waiting at its end keeps "playing": a refresh with no new step.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(1000));
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.play());
+    let health = await sceneHealth();
+    assert.ok(health.playing && health.workers >= 1 && health.flat === 0, `live end before the refresh: ${JSON.stringify(health)}`);
+    await republish();
+    await sleep(400);
+    health = await sceneHealth();
+    assert.ok(health.workers >= 1, `a refresh at the live end keeps the UFO: ${JSON.stringify(health)}`);
+    assert.equal(health.flat, 0, 'a refresh at the live end keeps the floors two-toned');
+    // A replay in the middle of the session: refreshes land mid-hop and the playhead still advances.
+    await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime; runtime.seek(3); runtime.setSpeed(4); runtime.play(); });
+    for (let round = 0; round < 3; round += 1) {
+        await sleep(350 + round * 130);
+        await republish();
+    }
+    const before = await sceneHealth();
+    await waitFor(page, (from) => window.CodeXRAgentFlowRuntime.getState().stepIndex >= from + 2, before.index, 30000);
+    health = await sceneHealth();
+    assert.ok(health.workers >= 1, `refreshes during a replay keep the UFO: ${JSON.stringify(health)}`);
+    assert.equal(health.flat, 0, 'refreshes during a replay keep the floors two-toned');
+    await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime; runtime.pause(); runtime.setSpeed(1); });
+    // Overlays drawn as InstancedMeshes must not keep the bounds of their first (empty) frame.
+    const ringsCulled = await page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const runtime = window.CodeXRAgentFlowRuntime;
+        runtime.seek(1000);
+        const view = runtime.__testing.getView();
+        const mesh = view.rings.mesh;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld();
+        const frustum = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        frustum.intersectsObject(mesh);
+        runtime.setToggle('rings', true);
+        mesh.updateMatrixWorld(true);
+        const seen = mesh.count > 0 && frustum.intersectsObject(mesh);
+        runtime.setToggle('rings', false);
+        return { count: mesh.count, seen };
+    });
+    assert.ok(ringsCulled.seen, `turn rings are drawn once switched on: ${JSON.stringify(ringsCulled)}`);
+
     const errors = logs.filter((line) => line.startsWith('pageerror') || (line.startsWith('error') && /AgentFlow|agentFlow/.test(line)));
     assert.deepEqual(errors, [], 'no page errors');
     console.log(`[agent-flow-harness] OK: ${state.buildings} buildings, ${state.steps} steps, screenshots in ${screenshotRoot}`);

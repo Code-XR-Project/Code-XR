@@ -169,7 +169,7 @@
       // A building with function floors is drawn by its floors (cityFloors.js); its own block hides.
       // A ghosted one is drawn whole by the ghost layer, floors or not.
       var ghosted = c.fade[index] < FADE_OPAQUE;
-      var solid = shown && (ghosted || !hasFloors(c, index));
+      var solid = shown && (ghosted || !drawnByFloors(c, index));
       c.matrix.makeScale(solid ? w : 0.00001, solid ? height : 0.00001, solid ? d : 0.00001);
       c.matrix.setPosition(file.x, c.baseY[index], file.z);
     }

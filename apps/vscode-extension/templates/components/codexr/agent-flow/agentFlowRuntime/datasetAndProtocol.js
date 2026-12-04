@@ -193,16 +193,24 @@
     state.dataset = dataset;
     playback.setLive(!!dataset.session.live);
     if (!state.active || !ensureRoot()) { return true; }
+    var crewKept = false;
     if (plan.rebuild || !view) {
       disposeCurrentView();
       view = createView(refs.root, dataset);
     } else {
-      refreshViewDataset(dataset);
+      crewKept = refreshViewDataset(dataset);
     }
     showHint(dataset.steps.length ? '' : 'Waiting for the agent', dataset.steps.length ? '' : 'The session has no steps yet: they appear here as the agent works.', false);
     if (!plan.rebuild && before.playing && plan.animateFrom === null) {
-      // A replay in progress keeps playing; only the timeline grew.
-      updateTimelineLectern(view, view.cityState || stateAt(dataset, before.index, view.timeline));
+      // A replay in progress (or a live session waiting at its end) keeps
+      // playing; only the timeline grew or the data got fresher.
+      if (!crewKept || !view.cityState) {
+        // Rebuilt workers must be placed again, or every UFO stays gone and a
+        // hop that died with its worker holds the transport forever (#465).
+        renderAt(Math.min(before.index, view.timeline.count - 1), { animate: false });
+        return true;
+      }
+      updateTimelineLectern(view, view.cityState);
       renderPanel();
       return true;
     }

@@ -45,6 +45,7 @@
     - Each leg of the flight path is drawn in the colour of the action the UFO flew there to do.
     - A search the agent runs in the terminal (`grep -rn`, `rg`, `git grep`, `find`) lights the beacons on the files it found, as the Grep tool does; the pattern is no longer taken for a file (#457).
     - The UFO keeps flying smoothly when the scene drops to low-performance mode (for example a laptop on battery); only the system's reduced-motion setting turns the flight off. Legends and rings follow a growing building a few times a second instead of every frame.
+  - Steady while the session refreshes: re-analyses, live revisions and function reads never hide the UFOs, flatten the floors or stop a replay. Floors survive edits above them, files the analyzer cannot read for a moment (a file still open on Windows) and paths spelt in another case.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.
