@@ -94,16 +94,25 @@ fn plain(status: StatusCode, text: &str) -> Response<Vec<u8>> {
         .expect("valid response")
 }
 
+/// Whether a request reached the app's scheme handler for the app's host. WebView2 has no
+/// custom schemes: the page is `http://codexr.localhost/`, and wry hands the handler the
+/// request rewritten back as `codexr://localhost/` (wry's custom_protocol_workaround).
+pub fn is_app_request(scheme: Option<&str>, host: Option<&str>, windows: bool) -> bool {
+    match scheme {
+        Some(APP_SCHEME) => host == Some(APP_HOST) || (windows && host == Some("localhost")),
+        Some("http") | Some("https") => windows && host == Some("codexr.localhost"),
+        _ => false,
+    }
+}
+
 pub fn serve(shell: &Shell, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let uri = request.uri();
-    let host_ok = match uri.scheme_str() {
-        Some(APP_SCHEME) => uri.host() == Some(APP_HOST),
-        _ => uri.host() == Some("codexr.localhost"),
-    };
-    if !host_ok {
+    if !is_app_request(uri.scheme_str(), uri.host(), cfg!(windows)) {
+        eprintln!("[codexr-ide] Refused a request for {uri}: not the app.");
         return plain(StatusCode::NOT_FOUND, "Not found");
     }
     let Some(file) = resolve_asset(&shell.renderer_dir(), uri.path()) else {
+        eprintln!("[codexr-ide] Not found: {uri}");
         return plain(StatusCode::NOT_FOUND, "Not found");
     };
     match std::fs::read(&file) {
@@ -135,6 +144,18 @@ mod tests {
         assert!(resolve_asset(&root, "/assets").is_none());
         assert!(resolve_asset(&root, "/missing.js").is_none());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn serves_the_app_host_on_every_platform() {
+        assert!(is_app_request(Some("codexr"), Some("app"), false));
+        assert!(!is_app_request(Some("codexr"), Some("localhost"), false));
+        assert!(!is_app_request(Some("http"), Some("codexr.localhost"), false));
+        // Windows: what wry hands the handler for http://codexr.localhost/index.html.
+        assert!(is_app_request(Some("codexr"), Some("localhost"), true));
+        assert!(is_app_request(Some("http"), Some("codexr.localhost"), true));
+        assert!(!is_app_request(Some("codexr"), Some("evil"), true));
+        assert!(!is_app_request(Some("https"), Some("example.com"), true));
     }
 
     #[test]

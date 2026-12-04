@@ -35,6 +35,8 @@ pub struct Shell {
 
 /// What is served while no policy can come any more (the sidecar died before sending it).
 const LOCKED_CSP: &str = "default-src 'none'";
+/// A window whose page has not loaded by then is shown anyway.
+const SHOW_ANYWAY_AFTER: Duration = Duration::from_secs(10);
 /// How long a request of the page waits for the sidecar's policy.
 const CSP_WAIT: Duration = Duration::from_secs(60);
 
@@ -278,6 +280,9 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
             NewWindowResponse::Deny
         })
         .on_page_load(move |webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                eprintln!("[codexr-ide] Loading {} in {}", payload.url(), webview.label());
+            }
             if payload.event() == PageLoadEvent::Finished && assets::is_app_url(payload.url()) {
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
                 if show && !webview.is_visible().unwrap_or(true) {
@@ -290,6 +295,16 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     }
     let window = builder.build().map_err(|error| error.to_string())?;
     let _ = window.set_min_size(Some(LogicalSize::new(spec.min_width, spec.min_height)));
+    if show {
+        // Never left invisible: a page that has not loaded by now is shown as it is.
+        std::thread::spawn(move || {
+            std::thread::sleep(SHOW_ANYWAY_AFTER);
+            if !window.is_visible().unwrap_or(true) {
+                eprintln!("[codexr-ide] {} has not finished loading after {} s: showing it.", window.label(), SHOW_ANYWAY_AFTER.as_secs());
+                let _ = window.show();
+            }
+        });
+    }
     Ok(())
 }
 
