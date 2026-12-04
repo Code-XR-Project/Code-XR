@@ -30,6 +30,25 @@
     return resource;
   }
 
+  /**
+   * Disposes what an object owns (geometries and materials not marked shared)
+   * and drops them from its owner's tracked list: an object rebuilt on every
+   * refresh (workers, hangar, floors, timeline) must not leak a copy each time (#465).
+   */
+  function releaseObject(owner, object) {
+    if (!object) { return; }
+    var gone = new Set();
+    object.traverse?.(function (node) {
+      (Array.isArray(node.material) ? node.material : [node.material]).forEach(function (material) {
+        if (material && !material.userData?.shared) { gone.add(material); }
+      });
+      // A Sprite shares one geometry with every other sprite in three: never dispose it.
+      if (node.geometry && !node.isSprite && !node.geometry.userData?.shared) { gone.add(node.geometry); }
+    });
+    gone.forEach(function (resource) { try { resource.dispose?.(); } catch { /* already gone */ } });
+    if (owner?.disposables) { owner.disposables = owner.disposables.filter(function (resource) { return !gone.has(resource); }); }
+  }
+
   function disposeTracked(owner) {
     (owner?.disposables || []).forEach(function (resource) {
       try { resource.dispose?.(); } catch { /* already gone */ }
@@ -748,6 +767,8 @@
     },
     /** Pushes pending colour and matrix writes to the GPU. */
     flush: function (c) {
+      writeDirtyFloorFiles(c);
+      c.buildingsMoved = false;
       markBuildingsDirty(c);
       if (c.colorsDirty && c.buildings.instanceColor) { c.buildings.instanceColor.needsUpdate = true; }
       if (c.colorsDirty && c.ghosts.instanceColor) { c.ghosts.instanceColor.needsUpdate = true; }

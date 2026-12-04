@@ -186,12 +186,14 @@
       updateOverlays(v, cityState);
       syncSite(v, cityState, workers);
       updateFloatingLabel(v, cityState);
-      state.playback?.hopFinished();
     }
     refreshLegends(v);
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
+    // Last: releasing the transport can advance it (renderAt of the next step),
+    // which must not be overwritten by the rest of this one (#465).
+    if (!animate) { state.playback?.hopFinished(); }
   }
 
   /**
@@ -258,6 +260,19 @@
     };
   }
 
+  /** Runs one part of the frame; an exception is reported once per part, not every frame. */
+  function guardTick(v, part, run) {
+    try {
+      run();
+    } catch (error) {
+      v.tickErrors = v.tickErrors || {};
+      if (!v.tickErrors[part]) {
+        v.tickErrors[part] = true;
+        root.console?.error?.('[CodeXR][AgentFlow] ' + part + ' tick failed', error);
+      }
+    }
+  }
+
   function tickView(time, delta) {
     var v = view;
     if (!v || !state.active) { return; }
@@ -279,12 +294,14 @@
       // Leaders follow a roof that grows; the band itself only rises with the skyline.
       layoutLegends(v);
     }
-    tickSeeThrough(v, time || 0, camera);
-    tickWorkers(v, dt, time || 0, camera);
-    tickAirfield(v, dt, time || 0);
-    tickEffects(v, dt);
-    tickPillar(v, dt);
-    tickTower(v, dt);
+    // One part that throws must not stop the others: a UFO that is never
+    // ticked never lands, and the transport waits on it forever (#465).
+    guardTick(v, 'seeThrough', function () { tickSeeThrough(v, time || 0, camera); });
+    guardTick(v, 'workers', function () { tickWorkers(v, dt, time || 0, camera); });
+    guardTick(v, 'airfield', function () { tickAirfield(v, dt, time || 0); });
+    guardTick(v, 'effects', function () { tickEffects(v, dt); });
+    guardTick(v, 'pillar', function () { tickPillar(v, dt); });
+    guardTick(v, 'tower', function () { tickTower(v, dt); });
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
       if (followRoofs) { updateFloatingLabel(v, v.cityState); }
