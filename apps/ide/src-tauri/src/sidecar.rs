@@ -108,8 +108,9 @@ impl Sidecar {
     /// Starts `node out/sidecar/index.cjs <args>` (or `CODEXR_SIDECAR`) and the threads that serve it.
     /// `cache_dir` is the app's cache folder: V8's compile cache of the sidecar lives
     /// there (NODE_COMPILE_CACHE, about 45 ms of its start-up once warm) and the
-    /// sidecar keeps its last display language beside it (locale.rs).
-    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, out: &Path, args: &[String], cache_dir: Option<&Path>) -> Result<(), String> {
+    /// sidecar keeps its last display language beside it (locale.rs). `unset` are
+    /// variables the core set for its webview only.
+    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, out: &Path, args: &[String], cache_dir: Option<&Path>, unset: &[&str]) -> Result<(), String> {
         let script = std::env::var_os("CODEXR_SIDECAR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| out.join("sidecar").join("index.cjs"));
@@ -119,6 +120,9 @@ impl Sidecar {
         let node = node_command();
         let mut command = Command::new(&node);
         command.arg(&script).args(args).env("CODEXR_TAURI", "1");
+        for name in unset {
+            command.env_remove(name);
+        }
         if let Some(dir) = cache_dir {
             // The sidecar takes both out of its environment before starting any child.
             command.env("NODE_COMPILE_CACHE", dir.join("node-compile-cache")).env("CODEXR_CACHE_DIR", dir);

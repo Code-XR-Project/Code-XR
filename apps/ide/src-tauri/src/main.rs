@@ -58,7 +58,42 @@ fn codexr_events(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, chan
     Ok(())
 }
 
+/// Set by `software_rendering_defaults` (and so taken out of the sidecar's environment).
+const DMABUF_SWITCH: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+
+/// Whether this machine has a DRM render node WebKitGTK could share buffers through.
+fn has_render_node(dri: &std::path::Path) -> bool {
+    std::fs::read_dir(dri)
+        .map(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with("renderD") && std::fs::File::open(entry.path()).is_ok()))
+        .unwrap_or(false)
+}
+
+/// WebKitGTK's DMA-BUF renderer with no render node to share buffers through
+/// (a VM, a container, software GL) falls back to copying every frame through
+/// shared memory: there, each paint of the idle IDE cost about 25 ms of CPU and
+/// the web process 200 MB more. Measured in the container (Xvfb, llvmpipe, no
+/// /dev/dri), median of 4: idle CPU 11.0 % -> 1.6 %, PSS 683 -> 470 MB, WebGL
+/// scenes unchanged (the R1 spike's A-Frame scene: 25-29 -> 32-33 FPS). With a
+/// render node (a real GPU) nothing changes; an explicit setting always wins.
+/// Returns whether it set the switch.
+#[cfg(target_os = "linux")]
+fn software_rendering_defaults() -> bool {
+    if std::env::var_os(DMABUF_SWITCH).is_some() || has_render_node(std::path::Path::new("/dev/dri")) {
+        return false;
+    }
+    // Before any thread starts: nothing else reads the environment yet.
+    std::env::set_var(DMABUF_SWITCH, "1");
+    eprintln!("[codexr-ide] No GPU render node: WebKitGTK's DMA-BUF renderer is off ({DMABUF_SWITCH}=1).");
+    true
+}
+
+#[cfg(not(target_os = "linux"))]
+fn software_rendering_defaults() -> bool {
+    false
+}
+
 fn main() {
+    let set_dmabuf_switch = software_rendering_defaults();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let out = out_dir();
     let bridge = match std::fs::read_to_string(out.join("bridge").join("index.js")) {
@@ -132,7 +167,9 @@ fn main() {
                 // loads: its policy and its IPC answers are awaited, never failed (host.rs,
                 // src/sidecar/index.ts).
                 let cache_dir = app.path().app_cache_dir().ok();
-                sidecar.start(app.handle().clone(), &out, &args, cache_dir.as_deref())?;
+                // The switch is the webview's alone: the sidecar's children (terminals) do not inherit it.
+                let unset = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
+                sidecar.start(app.handle().clone(), &out, &args, cache_dir.as_deref(), &unset)?;
                 let bench = args.iter().any(|arg| arg == "--codexr-bench");
                 let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
                 eprintln!("[codexr-ide] Opening the main window on {url}");
@@ -161,4 +198,21 @@ fn main() {
         RunEvent::Exit => sidecar.kill(),
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_without_render_nodes_has_none() {
+        let dir = std::env::temp_dir().join(format!("codexr-dri-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!has_render_node(&dir.join("missing")));
+        std::fs::write(dir.join("card0"), "").unwrap();
+        assert!(!has_render_node(&dir));
+        std::fs::write(dir.join("renderD128"), "").unwrap();
+        assert!(has_render_node(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
