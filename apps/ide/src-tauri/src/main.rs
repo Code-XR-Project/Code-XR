@@ -26,6 +26,17 @@ use tauri::{Manager, RunEvent, State, WindowEvent};
 
 use crate::sidecar::Sidecar;
 
+/// When the process started, for `trace`.
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// A start-up timing line on stderr, only with `CODEXR_IPC_TRACE` (CI diagnostics).
+pub fn trace(message: impl std::fmt::Display) {
+    if std::env::var_os("CODEXR_IPC_TRACE").is_some() {
+        let elapsed = STARTED.get().map(|started| started.elapsed().as_millis()).unwrap_or(0);
+        eprintln!("[codexr-ide] +{elapsed} ms {message}");
+    }
+}
+
 /// Where the IDE's build output is: `CODEXR_IDE_OUT`, or apps/ide/out next to this crate (unpackaged; R12 packages it).
 fn out_dir() -> PathBuf {
     std::env::var_os("CODEXR_IDE_OUT")
@@ -127,6 +138,7 @@ fn software_rendering_defaults() -> bool {
 }
 
 fn main() {
+    let _ = STARTED.set(std::time::Instant::now());
     let set_dmabuf_switch = software_rendering_defaults();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let out = out_dir();
@@ -147,6 +159,7 @@ fn main() {
     let sidecar = Arc::new(Sidecar::new());
     let shell = Arc::new(host::Shell::new(out.clone(), bridge, scene_bridge));
 
+    trace("main");
     let mut builder = tauri::Builder::default();
     if single_instance {
         let sidecar = sidecar.clone();
@@ -203,6 +216,7 @@ fn main() {
             let shell = shell.clone();
             let out = out.clone();
             move |app| {
+                trace("setup");
                 // The sidecar boots while the window's web processes start and the page
                 // loads: its policy and its IPC answers are awaited, never failed (host.rs,
                 // src/sidecar/index.ts).
@@ -219,6 +233,7 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("error while building the Code-XR IDE");
+    trace("built");
 
     app.run(move |app, event| match event {
         RunEvent::ExitRequested { api, code, .. } => {

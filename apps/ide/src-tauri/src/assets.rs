@@ -111,6 +111,7 @@ pub fn serve(shell: &Shell, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
         eprintln!("[codexr-ide] Refused a request for {uri}: not the app.");
         return plain(StatusCode::NOT_FOUND, "Not found");
     }
+    crate::trace(format_args!("serve {}", uri.path()));
     let Some(file) = resolve_asset(&shell.renderer_dir(), uri.path()) else {
         eprintln!("[codexr-ide] Not found: {uri}");
         return plain(StatusCode::NOT_FOUND, "Not found");

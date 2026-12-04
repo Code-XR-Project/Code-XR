@@ -76,6 +76,7 @@ impl Shell {
     }
 
     pub fn set_csp(&self, csp: &str) {
+        crate::trace("policy received");
         *self.csp.lock().unwrap() = Some(csp.to_string());
         self.csp_ready.notify_all();
     }
@@ -333,7 +334,9 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     if let Some(icon) = window_icon(shell) {
         builder = builder.icon(icon).map_err(|error| error.to_string())?;
     }
+    crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
+    crate::trace(format_args!("built window {}", spec.label));
     let _ = window.set_min_size(Some(LogicalSize::new(spec.min_width, spec.min_height)));
     if show {
         // Never left invisible: a page that has not loaded by now is shown as it is.
