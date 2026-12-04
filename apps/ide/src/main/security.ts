@@ -87,6 +87,11 @@ export interface CspOptions {
      * which its `invoke` reaches with fetch. Electron passes none.
      */
     readonly extraConnectSources?: readonly string[];
+    /**
+     * #484: where extensions' webviews are served (`webviewFrameSources`):
+     * `codexr-webview:` unless given (the Tauri build on Windows serves them on loopback).
+     */
+    readonly frameSources?: readonly string[];
 }
 
 /**
@@ -120,7 +125,7 @@ export function buildContentSecurityPolicy(options: CspOptions = {}): string {
         ['form-action', ["'none'"]],
         ['frame-ancestors', ["'none'"]],
         // #261: extensions' webviews only, each in a sandboxed frame on its own origin.
-        ['frame-src', ['codexr-webview:']],
+        ['frame-src', [...(options.frameSources ?? ['codexr-webview:'])]],
         ['object-src', ["'none'"]],
     ];
     return directives.map(([name, values]) => `${name} ${values.join(' ')}`).join('; ');

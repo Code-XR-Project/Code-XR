@@ -14,9 +14,12 @@
  * (`WebContentsView` below, src-tauri/src/scene.rs), with its own bridge
  * (src/sceneBridge) in place of Electron's scene preload.
  *
+ * Extensions' webviews (#484) are not served through `protocol.handle`
+ * (Electron's main/index.ts calls it, the sidecar does not): webviews.ts
+ * answers the core's `codexr-webview` scheme, or a loopback port on Windows.
+ *
  * What Tauri cannot do yet degrades with one logged "not yet on Tauri (Rn)"
- * line and never throws at import or start-up: extension webviews (R6),
- * menus and the About box (R9), the screen picker, webview permission
+ * line and never throws at import or start-up: menus and the About box (R9), the screen picker, webview permission
  * handlers and dialogs with more than three buttons (R9).
  *
  * Importing this module has no side effect: the entry (index.ts) connects
@@ -817,7 +820,8 @@ export const session = {
 
 export const protocol = {
     registerSchemesAsPrivileged: (): void => {},
-    handle: (scheme: string): void => notYetOnTauri(`The ${scheme}: protocol (extension webviews)`, 'R6'),
+    // Only Electron's entry registers protocols; extension webviews are served by webviews.ts (#484).
+    handle: (): void => {},
 };
 
 // -- The scene view (#483) ---------------------------------------------------------------------

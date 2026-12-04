@@ -1,10 +1,12 @@
-import { parseCommandHref, webviewOrigin, type WebviewOptionsData, type WebviewUiEvent, type WebviewWorkbenchEvent } from '../../shared/extensionWebviewProtocol.ts';
+import { parseCommandHref, type WebviewOptionsData, type WebviewUiEvent, type WebviewWorkbenchEvent } from '../../shared/extensionWebviewProtocol.ts';
 import { el } from '../dom.ts';
 import type { CustomEditorContext, CustomEditorInput, CustomEditorView } from '../editor/customEditor.ts';
 
 /**
  * #261: the workbench side of extensions' webviews. Each webview is an
- * `<iframe>` on its own origin (`codexr-webview://<id>/`), sandboxed without
+ * `<iframe>` on its own origin (`codexr-webview://<id>/`, or
+ * `http://<id>.localhost:<port>/` on Tauri for Windows, #484: the main
+ * process names it in the create event), sandboxed without
  * popups or top navigation, that cannot reach `window.codexr`. Frames live in
  * one layer over the workbench and are laid over a slot (a panel's tab or a
  * view's section) while it is visible: moving a frame in the DOM would reload
@@ -33,6 +35,8 @@ export interface WebviewHost {
 
 interface Frame {
     readonly id: string;
+    /** The origin the page is served from, as the main process named it. */
+    readonly origin: string;
     readonly iframe: HTMLIFrameElement;
     readonly wrapper: HTMLElement;
     options: WebviewOptionsData;
@@ -160,7 +164,7 @@ export function createWebviewHost(deps: WebviewHostDeps): WebviewHost {
         frame.iframe.setAttribute('sandbox', sandbox(frame.options));
         // The page's saved state (`getState`) survives a reload in the frame's name.
         frame.iframe.name = frame.state === undefined ? '' : JSON.stringify(frame.state);
-        frame.iframe.src = `${webviewOrigin(frame.id)}/index.html?v=${frame.version}#${encodeURIComponent(JSON.stringify(webviewTheme()))}`;
+        frame.iframe.src = `${frame.origin}/index.html?v=${frame.version}#${encodeURIComponent(JSON.stringify(webviewTheme()))}`;
     }
 
     /** Whether the slot is what the person sees near its top-left corner (not under an overlay such as an extension's details page). */
@@ -216,7 +220,7 @@ export function createWebviewHost(deps: WebviewHostDeps): WebviewHost {
         const wrapper = el('div', { className: 'webview-wrapper', attrs: { hidden: '' } }, [iframe]);
         layer.append(wrapper);
         const frame: Frame = {
-            id: event.id, iframe, wrapper, options: event.options, version: 0, state: undefined, loaded: false, queue: [], slot: null,
+            id: event.id, origin: event.origin, iframe, wrapper, options: event.options, version: 0, state: undefined, loaded: false, queue: [], slot: null,
             title: event.title, context: null, viewId: event.viewId ?? null, visible: event.viewId !== undefined, active: event.viewId === undefined,
         };
         iframe.setAttribute('sandbox', sandbox(event.options));
@@ -227,7 +231,7 @@ export function createWebviewHost(deps: WebviewHostDeps): WebviewHost {
             }
             frame.loaded = true;
             for (const message of frame.queue.splice(0)) {
-                iframe.contentWindow?.postMessage(message, webviewOrigin(frame.id));
+                iframe.contentWindow?.postMessage(message, frame.origin);
             }
         });
         frames.set(event.id, frame);
@@ -286,7 +290,7 @@ export function createWebviewHost(deps: WebviewHostDeps): WebviewHost {
     window.addEventListener('message', (event: MessageEvent) => {
         const frame = frameOfWindow(event.source);
         const data: unknown = event.data;
-        if (!frame || event.origin !== webviewOrigin(frame.id) || typeof data !== 'object' || data === null || !('__codexrWebview' in data)) {
+        if (!frame || event.origin !== frame.origin || typeof data !== 'object' || data === null || !('__codexrWebview' in data)) {
             return;
         }
         const { __codexrWebview: kind, payload } = data as { __codexrWebview: unknown; payload: unknown };
@@ -335,7 +339,7 @@ export function createWebviewHost(deps: WebviewHostDeps): WebviewHost {
         themeTimer = window.setTimeout(() => {
             const theme = webviewTheme();
             for (const frame of frames.values()) {
-                frame.iframe.contentWindow?.postMessage({ __codexrWebviewTheme: theme }, webviewOrigin(frame.id));
+                frame.iframe.contentWindow?.postMessage({ __codexrWebviewTheme: theme }, frame.origin);
             }
         }, 50);
     };
@@ -367,7 +371,7 @@ export function createWebviewHost(deps: WebviewHostDeps): WebviewHost {
                 }
                 case 'post':
                     if (frame.loaded) {
-                        frame.iframe.contentWindow?.postMessage(event.message, webviewOrigin(frame.id));
+                        frame.iframe.contentWindow?.postMessage(event.message, frame.origin);
                     } else {
                         frame.queue.push(event.message);
                     }

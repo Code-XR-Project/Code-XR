@@ -4,6 +4,8 @@ import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
 import fs from 'node:fs';
 import { app, attachCore, handleInvoke, handleSceneMessage, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
+import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
+import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
 import { useRealNodeRuntime } from '../main/nodeRuntime.ts';
 import { afterFirstWindow, startServices, stopServices, type BootOptions } from '../main/boot.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
@@ -57,6 +59,8 @@ function connect(): RpcPeer {
     peer.onRequest('ipc.invoke', handleInvoke);
     peer.onNotification('window.event', handleWindowEvent);
     peer.onNotification('scene.message', handleSceneMessage);
+    // #484: the core's codexr-webview scheme handler (Linux, macOS).
+    peer.onRequest('webview.resolve', handleWebviewRequest);
     peer.onNotification('app.secondInstance', () => {
         TauriBrowserWindow.getAllWindows()[0]?.focus();
     });
@@ -107,7 +111,9 @@ async function main(): Promise<void> {
     // The core opened the main window at launch: its page loads while the services
     // boot, its requests wait for the policy, and its IPC calls for openIpc().
     const win = TauriBrowserWindow.adopt(MAIN_WINDOW);
-    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS });
+    // #484: extensions' webviews, on the core's scheme or (Windows) a loopback port; the page's frame-src follows.
+    const webviewOrigins = await startWebviewServing(wantsLoopbackWebviews(process.platform, process.env), (message) => log.warn(message));
+    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS, frameSources: webviewFrameSources(webviewOrigins) });
     const [loadedUrl] = await Promise.all([win.attach(csp), initTauriHost()]);
     app.on('will-quit', stopServices);
     app.on('window-all-closed', () => app.quit());

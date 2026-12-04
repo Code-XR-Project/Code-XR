@@ -20,8 +20,8 @@ import { addFolderChangeListener, workspaceOrNull } from '../workspace/workspace
 import { matchGlob } from '../../extensionHost/glob.ts';
 import { parseViewRequest } from '../../shared/extensionViewsProtocol.ts';
 import { DocumentMirror, FolderPaths } from './documentMirror.ts';
-import { commandUriAllowed, parseWebviewHostEvent, parseWebviewWorkbenchEvent } from '../../shared/extensionWebviewProtocol.ts';
-import { webviewServer } from './webviewRegistry.ts';
+import { commandUriAllowed, parseWebviewHostEvent, parseWebviewWorkbenchEvent, webviewOrigin, type WebviewUiEvent } from '../../shared/extensionWebviewProtocol.ts';
+import { webviewOrigins, webviewServer } from './webviewRegistry.ts';
 import { inlineTreeIcons } from './viewIcons.ts';
 import { ExtensionSettingsStore } from './extensionSettings.ts';
 import type { ActivationSource, ExtensionsService } from './extensionsService.ts';
@@ -230,6 +230,7 @@ export class ExtensionHostManager implements ActivationSource {
                 version: app.getVersion(),
             },
             isDevelopment: this.isDevelopment,
+            webviewOrigins: webviewOrigins(),
             ...(folder ? this.mirror(contents).snapshot(new FolderPaths(folder)) : { documents: [], activeEditor: null }),
         };
     }
@@ -524,7 +525,9 @@ export class ExtensionHostManager implements ActivationSource {
             } else if (webviewServer.options(owner, event.id) === null) {
                 return;
             }
-            this.sendUi(contents, { type: 'notify', notification: { kind: 'webview', event } });
+            // #484: the frame's origin depends on the shell (webviewRegistry.ts configureWebviewOrigins).
+            const uiEvent: WebviewUiEvent = event.kind === 'create' ? { ...event, origin: webviewOrigin(event.id, webviewOrigins()) } : event;
+            this.sendUi(contents, { type: 'notify', notification: { kind: 'webview', event: uiEvent } });
         });
         rpc.handle(MAIN_METHODS.uiNotify, (notification) => this.sendUi(contents, { type: 'notify', notification: notification as UiNotification }));
         rpc.handle(MAIN_METHODS.diagnostics, (raw) => {
