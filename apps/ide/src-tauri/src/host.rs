@@ -328,6 +328,10 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
                 if show && !webview.is_visible().unwrap_or(true) {
                     let _ = webview.show();
+                    // As Electron's show(): the window comes to the front and takes the focus. On
+                    // macOS show() alone orders it in without activating the app, and WebKit then
+                    // treats the page as in the background (its timers throttled).
+                    let _ = webview.set_focus();
                 }
             }
         });

@@ -38,6 +38,8 @@ export interface BenchReport {
     /** The terminal panel ran a command and drew its output. */
     readonly terminalReadyMs: number;
     readonly failures: readonly string[];
+    /** `document.visibilityState` and `document.hasFocus()` when the run started and ended: an engine throttles a page it thinks hidden. */
+    readonly visibility?: string;
 }
 
 export interface AppInfo {

@@ -26,6 +26,8 @@ export function startBenchIfRequested(hooks: BenchHooks): void {
 
 async function runBench(hooks: BenchHooks): Promise<void> {
     const failures: string[] = [];
+    const visibility = (): string => `${document.visibilityState}${document.hasFocus() ? '+focus' : ''}`;
+    const visibleAtStart = visibility();
     const step = async (name: string, ready: () => boolean): Promise<number> => {
         if (await waitFor(ready)) {
             return performance.now();
@@ -43,7 +45,7 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     hooks.toggleTerminal();
     const terminalReadyMs = await step('terminal', () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')]
         .some((row) => (row.textContent ?? '').trim().length > 0));
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures };
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}` };
     await hooks.api.app.benchReport(report);
 }
 
