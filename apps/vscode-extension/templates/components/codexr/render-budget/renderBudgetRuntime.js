@@ -11,6 +11,11 @@
   const subscribers = new Set();
   let samples = [];
   let frameHandle = null;
+  // The loop that owns frameHandle: the window's, or the XR session's. Meta
+  // Browser stops firing window.requestAnimationFrame during an immersive
+  // session (#471), so in a headset the samples must come from the session.
+  let frameLoop = null;
+  let sceneHooked = false;
   let lastFrameAt = null;
   let badWindows = 0;
   let goodWindows = 0;
@@ -96,9 +101,20 @@
     });
   }
 
-  function onFrame(time) {
+  function resetSamples() {
+    samples = [];
+    badWindows = goodWindows = 0;
+    framesSinceEvaluation = 0;
+    lastFrameAt = null;
+  }
+
+  function onFrame(loop, time) {
+    if (loop !== frameLoop) { return; }
     frameHandle = null;
-    if (root.document?.hidden) {
+    frameLoop = null;
+    // A hidden page pauses its window loop; an immersive session keeps
+    // rendering even when the browser reports the 2D page as hidden.
+    if (loop === root && root.document?.hidden) {
       lastFrameAt = null;
       schedule();
       return;
@@ -117,9 +133,43 @@
     schedule();
   }
 
+  /** Entering or leaving a headset restarts the window: a desktop frame never judges a headset. */
+  function onPresentationChange() {
+    resetSamples();
+    if (frameLoop && frameHandle !== null) {
+      try { frameLoop.cancelAnimationFrame?.(frameHandle); } catch {}
+    }
+    frameHandle = null;
+    frameLoop = null;
+    schedule();
+    // The snapshot says whether a session is on as soon as it changes, not a
+    // whole sample window later.
+    const session = getXrSession();
+    publish(Object.assign({}, snapshot, { xrSession: !!session, targetFps: targetFps(session) }));
+  }
+
+  function hookScene() {
+    if (sceneHooked) { return; }
+    const scene = root.document?.querySelector?.('a-scene');
+    if (!scene?.addEventListener) { return; }
+    sceneHooked = true;
+    scene.addEventListener('enter-vr', onPresentationChange);
+    scene.addEventListener('exit-vr', onPresentationChange);
+  }
+
   function schedule() {
-    if (frameHandle !== null || !root.requestAnimationFrame) { return; }
-    frameHandle = root.requestAnimationFrame(onFrame);
+    hookScene();
+    if (frameHandle !== null) { return; }
+    const session = getXrSession();
+    const loop = session?.requestAnimationFrame ? session : root;
+    if (!loop.requestAnimationFrame) { return; }
+    frameLoop = loop;
+    try {
+      frameHandle = loop.requestAnimationFrame(function (time) { onFrame(loop, time); });
+    } catch {
+      frameHandle = null;
+      frameLoop = null;
+    }
   }
 
   function subscribe(subscriber) {
@@ -131,10 +181,7 @@
   }
 
   function resetForTests(nextSnapshot) {
-    samples = [];
-    badWindows = goodWindows = 0;
-    framesSinceEvaluation = 0;
-    lastFrameAt = null;
+    resetSamples();
     snapshot = Object.assign({}, snapshot, nextSnapshot || {});
   }
 
@@ -144,6 +191,7 @@
     start: schedule,
     __testing: {
       percentile: percentile,
+      onPresentationChange: onPresentationChange,
       reset: resetForTests,
       evaluateSamples: function (values) {
         samples = values.slice(-SAMPLE_WINDOW);

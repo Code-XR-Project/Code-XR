@@ -66,12 +66,13 @@
   }
 
   /** Slab test: does the segment a -> b cross the axis-aligned box? */
+  var BOX_AXES = ['x', 'y', 'z'];
+
   function segmentHitsBox(a, b, box) {
     var t0 = 0;
     var t1 = 1;
-    var axes = ['x', 'y', 'z'];
     for (var i = 0; i < 3; i += 1) {
-      var axis = axes[i];
+      var axis = BOX_AXES[i];
       var d = b[axis] - a[axis];
       var min = box.min[axis];
       var max = box.max[axis];
@@ -114,12 +115,12 @@
         targets.push({ x: b.x + corner[0] * hw, y: b.y0 + h * 0.4, z: b.z + corner[1] * hd });
       });
     });
+    // One box, refilled per building: the test reads it and keeps nothing.
+    var box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
     buildings.forEach(function (b, index) {
       if (isFocus[index] || !b || !(b.h > minHeight)) { return; }
-      var box = {
-        min: { x: b.x - b.w / 2 - margin, y: b.y0, z: b.z - b.d / 2 - margin },
-        max: { x: b.x + b.w / 2 + margin, y: b.y0 + b.h, z: b.z + b.d / 2 + margin }
-      };
+      box.min.x = b.x - b.w / 2 - margin; box.min.y = b.y0; box.min.z = b.z - b.d / 2 - margin;
+      box.max.x = b.x + b.w / 2 + margin; box.max.y = b.y0 + b.h; box.max.z = b.z + b.d / 2 + margin;
       // The eye inside a building (walking through the city) does not fade it.
       if (eye.x > box.min.x && eye.x < box.max.x && eye.z > box.min.z && eye.z < box.max.z && eye.y < box.max.y) { return; }
       for (var i = 0; i < targets.length; i += 1) {
@@ -139,12 +140,15 @@
   }
 
   /** The camera position in city-local metres, or null before the scene has one. */
+  var eyeScratch = null;
+
   function eyeInCity(v, camera) {
     var T = three();
     var object = v.cityEl?.object3D;
     if (!T || !camera?.getWorldPosition || !object?.worldToLocal) { return null; }
-    var eye = camera.getWorldPosition(new T.Vector3());
-    object.updateMatrixWorld?.(true);
+    var eye = camera.getWorldPosition(eyeScratch || (eyeScratch = new T.Vector3()));
+    // Its own and its parents' matrices only: updateMatrixWorld(true) walked the whole city every frame (#475).
+    if (object.updateWorldMatrix) { object.updateWorldMatrix(true, false); } else { object.updateMatrixWorld?.(true); }
     object.worldToLocal(eye);
     return { x: eye.x, y: eye.y, z: eye.z };
   }
@@ -155,8 +159,17 @@
   function tickSeeThrough(v, timeMs, camera) {
     var st = v.seeThrough || (v.seeThrough = { at: -Infinity, eye: null, key: '', faded: {} });
     var enabled = !!state.toggles.seeThrough;
-    var focus = enabled && v.cityState ? mergeFocus(legendFocusFiles(v), focusFilesOf(v.cityState, v.workerInfo)) : [];
-    var key = focusKey(focus);
+    // The focus only changes with the playhead, the crew or a legend: it was
+    // rebuilt (arrays and a joined key) on every frame (#475).
+    var pinFile = v.pin ? v.pin.file : -1;
+    var inputs = st.inputs;
+    if (!inputs || inputs.enabled !== enabled || inputs.cityState !== v.cityState || inputs.workers !== v.workerInfo
+      || inputs.pin !== pinFile || inputs.hover !== v.hoverFile) {
+      var computed = enabled && v.cityState ? mergeFocus(legendFocusFiles(v), focusFilesOf(v.cityState, v.workerInfo)) : [];
+      st.inputs = { enabled: enabled, cityState: v.cityState, workers: v.workerInfo, pin: pinFile, hover: v.hoverFile, focus: computed, key: focusKey(computed) };
+    }
+    var focus = st.inputs.focus;
+    var key = st.inputs.key;
     var eye = focus.length ? eyeInCity(v, camera) : null;
     var moved = !!eye && (!st.eye || Math.hypot(eye.x - st.eye.x, eye.y - st.eye.y, eye.z - st.eye.z) > SEE_THROUGH.eyeEpsilon);
     var due = timeMs - st.at >= SEE_THROUGH.intervalMs;

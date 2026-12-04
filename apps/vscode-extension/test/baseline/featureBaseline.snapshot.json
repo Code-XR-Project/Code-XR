@@ -169,6 +169,7 @@
     "templates/**/*"
   ],
   "npmScripts": [
+    "bench:xr",
     "compile",
     "compile-tests",
     "compile:dev-host",
@@ -451,8 +452,10 @@
     "components/codexr/agent-flow/agentFlowRuntime/playbackMachine.js",
     "components/codexr/agent-flow/agentFlowRuntime/sceneOverlays.js",
     "components/codexr/agent-flow/agentFlowRuntime/seeThrough.js",
+    "components/codexr/agent-flow/agentFlowRuntime/shaderWarmup.js",
     "components/codexr/agent-flow/agentFlowRuntime/skyLayers.js",
     "components/codexr/agent-flow/agentFlowRuntime/tableTimeline.js",
+    "components/codexr/agent-flow/agentFlowRuntime/textBatch.js",
     "components/codexr/agent-flow/agentFlowRuntime/timelineModel.js",
     "components/codexr/agent-flow/agentFlowRuntime/viewController.js",
     "components/codexr/analysis-mode/analysisModeRuntime/constantsAndDomUtils.js",
