@@ -1,0 +1,102 @@
+name: IDE benchmark
+
+# Measures what a session start of the Code-XR IDE costs on the three operating
+# systems (apps/ide/scripts/bench.mjs): time until the window is usable with a
+# file open in Monaco and a terminal, CPU burnt to get there, memory of the whole
+# process tree, idle CPU, and the size of the installers and of the installed app.
+# It is the yardstick of the desktop-shell migration (Electron to Tauri, epic in
+# docs/ide/tauri-migration.md): the same driver and the same numbers before and
+# after. Not a gate: runners are noisy, so it only reports (job summary + JSON
+# artifact). Runs on a manual dispatch and on pull requests that touch it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - ide
+    paths:
+      - '.github/workflows/ide-bench.yml'
+      - 'apps/ide/scripts/bench.mjs'
+      - 'apps/ide/scripts/benchSizes.mjs'
+  push:
+    branches:
+      - 'claude/project-thread-urap9o'
+    paths:
+      - '.github/workflows/ide-bench.yml'
+      - 'apps/ide/scripts/bench.mjs'
+      - 'apps/ide/scripts/benchSizes.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ide-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: '1'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+  npm_config_update_notifier: 'false'
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  electron:
+    name: electron (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Allow the Chromium sandbox (Linux)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build the installers
+        run: npm run dist --workspace=code-xr-ide
+
+      - name: Sizes
+        run: node apps/ide/scripts/benchSizes.mjs --label=electron --out=apps/ide/bench-sizes-electron-${{ runner.os }}.json
+
+      # Same build, run from the workspace (the packaged app adds nothing the bench measures).
+      - name: Bench (Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" node apps/ide/scripts/bench.mjs --runs=6 --idle-seconds=20 --out=apps/ide/bench-electron-${{ runner.os }}.json
+
+      - name: Bench
+        if: runner.os != 'Linux'
+        run: node apps/ide/scripts/bench.mjs --runs=6 --idle-seconds=20 --out=apps/ide/bench-electron-${{ runner.os }}.json
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Electron on ${{ runner.os }}"
+            echo '```json'
+            node -e "const r=require('./apps/ide/bench-electron-${{ runner.os }}.json');console.log(JSON.stringify({first:r.first,median:r.median},null,2))" || true
+            cat apps/ide/bench-sizes-electron-${{ runner.os }}.json || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ide-bench-electron-${{ runner.os }}
+          if-no-files-found: warn
+          path: apps/ide/bench-*.json

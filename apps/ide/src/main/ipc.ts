@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
+import { BENCH_FLAG, BENCH_RESULT_PREFIX } from './bench.ts';
 import { ALLOWED_IPC_CHANNELS, AUTO_START_MODES, IPC_CHANNELS, IPC_EVENTS, SCENE_ADDRESSES, type AppInfo, type AutoStartMode, type SceneAddress } from '../shared/api.ts';
 import type { TerminalHost } from './terminal/terminalHost.ts';
 import type { AgentServices } from './agents/agentsRuntime.ts';
@@ -68,6 +69,13 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         },
         isDevelopment,
     }));
+
+    // scripts/bench.mjs: one line on stdout, only in a benchmark run (a normal window has nothing to report).
+    handle(IPC_CHANNELS.appBenchReport, (_event, report: unknown) => {
+        if (process.argv.includes(BENCH_FLAG)) {
+            process.stdout.write(`${BENCH_RESULT_PREFIX}${JSON.stringify(report)}\n`);
+        }
+    });
 
     // CI13 (#405): Configure Display Language. The language is decided again (the setting changed) and the
     // window loads again in it, as VS Code restarts; the menu is drawn again in it too. The renderer asked

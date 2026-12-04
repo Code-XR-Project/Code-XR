@@ -21,6 +21,7 @@ import { createMainWindow } from './window.ts';
 import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
 import { getLocale, LOCALE_SETTING } from '../shared/i18n/i18n.ts';
 import { runSmoke, SMOKE_FLAG, SMOKE_RESULT_PREFIX } from './smoke.ts';
+import { BENCH_FLAG, BENCH_QUERY_PARAMETER } from './bench.ts';
 import { probeProgramInput } from './smokeProgramInput.ts';
 import { initWorkspaceTrust } from './trust/workspaceTrust.ts';
 import { JsonKeyValueStore } from './core/jsonStore.ts';
@@ -58,13 +59,14 @@ const devServerUrl = app.isPackaged ? undefined : process.env.CODEXR_IDE_DEV_SER
 const devServerOrigin = devServerUrl ? new URL(devServerUrl).origin : undefined;
 const isDevelopment = devServerUrl !== undefined;
 const isSmoke = process.argv.includes(SMOKE_FLAG);
+const isBench = process.argv.includes(BENCH_FLAG);
 
 const origins = trustedOrigins(devServerOrigin);
 
 registerAppSchemeAsPrivileged();
 applyProcessHardening(origins, devServerOrigin);
 
-if (!isSmoke && !app.requestSingleInstanceLock()) {
+if (!isSmoke && !isBench && !app.requestSingleInstanceLock()) {
     app.quit();
 } else {
     app.on('second-instance', () => {
@@ -123,7 +125,7 @@ async function start(): Promise<void> {
     });
     // #18: the user's settings; the smoke run keeps its own in memory.
     // #403, CI12: no launch animation and no welcome tour over the smoke run's probes.
-    const settings = new SettingsService(isSmoke ? memoryStorage(formatSettingsFile({ 'workbench.startupAnimation': false, 'workbench.welcomeTour': false })) : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
+    const settings = new SettingsService(isSmoke || isBench ? memoryStorage(formatSettingsFile({ 'workbench.startupAnimation': false, 'workbench.welcomeTour': false })) : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
     // #18, part 3: the user's keybindings, likewise in memory for the smoke run.
     const keybindingsFile = path.join(app.getPath('userData'), KEYBINDINGS_FILE_NAME);
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);
@@ -173,7 +175,7 @@ async function start(): Promise<void> {
     const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
     log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
-    if (!isSmoke) {
+    if (!isSmoke && !isBench) {
         await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list))
             .catch((error: unknown) => log.warn(`Recent folders unavailable: ${String(error)}`));
     }
@@ -181,7 +183,7 @@ async function start(): Promise<void> {
     const win = await openMainWindow();
     log.info(`Window loaded from ${win.webContents.getURL()}${isDevelopment ? ' (dev server)' : ''}.`);
     // #20: an update check is a network call, so it runs unasked only once the person turned it on.
-    if (!isSmoke && (await settings.snapshot(null)).effective['update.checkOnStartup'] === true) {
+    if (!isSmoke && !isBench && (await settings.snapshot(null)).effective['update.checkOnStartup'] === true) {
         void checkForUpdates(win, { manual: false });
     }
 
@@ -200,7 +202,7 @@ async function start(): Promise<void> {
 
     // #154: the IDE installs its own analysis dependencies, with progress in the
     // window's notifications, never in the smoke run (it must download nothing).
-    if (!isSmoke) {
+    if (!isSmoke && !isBench) {
         void installDependencies(core);
     }
 
@@ -228,9 +230,19 @@ function openMainWindow(): Promise<BrowserWindow> {
     return createMainWindow({
         preloadPath: PRELOAD_PATH,
         // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
-        url: withLocale(devServerUrl ?? `${APP_ORIGIN}/index.html`, getLocale()),
+        url: benchUrl(withLocale(devServerUrl ?? `${APP_ORIGIN}/index.html`, getLocale())),
         show: !isSmoke,
     });
+}
+
+/** A benchmark run tells the renderer to start its driver (renderer/bench/benchDriver.ts). */
+function benchUrl(url: string): string {
+    if (!isBench) {
+        return url;
+    }
+    const parsed = new URL(url);
+    parsed.searchParams.set(BENCH_QUERY_PARAMETER, '1');
+    return parsed.toString();
 }
 
 app.on('window-all-closed', () => {
