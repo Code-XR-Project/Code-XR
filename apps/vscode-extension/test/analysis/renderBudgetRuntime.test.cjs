@@ -91,3 +91,13 @@ test('render budget keeps sampling in a headset when the 2D page reports hidden'
     runFrames(budget.xrFrames, 5, 11);
     assert.ok(budget.xrFrames.length >= before, 'still scheduling on the session');
 });
+
+test('XR scenes render both eyes in one multiview pass (#472)', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const root = path.resolve(__dirname, '..', '..');
+    for (const file of ['templates/xr/file/xr-visualization.html', 'templates/xr/html/dom-visualization-template.html']) {
+        const html = fs.readFileSync(path.join(root, file), 'utf8');
+        assert.match(html, /<a-scene[^>]*renderer="[^"]*multiviewStereo: true/, file);
+    }
+});
