@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 import { copyText } from '../dom.ts';
 import { FIND_HIGHLIGHT_LIMIT, type TerminalFindOptions } from './terminalFind.ts';
 import { findFileLinks, readLogicalLine, type TerminalLinkContext } from './terminalLinks.ts';
+import { createCursorBlinker } from './cursorBlink.ts';
 
 /**
  * One xterm.js terminal (#137), loaded with the panel in its own chunk. It
@@ -209,8 +210,40 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
     });
     term.onData((data) => options.onInput(data));
 
+    // The cursor blink, from a timer rather than xterm's CSS animation (cursorBlink.ts).
+    const cursorColor = (): void => { container.style.setProperty('--terminal-cursor', term.options.theme?.cursor ?? ''); };
+    cursorColor();
+    const blinker = createCursorBlinker((visible) => {
+        if (visible) {
+            delete container.dataset['cursorPhase'];
+        } else {
+            container.dataset['cursorPhase'] = 'off';
+        }
+    }, { setInterval: (callback, ms) => window.setInterval(callback, ms), clearInterval: (handle) => window.clearInterval(handle as number) });
+    const focused = (): boolean => !document.hidden && term.textarea !== undefined && document.activeElement === term.textarea;
+    const syncBlink = (): void => {
+        if (focused()) {
+            blinker.restart();
+        } else {
+            blinker.stop();
+        }
+    };
+    term.textarea?.addEventListener('focus', syncBlink);
+    term.textarea?.addEventListener('blur', syncBlink);
+    document.addEventListener('visibilitychange', syncBlink);
+    // A redrawn cursor row is a new cursor element: the CSS animation restarted visible there.
+    term.onRender(({ start, end }) => {
+        const row = term.buffer.active.cursorY;
+        if (blinker.running && row >= start && row <= end) {
+            blinker.restart();
+        }
+    });
+
     const scheme = window.matchMedia('(prefers-color-scheme: light)');
-    const onScheme = (): void => { term.options.theme = theme(); };
+    const onScheme = (): void => {
+        term.options.theme = theme();
+        cursorColor();
+    };
     scheme.addEventListener('change', onScheme);
     let disposed = false;
 
@@ -252,6 +285,8 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
         dispose(): void {
             disposed = true;
             scheme.removeEventListener('change', onScheme);
+            blinker.stop();
+            document.removeEventListener('visibilitychange', syncBlink);
             term.dispose();
         },
     };
