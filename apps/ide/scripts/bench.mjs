@@ -2,7 +2,7 @@
 // so the same numbers can be taken for any desktop shell (Electron today, the next one after).
 //
 // Usage:
-//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-first] -- <command> [args...]
+//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-runs=0,1] -- <command> [args...]
 // With no command it launches the built Electron IDE (npm run build first).
 //
 // One run: spawn the app with --codexr-bench --folder=<dir>; the renderer's driver
@@ -36,8 +36,9 @@ const runs = Number(options.runs ?? 5);
 const idleSeconds = Number(options['idle-seconds'] ?? 20);
 const folder = path.resolve(options.folder ?? path.join(IDE_ROOT, '..', '..'));
 const label = options.label ?? 'electron';
-// --trace-first: the first run's stderr, each line with its time since launch (where a slow start goes).
-const traceFirst = options['trace-first'] !== undefined;
+// --trace-runs=0,2 (or --trace-first for run 0): those runs' stderr, each line with its
+// time since launch (where a slow start goes; with CODEXR_IPC_TRACE=1 the Tauri core adds its own steps).
+const traceRuns = new Set(String(options['trace-runs'] ?? (options['trace-first'] !== undefined ? '0' : '')).split(',').filter((n) => n !== '').map(Number));
 let command = separator === -1 ? [] : argv.slice(separator + 1);
 // A relative path to the app (a CI build) is resolved here: Windows cannot spawn one with forward slashes.
 if (command.length > 0 && /[\\/]/.test(command[0]) && fs.existsSync(command[0])) {
@@ -158,7 +159,7 @@ async function oneRun(index) {
         child.stderr.on('data', (chunk) => {
             const lines = (stderrPartial + chunk).split(/\r?\n/);
             stderrPartial = lines.pop() ?? '';
-            if (traceFirst && index === 0) {
+            if (traceRuns.has(index)) {
                 const at = Math.round(performance.now() - started);
                 for (const line of lines) {
                     if (line.trim() !== '') {
@@ -203,7 +204,7 @@ async function oneRun(index) {
         idleCpuPct: Math.round(idleCpuPct * 100) / 100,
         byProcess: settled.map((p) => ({ name: p.name, pssMB: mb(p.pss), rssMB: mb(p.rss), privateMB: mb(p.priv) })),
     };
-    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
+    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%, page: explorer/editor/terminal at ${Math.round(report.workbenchReadyMs)}/${Math.round(report.editorReadyMs)}/${Math.round(report.terminalReadyMs)} ms${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
     return run;
 }
 
