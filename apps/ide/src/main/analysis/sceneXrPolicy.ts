@@ -34,7 +34,11 @@ export function allowXrPermission(arm: XrArm | null, permission: string, request
 }
 
 /** Why the IDE cannot start an immersive session, for the header and the docs' support matrix. */
-export function unsupportedXrMessage(platform: NodeJS.Platform): string {
+export function unsupportedXrMessage(platform: NodeJS.Platform, shell: 'electron' | 'tauri' = 'electron'): string {
+    if (shell === 'tauri' && platform !== 'win32') {
+        // #483: WKWebView and WebKitGTK have no WebXR at all (R1 spike: navigator.xr absent).
+        return 'This system webview has no WebXR, so the IDE cannot enter the scene in XR itself: open it in a WebXR browser with Open in browser, or on a standalone headset with On a headset.';
+    }
     const common = 'No XR headset is available to the IDE.';
     switch (platform) {
         case 'win32':
@@ -45,3 +49,15 @@ export function unsupportedXrMessage(platform: NodeJS.Platform): string {
             return `${common} Chromium has no headset support on Linux: open the scene on a standalone headset instead.`;
     }
 }
+
+/**
+ * #483: why this IDE can never enter a scene in XR, or null where it can try
+ * (Electron everywhere, as before; Tauri on Windows, whose WebView2 exposes
+ * WebXR). The header then shows no dead Enter XR button.
+ */
+export function inIdeXrUnavailable(shell: 'electron' | 'tauri', platform: NodeJS.Platform): string | null {
+    return shell === 'tauri' && platform !== 'win32' ? unsupportedXrMessage(platform, shell) : null;
+}
+
+/** #483: what the header says once a Tauri scene shows its own Enter XR button. */
+export const ENTER_XR_IN_SCENE_MESSAGE = 'Put on the headset and press Enter XR in the scene: the immersive session starts from a click inside it.';

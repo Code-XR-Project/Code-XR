@@ -1,5 +1,5 @@
-import { sceneKindLabel, type AnalysisKind } from '../shared/analysisKinds.ts';
-import type { SceneShareState, SceneShareStatus } from '../shared/api.ts';
+import { ANALYSIS_KIND_INFO, sceneKindLabel, type AnalysisKind } from '../shared/analysisKinds.ts';
+import type { EnterXrResult, SceneInfo, SceneShareState, SceneShareStatus } from '../shared/api.ts';
 
 /**
  * Pure state of the scene's header (#155): what ran, where it is served, and
@@ -104,4 +104,23 @@ export function analysedFilesLabel(count: number | undefined): string {
         return '';
     }
     return `${Math.round(count).toLocaleString('en')} ${count === 1 ? 'file' : 'files'}`;
+}
+
+/**
+ * #19, #483: whether a scene's Enter XR button shows, and the note it starts
+ * with. A LivePanel is a 2D page: nothing to enter. Where the IDE can never
+ * enter XR (a system webview without WebXR) the button goes and the note says
+ * which paths are left, so no button is dead.
+ */
+export function enterXrState(scene: Pick<SceneInfo, 'kind' | 'xrUnavailable'>): { readonly visible: boolean; readonly note: string } {
+    // Kinds are `<target>-livepanel...`: the mode says it (the old `startsWith('livepanel')` never matched).
+    if (ANALYSIS_KIND_INFO[scene.kind].mode === 'LivePanel') {
+        return { visible: false, note: '' };
+    }
+    return scene.xrUnavailable ? { visible: false, note: scene.xrUnavailable } : { visible: true, note: '' };
+}
+
+/** What the note says after Enter XR answered. */
+export function enterXrNote(result: EnterXrResult): string {
+    return result.ok ? result.message ?? '' : result.message;
 }

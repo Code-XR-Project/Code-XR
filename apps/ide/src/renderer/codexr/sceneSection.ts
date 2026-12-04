@@ -2,7 +2,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi, SceneInfo } from '../../shared/api.ts';
 import type { CodeXrViewApi, SceneModes } from '../../shared/codexr.ts';
 import { el } from '../dom.ts';
-import { analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, shareControls, type ShareAction, type ShareView } from '../sceneHeaderModel.ts';
+import { analysedFilesLabel, analysisKindLabel, displayAddress, enterXrNote, enterXrState, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, shareControls, type ShareAction, type ShareView } from '../sceneHeaderModel.ts';
 import { qrSvg } from '../sceneXrControls.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { modeLabel, modePicker, withActive } from './sceneModel.ts';
@@ -174,8 +174,8 @@ export function createSceneSection(
         files.hidden = files.textContent === '';
         local.textContent = displayAddress(scene.url);
         local.title = scene.url;
-        // A LivePanel is a 2D page: nothing to enter.
-        enter.hidden = scene.kind.startsWith('livepanel');
+        // A LivePanel is a 2D page: nothing to enter (#483: nor where the IDE has no WebXR).
+        enter.hidden = !enterXrState(scene).visible;
     }
 
     mode.addEventListener('change', () => {
@@ -202,7 +202,7 @@ export function createSceneSection(
     enter.addEventListener('click', () => {
         say('');
         enter.disabled = true;
-        api.analysis.enterXr().then((result) => say(result.ok ? '' : result.message), (reason: unknown) => say(ipcErrorMessage(reason)))
+        api.analysis.enterXr().then((result) => say(enterXrNote(result)), (reason: unknown) => say(ipcErrorMessage(reason)))
             .finally(() => {
                 enter.disabled = false;
             });
@@ -265,7 +265,7 @@ export function createSceneSection(
             const changed = scene?.url !== next.url;
             scene = next;
             if (changed) {
-                say('');
+                say(enterXrState(next).note);
                 modes = null;
                 drawModes();
                 headsetOpen = false;

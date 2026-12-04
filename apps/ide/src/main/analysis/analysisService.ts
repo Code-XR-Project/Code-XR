@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, webContents, type WebContents } from '../host/desktop.ts';
+import { BrowserWindow, clipboard, DESKTOP_SHELL, webContents, type WebContents } from '../host/desktop.ts';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
@@ -30,7 +30,7 @@ import { readMetrics, type FileMetrics } from '../agents/tools/analysisQueries.t
 import { computeMetricDelta, type MetricDeltaReport } from './metricDelta.ts';
 import { followRefreshes, waitUntilSettled, type RefreshPort, type SceneUpdatedEvent, type SettleResult } from './sceneRefresh.ts';
 import { closeScene, enterSceneXr, sceneSupportsImmersiveXr, showScene } from './sceneView.ts';
-import { unsupportedXrMessage } from './sceneXrPolicy.ts';
+import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } from './sceneXrPolicy.ts';
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
 import type { SceneEditorTarget } from '../../shared/sceneBridge.ts';
 import { localSceneOrigin, sceneTitle, targetName } from './sceneUrl.ts';
@@ -589,11 +589,11 @@ export class AnalysisService {
             return { ok: false, reason: 'failed', message: 'A LivePanel is a 2D page: analyse in XR to enter a scene.' };
         }
         if (!await sceneSupportsImmersiveXr(win)) {
-            return { ok: false, reason: 'unsupported', message: unsupportedXrMessage(process.platform) };
+            return { ok: false, reason: 'unsupported', message: unsupportedXrMessage(process.platform, DESKTOP_SHELL) };
         }
         try {
-            await enterSceneXr(win);
-            return { ok: true };
+            const entered = await enterSceneXr(win);
+            return entered === 'in-scene' ? { ok: true, message: ENTER_XR_IN_SCENE_MESSAGE } : { ok: true };
         } catch (error) {
             log.error('Entering XR failed', error);
             return { ok: false, reason: 'failed', message: error instanceof Error ? error.message : String(error) };
@@ -759,6 +759,7 @@ export class AnalysisService {
             targetPath: this.ownerTarget,
             files,
             share,
+            xrUnavailable: inIdeXrUnavailable(DESKTOP_SHELL, process.platform) ?? undefined,
         };
         win.webContents.send(IPC_EVENTS.analysisSceneOpened, scene);
         // #173: the Problems panel measures the functions of the folder the scene shows.
