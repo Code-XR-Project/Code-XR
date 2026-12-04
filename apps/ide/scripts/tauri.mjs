@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { IDE_ROOT, bridgeConfig, nodeTargetConfig } from './viteConfigs.mjs';
 
@@ -120,7 +121,8 @@ export function runTauri(args) {
     child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+// fileURLToPath, not URL.pathname: on Windows the latter is /D:/... and never matches argv[1].
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const [command = 'build', ...rest] = process.argv.slice(2);
     const appArgs = rest[0] === '--' ? rest.slice(1) : rest;
     try {

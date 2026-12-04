@@ -36,6 +36,10 @@ const idleSeconds = Number(options['idle-seconds'] ?? 20);
 const folder = path.resolve(options.folder ?? path.join(IDE_ROOT, '..', '..'));
 const label = options.label ?? 'electron';
 let command = separator === -1 ? [] : argv.slice(separator + 1);
+// A relative path to the app (a CI build) is resolved here: Windows cannot spawn one with forward slashes.
+if (command.length > 0 && /[\\/]/.test(command[0]) && fs.existsSync(command[0])) {
+    command[0] = path.resolve(command[0]);
+}
 if (command.length === 0) {
     const { electronBinary, launchFlags } = await import('./electronBinary.mjs');
     command = [electronBinary(), ...launchFlags(), IDE_ROOT];
