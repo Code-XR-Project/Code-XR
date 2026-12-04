@@ -87,6 +87,27 @@ GitHub-hosted runners (`IDE benchmark` workflow, 6 runs, median of the 5 warm on
 
 Memory is compared per OS with the same metric before and after (Linux PSS, Windows private bytes, macOS RSS); RSS counts shared pages once per process, so it is not added across OS.
 
+## 6b. R1 spike results (Tauri 2.13, `apps/ide/spike/tauri-engines`, GitHub runners, 4 Dec 2026)
+
+Verdict: **go on the three OS; no CEF fallback needed.** Every probe passed on every engine.
+
+| Probe | Windows (WebView2 158) | macOS (WKWebView, arm64) | Linux (WebKitGTK 2.52, Xvfb) |
+|---|---|---|---|
+| Monaco + TS / JSON / editor workers | pass, 1.26 s | pass, 0.88 s | pass, 3.7 s |
+| xterm 6 draws rows | pass, 65 ms | pass, 85 ms | pass, 104 ms |
+| pdf.js renders a page | pass, 86 ms | pass, 74 ms | pass, 199 ms |
+| A-Frame + BabiaXR scene (400 animated boxes + chart), second webview | WebGL 2, 58.6 FPS | WebGL 2, 60 FPS | WebGL 2, 23 FPS |
+| Same scene in an iframe | 57 FPS | 50.8 FPS | 23 FPS |
+| `navigator.xr` | present | absent | absent |
+| Spike binary (Rust + 18.6 MB of web assets, compressed) | 6.8 MB | 6.8 MB | 7.3 MB |
+
+Notes:
+- All runners render in software (Windows: Microsoft Basic Render Driver; Linux: Mesa llvmpipe; WebKit masks the renderer as "Apple GPU"), so the FPS figures are lower bounds; the Linux 23 FPS is software rendering on a 4-core VM, not a WebKitGTK limit (29 FPS in the container).
+- WebView2 exposes `navigator.xr`: in-IDE immersive WebXR on Windows may survive the migration; to be tried with a headset in R5.
+- Creating a webview from a synchronous Tauri command deadlocks on Windows: commands that create webviews must be `async`.
+- On the Linux runner the first script ran 34.6 s after spawn (cold WebKitGTK start on the VM; 1.2 s in the container). R2 measures the real IDE's start-up; if it persists, it is investigated there.
+- The second webview (multiwebview, `unstable` feature) works on all three, so the scene keeps its own webview as today.
+
 ## 7. Plan (epic, stories R0-R14)
 
 Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps working at every step (Electron stays until R13).
