@@ -1,0 +1,154 @@
+//! Code-XR IDE: the Tauri 2 desktop shell (stories R2 #480, R3 #481, R4 #482
+//! of epic #477; plan in docs/ide/tauri-migration.md).
+//!
+//! The walking skeleton: this Rust core owns the window, serves the built
+//! renderer at `codexr://app/` (`http://codexr.localhost/` on Windows) with
+//! the IDE's Content-Security-Policy, blocks navigation off the app and new
+//! windows, keeps one instance, and starts the Node sidecar
+//! (`out/sidecar/index.cjs`), which runs the main-process services. Every
+//! `window.codexr` call is the one command `codexr_ipc`, forwarded to the
+//! sidecar; events come back on a Tauri channel per webview
+//! (`codexr_events`). The sidecar asks this core for the desktop: windows,
+//! dialogs, clipboard, opener, trash, theme and the keyring (host.rs).
+
+mod assets;
+mod host;
+mod sidecar;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tauri::ipc::Channel;
+use tauri::{Manager, RunEvent, State, WindowEvent};
+
+use crate::sidecar::Sidecar;
+
+/// Where the IDE's build output is: `CODEXR_IDE_OUT`, or apps/ide/out next to this crate (unpackaged; R12 packages it).
+fn out_dir() -> PathBuf {
+    std::env::var_os("CODEXR_IDE_OUT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out"))
+}
+
+/// A `window.codexr` call: forwarded to the sidecar, which checks the channel
+/// against its allow-list and the page URL against the trusted origins
+/// (`isTrustedIpcCall`), exactly as Electron's main process does.
+#[tauri::command]
+async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, channel: String, args: Vec<Value>) -> Result<Value, String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !assets::is_app_url(&url) {
+        eprintln!("[codexr-ide] Refused IPC {channel} from {url}");
+        return Err("Refused.".into());
+    }
+    sidecar
+        .request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }))
+        .await
+}
+
+/// The bridge registers its event channel once per page load.
+#[tauri::command]
+fn codexr_events(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, channel: Channel<Value>) -> Result<(), String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !assets::is_app_url(&url) {
+        return Err("Refused.".into());
+    }
+    sidecar.events.register(webview.label(), channel);
+    Ok(())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let out = out_dir();
+    let bridge = match std::fs::read_to_string(out.join("bridge").join("index.js")) {
+        Ok(script) => script,
+        Err(error) => {
+            eprintln!("[codexr-ide] The bridge is missing ({}): run `npm run tauri:build` first. {error}", out.join("bridge").display());
+            std::process::exit(1);
+        }
+    };
+    // A benchmark run may start while an IDE is open, as on Electron.
+    let single_instance = !args.iter().any(|arg| arg == "--codexr-bench");
+    let sidecar = Arc::new(Sidecar::new());
+    let shell = Arc::new(host::Shell::new(out.clone(), bridge));
+
+    let mut builder = tauri::Builder::default();
+    if single_instance {
+        let sidecar = sidecar.clone();
+        builder = builder.plugin(tauri_plugin_single_instance::init(move |app, argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            sidecar.notify("app.secondInstance", json!({ "argv": argv }));
+        }));
+    }
+    let app = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(sidecar.clone())
+        .manage(shell.clone())
+        .register_asynchronous_uri_scheme_protocol(assets::APP_SCHEME, {
+            let shell = shell.clone();
+            move |_ctx, request, responder| {
+                let shell = shell.clone();
+                // Off the webview's thread: file reads.
+                std::thread::spawn(move || responder.respond(assets::serve(&shell, &request)));
+            }
+        })
+        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events])
+        .on_window_event({
+            let sidecar = sidecar.clone();
+            let shell = shell.clone();
+            move |window, event| {
+                let label = window.label();
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        // The sidecar decides (unsaved editors, #14), unless it is gone.
+                        if sidecar.is_alive() && !shell.close_allowed(label) {
+                            api.prevent_close();
+                            sidecar.notify("window.event", json!({ "window": label, "event": "close-requested" }));
+                        }
+                    }
+                    WindowEvent::Destroyed => {
+                        sidecar.events.forget(label);
+                        sidecar.notify("window.event", json!({ "window": label, "event": "destroyed" }));
+                    }
+                    WindowEvent::Focused(focused) => {
+                        sidecar.notify("window.event", json!({ "window": label, "event": if *focused { "focus" } else { "blur" } }));
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .setup({
+            let sidecar = sidecar.clone();
+            let out = out.clone();
+            move |app| {
+                sidecar.start(app.handle().clone(), &out, &args)?;
+                Ok(())
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the Code-XR IDE");
+
+    app.run(move |app, event| match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            // The last window closed: the sidecar runs its will-quit work
+            // (terminals, agents, language servers) and asks to exit; it gets
+            // three seconds.
+            if code.is_none() && sidecar.is_alive() && !sidecar.is_exiting() {
+                api.prevent_exit();
+                sidecar.begin_exit();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    app.exit(0);
+                });
+            }
+        }
+        RunEvent::Exit => sidecar.kill(),
+        _ => {}
+    });
+}

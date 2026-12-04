@@ -84,7 +84,13 @@ function install(): void {
 
     const ipc: IpcAdapter = {
         async invoke(channel: string, ...args: unknown[]): Promise<unknown> {
-            const result = await tauriInvoke('codexr_ipc', { channel, args: encodeArgs(args) });
+            let result: unknown;
+            try {
+                result = await tauriInvoke('codexr_ipc', { channel, args: encodeArgs(args) });
+            } catch (error) {
+                // The same message shape as Electron's rejections, which the renderer strips where it shows one.
+                throw new Error(`Error invoking remote method '${channel}': Error: ${error instanceof Error ? error.message : String(error)}`);
+            }
             return decodeValue(result);
         },
         on<T>(channel: string, listener: (payload: T) => void): Unsubscribe {

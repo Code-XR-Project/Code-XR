@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "app",
+  "description": "The IDE's own pages (codexr://app/, http://codexr.localhost/ on Windows) in the main window may call the two IDE commands and nothing else.",
+  "windows": ["main"],
+  "permissions": ["allow-codexr-ipc", "allow-codexr-events"]
+}

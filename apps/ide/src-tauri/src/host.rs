@@ -1,0 +1,319 @@
+//! What the sidecar asks of the desktop (`host.<op>` requests, #482): the
+//! Tauri side of src/sidecar/tauriHost.ts. Windows and webviews, dialogs
+//! (plugin-dialog), clipboard (plugin-clipboard-manager), opening links and
+//! revealing files (plugin-opener), the trash (crate `trash`), the theme and
+//! one key in the OS keyring (crate `keyring`) for the secret store.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+
+use base64::Engine;
+use serde_json::{json, Value};
+use tauri::image::Image;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::assets;
+use crate::sidecar::Sidecar;
+
+/// What the shell knows beside the sidecar: where the build is, the bridge script, the CSP.
+pub struct Shell {
+    out: PathBuf,
+    bridge: String,
+    csp: RwLock<String>,
+    closing: Mutex<HashSet<String>>,
+}
+
+impl Shell {
+    pub fn new(out: PathBuf, bridge: String) -> Self {
+        // Until the sidecar opens the window with the IDE's policy, nothing loads.
+        Self { out, bridge, csp: RwLock::new("default-src 'none'".into()), closing: Mutex::new(HashSet::new()) }
+    }
+
+    pub fn renderer_dir(&self) -> PathBuf {
+        self.out.join("renderer")
+    }
+
+    pub fn csp(&self) -> String {
+        self.csp.read().unwrap().clone()
+    }
+
+    /// A window the sidecar destroys closes without asking it again.
+    pub fn close_allowed(&self, label: &str) -> bool {
+        self.closing.lock().unwrap().contains(label)
+    }
+}
+
+fn str_param<'a>(params: &'a Value, key: &str) -> Option<&'a str> {
+    params.get(key).and_then(Value::as_str)
+}
+
+fn required<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
+    str_param(params, key).ok_or_else(|| format!("missing {key}"))
+}
+
+fn window_of(app: &AppHandle, params: &Value) -> Result<WebviewWindow, String> {
+    let label = required(params, "window")?;
+    app.get_webview_window(label).ok_or_else(|| format!("no window {label}"))
+}
+
+/// The Code-XR logo, the file the extension uses as its icon (as Electron's window.ts does).
+fn window_icon(shell: &Shell) -> Option<Image<'static>> {
+    let file = shell.out.join("..").join("..").join("vscode-extension").join("resources").join("icon.png");
+    Image::from_path(file).ok()
+}
+
+pub fn show_fatal(app: &AppHandle, message: &str) {
+    app.dialog()
+        .message(message)
+        .title("Code-XR")
+        .kind(MessageDialogKind::Error)
+        .buttons(MessageDialogButtons::Ok)
+        .blocking_show();
+}
+
+pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value) -> Result<Value, String> {
+    let shell = app.state::<Arc<Shell>>().inner().clone();
+    match op {
+        "window.create" => create_window(app, &shell, sidecar, params),
+        "window.navigate" => {
+            let url: Url = required(params, "url")?.parse().map_err(|error| format!("bad url: {error}"))?;
+            if !assets::is_app_url(&url) {
+                return Err(format!("Refused to load {url}: not the app."));
+            }
+            window_of(app, params)?.navigate(url).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "window.focus" => {
+            let window = window_of(app, params)?;
+            let _ = window.unminimize();
+            window.set_focus().map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "window.show" => {
+            window_of(app, params)?.show().map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "window.setTitle" => {
+            window_of(app, params)?.set_title(required(params, "title")?).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "window.close" | "window.destroy" => {
+            let window = window_of(app, params)?;
+            shell.closing.lock().unwrap().insert(window.label().to_string());
+            window.destroy().map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "dialog.open" => open_dialog(app, params),
+        "dialog.save" => save_dialog(app, params),
+        "dialog.message" => message_dialog(app, params),
+        "clipboard.writeText" => {
+            app.clipboard().write_text(required(params, "text")?.to_string()).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "clipboard.readText" => Ok(Value::String(app.clipboard().read_text().unwrap_or_default())),
+        "shell.openExternal" => {
+            let url = required(params, "url")?;
+            let scheme = Url::parse(url).map(|parsed| parsed.scheme().to_string()).unwrap_or_default();
+            if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
+                return Err("Only http, https and mailto links open outside the IDE.".into());
+            }
+            app.opener().open_url(url, None::<&str>).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "shell.showItemInFolder" => {
+            app.opener().reveal_item_in_dir(required(params, "path")?).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "shell.openPath" => {
+            app.opener().open_path(required(params, "path")?, None::<&str>).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "shell.trashItem" => {
+            trash::delete(required(params, "path")?).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "theme.set" => {
+            let theme = match str_param(params, "theme") {
+                Some("dark") => Some(Theme::Dark),
+                Some("light") => Some(Theme::Light),
+                _ => None,
+            };
+            app.set_theme(theme);
+            let dark = app.get_webview_window("main").and_then(|window| window.theme().ok()).map(|theme| theme == Theme::Dark);
+            Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
+        }
+        "secrets.masterKey" => master_key(),
+        "app.exit" => {
+            let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
+            sidecar.begin_exit();
+            app.exit(code);
+            Ok(Value::Null)
+        }
+        "app.info" => Ok(json!({
+            "version": app.package_info().version.to_string(),
+            "tauri": tauri::VERSION,
+            "webview": tauri::webview_version().unwrap_or_default(),
+        })),
+        _ => Err(format!("Unknown host operation {op}.")),
+    }
+}
+
+fn create_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &Value) -> Result<Value, String> {
+    let label = required(params, "window")?.to_string();
+    let url: Url = required(params, "url")?.parse().map_err(|error| format!("bad url: {error}"))?;
+    if !assets::is_app_url(&url) {
+        return Err(format!("Refused to open {url}: not the app."));
+    }
+    if let Some(csp) = str_param(params, "csp") {
+        *shell.csp.write().unwrap() = csp.to_string();
+    }
+    let number = |key: &str, fallback: f64| params.get(key).and_then(Value::as_f64).unwrap_or(fallback);
+    let loads = sidecar.clone();
+    let load_label = label.clone();
+    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::CustomProtocol(url))
+        .title(str_param(params, "title").unwrap_or("Code-XR"))
+        .inner_size(number("width", 1280.0), number("height", 800.0))
+        .min_inner_size(number("minWidth", 640.0), number("minHeight", 400.0))
+        .visible(params.get("show").and_then(Value::as_bool).unwrap_or(true))
+        // window.codexr, before the page's own scripts (src/bridge, built to out/bridge/index.js).
+        .initialization_script(shell.bridge.clone())
+        // Navigation stays inside the app; everything else is refused, as on Electron (hardening.ts).
+        .on_navigation(|url| {
+            let allowed = assets::is_app_url(url);
+            if !allowed {
+                eprintln!("[codexr-ide] Blocked navigation to {url}");
+            }
+            allowed
+        })
+        .on_new_window(|url, _features| {
+            eprintln!("[codexr-ide] Blocked a new window for {url}");
+            NewWindowResponse::Deny
+        })
+        .on_page_load(move |webview, payload| {
+            if payload.event() == PageLoadEvent::Finished && assets::is_app_url(payload.url()) {
+                loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
+            }
+            let _ = webview;
+        });
+    if let Some(icon) = window_icon(shell) {
+        builder = builder.icon(icon).map_err(|error| error.to_string())?;
+    }
+    let window = builder.build().map_err(|error| error.to_string())?;
+    let _ = window.set_min_size(Some(LogicalSize::new(number("minWidth", 640.0), number("minHeight", 400.0))));
+    Ok(Value::Null)
+}
+
+fn parent_dialog<R: tauri::Runtime>(app: &AppHandle<R>, params: &Value) -> Option<WebviewWindow<R>> {
+    str_param(params, "window").and_then(|label| app.get_webview_window(label))
+}
+
+fn with_filters(mut dialog: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>, params: &Value) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    if let Some(filters) = params.get("filters").and_then(Value::as_array) {
+        for filter in filters {
+            let name = filter.get("name").and_then(Value::as_str).unwrap_or("");
+            let extensions: Vec<&str> = filter.get("extensions").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            if !extensions.is_empty() && !extensions.contains(&"*") {
+                dialog = dialog.add_filter(name, &extensions);
+            }
+        }
+    }
+    if let Some(title) = str_param(params, "title") {
+        dialog = dialog.set_title(title);
+    }
+    dialog
+}
+
+fn path_value(path: tauri_plugin_dialog::FilePath) -> Option<Value> {
+    path.into_path().ok().map(|path| Value::String(path.to_string_lossy().into_owned()))
+}
+
+fn open_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
+    let mut dialog = with_filters(app.dialog().file(), params);
+    if let Some(window) = parent_dialog(app, params) {
+        dialog = dialog.set_parent(&window);
+    }
+    if let Some(default) = str_param(params, "defaultPath") {
+        dialog = dialog.set_directory(default);
+    }
+    let directory = params.get("directory").and_then(Value::as_bool).unwrap_or(false);
+    let multiple = params.get("multiple").and_then(Value::as_bool).unwrap_or(false);
+    let picked: Vec<tauri_plugin_dialog::FilePath> = match (directory, multiple) {
+        (true, true) => dialog.blocking_pick_folders().unwrap_or_default(),
+        (true, false) => dialog.blocking_pick_folder().into_iter().collect(),
+        (false, true) => dialog.blocking_pick_files().unwrap_or_default(),
+        (false, false) => dialog.blocking_pick_file().into_iter().collect(),
+    };
+    Ok(Value::Array(picked.into_iter().filter_map(path_value).collect()))
+}
+
+fn save_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
+    let mut dialog = with_filters(app.dialog().file(), params);
+    if let Some(window) = parent_dialog(app, params) {
+        dialog = dialog.set_parent(&window);
+    }
+    if let Some(default) = str_param(params, "defaultPath") {
+        let default = PathBuf::from(default);
+        if let Some(parent) = default.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            dialog = dialog.set_directory(parent);
+        }
+        if let Some(name) = default.file_name() {
+            dialog = dialog.set_file_name(name.to_string_lossy());
+        }
+    }
+    Ok(dialog.blocking_save_file().and_then(path_value).unwrap_or(Value::Null))
+}
+
+/// Up to three buttons (plugin-dialog's limit; more is R9). Answers the index of the button pressed.
+fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
+    let buttons: Vec<String> = params.get("buttons").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let cancel = params.get("cancelId").and_then(Value::as_u64).unwrap_or(0);
+    let kind = match str_param(params, "kind") {
+        Some("error") => MessageDialogKind::Error,
+        Some("warning") | Some("question") => MessageDialogKind::Warning,
+        _ => MessageDialogKind::Info,
+    };
+    let message = match str_param(params, "detail") {
+        Some(detail) if !detail.is_empty() => format!("{}\n\n{detail}", required(params, "message")?),
+        _ => required(params, "message")?.to_string(),
+    };
+    let choices = match buttons.as_slice() {
+        [] => MessageDialogButtons::Ok,
+        [ok] => MessageDialogButtons::OkCustom(ok.clone()),
+        [ok, cancel] => MessageDialogButtons::OkCancelCustom(ok.clone(), cancel.clone()),
+        [yes, no, cancel] => MessageDialogButtons::YesNoCancelCustom(yes.clone(), no.clone(), cancel.clone()),
+        _ => return Err("Dialogs with more than three buttons are not yet on Tauri (R9).".into()),
+    };
+    let mut dialog = app.dialog().message(message).title(str_param(params, "title").unwrap_or("Code-XR")).kind(kind).buttons(choices);
+    if let Some(window) = parent_dialog(app, params) {
+        dialog = dialog.parent(&window);
+    }
+    let index = match dialog.blocking_show_with_result() {
+        MessageDialogResult::Custom(label) => buttons.iter().position(|button| *button == label).map(|i| i as u64).unwrap_or(cancel),
+        MessageDialogResult::Ok | MessageDialogResult::Yes => 0,
+        MessageDialogResult::No => 1,
+        MessageDialogResult::Cancel => cancel,
+    };
+    Ok(Value::from(index))
+}
+
+/// The secret store's key: 32 random bytes kept in the OS keyring, created on first use.
+fn master_key() -> Result<Value, String> {
+    let entry = keyring::Entry::new("Code-XR IDE", "secret-store-key").map_err(|error| error.to_string())?;
+    let key = match entry.get_password() {
+        Ok(key) => key,
+        Err(keyring::Error::NoEntry) => {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).map_err(|error| error.to_string())?;
+            let key = base64::engine::general_purpose::STANDARD.encode(bytes);
+            entry.set_password(&key).map_err(|error| error.to_string())?;
+            key
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    Ok(json!({ "key": key, "backend": "keyring" }))
+}

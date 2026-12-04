@@ -1,0 +1,291 @@
+//! The Node sidecar (#482): started with the app, killed with it, spoken to
+//! in JSON-RPC 2.0 over stdio, one JSON message per line.
+//!
+//! Core to sidecar: `ipc.invoke` (requests), `window.event`,
+//! `app.secondInstance` (notifications). Sidecar to core: `webview.send`
+//! (notifications, delivered on the webview's event channel) and `host.<op>`
+//! (requests, answered by host.rs). The sidecar logs to stderr only; lines
+//! that start with `CODEXR_` (the benchmark's and smoke run's result lines)
+//! are passed to this process's stdout, everything else to its stderr.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tauri::ipc::Channel;
+use tauri::AppHandle;
+use tokio::sync::oneshot;
+
+use crate::host;
+
+type Pending = HashMap<u64, oneshot::Sender<Result<Value, String>>>;
+
+/// Events for each webview: delivered on the channel its page registered,
+/// or queued until it does (the page subscribes as it loads).
+pub struct Events {
+    channels: Mutex<HashMap<String, Channel<Value>>>,
+    queued: Mutex<HashMap<String, Vec<Value>>>,
+}
+
+const MAX_QUEUED: usize = 2000;
+
+impl Events {
+    fn new() -> Self {
+        Self { channels: Mutex::new(HashMap::new()), queued: Mutex::new(HashMap::new()) }
+    }
+
+    pub fn register(&self, label: &str, channel: Channel<Value>) {
+        let queued = self.queued.lock().unwrap().remove(label).unwrap_or_default();
+        for message in queued {
+            let _ = channel.send(message);
+        }
+        self.channels.lock().unwrap().insert(label.to_string(), channel);
+    }
+
+    pub fn forget(&self, label: &str) {
+        self.channels.lock().unwrap().remove(label);
+        self.queued.lock().unwrap().remove(label);
+    }
+
+    fn deliver(&self, label: &str, message: Value) {
+        if let Some(channel) = self.channels.lock().unwrap().get(label) {
+            let _ = channel.send(message);
+            return;
+        }
+        let mut queued = self.queued.lock().unwrap();
+        let list = queued.entry(label.to_string()).or_default();
+        if list.len() < MAX_QUEUED {
+            list.push(message);
+        }
+    }
+}
+
+pub struct Sidecar {
+    stdin: Mutex<Option<ChildStdin>>,
+    child: Mutex<Option<Child>>,
+    pending: Mutex<Pending>,
+    next_id: AtomicU64,
+    alive: AtomicBool,
+    exiting: AtomicBool,
+    pub events: Events,
+}
+
+/// The Node to run the sidecar on: `CODEXR_NODE`, else `node` from PATH (R12 bundles one as externalBin).
+fn node_command() -> String {
+    std::env::var("CODEXR_NODE").unwrap_or_else(|_| "node".to_string())
+}
+
+impl Sidecar {
+    pub fn new() -> Self {
+        Self {
+            stdin: Mutex::new(None),
+            child: Mutex::new(None),
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            alive: AtomicBool::new(false),
+            exiting: AtomicBool::new(false),
+            events: Events::new(),
+        }
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::SeqCst)
+    }
+
+    pub fn is_exiting(&self) -> bool {
+        self.exiting.load(Ordering::SeqCst)
+    }
+
+    pub fn begin_exit(&self) {
+        self.exiting.store(true, Ordering::SeqCst);
+    }
+
+    /// Starts `node out/sidecar/index.cjs <args>` (or `CODEXR_SIDECAR`) and the threads that serve it.
+    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, out: &Path, args: &[String]) -> Result<(), String> {
+        let script = std::env::var_os("CODEXR_SIDECAR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| out.join("sidecar").join("index.cjs"));
+        if !script.is_file() {
+            return Err(format!("The sidecar is missing ({}): run `npm run tauri:build` first.", script.display()));
+        }
+        let node = node_command();
+        let mut child = Command::new(&node)
+            .arg(&script)
+            .args(args)
+            .env("CODEXR_TAURI", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| format!("Could not start the Node sidecar with `{node}`: {error}. Set CODEXR_NODE to a Node.js 24 binary."))?;
+        let stdout = child.stdout.take().ok_or("no sidecar stdout")?;
+        let stderr = child.stderr.take().ok_or("no sidecar stderr")?;
+        *self.stdin.lock().unwrap() = child.stdin.take();
+        *self.child.lock().unwrap() = Some(child);
+        self.alive.store(true, Ordering::SeqCst);
+
+        // The sidecar's logs, and the result lines harnesses read from stdout.
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if line.starts_with("CODEXR_") {
+                    let mut out = std::io::stdout().lock();
+                    let _ = writeln!(out, "{line}");
+                    let _ = out.flush();
+                } else {
+                    eprintln!("{line}");
+                }
+            }
+        });
+
+        // The protocol.
+        {
+            let this = self.clone();
+            let app = app.clone();
+            std::thread::spawn(move || {
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    if line.trim().is_empty() {
+                        continue;
+                    }
+                    match serde_json::from_str::<Value>(&line) {
+                        Ok(message) => this.receive(&app, message),
+                        Err(error) => eprintln!("[codexr-ide] Sidecar sent a line that is not JSON ({error}): {}", line.chars().take(200).collect::<String>()),
+                    }
+                }
+            });
+        }
+
+        // Supervision: a sidecar that dies while the app runs ends the app, with a message.
+        {
+            let this = self.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_millis(200));
+                let status = match this.child.lock().unwrap().as_mut() {
+                    Some(child) => child.try_wait(),
+                    None => return,
+                };
+                match status {
+                    Ok(None) => continue,
+                    Ok(Some(status)) => {
+                        this.died();
+                        if !this.is_exiting() {
+                            eprintln!("[codexr-ide] The Node sidecar exited unexpectedly ({status}).");
+                            host::show_fatal(&app, &format!("The Code-XR IDE's Node process stopped ({status}). The IDE will close; its log is in the terminal that started it."));
+                            app.exit(1);
+                        }
+                        return;
+                    }
+                    Err(error) => {
+                        eprintln!("[codexr-ide] Cannot watch the sidecar: {error}");
+                        return;
+                    }
+                }
+            });
+        }
+        Ok(())
+    }
+
+    fn died(&self) {
+        self.alive.store(false, Ordering::SeqCst);
+        *self.stdin.lock().unwrap() = None;
+        for (_, waiter) in self.pending.lock().unwrap().drain() {
+            let _ = waiter.send(Err("The IDE's Node process is gone.".into()));
+        }
+    }
+
+    pub fn kill(&self) {
+        self.exiting.store(true, Ordering::SeqCst);
+        *self.stdin.lock().unwrap() = None;
+        if let Some(child) = self.child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.alive.store(false, Ordering::SeqCst);
+    }
+
+    fn write(&self, message: &Value) -> Result<(), String> {
+        let mut line = serde_json::to_string(message).map_err(|error| error.to_string())?;
+        line.push('\n');
+        let mut stdin = self.stdin.lock().unwrap();
+        let writer = stdin.as_mut().ok_or("The IDE's Node process is not running.")?;
+        writer.write_all(line.as_bytes()).and_then(|_| writer.flush()).map_err(|error| error.to_string())
+    }
+
+    pub fn notify(&self, method: &str, params: Value) {
+        if self.is_alive() {
+            if let Err(error) = self.write(&json!({ "jsonrpc": "2.0", "method": method, "params": params })) {
+                eprintln!("[codexr-ide] Could not notify the sidecar ({method}): {error}");
+            }
+        }
+    }
+
+    pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (sender, receiver) = oneshot::channel();
+        self.pending.lock().unwrap().insert(id, sender);
+        if let Err(error) = self.write(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })) {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(error);
+        }
+        receiver.await.unwrap_or_else(|_| Err("The IDE's Node process is gone.".into()))
+    }
+
+    fn respond(&self, id: Value, result: Result<Value, String>) {
+        let message = match result {
+            Ok(value) => json!({ "jsonrpc": "2.0", "id": id, "result": value }),
+            Err(message) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": message } }),
+        };
+        if let Err(error) = self.write(&message) {
+            eprintln!("[codexr-ide] Could not answer the sidecar: {error}");
+        }
+    }
+
+    fn receive(self: &std::sync::Arc<Self>, app: &AppHandle, message: Value) {
+        if let Some(method) = message.get("method").and_then(Value::as_str) {
+            let params = message.get("params").cloned().unwrap_or(Value::Null);
+            if method == "webview.send" {
+                let label = params.get("window").and_then(Value::as_str).unwrap_or_default().to_string();
+                let channel = params.get("channel").cloned().unwrap_or(Value::Null);
+                let payload = params.get("payload").cloned().unwrap_or(Value::Null);
+                self.events.deliver(&label, json!({ "channel": channel, "payload": payload }));
+                return;
+            }
+            let Some(op) = method.strip_prefix("host.") else {
+                eprintln!("[codexr-ide] Unknown sidecar method {method}");
+                return;
+            };
+            let id = message.get("id").cloned().filter(|id| !id.is_null());
+            let op = op.to_string();
+            let this = self.clone();
+            let app = app.clone();
+            // Host operations may block (dialogs): each runs on its own thread.
+            std::thread::spawn(move || {
+                let result = host::handle(&app, &this, &op, &params);
+                match id {
+                    Some(id) => this.respond(id, result),
+                    None => {
+                        if let Err(error) = result {
+                            eprintln!("[codexr-ide] host.{op} failed: {error}");
+                        }
+                    }
+                }
+            });
+            return;
+        }
+        let Some(id) = message.get("id").and_then(Value::as_u64) else {
+            return;
+        };
+        let Some(waiter) = self.pending.lock().unwrap().remove(&id) else {
+            return;
+        };
+        let result = match message.get("error") {
+            Some(error) => Err(error.get("message").and_then(Value::as_str).unwrap_or("Sidecar error.").to_string()),
+            None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
+        };
+        let _ = waiter.send(result);
+    }
+}
