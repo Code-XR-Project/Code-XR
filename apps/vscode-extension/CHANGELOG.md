@@ -115,6 +115,12 @@
   - One room connection per page (pages used to open about fifteen).
   - Project evolution: people seeking at the same time end on the same frame. A chart mapping change made while you play the movie is applied when you pause.
   - Avatars no longer flicker between two views of the same person and turn the short way round.
+- **Smoother XR scenes, especially Agent Flow.**
+  - The render budget follows the headset's own frame loop, so it keeps adapting inside VR (Meta Browser stops the page's frame loop there).
+  - XR scenes render both eyes in one pass (multiview) where the headset supports it.
+  - Agent Flow compiles its shaders when a session opens, instead of stalling mid-replay the first time an effect appears.
+  - Agent Flow draws the controller panel and timeline texts in one call (79 text meshes to 6), creates about half the garbage per frame and no longer draws transparent double-sided parts twice.
+  - `npm run bench:xr` measures the scene (draw calls, shader compiles, frame time, garbage) and compares it with an earlier run.
 
 #### Removed
 
