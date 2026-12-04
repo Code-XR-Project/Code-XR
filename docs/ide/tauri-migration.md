@@ -1,6 +1,6 @@
 # Migrating the Code-XR IDE from Electron to Tauri 2 (Rust)
 
-Status: **proposal, awaiting Adrián's go-ahead** (4 Dec 2026). Branch `claude/project-thread-urap9o`, PRs to `ide`.
+Status: **approved** (Adrián, 4 Dec 2026: Tauri 2 + a minimal Node sidecar). Epic #477, stories R0-R14 = #478-#492. Branch `claude/project-thread-urap9o`, PRs to `ide`.
 Supersedes, once accepted, ADR 0001's "Also discarded: a native shell (e.g. Tauri / Rust)" (a new ADR 0004 records it) and amends ADR 0002 (the extension host no longer runs on `ELECTRON_RUN_AS_NODE`).
 
 ## 1. Goal
@@ -73,7 +73,19 @@ Linux x64 (container, 4 cores, 16 GB, Xvfb, software GL), median of 5 warm runs,
 | AppImage / .deb | 133.6 MB / 107.3 MB |
 | Installed | 324 MB (Electron runtime ~265 MB, IDE ~52 MB, Code-XR resources 8 MB) |
 
-Windows and macOS: from the `IDE benchmark` workflow (filled in when it finishes).
+GitHub-hosted runners (`IDE benchmark` workflow, 6 runs, median of the 5 warm ones; the first run is the cold start):
+
+| Metric | Linux (ubuntu-latest, Xvfb) | Windows (windows-latest) | macOS (macos-latest, arm64) |
+|---|---|---|---|
+| Spawn to usable, warm | 761 ms | 1,681 ms | 986 ms |
+| Spawn to usable, cold (first run) | 6,423 ms | 4,744 ms | 2,290 ms |
+| CPU time to get there | 1,320 ms | 2,891 ms | 1,610 ms |
+| Memory, whole tree | PSS 460 MB (RSS 932 MB), 8 processes | private 276 MB (working set 475 MB), 7 processes | RSS 575 MB, 5 processes |
+| Idle CPU (20 s) | 2.7 % | 3.2 % | 3.8 % |
+| Installer | AppImage 133.6 MB, .deb 108.1 MB | NSIS 129.2 MB | .dmg 127.9 MB |
+| Installed | 324 MB | 414 MB | 307 MB |
+
+Memory is compared per OS with the same metric before and after (Linux PSS, Windows private bytes, macOS RSS); RSS counts shared pages once per process, so it is not added across OS.
 
 ## 7. Plan (epic, stories R0-R14)
 
@@ -81,20 +93,20 @@ Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps workin
 
 | # | Story | Done when |
 |---|---|---|
-| R0 | ADR 0004 + baseline benchmark | ADR merged; Electron numbers on 3 OS recorded |
-| R1 | Feasibility spike (go / no-go) | A Tauri window runs the real renderer (Monaco, xterm, pdf.js) and an A-Frame scene on WebView2, WKWebView and WebKitGTK in CI; first Tauri numbers; decision on Linux engine |
-| R2 | Tauri shell | `src-tauri` app: `codexr://` protocol, CSP, capabilities, menus, single instance, dev server workflow |
-| R3 | Bridge | `window.codexr` over invoke/Channel, frozen; contract test api.ts to Rust/sidecar |
-| R4 | Node sidecar + bundled Node | main-process Node code behind `DesktopHost`, JSON-RPC stdio, Node as `externalBin`; extension host, TS server, MCP and ACP agents run on it |
-| R5 | Scene view | second webview, scene bridge, offline libraries from the local server, XR permission, honest Enter XR |
-| R6 | Extension webviews | per-extension origins on loopback, postMessage bridge, compat run unchanged |
-| R7 | Rust: workspace + terminal | fs, watcher (`notify`), search (`ignore` + grep crates), trash, terminal (`portable-pty`), with Rust tests |
-| R8 | Rust: Git, worktrees, checkpoints, tasks, debug, LSP router, settings/trust/keybindings, updates, extension install | each subsystem ported with its tests, sidecar route removed |
-| R9 | Native UI pieces | dialogs with many buttons, screen picker, clipboard, About, renderer fixes for WebKit |
-| R10 | Data migration | settings, recent folders, layout/tabs, secrets moved from the Electron profile once |
-| R11 | Tests and CI | renderer-side smoke on 3 OS, vsix-in-ide, `cargo test` + clippy, bench job for both shells |
-| R12 | Packaging | Tauri bundler: AppImage, .deb, NSIS (WebView2 bootstrapper), .dmg; ide-release.yml |
-| R13 | Remove Electron | no `electron`/`electron-builder`/preload/Playwright `_electron` left; grep gate in CI |
-| R14 | Final benchmark + report + manual test guide | before/after table on 3 OS; guide for Adrián |
+| R0 (#478) | ADR 0004 + baseline benchmark | ADR merged; Electron numbers on 3 OS recorded |
+| R1 (#479) | Feasibility spike (go / no-go) | A Tauri window runs the real renderer (Monaco, xterm, pdf.js) and an A-Frame scene on WebView2, WKWebView and WebKitGTK in CI; first Tauri numbers; decision on Linux engine |
+| R2 (#480) | Tauri shell | `src-tauri` app: `codexr://` protocol, CSP, capabilities, menus, single instance, dev server workflow |
+| R3 (#481) | Bridge | `window.codexr` over invoke/Channel, frozen; contract test api.ts to Rust/sidecar |
+| R4 (#482) | Node sidecar + bundled Node | main-process Node code behind `DesktopHost`, JSON-RPC stdio, Node as `externalBin`; extension host, TS server, MCP and ACP agents run on it |
+| R5 (#483) | Scene view | second webview, scene bridge, offline libraries from the local server, XR permission, honest Enter XR |
+| R6 (#484) | Extension webviews | per-extension origins on loopback, postMessage bridge, compat run unchanged |
+| R7 (#485) | Rust: workspace + terminal | fs, watcher (`notify`), search (`ignore` + grep crates), trash, terminal (`portable-pty`), with Rust tests |
+| R8 (#486) | Rust: Git, worktrees, checkpoints, tasks, debug, LSP router, settings/trust/keybindings, updates, extension install | each subsystem ported with its tests, sidecar route removed |
+| R9 (#487) | Native UI pieces | dialogs with many buttons, screen picker, clipboard, About, renderer fixes for WebKit |
+| R10 (#488) | Data migration | settings, recent folders, layout/tabs, secrets moved from the Electron profile once |
+| R11 (#489) | Tests and CI | renderer-side smoke on 3 OS, vsix-in-ide, `cargo test` + clippy, bench job for both shells |
+| R12 (#490) | Packaging | Tauri bundler: AppImage, .deb, NSIS (WebView2 bootstrapper), .dmg; ide-release.yml |
+| R13 (#491) | Remove Electron | no `electron`/`electron-builder`/preload/Playwright `_electron` left; grep gate in CI |
+| R14 (#492) | Final benchmark + report + manual test guide | before/after table on 3 OS; guide for Adrián |
 
 Parity is checked against the existing smoke probes, the 1,200 unit tests (Node ones kept for the sidecar, Rust ones for ported code) and the manual test guide.
