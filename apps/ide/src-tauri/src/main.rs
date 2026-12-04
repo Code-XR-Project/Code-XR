@@ -54,12 +54,15 @@ async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, c
         eprintln!("[codexr-ide] Refused IPC {channel} from {url}");
         return Err("Refused.".into());
     }
-    if std::env::var_os("CODEXR_IPC_TRACE").is_some() {
-        eprintln!("[codexr-ide] ipc {channel}");
-    }
-    sidecar
+    trace(format_args!("ipc {channel}"));
+    let result = sidecar
         .request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }))
-        .await
+        .await;
+    match &result {
+        Ok(value) => trace(format_args!("ipc {channel} answered ({} bytes)", value.to_string().len())),
+        Err(error) => trace(format_args!("ipc {channel} failed: {error}")),
+    }
+    result
 }
 
 /// The page's uncaught errors and console errors (forwarded by the bridge), on the

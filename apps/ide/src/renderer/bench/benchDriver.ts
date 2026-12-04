@@ -33,7 +33,7 @@ async function runBench(hooks: BenchHooks): Promise<void> {
         failures.push(`${name} not ready after ${STEP_TIMEOUT_MS / 1000}s`);
         // On the shell's log at once: a run that never reports still says where it stopped.
         const explorer = document.querySelector('[data-testid="explorer-tree"]');
-        console.error(`[codexr bench] ${name} not ready after ${STEP_TIMEOUT_MS / 1000}s; explorer: ${explorer ? (explorer.textContent ?? '').slice(0, 300) : 'absent'}`);
+        console.error(`[codexr bench] ${name} not ready after ${STEP_TIMEOUT_MS / 1000}s; explorer: ${explorer ? `${explorer.childElementCount} children, rows ${[...explorer.querySelectorAll<HTMLElement>('[data-path]')].map((row) => row.dataset['path']).slice(0, 15).join(', ')}` : 'absent'}; page: ${(document.body.innerText ?? '').replace(/\s+/g, ' ').slice(0, 600)}`);
         return -1;
     };
     const explorerRow = (): HTMLElement | null => document.querySelector(`[data-testid="explorer-tree"] [data-path="${BENCH_FILE}"]`);
