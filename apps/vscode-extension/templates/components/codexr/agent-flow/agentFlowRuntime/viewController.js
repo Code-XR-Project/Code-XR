@@ -8,6 +8,7 @@
 
   function registerComponent() {
     registerCityComponent();
+    registerTextBatchComponent();
     var aframe = root.AFRAME;
     if (!aframe?.registerComponent || aframe.components?.[COMPONENT]) { return; }
     aframe.registerComponent(COMPONENT, {

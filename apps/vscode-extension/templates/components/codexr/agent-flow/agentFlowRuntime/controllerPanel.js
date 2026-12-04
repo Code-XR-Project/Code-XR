@@ -154,7 +154,8 @@
   }
 
   function buildPanelContent() {
-    var panel = entity('a-entity', { position: '0 0 0.04' });
+    // Every label of the panel in one draw call (#473).
+    var panel = entity('a-entity', { position: '0 0 0.04', 'codexr-text-batch': '' });
     panel.appendChild(text('Agent sessions', PANEL.left + ' ' + PANEL.sectionY + ' 0.02', 2.6, '#a7f3d0', 'left', 30));
     refs.refreshButton = panelButton('Refresh', 1.55, PANEL.sectionY, 1.2, requestSources);
     refs.closeButton = panelButton('Close', 2.5, PANEL.sectionY, 0.62, closeSession, '#7f1d1d');
