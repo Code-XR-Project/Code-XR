@@ -192,7 +192,8 @@ async function main() {
         output.spawnToFirstScriptMs = output.spawnToResultMs - (page.pageMs - page.firstScriptMs);
     }
     fs.writeFileSync(OUT, `${JSON.stringify(output, null, 2)}\n`);
-    console.log(`binary ${output.binaryMB} MB, spawn to result ${output.spawnToResultMs} ms, exit ${output.exitCode}; written to ${OUT}`);
+    console.log(JSON.stringify(output, null, 2));
+console.log(`binary ${output.binaryMB} MB, spawn to result ${output.spawnToResultMs} ms, exit ${output.exitCode}; written to ${OUT}`);
     process.exit(output.spike ? (run1.exitCode ?? 3) : 3);
 }
 

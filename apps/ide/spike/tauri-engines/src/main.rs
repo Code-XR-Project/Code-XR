@@ -97,6 +97,12 @@ fn scene_report(state: State<'_, Spike>, result: Value) {
     *state.scene.lock().unwrap() = Some(result);
 }
 
+/// Progress from the page, so a run that never reports shows how far it got.
+#[tauri::command]
+fn progress(step: String) {
+    eprintln!("[spike] page: {step}");
+}
+
 #[tauri::command]
 fn take_scene(state: State<'_, Spike>) -> Option<Value> {
     state.scene.lock().unwrap().take()
@@ -131,17 +137,19 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol("codexr", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_string();
+            eprintln!("[spike] scheme request {}", request.uri());
             // Off the webview's thread, as the IDE's handler would be (file reads, archives).
             std::thread::spawn(move || responder.respond(serve(&app, &path)));
         })
-        .invoke_handler(tauri::generate_handler![open_scene_webview, close_scene_webview, scene_report, take_scene, report])
+        .invoke_handler(tauri::generate_handler![progress, open_scene_webview, close_scene_webview, scene_report, take_scene, report])
         .setup(|app| {
             let window = WindowBuilder::new(app, "main")
                 .title("Code-XR Tauri spike")
                 .inner_size(WIDTH, HEIGHT)
                 .build()?;
             window.add_child(
-                WebviewBuilder::new("main", page_url("index.html")),
+                WebviewBuilder::new("main", page_url("index.html"))
+                    .on_page_load(|webview, payload| eprintln!("[spike] page load {:?} {} ({})", payload.event(), payload.url(), webview.label())),
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(WIDTH, HEIGHT),
             )?;

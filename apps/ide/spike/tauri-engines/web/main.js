@@ -19,6 +19,9 @@ window.addEventListener('error', (event) => result.errors.push(`error: ${event.m
 window.addEventListener('unhandledrejection', (event) => result.errors.push(`unhandledrejection: ${String(event.reason && (event.reason.stack || event.reason))}`));
 
 function invoke(cmd, args) {
+    if (!window.__TAURI_INTERNALS__) {
+        return Promise.reject(new Error('no Tauri IPC in this page'));
+    }
     return window.__TAURI_INTERNALS__.invoke(cmd, args);
 }
 
@@ -45,6 +48,7 @@ async function waitFor(check, ms, what) {
 }
 
 async function probe(name, fn, ms = 20000) {
+    invoke('progress', { step: `start ${name}` }).catch(() => {});
     const started = performance.now();
     document.getElementById('status').textContent = `probe: ${name}`;
     try {
