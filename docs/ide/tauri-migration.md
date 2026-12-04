@@ -87,6 +87,27 @@ GitHub-hosted runners (`IDE benchmark` workflow, 6 runs, median of the 5 warm on
 
 Memory is compared per OS with the same metric before and after (Linux PSS, Windows private bytes, macOS RSS); RSS counts shared pages once per process, so it is not added across OS.
 
+## 6b. R1 spike results (Tauri 2.13, `apps/ide/spike/tauri-engines`, GitHub runners, 4 Dec 2026)
+
+Verdict: **go on the three OS; no CEF fallback needed.** Every probe passed on every engine.
+
+| Probe | Windows (WebView2 158) | macOS (WKWebView, arm64) | Linux (WebKitGTK 2.52, Xvfb) |
+|---|---|---|---|
+| Monaco + TS / JSON / editor workers | pass, 1.26 s | pass, 0.88 s | pass, 3.7 s |
+| xterm 6 draws rows | pass, 65 ms | pass, 85 ms | pass, 104 ms |
+| pdf.js renders a page | pass, 86 ms | pass, 74 ms | pass, 199 ms |
+| A-Frame + BabiaXR scene (400 animated boxes + chart), second webview | WebGL 2, 58.6 FPS | WebGL 2, 60 FPS | WebGL 2, 23 FPS |
+| Same scene in an iframe | 57 FPS | 50.8 FPS | 23 FPS |
+| `navigator.xr` | present | absent | absent |
+| Spike binary (Rust + 18.6 MB of web assets, compressed) | 6.8 MB | 6.8 MB | 7.3 MB |
+
+Notes:
+- All runners render in software (Windows: Microsoft Basic Render Driver; Linux: Mesa llvmpipe; WebKit masks the renderer as "Apple GPU"), so the FPS figures are lower bounds; the Linux 23 FPS is software rendering on a 4-core VM, not a WebKitGTK limit (29 FPS in the container).
+- WebView2 exposes `navigator.xr`: in-IDE immersive WebXR on Windows may survive the migration; to be tried with a headset in R5.
+- Creating a webview from a synchronous Tauri command deadlocks on Windows: commands that create webviews must be `async`.
+- On the Linux runner the first script ran 34.6 s after spawn (cold WebKitGTK start on the VM; 1.2 s in the container). R2 measures the real IDE's start-up; if it persists, it is investigated there.
+- The second webview (multiwebview, `unstable` feature) works on all three, so the scene keeps its own webview as today.
+
 ## 7. Plan (epic, stories R0-R14)
 
 Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps working at every step (Electron stays until R13).
@@ -110,3 +131,82 @@ Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps workin
 | R14 (#492) | Final benchmark + report + manual test guide | before/after table on 3 OS; guide for Adrián |
 
 Parity is checked against the existing smoke probes, the 1,200 unit tests (Node ones kept for the sidecar, Rust ones for ported code) and the manual test guide.
+
+## 8. Walking skeleton (R2 #480, R3 #481, R4 #482)
+
+State on 4 Dec 2026: `npm run tauri:start --workspace=code-xr-ide -- --folder=<dir>` builds and opens the **real IDE renderer** in a Tauri 2.13 window, with the main-process code running in a Node sidecar. The Electron build is unchanged (`build`, `smoke`, typecheck, lint, unit tests green at every commit) and stays until R13.
+
+```
+codexr-ide (Rust, src-tauri)                      node out/sidecar/index.cjs (src/sidecar)
+  codexr://app/ -> out/renderer + CSP header        src/main/boot.ts: the same services as Electron
+  webview "main" + out/bridge/index.js (init)       src/main/ipc.ts handlers, unchanged
+  codexr_ipc(channel, args) ---- ipc.invoke ---->   tauriHost.ts = src/main/host/desktop.ts
+  codexr_events (Tauri channel) <- webview.send -   (WebContents / BrowserWindow shims by label)
+  host.rs: dialogs, clipboard, opener, trash, <---- host.<op> requests
+           theme, keyring, windows
+```
+
+What runs where:
+
+- **The seam.** Every Node-side module imports Electron through `src/main/host/desktop.ts`. That file *is* the Electron implementation (it re-exports `electron`), so the Electron build needs no alias. The sidecar build (`scripts/viteConfigs.mjs`, target `sidecar`) resolves that one module to `src/sidecar/tauriHost.ts` and fails if anything imports `electron` directly. A unit test checks `tauriHost` exports every name the seam does.
+- **Boot.** `src/main/boot.ts` is the boot sequence both shells share (services, IPC handlers, theme, language, start-up folder). `src/main/index.ts` keeps Electron's own steps (protocols, hardening, window, smoke run); `src/sidecar/index.ts` asks the core for the window.
+- **Protocol.** JSON-RPC 2.0, one message per line over the sidecar's stdio; the sidecar logs to stderr only (`stdio.ts`), and the core copies sidecar lines starting with `CODEXR_` to its own stdout (bench and smoke result lines). Bytes travel as `{"$bytes": base64}` and an `undefined` argument as `{"$undefined": true}` (`src/shared/jsonCodec.ts`).
+- **Bridge.** `src/preload/codexrApi.ts` builds the frozen `window.codexr` from an IPC adapter. The Electron preload passes `ipcRenderer`; `src/bridge/index.ts` (an IIFE the core injects with `initialization_script`) passes Tauri's internal `invoke` and one ordered `tauri::ipc::Channel` of events, and defines `window.codexr` non-writable. Rejections keep Electron's message shape, which the renderer strips.
+- **Child processes.** `src/main/nodeRuntime.ts` gives `ELECTRON_RUN_AS_NODE=1` on Electron and nothing in the sidecar (`useRealNodeRuntime()`), so the extension host, TypeScript server, MCP server, local agent and ACP agents run on the sidecar's own Node.
+
+Deviations from the design given for these stories:
+
+1. The IPC adapter is `{ invoke, on }`, where `on` returns the unsubscribe function, instead of `{ invoke, on, removeListener }`: every subscription already returned one.
+2. No channel allow-list in Rust. The core forwards the webview's URL and the sidecar keeps the existing check (`ALLOWED_IPC_CHANNELS` + `isTrustedIpcCall`); Rust only refuses calls from pages that are not the app, and the capability (`capabilities/app.json`, with both commands declared in `build.rs`) grants the two commands to the main window's local pages only. Note that any script in the page can call `codexr_ipc` directly (Electron's preload hid `ipcRenderer`); Tauri's isolation pattern is the R3 follow-up if that matters.
+3. Events use one Tauri channel per webview (registered by the bridge, queued until it is), not `emit_to`: no event-plugin permission is needed and the order is kept.
+4. The Rust core opens the main window at launch, hidden until its page has loaded (Electron's `ready-to-show`), while the sidecar boots; the sidecar adopts it (`host.window.attach`, which hands over the CSP). Page requests wait for that CSP, and IPC calls wait until every handler is registered (`openIpc` in tauriHost.ts): nothing fails. The window's `?locale=` is the sidecar's last decision (`startup-locale` in the app's cache folder, `src-tauri/src/locale.rs`) or the environment's language; the sidecar reloads the page in its own decision if they differ. Other windows are still created by the sidecar (`host.window.create`).
+5. Secrets: Electron's `safeStorage` becomes AES-256-GCM in the sidecar with one random 256-bit key kept in the OS keyring (crate `keyring`), not one keyring entry per secret. Electron's ciphertexts are not readable (R10). Without a keyring (this container has no Secret Service) the secret store reports itself unavailable, as Electron's `basic_text` case does.
+6. The profile folder is the same as Electron's (`~/.config/code-xr-ide` and equivalents; `CODEXR_USER_DATA` overrides it) until the R10 migration.
+7. Build-time icons are generated placeholders (no binary committed); the window shows the real logo, loaded at run time. Installer icons come with R12.
+8. Menus are not built yet (logged); they were listed under R2 and move to the R9 native pieces with the About box.
+
+Degraded on Tauri, each with one logged "not yet on Tauri (Rn)" line, never a crash (the scene view, its bridge and Enter XR came with R5, section 9): extension webviews and the `codexr-webview:` scheme (R6), the application menu, About box, screen picker, permission handlers and dialogs with more than three buttons (R9: they answer their Cancel button), the smoke run (R11; `--codexr-smoke` starts a normal session), the Vite dev server (R2 follow-up), installers and a bundled Node (R12). The status bar still says "Electron" (cosmetic).
+
+Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL): the window opens on `--folder=`, the explorer lists the folder, Monaco opens `package.json` with Git blame, the terminal runs bash and shows its prompt, settings load, Git status shows (branch, ahead/behind, the changed-file badge, in a trusted folder), and killing the sidecar shows an error dialog. Not verified: dialogs, clipboard, opener and trash (code paths compiled, not clicked), the extension host with real extensions, Windows and macOS.
+
+Benchmark on the same machine (`scripts/bench.mjs --runs=4 --idle-seconds=10`, Xvfb 1920x1080, monorepo opened, median of 4). "First skeleton" is the state above before the start-up and idle work; "now" is after it:
+
+| Metric | Electron 45, before | Electron 45, now | Tauri, first skeleton | Tauri, now |
+|---|---|---|---|---|
+| Spawn to usable | 972 ms | 1,005 ms | 2,223 ms | 1,627 ms |
+| Renderer: workbench / editor / terminal ready | 228 / 514 / 675 ms | 221 / 503 / 674 ms | 463 / 1,036 / 1,310 ms | 516 / 1,124 / 1,411 ms |
+| CPU time to get there | 1,980 ms | 2,020 ms | 3,620 ms | 3,170 ms |
+| Memory, whole tree (PSS / RSS) | 447 MB / 824 MB, 7 processes | 438 MB / 821 MB | 687 MB / 875 MB, 5 processes | 472 MB / 653 MB |
+| Idle CPU (10 s) | 4.6 % | 1.4 % | 12.1 % | 1.6 % |
+
+What changed, each measured alone (Tauri usable time / idle CPU / PSS, Electron where it applies):
+
+- **Window hidden until loaded.** A visible WebKitGTK view painted before its web process is up blocks the UI thread for 500 ms (strace: one futex wait in the UI thread timing out while the web process waits on its IPC socket; WebKit's wait for `DidUpdateBackingStoreState`). Showing the window once the page loaded, as Electron does, took the page's first request from about 950 to 440 ms after spawn.
+- **Window at launch, sidecar in parallel.** The page's first request now comes about 300 ms after spawn, while the sidecar is still booting: usable 2,223 to 1,604 ms (both changes together). The sidecar runs with Node's compile cache (`NODE_COMPILE_CACHE` in the app's cache folder, taken out of its environment so no child inherits it): its own start-up 165 to 120 ms. Lazy-loading sidecar modules was not done: the sidecar is ready before the page's first IPC call, so it is off the critical path.
+- **Idle CPU: the terminal cursor.** Counting from inside the page in a bench run (wrapped `requestAnimationFrame`/`setTimeout`/`setInterval`, a MutationObserver, `document.getAnimations()`): no rAF loop, no DOM mutation, one 5 s interval, and one running animation, xterm.js's cursor blink (`1s step-end infinite`), which the engine ticks every frame. It now blinks from a 500 ms timer with the same look (`src/renderer/terminal/cursorBlink.ts`): Electron 4.6 to 1.4 % (0.6 % with no blink at all), Tauri 11.8 to 11.0 %. While an analysis runs, its notification spinner and the agent dock's pulse animate too (that is real progress, left as it is).
+- **Idle CPU and memory: WebKitGTK's DMA-BUF renderer.** With no GPU render node (VM, container, software GL) it copies every frame through shared memory: about 25 ms of CPU per paint and 200 MB more in the web process. The core sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` only when `/dev/dri` has no openable `renderD*` node and the variable is unset, and keeps it out of the sidecar's environment: idle 11.0 to 1.6 %, PSS 683 to 472 MB (web process 450 to 256 MB). WebGL still works: the R1 spike's A-Frame scene went from 25-29 to 32-33 FPS with it.
+- **Windows.** wry hands the scheme handler `http://codexr.localhost/` requests rewritten as `codexr://localhost/`; the handler only accepted the host `app`, so every request was a 404 on Windows and the CI bench never got its result line. Fixed (`is_app_request`, tested); the core now logs the sidecar start, the main window URL, each page load and every refused or missing request, and `bench.mjs` prints the app's last 60 stderr lines when a run fails.
+
+Tried without a measured win (not kept): `WEBKIT_DISABLE_COMPOSITING_MODE=1` (alone 1.5 % / 490 MB; on top of the DMA-BUF switch no change), `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` (no idle gain), `NO_AT_BRIDGE=1` and `GTK_A11Y=none` (no start-up gain), the WebKit cache model `DocumentViewer` through `with_webview` (PSS 472 to 474 MB). The Rust process (84 MB PSS, 151 MB RSS) is 35 MB of heap plus shared GTK, WebKit and Mesa libraries (libLLVM alone 16 MB, loaded by the UI process's GL context); the binary is 6 MB and already built with `lto`, `strip`, `opt-level = "s"`, `codegen-units = 1`, so build flags have nothing left to take.
+
+Read with care: this is software-rendered WebKitGTK in a container. Of the Tauri tree now, the web process is 256 MB PSS (Electron's renderer: 163 MB), the sidecar 109 MB, the Rust process 84 MB. The renderer itself is still about twice as slow on JavaScriptCore as on V8 here: from Monaco's chunks being requested to the next ones about 570 ms pass with the scheme handler answering each file in under 5 ms (2.7 MB in 5 ms) and IPC round trips of 0 to 35 ms (48 calls to the usable point), so that time is parse and evaluation of about 4 MB of JavaScript. CI on macOS (before these changes) showed 2.1 s before the page's time origin and 2.8 s between the explorer and Monaco; the next CI run tells how much of it the window-at-launch change takes.
+
+## 9. Scene view (R5 #483)
+
+State on 4 Dec 2026: on the Tauri build the analysis scene opens beside the code as on Electron. Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL, a two-file project, screenshots in the project files `ide-tauri/screenshots/r5-*.png`): the folder's automatic XR analysis opens the scene in the right slot; it follows a window resize and zen mode, hides while the welcome dialog is over it and comes back after; the close button removes it and a new analysis (File, XR) opens a second one on another port; a drill-down card's *Open in editor* opens `app.py` in Monaco through the scene bridge; saving a file updates the scene live; scene text renders with the vendored font.
+
+```
+src/main/analysis/sceneView.ts (unchanged flow)        src-tauri/src/scene.rs
+  new WebContentsView / addChildView / loadURL  ---->  host.scene.create: Window::add_child (unstable multiwebview),
+  setBounds / setVisible                        ---->  host.scene.setBounds (applied in order on the reader thread)
+  webContents.close / focus / executeJavaScript ---->  host.scene.close / webview.focus / scene.eval
+  ipcMain.on(SCENE_OPEN_IN_EDITOR_CHANNEL)      <----  scene.message <- codexr_scene <- out/sceneBridge (init script)
+```
+
+- **The seam.** `src/sidecar/tauriHost.ts` implements `WebContentsView` (made in the core on its first `loadURL`, with the bounds and visibility set before), `contentView.addChildView`, and `ipcMain.on` for the scene bridge, so `sceneView.ts`, `analysisService.ts` and `ipc.ts` run unchanged. The scene webview is labelled `scene-<n>`, incognito (Electron's in-memory partition), may navigate only on its own server's origin, and new windows are refused.
+- **Bridge.** `src/sceneBridge` (an IIFE in `out/sceneBridge/index.js`, injected into the scene webview only) defines the frozen `CodeXRHostBridge.openInEditor`, as Electron's scene preload does, and talks through one command, `codexr_scene`. `capabilities/scene.json` grants it to webviews `scene-*` on loopback pages (`http(s)://127.0.0.1:*`, `localhost:*`) only; the core checks the label and the origin it opened the view on again, and the sidecar hands the message to the same `ipc.ts` listener (path inside the open folder, sender frame = main frame).
+- **Offline libraries.** A system webview cannot intercept `https`, so the shared core serves them: `@codexr/core/server/http/localSceneLibraries` (off by default, the VS Code plugin is unchanged; the IDE turns it on in `coreRuntime.ts` on both shells). Pages sent to this machine get the pinned CDN URLs rewritten to `/__codexr/scene-libraries/<file>`, served from `apps/vscode-extension/test/vendor/scene-libraries` (only the table's files); A-Frame's font root and BabiaXR's default font URL are rewritten inside the served scripts. Pages sent through the Cloudflare tunnel are not rewritten (guests and headsets keep the CDNs). The Electron scene session keeps its interception as a second line.
+- **Enter XR.** A Tauri webview's `eval` returns nothing and cannot carry the person's gesture. `executeJavaScript` on a scene view runs the expression through the bridge (`sceneEvalScript`, answers matched by a random id and the view's label). Where `navigator.xr` exists (WebView2) and a headset is reported, Enter XR asks the scene to show its own Enter XR button, and the click inside the scene starts the session; the header says so. Where it does not (WKWebView, WebKitGTK: R1 spike), `SceneInfo.xrUnavailable` hides the header's Enter XR and the note points at *Open in browser* and *On a headset*: no dead button. The same change fixes the LivePanel check, which compared `startsWith('livepanel')` against kinds named `<target>-livepanel` and never hid the button.
+- **Windows by label.** A window with the scene beside its page holds two webviews, and Tauri then no longer returns it from `get_webview_window`: the host looks windows up with `get_window` and webviews with `get_webview` (the first run showed "no window main" on focus).
+
+Deviations: the XR permission is not armed or checked on Tauri (no webview permission handlers before R9; the in-scene click is the gesture, and WebView2 applies its own prompt); the scene's other requests are not filtered (Electron's `onBeforeRequest`; R9, or a CSP from the core in IDE mode); the screen picker stays degraded (R9, logged). Not verified by running: Enter XR on WebView2 with a headset, the eval path in a real webview (unit-tested in a VM context only, since Linux hides the button), Windows and macOS (CI), the Agent Flow view (scene-side, not exercised here). Left: R9 permission handlers and request filtering for the scene view, a headset test on Windows.

@@ -1098,6 +1098,15 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .terminal-host[hidden], .terminal-empty[hidden] { display: none; }
 .terminal-empty { margin: 12px 0; }
 .terminal-host .xterm { height: 100%; }
+/*
+ * The cursor blinks from a timer (terminal/cursorBlink.ts), not from xterm's
+ * infinite CSS animation, which kept the renderer painting every frame while
+ * idle. The hidden half below is that animation's 50 % keyframe, per cursor style.
+ */
+.terminal-host .xterm .xterm-cursor.xterm-cursor-blink { animation: none !important; }
+[data-cursor-phase='off'] .xterm .xterm-cursor.xterm-cursor-blink.xterm-cursor-block { background-color: inherit !important; color: var(--terminal-cursor) !important; }
+[data-cursor-phase='off'] .xterm .xterm-cursor.xterm-cursor-blink.xterm-cursor-underline { border-bottom-style: hidden !important; }
+[data-cursor-phase='off'] .xterm .xterm-cursor.xterm-cursor-blink.xterm-cursor-bar { box-shadow: none !important; }
 /* xterm.css paints the viewport black; the rows below the last full line show it. */
 .terminal-host .xterm .xterm-viewport { background-color: var(--editor); scrollbar-width: thin; }
 .terminal-menu {

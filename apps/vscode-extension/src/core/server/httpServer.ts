@@ -13,6 +13,7 @@ import { REVEAL_IN_SCENE_MESSAGE, scenePathOf } from './analysis/sceneReveal';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
+import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
@@ -493,9 +494,18 @@ export class HttpServer {
         res: http.ServerResponse,
         url: string
     ): Promise<void> {
+        // A host that serves the scene libraries itself (the Code-XR IDE):
+        // pages sent to this machine load them from here, not from the CDNs.
+        const localLibraries = localSceneLibrariesEnabled() && !this.policy.isRemoteRequest(req);
+        const rewriteHtml = localLibraries ? rewriteSceneLibraryUrls : undefined;
+        if (localLibraries && url.startsWith('/__codexr/')) {
+            await this.serveLocalLibrary(res, url);
+            return;
+        }
+
         // Root path - serve main page
         if (url === '/' || url === '/index.html') {
-            await this.staticAssets.serveMainPage(res);
+            await this.staticAssets.serveMainPage(res, rewriteHtml);
             return;
         }
 
@@ -521,7 +531,19 @@ export class HttpServer {
         }
 
         // Static files
-        await this.staticAssets.serveStaticFile(req, res, url);
+        await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
+    }
+
+    /** A vendored scene library (localSceneLibraries.ts); anything else under the route is not found. */
+    private async serveLocalLibrary(res: http.ServerResponse, url: string): Promise<void> {
+        const file = localLibraryFileOf(new URL(url, 'http://codexr.local').pathname);
+        const body = file ? await readLocalLibrary(file) : null;
+        if (!file || !body) {
+            sendErrorResponse(res, 404, 'File not found');
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': contentTypeOf(file), 'Cache-Control': 'public, max-age=86400' });
+        res.end(body);
     }
 
     /**

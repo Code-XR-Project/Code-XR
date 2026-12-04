@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow } from '../host/desktop.ts';
 import { DEFAULT_COLLABORATION_PROFILE } from '@codexr/core/collaboration/collaborationProfile';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';

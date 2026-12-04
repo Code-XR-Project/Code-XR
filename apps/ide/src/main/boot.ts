@@ -1,0 +1,192 @@
+import { app, type BrowserWindow } from './host/desktop.ts';
+import path from 'node:path';
+import { registerIpcHandlers } from './ipc.ts';
+import { ExtensionHostManager } from './extensions/extensionHostManager.ts';
+import { ExtensionsService } from './extensions/extensionsService.ts';
+import { fileStorage, memoryStorage, SettingsService } from './settings/settingsService.ts';
+import { KeybindingsService } from './settings/keybindingsService.ts';
+import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
+import { applyColorTheme } from './settings/theme.ts';
+import { OutputService } from './outputPanel/outputService.ts';
+import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, formatSettingsFile } from '../shared/settings.ts';
+import { startCore, type CoreServices } from './core/coreRuntime.ts';
+import { installApplicationMenu, setAboutDependencies } from './menu.ts';
+import { checkForUpdates } from './updates/updateCheck.ts';
+import { canRepair, describeDependencies, formatDependencies } from './dependencies/dependencyReport.ts';
+import { decideDisplayLanguage } from './displayLanguage.ts';
+import { LOCALE_SETTING, type Locale } from '../shared/i18n/i18n.ts';
+import { initWorkspaceTrust } from './trust/workspaceTrust.ts';
+import { JsonKeyValueStore } from './core/jsonStore.ts';
+import { log } from './log.ts';
+import { IPC_EVENTS } from '../shared/api.ts';
+import { folderArgument } from './workspace/workspacePath.ts';
+import { initRecentFolders, openRecentFolder, recentFolderList, setWorkspace } from './workspace/workspaceWindows.ts';
+import { chooseStartupFolder } from './workspace/startupFolder.ts';
+import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
+import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
+import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
+import { setScenePreloadPath } from './analysis/sceneView.ts';
+import { createLspHost, type LspHost } from './lsp/lspHost.ts';
+import { stopAllDebugSessions } from './debug/debugHost.ts';
+
+/**
+ * The IDE's boot sequence, shared by both desktop shells (#482): the
+ * Electron main process (index.ts) and the Tauri build's Node sidecar
+ * (src/sidecar/index.ts). Each shell does only what is its own around it:
+ * Electron registers its protocols and hardening and opens the window
+ * itself; the sidecar lets the Rust core do that.
+ */
+export interface BootOptions {
+    /** out/, where the bundles sit side by side (see scripts/build.mjs). */
+    readonly outDir: string;
+    readonly argv: readonly string[];
+    readonly origins: ReadonlySet<string>;
+    readonly isDevelopment: boolean;
+    readonly isSmoke: boolean;
+    readonly isBench: boolean;
+    /** The extension host script, out of the asar archive when packaged. */
+    readonly extensionHostPath: string;
+}
+
+export interface BootedServices {
+    readonly core: CoreServices;
+    readonly terminals: TerminalHost;
+    readonly languageServers: LspHost;
+    readonly settings: SettingsService;
+    /** The display language decided at start-up (CI13, #405). */
+    readonly locale: Locale;
+}
+
+// #137: every pty dies with the app. `app.exit` (the smoke run) skips
+// will-quit, so that path kills them itself.
+let terminals: TerminalHost | null = null;
+// A12: MCP server processes likewise.
+let agentServices: AgentServices | null = null;
+// AF1: coding agents (one process per chat) likewise; their chats are written first.
+let agentSessions: AgentSessionsRuntime | null = null;
+// #21: so do the language servers.
+let languageServers: LspHost | null = null;
+
+/** Stops what the services started; both shells call it when the app quits. */
+export function stopServices(): void {
+    void terminals?.killAll();
+    void agentServices?.mcp.closeAll();
+    void agentSessions?.service.stopAll();
+    void languageServers?.stopAll();
+    // #180: debug sessions end their adapter and their program.
+    void stopAllDebugSessions();
+}
+
+/** Everything before the first window: services, IPC handlers, theme, language, menu. */
+export async function startServices(options: BootOptions): Promise<BootedServices> {
+    const { isSmoke, isBench, isDevelopment } = options;
+    // #174: the Output panel collects from the first line on.
+    const output = new OutputService();
+    output.install();
+    const terminalHost = createTerminalHost({ isSmoke });
+    terminals = terminalHost;
+    /** #16: the scene view's own preload (only `CodeXRHostBridge.openInEditor`). */
+    setScenePreloadPath(path.join(options.outDir, 'scenePreload', 'index.cjs'));
+    const core = startCore({ isSmoke });
+    setAboutDependencies({
+        async describe() {
+            const [python, parsers, cloudflared] = await Promise.all([core.python.status(), core.python.parsersStatus(), core.cloudflared.status()]);
+            return { text: formatDependencies(describeDependencies(python, parsers, cloudflared)), repairable: canRepair(python, cloudflared) };
+        },
+        repair: () => void installDependencies(core),
+    });
+    // #18: the user's settings; the smoke run keeps its own in memory.
+    // #403, CI12: no launch animation and no welcome tour over the smoke run's probes.
+    const settings = new SettingsService(isSmoke || isBench ? memoryStorage(formatSettingsFile({ 'workbench.startupAnimation': false, 'workbench.welcomeTour': false })) : fileStorage(path.join(app.getPath('userData'), 'settings.json')));
+    // #18, part 3: the user's keybindings, likewise in memory for the smoke run.
+    const keybindingsFile = path.join(app.getPath('userData'), KEYBINDINGS_FILE_NAME);
+    const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);
+    agentServices = startAgents({ isSmoke, commandRunner: terminalHost.commandRunner });
+    // The smoke run may never start an agent: the service refuses to spawn there.
+    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis,
+        // #456: Claude Code chats on claude.ai, from the user's settings (the smoke run never asks).
+        ...(isSmoke ? {} : {
+            claudeRemoteControlSetting: {
+                get: async () => (await settings.snapshot(null)).effective[CLAUDE_REMOTE_CONTROL_SETTING],
+                set: async (mode: 'always' | 'never') => {
+                    await settings.update(null, 'user', CLAUDE_REMOTE_CONTROL_SETTING, mode);
+                },
+            },
+        }),
+    });
+    // #177: workspace trust decisions, in the user-data folder (in memory for the smoke run).
+    const trustFile = isSmoke ? null : new JsonKeyValueStore(path.join(app.getPath('userData'), 'workspace-trust.json'));
+    let smokeTrust: unknown = [];
+    initWorkspaceTrust({
+        load: () => (trustFile ? trustFile.get('folders') : smokeTrust),
+        save: async (decisions) => {
+            if (trustFile) {
+                await trustFile.update('folders', decisions);
+            } else {
+                smokeTrust = decisions;
+            }
+        },
+    });
+    const lsp = createLspHost();
+    languageServers = lsp;
+    // #251: VS Code extensions, in the user-data folder (a throwaway one in the smoke run).
+    const extensions = new ExtensionsService({
+        root: isSmoke ? path.join(app.getPath('temp'), `codexr-smoke-extensions-${process.pid}`) : path.join(app.getPath('userData'), 'extensions'),
+        settings,
+        disableExtensions: options.argv.includes('--disable-extensions'),
+    });
+    // #259: the extensions' code runs in a host process per window, never here or in the renderer.
+    const extensionHosts = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
+    extensions.attachHost((handle) => extensionHosts.register(handle));
+    app.on('will-quit', () => void extensionHosts.stopAll());
+    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions);
+    const userSettings = (await settings.snapshot(null)).effective;
+    // #171: the stored theme, before the first window paints.
+    applyColorTheme(userSettings[COLOR_THEME_SETTING]);
+    // CI13 (#405): the display language, before the menu and the first window are built.
+    const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
+    log.info(`Display language: ${locale}.`);
+    installApplicationMenu(isDevelopment);
+    if (!isSmoke && !isBench) {
+        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list))
+            .catch((error: unknown) => log.warn(`Recent folders unavailable: ${String(error)}`));
+    }
+    return { core, terminals: terminalHost, languageServers: lsp, settings, locale };
+}
+
+/** Everything once the first window loaded: the update check, the start-up folder, the dependencies. */
+export async function afterFirstWindow(win: BrowserWindow, services: BootedServices, options: BootOptions): Promise<void> {
+    const { isSmoke, isBench } = options;
+    // #20: an update check is a network call, so it runs unasked only once the person turned it on.
+    if (!isSmoke && !isBench && (await services.settings.snapshot(null)).effective['update.checkOnStartup'] === true) {
+        void checkForUpdates(win, { manual: false });
+    }
+
+    const startup = chooseStartupFolder(folderArgument(options.argv), recentFolderList(), isSmoke);
+    if (startup.kind !== 'none') {
+        try {
+            // #151: the last folder goes through the recent list, which drops it if it is gone.
+            const info = startup.kind === 'argument'
+                ? await setWorkspace(win.webContents, startup.folder)
+                : await openRecentFolder(win.webContents, startup.folder);
+            win.webContents.send(IPC_EVENTS.workspaceChanged, info);
+        } catch (error) {
+            log.warn(`Could not reopen ${startup.folder}: ${String(error)}`);
+        }
+    }
+
+    // #154: the IDE installs its own analysis dependencies, with progress in the
+    // window's notifications, never in the smoke run (it must download nothing).
+    if (!isSmoke && !isBench) {
+        void installDependencies(services.core);
+    }
+}
+
+/**
+ * #154/#160: the IDE installs what it needs with no question: the Python
+ * environment, then cloudflared, one download at a time. Never throws.
+ */
+async function installDependencies(core: CoreServices): Promise<void> {
+    await core.python.ensureReady().catch((error: unknown) => log.error('Could not set up the Python environment.', error));
+    await core.cloudflared.ensureInstalled();
+}

@@ -1,6 +1,6 @@
 import type { CodeXRApi, SceneInfo } from '../shared/api.ts';
 import { el } from './dom.ts';
-import { ipcErrorMessage } from './sceneHeaderModel.ts';
+import { enterXrNote, enterXrState, ipcErrorMessage } from './sceneHeaderModel.ts';
 import { qrDrawing } from '@codexr/core/xr/headsetQr';
 
 /**
@@ -97,7 +97,7 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
         say('');
         enter.disabled = true;
         api.enterXr().then((result) => {
-            say(result.ok ? '' : result.message);
+            say(enterXrNote(result));
         }, (reason: unknown) => say(ipcErrorMessage(reason))).finally(() => {
             enter.disabled = false;
         });
@@ -120,9 +120,10 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
             const sceneChanged = scene?.url !== next.url;
             scene = next;
             // A LivePanel is a 2D page: nothing to enter, but it opens in a browser or on a headset all the same.
-            enter.hidden = next.kind.startsWith('livepanel');
+            const xr = enterXrState(next);
+            enter.hidden = !xr.visible;
             if (sceneChanged) {
-                say('');
+                say(xr.note);
                 drawHeadset();
             }
         },

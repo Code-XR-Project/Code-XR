@@ -1,0 +1,276 @@
+//! Code-XR IDE: the Tauri 2 desktop shell (stories R2 #480, R3 #481, R4 #482
+//! of epic #477; plan in docs/ide/tauri-migration.md).
+//!
+//! The walking skeleton: this Rust core owns the window, serves the built
+//! renderer at `codexr://app/` (`http://codexr.localhost/` on Windows) with
+//! the IDE's Content-Security-Policy, blocks navigation off the app and new
+//! windows, keeps one instance, and starts the Node sidecar
+//! (`out/sidecar/index.cjs`), which runs the main-process services. Every
+//! `window.codexr` call is the one command `codexr_ipc`, forwarded to the
+//! sidecar; events come back on a Tauri channel per webview
+//! (`codexr_events`). The sidecar asks this core for the desktop: windows,
+//! dialogs, clipboard, opener, trash, theme and the keyring (host.rs).
+
+mod assets;
+mod host;
+mod locale;
+mod scene;
+mod sidecar;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tauri::ipc::Channel;
+use tauri::{Manager, RunEvent, State, WindowEvent};
+
+use crate::sidecar::Sidecar;
+
+/// When the process started, for `trace`.
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// A start-up timing line on stderr, only with `CODEXR_IPC_TRACE` (CI diagnostics).
+pub fn trace(message: impl std::fmt::Display) {
+    if std::env::var_os("CODEXR_IPC_TRACE").is_some() {
+        let elapsed = STARTED.get().map(|started| started.elapsed().as_millis()).unwrap_or(0);
+        eprintln!("[codexr-ide] +{elapsed} ms {message}");
+    }
+}
+
+/// Where the IDE's build output is: `CODEXR_IDE_OUT`, or apps/ide/out next to this crate (unpackaged; R12 packages it).
+fn out_dir() -> PathBuf {
+    std::env::var_os("CODEXR_IDE_OUT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out"))
+}
+
+/// A `window.codexr` call: forwarded to the sidecar, which checks the channel
+/// against its allow-list and the page URL against the trusted origins
+/// (`isTrustedIpcCall`), exactly as Electron's main process does.
+#[tauri::command]
+async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, channel: String, args: Vec<Value>) -> Result<Value, String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !assets::is_app_url(&url) {
+        eprintln!("[codexr-ide] Refused IPC {channel} from {url}");
+        return Err("Refused.".into());
+    }
+    trace(format_args!("ipc {channel}"));
+    let result = sidecar
+        .request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }))
+        .await;
+    match &result {
+        Ok(value) => trace(format_args!("ipc {channel} answered ({} bytes)", value.to_string().len())),
+        Err(error) => trace(format_args!("ipc {channel} failed: {error}")),
+    }
+    result
+}
+
+/// The page's uncaught errors and console errors (forwarded by the bridge), on the
+/// core's stderr: Electron's main process sees them as console-message, and
+/// without them a renderer failure on a CI runner leaves no trace. Only from the app.
+#[tauri::command]
+fn codexr_log(webview: tauri::Webview, level: String, message: String) -> Result<(), String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !assets::is_app_url(&url) {
+        return Err("Refused.".into());
+    }
+    let level = if level == "warn" { "warn" } else { "error" };
+    let message: String = message.chars().take(4000).collect();
+    eprintln!("[codexr-ide] page {level}: {message}");
+    Ok(())
+}
+
+/// The bridge registers its event channel once per page load.
+#[tauri::command]
+fn codexr_events(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, channel: Channel<Value>) -> Result<(), String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !assets::is_app_url(&url) {
+        return Err("Refused.".into());
+    }
+    sidecar.events.register(webview.label(), channel);
+    Ok(())
+}
+
+/// The scene view's one message to the IDE (src/sceneBridge): only from a scene
+/// view (`scene-*`, capabilities/scene.json) showing its own local server's page.
+/// The sidecar checks what it asks for (ipc.ts: a path inside the open folder).
+#[tauri::command]
+fn codexr_scene(webview: tauri::Webview, shell: State<'_, Arc<host::Shell>>, sidecar: State<'_, Arc<Sidecar>>, message: Value) -> Result<(), String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    let allowed = shell.scenes.origin_of(webview.label()).is_some_and(|origin| scene::is_scene_page(&url, &origin));
+    if !allowed {
+        eprintln!("[codexr-ide] Refused a scene message from {} ({url})", webview.label());
+        return Err("Refused.".into());
+    }
+    sidecar.notify("scene.message", json!({ "webview": webview.label(), "url": url.as_str(), "message": message }));
+    Ok(())
+}
+
+/// Set by `software_rendering_defaults` (and so taken out of the sidecar's environment).
+const DMABUF_SWITCH: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+
+/// Whether this machine has a DRM render node WebKitGTK could share buffers through.
+fn has_render_node(dri: &std::path::Path) -> bool {
+    std::fs::read_dir(dri)
+        .map(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with("renderD") && std::fs::File::open(entry.path()).is_ok()))
+        .unwrap_or(false)
+}
+
+/// WebKitGTK's DMA-BUF renderer with no render node to share buffers through
+/// (a VM, a container, software GL) falls back to copying every frame through
+/// shared memory: there, each paint of the idle IDE cost about 25 ms of CPU and
+/// the web process 200 MB more. Measured in the container (Xvfb, llvmpipe, no
+/// /dev/dri), median of 4: idle CPU 11.0 % -> 1.6 %, PSS 683 -> 470 MB, WebGL
+/// scenes unchanged (the R1 spike's A-Frame scene: 25-29 -> 32-33 FPS). With a
+/// render node (a real GPU) nothing changes; an explicit setting always wins.
+/// Returns whether it set the switch.
+#[cfg(target_os = "linux")]
+fn software_rendering_defaults() -> bool {
+    if std::env::var_os(DMABUF_SWITCH).is_some() || has_render_node(std::path::Path::new("/dev/dri")) {
+        return false;
+    }
+    // Before any thread starts: nothing else reads the environment yet.
+    std::env::set_var(DMABUF_SWITCH, "1");
+    eprintln!("[codexr-ide] No GPU render node: WebKitGTK's DMA-BUF renderer is off ({DMABUF_SWITCH}=1).");
+    true
+}
+
+#[cfg(not(target_os = "linux"))]
+fn software_rendering_defaults() -> bool {
+    false
+}
+
+fn main() {
+    let _ = STARTED.set(std::time::Instant::now());
+    let set_dmabuf_switch = software_rendering_defaults();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let out = out_dir();
+    let bridge = match std::fs::read_to_string(out.join("bridge").join("index.js")) {
+        Ok(script) => script,
+        Err(error) => {
+            eprintln!("[codexr-ide] The bridge is missing ({}): run `npm run tauri:build` first. {error}", out.join("bridge").display());
+            std::process::exit(1);
+        }
+    };
+    // The scene view's bridge (#483); without it the scene still opens, it only cannot open files in the editor.
+    let scene_bridge = std::fs::read_to_string(out.join("sceneBridge").join("index.js")).unwrap_or_else(|error| {
+        eprintln!("[codexr-ide] The scene bridge is missing ({}): {error}", out.join("sceneBridge").display());
+        String::new()
+    });
+    // A benchmark run may start while an IDE is open, as on Electron.
+    let single_instance = !args.iter().any(|arg| arg == "--codexr-bench");
+    let sidecar = Arc::new(Sidecar::new());
+    let shell = Arc::new(host::Shell::new(out.clone(), bridge, scene_bridge));
+
+    trace("main");
+    let mut builder = tauri::Builder::default();
+    if single_instance {
+        let sidecar = sidecar.clone();
+        builder = builder.plugin(tauri_plugin_single_instance::init(move |app, argv, _cwd| {
+            // A window, not a webview window: with the scene view it holds two webviews (#483).
+            if let Some(window) = app.get_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+            sidecar.notify("app.secondInstance", json!({ "argv": argv }));
+        }));
+    }
+    let app = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(sidecar.clone())
+        .manage(shell.clone())
+        .register_asynchronous_uri_scheme_protocol(assets::APP_SCHEME, {
+            let shell = shell.clone();
+            move |_ctx, request, responder| {
+                let shell = shell.clone();
+                // Off the webview's thread: file reads.
+                std::thread::spawn(move || responder.respond(assets::serve(&shell, &request)));
+            }
+        })
+        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events, codexr_log, codexr_scene])
+        .on_window_event({
+            let sidecar = sidecar.clone();
+            let shell = shell.clone();
+            move |window, event| {
+                let label = window.label();
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        // The sidecar decides (unsaved editors, #14), unless it is gone.
+                        if sidecar.is_alive() && !shell.close_allowed(label) {
+                            api.prevent_close();
+                            sidecar.notify("window.event", json!({ "window": label, "event": "close-requested" }));
+                        }
+                    }
+                    WindowEvent::Destroyed => {
+                        sidecar.events.forget(label);
+                        sidecar.notify("window.event", json!({ "window": label, "event": "destroyed" }));
+                    }
+                    WindowEvent::Focused(focused) => {
+                        sidecar.notify("window.event", json!({ "window": label, "event": if *focused { "focus" } else { "blur" } }));
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .setup({
+            let sidecar = sidecar.clone();
+            let shell = shell.clone();
+            let out = out.clone();
+            move |app| {
+                trace("setup");
+                // The sidecar boots while the window's web processes start and the page
+                // loads: its policy and its IPC answers are awaited, never failed (host.rs,
+                // src/sidecar/index.ts).
+                let cache_dir = app.path().app_cache_dir().ok();
+                // The switch is the webview's alone: the sidecar's children (terminals) do not inherit it.
+                let unset = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
+                sidecar.start(app.handle().clone(), &out, &args, cache_dir.as_deref(), &unset)?;
+                let bench = args.iter().any(|arg| arg == "--codexr-bench");
+                let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
+                eprintln!("[codexr-ide] Opening the main window on {url}");
+                host::open_main_window(app.handle(), &shell, &sidecar, url)?;
+                Ok(())
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the Code-XR IDE");
+    trace("built");
+
+    app.run(move |app, event| match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            // The last window closed: the sidecar runs its will-quit work
+            // (terminals, agents, language servers) and asks to exit; it gets
+            // three seconds.
+            if code.is_none() && sidecar.is_alive() && !sidecar.is_exiting() {
+                api.prevent_exit();
+                sidecar.begin_exit();
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    app.exit(0);
+                });
+            }
+        }
+        RunEvent::Exit => sidecar.kill(),
+        _ => {}
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_without_render_nodes_has_none() {
+        let dir = std::env::temp_dir().join(format!("codexr-dri-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!has_render_node(&dir.join("missing")));
+        std::fs::write(dir.join("card0"), "").unwrap();
+        assert!(!has_render_node(&dir));
+        std::fs::write(dir.join("renderD128"), "").unwrap();
+        assert!(has_render_node(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

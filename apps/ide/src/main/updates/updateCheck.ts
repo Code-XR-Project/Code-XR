@@ -1,4 +1,4 @@
-import { app, dialog, net, shell, type BrowserWindow } from 'electron';
+import { app, dialog, net, shell, type BrowserWindow } from '../host/desktop.ts';
 import { log } from '../log.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { pickUpdate, RELEASES_API, type AvailableUpdate } from './updateRelease.ts';

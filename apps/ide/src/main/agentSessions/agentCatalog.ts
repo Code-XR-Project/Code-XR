@@ -5,6 +5,7 @@ import { AGENT_PRESET_IDS, type AcpAgentDefinition, type AgentAvailability, type
 import { isLocalServerId, LOCAL_SERVER_PRESETS, normalizeLocalBaseUrl } from '@codexr/local-models/servers.ts';
 import type { AgentLaunch } from './acpConnection.ts';
 import { API_KEY_ENV, type AuthMethodSpec } from './acpMapping.ts';
+import { nodeModeEnv } from '../nodeRuntime.ts';
 
 /**
  * AF1/AF2: the agents a chat can use. Three presets the IDE knows how to
@@ -453,7 +454,7 @@ export class AgentCatalog {
         const viaNode = (script: string, via: string): Resolution => ({
             found: true,
             via,
-            launch: { command: execPath, args: [script, ...definition.args], env: agentEnv({ ELECTRON_RUN_AS_NODE: '1' }) },
+            launch: { command: execPath, args: [script, ...definition.args], env: agentEnv({ ...nodeModeEnv() }) },
         });
 
         if (definition.local) {
@@ -470,7 +471,7 @@ export class AgentCatalog {
                     args: [script],
                     // The key travels in the environment only, never on the command line.
                     env: agentEnvironment(env, null, {
-                        ELECTRON_RUN_AS_NODE: '1',
+                        ...nodeModeEnv(),
                         CODEXR_LOCAL_AGENT_NAME: definition.name,
                         CODEXR_LOCAL_BASE_URL: definition.local.baseUrl,
                         CODEXR_LOCAL_MODEL: definition.local.model,

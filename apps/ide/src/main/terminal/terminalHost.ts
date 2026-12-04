@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, type WebContents } from '../host/desktop.ts';
 import type * as NodePty from 'node-pty';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';

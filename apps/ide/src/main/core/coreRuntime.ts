@@ -1,9 +1,10 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getHost, initializeHost } from '@codexr/core/host/hostRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
+import { setLocalSceneLibraries } from '@codexr/core/server/http/localSceneLibraries';
 import { IPC_EVENTS, type HostNotification, type ProgressEvent } from '../../shared/api.ts';
 import { createElectronHost } from './electronHost.ts';
 import { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
@@ -72,7 +73,11 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
     }));
     python = new PythonEnvironmentService(storageDir, (status) => broadcast(IPC_EVENTS.pythonStatusChanged, status));
     // The vendored copies of the scene's CDN libraries (analysis/sceneLibraries.ts); #20 packages them.
-    setSceneLibrariesDir(path.join(installRoot, 'test', 'vendor', 'scene-libraries'));
+    // The analysis servers serve them to this machine's pages (#483: a system webview cannot
+    // intercept https); the Electron scene view also answers any CDN URL left from them.
+    const librariesDir = path.join(installRoot, 'test', 'vendor', 'scene-libraries');
+    setLocalSceneLibraries(librariesDir);
+    setSceneLibrariesDir(librariesDir);
     const metrics = new FunctionMetricsService(python);
     const analysis = new AnalysisService(python, subscriptions, { sceneOpened: (contents, folder) => metrics.analyse(contents, folder) });
     const servers = new ServersService(analysis, subscriptions);

@@ -289,14 +289,22 @@ export interface SceneInfo {
     /** #203: how many files the analysis took (its own records), when known. */
     readonly files?: number | undefined;
     readonly share: SceneShareState;
+    /**
+     * #483: why this IDE cannot enter a scene in XR at all (a system webview
+     * without WebXR), when it cannot: the header then offers only Open in
+     * browser and On a headset, with this note. Absent where it can try.
+     */
+    readonly xrUnavailable?: string | undefined;
 }
 
 /**
  * #19: entering the scene in XR from the IDE. `unsupported` means no headset
- * reached Electron's Chromium here; `message` says what to do instead.
+ * reached the IDE's web engine here; `message` says what to do instead.
+ * #483: an `ok` result may carry what the person still has to do (on Tauri,
+ * press the Enter XR button the scene shows).
  */
 export type EnterXrResult =
-    | { readonly ok: true }
+    | { readonly ok: true; readonly message?: string | undefined }
     | { readonly ok: false; readonly reason: 'unsupported' | 'failed'; readonly message: string };
 
 /** A change of the sharing state of the calling window's scene (#155). `url` names the scene it belongs to. */

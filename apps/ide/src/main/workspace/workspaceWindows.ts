@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, type WebContents } from 'electron';
+import { BrowserWindow, dialog, type WebContents } from '../host/desktop.ts';
 import path from 'node:path';
 import type { SaveAsResult, SceneOpenInEditorEvent, WorkspaceInfo } from '../../shared/api.ts';
 import { IPC_EVENTS } from '../../shared/api.ts';

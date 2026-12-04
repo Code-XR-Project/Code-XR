@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { WebContents } from '../host/desktop.ts';
 import { FunctionMetricsTracker } from '@codexr/core/metrics/functionMetricsTracker';
 import { parseFunctionMetrics, type FileFunctionMetrics, type FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetrics';
 import { IPC_EVENTS } from '../../shared/api.ts';

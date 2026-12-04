@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog } from '../host/desktop.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';

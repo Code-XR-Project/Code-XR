@@ -15,6 +15,7 @@ Run them from the repository root after `npm ci`:
 | `npm run ide:start` | Build, then run the built IDE (no dev server). |
 | `npm run ide:smoke` | Build, launch the IDE hidden with `--codexr-smoke`, probe the security baseline from inside the real renderer, open a terminal with the default profile and read back the output of `echo codexr-smoke`, exit 0 or 1. On Linux without a display use `xvfb-run -a npm run ide:smoke`. |
 | `npm run ide:test` | Typecheck (Node and web targets separately), lint with zero warnings, unit tests. Part of the root `npm test`. |
+| `npm run tauri:start --workspace=code-xr-ide -- --folder=<dir>` | The Tauri 2 build (epic #477, walking skeleton): web build, Node sidecar and bridge into `out/`, `cargo build --release` in `src-tauri/`, then run it (arguments after `--` go to the app). `tauri:build` only builds, `tauri:run` runs the last build. Needs Rust and Tauri's system libraries; the sidecar runs on `CODEXR_NODE` (default: the Node running the script). See [`docs/ide/tauri-migration.md`](../../docs/ide/tauri-migration.md#walking-skeleton). |
 | `npm run dist --workspace=code-xr-ide` | Build the installers for the OS it runs on into `apps/ide/release/` (#20): AppImage and `.deb` on Linux, an NSIS `.exe` on Windows, a `.dmg` on macOS. See [Installers](#installers-20). |
 
 ## Layout
@@ -22,13 +23,17 @@ Run them from the repository root after `npm ci`:
 ```
 apps/ide/
 ├── src/
-│   ├── main/        Electron main process (Node): window, menu, IPC handlers, app protocol, hardening
-│   ├── preload/     the only bridge to the renderer: exposes window.codexr
+│   ├── main/        Electron main process (Node): window, menu, IPC handlers, app protocol, hardening;
+│   │                boot.ts is the boot sequence both shells share, host/desktop.ts the desktop seam
+│   ├── preload/     the only bridge to the renderer: exposes window.codexr (built by codexrApi.ts)
+│   ├── bridge/      the Tauri build's window.codexr (the same object over Tauri's invoke)
+│   ├── sidecar/     the Tauri build's Node sidecar: main's services, desktop answered by the Rust core
 │   ├── renderer/    the workbench UI (browser code, no Node, no Electron)
 │   │   └── public/file-icons/   bundled SVG icons (#138), published with the renderer
 │   └── shared/      the renderer <-> main contract (api.ts), imported by all three
 ├── test/            unit tests (node:test, TypeScript run by Node's type stripping)
-├── scripts/         build, dev, start and smoke runners (Vite's JS API), syncFileIcons.mjs
+├── src-tauri/       the Tauri 2 shell (Rust core) of the walking skeleton (#480-#482)
+├── scripts/         build, dev, start and smoke runners (Vite's JS API), syncFileIcons.mjs, tauri.mjs
 ├── THIRD_PARTY_NOTICES.md   licences of bundled third-party material
 └── out/             build output, git-ignored: main/index.cjs, preload/index.cjs, renderer/
 ```
@@ -374,8 +379,8 @@ The parsers (`statusParser.ts`, `blameParser.ts`) are pure and unit-tested on st
 ### Adding a capability to the renderer
 
 1. Add the method to `CodeXRApi` and a channel to `IPC_CHANNELS` (`src/shared/api.ts`).
-2. Expose it in `src/preload/index.ts`, one member per channel. Never expose `ipcRenderer` or a generic `invoke`.
-3. Register the handler in `src/main/ipc.ts` through `handle()`, which already rejects untrusted frames. Validate every argument: the renderer is untrusted.
+2. Expose it in `src/preload/codexrApi.ts` (shared by the Electron preload and the Tauri bridge), one member per channel. Never expose `ipcRenderer` or a generic `invoke`.
+3. Register the handler in `src/main/ipc.ts` through `handle()`, which already rejects untrusted frames. Import Electron only through `src/main/host/desktop.ts`, and add what you use to `src/sidecar/tauriHost.ts` too. Validate every argument: the renderer is untrusted.
 4. Add a unit test for any pure logic, and extend the smoke probe if the capability is security-relevant.
 
 ## Agent-first workbench (epic #265)

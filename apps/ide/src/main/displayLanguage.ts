@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app } from './host/desktop.ts';
 import { LOCALE_QUERY_PARAMETER, resolveLocale, setLocale, type Locale } from '../shared/i18n/i18n.ts';
 import { log } from './log.ts';
 

@@ -1,4 +1,4 @@
-import { BrowserWindow, nativeTheme } from 'electron';
+import { BrowserWindow, nativeTheme } from './host/desktop.ts';
 import { appIconPath } from './appIcon.ts';
 import { assertSecureWebPreferences, secureWebPreferences } from './security.ts';
 import { guardWindowClose } from './unsavedGuard.ts';

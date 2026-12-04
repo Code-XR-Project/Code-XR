@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from './host/desktop.ts';
 import { appIconPath } from './appIcon.ts';
 import { IDE_COMMANDS, IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
 import { electronAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';

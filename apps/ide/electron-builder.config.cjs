@@ -37,7 +37,8 @@ module.exports = {
     directories: { output: 'release', buildResources: 'build-resources' },
     // No space in a file name (productName has one): easier to download and script.
     artifactName: 'Code-XR-IDE-${version}-${arch}.${ext}',
-    files: ['out/**/*', 'package.json', 'THIRD_PARTY_NOTICES.md', '!**/*.map'],
+    // The Tauri build's sidecar and bridge (scripts/tauri.mjs) are not part of the Electron app.
+    files: ['out/**/*', '!out/sidecar/**', '!out/bridge/**', 'package.json', 'THIRD_PARTY_NOTICES.md', '!**/*.map'],
     asarUnpack: [
         '**/node_modules/node-pty/**',
         '**/node_modules/typescript-language-server/**',

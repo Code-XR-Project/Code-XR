@@ -1,4 +1,4 @@
-import { BrowserWindow, WebContentsView, desktopCapturer, dialog, net, session, type Session, type WebContents } from 'electron';
+import { BrowserWindow, DESKTOP_SHELL, WebContentsView, desktopCapturer, dialog, net, session, type Session, type WebContents } from '../host/desktop.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { SceneBounds } from '../../shared/api.ts';
@@ -8,6 +8,7 @@ import { localSceneOrigin } from './sceneUrl.ts';
 import { allowXrPermission, XR_ARM_MS, type XrArm } from './sceneXrPolicy.ts';
 import { allowScreenShareRequest, shareAudioFor, shareChoices } from './sceneScreenShare.ts';
 import { contentTypeOf, isLoopbackUrl, vendoredLibraryFor } from './sceneLibraries.ts';
+import { SCENE_BRIDGE_INTERNALS } from '../../shared/sceneBridge.ts';
 
 /**
  * The analysis scene beside the code (#16): a `WebContentsView` laid over the
@@ -20,6 +21,12 @@ import { contentTypeOf, isLoopbackUrl, vendoredLibraryFor } from './sceneLibrari
  * Its only preload (src/scenePreload) exposes one call, `CodeXRHostBridge.
  * openInEditor`, which the main process checks against the open folder. It
  * may navigate only within the local server it was opened on.
+ *
+ * #483: on Tauri the same code drives a second webview of the window in the
+ * Rust core (src/sidecar/tauriHost.ts `WebContentsView`, src-tauri/src/
+ * scene.rs); its bridge is src/sceneBridge, its libraries come from the local
+ * server (localSceneLibraries in the core), and the session's handlers below
+ * are not there yet (R9: permissions, request filtering, the screen picker).
  */
 
 const SCENE_PARTITION = 'codexr-scene';
@@ -213,8 +220,12 @@ export async function sceneSupportsImmersiveXr(win: BrowserWindow): Promise<bool
  * #19: enters the window's scene in XR, as its own VR button would. The
  * request counts as the person's gesture (they pressed Enter XR in the
  * header), and the XR permission is armed for this scene only, briefly.
+ *
+ * #483: a Tauri webview cannot be handed the person's gesture, which WebXR
+ * needs. There the scene shows its own Enter XR button (src/sceneBridge) for
+ * the person to press inside it: `in-scene`.
  */
-export async function enterSceneXr(win: BrowserWindow): Promise<void> {
+export async function enterSceneXr(win: BrowserWindow): Promise<'entered' | 'in-scene'> {
     const view = views.get(win.id);
     const origin = view ? localSceneOrigin(view.webContents.getURL()) : null;
     if (!view || !origin) {
@@ -222,6 +233,16 @@ export async function enterSceneXr(win: BrowserWindow): Promise<void> {
     }
     xrArms.set(win.id, { origin, until: Date.now() + XR_ARM_MS });
     setTimeout(() => xrArms.delete(win.id), XR_ARM_MS).unref();
+    if (DESKTOP_SHELL === 'tauri') {
+        const offer: unknown = await view.webContents.executeJavaScript(`window.${SCENE_BRIDGE_INTERNALS}.offerEnterXr()`);
+        if (offer === 'no-scene') {
+            throw new Error('This scene has no XR mode (a LivePanel is a 2D page).');
+        }
+        if (offer !== 'offered') {
+            throw new Error('No XR headset is available to the scene any more.');
+        }
+        return 'in-scene';
+    }
     const entered: unknown = await view.webContents.executeJavaScript(
         '(() => { const scene = document.querySelector("a-scene"); if (!scene || !scene.enterVR) { return false; } return Promise.resolve(scene.enterVR()).then(() => true); })()',
         true,
@@ -229,6 +250,7 @@ export async function enterSceneXr(win: BrowserWindow): Promise<void> {
     if (entered !== true) {
         throw new Error('This scene has no XR mode (a LivePanel is a 2D page).');
     }
+    return 'entered';
 }
 
 /** The URL the window's scene shows, for the smoke run and tests. */

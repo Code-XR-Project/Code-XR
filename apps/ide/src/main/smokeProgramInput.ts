@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { WebContents } from './host/desktop.ts';
 import type { TerminalHost } from './terminal/terminalHost.ts';
 import { terminalEnvironment } from './terminal/terminalService.ts';
 

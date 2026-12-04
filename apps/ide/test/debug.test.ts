@@ -182,6 +182,8 @@ describe('Node.js adapter helpers (#180)', () => {
         assert.equal(inspectorAddress(stderr), 'ws://127.0.0.1:40123/0f5e-11');
         assert.equal(inspectorAddress('nothing'), null);
         assert.equal(withoutInspectorNoise(`${stderr}Debugger attached.\nreal error\nWaiting for the debugger to disconnect...\n`), 'real error\n');
+        // Node's last line on Windows, when the program ends before the client detaches.
+        assert.equal(withoutInspectorNoise('result 6\nDebugger ending on ws://127.0.0.1:60327/17957d18\r\n'), 'result 6\n');
     });
 
     it('matches a file by path or file URL, in any case on Windows', () => {

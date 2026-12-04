@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';

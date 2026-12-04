@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, dialog, shell } from 'electron';
+import { BrowserWindow, clipboard, dialog, shell } from '../host/desktop.ts';
 import path from 'node:path';
 import type {
     CodeXRHost,

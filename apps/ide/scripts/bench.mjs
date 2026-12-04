@@ -2,7 +2,7 @@
 // so the same numbers can be taken for any desktop shell (Electron today, the next one after).
 //
 // Usage:
-//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] -- <command> [args...]
+//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-first] -- <command> [args...]
 // With no command it launches the built Electron IDE (npm run build first).
 //
 // One run: spawn the app with --codexr-bench --folder=<dir>; the renderer's driver
@@ -25,6 +25,7 @@ import { IDE_ROOT } from './viteConfigs.mjs';
 const RESULT_PREFIX = 'CODEXR_BENCH_RESULT ';
 const READY_TIMEOUT_MS = 180_000;
 const SETTLE_MS = 5_000;
+const STDERR_TAIL_LINES = 60;
 
 const argv = process.argv.slice(2);
 const separator = argv.indexOf('--');
@@ -35,7 +36,13 @@ const runs = Number(options.runs ?? 5);
 const idleSeconds = Number(options['idle-seconds'] ?? 20);
 const folder = path.resolve(options.folder ?? path.join(IDE_ROOT, '..', '..'));
 const label = options.label ?? 'electron';
+// --trace-first: the first run's stderr, each line with its time since launch (where a slow start goes).
+const traceFirst = options['trace-first'] !== undefined;
 let command = separator === -1 ? [] : argv.slice(separator + 1);
+// A relative path to the app (a CI build) is resolved here: Windows cannot spawn one with forward slashes.
+if (command.length > 0 && /[\\/]/.test(command[0]) && fs.existsSync(command[0])) {
+    command[0] = path.resolve(command[0]);
+}
 if (command.length === 0) {
     const { electronBinary, launchFlags } = await import('./electronBinary.mjs');
     command = [electronBinary(), ...launchFlags(), IDE_ROOT];
@@ -134,6 +141,9 @@ async function oneRun(index) {
         env: { ...process.env, CODEXR_IDE_DEV_SERVER_URL: '' },
     });
     let stdout = '';
+    // The app's last stderr lines, printed when a run fails (a CI log is the only place they show).
+    const stderrTail = [];
+    let stderrPartial = '';
     const report = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(`no ${RESULT_PREFIX.trim()} after ${READY_TIMEOUT_MS / 1000}s`)), READY_TIMEOUT_MS);
         child.stdout.on('data', (chunk) => {
@@ -144,8 +154,32 @@ async function oneRun(index) {
                 resolve(JSON.parse(line.slice(RESULT_PREFIX.length)));
             }
         });
-        child.stderr.on('data', () => { /* drained so the app never blocks on a full pipe */ });
-        child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`the app exited with ${code} before reporting`)); });
+        // Drained so the app never blocks on a full pipe; the last lines are kept.
+        child.stderr.on('data', (chunk) => {
+            const lines = (stderrPartial + chunk).split(/\r?\n/);
+            stderrPartial = lines.pop() ?? '';
+            if (traceFirst && index === 0) {
+                const at = Math.round(performance.now() - started);
+                for (const line of lines) {
+                    if (line.trim() !== '') {
+                        console.error(`[bench] +${at} ms ${line}`);
+                    }
+                }
+            }
+            stderrTail.push(...lines);
+            stderrTail.splice(0, Math.max(0, stderrTail.length - STDERR_TAIL_LINES));
+        });
+        // A moment for the pipes to deliver the last lines before failing.
+        child.on('exit', (code) => { clearTimeout(timer); setTimeout(() => reject(new Error(`the app exited with ${code} before reporting`)), 300); });
+    }).catch((error) => {
+        killTree(child);
+        const tail = [...stderrTail, stderrPartial].filter((line) => line.trim() !== '');
+        console.error(`[bench] run ${index} failed: ${error.message}. The app's last ${tail.length} stderr lines:\n${tail.join('\n')}`);
+        const out = stdout.trim();
+        if (out) {
+            console.error(`[bench] its stdout:\n${out.split(/\r?\n/).slice(-20).join('\n')}`);
+        }
+        throw error;
     });
     const readyMs = performance.now() - started;
     const startupCpuMs = sum(treeOf(child.pid, preexisting), 'cpuMs');

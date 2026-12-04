@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app } from './host/desktop.ts';
 import path from 'node:path';
 
 /**
