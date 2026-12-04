@@ -21,6 +21,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::assets;
 use crate::scene::{self, Scenes};
 use crate::sidecar::Sidecar;
+use crate::webviews;
 
 /// What the shell knows beside the sidecar: where the build is, the bridge scripts, the CSP, the scenes.
 pub struct Shell {
@@ -309,8 +310,9 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         // window.codexr, before the page's own scripts (src/bridge, built to out/bridge/index.js).
         .initialization_script(shell.bridge.clone())
         // Navigation stays inside the app; everything else is refused, as on Electron (hardening.ts).
+        // The handler also sees the frames' navigations: extensions' webviews may load their pages (#484).
         .on_navigation(|url| {
-            let allowed = assets::is_app_url(url);
+            let allowed = assets::is_app_url(url) || webviews::is_webview_frame_url(url);
             if !allowed {
                 eprintln!("[codexr-ide] Blocked navigation to {url}");
             }

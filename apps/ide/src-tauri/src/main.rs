@@ -10,12 +10,15 @@
 //! sidecar; events come back on a Tauri channel per webview
 //! (`codexr_events`). The sidecar asks this core for the desktop: windows,
 //! dialogs, clipboard, opener, trash, theme and the keyring (host.rs).
+//! Extensions' webviews (#484) are served on the `codexr-webview` scheme
+//! (webviews.rs) on Linux and macOS, by the sidecar on loopback on Windows.
 
 mod assets;
 mod host;
 mod locale;
 mod scene;
 mod sidecar;
+mod webviews;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -174,6 +177,16 @@ fn main() {
             }
             sidecar.notify("app.secondInstance", json!({ "argv": argv }));
         }));
+    }
+    // Extensions' webviews (#484): their scheme on Linux and macOS; Windows serves them on loopback (webviews.rs).
+    #[cfg(not(windows))]
+    {
+        let sidecar = sidecar.clone();
+        builder = builder.register_asynchronous_uri_scheme_protocol(webviews::WEBVIEW_SCHEME, move |ctx, request, responder| {
+            let sidecar = sidecar.clone();
+            let label = ctx.webview_label().to_string();
+            tauri::async_runtime::spawn(async move { responder.respond(webviews::serve(sidecar, label, request).await) });
+        });
     }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
