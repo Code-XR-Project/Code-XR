@@ -41,6 +41,8 @@
     bindLegendClicks(v);
     buildTimelineLectern(v);
     buildTimelineGraphics(v);
+    // Compiled after the first renderAt, once the workers of the opened step exist (#474).
+    v.needsShaderWarmup = true;
     return v;
   }
 
@@ -191,6 +193,10 @@
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
+    if (v.needsShaderWarmup) {
+      v.needsShaderWarmup = false;
+      prewarmShaders(v);
+    }
     // Last: releasing the transport can advance it (renderAt of the next step),
     // which must not be overwritten by the rest of this one (#465).
     if (!animate) { state.playback?.hopFinished(); }

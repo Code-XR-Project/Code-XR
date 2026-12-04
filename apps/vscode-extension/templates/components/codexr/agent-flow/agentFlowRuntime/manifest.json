@@ -15,6 +15,7 @@
     "sceneOverlays.js",
     "seeThrough.js",
     "tableTimeline.js",
+    "shaderWarmup.js",
     "viewController.js",
     "controllerPanel.js",
     "datasetAndProtocol.js",
