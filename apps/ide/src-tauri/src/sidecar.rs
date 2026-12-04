@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 
 use crate::host;
@@ -106,7 +106,10 @@ impl Sidecar {
     }
 
     /// Starts `node out/sidecar/index.cjs <args>` (or `CODEXR_SIDECAR`) and the threads that serve it.
-    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, out: &Path, args: &[String]) -> Result<(), String> {
+    /// `cache_dir` is the app's cache folder: V8's compile cache of the sidecar lives
+    /// there (NODE_COMPILE_CACHE, about 45 ms of its start-up once warm) and the
+    /// sidecar keeps its last display language beside it (locale.rs).
+    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, out: &Path, args: &[String], cache_dir: Option<&Path>) -> Result<(), String> {
         let script = std::env::var_os("CODEXR_SIDECAR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| out.join("sidecar").join("index.cjs"));
@@ -114,15 +117,19 @@ impl Sidecar {
             return Err(format!("The sidecar is missing ({}): run `npm run tauri:build` first.", script.display()));
         }
         let node = node_command();
-        let mut child = Command::new(&node)
-            .arg(&script)
-            .args(args)
-            .env("CODEXR_TAURI", "1")
+        let mut command = Command::new(&node);
+        command.arg(&script).args(args).env("CODEXR_TAURI", "1");
+        if let Some(dir) = cache_dir {
+            // The sidecar takes both out of its environment before starting any child.
+            command.env("NODE_COMPILE_CACHE", dir.join("node-compile-cache")).env("CODEXR_CACHE_DIR", dir);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .map_err(|error| format!("Could not start the Node sidecar with `{node}`: {error}. Set CODEXR_NODE to a Node.js 24 binary."))?;
+        eprintln!("[codexr-ide] Node sidecar started (pid {}, {node} {})", child.id(), script.display());
         let stdout = child.stdout.take().ok_or("no sidecar stdout")?;
         let stderr = child.stderr.take().ok_or("no sidecar stderr")?;
         *self.stdin.lock().unwrap() = child.stdin.take();
@@ -172,6 +179,7 @@ impl Sidecar {
                     Ok(None) => continue,
                     Ok(Some(status)) => {
                         this.died();
+                        app.state::<std::sync::Arc<host::Shell>>().release_csp();
                         if !this.is_exiting() {
                             eprintln!("[codexr-ide] The Node sidecar exited unexpectedly ({status}).");
                             host::show_fatal(&app, &format!("The Code-XR IDE's Node process stopped ({status}). The IDE will close; its log is in the terminal that started it."));

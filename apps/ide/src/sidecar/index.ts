@@ -2,12 +2,13 @@
 import { writeProtocolLine } from './stdio.ts';
 import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
-import { app, attachCore, handleInvoke, handleWindowEvent, initTauriHost, TauriBrowserWindow } from './tauriHost.ts';
+import fs from 'node:fs';
+import { app, attachCore, handleInvoke, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
 import { useRealNodeRuntime } from '../main/nodeRuntime.ts';
 import { afterFirstWindow, startServices, stopServices, type BootOptions } from '../main/boot.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
 import { withLocale } from '../main/displayLanguage.ts';
-import { getLocale } from '../shared/i18n/i18n.ts';
+import { getLocale, type Locale } from '../shared/i18n/i18n.ts';
 import { BENCH_FLAG, benchUrl } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
 import { log } from '../main/log.ts';
@@ -70,29 +71,58 @@ function connect(): RpcPeer {
     return peer;
 }
 
+/**
+ * The app's cache folder, given by the core, with the V8 compile cache it
+ * also gave this process. Both are taken out of the environment at once, so
+ * no child (terminals, the extension host, agents) inherits them.
+ */
+const cacheDir = process.env['CODEXR_CACHE_DIR'] ?? null;
+delete process.env['CODEXR_CACHE_DIR'];
+delete process.env['NODE_COMPILE_CACHE'];
+
+/** The core opens the window in the language decided last time (src-tauri/src/locale.rs): keep it current. */
+function rememberLocale(locale: Locale): void {
+    if (!cacheDir || isBench) {
+        return;
+    }
+    const file = path.join(cacheDir, 'startup-locale');
+    try {
+        if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() === locale) {
+            return;
+        }
+        fs.mkdirSync(cacheDir, { recursive: true });
+        fs.writeFileSync(file, `${locale}\n`);
+    } catch (error) {
+        log.warn(`Could not remember the display language: ${String(error)}`);
+    }
+}
+
 async function main(): Promise<void> {
     if (argv.includes(SMOKE_FLAG)) {
         log.warn('The smoke run is not yet on Tauri (R11): starting a normal session.');
     }
     useRealNodeRuntime();
     connect();
-    await initTauriHost();
+    // The core opened the main window at launch: its page loads while the services
+    // boot, its requests wait for the policy, and its IPC calls for openIpc().
+    const win = TauriBrowserWindow.adopt(MAIN_WINDOW);
+    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS });
+    const [loadedUrl] = await Promise.all([win.attach(csp), initTauriHost()]);
     app.on('will-quit', stopServices);
     app.on('window-all-closed', () => app.quit());
 
     const services = await startServices(bootOptions);
-    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS });
-    const win = await TauriBrowserWindow.open(MAIN_WINDOW, {
-        // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
-        url: benchUrl(withLocale(`${TAURI_APP_ORIGIN}/index.html`, getLocale()), isBench),
-        title: 'Code-XR',
-        width: 1280,
-        height: 800,
-        minWidth: 640,
-        minHeight: 400,
-        show: true,
-        csp,
-    });
+    openIpc();
+    // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
+    const url = benchUrl(withLocale(`${TAURI_APP_ORIGIN}/index.html`, getLocale()), isBench);
+    rememberLocale(getLocale());
+    if (loadedUrl && new URL(loadedUrl).href === new URL(url).href) {
+        await win.webContents.whenLoaded();
+    } else {
+        log.info(`Reloading the window in the display language (${loadedUrl || 'no page'} -> ${url}).`);
+        await win.webContents.whenLoaded();
+        await win.loadURL(url);
+    }
     log.info(`Window loaded from ${win.webContents.getURL()} (Tauri).`);
     // The shared boot is typed against the seam's Electron types; tauriHost implements the subset it uses.
     await afterFirstWindow(win as unknown as BrowserWindow, services, bootOptions);

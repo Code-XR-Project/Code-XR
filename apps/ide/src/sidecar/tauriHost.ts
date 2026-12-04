@@ -263,6 +263,14 @@ export class TauriWebContents extends EventEmitter {
         hostNotify('window.close', { window: this.label });
     }
 
+    /** Resolves once a page finished loading in this webview (at once if one already has). */
+    whenLoaded(): Promise<void> {
+        if (this.url !== '') {
+            return Promise.resolve();
+        }
+        return new Promise<void>((resolve) => this.once('did-finish-load', () => resolve()));
+    }
+
     /** @internal The core reported a finished load. */
     didLoad(url: string): void {
         const navigated = url !== this.url && this.url !== '';
@@ -339,6 +347,20 @@ export class TauriBrowserWindow extends EventEmitter {
         await hostRequest('window.create', { window: label, ...options });
         await loaded;
         return win;
+    }
+
+    /**
+     * The window the core opened at launch (the main window), seen from here.
+     * Called before anything awaits, so none of its load or focus events is missed.
+     */
+    static adopt(label: string): TauriBrowserWindow {
+        return windowsByLabel.get(label) ?? new TauriBrowserWindow(label);
+    }
+
+    /** Hands the core the pages' policy (their requests wait for it); answers the URL the core loaded. */
+    async attach(csp: string): Promise<string> {
+        const url = await hostRequest('window.attach', { window: this.label, csp });
+        return typeof url === 'string' ? url : '';
     }
 
     static getAllWindows(): TauriBrowserWindow[] {
@@ -477,6 +499,21 @@ export function handleWindowEvent(params: unknown): void {
 type InvokeHandler = (event: IpcEvent, ...args: unknown[]) => unknown;
 const invokeHandlers = new Map<string, InvokeHandler>();
 
+/**
+ * The page loads while the services boot (the core opens the window at
+ * launch), so its first calls can arrive before their handlers exist: they
+ * wait here until the entry opens IPC, and run then, in order.
+ */
+let openIpcGate: () => void = () => {};
+const ipcOpen = new Promise<void>((resolve) => {
+    openIpcGate = resolve;
+});
+
+/** Every handler is registered: calls that waited run, later ones run at once. */
+export function openIpc(): void {
+    openIpcGate();
+}
+
 export const ipcMain = {
     handle(channel: string, handler: InvokeHandler): void {
         if (invokeHandlers.has(channel)) {
@@ -503,6 +540,7 @@ export async function handleInvoke(params: unknown): Promise<unknown> {
     if (typeof label !== 'string' || typeof channel !== 'string') {
         throw new Error('Malformed IPC call.');
     }
+    await ipcOpen;
     const handler = invokeHandlers.get(channel);
     if (!handler) {
         throw new Error(`No handler registered for '${channel}'`);

@@ -6,7 +6,8 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -24,22 +25,48 @@ use crate::sidecar::Sidecar;
 pub struct Shell {
     out: PathBuf,
     bridge: String,
-    csp: RwLock<String>,
+    /// The IDE's policy, handed over by the sidecar as it starts; None until then.
+    csp: Mutex<Option<String>>,
+    csp_ready: Condvar,
+    /// The URL the core loaded the main window with at launch (the sidecar checks it).
+    main_url: Mutex<Option<String>>,
     closing: Mutex<HashSet<String>>,
 }
 
+/// What is served while no policy can come any more (the sidecar died before sending it).
+const LOCKED_CSP: &str = "default-src 'none'";
+/// How long a request of the page waits for the sidecar's policy.
+const CSP_WAIT: Duration = Duration::from_secs(60);
+
 impl Shell {
     pub fn new(out: PathBuf, bridge: String) -> Self {
-        // Until the sidecar opens the window with the IDE's policy, nothing loads.
-        Self { out, bridge, csp: RwLock::new("default-src 'none'".into()), closing: Mutex::new(HashSet::new()) }
+        Self { out, bridge, csp: Mutex::new(None), csp_ready: Condvar::new(), main_url: Mutex::new(None), closing: Mutex::new(HashSet::new()) }
     }
 
     pub fn renderer_dir(&self) -> PathBuf {
         self.out.join("renderer")
     }
 
+    /// The policy of the app's pages. The window loads while the sidecar boots, so its
+    /// first requests wait here (on the protocol's own threads) until the sidecar sends it.
     pub fn csp(&self) -> String {
-        self.csp.read().unwrap().clone()
+        let guard = self.csp.lock().unwrap();
+        let (guard, _) = self.csp_ready.wait_timeout_while(guard, CSP_WAIT, |csp| csp.is_none()).unwrap();
+        guard.clone().unwrap_or_else(|| LOCKED_CSP.into())
+    }
+
+    pub fn set_csp(&self, csp: &str) {
+        *self.csp.lock().unwrap() = Some(csp.to_string());
+        self.csp_ready.notify_all();
+    }
+
+    /// The sidecar is gone: nothing waits for its policy any more, and nothing loads.
+    pub fn release_csp(&self) {
+        let mut csp = self.csp.lock().unwrap();
+        if csp.is_none() {
+            *csp = Some(LOCKED_CSP.into());
+        }
+        self.csp_ready.notify_all();
     }
 
     /// A window the sidecar destroys closes without asking it again.
@@ -80,6 +107,11 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
     let shell = app.state::<Arc<Shell>>().inner().clone();
     match op {
         "window.create" => create_window(app, &shell, sidecar, params),
+        "window.attach" => {
+            // The sidecar adopts the window the core opened at launch and hands over the policy.
+            shell.set_csp(required(params, "csp")?);
+            Ok(shell.main_url.lock().unwrap().clone().map(Value::String).unwrap_or(Value::Null))
+        }
         "window.navigate" => {
             let url: Url = required(params, "url")?.parse().map_err(|error| format!("bad url: {error}"))?;
             if !assets::is_app_url(&url) {
@@ -163,23 +195,74 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
     }
 }
 
-fn create_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &Value) -> Result<Value, String> {
-    let label = required(params, "window")?.to_string();
-    let url: Url = required(params, "url")?.parse().map_err(|error| format!("bad url: {error}"))?;
-    if !assets::is_app_url(&url) {
-        return Err(format!("Refused to open {url}: not the app."));
+/// The main window, opened by the core at launch (before the sidecar is up) so the
+/// webview's processes start and the page loads while the sidecar boots. `?locale=`
+/// is the core's guess (locale.rs); the sidecar reloads with its own decision if they differ.
+pub const MAIN_WINDOW: &str = "main";
+
+pub fn main_window_url(locale: &str, bench: bool) -> Url {
+    let base = if cfg!(windows) { "http://codexr.localhost/index.html" } else { "codexr://app/index.html" };
+    let mut url: Url = base.parse().expect("valid app URL");
+    url.query_pairs_mut().append_pair("locale", locale);
+    if bench {
+        url.query_pairs_mut().append_pair("bench", "1");
     }
+    url
+}
+
+pub fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, url: Url) -> Result<(), String> {
+    *shell.main_url.lock().unwrap() = Some(url.to_string());
+    let spec = WindowSpec { label: MAIN_WINDOW.into(), url, title: "Code-XR".into(), width: 1280.0, height: 800.0, min_width: 640.0, min_height: 400.0, show: true };
+    build_window(app, shell, sidecar, spec)
+}
+
+struct WindowSpec {
+    label: String,
+    url: Url,
+    title: String,
+    width: f64,
+    height: f64,
+    min_width: f64,
+    min_height: f64,
+    show: bool,
+}
+
+fn create_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &Value) -> Result<Value, String> {
+    let url: Url = required(params, "url")?.parse().map_err(|error| format!("bad url: {error}"))?;
     if let Some(csp) = str_param(params, "csp") {
-        *shell.csp.write().unwrap() = csp.to_string();
+        shell.set_csp(csp);
     }
     let number = |key: &str, fallback: f64| params.get(key).and_then(Value::as_f64).unwrap_or(fallback);
+    let spec = WindowSpec {
+        label: required(params, "window")?.to_string(),
+        url,
+        title: str_param(params, "title").unwrap_or("Code-XR").to_string(),
+        width: number("width", 1280.0),
+        height: number("height", 800.0),
+        min_width: number("minWidth", 640.0),
+        min_height: number("minHeight", 400.0),
+        show: params.get("show").and_then(Value::as_bool).unwrap_or(true),
+    };
+    build_window(app, shell, sidecar, spec)?;
+    Ok(Value::Null)
+}
+
+fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spec: WindowSpec) -> Result<(), String> {
+    if !assets::is_app_url(&spec.url) {
+        return Err(format!("Refused to open {}: not the app.", spec.url));
+    }
     let loads = sidecar.clone();
-    let load_label = label.clone();
-    let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::CustomProtocol(url))
-        .title(str_param(params, "title").unwrap_or("Code-XR"))
-        .inner_size(number("width", 1280.0), number("height", 800.0))
-        .min_inner_size(number("minWidth", 640.0), number("minHeight", 400.0))
-        .visible(params.get("show").and_then(Value::as_bool).unwrap_or(true))
+    let load_label = spec.label.clone();
+    let show = spec.show;
+    let mut builder = WebviewWindowBuilder::new(app, &spec.label, WebviewUrl::CustomProtocol(spec.url))
+        .title(spec.title)
+        .inner_size(spec.width, spec.height)
+        .min_inner_size(spec.min_width, spec.min_height)
+        // Shown once the page loaded, as Electron's window waits for ready-to-show
+        // (src/main/window.ts). It also spares WebKitGTK a blocking wait: a visible
+        // view painted before its web process is up stalls the UI thread for up to
+        // 500 ms (DidUpdateBackingStoreState), measured in the container.
+        .visible(false)
         // window.codexr, before the page's own scripts (src/bridge, built to out/bridge/index.js).
         .initialization_script(shell.bridge.clone())
         // Navigation stays inside the app; everything else is refused, as on Electron (hardening.ts).
@@ -197,15 +280,17 @@ fn create_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, pa
         .on_page_load(move |webview, payload| {
             if payload.event() == PageLoadEvent::Finished && assets::is_app_url(payload.url()) {
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
+                if show && !webview.is_visible().unwrap_or(true) {
+                    let _ = webview.show();
+                }
             }
-            let _ = webview;
         });
     if let Some(icon) = window_icon(shell) {
         builder = builder.icon(icon).map_err(|error| error.to_string())?;
     }
     let window = builder.build().map_err(|error| error.to_string())?;
-    let _ = window.set_min_size(Some(LogicalSize::new(number("minWidth", 640.0), number("minHeight", 400.0))));
-    Ok(Value::Null)
+    let _ = window.set_min_size(Some(LogicalSize::new(spec.min_width, spec.min_height)));
+    Ok(())
 }
 
 fn parent_dialog<R: tauri::Runtime>(app: &AppHandle<R>, params: &Value) -> Option<WebviewWindow<R>> {

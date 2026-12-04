@@ -13,6 +13,7 @@
 
 mod assets;
 mod host;
+mod locale;
 mod sidecar;
 
 use std::path::PathBuf;
@@ -124,9 +125,18 @@ fn main() {
         })
         .setup({
             let sidecar = sidecar.clone();
+            let shell = shell.clone();
             let out = out.clone();
             move |app| {
-                sidecar.start(app.handle().clone(), &out, &args)?;
+                // The sidecar boots while the window's web processes start and the page
+                // loads: its policy and its IPC answers are awaited, never failed (host.rs,
+                // src/sidecar/index.ts).
+                let cache_dir = app.path().app_cache_dir().ok();
+                sidecar.start(app.handle().clone(), &out, &args, cache_dir.as_deref())?;
+                let bench = args.iter().any(|arg| arg == "--codexr-bench");
+                let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
+                eprintln!("[codexr-ide] Opening the main window on {url}");
+                host::open_main_window(app.handle(), &shell, &sidecar, url)?;
                 Ok(())
             }
         })
