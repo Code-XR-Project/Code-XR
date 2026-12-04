@@ -40,6 +40,8 @@ export interface BenchReport {
     readonly failures: readonly string[];
     /** `document.visibilityState` and `document.hasFocus()` when the run started and ended: an engine throttles a page it thinks hidden. */
     readonly visibility?: string;
+    /** The slowest page resources: name, time to first byte and to the last (where an engine spends its start-up). */
+    readonly resources?: string;
 }
 
 export interface AppInfo {

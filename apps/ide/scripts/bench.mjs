@@ -204,7 +204,7 @@ async function oneRun(index) {
         idleCpuPct: Math.round(idleCpuPct * 100) / 100,
         byProcess: settled.map((p) => ({ name: p.name, pssMB: mb(p.pss), rssMB: mb(p.rss), privateMB: mb(p.priv) })),
     };
-    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%, page: explorer/editor/terminal at ${Math.round(report.workbenchReadyMs)}/${Math.round(report.editorReadyMs)}/${Math.round(report.terminalReadyMs)} ms${report.visibility ? ` (${report.visibility})` : ''}${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
+    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%, page: explorer/editor/terminal at ${Math.round(report.workbenchReadyMs)}/${Math.round(report.editorReadyMs)}/${Math.round(report.terminalReadyMs)} ms${report.visibility ? ` (${report.visibility})` : ''}${report.resources ? `, slowest: ${report.resources}` : ''}${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
     return run;
 }
 
