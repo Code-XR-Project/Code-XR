@@ -10,10 +10,14 @@
  * one; the window key of the main-process code (`webContents.id`) keeps
  * working.
  *
+ * The scene view (#483) is a second webview of the window in the core
+ * (`WebContentsView` below, src-tauri/src/scene.rs), with its own bridge
+ * (src/sceneBridge) in place of Electron's scene preload.
+ *
  * What Tauri cannot do yet degrades with one logged "not yet on Tauri (Rn)"
- * line and never throws at import or start-up: the scene view (R5),
- * extension webviews (R6), menus and the About box (R9), the screen picker
- * and dialogs with more than three buttons (R9).
+ * line and never throws at import or start-up: extension webviews (R6),
+ * menus and the About box (R9), the screen picker, webview permission
+ * handlers and dialogs with more than three buttons (R9).
  *
  * Importing this module has no side effect: the entry (index.ts) connects
  * it to the core with `attachCore`.
@@ -25,6 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RpcPeer } from './rpc.ts';
 import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
+import { SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
 
 export const DESKTOP_SHELL: 'electron' | 'tauri' = 'tauri';
 
@@ -199,7 +204,7 @@ export class TauriWebContents extends EventEmitter {
     readonly label: string;
     private url = '';
     private destroyed = false;
-    private loadWaiters: Array<() => void> = [];
+    protected loadWaiters: Array<() => void> = [];
     /** Electron's main frame; the scene bridge compares it with the sender frame. */
     readonly mainFrame: { url: string };
 
@@ -232,8 +237,9 @@ export class TauriWebContents extends EventEmitter {
         return this.loadWaiters.length > 0;
     }
 
+    /** The window, then the keyboard into this webview (out of a scene view beside it). */
     focus(): void {
-        hostNotify('window.focus', { window: this.label });
+        hostNotify('webview.focus', { window: this.label });
     }
 
     /** Navigates the webview and resolves when the page finished loading. */
@@ -324,10 +330,11 @@ export class TauriBrowserWindow extends EventEmitter {
     readonly label: string;
     readonly webContents: TauriWebContents;
     private destroyed = false;
-    /** Electron's contentView: child views are the scene view, not yet on Tauri (R5). */
+    /** Electron's contentView: its child views are scene views (#483), webviews of this window in the core. */
     readonly contentView = {
-        addChildView: (): void => notYetOnTauri('Child views of a window (the scene view)', 'R5'),
-        removeChildView: (): void => {},
+        addChildView: (view: WebContentsView): void => view.attachTo(this.label),
+        // The view's webview goes with webContents.close() (sceneView.ts closes it right after).
+        removeChildView: (_view: WebContentsView): void => {},
     };
 
     constructor(label: string) {
@@ -514,6 +521,9 @@ export function openIpc(): void {
     openIpcGate();
 }
 
+type OneWayListener = (event: { readonly sender: TauriWebContents; readonly senderFrame: { readonly url: string } }, ...args: unknown[]) => void;
+const oneWayListeners = new Map<string, OneWayListener[]>();
+
 export const ipcMain = {
     handle(channel: string, handler: InvokeHandler): void {
         if (invokeHandlers.has(channel)) {
@@ -524,9 +534,9 @@ export const ipcMain = {
     removeHandler(channel: string): void {
         invokeHandlers.delete(channel);
     },
-    on(channel: string, _listener: (...args: unknown[]) => void): void {
-        // Only the scene view's preload sends one-way messages (#16): it comes with the scene view (R5).
-        notYetOnTauri(`One-way IPC ${channel} (the scene bridge)`, 'R5');
+    /** One-way messages: only the scene view's bridge sends one (#16, #483: `scene.message`). */
+    on(channel: string, listener: OneWayListener): void {
+        oneWayListeners.set(channel, [...(oneWayListeners.get(channel) ?? []), listener]);
     },
 };
 
@@ -783,11 +793,12 @@ export async function initTauriHost(): Promise<void> {
 
 class StubSession {
     readonly protocol = {
-        handle: (): void => notYetOnTauri('A webview session protocol handler (scene libraries)', 'R5'),
+        // The scene's libraries come from its own local server on Tauri (#483, core localSceneLibraries.ts).
+        handle: (): void => {},
         unhandle: (): void => {},
     };
     readonly webRequest = {
-        onBeforeRequest: (): void => notYetOnTauri('Request filtering of a webview session', 'R5'),
+        onBeforeRequest: (): void => notYetOnTauri('Request filtering of a webview session (the scene view\'s other requests)', 'R9'),
         onHeadersReceived: (): void => {},
     };
     setPermissionRequestHandler(): void {
@@ -809,10 +820,171 @@ export const protocol = {
     handle: (scheme: string): void => notYetOnTauri(`The ${scheme}: protocol (extension webviews)`, 'R6'),
 };
 
+// -- The scene view (#483) ---------------------------------------------------------------------
+
+/** How long a script run in the scene may take to answer. */
+const SCENE_EVAL_TIMEOUT_MS = 10_000;
+
+interface PendingEval {
+    readonly label: string;
+    readonly resolve: (value: unknown) => void;
+    readonly reject: (error: Error) => void;
+    readonly timer: NodeJS.Timeout;
+}
+
+const pendingEvals = new Map<string, PendingEval>();
+let nextSceneId = 1;
+
+interface SceneRect {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+}
+
+/** A scene view's webview seen as Electron's WebContents: created in the core on its first load. */
+class TauriSceneContents extends TauriWebContents {
+    private created = false;
+    private readonly view: WebContentsView;
+
+    constructor(label: string, view: WebContentsView) {
+        super(label);
+        this.view = view;
+        contentsByLabel.set(label, this);
+    }
+
+    /** Whether the core has the webview yet. */
+    isCreated(): boolean {
+        return this.created;
+    }
+
+    override loadURL(url: string): Promise<void> {
+        const window = this.view.parentLabel();
+        if (!window) {
+            return Promise.reject(new Error('The scene view is in no window.'));
+        }
+        const loaded = new Promise<void>((resolve) => this.loadWaiters.push(resolve));
+        if (this.created) {
+            return hostRequest('scene.navigate', { webview: this.label, url }).then(() => loaded);
+        }
+        return hostRequest('scene.create', { window, webview: this.label, url, ...this.view.placement() }).then(() => {
+            this.created = true;
+            // Bounds the renderer sent while the webview was being made.
+            this.view.place();
+            return loaded;
+        });
+    }
+
+    /**
+     * Runs the expression `code` in the scene and answers its value. A Tauri
+     * webview's eval answers nothing and cannot count as the person's gesture
+     * (`userGesture`, ignored): the scene bridge answers instead (sceneBridge.ts).
+     */
+    override executeJavaScript(code: string, _userGesture?: boolean): Promise<unknown> {
+        const id = crypto.randomUUID();
+        return new Promise<unknown>((resolve, reject) => {
+            const timer = setTimeout(() => {
+                pendingEvals.delete(id);
+                reject(new Error('The scene did not answer.'));
+            }, SCENE_EVAL_TIMEOUT_MS);
+            timer.unref();
+            pendingEvals.set(id, { label: this.label, resolve, reject, timer });
+            hostRequest('scene.eval', { webview: this.label, script: sceneEvalScript(id, code) }).catch((error: unknown) => {
+                clearTimeout(timer);
+                pendingEvals.delete(id);
+                reject(error instanceof Error ? error : new Error(String(error)));
+            });
+        });
+    }
+
+    override close(): void {
+        if (this.created) {
+            hostNotify('scene.close', { webview: this.label });
+        } else {
+            this.markDestroyed();
+        }
+    }
+}
+
+/**
+ * Electron's WebContentsView, as the scene view uses it (src/main/analysis/
+ * sceneView.ts): a second webview of its window in the core (src-tauri/src/
+ * scene.rs), placed over the renderer's slot, hidden and shown. It is made
+ * on its first `loadURL`, with the bounds and visibility set before.
+ */
 export class WebContentsView {
-    constructor() {
-        notYetOnTauri('The scene view beside the code', 'R5');
-        throw new Error('The scene view is not yet on Tauri (R5): use "Open in browser" for this scene.');
+    readonly webContents: TauriSceneContents;
+    private parent: string | null = null;
+    private bounds: SceneRect | null = null;
+    private visible = true;
+
+    constructor(_options?: unknown) {
+        this.webContents = new TauriSceneContents(`scene-${nextSceneId++}`, this);
+    }
+
+    setBounds(bounds: SceneRect): void {
+        this.bounds = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+        this.place();
+    }
+
+    setVisible(visible: boolean): void {
+        this.visible = visible;
+        this.place();
+    }
+
+    /** @internal Electron's addChildView. */
+    attachTo(window: string): void {
+        this.parent = window;
+    }
+
+    /** @internal */
+    parentLabel(): string | null {
+        return this.parent;
+    }
+
+    /** @internal Where the webview goes: its bounds, or null while hidden. */
+    placement(): { bounds: SceneRect | null; visible: boolean } {
+        return { bounds: this.visible ? this.bounds : null, visible: this.visible && this.bounds !== null };
+    }
+
+    /** @internal Tells the core where the webview is (in order: the core applies these as they come). */
+    place(): void {
+        if (this.webContents.isCreated() && !this.webContents.isDestroyed()) {
+            hostNotify('scene.setBounds', { webview: this.webContents.label, bounds: this.placement().bounds });
+        }
+    }
+}
+
+/**
+ * A message of a scene view's bridge (`scene.message`, src-tauri `codexr_scene`):
+ * the core checked it comes from a scene view on its own server; what it asks
+ * for is checked again here and by the listeners, as on Electron.
+ */
+export function handleSceneMessage(params: unknown): void {
+    const { webview: label, url, message } = (params ?? {}) as { webview?: unknown; url?: unknown; message?: unknown };
+    const contents = typeof label === 'string' ? contentsByLabel.get(label) : undefined;
+    const checked = toSceneBridgeMessage(message);
+    if (!(contents instanceof TauriSceneContents) || !checked || typeof url !== 'string') {
+        return;
+    }
+    if (checked.type === 'eval-result') {
+        const pending = pendingEvals.get(checked.id);
+        if (!pending || pending.label !== contents.label) {
+            return;
+        }
+        pendingEvals.delete(checked.id);
+        clearTimeout(pending.timer);
+        if (checked.ok) {
+            pending.resolve(checked.value);
+        } else {
+            pending.reject(new Error(String(checked.value)));
+        }
+        return;
+    }
+    // Electron's sender frame is the scene's main frame: the bridge runs in the top frame only.
+    const event = { sender: contents, senderFrame: contents.mainFrame };
+    for (const listener of oneWayListeners.get(SCENE_OPEN_IN_EDITOR_CHANNEL) ?? []) {
+        listener(event, checked.target);
     }
 }
 

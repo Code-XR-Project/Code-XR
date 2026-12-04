@@ -14,6 +14,7 @@
 mod assets;
 mod host;
 mod locale;
+mod scene;
 mod sidecar;
 
 use std::path::PathBuf;
@@ -76,6 +77,21 @@ fn codexr_events(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, chan
     Ok(())
 }
 
+/// The scene view's one message to the IDE (src/sceneBridge): only from a scene
+/// view (`scene-*`, capabilities/scene.json) showing its own local server's page.
+/// The sidecar checks what it asks for (ipc.ts: a path inside the open folder).
+#[tauri::command]
+fn codexr_scene(webview: tauri::Webview, shell: State<'_, Arc<host::Shell>>, sidecar: State<'_, Arc<Sidecar>>, message: Value) -> Result<(), String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    let allowed = shell.scenes.origin_of(webview.label()).is_some_and(|origin| scene::is_scene_page(&url, &origin));
+    if !allowed {
+        eprintln!("[codexr-ide] Refused a scene message from {} ({url})", webview.label());
+        return Err("Refused.".into());
+    }
+    sidecar.notify("scene.message", json!({ "webview": webview.label(), "url": url.as_str(), "message": message }));
+    Ok(())
+}
+
 /// Set by `software_rendering_defaults` (and so taken out of the sidecar's environment).
 const DMABUF_SWITCH: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
@@ -121,16 +137,22 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // The scene view's bridge (#483); without it the scene still opens, it only cannot open files in the editor.
+    let scene_bridge = std::fs::read_to_string(out.join("sceneBridge").join("index.js")).unwrap_or_else(|error| {
+        eprintln!("[codexr-ide] The scene bridge is missing ({}): {error}", out.join("sceneBridge").display());
+        String::new()
+    });
     // A benchmark run may start while an IDE is open, as on Electron.
     let single_instance = !args.iter().any(|arg| arg == "--codexr-bench");
     let sidecar = Arc::new(Sidecar::new());
-    let shell = Arc::new(host::Shell::new(out.clone(), bridge));
+    let shell = Arc::new(host::Shell::new(out.clone(), bridge, scene_bridge));
 
     let mut builder = tauri::Builder::default();
     if single_instance {
         let sidecar = sidecar.clone();
         builder = builder.plugin(tauri_plugin_single_instance::init(move |app, argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
+            // A window, not a webview window: with the scene view it holds two webviews (#483).
+            if let Some(window) = app.get_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
@@ -151,7 +173,7 @@ fn main() {
                 std::thread::spawn(move || responder.respond(assets::serve(&shell, &request)));
             }
         })
-        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events, codexr_log])
+        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events, codexr_log, codexr_scene])
         .on_window_event({
             let sidecar = sidecar.clone();
             let shell = shell.clone();

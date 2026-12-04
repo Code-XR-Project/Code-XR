@@ -9,10 +9,11 @@
 //   out/extensionHost/index.cjs  extension host (#259: a Node child process on Electron's own Node)
 //   out/localAgent/index.cjs     the local-model ACP agent (#312: a child process per chat, ELECTRON_RUN_AS_NODE)
 //
-// The Tauri build (#480-#482, scripts/tauri.mjs) adds two more:
+// The Tauri build (#480-#483, scripts/tauri.mjs) adds three more:
 //   out/sidecar/index.cjs   the Node sidecar: the main process's services on plain Node,
 //                           with src/main/host/desktop.ts swapped for src/sidecar/tauriHost.ts
 //   out/bridge/index.js     window.codexr for the Tauri webview (an IIFE the Rust core injects)
+//   out/sceneBridge/index.js  CodeXRHostBridge for the Tauri scene view (an IIFE the Rust core injects)
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,6 +113,24 @@ export function bridgeConfig(opts = {}) {
             minify: false,
             sourcemap: false,
             lib: { entry: path.join(IDE_ROOT, 'src', 'bridge', 'index.ts'), formats: ['iife'], name: 'codexrBridge', fileName: () => 'index.js' },
+        },
+    };
+}
+
+/**
+ * #483: the scene view's bridge in the Tauri build, one IIFE with no exports,
+ * injected by the Rust core into the scene webview before the analysis page's
+ * scripts. The three engines run it: ES2022.
+ * @param {{ dev?: boolean }} [opts]
+ */
+export function sceneBridgeConfig(opts = {}) {
+    const config = bridgeConfig(opts);
+    return {
+        ...config,
+        build: {
+            ...config.build,
+            outDir: path.join(OUT_DIR, 'sceneBridge'),
+            lib: { entry: path.join(IDE_ROOT, 'src', 'sceneBridge', 'index.ts'), formats: ['iife'], name: 'codexrSceneBridge', fileName: () => 'index.js' },
         },
     };
 }

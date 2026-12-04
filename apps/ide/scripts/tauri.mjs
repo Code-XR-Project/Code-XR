@@ -1,7 +1,7 @@
 // The Tauri build of the IDE (#480-#482, epic #477), beside the Electron one.
 //
 //   node scripts/tauri.mjs build            web build (scripts/build.mjs) + the Node sidecar + the
-//                                           bridge into out/, then `cargo build --release` in src-tauri
+//                                           bridges into out/, then `cargo build --release` in src-tauri
 //   node scripts/tauri.mjs start [-- args]  build, then run the Tauri app (args go to the app, e.g. --folder=)
 //   node scripts/tauri.mjs run [-- args]    run the last build
 //
@@ -14,7 +14,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
-import { IDE_ROOT, bridgeConfig, nodeTargetConfig } from './viteConfigs.mjs';
+import { IDE_ROOT, bridgeConfig, nodeTargetConfig, sceneBridgeConfig } from './viteConfigs.mjs';
 
 export const TAURI_DIR = path.join(IDE_ROOT, 'src-tauri');
 export const TAURI_BINARY = path.join(TAURI_DIR, 'target', 'release', process.platform === 'win32' ? 'codexr-ide.exe' : 'codexr-ide');
@@ -101,13 +101,14 @@ export async function buildTauri() {
     }
     await build(nodeTargetConfig('sidecar'));
     await build(bridgeConfig());
+    await build(sceneBridgeConfig());
     writeIcons();
     const locked = fs.existsSync(path.join(TAURI_DIR, 'Cargo.lock')) ? ['--locked'] : [];
     const cargo = spawnSync(cargoCommand(), ['build', '--release', ...locked], { cwd: TAURI_DIR, stdio: 'inherit' });
     if (cargo.status !== 0) {
         throw new Error(`cargo build failed (${cargo.status})`);
     }
-    console.log(`[code-xr-ide] Tauri build: ${path.relative(process.cwd(), TAURI_BINARY)} (sidecar in out/sidecar, bridge in out/bridge)`);
+    console.log(`[code-xr-ide] Tauri build: ${path.relative(process.cwd(), TAURI_BINARY)} (sidecar in out/sidecar, bridges in out/bridge and out/sceneBridge)`);
 }
 
 export function runTauri(args) {

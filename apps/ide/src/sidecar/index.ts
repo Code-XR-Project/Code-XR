@@ -3,7 +3,7 @@ import { writeProtocolLine } from './stdio.ts';
 import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
 import fs from 'node:fs';
-import { app, attachCore, handleInvoke, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
+import { app, attachCore, handleInvoke, handleSceneMessage, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
 import { useRealNodeRuntime } from '../main/nodeRuntime.ts';
 import { afterFirstWindow, startServices, stopServices, type BootOptions } from '../main/boot.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
@@ -56,6 +56,7 @@ function connect(): RpcPeer {
     const peer = new RpcPeer({ write: writeProtocolLine }, (message) => log.warn(`[sidecar] ${message}`));
     peer.onRequest('ipc.invoke', handleInvoke);
     peer.onNotification('window.event', handleWindowEvent);
+    peer.onNotification('scene.message', handleSceneMessage);
     peer.onNotification('app.secondInstance', () => {
         TauriBrowserWindow.getAllWindows()[0]?.focus();
     });

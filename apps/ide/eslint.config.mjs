@@ -68,6 +68,14 @@ export default [
         },
     },
     {
+        // #483: the scene view's bridge in the Tauri build runs in an analysis page: src/shared only.
+        files: ['src/sceneBridge/**/*.ts'],
+        languageOptions: { globals: globals.browser },
+        rules: {
+            'no-restricted-imports': ['error', { patterns: [{ group: ['electron', 'electron/*', 'node:*', '../main/*', '../sidecar/*', '../preload/*', '../renderer/*', '@codexr/core/*', '@codexr/logging/*'], message: 'The scene bridge runs in an analysis page: it may only use src/shared.' }] }],
+        },
+    },
+    {
         files: ['src/main/**/*.ts', 'src/sidecar/**/*.ts', 'test/**/*.ts'],
         languageOptions: { globals: globals.node },
     },

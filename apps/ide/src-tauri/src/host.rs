@@ -13,18 +13,23 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tauri::image::Image;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, Window, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::assets;
+use crate::scene::{self, Scenes};
 use crate::sidecar::Sidecar;
 
-/// What the shell knows beside the sidecar: where the build is, the bridge script, the CSP.
+/// What the shell knows beside the sidecar: where the build is, the bridge scripts, the CSP, the scenes.
 pub struct Shell {
     out: PathBuf,
     bridge: String,
+    /// The scene view's initialization script (src/sceneBridge), empty when it was not built.
+    scene_bridge: String,
+    /// The scene views open now (scene.rs).
+    pub scenes: Scenes,
     /// The IDE's policy, handed over by the sidecar as it starts; None until then.
     csp: Mutex<Option<String>>,
     csp_ready: Condvar,
@@ -41,8 +46,21 @@ const SHOW_ANYWAY_AFTER: Duration = Duration::from_secs(10);
 const CSP_WAIT: Duration = Duration::from_secs(60);
 
 impl Shell {
-    pub fn new(out: PathBuf, bridge: String) -> Self {
-        Self { out, bridge, csp: Mutex::new(None), csp_ready: Condvar::new(), main_url: Mutex::new(None), closing: Mutex::new(HashSet::new()) }
+    pub fn new(out: PathBuf, bridge: String, scene_bridge: String) -> Self {
+        Self {
+            out,
+            bridge,
+            scene_bridge,
+            scenes: Scenes::default(),
+            csp: Mutex::new(None),
+            csp_ready: Condvar::new(),
+            main_url: Mutex::new(None),
+            closing: Mutex::new(HashSet::new()),
+        }
+    }
+
+    pub fn scene_bridge(&self) -> String {
+        self.scene_bridge.clone()
     }
 
     pub fn renderer_dir(&self) -> PathBuf {
@@ -85,9 +103,11 @@ fn required<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
     str_param(params, key).ok_or_else(|| format!("missing {key}"))
 }
 
-fn window_of(app: &AppHandle, params: &Value) -> Result<WebviewWindow, String> {
+/// A window by label. Not `get_webview_window`: a window with the scene view beside
+/// its page holds two webviews, and Tauri no longer sees it as a webview window (#483).
+fn window_of(app: &AppHandle, params: &Value) -> Result<Window, String> {
     let label = required(params, "window")?;
-    app.get_webview_window(label).ok_or_else(|| format!("no window {label}"))
+    app.get_window(label).ok_or_else(|| format!("no window {label}"))
 }
 
 /// The Code-XR logo, the file the extension uses as its icon (as Electron's window.ts does).
@@ -105,6 +125,13 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
         .blocking_show();
 }
 
+/// The host requests answered on the reader thread, in the order they came: the
+/// scene view's place (a hide after a show must not overtake it). Each only posts
+/// to the event loop, so it never blocks the reader.
+pub fn runs_in_order(method: &str) -> bool {
+    method == "host.scene.setBounds"
+}
+
 pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value) -> Result<Value, String> {
     let shell = app.state::<Arc<Shell>>().inner().clone();
     match op {
@@ -119,13 +146,25 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             if !assets::is_app_url(&url) {
                 return Err(format!("Refused to load {url}: not the app."));
             }
-            window_of(app, params)?.navigate(url).map_err(|error| error.to_string())?;
+            let label = required(params, "window")?;
+            app.get_webview(label).ok_or_else(|| format!("no webview {label}"))?.navigate(url).map_err(|error| error.to_string())?;
             Ok(Value::Null)
         }
         "window.focus" => {
             let window = window_of(app, params)?;
             let _ = window.unminimize();
             window.set_focus().map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        }
+        "webview.focus" => {
+            // Electron's webContents.focus(): the window, then the keyboard into this webview
+            // (out of the scene view beside it, when the scene had it).
+            let label = required(params, "window")?;
+            let webview = app.get_webview(label).ok_or_else(|| format!("no webview {label}"))?;
+            let window = webview.window();
+            let _ = window.unminimize();
+            window.set_focus().map_err(|error| error.to_string())?;
+            webview.set_focus().map_err(|error| error.to_string())?;
             Ok(Value::Null)
         }
         "window.show" => {
@@ -178,7 +217,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
                 _ => None,
             };
             app.set_theme(theme);
-            let dark = app.get_webview_window("main").and_then(|window| window.theme().ok()).map(|theme| theme == Theme::Dark);
+            let dark = app.get_window("main").and_then(|window| window.theme().ok()).map(|theme| theme == Theme::Dark);
             Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
         }
         "secrets.masterKey" => master_key(),
@@ -188,6 +227,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             app.exit(code);
             Ok(Value::Null)
         }
+        op if op.starts_with("scene.") => scene::handle(app, &shell, sidecar, op, params),
         "app.info" => Ok(json!({
             "version": app.package_info().version.to_string(),
             "tauri": tauri::VERSION,
@@ -308,8 +348,8 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     Ok(())
 }
 
-fn parent_dialog<R: tauri::Runtime>(app: &AppHandle<R>, params: &Value) -> Option<WebviewWindow<R>> {
-    str_param(params, "window").and_then(|label| app.get_webview_window(label))
+fn parent_dialog<R: tauri::Runtime>(app: &AppHandle<R>, params: &Value) -> Option<Window<R>> {
+    str_param(params, "window").and_then(|label| app.get_window(label))
 }
 
 fn with_filters(mut dialog: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>, params: &Value) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {

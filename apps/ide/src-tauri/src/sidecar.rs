@@ -274,8 +274,7 @@ impl Sidecar {
             let op = op.to_string();
             let this = self.clone();
             let app = app.clone();
-            // Host operations may block (dialogs): each runs on its own thread.
-            std::thread::spawn(move || {
+            let run = move || {
                 let result = host::handle(&app, &this, &op, &params);
                 match id {
                     Some(id) => this.respond(id, result),
@@ -285,7 +284,14 @@ impl Sidecar {
                         }
                     }
                 }
-            });
+            };
+            if host::runs_in_order(method) {
+                // Never blocks (it only posts to the event loop), and must keep its order.
+                run();
+            } else {
+                // Host operations may block (dialogs, creating a webview): each runs on its own thread.
+                std::thread::spawn(run);
+            }
             return;
         }
         let Some(id) = message.get("id").and_then(Value::as_u64) else {
