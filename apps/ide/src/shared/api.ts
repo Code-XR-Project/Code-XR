@@ -25,6 +25,21 @@ import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts'
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
 
 /** Facts about the running IDE, shown on the welcome screen and in About. */
+/**
+ * What the renderer measured in a benchmark run (`--codexr-bench`), in ms from
+ * the page's time origin. The same driver runs whatever the desktop shell is,
+ * so the numbers compare shells, not drivers.
+ */
+export interface BenchReport {
+    /** The explorer listed the opened folder: the window is usable. */
+    readonly workbenchReadyMs: number;
+    /** A file clicked in the explorer is drawn in a Monaco tab. */
+    readonly editorReadyMs: number;
+    /** The terminal panel ran a command and drew its output. */
+    readonly terminalReadyMs: number;
+    readonly failures: readonly string[];
+}
+
 export interface AppInfo {
     readonly name: string;
     readonly version: string;
@@ -383,6 +398,8 @@ export interface CodeXRApi {
         onNotification(listener: (notification: HostNotification) => void): Unsubscribe;
         /** Progress of long tasks (#153): the Python set-up steps, the language parsers... */
         onProgress(listener: (progress: ProgressEvent) => void): Unsubscribe;
+        /** Benchmark run only: hands the renderer's timings to the host, which prints them (scripts/bench.mjs). */
+        benchReport(report: BenchReport): Promise<void>;
     };
     readonly python: {
         /** Checks the environment again (runs Python, never downloads). */
@@ -660,6 +677,8 @@ export interface SettingsReport extends SettingsSnapshot {
 export const IPC_CHANNELS = {
     appGetInfo: 'codexr:app:get-info',
     appReloadWindow: 'codexr:app:reload-window',
+    /** Benchmark run only (`--codexr-bench`): the renderer's timings, printed by the host for scripts/bench.mjs. */
+    appBenchReport: 'codexr:app:bench-report',
     workspaceOpenFolder: 'codexr:workspace:open-folder',
     workspaceCurrent: 'codexr:workspace:current',
     workspaceListDirectory: 'codexr:workspace:list-directory',

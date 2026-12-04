@@ -1,0 +1,61 @@
+import type { BenchReport, CodeXRApi } from '../../shared/api.ts';
+
+/**
+ * The renderer half of a benchmark run (`--codexr-bench`, query `bench=1`).
+ * It drives the window the way a person starts a session: wait for the
+ * explorer to list the folder, open a file in Monaco, open the terminal,
+ * then hands its timings to the host. It lives in the renderer, not in the
+ * host, so the same steps are timed whatever the desktop shell is.
+ */
+export interface BenchHooks {
+    readonly api: Pick<CodeXRApi, 'app'>;
+    toggleTerminal(): void;
+}
+
+const BENCH_QUERY_PARAMETER = 'bench';
+const STEP_TIMEOUT_MS = 60_000;
+/** A file every folder the bench opens has at its root (scripts/bench.mjs opens a Node project). */
+const BENCH_FILE = 'package.json';
+
+export function startBenchIfRequested(hooks: BenchHooks): void {
+    if (new URLSearchParams(window.location.search).get(BENCH_QUERY_PARAMETER) !== '1') {
+        return;
+    }
+    void runBench(hooks);
+}
+
+async function runBench(hooks: BenchHooks): Promise<void> {
+    const failures: string[] = [];
+    const step = async (name: string, ready: () => boolean): Promise<number> => {
+        if (await waitFor(ready)) {
+            return performance.now();
+        }
+        failures.push(`${name} not ready after ${STEP_TIMEOUT_MS / 1000}s`);
+        return -1;
+    };
+    const explorerRow = (): HTMLElement | null => document.querySelector(`[data-testid="explorer-tree"] [data-path="${BENCH_FILE}"]`);
+    const workbenchReadyMs = await step('explorer', () => explorerRow() !== null);
+    explorerRow()?.click();
+    const editorReadyMs = await step('editor', () => !!document.querySelector(`.editor-tab[data-path="${BENCH_FILE}"]`) && !!document.querySelector('.monaco-editor .view-line'));
+    hooks.toggleTerminal();
+    const terminalReadyMs = await step('terminal', () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')]
+        .some((row) => (row.textContent ?? '').trim().length > 0));
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures };
+    await hooks.api.app.benchReport(report);
+}
+
+function waitFor(ready: () => boolean): Promise<boolean> {
+    const started = performance.now();
+    return new Promise((resolve) => {
+        const poll = (): void => {
+            if (ready()) {
+                resolve(true);
+            } else if (performance.now() - started > STEP_TIMEOUT_MS) {
+                resolve(false);
+            } else {
+                window.setTimeout(poll, 16);
+            }
+        };
+        poll();
+    });
+}

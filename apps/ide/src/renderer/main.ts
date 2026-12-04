@@ -57,6 +57,7 @@ import { eolChoices, indentationChoices, languageChoices, type Choice } from './
 import { parseSession, serializeSession, sessionKey } from './editor/tabsModel.ts';
 import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
+import { startBenchIfRequested } from './bench/benchDriver.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
@@ -1499,3 +1500,6 @@ function notifyPython(status: PythonEnvStatus): void {
         notifications.notify('warning', status.message, { detail: status.detail });
     }
 }
+
+// scripts/bench.mjs: a benchmark run (`--codexr-bench`) times a session start from here; a normal window does nothing.
+startBenchIfRequested({ api, toggleTerminal: () => terminal.toggle() });
