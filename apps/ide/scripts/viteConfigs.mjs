@@ -8,6 +8,11 @@
 //                           a separate process run with ELECTRON_RUN_AS_NODE)
 //   out/extensionHost/index.cjs  extension host (#259: a Node child process on Electron's own Node)
 //   out/localAgent/index.cjs     the local-model ACP agent (#312: a child process per chat, ELECTRON_RUN_AS_NODE)
+//
+// The Tauri build (#480-#482, scripts/tauri.mjs) adds two more:
+//   out/sidecar/index.cjs   the Node sidecar: the main process's services on plain Node,
+//                           with src/main/host/desktop.ts swapped for src/sidecar/tauriHost.ts
+//   out/bridge/index.js     window.codexr for the Tauri webview (an IIFE the Rust core injects)
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +29,8 @@ export const LOGGING_SRC = path.resolve(IDE_ROOT, '..', 'vscode-extension', 'src
 /** #311: local models (presets, discovery, agent loop), shared with the VS Code extension. Pure TypeScript, bundled from source. */
 export const LOCAL_MODELS_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'local-models', 'src');
 
-const NODE_EXTERNALS = ['electron', /^electron\//, ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
+const BUILTIN_EXTERNALS = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
+const NODE_EXTERNALS = ['electron', /^electron\//, ...BUILTIN_EXTERNALS];
 /**
  * Native modules cannot be bundled: they load their compiled `.node` file
  * from their own package folder at run time. node-pty (#137, the terminal)
@@ -33,7 +39,32 @@ const NODE_EXTERNALS = ['electron', /^electron\//, ...builtinModules, ...builtin
  */
 const MAIN_NATIVE_EXTERNALS = ['node-pty'];
 
-/** @param {'main' | 'preload' | 'scenePreload' | 'codexrMcp' | 'extensionHost' | 'localAgent'} target @param {{ dev?: boolean }} [opts] */
+/** #482: the seam the sidecar build swaps (see src/main/host/desktop.ts). */
+const DESKTOP_SEAM = path.join(IDE_ROOT, 'src', 'main', 'host', 'desktop.ts');
+const TAURI_HOST = path.join(IDE_ROOT, 'src', 'sidecar', 'tauriHost.ts');
+
+/**
+ * The sidecar's resolver: the desktop seam resolves to the Tauri host, and a
+ * direct `electron` import anywhere in the bundle fails the build (it would
+ * bundle the npm package's path stub and break at run time).
+ */
+function tauriSeamPlugin() {
+    return {
+        name: 'codexr-tauri-desktop-seam',
+        enforce: 'pre',
+        resolveId(source, importer) {
+            if (source === 'electron' || source.startsWith('electron/')) {
+                throw new Error(`The sidecar cannot import ${source} (from ${importer}): import src/main/host/desktop.ts instead.`);
+            }
+            if (importer && source.endsWith('host/desktop.ts') && path.resolve(path.dirname(importer), source) === DESKTOP_SEAM) {
+                return TAURI_HOST;
+            }
+            return null;
+        },
+    };
+}
+
+/** @param {'main' | 'preload' | 'scenePreload' | 'codexrMcp' | 'extensionHost' | 'localAgent' | 'sidecar'} target @param {{ dev?: boolean }} [opts] */
 export function nodeTargetConfig(target, opts = {}) {
     return {
         configFile: false,
@@ -51,12 +82,37 @@ export function nodeTargetConfig(target, opts = {}) {
                 // A sandboxed preload cannot load local files: everything but
                 // electron itself must be bundled in. The main process follows
                 // the same rule so out/ is self-contained, native modules aside.
-                external: target === 'main' ? [...NODE_EXTERNALS, ...MAIN_NATIVE_EXTERNALS] : NODE_EXTERNALS,
+                external: target === 'main' ? [...NODE_EXTERNALS, ...MAIN_NATIVE_EXTERNALS]
+                    // #482: no electron in the sidecar, not even as an external (tauriSeamPlugin rejects it).
+                    : target === 'sidecar' ? [...BUILTIN_EXTERNALS, ...MAIN_NATIVE_EXTERNALS] : NODE_EXTERNALS,
                 output: { format: 'cjs', entryFileNames: 'index.cjs' },
             },
         },
         ssr: { noExternal: true },
+        plugins: target === 'sidecar' ? [tauriSeamPlugin()] : [],
         resolve: { alias: [{ find: /^@codexr\/core\//, replacement: `${CORE_SRC}/` }, { find: /^@codexr\/logging\//, replacement: `${LOGGING_SRC}/` }, { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` }] },
+    };
+}
+
+/**
+ * #481: the Tauri bridge, one IIFE with no exports, injected by the Rust core
+ * before the page's scripts. WebKit (macOS, Linux) runs it too: ES2022.
+ * @param {{ dev?: boolean }} [opts]
+ */
+export function bridgeConfig(opts = {}) {
+    return {
+        configFile: false,
+        root: IDE_ROOT,
+        logLevel: 'warn',
+        mode: opts.dev ? 'development' : 'production',
+        build: {
+            outDir: path.join(OUT_DIR, 'bridge'),
+            emptyOutDir: true,
+            target: 'es2022',
+            minify: false,
+            sourcemap: false,
+            lib: { entry: path.join(IDE_ROOT, 'src', 'bridge', 'index.ts'), formats: ['iife'], name: 'codexrBridge', fileName: () => 'index.js' },
+        },
     };
 }
 

@@ -11,5 +11,5 @@
       "@codexr/core/analysis/languages/*": ["./.core-types/core/analysis/languages/*"]
     }
   },
-  "include": ["src/renderer/**/*.ts", "src/shared/**/*.ts"]
+  "include": ["src/renderer/**/*.ts", "src/shared/**/*.ts", "src/bridge/**/*.ts"]
 }

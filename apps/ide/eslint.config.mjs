@@ -60,7 +60,15 @@ export default [
         },
     },
     {
-        files: ['src/main/**/*.ts', 'test/**/*.ts'],
+        // #481: the Tauri bridge is the preload of the Tauri build: a browser script, src/shared and the API builder only.
+        files: ['src/bridge/**/*.ts'],
+        languageOptions: { globals: globals.browser },
+        rules: {
+            'no-restricted-imports': ['error', { patterns: [{ group: ['electron', 'electron/*', 'node:*', '../main/*', '../sidecar/*', '@codexr/core/*', '@codexr/logging/*'], message: 'The bridge runs in the page: it may only use src/shared and src/preload/codexrApi.ts.' }] }],
+        },
+    },
+    {
+        files: ['src/main/**/*.ts', 'src/sidecar/**/*.ts', 'test/**/*.ts'],
         languageOptions: { globals: globals.node },
     },
     {
