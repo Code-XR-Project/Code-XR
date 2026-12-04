@@ -18,6 +18,7 @@
     "seeThrough.js",
     "floorAccordion.js",
     "tableTimeline.js",
+    "textBatch.js",
     "shaderWarmup.js",
     "viewController.js",
     "controllerPanel.js",
