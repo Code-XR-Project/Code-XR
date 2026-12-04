@@ -161,7 +161,9 @@ async function oneRun(index) {
             if (traceFirst && index === 0) {
                 const at = Math.round(performance.now() - started);
                 for (const line of lines) {
-                    if (line.trim() !== '') console.error(`[bench] +${at} ms ${line}`);
+                    if (line.trim() !== '') {
+                        console.error(`[bench] +${at} ms ${line}`);
+                    }
                 }
             }
             stderrTail.push(...lines);
