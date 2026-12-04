@@ -267,9 +267,11 @@
   }
 
   /** Runs one part of the frame; an exception is reported once per part, not every frame. */
-  function guardTick(v, part, run) {
+  /** Runs one part of the frame; a part that throws is logged once and the others still run. */
+  function guardTick(v, part, run, a, b, c) {
+    // Arguments passed through, not captured: a closure per part per frame was garbage (#475).
     try {
-      run();
+      run(v, a, b, c);
     } catch (error) {
       v.tickErrors = v.tickErrors || {};
       if (!v.tickErrors[part]) {
@@ -302,12 +304,13 @@
     }
     // One part that throws must not stop the others: a UFO that is never
     // ticked never lands, and the transport waits on it forever (#465).
-    guardTick(v, 'seeThrough', function () { tickSeeThrough(v, time || 0, camera); });
-    guardTick(v, 'workers', function () { tickWorkers(v, dt, time || 0, camera); });
-    guardTick(v, 'airfield', function () { tickAirfield(v, dt, time || 0); });
-    guardTick(v, 'effects', function () { tickEffects(v, dt); });
-    guardTick(v, 'pillar', function () { tickPillar(v, dt); });
-    guardTick(v, 'tower', function () { tickTower(v, dt); });
+    var now = time || 0;
+    guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
+    guardTick(v, 'workers', tickWorkers, dt, now, camera);
+    guardTick(v, 'airfield', tickAirfield, dt, now);
+    guardTick(v, 'effects', tickEffects, dt);
+    guardTick(v, 'pillar', tickPillar, dt);
+    guardTick(v, 'tower', tickTower, dt);
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
       if (followRoofs) { updateFloatingLabel(v, v.cityState); }
