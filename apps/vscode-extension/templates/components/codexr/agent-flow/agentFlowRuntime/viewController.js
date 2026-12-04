@@ -69,21 +69,51 @@
     view = null;
   }
 
-  /** Same dataset, more steps (a live append on an unchanged layout). */
+  /** True when two timelines have the same crew (same lanes, same looks): their workers carry over. */
+  function sameCrew(before, after) {
+    var a = before?.actors || [];
+    var b = after?.actors || [];
+    if (a.length !== b.length) { return false; }
+    return a.every(function (lane, i) {
+      return lane.kind === b[i].kind && lane.color === b[i].color && lane.label === b[i].label && lane.parentActor === b[i].parentActor;
+    });
+  }
+
+  /**
+   * Same dataset, more steps or fresher data (a live append, a re-analysis,
+   * new functions) on an unchanged layout. Returns true when the workers
+   * carried over; false when they were rebuilt and the caller must place
+   * them again (renderAt) before anything can see them (#465).
+   */
   function refreshViewDataset(dataset) {
+    var previousTimeline = view.timeline;
     view.dataset = dataset;
     view.files = dataset.files;
     view.timeline = buildTimeline(dataset);
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
     // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
     view.city.rebuildFloors(dataset.files);
-    // New actors may have joined: their workers are created on demand, and
-    // the hangar is rebuilt for its bays.
-    destroyWorkers(view);
-    destroyAirfield(view);
-    buildAirfield(view);
+    var kept = sameCrew(previousTimeline, view.timeline);
+    if (kept) {
+      // The UFOs keep flying (a hop in flight still lands and releases the transport).
+      (view.workers || []).forEach(function (worker, actor) { if (worker) { worker.lane = view.timeline.actors[actor]; } });
+    } else {
+      // New actors joined: their workers are created on demand, and the hangar is rebuilt for its bays.
+      destroyWorkers(view);
+      destroyAirfield(view);
+      buildAirfield(view);
+    }
     replaceArcLines(view, 'pathLines', []);
     buildTimelineGraphics(view);
+    // The swapped-in floors start in one neutral tone: paint them now, not at the
+    // next step, from the playhead's state in the NEW data (its floor order may differ).
+    if (view.cityState) {
+      var index = Math.min(view.cityState.stepIndex, view.timeline.count - 1);
+      view.cityState = stateAt(dataset, index, view.timeline);
+      view.workerInfo = workersAt(view.timeline, view.cityState.stepIndex);
+      applyColors(view, view.cityState);
+    }
+    return kept;
   }
 
   function updateOverlays(v, cityState) {
@@ -133,12 +163,15 @@
       state.playback?.hopStarted();
       animateWorkers(v, cityState.stepIndex, workers, step, hopMs, function () {
         try {
-          if (view === v && v.cityState === cityState) {
-            applyHeights(v, cityState, true, hopMs * 2.4);
-            applyColors(v, cityState, true);
-            updateOverlays(v, cityState);
-            syncSite(v, cityState, workers);
-            updateFloatingLabel(v, cityState);
+          // Same playhead: a refresh that landed mid-hop swapped in a state for the newer data; draw that one.
+          var landed = view === v ? v.cityState : null;
+          if (landed && landed.stepIndex === cityState.stepIndex) {
+            var crew = landed === cityState ? workers : workersAt(v.timeline, landed.stepIndex);
+            applyHeights(v, landed, true, hopMs * 2.4);
+            applyColors(v, landed, true);
+            updateOverlays(v, landed);
+            syncSite(v, landed, crew);
+            updateFloatingLabel(v, landed);
           }
         } finally {
           // Never leave the transport waiting on a hop that will not finish.

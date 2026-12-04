@@ -98,6 +98,33 @@ The invariant has already caught two bugs:
   `tick`.
 - See-through kept a fade computed halfway through a growth.
 
+## Refreshes while playing (#465)
+
+The dataset is republished on the same layout many times during a session:
+after every re-analysis, every live revision and every functions read. A
+refresh never redraws the city from scratch, and it must leave the scene as
+the playhead had it:
+
+- **The workers carry over** when the crew is the same (same lanes, colours,
+  labels, parents): a hop in flight still lands and releases the transport.
+  When actors joined, the workers and the hangar are rebuilt and the playhead
+  is drawn again at once (`renderAt`, no animation). A live session waiting
+  at its end counts as playing, so this is the common case, not an edge.
+- **The floors are swapped and painted in the same call**, from the
+  playhead's state recomputed on the new data (its floor order may differ).
+- **A floor is the same floor** when path, name and its rank among the
+  file's functions of that name match. Never its line: an edit above it
+  moves it.
+- **A file whose floors arrive for the first time** gets them standing (the
+  city just learnt about them); only a function new to a file that already
+  had floors is built in front of the viewer.
+- **A building with floors but none standing keeps its block.**
+- Core side, a functions refresh replaces only the files the provider
+  answered for: an unreadable file (held open, analyzer error) or one past
+  the per-refresh cap keeps its previous floors.
+
+Harness section (h) checks the first three rules.
+
 ## Known limits
 
 - **Commands that change files without naming them** cannot be read from the
