@@ -82,6 +82,19 @@ function install(): void {
         console.error('[codexr] Could not subscribe to the IDE events.', error);
     });
 
+    // The page's errors reach the core's log, as Electron's console-message does.
+    const forward = (level: 'error' | 'warn', parts: readonly unknown[]): void => {
+        const message = parts.map((part) => (part instanceof Error ? `${part.message}\n${part.stack ?? ''}` : typeof part === 'string' ? part : safeJson(part))).join(' ');
+        tauriInvoke('codexr_log', { level, message }).catch(() => undefined);
+    };
+    window.addEventListener('error', (event) => forward('error', [event.message, `${event.filename}:${event.lineno}:${event.colno}`]));
+    window.addEventListener('unhandledrejection', (event) => forward('error', ['Unhandled rejection:', event.reason]));
+    const originalError = console.error.bind(console);
+    console.error = (...parts: unknown[]): void => {
+        originalError(...parts);
+        forward('error', parts);
+    };
+
     const ipc: IpcAdapter = {
         async invoke(channel: string, ...args: unknown[]): Promise<unknown> {
             let result: unknown;
@@ -113,6 +126,14 @@ function install(): void {
         configurable: false,
         enumerable: true,
     });
+}
+
+function safeJson(value: unknown): string {
+    try {
+        return JSON.stringify(value) ?? String(value);
+    } catch {
+        return String(value);
+    }
 }
 
 install();

@@ -42,9 +42,27 @@ async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, c
         eprintln!("[codexr-ide] Refused IPC {channel} from {url}");
         return Err("Refused.".into());
     }
+    if std::env::var_os("CODEXR_IPC_TRACE").is_some() {
+        eprintln!("[codexr-ide] ipc {channel}");
+    }
     sidecar
         .request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }))
         .await
+}
+
+/// The page's uncaught errors and console errors (forwarded by the bridge), on the
+/// core's stderr: Electron's main process sees them as console-message, and
+/// without them a renderer failure on a CI runner leaves no trace. Only from the app.
+#[tauri::command]
+fn codexr_log(webview: tauri::Webview, level: String, message: String) -> Result<(), String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !assets::is_app_url(&url) {
+        return Err("Refused.".into());
+    }
+    let level = if level == "warn" { "warn" } else { "error" };
+    let message: String = message.chars().take(4000).collect();
+    eprintln!("[codexr-ide] page {level}: {message}");
+    Ok(())
 }
 
 /// The bridge registers its event channel once per page load.
@@ -133,7 +151,7 @@ fn main() {
                 std::thread::spawn(move || responder.respond(assets::serve(&shell, &request)));
             }
         })
-        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events])
+        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events, codexr_log])
         .on_window_event({
             let sidecar = sidecar.clone();
             let shell = shell.clone();

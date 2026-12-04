@@ -160,7 +160,7 @@ jobs:
         run: |
           exe=apps/ide/src-tauri/target/release/codexr-ide
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- "$exe"
+          CODEXR_IPC_TRACE="${{ runner.os == 'Windows' && '1' || '' }}" CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- "$exe"
 
       - name: Summary
         if: always()
