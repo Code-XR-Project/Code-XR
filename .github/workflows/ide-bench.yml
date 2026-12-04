@@ -149,17 +149,22 @@ jobs:
       - name: Build (web, sidecar, bridge, Rust core)
         run: npm run tauri:build --workspace=code-xr-ide
 
-      # Temporary (#480): where the Linux start-up waits ~25 s on the runner.
-      - name: Start-up trace (Linux, temporary)
+      # Temporary (#480): the Linux start-up waits ~25 s, then 2 x 5 s, on D-Bus (strace:
+      # right after GTK's AT-SPI bridge connects to the session bus). Which setting removes it.
+      - name: Start-up variants (Linux, temporary)
         if: runner.os == 'Linux'
         continue-on-error: true
         shell: bash
         run: |
-          sudo apt-get install -y strace >/dev/null
-          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"; ls -la /run/user/$(id -u) || true
-          CODEXR_NODE="$(node -p process.execPath)" G_MESSAGES_DEBUG=all timeout 120 xvfb-run -a -s "-screen 0 1920x1080x24" strace -f -tt -s 200 -e trace=connect,execve,poll,ppoll -o /tmp/st.txt node apps/ide/scripts/bench.mjs --label=trace --runs=1 --idle-seconds=1 --trace-first --out=/tmp/trace.json -- apps/ide/src-tauri/target/release/codexr-ide 2>&1 | grep -v "ipc codexr" | head -150 || true
-          grep -E "connect\(|execve\(" /tmp/st.txt | grep -vE "ENOENT.*execve|/proc/" | head -120 || true
-          awk '{print $2}' /tmp/st.txt | head -1; grep -E "resumed>.*= 0 \(Timeout\)" /tmp/st.txt | head -20 || true
+          export CODEXR_IPC_TRACE=1 CODEXR_NODE="$(node -p process.execPath)"
+          run() { echo "=== $1"; shift; timeout 150 "$@" node apps/ide/scripts/bench.mjs --label=variant --runs=1 --idle-seconds=1 --trace-first --out=/tmp/variant.json -- apps/ide/src-tauri/target/release/codexr-ide 2>&1 | grep -E "\+[0-9]+ ms (main|built|setup|building|policy|serve /index)|bench\] run" || true; }
+          run "as is" xvfb-run -a -s "-screen 0 1920x1080x24"
+          run "NO_AT_BRIDGE=1" env NO_AT_BRIDGE=1 xvfb-run -a -s "-screen 0 1920x1080x24"
+          run "NO_AT_BRIDGE=1 + WEBKIT_DISABLE_ACCESSIBILITY" env NO_AT_BRIDGE=1 WEBKIT_DISABLE_ACCESSIBILITY=1 xvfb-run -a -s "-screen 0 1920x1080x24"
+          run "private session bus" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session --
+          sudo apt-get install -y at-spi2-core >/dev/null 2>&1 || true
+          run "private session bus + at-spi2-core" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session --
+          echo "=== user units"; systemctl --user list-unit-files 2>/dev/null | grep -iE "spi|portal" || true; ls /usr/share/dbus-1/services/ || true
 
       - name: Bench (Linux, virtual display)
         if: runner.os == 'Linux'

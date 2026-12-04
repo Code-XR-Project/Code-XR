@@ -17,6 +17,7 @@
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizePath } from 'vite';
 
 export const IDE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT_DIR = path.join(IDE_ROOT, 'out');
@@ -42,7 +43,10 @@ const MAIN_NATIVE_EXTERNALS = ['node-pty'];
 
 /** #482: the seam the sidecar build swaps (see src/main/host/desktop.ts). */
 const DESKTOP_SEAM = path.join(IDE_ROOT, 'src', 'main', 'host', 'desktop.ts');
-const TAURI_HOST = path.join(IDE_ROOT, 'src', 'sidecar', 'tauriHost.ts');
+// Vite's own spelling of the id (forward slashes): with Windows backslashes the seam and
+// the sidecar's `./tauriHost.ts` were two modules, so ipc.ts registered its handlers in a
+// second copy whose map nobody read ("No handler registered", Windows only).
+const TAURI_HOST = normalizePath(path.join(IDE_ROOT, 'src', 'sidecar', 'tauriHost.ts'));
 
 /**
  * The sidecar's resolver: the desktop seam resolves to the Tauri host, and a

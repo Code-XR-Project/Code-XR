@@ -93,6 +93,18 @@ function writeIcons() {
 
 // -- Build and run ---------------------------------------------------------------
 
+/**
+ * The sidecar must hold one copy of the Tauri host: two (the seam and a direct
+ * import resolving to different ids) split its IPC handler map and its core
+ * connection, and every window.codexr call fails. It happened on Windows.
+ */
+function assertOneTauriHost(bundle) {
+    const copies = fs.readFileSync(bundle, 'utf8').split('No handler registered for').length - 1;
+    if (copies !== 1) {
+        throw new Error(`The sidecar bundle holds ${copies} copies of src/sidecar/tauriHost.ts, not one: check the desktop seam alias in scripts/viteConfigs.mjs.`);
+    }
+}
+
 export async function buildTauri() {
     // The web build is the Electron one (renderer, extension host, MCP, local agent...).
     const web = spawnSync(process.execPath, [path.join(IDE_ROOT, 'scripts', 'build.mjs')], { stdio: 'inherit' });
@@ -100,6 +112,7 @@ export async function buildTauri() {
         throw new Error(`scripts/build.mjs failed (${web.status})`);
     }
     await build(nodeTargetConfig('sidecar'));
+    assertOneTauriHost(path.join(IDE_ROOT, 'out', 'sidecar', 'index.cjs'));
     await build(bridgeConfig());
     await build(sceneBridgeConfig());
     writeIcons();
