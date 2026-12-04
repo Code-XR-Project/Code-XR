@@ -73,8 +73,10 @@ fn finish(line: String, code: i32) -> ! {
 }
 
 /// Opens the scene page in a second webview of the main window (multiwebview).
+/// Async on purpose: creating a webview from a synchronous command deadlocks on
+/// Windows (WebView2 needs the main thread the sync command is blocking).
 #[tauri::command]
-fn open_scene_webview(app: AppHandle) -> Result<String, String> {
+async fn open_scene_webview(app: AppHandle) -> Result<String, String> {
     let window = app.get_window("main").ok_or("no main window")?;
     let builder = WebviewBuilder::new("scene", page_url("scene.html?mode=webview"));
     let webview = window
@@ -84,7 +86,7 @@ fn open_scene_webview(app: AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn close_scene_webview(app: AppHandle) -> Result<(), String> {
+async fn close_scene_webview(app: AppHandle) -> Result<(), String> {
     match app.get_webview("scene") {
         Some(webview) => webview.close().map_err(|error| error.to_string()),
         None => Ok(()),
