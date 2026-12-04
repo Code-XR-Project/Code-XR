@@ -210,6 +210,15 @@
         renderAt(Math.min(before.index, view.timeline.count - 1), { animate: false });
         return true;
       }
+      if (!state.playback.getState().hopBusy) {
+        // Nothing in flight: the fresher data (heights after a re-analysis,
+        // overlays, pinned cards) is drawn now, not at the agent's next step (#465).
+        applyHeights(view, view.cityState, false);
+        updateOverlays(view, view.cityState);
+        syncSite(view, view.cityState, view.workerInfo || workersAt(view.timeline, view.cityState.stepIndex));
+        updateFloatingLabel(view, view.cityState);
+        refreshLegends(view);
+      }
       updateTimelineLectern(view, view.cityState);
       renderPanel();
       return true;

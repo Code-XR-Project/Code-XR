@@ -279,3 +279,10 @@ test('an analyzer error answers nothing about a file (#465)', () => {
     ]);
     assert.deepEqual(parsed.map((file) => file.path), ['src/b.ts']);
 });
+
+test('a moved file keeps its new path\'s floors even when its old path answers [] (#465)', () => {
+    const files = [file(0, 'src/old.ts'), file(1, 'src/new.ts')];
+    const functions = new Map([['src/old.ts', []], ['src/new.ts', [fn('one', 1, 4), fn('two', 6, 9)]]]);
+    buildFloors(files, [], functions, new Map(), new Map([[0, 1]]));
+    assert.deepEqual(files[0].floors.map((floor) => floor.name), ['one', 'two']);
+});

@@ -250,7 +250,14 @@ export class AgentFlowService {
             // Only what the provider answered for is replaced: a file it could not
             // read (or left past its cap) keeps its previous floors (#465).
             if (paths === null) { this.functions = new Map(); }
-            for (const entry of entries) { this.functions.set(entry.path.replace(/\\/g, '/'), entry); }
+            for (const entry of entries) {
+                const key = entry.path.replace(/\\/g, '/');
+                // One entry per file whatever the spelling: a stale [] under another case would win the lookup.
+                for (const known of [...this.functions.keys()]) {
+                    if (known !== key && known.toLowerCase() === key.toLowerCase()) { this.functions.delete(known); }
+                }
+                this.functions.set(key, entry);
+            }
             this.schedule();
         }, () => {
             // No floors is a valid scene: the buildings stay single blocks.
