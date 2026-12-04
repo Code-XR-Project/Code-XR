@@ -82,6 +82,11 @@ export function assertSecureWebPreferences(actual: Readonly<Record<string, unkno
 export interface CspOptions {
     /** Origin of the Vite dev server, e.g. `http://localhost:5174`. Development only. */
     readonly devServerOrigin?: string;
+    /**
+     * #480: what the Tauri build adds to `connect-src`: Tauri's IPC scheme,
+     * which its `invoke` reaches with fetch. Electron passes none.
+     */
+    readonly extraConnectSources?: readonly string[];
 }
 
 /**
@@ -109,7 +114,7 @@ export function buildContentSecurityPolicy(options: CspOptions = {}): string {
         ['style-src', ["'self'", "'unsafe-inline'"]],
         ['img-src', ["'self'", 'data:']],
         ['font-src', ["'self'"]],
-        ['connect-src', dev ? ["'self'", toWebSocketOrigin(dev)] : ["'self'"]],
+        ['connect-src', [...(dev ? ["'self'", toWebSocketOrigin(dev)] : ["'self'"]), ...(options.extraConnectSources ?? [])]],
         ['worker-src', ["'self'"]],
         ['base-uri', ["'none'"]],
         ['form-action', ["'none'"]],

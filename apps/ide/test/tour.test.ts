@@ -212,7 +212,8 @@ describe('guided tour: strings and wiring (CI12)', () => {
         const template = readFileSync(new URL('../src/main/menuTemplate.ts', import.meta.url), 'utf8');
         assert.match(template, /command\(t\('menu\.startTour'\), 'help\.startTour'\)/);
         assert.equal(SETTINGS.find((setting) => setting.key === 'workbench.welcomeTour')?.default, true);
-        const main = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
-        assert.match(main, /'workbench\.welcomeTour': false/);
+        // #482: the boot sequence both shells share.
+        const boot = readFileSync(new URL('../src/main/boot.ts', import.meta.url), 'utf8');
+        assert.match(boot, /'workbench\.welcomeTour': false/);
     });
 });
