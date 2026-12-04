@@ -77,9 +77,12 @@ jobs:
         run: node apps/ide/scripts/benchSizes.mjs --label=electron --out=apps/ide/bench-sizes-electron-${{ runner.os }}.json
 
       # Same build, run from the workspace (the packaged app adds nothing the bench measures).
+      # Both shells run in a session bus of their own, as on a desktop: the runner's systemd
+      # user bus activates portals that cannot reach the virtual display, and GTK (Tauri)
+      # waits 25 s + 2 x 5 s on them at start-up (measured, #480); Electron is unaffected.
       - name: Bench (Linux, virtual display)
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" node apps/ide/scripts/bench.mjs --runs=6 --idle-seconds=20 --out=apps/ide/bench-electron-${{ runner.os }}.json
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/bench.mjs --runs=6 --idle-seconds=20 --out=apps/ide/bench-electron-${{ runner.os }}.json
 
       - name: Bench
         if: runner.os != 'Linux'
@@ -149,27 +152,10 @@ jobs:
       - name: Build (web, sidecar, bridge, Rust core)
         run: npm run tauri:build --workspace=code-xr-ide
 
-      # Temporary (#480): the Linux start-up waits ~25 s, then 2 x 5 s, on D-Bus (strace:
-      # right after GTK's AT-SPI bridge connects to the session bus). Which setting removes it.
-      - name: Start-up variants (Linux, temporary)
-        if: runner.os == 'Linux'
-        continue-on-error: true
-        shell: bash
-        run: |
-          export CODEXR_IPC_TRACE=1 CODEXR_NODE="$(node -p process.execPath)"
-          run() { echo "=== $1"; shift; timeout 150 "$@" node apps/ide/scripts/bench.mjs --label=variant --runs=1 --idle-seconds=1 --trace-first --out=/tmp/variant.json -- apps/ide/src-tauri/target/release/codexr-ide 2>&1 | grep -E "\+[0-9]+ ms (main|built|setup|building|policy|serve /index)|bench\] run" || true; }
-          run "as is" xvfb-run -a -s "-screen 0 1920x1080x24"
-          run "NO_AT_BRIDGE=1" env NO_AT_BRIDGE=1 xvfb-run -a -s "-screen 0 1920x1080x24"
-          run "NO_AT_BRIDGE=1 + WEBKIT_DISABLE_ACCESSIBILITY" env NO_AT_BRIDGE=1 WEBKIT_DISABLE_ACCESSIBILITY=1 xvfb-run -a -s "-screen 0 1920x1080x24"
-          run "private session bus" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session --
-          sudo apt-get install -y at-spi2-core >/dev/null 2>&1 || true
-          run "private session bus + at-spi2-core" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session --
-          echo "=== user units"; systemctl --user list-unit-files 2>/dev/null | grep -iE "spi|portal" || true; ls /usr/share/dbus-1/services/ || true
-
       - name: Bench (Linux, virtual display)
         if: runner.os == 'Linux'
         shell: bash
-        run: CODEXR_IPC_TRACE=1 CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" node apps/ide/scripts/bench.mjs --label=tauri --trace-first --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- apps/ide/src-tauri/target/release/codexr-ide
+        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- apps/ide/src-tauri/target/release/codexr-ide
 
       - name: Bench
         if: runner.os != 'Linux'
@@ -177,7 +163,7 @@ jobs:
         run: |
           exe=apps/ide/src-tauri/target/release/codexr-ide
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          CODEXR_IPC_TRACE=1 CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/bench.mjs --label=tauri --trace-first --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- "$exe"
+          CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- "$exe"
 
       - name: Summary
         if: always()
