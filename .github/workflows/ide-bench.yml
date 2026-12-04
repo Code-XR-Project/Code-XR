@@ -18,6 +18,8 @@ on:
       - '.github/workflows/ide-bench.yml'
       - 'apps/ide/scripts/bench.mjs'
       - 'apps/ide/scripts/benchSizes.mjs'
+      - 'apps/ide/scripts/tauri.mjs'
+      - 'apps/ide/src-tauri/**'
   push:
     branches:
       - 'claude/project-thread-urap9o'
@@ -25,6 +27,8 @@ on:
       - '.github/workflows/ide-bench.yml'
       - 'apps/ide/scripts/bench.mjs'
       - 'apps/ide/scripts/benchSizes.mjs'
+      - 'apps/ide/scripts/tauri.mjs'
+      - 'apps/ide/src-tauri/**'
 
 permissions:
   contents: read
@@ -98,5 +102,75 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ide-bench-electron-${{ runner.os }}
+          if-no-files-found: warn
+          path: apps/ide/bench-*.json
+
+  # The same bench on the Tauri build (epic #477). Until R12 bundles a Node runtime, the
+  # sidecar runs on the runner's Node (CODEXR_NODE); sizes come with the Tauri bundler (R12).
+  tauri:
+    name: tauri (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      CARGO_TERM_COLOR: never
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Tauri system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Build (web, sidecar, bridge, Rust core)
+        run: npm run tauri:build --workspace=code-xr-ide
+
+      - name: Bench (Linux, virtual display)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- apps/ide/src-tauri/target/release/codexr-ide
+
+      - name: Bench
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          exe=apps/ide/src-tauri/target/release/codexr-ide
+          if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
+          CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- "$exe"
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Tauri on ${{ runner.os }}"
+            echo '```json'
+            node -e "const r=require('./apps/ide/bench-tauri-${{ runner.os }}.json');console.log(JSON.stringify({first:r.first,median:r.median},null,2))" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          node -e "const r=require('./apps/ide/bench-tauri-${{ runner.os }}.json');console.log(JSON.stringify({first:r.first,median:r.median,byProcess:r.results.at(-1).byProcess},null,2))" || true
+
+      - name: Keep the numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ide-bench-tauri-${{ runner.os }}
           if-no-files-found: warn
           path: apps/ide/bench-*.json
