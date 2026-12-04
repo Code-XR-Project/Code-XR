@@ -181,8 +181,10 @@
     if (!airfield) { return; }
     airfield.packets.forEach(function (packet) { airfield.group.remove(packet.mesh); disposeObject(packet.mesh); });
     v.buildingsEl?.removeObject3D?.('stations');
+    releaseObject(v, airfield.hits);
     airfield.label?.parentNode?.removeChild?.(airfield.label);
     v.group.remove(airfield.group);
+    releaseObject(v, airfield.group);
     v.airfield = null;
   }
 

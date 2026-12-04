@@ -300,6 +300,23 @@ function functionLookup(
 }
 
 /**
+ * A file's functions now. A file moved away keeps, until the move, the
+ * functions its new path has; a path gone from disk answers [] (#465), which
+ * means "nothing here", so the new path's functions still win.
+ */
+function functionsOfFile(
+    lookup: (filePath: string | undefined) => ReadonlyArray<AgentFlowFunctionSpan> | undefined,
+    file: AgentFlowFile,
+    files: AgentFlowFile[],
+    movedTo: ReadonlyMap<number, number>,
+): ReadonlyArray<AgentFlowFunctionSpan> | undefined {
+    const own = lookup(file.path);
+    const moved = movedTo.get(file.index);
+    if (own?.length || moved === undefined) { return own; }
+    return lookup(files[moved]?.path) ?? own;
+}
+
+/**
  * Gives every file with known functions its floors (in place) and returns
  * which floors each step touched. `createdBy` maps a file index to the seq of
  * the step that created the file.
@@ -316,9 +333,7 @@ export function buildFloors(
     let tooMany = 0;
     const lookup = functionLookup(functionsByPath);
     for (const file of files) {
-        // A file moved away keeps, until the move, the functions its new path has now.
-        const moved = movedTo.get(file.index);
-        const functions = lookup(file.path) ?? (moved !== undefined ? lookup(files[moved]?.path) : undefined);
+        const functions = functionsOfFile(lookup, file, files, movedTo);
         const spans = functions ? floorFunctions(functions) : [];
         if (spans.length === 0) { continue; }
         if (spans.length > MAX_FLOORS_PER_FILE || floorCount + spans.length > MAX_FLOORS_TOTAL) { tooMany += 1; continue; }
