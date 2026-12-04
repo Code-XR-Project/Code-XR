@@ -50,7 +50,7 @@ interface CallFrame {
 const THREAD_ID = 1;
 const LISTENING = /Debugger listening on (ws:\/\/[^\s]+)/;
 /** What Node prints about the inspector, which is not the program's output. */
-const INSPECTOR_NOISE = /^(Debugger listening on |For help, see: https:\/\/nodejs\.org\/|Debugger attached\.|Waiting for the debugger to disconnect\.\.\.)/;
+const INSPECTOR_NOISE = /^(Debugger listening on |For help, see: https:\/\/nodejs\.org\/|Debugger attached\.|Debugger ending on |Waiting for the debugger to disconnect\.\.\.)/;
 const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_PROPERTIES = 1000;
 const MAX_VALUE_LENGTH = 1000;
