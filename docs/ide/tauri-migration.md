@@ -1,7 +1,7 @@
 # Migrating the Code-XR IDE from Electron to Tauri 2 (Rust)
 
 Status: **approved** (Adrián, 4 Dec 2026: Tauri 2 + a minimal Node sidecar). Epic #477, stories R0-R14 = #478-#492. Branch `claude/project-thread-urap9o`, PRs to `ide`.
-Supersedes, once accepted, ADR 0001's "Also discarded: a native shell (e.g. Tauri / Rust)" (a new ADR 0004 records it) and amends ADR 0002 (the extension host no longer runs on `ELECTRON_RUN_AS_NODE`).
+Supersedes, once accepted, ADR 0001's "Also discarded: a native shell (e.g. Tauri / Rust)" (ADR 0003 records it: [`adr/0003-tauri-desktop-shell.md`](../../adr/0003-tauri-desktop-shell.md)) and amends ADR 0002 (the extension host no longer runs on `ELECTRON_RUN_AS_NODE`).
 
 ## 1. Goal
 
@@ -46,7 +46,7 @@ apps/ide/
 - **Node runtime**: the official Node binary per OS ships as a Tauri `externalBin` and replaces `ELECTRON_RUN_AS_NODE` everywhere.
 - **Streams** (terminal output, search results, agent deltas) use `tauri::ipc::Channel`; PDF bytes use `ipc::Response`.
 
-## 5. Known trade-offs (to accept in ADR 0004)
+## 5. Known trade-offs (to accept in ADR 0003)
 
 1. **In-IDE immersive WebXR**: today unverified on Windows and already unsupported on macOS/Linux. System webviews do not offer it. The XR paths people actually use, *Open in browser* and *On a headset* (invitation link + QR), do not depend on the shell and are unchanged.
 2. **Linux rendering**: WebKitGTK's WebGL/WebRTC are the main risk for the A-Frame scenes; checked first, in the spike. Fallback: option C on Linux.
@@ -93,7 +93,7 @@ Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps workin
 
 | # | Story | Done when |
 |---|---|---|
-| R0 (#478) | ADR 0004 + baseline benchmark | ADR merged; Electron numbers on 3 OS recorded |
+| R0 (#478) | ADR 0003 + baseline benchmark | ADR merged; Electron numbers on 3 OS recorded |
 | R1 (#479) | Feasibility spike (go / no-go) | A Tauri window runs the real renderer (Monaco, xterm, pdf.js) and an A-Frame scene on WebView2, WKWebView and WebKitGTK in CI; first Tauri numbers; decision on Linux engine |
 | R2 (#480) | Tauri shell | `src-tauri` app: `codexr://` protocol, CSP, capabilities, menus, single instance, dev server workflow |
 | R3 (#481) | Bridge | `window.codexr` over invoke/Channel, frozen; contract test api.ts to Rust/sidecar |
