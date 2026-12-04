@@ -225,3 +225,20 @@ new test to `dependencyGraphFanTooltip.test.cjs` and `git rm`s
    and Previous around a change, and it comes and goes the same way.
 4. In a real Claude Code or Codex session, ask the agent to run `rm`,
    `git mv` or `cp` on a file, and check that the building follows.
+
+## Refreshes while you watch (#465)
+
+1. Open a live session (Claude Code in the IDE, or a session that is still
+   running) and leave the playhead at its end. Let the agent edit a few
+   files: after every save the scene refreshes. The UFO must stay in the sky
+   the whole time, and the buildings keep their two-tone floors.
+2. Seek to the start and press Play while the agent keeps working: the
+   replay keeps advancing step by step, the UFO never vanishes and never
+   freezes mid-flight.
+3. Ask the agent to add a function at the top of a file that already has
+   several: only the new floor grows. The floors below it do not rebuild.
+4. Switch Rings and Heat on: the turn rings and the red/blue caps show, from
+   any angle.
+5. Open a second session while the first one is still loading: its
+   buildings get their floors too.
+

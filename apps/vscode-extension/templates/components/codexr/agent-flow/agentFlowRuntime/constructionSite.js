@@ -552,12 +552,20 @@
     worker.landing = false;
     worker.docked = false;
     worker.route = null;
+    // A hidden worker is not ticked: a hop left here would never land (nor release the transport).
+    var orphan = worker.hop;
+    worker.hop = null;
     worker.group.visible = false;
     setNodeVisible(worker.tag, false);
+    orphan?.onDone?.();
   }
 
   function startHop(v, worker, to, durationMs, onDone, silent, color, control) {
-    var from = worker.rest || to;
+    // From where it is now: a hop cut short by the next one does not jump back to its last landing.
+    var from = worker.hop && worker.group ? { x: worker.group.position.x, y: worker.group.position.y - WORKER_HOVER, z: worker.group.position.z, ground: null } : (worker.rest || to);
+    // A replaced hop still owes its callback (the transport may be waiting on it).
+    var owed = worker.hop?.onDone;
+    if (owed) { worker.hop.onDone = null; owed(); }
     worker.hop = { from: from, to: to, t: 0, eased: 0, dur: Math.max(140, durationMs), onDone: onDone, silent: !!silent, liftFrom: lift(from), liftTo: lift(to), color: color || worker.color, control: control || null };
   }
 
@@ -610,9 +618,12 @@
             pushTrailHop(v, hop.liftFrom, hop.liftTo, hop.color);
           }
           if (hop.onDone) {
-            var step = v.cityState?.current;
-            spawnArrivalEffects(v, step, hop.dur * 2, hop.to.ground || hop.to);
-            hop.onDone();
+            try {
+              spawnArrivalEffects(v, v.cityState?.current, hop.dur * 2, hop.to.ground || hop.to);
+            } finally {
+              // Whatever an effect throws, the transport waiting on this hop is released.
+              hop.onDone();
+            }
           }
           // A route flies on to its next leg; after its last one, its end.
           if (worker.route && !nextLeg(v, worker)) {

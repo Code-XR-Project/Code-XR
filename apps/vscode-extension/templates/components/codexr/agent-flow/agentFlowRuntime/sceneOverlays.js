@@ -37,6 +37,9 @@
     }
     rings.mesh.count = used;
     rings.mesh.instanceMatrix.needsUpdate = true;
+    // three caches an InstancedMesh's bounds: stale (or empty, from a first frame with none) they cull it (#465).
+    rings.mesh.boundingSphere = null;
+    rings.mesh.boundingBox = null;
     if (rings.mesh.instanceColor) { rings.mesh.instanceColor.needsUpdate = true; }
   }
 
@@ -78,6 +81,9 @@
     }
     caps.mesh.count = used;
     caps.mesh.instanceMatrix.needsUpdate = true;
+    // three caches an InstancedMesh's bounds: stale (or empty, from a first frame with none) they cull it (#465).
+    caps.mesh.boundingSphere = null;
+    caps.mesh.boundingBox = null;
     if (caps.mesh.instanceColor) { caps.mesh.instanceColor.needsUpdate = true; }
   }
 

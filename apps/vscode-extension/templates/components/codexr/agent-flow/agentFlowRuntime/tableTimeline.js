@@ -197,6 +197,8 @@
     lectern.progress.setColorAt(0, v.color.set(ACCENT));
     lectern.progress.count = count ? 1 : 0;
     lectern.progress.instanceMatrix.needsUpdate = true;
+    lectern.progress.boundingSphere = null;
+    lectern.progress.boundingBox = null;
     if (lectern.progress.instanceColor) { lectern.progress.instanceColor.needsUpdate = true; }
   }
 
