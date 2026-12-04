@@ -152,7 +152,7 @@ jobs:
       - name: Bench (Linux, virtual display)
         if: runner.os == 'Linux'
         shell: bash
-        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- apps/ide/src-tauri/target/release/codexr-ide
+        run: CODEXR_IPC_TRACE=1 CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" node apps/ide/scripts/bench.mjs --label=tauri --trace-first --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- apps/ide/src-tauri/target/release/codexr-ide
 
       - name: Bench
         if: runner.os != 'Linux'
@@ -160,7 +160,7 @@ jobs:
         run: |
           exe=apps/ide/src-tauri/target/release/codexr-ide
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          CODEXR_IPC_TRACE="${{ runner.os == 'Windows' && '1' || '' }}" CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/bench.mjs --label=tauri --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- "$exe"
+          CODEXR_IPC_TRACE=1 CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/bench.mjs --label=tauri --trace-first --runs=6 --idle-seconds=20 --out=apps/ide/bench-tauri-${{ runner.os }}.json -- "$exe"
 
       - name: Summary
         if: always()

@@ -2,7 +2,7 @@
 // so the same numbers can be taken for any desktop shell (Electron today, the next one after).
 //
 // Usage:
-//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] -- <command> [args...]
+//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-first] -- <command> [args...]
 // With no command it launches the built Electron IDE (npm run build first).
 //
 // One run: spawn the app with --codexr-bench --folder=<dir>; the renderer's driver
@@ -36,6 +36,8 @@ const runs = Number(options.runs ?? 5);
 const idleSeconds = Number(options['idle-seconds'] ?? 20);
 const folder = path.resolve(options.folder ?? path.join(IDE_ROOT, '..', '..'));
 const label = options.label ?? 'electron';
+// --trace-first: the first run's stderr, each line with its time since launch (where a slow start goes).
+const traceFirst = options['trace-first'] !== undefined;
 let command = separator === -1 ? [] : argv.slice(separator + 1);
 // A relative path to the app (a CI build) is resolved here: Windows cannot spawn one with forward slashes.
 if (command.length > 0 && /[\\/]/.test(command[0]) && fs.existsSync(command[0])) {
@@ -156,6 +158,12 @@ async function oneRun(index) {
         child.stderr.on('data', (chunk) => {
             const lines = (stderrPartial + chunk).split(/\r?\n/);
             stderrPartial = lines.pop() ?? '';
+            if (traceFirst && index === 0) {
+                const at = Math.round(performance.now() - started);
+                for (const line of lines) {
+                    if (line.trim() !== '') console.error(`[bench] +${at} ms ${line}`);
+                }
+            }
             stderrTail.push(...lines);
             stderrTail.splice(0, Math.max(0, stderrTail.length - STDERR_TAIL_LINES));
         });
