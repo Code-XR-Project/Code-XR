@@ -131,3 +131,52 @@ Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps workin
 | R14 (#492) | Final benchmark + report + manual test guide | before/after table on 3 OS; guide for Adrián |
 
 Parity is checked against the existing smoke probes, the 1,200 unit tests (Node ones kept for the sidecar, Rust ones for ported code) and the manual test guide.
+
+## 8. Walking skeleton (R2 #480, R3 #481, R4 #482)
+
+State on 4 Dec 2026: `npm run tauri:start --workspace=code-xr-ide -- --folder=<dir>` builds and opens the **real IDE renderer** in a Tauri 2.13 window, with the main-process code running in a Node sidecar. The Electron build is unchanged (`build`, `smoke`, typecheck, lint, unit tests green at every commit) and stays until R13.
+
+```
+codexr-ide (Rust, src-tauri)                      node out/sidecar/index.cjs (src/sidecar)
+  codexr://app/ -> out/renderer + CSP header        src/main/boot.ts: the same services as Electron
+  webview "main" + out/bridge/index.js (init)       src/main/ipc.ts handlers, unchanged
+  codexr_ipc(channel, args) ---- ipc.invoke ---->   tauriHost.ts = src/main/host/desktop.ts
+  codexr_events (Tauri channel) <- webview.send -   (WebContents / BrowserWindow shims by label)
+  host.rs: dialogs, clipboard, opener, trash, <---- host.<op> requests
+           theme, keyring, windows
+```
+
+What runs where:
+
+- **The seam.** Every Node-side module imports Electron through `src/main/host/desktop.ts`. That file *is* the Electron implementation (it re-exports `electron`), so the Electron build needs no alias. The sidecar build (`scripts/viteConfigs.mjs`, target `sidecar`) resolves that one module to `src/sidecar/tauriHost.ts` and fails if anything imports `electron` directly. A unit test checks `tauriHost` exports every name the seam does.
+- **Boot.** `src/main/boot.ts` is the boot sequence both shells share (services, IPC handlers, theme, language, start-up folder). `src/main/index.ts` keeps Electron's own steps (protocols, hardening, window, smoke run); `src/sidecar/index.ts` asks the core for the window.
+- **Protocol.** JSON-RPC 2.0, one message per line over the sidecar's stdio; the sidecar logs to stderr only (`stdio.ts`), and the core copies sidecar lines starting with `CODEXR_` to its own stdout (bench and smoke result lines). Bytes travel as `{"$bytes": base64}` and an `undefined` argument as `{"$undefined": true}` (`src/shared/jsonCodec.ts`).
+- **Bridge.** `src/preload/codexrApi.ts` builds the frozen `window.codexr` from an IPC adapter. The Electron preload passes `ipcRenderer`; `src/bridge/index.ts` (an IIFE the core injects with `initialization_script`) passes Tauri's internal `invoke` and one ordered `tauri::ipc::Channel` of events, and defines `window.codexr` non-writable. Rejections keep Electron's message shape, which the renderer strips.
+- **Child processes.** `src/main/nodeRuntime.ts` gives `ELECTRON_RUN_AS_NODE=1` on Electron and nothing in the sidecar (`useRealNodeRuntime()`), so the extension host, TypeScript server, MCP server, local agent and ACP agents run on the sidecar's own Node.
+
+Deviations from the design given for these stories:
+
+1. The IPC adapter is `{ invoke, on }`, where `on` returns the unsubscribe function, instead of `{ invoke, on, removeListener }`: every subscription already returned one.
+2. No channel allow-list in Rust. The core forwards the webview's URL and the sidecar keeps the existing check (`ALLOWED_IPC_CHANNELS` + `isTrustedIpcCall`); Rust only refuses calls from pages that are not the app, and the capability (`capabilities/app.json`, with both commands declared in `build.rs`) grants the two commands to the main window's local pages only. Note that any script in the page can call `codexr_ipc` directly (Electron's preload hid `ipcRenderer`); Tauri's isolation pattern is the R3 follow-up if that matters.
+3. Events use one Tauri channel per webview (registered by the bridge, queued until it is), not `emit_to`: no event-plugin permission is needed and the order is kept.
+4. The sidecar drives window creation (`host.window.create`) after its services are up, as Electron's main process does; this costs start-up time (see the numbers).
+5. Secrets: Electron's `safeStorage` becomes AES-256-GCM in the sidecar with one random 256-bit key kept in the OS keyring (crate `keyring`), not one keyring entry per secret. Electron's ciphertexts are not readable (R10). Without a keyring (this container has no Secret Service) the secret store reports itself unavailable, as Electron's `basic_text` case does.
+6. The profile folder is the same as Electron's (`~/.config/code-xr-ide` and equivalents; `CODEXR_USER_DATA` overrides it) until the R10 migration.
+7. Build-time icons are generated placeholders (no binary committed); the window shows the real logo, loaded at run time. Installer icons come with R12.
+8. Menus are not built yet (logged); they were listed under R2 and move to the R9 native pieces with the About box.
+
+Degraded on Tauri, each with one logged "not yet on Tauri (Rn)" line, never a crash: the scene view beside the code (R5: the analysis runs, the in-IDE view refuses with "use Open in browser"), the scene bridge and `executeJavaScript` (Enter XR, R5), extension webviews and the `codexr-webview:` scheme (R6), the application menu, About box, screen picker, permission handlers and dialogs with more than three buttons (R9: they answer their Cancel button), the smoke run (R11; `--codexr-smoke` starts a normal session), the Vite dev server (R2 follow-up), installers and a bundled Node (R12). The status bar still says "Electron" (cosmetic).
+
+Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL): the window opens on `--folder=`, the explorer lists the folder, Monaco opens `package.json` with Git blame, the terminal runs bash and shows its prompt, settings load, Git status shows (branch, ahead/behind, the changed-file badge, in a trusted folder), and killing the sidecar shows an error dialog. Not verified: dialogs, clipboard, opener and trash (code paths compiled, not clicked), the extension host with real extensions, Windows and macOS.
+
+Benchmark on the same machine (`scripts/bench.mjs --runs=4 --idle-seconds=10`, Xvfb 1920x1080, monorepo opened, median of 4):
+
+| Metric | Electron 45 | Tauri 2.13 skeleton |
+|---|---|---|
+| Spawn to usable | 928 ms | 2,177 ms |
+| Renderer: workbench / editor / terminal ready | 216 / 494 / 633 ms | 452 / 957 / 1,249 ms |
+| CPU time to get there | 1,900 ms | 3,580 ms |
+| Memory, whole tree (PSS / RSS) | 440 MB / 825 MB, 7 processes | 678 MB / 872 MB, 5 processes |
+| Idle CPU (10 s) | 4.6 % | 11.9 % |
+
+Read with care: this is software-rendered WebKitGTK. Of the Tauri tree, the WebKit web process alone is 448 MB PSS (Electron's renderer: 165 MB) and makes all of the idle CPU (about 11.6 %, the sidecar is idle); the sidecar is 107 MB and the Rust process 98 MB. About 630 ms more pass before the page starts loading, because the window is only created once the sidecar has booted (deviation 4). Next steps: create the window from Rust at launch and let the sidecar attach to it, cache the sidecar's V8 compilation, find the repaint that keeps WebKit busy at idle (R9), and measure on the three OS in CI (R11) before drawing conclusions.
