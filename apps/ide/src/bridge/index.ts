@@ -67,6 +67,10 @@ function install(): void {
         if (typeof message !== 'object' || message === null || typeof message.index !== 'number') {
             return;
         }
+        if (message.index === 0) {
+            // Proof on the core's log that events reach this page (a page without them looks frozen).
+            void tauriInvoke('codexr_log', { level: 'warn', message: 'events: the first one arrived' }).catch(() => undefined);
+        }
         early.set(message.index, message);
         let current = early.get(nextIndex);
         while (current) {

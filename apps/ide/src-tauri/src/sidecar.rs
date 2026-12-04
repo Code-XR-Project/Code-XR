@@ -41,6 +41,9 @@ impl Events {
 
     pub fn register(&self, label: &str, channel: Channel<Value>) {
         let queued = self.queued.lock().unwrap().remove(label).unwrap_or_default();
+        if std::env::var_os("CODEXR_IPC_TRACE").is_some() {
+            eprintln!("[codexr-ide] events: {label} registered channel {}, {} queued", channel.id(), queued.len());
+        }
         for message in queued {
             let _ = channel.send(message);
         }
@@ -54,7 +57,9 @@ impl Events {
 
     fn deliver(&self, label: &str, message: Value) {
         if let Some(channel) = self.channels.lock().unwrap().get(label) {
-            let _ = channel.send(message);
+            if let Err(error) = channel.send(message) {
+                eprintln!("[codexr-ide] An event for {label} was not delivered: {error}");
+            }
             return;
         }
         let mut queued = self.queued.lock().unwrap();

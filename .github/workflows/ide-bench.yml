@@ -149,6 +149,18 @@ jobs:
       - name: Build (web, sidecar, bridge, Rust core)
         run: npm run tauri:build --workspace=code-xr-ide
 
+      # Temporary (#480): where the Linux start-up waits ~25 s on the runner.
+      - name: Start-up trace (Linux, temporary)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        shell: bash
+        run: |
+          sudo apt-get install -y strace >/dev/null
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"; ls -la /run/user/$(id -u) || true
+          CODEXR_NODE="$(node -p process.execPath)" G_MESSAGES_DEBUG=all timeout 120 xvfb-run -a -s "-screen 0 1920x1080x24" strace -f -tt -s 200 -e trace=connect,execve,poll,ppoll -o /tmp/st.txt node apps/ide/scripts/bench.mjs --label=trace --runs=1 --idle-seconds=1 --trace-first --out=/tmp/trace.json -- apps/ide/src-tauri/target/release/codexr-ide 2>&1 | grep -v "ipc codexr" | head -150 || true
+          grep -E "connect\(|execve\(" /tmp/st.txt | grep -vE "ENOENT.*execve|/proc/" | head -120 || true
+          awk '{print $2}' /tmp/st.txt | head -1; grep -E "resumed>.*= 0 \(Timeout\)" /tmp/st.txt | head -20 || true
+
       - name: Bench (Linux, virtual display)
         if: runner.os == 'Linux'
         shell: bash
