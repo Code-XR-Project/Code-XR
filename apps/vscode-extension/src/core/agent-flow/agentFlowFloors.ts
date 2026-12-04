@@ -285,6 +285,21 @@ function fileTouches(steps: ReadonlyArray<FloorStepInput>, fileIndex: number, pa
 }
 
 /**
+ * Functions by path, exact first. The agent's spelling of a path and the
+ * disk's can differ in case (Windows, macOS): an exact miss falls back to a
+ * case-insensitive match, or that building never gets its floors (#465).
+ */
+function functionLookup(
+    functionsByPath: ReadonlyMap<string, ReadonlyArray<AgentFlowFunctionSpan>>,
+): (filePath: string | undefined) => ReadonlyArray<AgentFlowFunctionSpan> | undefined {
+    const folded = new Map<string, ReadonlyArray<AgentFlowFunctionSpan>>();
+    for (const [key, value] of functionsByPath) {
+        if (!folded.has(key.toLowerCase())) { folded.set(key.toLowerCase(), value); }
+    }
+    return (filePath) => (filePath === undefined ? undefined : functionsByPath.get(filePath) ?? folded.get(filePath.toLowerCase()));
+}
+
+/**
  * Gives every file with known functions its floors (in place) and returns
  * which floors each step touched. `createdBy` maps a file index to the seq of
  * the step that created the file.
@@ -299,10 +314,11 @@ export function buildFloors(
     const stepFloors = new Map<number, AgentFlowStepFloors[]>();
     let floorCount = 0;
     let tooMany = 0;
+    const lookup = functionLookup(functionsByPath);
     for (const file of files) {
         // A file moved away keeps, until the move, the functions its new path has now.
         const moved = movedTo.get(file.index);
-        const functions = functionsByPath.get(file.path) ?? (moved !== undefined ? functionsByPath.get(files[moved]?.path ?? '') : undefined);
+        const functions = lookup(file.path) ?? (moved !== undefined ? lookup(files[moved]?.path) : undefined);
         const spans = functions ? floorFunctions(functions) : [];
         if (spans.length === 0) { continue; }
         if (spans.length > MAX_FLOORS_PER_FILE || floorCount + spans.length > MAX_FLOORS_TOTAL) { tooMany += 1; continue; }

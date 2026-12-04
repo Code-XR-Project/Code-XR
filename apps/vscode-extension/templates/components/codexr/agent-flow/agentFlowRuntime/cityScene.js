@@ -166,9 +166,10 @@
       c.matrix.scale(c.scratch.set(w * k, height, d * k));
       c.matrix.setPosition(file.x + Math.sin(sink.t * 60) * 0.004 * (1 - sink.t), c.baseY[index], file.z);
     } else {
-      // A building with function floors is drawn by its floors (cityFloors.js); its own block hides,
-      // unless it is faded: then the see-through ghost shows its whole volume.
-      var solid = shown && (!hasFloors(c, index) || c.fade[index] < FADE_OPAQUE);
+      // A building with function floors is drawn by its floors (cityFloors.js); its own block hides.
+      // A ghosted one is drawn whole by the ghost layer, floors or not.
+      var ghosted = c.fade[index] < FADE_OPAQUE;
+      var solid = shown && (ghosted || !drawnByFloors(c, index));
       c.matrix.makeScale(solid ? w : 0.00001, solid ? height : 0.00001, solid ? d : 0.00001);
       c.matrix.setPosition(file.x, c.baseY[index], file.z);
     }
