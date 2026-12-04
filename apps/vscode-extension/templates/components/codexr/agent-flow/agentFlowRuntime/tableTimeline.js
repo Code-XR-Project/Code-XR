@@ -89,12 +89,13 @@
 
   function clearTimelineGraphics(v) {
     var lectern = v.lectern;
-    lectern.meshes.forEach(function (mesh) {
+    // The playhead is rebuilt with the rest: left behind, every refresh stacked one more (#465).
+    lectern.meshes.concat(lectern.playhead ? [lectern.playhead] : []).forEach(function (mesh) {
       lectern.group.remove(mesh);
-      mesh.geometry.dispose();
-      mesh.material.dispose();
+      releaseObject(v, mesh);
     });
     lectern.meshes = [];
+    lectern.playhead = null;
     lectern.labels.forEach(function (label) { label.parentNode?.removeChild(label); });
     lectern.labels = [];
   }

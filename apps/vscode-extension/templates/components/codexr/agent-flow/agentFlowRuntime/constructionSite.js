@@ -312,7 +312,8 @@
       if (!worker) { return; }
       clearWorkerProps(v, worker);
       v.group.remove(worker.group);
-      if (worker.beam) { v.group.remove(worker.beam.group); }
+      releaseObject(v, worker.group);
+      if (worker.beam) { v.group.remove(worker.beam.group); releaseObject(v, worker.beam.group); }
       worker.tag?.parentNode?.removeChild?.(worker.tag);
     });
     v.workers = [];
@@ -542,8 +543,11 @@
     refreshTrail(v);
     if (!waited) {
       var arrived = step ? workerSpot(v, workers[step.actor] || {}, memo) : null;
-      spawnArrivalEffects(v, step, durationMs * 2, arrived ? (arrived.ground || arrived) : null);
-      onDone?.();
+      try {
+        spawnArrivalEffects(v, step, durationMs * 2, arrived ? (arrived.ground || arrived) : null);
+      } finally {
+        onDone?.();
+      }
     }
   }
 

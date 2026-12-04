@@ -811,6 +811,17 @@ async function runScenario(browser, port) {
         const dataset = runtime.__testing.getView().dataset;
         return runtime.applyDataset(Object.assign({}, dataset, { revision: dataset.revision + 1 }));
     });
+    // Refreshes rebuild the floors, the timeline and (with a new crew) the
+    // workers and the hangar: none of it may pile up a copy each time.
+    const footprint = () => page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        return { lectern: view.lectern.group.children.length, tracked: view.disposables.length, city: view.city.state.disposables.length };
+    });
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(1000));
+    await republish();
+    const footprintBefore = await footprint();
+    for (let round = 0; round < 3; round += 1) { await republish(); }
+    assert.deepEqual(await footprint(), footprintBefore, 'refreshes leak no meshes, geometries or materials');
     // A live session waiting at its end keeps "playing": a refresh with no new step.
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(1000));
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.play());

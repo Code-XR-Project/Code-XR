@@ -18,6 +18,9 @@
   var FLOOR_BUILD_MS = 900;
   var FLOOR_LIT_CAP = 16;
   var FLOOR_OUTLINE_PAD = 0.006;
+  // Below this summed weight no floor is drawn and the block stands instead: one
+  // threshold for both, or the two draw the same box and fight for a few frames.
+  var FLOOR_TOTAL_EPS = 0.0005;
 
   function floorCountOf(file) { return file?.floors?.length || 0; }
 
@@ -32,7 +35,7 @@
    */
   function drawnByFloors(c, index) {
     if (!hasFloors(c, index)) { return false; }
-    return floorWeightTotal(c, c.floorStart[index], floorCountOf(c.files[index])) > 0.0005;
+    return floorWeightTotal(c, c.floorStart[index], floorCountOf(c.files[index])) > FLOOR_TOTAL_EPS;
   }
 
   /**
@@ -112,6 +115,7 @@
     if (c.floors) {
       c.buildingsEl.removeObject3D?.('floors');
       c.floors.dispose?.();
+      releaseObject(c, c.floors);
     }
     c.files = files;
     buildFloors(c, previous);
@@ -139,7 +143,7 @@
     var layout = { y: c.baseY[index], w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL, rects: [] };
     for (var f = 0; f < count; f += 1) {
       var weight = Math.max(0, c.floorWeights[start + f]);
-      var floorHeight = !hidden && total > 0 ? height * weight / total : 0;
+      var floorHeight = !hidden && total > FLOOR_TOTAL_EPS ? height * weight / total : 0;
       writeFloor(c, file, start + f, f, floorHeight, Number(offsets[f]) || 0, weight, layout);
     }
     c.floorRects[index] = layout.rects;
@@ -156,6 +160,16 @@
     c.floors.setMatrixAt(slot, c.matrix);
     if (weight >= 0.999) { layout.rects.push({ floor: floor, y0: layout.y, y1: layout.y + floorHeight }); }
     layout.y += floorHeight;
+  }
+
+  /** Writes every building whose floors stood up or came down since the last flush. */
+  function writeDirtyFloorFiles(c) {
+    var files = Object.keys(c.floorDirtyFiles || {});
+    if (!files.length) { return false; }
+    c.floorDirtyFiles = {};
+    files.forEach(function (index) { writeBuildingMatrix(c, Number(index)); });
+    c.buildingsMoved = true;
+    return true;
   }
 
   function markFloorsDirty(c) {
@@ -182,9 +196,10 @@
     }
     delete c.floorAnims[slot];
     c.floorWeights[slot] = target;
-    // The block shows or hides with the first and last standing floor.
-    writeBuildingMatrix(c, index);
-    c.buildingsMoved = true;
+    // The block shows or hides with the first and last standing floor; written
+    // once per building at the flush, not once per floor (a seek can flip hundreds).
+    c.floorDirtyFiles = c.floorDirtyFiles || {};
+    c.floorDirtyFiles[index] = true;
     return true;
   }
 
@@ -242,6 +257,7 @@
 
   /** Per-frame: floors being built grow; lit outlines breathe. Returns true while a floor moves. */
   function tickFloors(c, dt, timeMs) {
+    writeDirtyFloorFiles(c);
     var moved = {};
     Object.keys(c.floorAnims || {}).forEach(function (key) {
       var anim = c.floorAnims[key];
