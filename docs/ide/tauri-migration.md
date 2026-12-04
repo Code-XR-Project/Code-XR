@@ -1,0 +1,100 @@
+# Migrating the Code-XR IDE from Electron to Tauri 2 (Rust)
+
+Status: **proposal, awaiting Adrián's go-ahead** (4 Dec 2026). Branch `claude/project-thread-urap9o`, PRs to `ide`.
+Supersedes, once accepted, ADR 0001's "Also discarded: a native shell (e.g. Tauri / Rust)" (a new ADR 0004 records it) and amends ADR 0002 (the extension host no longer runs on `ELECTRON_RUN_AS_NODE`).
+
+## 1. Goal
+
+Replace Electron as the IDE's desktop shell with a Rust core, keep **exactly** the features the IDE has today on Linux, Windows and macOS, leave **no trace of Electron** in `apps/ide` (dependencies, code, build, CI, docs), and report the measured gain in start-up time, memory, CPU and size against the Electron baseline below.
+
+## 2. Options considered
+
+| Option | What it means | Parity | Verdict |
+|---|---|---|---|
+| **A. Tauri 2 + Node sidecar** (recommended) | Rust core (window, IPC, file system, terminal, Git, settings...) and the OS webview (WebView2 / WKWebView / WebKitGTK) for the existing UI. A small Node process keeps what can only run on Node. | Full, except in-IDE immersive WebXR on Windows (unverified today). | The only option that keeps Monaco, the XR scenes, PDF viewer, extension webviews and the shared core. |
+| B. Full native Rust UI, as Discord does (GPUI) | Rewrite the 32k-line UI natively. | No: Monaco, xterm, pdf.js, the A-Frame/BabiaXR scenes and VS Code extension webviews are web code; a native UI still needs a web engine for them. Months of rewriting with a loss of features. | Rejected. Discord is a chat client; Code-XR's core is a web XR scene. |
+| C. Tauri with a bundled Chromium (CEF) | Same as A, with Chromium instead of the OS webview. | Full, same rendering everywhere. | Fallback for Linux only if the spike (R1) shows WebKitGTK cannot run the scenes. CEF alone is ~150 MB, so most of the size gain is lost. |
+
+Facts behind B: Discord's CTO announced (Nov 2026) that Electron and React Native "go away" in favour of Rust with **GPUI**, "not Tauri"; the 290 MB figure is one screenshot of a Windows client; no date given (sources: The Verge via braindetox.kr summary).
+
+## 3. What Electron does today (inventory)
+
+Full inventory: `docs/ide/tauri-migration-inventory.md`.
+
+- 79.7k source lines: ~45k web UI that **stays** (renderer, shared), 28.2k main process, the rest extension host / MCP / local agent.
+- 43 files import `electron`. Most uses have a direct Tauri 2 equivalent (dialog, opener, clipboard-manager, single-instance, os, `trash`, `keyring`, `reqwest`).
+- IPC: 207 invoke channels + 33 events (one 64 MB binary transfer: PDF bytes). No MessagePort.
+- **Node does not disappear with Electron.** Electron's binary is also the IDE's Node runtime for 7 kinds of child process: the VS Code extension host (real VS Code extensions are Node programs), typescript-language-server, the Code-XR MCP server, the local-model agent, the npm-installed Claude Code / Codex ACP agents, and the shared `@codexr/core` (40.6k lines, shared with the VS Code plugin; it must stay shared, product rule). So the honest target is **Rust shell + one bundled Node sidecar**, not "100% Rust".
+
+Main-process split: ~14.4k lines move to Rust (app shell, workspace fs/watch/search, terminal, Git/worktrees/checkpoints, LSP router, debug, tasks, settings/trust/keybindings, updates, extension install); ~13.8k stay in the Node sidecar (analysis wrapping the shared core, agent sessions/ACP, extension host manager, agents/MCP).
+
+## 4. Target architecture
+
+```
+apps/ide/
+  src-tauri/           Rust: tauri 2 app (window, codexr:// protocol, CSP, capabilities, menus,
+                       single instance), IPC commands, ported subsystems, sidecar supervisor
+  src/renderer/        unchanged UI; window.codexr now built on @tauri-apps/api (invoke + Channel)
+  src/bridge/          replaces src/preload: the frozen window.codexr over invoke, same api.ts contract
+  src/sidecar/         the Node half: what was main-process code that needs Node, with no Electron
+                       import (a DesktopHost interface asks Rust for dialogs, windows, clipboard, secrets)
+  src/extensionHost/   unchanged, forked by the sidecar on the bundled Node
+```
+
+- **One contract**: `src/shared/api.ts` stays the single source of truth. A contract test checks every channel is served by Rust or routed to the sidecar.
+- **Strangler-fig migration**: first every channel the Rust core does not own yet is forwarded as-is to the sidecar (JSON-RPC over stdio), so the app reaches parity early; then subsystems move to Rust one by one, each with its tests, without the UI noticing.
+- **Node runtime**: the official Node binary per OS ships as a Tauri `externalBin` and replaces `ELECTRON_RUN_AS_NODE` everywhere.
+- **Streams** (terminal output, search results, agent deltas) use `tauri::ipc::Channel`; PDF bytes use `ipc::Response`.
+
+## 5. Known trade-offs (to accept in ADR 0004)
+
+1. **In-IDE immersive WebXR**: today unverified on Windows and already unsupported on macOS/Linux. System webviews do not offer it. The XR paths people actually use, *Open in browser* and *On a headset* (invitation link + QR), do not depend on the shell and are unchanged.
+2. **Linux rendering**: WebKitGTK's WebGL/WebRTC are the main risk for the A-Frame scenes; checked first, in the spike. Fallback: option C on Linux.
+3. **Three engines instead of one**: the UI must work on Chromium (WebView2), WebKit (macOS, Linux). Renderer fixes known now: Vite target `chrome140`, CSS `field-sizing`, drag and drop on Windows, two `navigator.clipboard` calls, CSP nonces vs `'unsafe-inline'` styles.
+4. **Scene view** needs Tauri's multi-webview (behind its `unstable` feature); offline scene libraries can no longer intercept `https` in the webview, so they are served by the local server instead.
+5. **Extension webviews**: WebView2 maps custom schemes to `http://<scheme>.localhost`, so per-extension origins become `<id>.localhost` on a loopback server.
+6. **Native dialogs** with more than 3 buttons, the screen picker (`desktopCapturer`) and Enter XR's simulated user gesture need native code per OS.
+7. **Data**: user-data folder, renderer `localStorage` and Electron `safeStorage` secrets need a one-time migration (secrets: decrypt and move to the OS keyring, or ask once).
+8. **Testing**: `tauri-driver` does not support macOS, so the smoke run moves into the renderer (like the benchmark driver), which works on all three.
+9. **Size**: the bundled Node (~35 MB compressed) eats part of the size gain; still far below Electron's ~265 MB runtime.
+
+## 6. Baseline (Electron 45), measured
+
+Tool: `apps/ide/scripts/bench.mjs` (+ `benchSizes.mjs`), shell-neutral: the renderer's driver opens a folder, a file in Monaco and a terminal; the harness measures the whole process tree from outside. CI: `.github/workflows/ide-bench.yml` on the three OS.
+
+Linux x64 (container, 4 cores, 16 GB, Xvfb, software GL), median of 5 warm runs, monorepo opened:
+
+| Metric | Electron |
+|---|---|
+| Spawn to usable (folder listed, file in Monaco, terminal prompt) | 935 ms |
+| CPU time to get there | 1,720 ms |
+| Memory, whole tree (PSS / RSS) | 431 MB / 808 MB, 7 processes |
+| Idle CPU (20 s) | 5.0 % |
+| AppImage / .deb | 133.6 MB / 107.3 MB |
+| Installed | 324 MB (Electron runtime ~265 MB, IDE ~52 MB, Code-XR resources 8 MB) |
+
+Windows and macOS: from the `IDE benchmark` workflow (filled in when it finishes).
+
+## 7. Plan (epic, stories R0-R14)
+
+Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps working at every step (Electron stays until R13).
+
+| # | Story | Done when |
+|---|---|---|
+| R0 | ADR 0004 + baseline benchmark | ADR merged; Electron numbers on 3 OS recorded |
+| R1 | Feasibility spike (go / no-go) | A Tauri window runs the real renderer (Monaco, xterm, pdf.js) and an A-Frame scene on WebView2, WKWebView and WebKitGTK in CI; first Tauri numbers; decision on Linux engine |
+| R2 | Tauri shell | `src-tauri` app: `codexr://` protocol, CSP, capabilities, menus, single instance, dev server workflow |
+| R3 | Bridge | `window.codexr` over invoke/Channel, frozen; contract test api.ts to Rust/sidecar |
+| R4 | Node sidecar + bundled Node | main-process Node code behind `DesktopHost`, JSON-RPC stdio, Node as `externalBin`; extension host, TS server, MCP and ACP agents run on it |
+| R5 | Scene view | second webview, scene bridge, offline libraries from the local server, XR permission, honest Enter XR |
+| R6 | Extension webviews | per-extension origins on loopback, postMessage bridge, compat run unchanged |
+| R7 | Rust: workspace + terminal | fs, watcher (`notify`), search (`ignore` + grep crates), trash, terminal (`portable-pty`), with Rust tests |
+| R8 | Rust: Git, worktrees, checkpoints, tasks, debug, LSP router, settings/trust/keybindings, updates, extension install | each subsystem ported with its tests, sidecar route removed |
+| R9 | Native UI pieces | dialogs with many buttons, screen picker, clipboard, About, renderer fixes for WebKit |
+| R10 | Data migration | settings, recent folders, layout/tabs, secrets moved from the Electron profile once |
+| R11 | Tests and CI | renderer-side smoke on 3 OS, vsix-in-ide, `cargo test` + clippy, bench job for both shells |
+| R12 | Packaging | Tauri bundler: AppImage, .deb, NSIS (WebView2 bootstrapper), .dmg; ide-release.yml |
+| R13 | Remove Electron | no `electron`/`electron-builder`/preload/Playwright `_electron` left; grep gate in CI |
+| R14 | Final benchmark + report + manual test guide | before/after table on 3 OS; guide for Adrián |
+
+Parity is checked against the existing smoke probes, the 1,200 unit tests (Node ones kept for the sidecar, Rust ones for ported code) and the manual test guide.
