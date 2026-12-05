@@ -9,7 +9,8 @@ import { installMetricLens } from './metricLens.ts';
 import { installGitDecorations, type GitDecorationsHooks } from './gitDecorations.ts';
 import { installDebugDecorations, type DebugDecorationsHooks } from './debugDecorations.ts';
 import { installAnalysisEditorMenu, type AnalysisEditorMenuHooks } from './analysisEditorMenu.ts';
-import { createMarkdownPreview, type MarkdownPreview } from './markdownPreview.ts';
+import { lazyMarkdownPreview } from './lazyMarkdownPreview.ts';
+import type { MarkdownPreview } from './markdownPreview.ts';
 import { isMarkdownPath } from './markdownPath.ts';
 import { applyTextEdits, type FileTextEdits, type WorkspaceEditOutcome } from '../lsp/lspEdits.ts';
 import type { CustomEditorContext, CustomEditorInput, CustomEditorResolver, CustomEditorView } from './customEditor.ts';
@@ -1444,7 +1445,7 @@ export function createEditorGroup(
 
     /** #253: the view of a Markdown preview tab: the open file's live text, else the file on disk. */
     function markdownPreviewTab(path: string, context: CustomEditorContext): CustomEditorView {
-        const view = createMarkdownPreview({
+        const view = lazyMarkdownPreview({
             readImage: (image) => api.readImage(image),
             openExternalLink: (url) => api.openExternalLink(url),
             openFile: (target) => void openIn(current, target),
@@ -1477,7 +1478,10 @@ export function createEditorGroup(
         };
         void follow();
         return {
-            element: view.element,
+            // #518: a getter, the preview's module loads on first use (lazyMarkdownPreview.ts).
+            get element() {
+                return view.element;
+            },
             onShow: () => void follow(),
             fileChanged: () => { if (!subscription) { void follow(); } },
             dispose: () => {
@@ -1494,7 +1498,7 @@ export function createEditorGroup(
             return false;
         }
         if (!preview) {
-            preview = createMarkdownPreview({
+            preview = lazyMarkdownPreview({
                 readImage: (path) => api.readImage(path),
                 openExternalLink: (url) => api.openExternalLink(url),
                 openFile: (path) => void openIn(current, path),

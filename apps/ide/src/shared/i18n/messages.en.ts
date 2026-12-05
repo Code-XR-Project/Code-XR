@@ -610,6 +610,8 @@ export const en = {
     'settings.note.userOnly': 'Only your user settings set this: it applies to every window.',
     'settings.note.folderWins': 'This folder sets its own value, which wins here.',
     'settings.note.userApplies': 'Your user setting applies.',
+    // #518: the Markdown preview, whose module loads on first use.
+    'markdownPreview.failed': 'The Markdown preview could not start: {error}',
 };
 
 export type MessageKey = keyof typeof en;

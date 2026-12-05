@@ -3,7 +3,6 @@ import type { CodeXRApi, SceneInfo } from '../../shared/api.ts';
 import type { CodeXrViewApi, SceneModes } from '../../shared/codexr.ts';
 import { el } from '../dom.ts';
 import { analysedFilesLabel, analysisKindLabel, displayAddress, enterXrNote, enterXrState, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, shareControls, type ShareAction, type ShareView } from '../sceneHeaderModel.ts';
-import { qrSvg } from '../sceneXrControls.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { modeLabel, modePicker, withActive } from './sceneModel.ts';
 
@@ -146,7 +145,8 @@ export function createSceneSection(
             return;
         }
         const asked = ++headsetRequest;
-        api.analysis.headsetLink().then((link) => {
+        // #518: the QR encoder loads with the first headset panel (sceneQr.ts).
+        Promise.all([api.analysis.headsetLink(), import('../sceneQr.ts')]).then(([link, { qrSvg }]) => {
             if (asked !== headsetRequest) {
                 return;
             }

@@ -613,4 +613,5 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'settings.note.userOnly': 'Solo la configuración de usuario puede establecerlo: se aplica a todas las ventanas.',
     'settings.note.folderWins': 'Esta carpeta establece su propio valor, que es el que se aplica aquí.',
     'settings.note.userApplies': 'Se aplica tu configuración de usuario.',
+    'markdownPreview.failed': 'No se pudo iniciar la vista previa de Markdown: {error}',
 };
