@@ -149,6 +149,8 @@ jobs:
           mv baseline-checkout "$RUNNER_TEMP/baseline"
           cd "$RUNNER_TEMP/baseline"
           npm ci
+          # npm 11 may skip dependency install scripts; fetch Electron's binary explicitly.
+          test -f node_modules/electron/path.txt || node node_modules/electron/install.js
           npm run ide:build
 
       - name: Tauri system libraries (Linux)
