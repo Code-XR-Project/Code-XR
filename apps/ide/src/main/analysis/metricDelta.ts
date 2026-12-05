@@ -2,6 +2,7 @@ import type { MetricChangeView, MetricDeltaFreshness, TurnMetricDeltaView } from
 
 export type { MetricDeltaFreshness } from '../../shared/agentSession.ts';
 import { normalize, type FileMetrics } from '../agents/tools/analysisQueries.ts';
+import { functionDeltaSummary, type FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 
 /**
  * What one agent turn did to the project's measurements (AF9, #274): the
@@ -309,4 +310,20 @@ export function toTurnMetricDeltaView(report: MetricDeltaReport, maxFiles = 30):
         changes: Object.entries(file.metrics).map(([metric, change]) => ({ metric, before: change.before, after: change.after })),
     }));
     return { summary: report.summary, totals, files, moreFiles: moved.length - files.length };
+}
+
+/**
+ * #520 (O18): adds a turn's function deltas to its view (at most `max`, worst
+ * first). A turn the scene did not measure (no scene, or nothing moved in it)
+ * still gets a view when a function moved, its summary then about functions.
+ */
+export function withFunctionDeltas(view: TurnMetricDeltaView | null, deltas: readonly FunctionDelta[] | null, max = 20): TurnMetricDeltaView | null {
+    if (!deltas || deltas.length === 0) {
+        return view;
+    }
+    const functions = deltas.slice(0, max);
+    const extra = { functions, moreFunctions: deltas.length - functions.length };
+    return view
+        ? { ...view, ...extra }
+        : { summary: functionDeltaSummary(deltas), totals: [], files: [], moreFiles: 0, ...extra };
 }

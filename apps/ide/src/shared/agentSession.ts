@@ -10,6 +10,7 @@
  * extension (1.3.0) can reuse it as is.
  */
 
+import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import type { TerminalCreated } from './api.ts';
 
 // ---- Agents ----------------------------------------------------------------
@@ -287,6 +288,14 @@ export interface TurnMetricDeltaView {
      * value means the delta is pending (no totals or files are kept then).
      */
     readonly freshness?: MetricDeltaFreshness;
+    /**
+     * #520 (O18): the functions the turn added, removed or changed (complexity,
+     * parameters, or notably its NLOC), worst first, capped. Measured on the
+     * window's function metrics, so present even without a scene.
+     */
+    readonly functions?: readonly FunctionDelta[];
+    /** Functions left out of `functions` by the cap. */
+    readonly moreFunctions?: number;
 }
 
 export interface PlanEntryView {

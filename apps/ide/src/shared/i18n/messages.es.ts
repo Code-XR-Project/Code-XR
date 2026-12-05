@@ -747,6 +747,17 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'metricDelta.reason.paused': 'la escena muestra otro análisis',
     'metricDelta.reason.timeout': 'el análisis no se puso al día a tiempo',
     'metricDelta.reason.notFollowing': 'la escena no sigue los cambios',
+    // O18 (#520): las funciones que cambió un turno; O25 (#527): su aviso de regresión.
+    'metricDelta.fn.where': '{name} en {file}',
+    'metricDelta.fn.new': 'nueva, CCN {ccn}, NLOC {nloc}',
+    'metricDelta.fn.removed': 'eliminada (CCN {ccn})',
+    'metricDelta.fn.more': 'y {count} funciones más',
+    'metricDelta.fn.params': 'parámetros',
+    'regression.chipOne': '1 función supera un límite de Problemas',
+    'regression.chipMany': '{count} funciones superan un límite de Problemas',
+    'regression.chipTitle': 'Este turno llevó estas funciones por encima de un límite: {names}',
+    'regression.ask': 'Pedir que simplifique',
+    'regression.drafted': 'Se ha redactado una petición para simplificarlas: revísala y pulsa Enviar.',
     // O10 (#512): el indicador de actualización de la escena y el marcador de su espacio.
     'scene.status.updating': 'Actualizando...',
     'scene.status.updated': 'Actualizada hace {elapsed}',

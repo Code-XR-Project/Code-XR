@@ -257,7 +257,7 @@ function editorGroup(): Promise<EditorGroup> {
         }
         editors.setMetricProblems(currentMetricProblems);
         if (metricThresholds) {
-            editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
+            editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor, metricSnapshot?.turnDeltas);
         }
         startupMark('editor-created');
         startupMarkFrame('editor-created');
@@ -824,7 +824,7 @@ function refreshMetricProblems(): void {
     problemsView.setMetricProblems(currentMetricProblems, metricSnapshot !== null);
     editors?.setMetricProblems(currentMetricProblems);
     if (metricThresholds) {
-        editors?.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
+        editors?.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor, metricSnapshot?.turnDeltas);
     }
 }
 function receiveMetrics(snapshot: FunctionMetricsSnapshot | null): void {
@@ -1382,6 +1382,8 @@ const agentWorkbench = installAgentWorkbench({
         await api.workspace.openRecent(folder);
     },
     runInTerminal: (label, start) => terminal.runTask(label, start),
+    // #527: the regression chip under a turn quotes the Problems limits in force.
+    metricThresholds: () => metricThresholds,
     analyseProject: () => {
         if (!runView.analyse('project-xr-deep')) {
             showCodeXr('analyse');
