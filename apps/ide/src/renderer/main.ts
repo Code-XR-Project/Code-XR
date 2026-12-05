@@ -1186,6 +1186,10 @@ registerWorkbenchCommands(registry, {
     toggleWordWrap: () => flipSetting(WORD_WRAP_SETTING),
     toggleMinimap: () => flipSetting(MINIMAP_SETTING),
     find: () => {
+        // #538: in the Chats view, Ctrl/Cmd+F searches the chats.
+        if (agentWorkbench.findInChats()) {
+            return;
+        }
         if (terminal.hasFocus()) {
             terminal.find();
         } else {
@@ -1199,6 +1203,7 @@ registerWorkbenchCommands(registry, {
     closeTerminalPanel: () => terminal.hide(),
     findInTerminal: () => terminal.find(),
     terminalHasFocus: () => terminal.hasFocus(),
+    chatsHaveFocus: () => agentWorkbench.sessions.hasFocus(),
     showOutput: () => output.show(),
     showProblems: () => problemsView.focusFilter(),
     showView: (view) => workbench.showView(view),
@@ -1372,6 +1377,7 @@ const firstRunGate = createFirstRunGate({
     },
 });
 const agentWorkbench = installAgentWorkbench({
+    platform: () => platform,
     keyLabel: (id) => {
         const binding = registry.keybindings(id)[0];
         return binding ? formatKeybinding(binding, platform) : '';

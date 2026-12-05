@@ -433,9 +433,10 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
     const messages: AgentSessionMessage[] = [];
     const window: WindowPort = { id: 1, send: (message) => messages.push(message), isDestroyed: () => false };
     const written: string[] = [];
+    const store = new SessionStore(path.join(base, name, 'sessions'), { debounceMs: 5 });
     const service = new AgentSessionService({
         catalog,
-        store: new SessionStore(path.join(base, name, 'sessions'), { debounceMs: 5 }),
+        store,
         decisions: new JsonKeyValueStore(path.join(base, name, 'decisions.json')),
         rootOf: () => root,
         isTrusted: () => options.trusted ?? true,
@@ -464,7 +465,7 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         ...(options.claudeRemoteControl ? { claudeRemoteControl: options.claudeRemoteControl } : {}),
         ...(options.recordCost ? { recordCost: options.recordCost } : {}),
     });
-    return { root, service, window, messages, log, written, ref: `acp:${custom.id}` };
+    return { root, service, window, messages, log, written, store, ref: `acp:${custom.id}` };
 }
 
 function lastText(state: AgentSessionState): string {
@@ -857,6 +858,51 @@ describe('Context mentions, images and the prompt library in a chat (#522, #528)
         assert.ok(user?.kind === 'user');
         assert.equal(user.text, '/fix quickly');
         assert.equal(user.attachments, undefined);
+        await service.stopAll();
+    });
+});
+
+describe('Chat search and Markdown export (#538)', () => {
+    function chat(root: string, id: string, title: string, items: TranscriptItem[]): AgentSessionState {
+        return { ...emptySession({ id, title, agentRef: 'acp:claude', agentName: 'Claude Code', workspaceRoot: root, createdAt: AT, updatedAt: AT }), items };
+    }
+
+    it('searches stored chats by title and transcript, without case or accents, and a newer search cancels an older one', async () => {
+        const { service, window, store, root } = await setup('search');
+        await store.saveNow(chat(root, 'chat-a', 'Arreglar la canción', [{ kind: 'user', id: 'u1', text: 'nothing here', at: AT }]));
+        await store.saveNow(chat(root, 'chat-b', 'Other', [{ kind: 'user', id: 'u1', text: 'Please fix the\nLOGIN form', at: AT }, { kind: 'assistant', id: 'a1', text: 'Done' }]));
+        await store.saveNow(chat(root, 'chat-c', 'Unrelated', [{ kind: 'thought', id: 't1', text: 'login form' }]));
+
+        const byTitle = await service.searchChats(window, 'CANCION');
+        assert.deepEqual(byTitle.hits.map((hit) => [hit.sessionId, hit.titleMatches.length, hit.snippet]), [['chat-a', 1, null]]);
+        const byText = await service.searchChats(window, 'login form');
+        assert.equal(byText.cancelled, false);
+        assert.deepEqual(byText.hits.map((hit) => hit.sessionId), ['chat-b'], 'the agent\'s thinking is not searched');
+        assert.equal(byText.hits[0]?.snippet?.text, 'Please fix the LOGIN form');
+        assert.deepEqual(await service.searchChats(window, '   '), { query: '   ', hits: [], cancelled: false, truncated: false });
+
+        const older = service.searchChats(window, 'fix');
+        const newer = service.searchChats(window, 'done');
+        assert.equal((await older).cancelled, true);
+        assert.deepEqual((await newer).hits.map((hit) => hit.sessionId), ['chat-b']);
+        await assert.doesNotReject(service.searchChats(window, 42));
+        await service.stopAll();
+    });
+
+    it('renders a stored chat as Markdown with its file name and project folder', async () => {
+        const { service, window, store, root } = await setup('export');
+        await store.saveNow(chat(root, 'chat-x', 'Fix: login?', [
+            { kind: 'user', id: 'u1', text: 'Fix it', at: AT },
+            { kind: 'tool', id: 't1', title: `Edit ${path.join(root, 'a.txt')}`, toolKind: 'edit', status: 'completed', locations: [{ path: path.join(root, 'a.txt') }], content: [] },
+            { kind: 'assistant', id: 'a1', text: 'Fixed.' },
+        ]));
+        const exported = await service.transcriptMarkdown(window, 'chat-x');
+        assert.equal(exported.fileName, 'Fix- login.md');
+        assert.equal(exported.root, root);
+        assert.match(exported.text, /^# Fix: login\?/);
+        assert.match(exported.text, /- \*\*Edit\*\* a\.txt\n/);
+        assert.match(exported.text, /## Edited files\n\n- `a\.txt`/);
+        await assert.rejects(service.transcriptMarkdown(window, '../x'), /Invalid chat/);
         await service.stopAll();
     });
 });

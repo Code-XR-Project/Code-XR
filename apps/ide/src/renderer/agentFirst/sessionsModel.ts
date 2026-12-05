@@ -1,29 +1,19 @@
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { AgentView, ProjectSessions, SessionStatus, SessionSummary } from '../../shared/agentSession.ts';
+import { searchProjects } from './chatSearch.ts';
 
 /**
  * Pure helpers of the sessions sidebar (AF7, #272): filtering chats by a
  * search, the label and order of statuses, short relative times. No DOM.
  */
 
-/** The projects whose name or chats match the query; a matching project keeps all its chats. */
+/**
+ * The projects whose name or chats match the query (titles and agents, case-
+ * and accent-insensitive, #538); a matching project keeps all its chats.
+ * The transcripts are searched in main: see `chatSearch.ts`.
+ */
 export function filterProjects(projects: readonly ProjectSessions[], query: string): ProjectSessions[] {
-    const needle = query.trim().toLowerCase();
-    if (!needle) {
-        return [...projects];
-    }
-    const result: ProjectSessions[] = [];
-    for (const project of projects) {
-        if (project.name.toLowerCase().includes(needle)) {
-            result.push(project);
-            continue;
-        }
-        const sessions = project.sessions.filter((session) => session.title.toLowerCase().includes(needle) || session.agentName.toLowerCase().includes(needle));
-        if (sessions.length > 0) {
-            result.push({ ...project, sessions });
-        }
-    }
-    return result;
+    return searchProjects(projects, query, null).projects;
 }
 
 /** What the status dot means, for its tooltip and screen readers. */

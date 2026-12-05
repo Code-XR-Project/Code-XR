@@ -73,6 +73,9 @@
 .af-new-chat svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
 .af-new-agent { flex: 1 1 0; min-width: 0; }
 .af-search { margin: 0 12px; width: calc(100% - 24px); }
+/* #538: the search's status line (count, searching, error), announced politely. */
+.af-search-status { margin: 2px 12px 0; font-size: var(--fs-xs); }
+.af-search-status:empty { margin-block: 0; }
 .af-section-title { display: flex; align-items: center; justify-content: space-between; margin: 10px 12px 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); cursor: default; }
 .af-agents > summary { list-style: none; cursor: pointer; }
 .af-agents > summary::-webkit-details-marker { display: none; }
@@ -94,6 +97,9 @@
 .af-session-title, .af-session-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-session.is-unread .af-session-title { font-weight: 600; }
 .af-session-sub { font-size: var(--fs-xs); }
+/* #538: where the transcript matched, and the matched text (title and snippet). */
+.af-session-snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); }
+.af-match { background: none; color: var(--accent); font-weight: 600; }
 .af-session-actions { display: flex; visibility: hidden; }
 .af-session:hover .af-session-actions, .af-session:focus-within .af-session-actions { visibility: visible; }
 .af-rename { flex: 1; min-width: 0; }

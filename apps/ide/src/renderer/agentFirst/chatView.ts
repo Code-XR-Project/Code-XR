@@ -11,6 +11,7 @@ import type { MetricThresholds } from '../../shared/problems.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
 import { createAttachmentBar, type AttachmentSources } from '../agents/chatAttachments.ts';
 import { el, icon } from '../dom.ts';
+import { showContextMenu } from '../contextMenu.ts';
 import { getLocale, t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import { formatAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { createWorktreeBar } from './worktreeBar.ts';
@@ -61,6 +62,8 @@ export interface ChatViewDeps {
     metricThresholds?(): MetricThresholds | null;
     /** #431: runs a program in a terminal of its own in the panel (`TerminalPanel.runTask`), for Continue in terminal. */
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
+    /** #538: "Export chat as Markdown" in the header's More actions menu (no menu without it). */
+    exportMarkdown?(state: AgentSessionState): void;
 }
 
 export interface ChatView {
@@ -90,6 +93,7 @@ const ICONS = {
     remote: 'M4 6h16v10H4zM9 20h6M12 16v4',
     terminal: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
     down: 'M12 5v14M6 13l6 6 6-6',
+    more: 'M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z',
 } as const;
 
 /** Makes each chat's slash popup id unique: several chats can be open at once. */
@@ -199,6 +203,18 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 terminalButton.disabled = false;
             });
     });
+    // #538: the chat's less frequent actions, in a menu (Export as Markdown).
+    const moreButton = headerButton(ICONS.more, t('chat.more'), t('chat.more'), { 'aria-haspopup': 'menu', 'data-testid': 'af-chat-more' });
+    moreButton.addEventListener('click', () => {
+        const rect = moreButton.getBoundingClientRect();
+        showContextMenu([
+            { label: t('chat.exportMarkdown'), enabled: state !== null, testId: 'af-chat-export', run: () => {
+                if (state) {
+                    deps.exportMarkdown?.(state);
+                }
+            } },
+        ], rect.left, rect.bottom + 2, { label: t('chat.more') });
+    });
     const header = el('header', { className: 'af-chat-header' }, [
         el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, remoteBadge, statusPill])]),
         usageMeter,
@@ -206,6 +222,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         remoteButton,
         terminalButton,
         watchButton,
+        ...(deps.exportMarkdown ? [moreButton] : []),
         changesButton,
     ]);
 

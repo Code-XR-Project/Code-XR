@@ -1,5 +1,5 @@
 {
-  "//": "Renderer: DOM types only. No Node types, so a Node API used here fails the type check. Of the core it may use only the pure core/metrics (#173/#178), core/xr (#19) and core/analysis/languages (#398) core/agent-prompts (#514), core/agent-review (#521) and core/agent-board (#530).",
+  "//": "Renderer: DOM types only. No Node types, so a Node API used here fails the type check. Of the core it may use only the pure core/metrics (#173/#178), core/xr (#19) and core/analysis/languages (#398) core/agent-prompts (#514), core/agent-review (#521) core/agent-board (#530) and core/agent-transcript (#538).",
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
@@ -11,7 +11,8 @@
       "@codexr/core/analysis/languages/*": ["./.core-types/core/analysis/languages/*"],
       "@codexr/core/agent-prompts/*": ["./.core-types/core/agent-prompts/*"],
       "@codexr/core/agent-review/*": ["./.core-types/core/agent-review/*"],
-      "@codexr/core/agent-board/*": ["./.core-types/core/agent-board/*"]
+      "@codexr/core/agent-board/*": ["./.core-types/core/agent-board/*"],
+      "@codexr/core/agent-transcript/*": ["./.core-types/core/agent-transcript/*"]
     }
   },
   "include": ["src/renderer/**/*.ts", "src/shared/**/*.ts", "src/bridge/**/*.ts", "src/sceneBridge/**/*.ts"]

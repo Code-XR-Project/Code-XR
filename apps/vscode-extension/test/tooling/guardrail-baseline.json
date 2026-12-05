@@ -69,6 +69,8 @@
       "src/core/agent-prompts/regressionPrompt.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
+      "src/core/agent-transcript/transcriptMarkdown.ts",
+      "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
@@ -400,6 +402,13 @@
       "from": 10,
       "to": 11,
       "reason": "#502 overnight batch 3: core/agent-board (board columns, card order, latest step, arrow keys) is the IDE's shared core for the agent board (#530); the extension reaches it when its chat lands (#214-#216)",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 11,
+      "to": 13,
+      "reason": "#502 overnight batch 4: core/agent-transcript (chat search matching and snippets, chat-to-Markdown export) is the IDE's shared core for chat search and export (#538); the extension reaches it when its agents view lands (#214-#216)",
       "date": "2026-12-05"
     }
   ]

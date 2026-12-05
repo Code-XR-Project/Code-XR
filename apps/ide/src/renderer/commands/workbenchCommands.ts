@@ -40,6 +40,8 @@ export interface WorkbenchCommandTargets {
     /** #286: the find widget over the focused terminal. */
     findInTerminal(): void;
     terminalHasFocus(): boolean;
+    /** #538: the keyboard focus is in the Chats view, where Find searches the chats. */
+    chatsHaveFocus?(): boolean;
     showOutput(): void;
     showProblems(): void;
     showView(view: 'explorer' | 'search' | 'scm' | 'settings'): void;
@@ -141,7 +143,7 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'workspace.closeFolder', category: t('category.file'), title: t('command.workspace.closeFolder'), enabled: targets.hasFolder, run: targets.closeFolder },
         { id: 'editor.toggleWordWrap', category: t('category.view'), title: t('command.editor.toggleWordWrap'), run: targets.toggleWordWrap },
         { id: 'editor.toggleMinimap', category: t('category.view'), title: t('command.editor.toggleMinimap'), run: targets.toggleMinimap },
-        { id: 'editor.find', category: t('category.edit'), title: t('command.editor.find'), enabled: () => targets.hasActiveEditor() || targets.terminalHasFocus(), recordRecent: false, run: targets.find },
+        { id: 'editor.find', category: t('category.edit'), title: t('command.editor.find'), enabled: () => targets.hasActiveEditor() || targets.terminalHasFocus() || targets.chatsHaveFocus?.() === true, recordRecent: false, run: targets.find },
         { id: 'editor.replace', category: t('category.edit'), title: t('command.editor.replace'), enabled: targets.hasActiveEditor, recordRecent: false, run: () => targets.editorAction('editor.action.startFindReplaceAction') },
         { id: 'editor.toggleLineComment', category: t('category.edit'), title: t('command.editor.toggleLineComment'), enabled: targets.hasActiveEditor, run: () => targets.editorAction('editor.action.commentLine') },
         { id: 'editor.toggleBlockComment', category: t('category.edit'), title: t('command.editor.toggleBlockComment'), enabled: targets.hasActiveEditor, run: () => targets.editorAction('editor.action.blockComment') },
