@@ -110,6 +110,13 @@ const notifications = createNotificationCenter(document.body);
 new ResizeObserver(() => notifications.setRightInset(workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width))
     .observe(workbench.sceneArea);
 const appInfo = api.app.getInfo();
+// #499: the window's folder and its root listing are the first calls the page makes, so their
+// answers come back first and the explorer is drawn before the answers of every other view.
+// The listing is asked for in the same round trip, ahead of knowing the folder (with none open
+// it fails, quietly; the explorer asks again if it failed while a folder is open).
+const startupWorkspace = api.workspace.current();
+const startupRootListing = api.workspace.listDirectory('');
+void startupRootListing.catch(() => undefined);
 appInfo.then(
     (info) => workbench.showInfo(info),
     (error: unknown) => workbench.showError(t('error.mainProcess', { error: String(error) })),
@@ -255,6 +262,24 @@ function updateWatched(): void {
     }, 100);
 }
 
+/** #499: the explorer's first listing of the window's folder is on screen (or failed): what waits for it may start. */
+let explorerWasListed = (): void => undefined;
+const explorerListed = new Promise<void>((resolve) => {
+    explorerWasListed = () => {
+        void afterNextPaint().then(resolve);
+    };
+});
+/** After the next frame is painted, or 100 ms (a window that gets no frames, hidden, still goes on). */
+function afterNextPaint(): Promise<void> {
+    return new Promise((resolve) => {
+        const fallback = setTimeout(resolve, 100);
+        requestAnimationFrame(() => setTimeout(() => {
+            clearTimeout(fallback);
+            resolve();
+        }, 0));
+    });
+}
+
 // #167: the open tabs are a session of the folder, kept in the renderer's
 // storage under the folder's path and restored when the folder opens again.
 let sessionRoot: string | null = null;
@@ -301,10 +326,18 @@ function switchTabsFolder(root: string | null): void {
         sessionRoot = root;
         return;
     }
-    void editorGroup().then(async (group) => {
-        await group.restore(saved);
-        sessionRoot = root;
-        saveSession();
+    // #499: the tabs come back once the explorer has listed the folder and been drawn: Monaco's
+    // chunks take hundreds of milliseconds to compile (more on JavaScriptCore), and run before the
+    // explorer's listing they held it back. A file opened meanwhile loads Monaco at once, as before.
+    void explorerListed.then(() => {
+        if (workspaceRoot !== root) {
+            return;
+        }
+        void editorGroup().then(async (group) => {
+            await group.restore(saved);
+            sessionRoot = root;
+            saveSession();
+        });
     });
 }
 function copyPath(path: string, kind: 'absolute' | 'relative'): void {
@@ -588,7 +621,7 @@ api.workspace.onDidChange((workspace) => {
     }
     showWorkspace(workspace);
 });
-api.workspace.current().then(
+startupWorkspace.then(
     (workspace) => {
         runView.setHasFolder(workspace !== null);
         folderIsOpen = workspace !== null;
@@ -598,10 +631,10 @@ api.workspace.current().then(
         }
         void workspaceTrust.refresh();
         switchTabsFolder(workspace?.root ?? null);
-        return explorer.show(workspace).then(() => startupMark('explorer-shown'));
+        return explorer.show(workspace, startupRootListing).then(() => startupMark('explorer-shown'));
     },
     (error: unknown) => workbench.showError(`Could not read the open folder: ${String(error)}`),
-);
+).finally(() => explorerWasListed());
 
 // #165: search across the workspace, in its own side-bar view.
 const searchView = createSearchView(workbench.searchView, api.workspace, {
