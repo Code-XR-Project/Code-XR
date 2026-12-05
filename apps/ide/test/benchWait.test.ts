@@ -83,10 +83,10 @@ describe('Benchmark wait (#517)', () => {
     });
 
     it('is what the bench driver waits with, and reports the first line Monaco drew', () => {
-        const driver = fs.readFileSync(path.join(IDE_ROOT, 'src/renderer/bench/benchDriver.ts'), 'utf8');
+        const driver = fs.readFileSync(path.join(IDE_ROOT, 'src/renderer/bench/benchDriver.ts'), 'utf8').replace(/\r\n/g, '\n');
         assert.doesNotMatch(driver, /setTimeout\(poll/);
         assert.match(driver, /waitFor\(ready, STEP_TIMEOUT_MS, browserWaitHost\(\)\)/);
         assert.match(driver, /editorFirstViewLineMs = startupMarkTime\('editor-first-view-line'\)/);
-        assert.match(fs.readFileSync(path.join(IDE_ROOT, 'src-tauri/src/host.rs'), 'utf8'), /spec\.label == MAIN_WINDOW \{\s*builder = builder\.background_throttling\(tauri::utils::config::BackgroundThrottlingPolicy::Disabled\)/);
+        assert.match(fs.readFileSync(path.join(IDE_ROOT, 'src-tauri/src/host.rs'), 'utf8').replace(/\r\n/g, '\n'), /spec\.label == MAIN_WINDOW \{\s*builder = builder\.background_throttling\(tauri::utils::config::BackgroundThrottlingPolicy::Disabled\)/);
     });
 });

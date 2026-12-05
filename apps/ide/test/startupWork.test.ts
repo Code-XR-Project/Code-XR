@@ -11,7 +11,7 @@ import { SHARED_READS } from '../src/bridge/codexrApi.ts';
 import { IPC_CHANNELS, IPC_EVENTS } from '../src/shared/api.ts';
 
 const IDE_ROOT = path.resolve(import.meta.dirname, '..');
-const read = (file: string): string => fs.readFileSync(path.join(IDE_ROOT, file), 'utf8');
+const read = (file: string): string => fs.readFileSync(path.join(IDE_ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 
 function folders(tree: Record<string, readonly InstructionDirEntry[]>): { list: (path: string) => Promise<readonly InstructionDirEntry[]>; asked: string[] } {
     const asked: string[] = [];
