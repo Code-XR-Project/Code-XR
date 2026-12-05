@@ -52,6 +52,8 @@ export interface BenchReport {
     /** Mean round trip of a cheap IPC call (app info) and of fetching the page's own index.html: what the shell's transports cost. */
     readonly ipcRoundTripMs?: number;
     readonly assetFetchMs?: number;
+    /** #499: the page's start-up timeline, `step@ms` since the navigation started (renderer/startup/startupMarks.ts). */
+    readonly startup?: string;
 }
 
 export interface AppInfo {

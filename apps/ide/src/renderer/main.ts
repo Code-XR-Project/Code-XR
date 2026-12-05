@@ -1,3 +1,5 @@
+// #499: first, so its first mark is the moment the entry chunk starts to run.
+import { startupMark } from './startup/startupMarks.ts';
 // CI13 (#405): first, so every module below and everything drawn is in the window's display language.
 import './locale.ts';
 import { renderWorkbench } from './workbench.ts';
@@ -78,6 +80,7 @@ import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
 import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
 
+startupMark('modules-evaluated');
 const root = document.getElementById('app');
 if (!root) {
     throw new Error('Missing #app root element.');
@@ -101,6 +104,7 @@ function layoutStorage(): Storage | null {
     }
 }
 const workbench = renderWorkbench(root, layoutStorage());
+startupMark('shell-drawn');
 // #153: VS Code-style notifications, kept clear of the scene view (a native view drawn over the page).
 const notifications = createNotificationCenter(document.body);
 new ResizeObserver(() => notifications.setRightInset(workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width))
@@ -128,10 +132,14 @@ const outlineView = createOutlineView(workbench.outlineView, {
 let outline: OutlineController | null = null;
 let outlineLanguage: string | null = null;
 function editorGroup(): Promise<EditorGroup> {
+    if (!editorsLoading) {
+        startupMark('editor-requested');
+    }
     editorsLoading ??= Promise.all([
         import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
         import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
     ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
+        startupMark('editor-modules-loaded');
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -213,6 +221,7 @@ function editorGroup(): Promise<EditorGroup> {
         if (metricThresholds) {
             editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
         }
+        startupMark('editor-created');
         return editors;
     });
     return editorsLoading;
@@ -589,7 +598,7 @@ api.workspace.current().then(
         }
         void workspaceTrust.refresh();
         switchTabsFolder(workspace?.root ?? null);
-        return explorer.show(workspace);
+        return explorer.show(workspace).then(() => startupMark('explorer-shown'));
     },
     (error: unknown) => workbench.showError(`Could not read the open folder: ${String(error)}`),
 );
@@ -1515,3 +1524,4 @@ function notifyPython(status: PythonEnvStatus): void {
 
 // scripts/bench.mjs: a benchmark run (`--codexr-bench`) times a session start from here; a normal window does nothing.
 startBenchIfRequested({ api, toggleTerminal: () => terminal.toggle() });
+startupMark('main-done');

@@ -4,6 +4,7 @@ import type { PanelHost } from '../panel/panelHost.ts';
 import { createTerminalFind } from './terminalFind.ts';
 import { createWorkspaceFileChecker, type ListDirectory } from './terminalLinks.ts';
 import type * as XtermModule from './xtermView.ts';
+import { startupMark } from '../startup/startupMarks.ts';
 import type { XtermView } from './xtermView.ts';
 
 /**
@@ -213,7 +214,14 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
      */
     async function openTerminal(create: (cols: number, rows: number) => Promise<TerminalCreated>, task: string | null): Promise<number | null> {
         show(false);
-        const [{ createXtermView }, os] = await Promise.all([loadingView ??= import('./xtermView.ts'), platform]);
+        if (!loadingView) {
+            startupMark('terminal-requested');
+            loadingView = import('./xtermView.ts').then((module) => {
+                startupMark('terminal-modules-loaded');
+                return module;
+            });
+        }
+        const [{ createXtermView }, os] = await Promise.all([loadingView, platform]);
         const host = el('div', { className: 'terminal-host' });
         body.append(host);
         let id: number | null = null;

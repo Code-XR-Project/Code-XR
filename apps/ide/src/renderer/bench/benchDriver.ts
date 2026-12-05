@@ -1,4 +1,5 @@
 import type { BenchReport, CodeXRApi } from '../../shared/api.ts';
+import { startupTimeline } from '../startup/startupMarks.ts';
 
 /**
  * The renderer half of a benchmark run (`--codexr-bench`, query `bench=1`).
@@ -45,12 +46,14 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     hooks.toggleTerminal();
     const terminalReadyMs = await step('terminal', () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')]
         .some((row) => (row.textContent ?? '').trim().length > 0));
+    // #499: taken before the diagnostics below add marks or resources of their own.
+    const startup = startupTimeline();
     const diagnosticsStarted = performance.now();
     const framesPerSecond = await countFrames(1000);
     const timerDelayMs = await timerDelay(20);
     const ipcRoundTripMs = await meanMs(20, () => hooks.api.app.getInfo());
     const assetFetchMs = await meanMs(10, () => fetch(new URL('index.html', window.location.href)).then((response) => response.text()));
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, ipcRoundTripMs, assetFetchMs, diagnosticsMs: 0 };
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, ipcRoundTripMs, assetFetchMs, diagnosticsMs: 0, startup };
     const withDiagnostics: BenchReport = { ...report, diagnosticsMs: Math.round(performance.now() - diagnosticsStarted) };
     await hooks.api.app.benchReport(withDiagnostics);
 }
