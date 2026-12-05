@@ -38,6 +38,7 @@ import {
     type SessionSummary,
     type ToolKind,
     type TurnMetricDeltaView,
+    type TranscriptItem,
     type SessionWorktree,
     type WorktreeAvailabilityView,
     type WorktreeCommitView,
@@ -46,9 +47,10 @@ import {
     type DetectedLocalServer,
     type LocalModelList,
 } from '../../shared/agentSession.ts';
+import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor, type StoredCursor } from '../../shared/sessionFork.ts';
 import { normalizeProjectPath } from '../checkpoints/checkpointStore.ts';
 import { isSameOrInside } from '../trust/trustModel.ts';
-import { AcpConnection, type AcpClientHandlers, type AgentLaunch } from './acpConnection.ts';
+import { AcpConnection, type AcpClientHandlers, type AgentLaunch, type ForkSessionResult } from './acpConnection.ts';
 import {
     attachmentLabel,
     buildPromptBlocks,
@@ -297,6 +299,28 @@ interface Live {
     readonly permissions: Map<string, PendingPermission>;
     readonly terminalBuffer: Map<string, { output: string; exitCode?: number | null; truncated: boolean }>;
     terminalTimer: ReturnType<typeof setTimeout> | null;
+    /** #531: the session cursors the running agent announced (they die with its process). */
+    cursors: Map<string, StoredCursor>;
+    /** #531: the agent's id of a user message -> the chat's own message id. */
+    readonly agentUserIds: Map<string, string>;
+    /** #531: the agent's user message ids met in a `session/load` replay, in order. */
+    replayUserIds: string[];
+    /** #531: whether the agent forks sessions (null until it started once). */
+    forkWhole: boolean | null;
+    /** #531: sessions forked off this chat's agent, whose updates belong to other chats. */
+    readonly foreignSessions: Set<string>;
+}
+
+/** #531: `session/fork` (unstable) and a way to reopen the fork in its own process (`session/load`). */
+function supportsFork(init: InitializeResponse): boolean {
+    const capabilities = init.agentCapabilities as { readonly loadSession?: unknown; readonly sessionCapabilities?: { readonly fork?: unknown } } | undefined;
+    const fork = capabilities?.sessionCapabilities?.fork;
+    return capabilities?.loadSession === true && !!fork && typeof fork === 'object';
+}
+
+function supportsClose(init: InitializeResponse): boolean {
+    const close = (init.agentCapabilities as { readonly sessionCapabilities?: { readonly close?: unknown } } | undefined)?.sessionCapabilities?.close;
+    return !!close && typeof close === 'object';
 }
 
 const DECISIONS_KEY = 'decisions';
@@ -1084,19 +1108,13 @@ export class AgentSessionService {
         let worktree: SessionWorktree | null = null;
         let dirty = false;
         if (wantsWorktree) {
-            // AF12: git creates the worktree with no hook of the repository; still, only a trusted folder gets one.
-            if (!this.options.isTrusted(window)) {
-                throw new Error('This folder is in Restricted Mode. Trust it to start a chat in its own worktree.');
-            }
-            const created = await this.worktreeCall(() => createWorktree({ projectRoot: root, storageDir: this.requireWorktreeStorage(), sessionId: id, label: definition.name }));
-            worktree = { branch: created.branch, path: created.path, cwd: created.cwd, baseCommit: created.baseCommit, repoRoot: created.repoRoot };
-            dirty = created.dirty;
+            ({ worktree, dirty } = await this.newWorktree(window, root, id, definition.name));
         }
         const at = this.now();
         const state = emptySession({ id, title: 'New chat', agentRef: ref, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, ...(worktree ? { worktree } : {}) });
         const live = this.track(state, root, window.id);
         if (worktree && dirty) {
-            this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `This chat works on the branch ${worktree.branch}, started from the project's last commit. Your uncommitted changes in the project are not in its worktree.` });
+            this.dirtyWorktreeNotice(live, worktree);
         }
         await this.options.store.saveNow(live.state);
         this.sessionsChanged();
@@ -1105,6 +1123,163 @@ export class AgentSessionService {
             void this.ensureAgent(live, window).catch((error: unknown) => this.reportStartFailure(live, error));
         }
         return live.state;
+    }
+
+    /** AF12: a worktree and branch for a new chat; only a trusted folder gets one. */
+    private async newWorktree(window: WindowPort, root: string, id: string, label: string): Promise<{ worktree: SessionWorktree; dirty: boolean }> {
+        // AF12: git creates the worktree with no hook of the repository; still, only a trusted folder gets one.
+        if (!this.options.isTrusted(window)) {
+            throw new Error('This folder is in Restricted Mode. Trust it to start a chat in its own worktree.');
+        }
+        const created = await this.worktreeCall(() => createWorktree({ projectRoot: root, storageDir: this.requireWorktreeStorage(), sessionId: id, label }));
+        return { worktree: { branch: created.branch, path: created.path, cwd: created.cwd, baseCommit: created.baseCommit, repoRoot: created.repoRoot }, dirty: created.dirty };
+    }
+
+    private dirtyWorktreeNotice(live: Live, worktree: SessionWorktree): void {
+        this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `This chat works on the branch ${worktree.branch}, started from the project's last commit. Your uncommitted changes in the project are not in its worktree.` });
+    }
+
+    /**
+     * #531 (O28): "Fork from here". A new chat of the same project, titled
+     * "<title> (fork)", whose history is this chat's up to the end of
+     * `messageId`'s turn and whose agent session is the agent's own fork of
+     * this one (`session/fork`, at a cursor for an earlier message). Without a
+     * worktree the project's files go back to that point first, which needs the
+     * person's consent (`restore`), asked by the renderer with the list of files.
+     */
+    async fork(window: WindowPort, sessionId: unknown, messageId: unknown, forkOptions?: unknown): Promise<AgentSessionState> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        this.assertContinuable(live, window);
+        const message = requireString(messageId, 'message', 200);
+        const flags = forkOptions && typeof forkOptions === 'object' ? (forkOptions as { worktree?: unknown; restore?: unknown }) : {};
+        const wantsWorktree = flags.worktree === true;
+        if (live.turnActive) {
+            throw new Error('The agent is still working. Stop it or wait for it to finish, then fork.');
+        }
+        const agent = await this.ensureAgent(live, window);
+        if (!supportsFork(agent.init)) {
+            throw new Error(`${live.state.agentName} cannot fork chats.`);
+        }
+        const target = forkTargets(live.state.items, { whole: true, cursors: this.forkCursors(live) }).find((candidate) => candidate.messageId === message);
+        if (!target) {
+            throw new Error(`${live.state.agentName} cannot fork this chat from that message.`);
+        }
+        // The files only go back when the fork shares the project folder with this chat.
+        const restore = !wantsWorktree && !live.state.worktree ? target.restoreCheckpoint : null;
+        if (restore && flags.restore !== true) {
+            throw new Error('Forking from this message puts the project\'s files back as they were then; confirm it first.');
+        }
+        if (restore && !this.options.review) {
+            throw new Error('Checkpoints are not available here.');
+        }
+        const root = live.root;
+        const id = randomUUID();
+        const created = wantsWorktree ? await this.newWorktree(window, root, id, live.state.agentName) : null;
+        const worktree = created?.worktree ?? null;
+        let forked: ForkSessionResult;
+        try {
+            const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(root))) ?? [])];
+            forked = await withTimeout(
+                agent.connection.forkSession(agent.sessionId, worktree?.cwd ?? root, mcpServers, target.cursorId),
+                this.options.startTimeoutMs ?? 60_000,
+                'The agent did not fork the chat in time.',
+            );
+        } catch (error) {
+            if (worktree) {
+                await removeWorktree(this.worktreeInfoOf(id, live.state.agentName, worktree), { deleteBranch: true }).catch(() => undefined);
+            }
+            throw error;
+        }
+        // The fork reopens in its own process; this chat's agent lets go of it.
+        live.foreignSessions.add(forked.sessionId);
+        if (supportsClose(agent.init)) {
+            void agent.connection.closeSession(forked.sessionId).catch(() => undefined);
+        }
+        if (restore && this.options.review) {
+            await this.options.review.restoreCheckpoint(root, restore);
+            await this.refreshChanges(live, this.options.review).catch((error: unknown) => this.options.log?.(`Could not refresh the changes of ${live.state.id}: ${errorMessage(error)}`));
+        }
+        // Checkpoints belong to the folder they were taken in: they stay only when both chats work in the project.
+        const keepCheckpoints = !worktree && !live.state.worktree;
+        const items = live.state.items.slice(0, target.endIndex).map((item): TranscriptItem => {
+            if (item.kind === 'permission' && item.outcome === undefined) {
+                return { ...item, outcome: 'cancelled' };
+            }
+            if (item.kind === 'user' && item.checkpoint && !keepCheckpoints) {
+                const { checkpoint: _dropped, ...rest } = item;
+                return rest;
+            }
+            return item;
+        });
+        const at = this.now();
+        const state: AgentSessionState = {
+            ...emptySession({ id, title: forkTitle(live.state.title), agentRef: live.state.agentRef, agentName: live.state.agentName, workspaceRoot: root, createdAt: at, updatedAt: at, ...(worktree ? { worktree } : {}) }),
+            items,
+            modes: live.state.modes,
+            configOptions: live.state.configOptions,
+            commands: live.state.commands,
+            agentSessionId: forked.sessionId,
+            forkedFrom: { sessionId: live.state.id, title: live.state.title },
+        };
+        const fork = this.track(state, root, window.id);
+        if (worktree && created?.dirty) {
+            this.dirtyWorktreeNotice(fork, worktree);
+        }
+        await this.options.store.saveNow(fork.state);
+        this.sessionsChanged();
+        if (this.options.spawnAllowed && this.options.isTrusted(window)) {
+            void this.ensureAgent(fork, window).catch((error: unknown) => this.reportStartFailure(fork, error));
+        }
+        return fork.state;
+    }
+
+    /** #531: the agent's cursors, matched to the chat's own messages. */
+    private forkCursors(live: Live): ForkCursor[] {
+        return [...live.cursors.values()].map((cursor) => ({
+            id: cursor.id,
+            anchorType: cursor.anchorType,
+            position: cursor.position,
+            itemId: cursor.messageId ? (live.agentUserIds.get(cursor.messageId) ?? null) : null,
+            fork: cursor.fork,
+        }));
+    }
+
+    /** #531: tells the renderer which messages can be forked from now, when that changed. */
+    private refreshForkSupport(live: Live): void {
+        if (live.forkWhole === null) {
+            return;
+        }
+        const messages = forkTargets(live.state.items, { whole: live.forkWhole, cursors: this.forkCursors(live) }).map((target) => target.messageId);
+        const current = live.state.forkable;
+        if (current && current.length === messages.length && current.every((id, index) => id === messages[index])) {
+            return;
+        }
+        this.emit(live, { type: 'fork-support', messages });
+    }
+
+    /** #531: a `cursor_update` of this chat's own session. */
+    private onCursorUpdate(live: Live, sessionId: string, raw: unknown): void {
+        if (live.foreignSessions.has(sessionId)) {
+            return;
+        }
+        const update = parseCursorUpdate(raw);
+        if (!update) {
+            return;
+        }
+        const isNew = !live.cursors.has(update.cursorId);
+        live.cursors = applyCursorUpdate(live.cursors, update);
+        const messageId = update.anchor?.messageId;
+        // Outside a replay the agent names a message the IDE sent: the one of the turn it is in (or just ended).
+        if (isNew && messageId && update.anchor?.type === 'user_message' && !live.replaying && !live.agentUserIds.has(messageId)) {
+            const latest = [...live.state.items].reverse().find((item) => item.kind === 'user');
+            if (latest && ![...live.agentUserIds.values()].includes(latest.id)) {
+                live.agentUserIds.set(messageId, latest.id);
+            }
+        }
+        if (!live.replaying) {
+            this.refreshForkSupport(live);
+        }
     }
 
     async prompt(window: WindowPort, sessionId: unknown, text: unknown, attachments: unknown): Promise<void> {
@@ -1163,6 +1338,7 @@ export class AgentSessionService {
                 clearTimeout(live.cancelTimer);
                 live.cancelTimer = null;
             }
+            this.refreshForkSupport(live);
             await this.options.store.saveNow(live.state).catch((error: unknown) => this.options.log?.(`Could not save chat ${live.state.id}: ${errorMessage(error)}`));
             this.sessionsChanged();
         }
@@ -1485,6 +1661,12 @@ export class AgentSessionService {
         return { live, worktree };
     }
 
+    /** #531: what worktreeManager needs for a worktree made for a chat that is not tracked yet. */
+    private worktreeInfoOf(sessionId: string, label: string, worktree: SessionWorktree): WorktreeInfo {
+        this.checkWorktreeLocation(worktree);
+        return { sessionId, label, repoRoot: worktree.repoRoot, path: worktree.path, cwd: worktree.cwd, branch: worktree.branch, baseCommit: worktree.baseCommit, createdAt: 0 };
+    }
+
     /** What worktreeManager needs, rebuilt from the chat's stored record (never from the page). */
     private worktreeInfo(live: Live): WorktreeInfo {
         const worktree = live.state.worktree;
@@ -1603,6 +1785,11 @@ export class AgentSessionService {
             permissions: new Map(),
             terminalBuffer: new Map(),
             terminalTimer: null,
+            cursors: new Map(),
+            agentUserIds: new Map(),
+            replayUserIds: [],
+            forkWhole: null,
+            foreignSessions: new Set(),
         };
         this.live.set(state.id, live);
         return live;
@@ -1761,11 +1948,17 @@ export class AgentSessionService {
             ...(this.options.agentProcesses ? { processes: this.options.agentProcesses } : {}),
             events: { onOutput: (terminalId, chunk, exitCode, truncated) => this.queueTerminalOutput(live, terminalId, chunk, exitCode, truncated) },
         });
+        // #531: cursors belong to one agent process.
+        live.cursors = new Map();
+        live.agentUserIds.clear();
+        live.replayUserIds = [];
         const connection = this.connectAgent(resolution.launch, workRoot, this.handlersFor(live, terminals));
         connection.onClose((error) => {
             void terminals.disposeAll();
             if (live.agent?.connection === connection) {
                 live.agent = null;
+                live.cursors = new Map();
+                this.refreshForkSupport(live);
                 this.cancelPermissions(live);
                 live.remoteUser = null;
                 this.endRemoteControl(live);
@@ -1827,6 +2020,8 @@ export class AgentSessionService {
             live.agent = runtime;
             // #522: the composer offers images only to an agent that accepts them.
             this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true });
+            live.forkWhole = supportsFork(init);
+            this.refreshForkSupport(live);
             return runtime;
         } catch (error) {
             connection.close();
@@ -1848,7 +2043,13 @@ export class AgentSessionService {
     private handlersFor(live: Live, terminals: AgentTerminals): AcpClientHandlers {
         const ctx: MappingContext = { newId: () => randomUUID(), terminal: (id) => terminals.snapshot(id) };
         return {
-            onUpdate: (_sessionId, update) => this.onUpdate(live, update, ctx),
+            onUpdate: (sessionId, update) => {
+                // #531: a session forked off this agent is another chat's.
+                if (!live.foreignSessions.has(sessionId)) {
+                    this.onUpdate(live, update, ctx);
+                }
+            },
+            onCursorUpdate: (sessionId, update) => this.onCursorUpdate(live, sessionId, update),
             requestPermission: (params, signal) => this.onPermission(live, params, signal, ctx),
             readTextFile: (params) => this.onReadText(live, params),
             writeTextFile: (params) => this.onWriteText(live, params),
@@ -1878,6 +2079,17 @@ export class AgentSessionService {
             }
             if (!['available_commands_update', 'current_mode_update', 'config_option_update', 'usage_update'].includes(update.sessionUpdate)) {
                 this.flushImportedUser(live);
+            }
+        }
+        if (live.replaying && update.sessionUpdate === 'user_message_chunk') {
+            // #531: the replay names the person's messages in order: the k-th one the agent names is the chat's k-th.
+            const agentId = (update as { messageId?: unknown }).messageId;
+            if (typeof agentId === 'string' && agentId && !live.replayUserIds.includes(agentId)) {
+                live.replayUserIds.push(agentId);
+                const ours = live.state.items.filter((item) => item.kind === 'user')[live.replayUserIds.length - 1];
+                if (ours) {
+                    live.agentUserIds.set(agentId, ours.id);
+                }
             }
         }
         if (live.replaying && !['available_commands_update', 'current_mode_update', 'config_option_update', 'usage_update'].includes(update.sessionUpdate)) {

@@ -464,6 +464,10 @@ export interface AgentSessionState extends SessionSummary {
     readonly remoteControl?: RemoteControlView;
     /** #522: the agent accepts images in a prompt (`promptCapabilities.image`); absent until it started. */
     readonly promptImages?: boolean;
+    /** #531: the person's messages this chat can be forked from (see `shared/sessionFork.ts`); absent until the agent started. */
+    readonly forkable?: readonly string[];
+    /** #531: the chat this one was forked from, for the note at the top of its transcript. */
+    readonly forkedFrom?: { readonly sessionId: string; readonly title: string };
 }
 
 /** #298: a chat the agent keeps in its own history (ACP `session/list`), offered for import. */
@@ -495,6 +499,8 @@ export type SessionEvent =
     | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string; readonly remote?: boolean; readonly images?: readonly MessageImageView[] }
     /** #522: what the agent accepts in a prompt (its `promptCapabilities`), learned when it starts. */
     | { readonly type: 'prompt-capabilities'; readonly image: boolean }
+    /** #531: the messages the chat can be forked from changed. */
+    | { readonly type: 'fork-support'; readonly messages: readonly string[] }
     | { readonly type: 'assistant-chunk'; readonly text: string }
     | { readonly type: 'thought-chunk'; readonly text: string }
     | {
@@ -682,6 +688,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return touch({ commands: event.commands });
         case 'prompt-capabilities':
             return state.promptImages === event.image ? state : touch({ promptImages: event.image });
+        case 'fork-support':
+            return { ...state, forkable: event.messages };
         case 'modes':
             return touch({ modes: { current: event.current, available: event.available ?? state.modes?.available ?? [] } });
         case 'config':
@@ -845,6 +853,7 @@ export const AGENT_SESSION_CHANNELS = {
     undoHunks: 'codexr:agent-sessions:undo-hunks',
     previewRestore: 'codexr:agent-sessions:preview-restore',
     restoreCheckpoint: 'codexr:agent-sessions:restore-checkpoint',
+    fork: 'codexr:agent-sessions:fork',
     worktreeAvailability: 'codexr:agent-sessions:worktree-availability',
     worktreeStatus: 'codexr:agent-sessions:worktree-status',
     worktreeCommit: 'codexr:agent-sessions:worktree-commit',
@@ -946,6 +955,14 @@ export interface AgentSessionsApi {
     previewRestore(sessionId: string, checkpointId: string): Promise<readonly string[]>;
     /** AF6: puts every file back as it was before the message with this checkpoint; returns the paths written. */
     restoreCheckpoint(sessionId: string, checkpointId: string): Promise<readonly string[]>;
+    /**
+     * #531: a new chat of the same project that continues this one from the end of
+     * `messageId`'s turn, titled "<title> (fork)". With `worktree`, in a worktree of
+     * its own (AF12). Without one, the project's files go back to that point, which
+     * main refuses unless `restore` says the person confirmed it (see
+     * `forkRestoreCheckpoint`). Refused for a message not in `forkable`.
+     */
+    fork(sessionId: string, messageId: string, options?: { readonly worktree?: boolean; readonly restore?: boolean }): Promise<AgentSessionState>;
     /** AF12: whether a new chat of this window's folder can have its own worktree. */
     worktreeAvailability(): Promise<WorktreeAvailabilityView>;
     /** AF12: what the chat's agent changed on its branch, ahead/behind the project's branch. */
