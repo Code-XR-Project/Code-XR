@@ -2,6 +2,7 @@ import * as https from 'https';
 import * as fs from 'fs';
 import type { HttpServer, HttpServerConfig, ParticipantRemovalOutcome } from './httpServer';
 import type { SceneModeResult, SceneModes } from './analysis/sceneModeControl';
+import type { SceneHighlightInput } from './analysis/sceneHighlight';
 import type { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { PortManager } from './portManager';
 import { GeneratedHttpsCertificateManager } from './generatedHttpsCertificateManager';
@@ -143,6 +144,11 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     /** #178: the scene is served by the embedded HttpServer, which owns the room. */
     public revealInScene(absolutePath: string): boolean {
         return this.httpHandler.revealInScene(absolutePath);
+    }
+
+    /** #541: same room as #178. */
+    public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
+        return this.httpHandler.highlightInScene(inputs);
     }
 
     /** #339: the drill-down lives on the embedded HttpServer's analysis host. */

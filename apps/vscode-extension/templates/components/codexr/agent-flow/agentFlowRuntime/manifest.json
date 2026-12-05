@@ -18,6 +18,7 @@
     "viewController.js",
     "controllerPanel.js",
     "datasetAndProtocol.js",
+    "highlightBoxes.js",
     "modeLifecycle.js"
   ]
 }

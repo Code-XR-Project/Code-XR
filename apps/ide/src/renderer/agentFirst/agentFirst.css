@@ -361,6 +361,9 @@
 .af-regression-icon { width: 12px; height: 12px; fill: none; stroke: var(--warn); stroke-width: 2; }
 .af-link-button.is-danger { color: var(--crit); }
 .af-link-button:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
+/* #541: Show in scene keeps its tooltip and focus while off (aria-disabled). */
+.af-link-button[aria-disabled='true'] { opacity: 0.5; cursor: default; text-decoration: none; }
+.af-turn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 
 .af-changes { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--editor); }
 .af-changes-header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); }

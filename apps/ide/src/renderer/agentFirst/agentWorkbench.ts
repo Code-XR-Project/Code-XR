@@ -24,6 +24,8 @@ import { BOARD_TAB_ID } from './boardModel.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
 import { shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
+import { lastTurnEndIndex, turnHighlightFiles } from './turnHighlightModel.ts';
+import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import './agentFirst.css';
 
 /**
@@ -83,6 +85,8 @@ export interface AgentWorkbenchOptions {
     onFirstRunGuide?(phase: Exclude<FirstRunGuidePhase, 'pending'>): void;
     /** #538: the OS (`process.platform` names), for the Chats view's Ctrl/Cmd+F. */
     platform?(): string;
+    /** #541 (O38): "Show in scene" under a chat's turns and the Chat: Show Last Turn in Scene command. */
+    readonly sceneHighlight?: TurnSceneHighlight;
     /** Optional hooks of later stories. */
     readonly chatHooks?: Pick<ChatViewDeps, 'restoreCheckpoint' | 'previewRestore' | 'openChanges' | 'decorateTurn'>;
 }
@@ -233,6 +237,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             runInTerminal: options.runInTerminal,
             exportMarkdown: (state) => exportChat(state.id),
             ...(options.metricThresholds ? { metricThresholds: options.metricThresholds } : {}),
+            ...(options.sceneHighlight ? { sceneHighlight: options.sceneHighlight } : {}),
             ...options.chatHooks,
         };
     }
@@ -512,6 +517,10 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (message.kind === 'event' && (message.event.type === 'pending-changes' || message.event.type === 'turn-end')) {
             refreshChanges(message.sessionId);
         }
+        // #541: a new turn takes the last turn's outlines out of the scene.
+        if (message.kind === 'event' && message.event.type === 'user') {
+            options.sceneHighlight?.turnStarted();
+        }
         sessions.handle(message);
         for (const board of boards) {
             board.handle(message);
@@ -759,6 +768,24 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }
         void exportChat(target);
     } });
+
+    // #541 (O38): the last finished turn of the chat on screen (else the last one shown) in the scene.
+    options.registry.register({ id: 'chat.showLastTurnInScene', category: 'Chat', title: t('chat.sceneHighlight.command'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        const state = target ? viewOf(target)?.state ?? null : null;
+        const hooks = options.sceneHighlight;
+        if (!state || !hooks) {
+            options.onStatus(t('chat.sceneHighlight.noChat'));
+            return;
+        }
+        const end = lastTurnEndIndex(state.items);
+        if (end < 0) {
+            options.onStatus(t('chat.sceneHighlight.noTurn'));
+            return;
+        }
+        void hooks.show(turnHighlightFiles(state, end));
+    } });
+    options.registry.register({ id: 'chat.clearSceneHighlight', category: 'Chat', title: t('chat.sceneHighlight.clearCommand'), run: () => void options.sceneHighlight?.clear() });
 
     async function exportChat(sessionId: string): Promise<void> {
         try {
