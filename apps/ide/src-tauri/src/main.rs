@@ -22,6 +22,7 @@ mod agent_processes;
 mod assets;
 mod atomic_file;
 mod call_order;
+mod child_exit;
 mod close_guard;
 mod collation;
 mod host;
@@ -353,7 +354,7 @@ fn main() {
                     });
                     return Ok(());
                 }
-                let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
+                let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench, &host::bench_options(&args));
                 eprintln!("[codexr-ide] Opening the main window on {url}");
                 host::open_main_window(app.handle(), &shell, &sidecar, url)?;
                 Ok(())

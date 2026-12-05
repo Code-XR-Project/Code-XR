@@ -313,14 +313,34 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
 /// is the core's guess (locale.rs); the sidecar reloads with its own decision if they differ.
 pub const MAIN_WINDOW: &str = "main";
 
-pub fn main_window_url(locale: &str, bench: bool) -> Url {
+pub fn main_window_url(locale: &str, bench: bool, bench_options: &[(String, String)]) -> Url {
     let base = if cfg!(windows) { "http://codexr.localhost/index.html" } else { "codexr://app/index.html" };
     let mut url: Url = base.parse().expect("valid app URL");
     url.query_pairs_mut().append_pair("locale", locale);
     if bench {
         url.query_pairs_mut().append_pair("bench", "1");
+        for (name, value) in bench_options {
+            url.query_pairs_mut().append_pair(name, value);
+        }
     }
     url
+}
+
+/// The prefix of a benchmark run's options for its page (scripts/bench.mjs, O30 #533).
+const BENCH_OPTION_PREFIX: &str = "--codexr-bench-";
+
+/// O30 (#533): each `--codexr-bench-<name>[=<value>]` argument becomes `bench-<name>=<value>`
+/// (`1` with no value) in the main window's query, for the renderer's benchmark driver
+/// (src/renderer/bench/benchOptions.ts). Names are letters, digits and dashes; others are ignored.
+pub fn bench_options(args: &[String]) -> Vec<(String, String)> {
+    args.iter()
+        .filter_map(|arg| {
+            let option = arg.strip_prefix(BENCH_OPTION_PREFIX)?;
+            let (name, value) = option.split_once('=').unwrap_or((option, "1"));
+            let valid = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            valid.then(|| (format!("bench-{name}"), value.to_string()))
+        })
+        .collect()
 }
 
 pub fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, url: Url) -> Result<(), String> {
@@ -576,4 +596,23 @@ fn master_key() -> Result<Value, String> {
         Err(error) => return Err(error.to_string()),
     };
     Ok(json!({ "key": key, "backend": "keyring" }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_benchmark_run_passes_its_page_options_in_the_query_and_nothing_else_does() {
+        let args: Vec<String> =
+            ["--codexr-bench", "--codexr-bench-open-delay=3000", "--codexr-bench-warm-editor", "--codexr-bench-=x", "--codexr-bench-a b=1", "--folder=/x"]
+                .iter()
+                .map(|arg| arg.to_string())
+                .collect();
+        let options = bench_options(&args);
+        assert_eq!(options, vec![("bench-open-delay".to_string(), "3000".to_string()), ("bench-warm-editor".to_string(), "1".to_string())]);
+        let url = main_window_url("en", true, &options);
+        assert_eq!(url.query(), Some("locale=en&bench=1&bench-open-delay=3000&bench-warm-editor=1"));
+        assert_eq!(main_window_url("es", false, &options).query(), Some("locale=es"));
+    }
 }

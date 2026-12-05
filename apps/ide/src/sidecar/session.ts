@@ -84,7 +84,7 @@ export async function runSession(start: SessionStart): Promise<void> {
     const services = await startServices(bootOptions);
     listenToCoreWorkspaces(peer, services.core);
     // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
-    const url = benchUrl(withLocale(`${start.appOrigin}/index.html`, getLocale()), start.isBench);
+    const url = benchUrl(withLocale(`${start.appOrigin}/index.html`, getLocale()), start.isBench, start.argv);
     rememberLocale(start, getLocale());
     if (loadedUrl && new URL(loadedUrl).href === new URL(url).href) {
         await win.webContents.whenLoaded();

@@ -1,6 +1,7 @@
 import { MODIFIED_ON_DISK, type CodeXRApi, type FileContent } from '../../shared/api.ts';
 import { el, fileIcon, icon } from '../dom.ts';
 import { followSystemTheme, monaco } from './monaco.ts';
+import { EDITOR_FONT_FAMILY, EDITOR_FONT_SIZE } from './editorFont.ts';
 import { startupMarkFrame, startupMarkOnce } from '../startup/startupMarks.ts';
 import { languageName, type EditorStatusState, type EndOfLine, type Indentation, type LanguageInfo } from './editorStatusModel.ts';
 import { ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, settingOf, type SettingValues } from '../../shared/settings.ts';
@@ -358,8 +359,8 @@ export function createEditorGroup(
     /** The options every editor gets; settings and the scene flag update them in every group. */
     let editorOptions: monaco.editor.IEditorOptions = {
         automaticLayout: true,
-        fontFamily: "ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace",
-        fontSize: 13,
+        fontFamily: EDITOR_FONT_FAMILY,
+        fontSize: EDITOR_FONT_SIZE,
         minimap: { enabled: true },
         scrollBeyondLastLine: false,
         renderWhitespace: 'selection',

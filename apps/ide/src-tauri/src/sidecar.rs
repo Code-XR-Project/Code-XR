@@ -13,7 +13,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -25,6 +25,7 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 
 use crate::agent_processes::AgentProcesses;
+use crate::child_exit::ChildExit;
 use crate::host;
 
 type Pending = HashMap<u64, oneshot::Sender<Result<Value, String>>>;
@@ -83,7 +84,8 @@ pub struct Sidecar {
     /// O31 (#534): how many lines the sidecar has sent, so the close handling can tell a hung
     /// sidecar from one that is answering (main.rs, close_guard.rs).
     heard: AtomicU64,
-    child: Mutex<Option<Child>>,
+    /// O30 (#533): the process, watched by a thread blocked on its exit (child_exit.rs).
+    child: Mutex<Option<ChildExit>>,
     pending: Mutex<Pending>,
     next_id: AtomicU64,
     alive: AtomicBool,
@@ -108,6 +110,8 @@ const STDERR_TAIL_LINES: usize = 60;
 const LOGGER_PREFIX: &str = "[code-xr-ide]";
 /// How long agents' commands get to end on SIGTERM before SIGKILL (O22, #524).
 const AGENT_PROCESS_GRACE: Duration = Duration::from_millis(1500);
+/// How long `kill` waits for the killed sidecar to be reaped (O30, #533).
+const SIDECAR_KILL_WAIT: Duration = Duration::from_secs(5);
 /// The log file's name in the log folder (src/main/logFile.ts `LOG_FILE_NAME`).
 pub const LOG_FILE_NAME: &str = "sidecar.log";
 
@@ -261,7 +265,6 @@ impl Sidecar {
         let stderr = child.stderr.take().ok_or("no sidecar stderr")?;
         let stdin = child.stdin.take().ok_or("no sidecar stdin")?;
         self.attach_stdin(stdin);
-        *self.child.lock().unwrap() = Some(child);
         self.alive.store(true, Ordering::SeqCst);
 
         // The sidecar's logs, and the result lines harnesses read from stdout.
@@ -308,51 +311,45 @@ impl Sidecar {
         }
 
         // Supervision: a sidecar that dies while the app runs ends the app, with a message.
+        // O30 (#533): a thread blocked on its exit, not a try_wait every 200 ms.
         {
             let this = self.clone();
-            std::thread::spawn(move || loop {
-                std::thread::sleep(Duration::from_millis(200));
-                let status = match this.child.lock().unwrap().as_mut() {
-                    Some(child) => child.try_wait(),
-                    None => return,
-                };
-                match status {
-                    Ok(None) => continue,
-                    Ok(Some(status)) => {
-                        this.died();
-                        app.state::<std::sync::Arc<host::Shell>>().release_csp();
-                        // #499: nothing waits for the sidecar's IPC any more either.
-                        let native = app.try_state::<std::sync::Arc<crate::native::Native>>();
-                        let started = native.as_ref().is_some_and(|native| native.ipc_is_open());
-                        if let Some(native) = native {
-                            native.open_ipc();
-                        }
-                        if !this.is_exiting() {
-                            eprintln!("[codexr-ide] The Node sidecar exited unexpectedly ({status}).");
-                            // O22 (#524): before the dialog, which may stay up a long time: no dev server outlives the sidecar.
-                            this.kill_agent_processes();
-                            let status = status.to_string();
-                            // #506: what it printed outside its logger (a crash before the log file opened) goes to the log too.
-                            let _ = stderr_done.recv_timeout(Duration::from_millis(500));
-                            let lines: Vec<String> = this.stderr_tail.lock().unwrap().drain(..).collect();
-                            if let Some(file) = this.log_file.lock().unwrap().clone() {
-                                if let Err(error) = append_stderr_tail(&file, &status, &lines) {
-                                    eprintln!("[codexr-ide] Could not write to {}: {error}", file.display());
-                                }
-                            }
-                            if let Some(message) = this.fatal_notice(&SidecarExit::Unexpected(status), started) {
-                                host::show_fatal(&app, &message);
-                            }
-                            app.exit(1);
-                        }
-                        return;
-                    }
+            let watch = ChildExit::watch(child, move |status| {
+                let status = match status {
+                    Ok(status) => status,
                     Err(error) => {
                         eprintln!("[codexr-ide] Cannot watch the sidecar: {error}");
                         return;
                     }
+                };
+                this.died();
+                app.state::<std::sync::Arc<host::Shell>>().release_csp();
+                // #499: nothing waits for the sidecar's IPC any more either.
+                let native = app.try_state::<std::sync::Arc<crate::native::Native>>();
+                let started = native.as_ref().is_some_and(|native| native.ipc_is_open());
+                if let Some(native) = native {
+                    native.open_ipc();
+                }
+                if !this.is_exiting() {
+                    eprintln!("[codexr-ide] The Node sidecar exited unexpectedly ({status}).");
+                    // O22 (#524): before the dialog, which may stay up a long time: no dev server outlives the sidecar.
+                    this.kill_agent_processes();
+                    let status = status.to_string();
+                    // #506: what it printed outside its logger (a crash before the log file opened) goes to the log too.
+                    let _ = stderr_done.recv_timeout(Duration::from_millis(500));
+                    let lines: Vec<String> = this.stderr_tail.lock().unwrap().drain(..).collect();
+                    if let Some(file) = this.log_file.lock().unwrap().clone() {
+                        if let Err(error) = append_stderr_tail(&file, &status, &lines) {
+                            eprintln!("[codexr-ide] Could not write to {}: {error}", file.display());
+                        }
+                    }
+                    if let Some(message) = this.fatal_notice(&SidecarExit::Unexpected(status), started) {
+                        host::show_fatal(&app, &message);
+                    }
+                    app.exit(1);
                 }
             });
+            *self.child.lock().unwrap() = Some(watch);
         }
         Ok(())
     }
@@ -368,9 +365,13 @@ impl Sidecar {
     pub fn kill(&self) {
         self.exiting.store(true, Ordering::SeqCst);
         *self.stdin.lock().unwrap() = None;
-        if let Some(child) = self.child.lock().unwrap().as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
+        let watch = self.child.lock().unwrap().clone();
+        if let Some(watch) = watch {
+            watch.kill();
+            // The watcher reaps it: a killed process ends at once, the bound only guards a hang.
+            if !watch.wait_exited(SIDECAR_KILL_WAIT) {
+                eprintln!("[codexr-ide] The Node sidecar did not end within {} s of being killed.", SIDECAR_KILL_WAIT.as_secs());
+            }
         }
         self.alive.store(false, Ordering::SeqCst);
     }
