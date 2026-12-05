@@ -68,6 +68,8 @@ export function lazyMarkdownPreview(host: MarkdownPreviewHost, load: () => Promi
         },
         dispose() {
             disposed = true;
+            // Like the preview's own dispose, it leaves the document.
+            holder.remove();
             real?.dispose();
         },
     };
