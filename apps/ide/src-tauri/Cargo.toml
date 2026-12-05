@@ -34,6 +34,10 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 portable-pty = "0.9.0"
 notify = "9.0.0"
 ignore = "0.4.35"
+grep-searcher = "0.1.18"
+grep-regex = "0.1.15"
+grep-matcher = "0.1.10"
+regex = "1.13.2"
 
 [profile.release]
 # The size profile Tauri recommends (the R1 spike measured with it).

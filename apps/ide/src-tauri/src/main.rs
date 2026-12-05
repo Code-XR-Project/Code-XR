@@ -19,6 +19,7 @@ mod locale;
 mod native;
 mod profiles;
 mod scene;
+mod search;
 mod sidecar;
 mod terminal;
 mod watcher;

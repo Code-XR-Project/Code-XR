@@ -1,5 +1,5 @@
 //! The `window.codexr` channels the Rust core answers itself (#485): the
-//! workspace's file operations, its watcher and the terminal. Every other
+//! workspace's file operations, its watcher, search and the terminal. Every other
 //! channel is still forwarded to the Node sidecar (main.rs `codexr_ipc`).
 //! src/shared/nativeChannels.ts lists the same channels for the sidecar,
 //! which then does not register them; a unit test there checks both lists
@@ -28,6 +28,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::search::Searches;
 use crate::profiles::{split_args, Profile, ProfileRegistry, SettingsFile};
 use crate::sidecar::Sidecar;
 use crate::terminal::{dimension, terminal_environment, Event, Spawn, Terminals};
@@ -50,6 +51,9 @@ pub const NATIVE_CHANNELS: &[&str] = &[
     "codexr:workspace:copy-entry",
     "codexr:workspace:move-entry",
     "codexr:workspace:reveal-in-os",
+    "codexr:workspace:search",
+    "codexr:workspace:cancel-search",
+    "codexr:workspace:replace-in-files",
     "codexr:terminal:profiles",
     "codexr:terminal:set-default-profile",
     "codexr:terminal:add-custom-profile",
@@ -77,6 +81,7 @@ pub struct Native {
     folders: Mutex<HashMap<String, Open>>,
     pub terminals: Arc<Terminals>,
     profiles: ProfileRegistry,
+    searches: Arc<Searches>,
     /// Variables the core set for its webview only, kept out of terminals.
     unset: Vec<&'static str>,
 }
@@ -133,6 +138,7 @@ impl Native {
             folders: Mutex::new(HashMap::new()),
             terminals: Arc::new(Terminals::new(sink)),
             profiles: ProfileRegistry::new(SettingsFile::open(Some(user_data_dir().join("terminal-settings.json")))),
+            searches: Arc::new(Searches::default()),
             unset,
         }
     }
@@ -203,6 +209,20 @@ impl Native {
                 }
                 Ok(Value::Null)
             }
+            // #165: search runs in the background; its results arrive as events.
+            "codexr:workspace:search" => {
+                let workspace = self.workspace(label)?;
+                let events = app.clone();
+                let window = label.to_string();
+                self.searches.start(label, workspace, a(0), a(1), move |channel, payload| {
+                    if events.get_webview(&window).is_some() {
+                        events.state::<Arc<Sidecar>>().events.deliver(&window, json!({ "channel": channel, "payload": payload }));
+                    }
+                });
+                Ok(Value::Null)
+            }
+            "codexr:workspace:cancel-search" => self.searches.cancel(label, a(0)).map(|_| Value::Null),
+            "codexr:workspace:replace-in-files" => crate::search::replace_in_files(&*self.workspace(label)?, a(0), a(1), a(2)),
             "codexr:terminal:profiles" => Ok(self.profiles.list()),
             "codexr:terminal:set-default-profile" => self.profiles.set_default(a(0)),
             "codexr:terminal:add-custom-profile" => self.add_custom_profile(app, label, a(0)),
