@@ -726,6 +726,21 @@ interface SaveDialogOptions {
     readonly filters?: readonly FileFilter[];
 }
 
+/**
+ * O22 (#524): the commands coding agents run (agentTerminals.ts), reported to
+ * the core so they die with the app even if this process crashes: the core
+ * kills their process groups on exit (Unix) or holds them in a kill-on-close
+ * Job Object (Windows). Notifications, applied in order by the core.
+ */
+export const agentProcesses = {
+    track(pid: number): void {
+        hostNotify('agentProcess.track', { pid });
+    },
+    untrack(pid: number): void {
+        hostNotify('agentProcess.untrack', { pid });
+    },
+};
+
 /** The dialog calls take an optional parent window first. */
 function splitParent<T>(first: unknown, second: T | undefined): { window: string | null; options: T } {
     if (first instanceof TauriBrowserWindow) {

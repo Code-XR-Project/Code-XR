@@ -21,9 +21,17 @@ export class FunctionMetricsService {
     private readonly windows = new Map<number, FunctionMetricsTracker>();
     /** #520: per window, the functions its last agent turn changed (lenses quote them until kept or undone). */
     private readonly turns = new Map<number, { readonly root: string; readonly deltas: readonly FunctionDelta[] }>();
+    /** O22 (#524): who hears each new snapshot of a window (the agents' Code-XR MCP server's file). */
+    private readonly snapshotListeners = new Set<(contents: WebContents, snapshot: FunctionMetricsSnapshot | null) => void>();
 
     constructor(python: PythonEnvironmentService) {
         this.python = python;
+    }
+
+    /** O22 (#524): `listener` hears each new snapshot of a window's metrics; returns the function that stops it. */
+    onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsSnapshot | null) => void): () => void {
+        this.snapshotListeners.add(listener);
+        return () => this.snapshotListeners.delete(listener);
     }
 
     /** The window's metrics, with the last turn's function deltas (#520) when they are about the same folder. */
@@ -147,6 +155,9 @@ export class FunctionMetricsService {
                     onChange: (snapshot) => {
                         if (!contents.isDestroyed()) {
                             contents.send(IPC_EVENTS.metricsChanged, this.withTurn(contents, snapshot));
+                        }
+                        for (const listener of this.snapshotListeners) {
+                            listener(contents, snapshot);
                         }
                     },
                     onLog: (level, message) => log[level](message),

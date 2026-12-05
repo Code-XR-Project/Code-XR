@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { clip, numberArg, stringArg } from './toolTypes.ts';
+import type { FunctionRecord, FunctionsSnapshot } from './analysisState.ts';
 
 /**
  * Code-XR's analysis queries (A10, AF10): the pure, host-free half of the
@@ -10,7 +11,9 @@ import { clip, numberArg, stringArg } from './toolTypes.ts';
  * never starts an analysis or downloads anything:
  * - `data.json`: one metrics record per analysed file;
  * - `dependency-graph.json`: the graph, once the scene's dependency mode ran;
- * - `evolution/revision-N/`: the frames of the last project-evolution movie.
+ * - `evolution/revision-N/`: the frames of the last project-evolution movie;
+ * - O22 (#524): the per-function metrics the IDE measures beside the scene
+ *   (data.json has per-file records only), handed in as a `QuerySources`.
  * This is the bridge to the thesis' prediction work: an agent reasons over
  * the same measurements the person sees in XR. Keeping the definitions here
  * (name, description, JSON Schema, run) is what keeps both surfaces identical.
@@ -173,6 +176,61 @@ export function dependenciesReport(graph: unknown, fileArg: string | undefined, 
     ].join('\n');
 }
 
+export const FUNCTION_METRICS = ['complexity', 'lineCount', 'parameters'] as const;
+export type FunctionMetricName = (typeof FUNCTION_METRICS)[number];
+
+const FUNCTION_METRIC_ALIASES: Readonly<Record<string, FunctionMetricName>> = {
+    complexity: 'complexity', ccn: 'complexity', cyclomatic: 'complexity',
+    lines: 'lineCount', linecount: 'lineCount', nloc: 'lineCount', length: 'lineCount',
+    parameters: 'parameters', params: 'parameters',
+};
+
+/** The function metric an argument names (`ccn`, `nloc`, `params`...), complexity by default. */
+export function functionMetricOf(name: string | undefined): FunctionMetricName {
+    if (!name) {
+        return 'complexity';
+    }
+    const metric = FUNCTION_METRIC_ALIASES[name.toLowerCase()];
+    if (!metric) {
+        throw new Error(`Unknown function metric "${name}". Use complexity (CCN), lines (NLOC) or parameters.`);
+    }
+    return metric;
+}
+
+function formatFunction(fn: FunctionRecord): string {
+    return `${fn.name} (lines ${fn.lineStart}-${fn.lineEnd}): CCN=${fn.complexity}, NLOC=${fn.lineCount}, params=${fn.parameters}`;
+}
+
+/**
+ * Per-function metrics: every function of one file in source order, or the
+ * top `limit` functions by `metric` under a folder (or the whole project).
+ */
+export function functionsReport(snapshot: FunctionsSnapshot, pathArg: string | undefined, metric: FunctionMetricName, limit: number): string {
+    const scope = normalize(pathArg);
+    const file = snapshot.files.find((candidate) => normalize(candidate.path) === scope && scope !== '');
+    if (file) {
+        if (file.functions.length === 0) {
+            return `${file.path}: no functions.`;
+        }
+        const ordered = [...file.functions].sort((a, b) => a.lineStart - b.lineStart);
+        return [`${file.path}: ${ordered.length} functions`, ...ordered.map((fn) => `- ${formatFunction(fn)}`)].join('\n');
+    }
+    const ranked = snapshot.files
+        .filter((candidate) => inScope(normalize(candidate.path), scope))
+        .flatMap((candidate) => candidate.functions.map((fn) => ({ path: normalize(candidate.path), fn })))
+        .sort((a, b) => b.fn[metric] - a.fn[metric] || a.path.localeCompare(b.path) || a.fn.lineStart - b.fn.lineStart);
+    if (ranked.length === 0) {
+        throw new Error(`No measured function at or under "${scope}". Paths are relative to the project root.`);
+    }
+    const top = ranked.slice(0, limit);
+    return [
+        `Top ${top.length} of ${ranked.length} functions by ${metric === 'lineCount' ? 'NLOC' : metric === 'complexity' ? 'CCN' : 'parameters'}${scope ? ` under ${scope}` : ''}:`,
+        ...top.map(({ path: file, fn }, index) => `${index + 1}. ${file}: ${formatFunction(fn)}`),
+    ].join('\n');
+}
+
+export const NO_FUNCTION_METRICS = 'The per-function metrics are not measured yet: the IDE measures them after the analysis opens its scene. Try again in a moment, or use get_metrics for per-file numbers.';
+
 interface EvolutionFrame { readonly label?: string; readonly date?: string; readonly url?: string }
 
 export function evolutionReport(frames: readonly { frame: EvolutionFrame; records: readonly FileMetrics[] }[], fileArg: string | undefined, metric: string): string {
@@ -229,6 +287,12 @@ export async function readMetrics(root: string): Promise<FileMetrics[]> {
     }
 }
 
+/** Where a query finds what is not in the analysis folder (O22, #524). */
+export interface QuerySources {
+    /** The project's per-function metrics, or null while they are not measured. */
+    functions?(): Promise<FunctionsSnapshot | null>;
+}
+
 const metricDescription = `Metric name, e.g. ${KEY_METRICS.slice(0, 7).join(', ')}.`;
 
 /** One read-only analysis query: what a tool needs, minus how it finds the analysis folder. */
@@ -244,7 +308,7 @@ export interface AnalysisQuery {
     /** One line for the chat: what the call asks. */
     summary(args: Record<string, unknown>): string;
     /** The answer as text (clipped), from the analysis folder `root`; throws a readable Error. */
-    run(args: Record<string, unknown>, root: string): Promise<string>;
+    run(args: Record<string, unknown>, root: string, sources?: QuerySources): Promise<string>;
 }
 
 export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
@@ -317,6 +381,29 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 throw new Error('No project-evolution movie has been computed for this analysis. Ask the person to run Project evolution in the XR scene once.');
             }
             return clip(evolutionReport(frames, stringArg(args, 'path', false), stringArg(args, 'metric', false) ?? 'codeLines'));
+        },
+    },
+    {
+        name: 'get_functions',
+        title: 'Read per-function metrics',
+        description: 'Per-function Code-XR metrics (cyclomatic complexity CCN, lines of code NLOC, parameters, line range): every function of one file, or the top functions under a folder or the whole project ranked by a metric. Use it to find the exact functions to refactor.',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: { type: 'string', description: 'A file (all its functions) or a folder (its top functions), relative to the project root; omit for the whole project.' },
+                metric: { type: 'string', description: 'Ranking for a folder: complexity (default), lines or parameters.' },
+                limit: { type: 'integer', description: 'How many functions for a folder (default 10, max 100).' },
+            },
+        },
+        summary: (args) => `functions of ${normalize(args['path'] as string | undefined) || 'the project'}`,
+        async run(args, _root, sources) {
+            const metric = functionMetricOf(stringArg(args, 'metric', false));
+            const limit = Math.min(100, Math.max(1, numberArg(args, 'limit') ?? 10));
+            const snapshot = await sources?.functions?.() ?? null;
+            if (!snapshot) {
+                throw new Error(NO_FUNCTION_METRICS);
+            }
+            return clip(functionsReport(snapshot, stringArg(args, 'path', false), metric, limit));
         },
     },
 ];

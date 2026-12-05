@@ -27,6 +27,7 @@ import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { resolveAnalysisTarget } from './analysisTarget.ts';
 import { readAnalysedFileCount, watchAnalysedFileCount } from './analysedFiles.ts';
 import { readMetrics, type FileMetrics } from '../agents/tools/analysisQueries.ts';
+import type { AnalysisSceneState } from '../agents/tools/analysisState.ts';
 import { computeMetricDelta, freshnessOfSettle, type MetricDeltaReport } from './metricDelta.ts';
 import { followRefreshStatus, waitUntilSettled, type RefreshPort, type RefreshStatus, type SettleResult } from './sceneRefresh.ts';
 import { closeScene, enterSceneXr, sceneSupportsImmersiveXr, showScene } from './sceneView.ts';
@@ -115,6 +116,8 @@ export class AnalysisService {
     private readonly hooks: { sceneOpened?(contents: WebContents, folder: string): void };
     /** AF8: who hears that a window's scene was re-analysed after a change on disk. */
     private readonly updateListeners = new Set<(contents: WebContents, event: SceneUpdatedEvent) => void>();
+    /** O22 (#524): who hears every change of a folder's scene state (opened, refresh state, closed). */
+    private readonly stateListeners = new Set<(folder: string, state: AnalysisSceneState | null) => void>();
 
     constructor(python: PythonEnvironmentService, subscriptions: HostDisposable[], hooks: { sceneOpened?(contents: WebContents, folder: string): void } = {}) {
         this.python = python;
@@ -282,6 +285,30 @@ export class AnalysisService {
     }
 
     /**
+     * O22 (#524): `listener` hears each change of the scene state of a folder:
+     * its scene opened, a refresh started or finished, following changes was
+     * turned on or off (`state`), or its scene went (`null`). The agents' Code-XR
+     * MCP server reads it from a file the IDE rewrites on each call.
+     */
+    onSceneState(listener: (folder: string, state: AnalysisSceneState | null) => void): () => void {
+        this.stateListeners.add(listener);
+        return () => this.stateListeners.delete(listener);
+    }
+
+    private emitSceneState(folder: string, state: AnalysisSceneState | null): void {
+        if (!folder) {
+            return;
+        }
+        for (const listener of this.stateListeners) {
+            try {
+                listener(folder, state);
+            } catch (error) {
+                log.warn(`A scene state listener failed: ${String(error)}`);
+            }
+        }
+    }
+
+    /**
      * AF9: brings the window's scene up to date with the disk: asks the core
      * to compare the folder with its last analysis now (not waiting for the
      * file watcher), then waits for the refresh it queued. Never throws.
@@ -413,6 +440,7 @@ export class AnalysisService {
         }
         this.scenes.delete(contents.id);
         previous.unwatch();
+        this.emitSceneState(previous.folder, null);
         const win = contents.isDestroyed() ? null : BrowserWindow.fromWebContents(contents);
         if (win && !win.isDestroyed()) {
             closeScene(win);
@@ -557,6 +585,7 @@ export class AnalysisService {
             }
             this.scenes.delete(id);
             scene.unwatch();
+            this.emitSceneState(scene.folder, null);
             const contents = webContents.fromId(id);
             if (!contents || contents.isDestroyed()) {
                 continue;
@@ -754,6 +783,9 @@ export class AnalysisService {
             }
         });
         const sessionId = this.sessionOf(serverId);
+        const folder = this.ownerFolder;
+        // O22 (#524): only a project scene's records are relative to the folder (see `sceneMetrics`).
+        const projectScene = ANALYSIS_KIND_INFO[this.ownerKind].target === 'project';
         // AF8, O10 (#512): the scene's refresh state for the window's header,
         // and each finished re-analysis for whoever listens.
         let lastFiles = files;
@@ -773,6 +805,7 @@ export class AnalysisService {
                 const event: SceneUpdatedEvent = { url: serverUrl, revision: status.revision, files: lastFiles, refresh: status.refresh, mode: status.mode, following };
                 if (order === published) {
                     contents.send(IPC_EVENTS.analysisSceneUpdated, event);
+                    this.emitSceneState(folder, projectScene ? { analysisDir: this.outputDirectory(contents), refreshState: status.refresh, revision: status.revision, following } : null);
                 }
                 if (refreshed) {
                     for (const listener of this.updateListeners) {
@@ -835,6 +868,10 @@ export class AnalysisService {
             this.hooks.sceneOpened?.(win.webContents, this.ownerFolder);
         }
         republish();
+        if (!lastStatus) {
+            // O22 (#524): a scene the core reports no refresh state for is still an analysis to read.
+            this.emitSceneState(folder, projectScene ? { analysisDir: this.outputDirectory(contents), refreshState: 'settled', revision: 0, following: await this.followsChanges().catch(() => true) } : null);
+        }
         await this.loadScene(win, serverId, serverUrl);
     }
 }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
+import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +23,7 @@ import { AgentFlowFeed } from './agentFlowFeed.ts';
 import { codexrMcpServerSpec } from './codexrMcpSpec.ts';
 import { ideContextSources } from './promptContext.ts';
 import { runGit } from '../git/gitRunner.ts';
+import { McpStateFiles, type FunctionMetricsInput } from './mcpStateFiles.ts';
 import { SessionChanges } from '../checkpoints/sessionChanges.ts';
 import { toTurnMetricDeltaView, withFunctionDeltas } from '../analysis/metricDelta.ts';
 import { measureTurnFunctions } from './turnFunctionDelta.ts';
@@ -93,9 +94,11 @@ export interface AgentSessionsRuntimeOptions {
     /** AF10: the static folder of a window's Code-XR analysis, handed to the agents' Code-XR MCP server. */
     readonly analysisOutput?: (contents: WebContents) => string | null;
     /** AF9: the window's live analysis, measured before and after each turn. */
-    readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'>;
-    /** #520: the window's per-function metrics, snapshotted before each turn and re-measured after it. */
-    readonly functionMetrics?: Pick<FunctionMetricsService, 'measured' | 'remeasure' | 'setTurnDeltas' | 'turnReviewed'>;
+    readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'> & Partial<Pick<AnalysisService, 'onSceneState'>>;
+    /** #520: the window's per-function metrics, snapshotted before each turn and re-measured after it; O22 (#524): also written beside the MCP state file for get_functions. */
+    readonly functionMetrics?: Pick<FunctionMetricsService, 'measured' | 'remeasure' | 'setTurnDeltas' | 'turnReviewed'> & {
+        onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsInput | null) => void): () => void;
+    };
     /** #523: the usage ledger (Agents > Usage and budget), where ACP chats' reported costs are recorded. */
     readonly usage?: Pick<UsageLedger, 'record'>;
     /** #456: reads and stores the user's `agents.claude.remoteControl` setting. Absent (the smoke run), chats never start with it. */
@@ -230,6 +233,27 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         }
     };
 
+    // O22 (#524): the live analysis state each chat's Code-XR MCP server reads on every call,
+    // so a chat started before the analysis finished (or across a refresh) sees the current one.
+    const mcpState = new McpStateFiles({ dir: path.join(dir, 'mcp-state'), onError: (message) => log.warn(`[agent] ${message}`) });
+    mcpState.reset();
+    options.analysis?.onSceneState?.((folder, state) => {
+        void mcpState.update(folder, state);
+    });
+    /** The folder each window's last function snapshot described (a cleared snapshot names none). */
+    const metricsRoots = new Map<number, string>();
+    options.functionMetrics?.onSnapshot((contents, snapshot) => {
+        const root = snapshot?.root ?? metricsRoots.get(contents.id);
+        if (snapshot) {
+            metricsRoots.set(contents.id, snapshot.root);
+        } else {
+            metricsRoots.delete(contents.id);
+        }
+        if (root) {
+            void mcpState.updateFunctions(root, snapshot);
+        }
+    });
+
     // Agent Flow (#319): every chat is a live trace source of the XR scene.
     const agentFlow = new AgentFlowFeed();
     const usage = options.usage;
@@ -337,7 +361,9 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             }
             const owner = webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root);
             const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
-            return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, isPackaged: app.isPackaged })];
+            // O22 (#524): until the state file is written, the server falls back to `--analysis`.
+            void mcpState.ensure(root, analysisDir);
+            return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, stateFile: mcpState.stateFile(root), isPackaged: app.isPackaged })];
         },
         // #522/#528: @hotspots, @metrics, @diff and the prompt library's placeholders, from the
         // analysis of the window that has the project open and from git in the chat's folder.
@@ -351,6 +377,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         probeDir: path.join(dir, 'probe'),
         homeDir: os.homedir(),
         terminalEnv: { ...terminalEnvironment(process.env), CI: '1', NO_COLOR: '1', GIT_PAGER: 'cat', PAGER: 'cat' },
+        // O22 (#524): the core kills what agents ran if this process dies.
+        agentProcesses,
         log: (line) => log.info(`[agent] ${line}`),
     });
 

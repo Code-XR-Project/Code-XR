@@ -24,6 +24,12 @@ export interface CodexrMcpSpecOptions {
     readonly root: string;
     /** The window's analysis output folder, or null when no analysis has run. */
     readonly analysisDir: string | null;
+    /**
+     * O22 (#524): the project's live state file, rewritten by the IDE as the
+     * scene opens, refreshes and closes; the server reads it on every call.
+     * `--analysis` stays as the fallback until the file is first written.
+     */
+    readonly stateFile?: string | null;
     readonly isPackaged: boolean;
 }
 
@@ -46,7 +52,10 @@ export function codexrMcpServerSpec(options: CodexrMcpSpecOptions): CodexrMcpSer
     return {
         name: CODEXR_MCP_SERVER_NAME,
         command: options.execPath,
-        args: [codexrMcpEntry(options.appPath), '--root', options.root, '--analysis', options.analysisDir ?? ''],
+        args: [
+            codexrMcpEntry(options.appPath), '--root', options.root, '--analysis', options.analysisDir ?? '',
+            ...(options.stateFile ? ['--state', options.stateFile] : []),
+        ],
         env: [],
     };
 }

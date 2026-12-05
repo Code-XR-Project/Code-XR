@@ -18,6 +18,7 @@
 // pipes (the smoke run and the benchmark read the result lines from stdout).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_processes;
 mod assets;
 mod atomic_file;
 mod call_order;
@@ -372,6 +373,8 @@ fn main() {
                 native.terminals.kill_all(std::time::Duration::from_secs(3));
             }
             sidecar.kill();
+            // O22 (#524): and so does every command an agent ran that the sidecar did not stop.
+            sidecar.kill_agent_processes();
         }
         _ => {}
     });
