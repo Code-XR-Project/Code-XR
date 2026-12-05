@@ -146,6 +146,21 @@ jobs:
         shell: bash
         run: CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/smoke.mjs
 
+      # #498: the same probes with a keyring that never answers (the core holds every keyring
+      # call, CODEXR_SMOKE_KEYRING=hang): the folder, Search, Quick Open, the tab session and
+      # terminal links must not wait for the Secret Service, the Keychain or the Credential Manager.
+      - name: Smoke, keyring that never answers (Linux, virtual display)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/smoke.mjs --hung-keyring
+
+      - name: Smoke, keyring that never answers
+        if: runner.os != 'Linux'
+        shell: bash
+        run: CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/smoke.mjs --hung-keyring
+
       # The VS Code plugin as users install it; packaged only, its sources are untouched.
       - name: Package the Code-XR extension
         run: npm run package:vsix

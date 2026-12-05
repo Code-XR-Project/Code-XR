@@ -3,7 +3,7 @@ import { writeProtocolLine } from './stdio.ts';
 import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
 import fs from 'node:fs';
-import { app, attachCore, coreRequest, dialog, handleInvoke, handleMenuClick, handlePermissionRequest, handleSceneMessage, handleWindowEvent, initTauriHost, keyringProblem, openIpc, safeStorage, TauriBrowserWindow } from './tauriHost.ts';
+import { app, attachCore, coreRequest, dialog, handleInvoke, handleMenuClick, handlePermissionRequest, handleSceneMessage, handleWindowEvent, keyringProblem, openIpc, safeStorage, startSecrets, TauriBrowserWindow } from './tauriHost.ts';
 import { migrateSecrets, secretsNoticeBox, type SecretsMigrationHost, type SecretsNotice } from './profileMigration.ts';
 import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
 import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
@@ -147,10 +147,19 @@ async function main(): Promise<void> {
     // #484: extensions' webviews, on the core's scheme or (Windows) a loopback port; the page's frame-src follows.
     const webviewOrigins = await startWebviewServing(wantsLoopbackWebviews(process.platform, process.env), (message) => log.warn(message));
     const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS, frameSources: webviewFrameSources(webviewOrigins) });
-    const [loadedUrl] = await Promise.all([win.attach(csp), initTauriHost()]);
-    // #488: before any vault is read (startServices), the earlier builds' sealed secrets move to the
-    // keyring once; not in a benchmark or smoke run, which the core does not migrate either.
-    const secretsNotice: SecretsNotice | null = isBench || isSmoke ? null : await migrateSecrets(app.getPath('userData'), migrationHost, (message) => log.warn(message));
+    // #498: the keyring is asked in the background, never on the way to the window's folder: a Secret
+    // Service that does not answer (25 s on D-Bus) held the sidecar back, so the folder was not set and
+    // Search, Quick Open, the tab session and terminal links failed. #488: once the key is known, the
+    // earlier builds' sealed secrets move to it, before any vault reads or writes them (KeyVault waits
+    // for the store to be ready, then reads its file again); not in a benchmark or smoke run, which the
+    // core does not migrate either. Without a keyring nothing moves and a later start tries again.
+    let secretsNotice: SecretsNotice | null = null;
+    const secretsReady = startSecrets(async () => {
+        if (!isBench && !isSmoke) {
+            secretsNotice = await migrateSecrets(app.getPath('userData'), migrationHost, (message) => log.warn(message));
+        }
+    });
+    const loadedUrl = await win.attach(csp);
     app.on('will-quit', stopServices);
     app.on('window-all-closed', () => app.quit());
 
@@ -173,10 +182,13 @@ async function main(): Promise<void> {
         await runTauriSmoke(win, services, origins, argv);
         return;
     }
-    if (secretsNotice) {
-        // Asked once (the marker records it): which keys to enter again, and why.
-        void dialog.showMessageBox(win, secretsNoticeBox(secretsNotice)).catch((error: unknown) => log.warn(`The saved-keys message was not shown: ${String(error)}`));
-    }
+    // Asked once (the marker records it): which keys to enter again, and why; whenever the keyring answers.
+    void secretsReady.then(() => {
+        if (secretsNotice) {
+            return dialog.showMessageBox(win, secretsNoticeBox(secretsNotice));
+        }
+        return undefined;
+    }).catch((error: unknown) => log.warn(`The saved-keys message was not shown: ${String(error)}`));
 }
 
 main().catch((error: unknown) => {

@@ -13,5 +13,8 @@ export function safeStorageCipher(): SecretCipher {
         backend: () => safeStorage.getSelectedStorageBackend(),
         encrypt: (plain) => safeStorage.encryptString(plain),
         decrypt: (cipher) => safeStorage.decryptString(cipher),
+        // #498: the key is fetched off the start-up path; writes wait for it.
+        isReady: () => safeStorage.isReady(),
+        whenReady: () => safeStorage.whenReady(),
     };
 }

@@ -17,8 +17,12 @@
 //!   (without drawing one, which would block the run), and the migration
 //!   marker, which a smoke run must neither read nor write. Refused outside a
 //!   smoke run.
+//! - `CODEXR_SMOKE_KEYRING=hang` (#498): a smoke run whose keyring never
+//!   answers, as a hung Secret Service would; the probes must pass all the same
+//!   (`node scripts/smoke.mjs --hung-keyring`). Ignored outside a smoke run.
 
 use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Url};
@@ -32,6 +36,29 @@ pub const SMOKE_FLAG: &str = "--codexr-smoke";
 /// Whether this process is a smoke run.
 pub fn is_smoke_run() -> bool {
     std::env::args().any(|arg| arg == SMOKE_FLAG)
+}
+
+/// #498: the variable that gives a smoke run a keyring that never answers.
+pub const HUNG_KEYRING_ENV: &str = "CODEXR_SMOKE_KEYRING";
+/// How many keyring calls the hook is holding.
+static KEYRING_HELD: AtomicUsize = AtomicUsize::new(0);
+
+fn keyring_hangs(smoke: bool, setting: Option<&str>) -> bool {
+    smoke && setting == Some("hang")
+}
+
+/// Called before every keyring access: in a smoke run with `CODEXR_SMOKE_KEYRING=hang`, never
+/// returns, as a Secret Service that does not answer would not (D-Bus gives up after 25 s; this
+/// never does). Each host request runs on a thread of its own, so only that request waits.
+pub fn hold_if_keyring_hangs() {
+    if !keyring_hangs(is_smoke_run(), std::env::var(HUNG_KEYRING_ENV).ok().as_deref()) {
+        return;
+    }
+    KEYRING_HELD.fetch_add(1, Ordering::SeqCst);
+    eprintln!("[codexr-ide] Smoke run: the keyring does not answer ({HUNG_KEYRING_ENV}=hang).");
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+    }
 }
 
 /// Where a smoke run's app pages keep their storage on Windows (#489), instead of WebView2's
@@ -126,6 +153,8 @@ pub fn native_probe(app: &AppHandle, params: &Value) -> Result<Value, String> {
         "migration": { "marker": marker, "markerWritten": marker_written, "localStorageScript": pending_script },
         // #489: what the core did for each theme the page asked for, and what the webviews read now.
         "theme": crate::theme::report(app),
+        // #498: the keyring calls held unanswered (`CODEXR_SMOKE_KEYRING=hang`).
+        "keyring": { "held": KEYRING_HELD.load(Ordering::SeqCst) },
     }))
 }
 
@@ -142,6 +171,16 @@ mod tests {
         assert!(!is_result_line("CODEXR_X\r"));
         assert!(write_result_line(&json!({ "line": "hello" })).is_err());
         assert!(write_result_line(&json!({})).is_err());
+    }
+
+    #[test]
+    fn the_hung_keyring_is_a_smoke_run_setting_only() {
+        assert!(keyring_hangs(true, Some("hang")));
+        assert!(!keyring_hangs(false, Some("hang")), "never outside a smoke run");
+        assert!(!keyring_hangs(true, None));
+        assert!(!keyring_hangs(true, Some("1")));
+        // Not a smoke run (the test binary's arguments): returns at once.
+        hold_if_keyring_hangs();
     }
 
     #[test]

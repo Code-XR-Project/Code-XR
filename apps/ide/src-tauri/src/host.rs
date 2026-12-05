@@ -250,7 +250,10 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Some(migration) => migration.record(required(params, "step")?, params.get("value").cloned().unwrap_or(Value::Null)).map(|()| Value::Null),
             None => Err("the migration has not started".to_string()),
         },
-        "migration.legacySecretKey" => migration::legacy_secret_key(&crate::native::user_data_dir()),
+        "migration.legacySecretKey" => {
+            crate::smoke::hold_if_keyring_hangs();
+            migration::legacy_secret_key(&crate::native::user_data_dir())
+        }
         "menu.set" => crate::menu::set(app, params),
         // #489: scripts the sidecar runs in an app page (the smoke run), the result line, the smoke run's native probe.
         "webview.eval" => crate::smoke::evaluate(app, params),
@@ -504,7 +507,10 @@ fn migration_script(app: &AppHandle, label: &str) -> Option<String> {
 }
 
 /// The secret store's key: 32 random bytes kept in the OS keyring, created on first use.
+/// Asked by the sidecar off its start-up path (#498): a keyring that does not answer holds this
+/// request's thread only.
 fn master_key() -> Result<Value, String> {
+    crate::smoke::hold_if_keyring_hangs();
     let entry = keyring::Entry::new("Code-XR IDE", "secret-store-key").map_err(|error| error.to_string())?;
     let key = match entry.get_password() {
         Ok(key) => key,

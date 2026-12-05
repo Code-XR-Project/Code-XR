@@ -13,6 +13,13 @@ export interface SecretCipher {
     backend(): string;
     encrypt(plain: string): Buffer;
     decrypt(cipher: Buffer): string;
+    /**
+     * #498: false while the OS key is still being fetched (off the start-up path) and the
+     * profile migration may still rewrite the vault files. Absent: always ready.
+     */
+    isReady?(): boolean;
+    /** Resolves once `isReady()` is true. */
+    whenReady?(): Promise<void>;
 }
 
 /**
@@ -34,6 +41,11 @@ interface VaultFile {
  * they are held in memory for this run only and never touch the disk. The
  * plaintext never leaves the main process: callers outside it only get
  * `hint()` and `storageOf()`.
+ *
+ * #498: the OS key may arrive after the vault is made (the keyring is asked
+ * off the start-up path). Until the cipher is ready the vault decrypts
+ * nothing and every write waits; once it is, the file is read again (the
+ * profile migration may have sealed its entries again in the meantime).
  */
 export class KeyVault {
     private readonly file: string;
@@ -41,19 +53,24 @@ export class KeyVault {
     private encrypted: Record<string, string>;
     private readonly sessionKeys = new Map<string, string>();
     private writing: Promise<void> = Promise.resolve();
+    /** Whether the file was read with the cipher ready (#498). */
+    private readWhenReady: boolean;
 
     constructor(file: string, cipher: SecretCipher) {
         this.file = file;
         this.cipher = cipher;
         this.encrypted = readVault(file);
+        this.readWhenReady = this.cipherReady();
     }
 
     status(): SecretStoreStatus {
+        this.refresh();
         return { available: this.canPersist(), backend: this.cipher.backend() };
     }
 
     /** Saves a key; resolves once it is on disk (or held, when no store exists). */
     async set(providerId: string, apiKey: string): Promise<KeyStorage> {
+        await this.ready();
         const key = apiKey.trim();
         if (!key) {
             await this.delete(providerId);
@@ -74,6 +91,7 @@ export class KeyVault {
 
     /** The plaintext key, for the provider adapters in the main process only. */
     get(providerId: string): string | undefined {
+        this.refresh();
         const session = this.sessionKeys.get(providerId);
         if (session !== undefined) {
             return session;
@@ -91,6 +109,7 @@ export class KeyVault {
     }
 
     storageOf(providerId: string): KeyStorage {
+        this.refresh();
         if (this.sessionKeys.has(providerId)) {
             return 'session-only';
         }
@@ -104,9 +123,30 @@ export class KeyVault {
     }
 
     async delete(providerId: string): Promise<void> {
+        await this.ready();
         this.sessionKeys.delete(providerId);
         if (Object.hasOwn(this.encrypted, providerId)) {
             await this.write({ ...this.encrypted, [providerId]: undefined });
+        }
+    }
+
+    private cipherReady(): boolean {
+        return this.cipher.isReady?.() ?? true;
+    }
+
+    /** Waits for the cipher (#498), then reads the file again if it was read before. */
+    private async ready(): Promise<void> {
+        if (!this.cipherReady()) {
+            await this.cipher.whenReady?.();
+        }
+        this.refresh();
+    }
+
+    /** The first use after the cipher became ready reads the file again: nothing was written before (#498). */
+    private refresh(): void {
+        if (!this.readWhenReady && this.cipherReady()) {
+            this.readWhenReady = true;
+            this.encrypted = readVault(this.file);
         }
     }
 

@@ -5,6 +5,9 @@
 //   node scripts/smoke.mjs --installed <binary>    an installed IDE (R12 #490): no CODEXR_NODE, so
 //                          it runs on the Node it ships; the folder is a scratch copy of the files the
 //                          probes open (apps/ide's top-level files and src/), never the repository itself
+//   node scripts/smoke.mjs --hung-keyring          a keyring that never answers (#498): the core holds every
+//                          keyring call (CODEXR_SMOKE_KEYRING=hang, src-tauri/src/smoke.rs) and the probes
+//                          (the folder, Search, Quick Open, the tab session, terminal links) must pass all the same
 //
 // On Linux CI it runs under xvfb-run and dbus-run-session (see ide-tauri.yml). The probes run
 // inside the real page (src/main/smoke.ts): the sidecar sends them through the core
@@ -18,6 +21,7 @@ import { IDE_ROOT } from './viteConfigs.mjs';
 
 const PREFIX = 'CODEXR_SMOKE_RESULT ';
 const installed = process.argv.includes('--installed');
+const hungKeyring = process.argv.includes('--hung-keyring');
 // The terminal step waits for a shell to start, which a cold Windows runner can take a while to do;
 // JavaScriptCore's first compile of the bundles adds to it (docs/ide/tauri-migration.md, 8).
 const TIMEOUT_MS = 240_000;
@@ -56,6 +60,11 @@ const folder = installed ? scratchFolder() : IDE_ROOT;
 const args = ['--codexr-smoke', `--folder=${folder}`];
 function smokeEnv() {
     const env = { ...process.env, CODEXR_USER_DATA: profile };
+    if (hungKeyring) {
+        env.CODEXR_SMOKE_KEYRING = 'hang';
+    } else {
+        delete env.CODEXR_SMOKE_KEYRING;
+    }
     // An installed IDE finds its own Node and build (src-tauri/src/install.rs): nothing may point it elsewhere.
     if (installed) {
         delete env.CODEXR_NODE;
@@ -132,12 +141,16 @@ child.on('exit', (code) => {
     if (installed) {
         reasons.push(...installedFailures(result.runtime));
     }
+    if (hungKeyring && !(result.native?.keyring?.held >= 1)) {
+        reasons.push('the keyring was never held: the run did not test a keyring that does not answer');
+    }
     if (traces.length > 0) {
         reasons.push(`the smoke run wrote ${traces.join(', ')} in its profile`);
     }
     if (result.ok && code === 0 && reasons.length === 0) {
         const where = installed ? ` The installed IDE (${command}) ran on its bundled Node ${result.runtime.version} (${result.runtime.node}) and found its resources in ${result.runtime.resources}.` : '';
-        const native = `${where} The core also showed the menu (${result.native?.menu?.join(', ')}), read a four-button message box with the OS dialog available, and the profile migration left no trace.`;
+        const keyring = hungKeyring ? ` All of it with a keyring that never answered (${result.native.keyring.held} call(s) held).` : '';
+        const native = `${where}${keyring} The core also showed the menu (${result.native?.menu?.join(', ')}), read a four-button message box with the OS dialog available, and the profile migration left no trace.`;
         console.log(`[smoke] OK on ${result.platform}: window opened, renderer sandboxed, CSP and navigation guards active, IPC answered, explorer listed the folder and refused to leave it, Monaco opened a file, F1 opened the command palette, quick open found a file, the Search view found a symbol, the status bar showed the editor position, the layout resized, toggled and saved, zen mode answered its chord, preview tabs replaced each other and the tab menu closed them, the Settings view changed the editor font, the Output panel showed the logs, the Problems panel opened, file icons loaded from the app, no CSP violation, the terminal (${result.terminal?.profile}) ran echo and drew its output, found it with Ctrl/Cmd+F and opened a file link at its line, typing reached programs run in a terminal.${native}`);
         process.exit(0);
     }

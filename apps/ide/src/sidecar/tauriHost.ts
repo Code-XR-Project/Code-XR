@@ -802,23 +802,73 @@ export const nativeTheme = new TauriNativeTheme();
 /**
  * Secret storage over the OS keyring (#482): the Rust core keeps one
  * random 256-bit key in the keyring (keyring crate: Keychain, Credential
- * Manager, Secret Service), handed to the sidecar once at start-up; strings
- * are sealed with AES-256-GCM. Secrets of the earlier builds are sealed
- * again once, at the first start (profileMigration.ts, #488).
+ * Manager, Secret Service), handed to the sidecar once; strings are sealed
+ * with AES-256-GCM. Secrets of the earlier builds are sealed again once
+ * (profileMigration.ts, #488).
+ *
+ * #498: the key is asked for off the start-up path. A Secret Service that
+ * does not answer (D-Bus waits 25 s) used to hold the whole sidecar back, so
+ * the window's folder was not set and Search, Quick Open, the tab session and
+ * terminal links failed for that session. Now the services start at once and
+ * the secret store becomes ready later (`startSecrets`): until then the
+ * vaults read nothing and hold every write (KeyVault waits on `whenReady`).
  */
 const CIPHER_PREFIX = Buffer.from('cxr1');
 let masterKey: Buffer | null = null;
 let keyringBackend = 'basic_text';
 let keyringError = 'the core did not answer';
+let keyLoading: Promise<void> | null = null;
+let secretsReady: Promise<void> | null = null;
+let secretsSettled = false;
 
 /** Why there is no secret store (the keyring's error), for the profile migration's message. */
 export function keyringProblem(): string {
     return keyringError;
 }
 
+/** Asks the core for the keyring key, once. Never throws. */
+function loadMasterKey(): Promise<void> {
+    keyLoading ??= (async () => {
+        try {
+            const answer = (await hostRequest('secrets.masterKey')) as { key?: unknown; backend?: unknown } | null;
+            if (answer && typeof answer.key === 'string') {
+                const key = Buffer.from(answer.key, 'base64');
+                if (key.length === 32) {
+                    masterKey = key;
+                    keyringBackend = typeof answer.backend === 'string' ? answer.backend : 'keyring';
+                }
+            }
+        } catch (error) {
+            keyringError = error instanceof Error ? error.message : String(error);
+            console.warn(`[code-xr-ide] No OS keyring, so no secret store: ${keyringError}`);
+        }
+    })();
+    return keyLoading;
+}
+
+/**
+ * Starts making the secret store ready, in the background: the keyring key, then
+ * `afterKey` (the profile migration's secrets step, which must finish before any
+ * vault is read or written). Returns when the store is ready; never throws. The
+ * first call decides `afterKey`; a vault that asks first gets the key alone.
+ */
+export function startSecrets(afterKey: () => Promise<void> = async () => undefined): Promise<void> {
+    secretsReady ??= loadMasterKey()
+        .then(afterKey)
+        .catch((error: unknown) => console.warn(`[code-xr-ide] The secret store's start-up work failed: ${String(error)}`))
+        .then(() => {
+            secretsSettled = true;
+        });
+    return secretsReady;
+}
+
 export const safeStorage = {
     isEncryptionAvailable: (): boolean => masterKey !== null,
     getSelectedStorageBackend: (): string => keyringBackend,
+    /** #498: whether the keyring answered (or failed) and the start-up migration ran. */
+    isReady: (): boolean => secretsSettled,
+    /** #498: resolves once `isReady()`; asks for the key if nothing did yet. */
+    whenReady: (): Promise<void> => startSecrets(),
     encryptString(plain: string): Buffer {
         if (!masterKey) {
             throw new Error('Encryption is not available: no OS keyring.');
@@ -842,23 +892,6 @@ export const safeStorage = {
         return Buffer.concat([decipher.update(sealed.subarray(32)), decipher.final()]).toString('utf8');
     },
 };
-
-/** Fetches what the host needs before the services start (the keyring key). Never throws. */
-export async function initTauriHost(): Promise<void> {
-    try {
-        const answer = (await hostRequest('secrets.masterKey')) as { key?: unknown; backend?: unknown } | null;
-        if (answer && typeof answer.key === 'string') {
-            const key = Buffer.from(answer.key, 'base64');
-            if (key.length === 32) {
-                masterKey = key;
-                keyringBackend = typeof answer.backend === 'string' ? answer.backend : 'keyring';
-            }
-        }
-    } catch (error) {
-        keyringError = error instanceof Error ? error.message : String(error);
-        console.warn(`[code-xr-ide] No OS keyring, so no secret store: ${keyringError}`);
-    }
-}
 
 // -- Sessions: permissions and screen capture (#487) ------------------------------------------------
 
