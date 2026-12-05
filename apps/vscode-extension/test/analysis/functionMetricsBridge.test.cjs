@@ -47,20 +47,24 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
     class Range { constructor(a, b, c, d) { this.start = { line: a, character: b }; this.end = { line: c, character: d }; } }
     class CodeLens { constructor(range, command) { this.range = range; this.command = command; } }
     class Diagnostic { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } }
+    class CodeAction { constructor(title, kind) { Object.assign(this, { title, kind }); } }
     const diagnostics = new Map();
     let provider;
+    let actionProvider;
     const listeners = {};
     const on = (name) => (listener) => { listeners[name] = listener; return { dispose() {} }; };
     const fake = createFakeVscode({
         config: { 'codeXR.problems.metrics.maxComplexity': 10 },
         overrides: {
-            Range, CodeLens, Diagnostic,
+            Range, CodeLens, Diagnostic, CodeAction,
+            CodeActionKind: { QuickFix: 'quickfix' },
             RelativePattern: class { constructor(base, pattern) { Object.assign(this, { base, pattern }); } },
             DiagnosticSeverity: { Error: 0, Warning: 1 },
             OverviewRulerLane: { Left: 1 },
             languages: {
                 createDiagnosticCollection: () => ({ clear: () => diagnostics.clear(), set: (uri, list) => diagnostics.set(uri.fsPath, list), dispose() {} }),
                 registerCodeLensProvider: (_selector, value) => { provider = value; return { dispose() {} }; },
+                registerCodeActionsProvider: (_selector, value) => { actionProvider = value; return { dispose() {} }; },
             },
             window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: on('editors') },
             workspace: {
@@ -94,6 +98,14 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
         const document = { uri: vscode.Uri.file(file), isDirty: false, lineCount: 40 };
         assert.deepEqual(provider.provideCodeLenses(document).map((lens) => [lens.range.start.line, lens.command.title]), [
             [2, '$(warning) CCN 18 > 10 · NLOC 22 · 7 params > 5'],
+            [2, '$(sparkle) Ask agent'],
+        ]);
+        // #536: the "Ask agent" lens and the Problems quick fix hand the function to the AI AGENTS command.
+        const askLens = provider.provideCodeLenses(document)[1].command;
+        assert.deepEqual([askLens.command, askLens.arguments], ['codeXR.agents.askAboutFunction', [document.uri.toString(), 3]]);
+        const fixes = actionProvider.provideCodeActions(document, null, { diagnostics: [...diagnostics.get(file), { source: 'eslint', range: new Range(9, 0, 9, 0) }] });
+        assert.deepEqual(fixes.map((fix) => [fix.kind, fix.command.command, fix.command.arguments, fix.diagnostics.length]), [
+            ['quickfix', 'codeXR.agents.askAboutFunction', [document.uri.toString(), 3, 'refactor'], 2],
         ]);
         assert.match(provider.provideCodeLenses({ ...document, isDirty: true })[0].command.title, /out of date/);
         assert.deepEqual(provider.provideCodeLenses({ ...document, uri: vscode.Uri.file('/elsewhere/a.py') }), []);

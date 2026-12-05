@@ -39,6 +39,7 @@
       "features/collaboration",
       "features/examples",
       "features/learn-more",
+      "features/metrics-in-editor",
       "features/python-env",
       "features/servers",
       "features/visualization-settings",
@@ -123,6 +124,8 @@
     ],
     "features/ai-agents": [
       "core/agent-flow",
+      "core/agent-prompts",
+      "core/metrics",
       "platform"
     ],
     "features/analysis": [

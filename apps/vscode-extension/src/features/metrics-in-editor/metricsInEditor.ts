@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { onAnalysisLaunched, type AnalysisLaunched } from '../../core/analysis/analysisEvents';
 import { ExecutePython } from '../../core/analysis/python/executePython';
 import {
+    METRICS_SOURCE,
     complexityBand,
     metricLensTitle,
     metricProblems,
@@ -17,6 +18,8 @@ const logger = getLogger('METRICS_IN_EDITOR');
 
 const SECTION = 'codeXR.problems.metrics';
 const STALE_TITLE = '$(history) Code-XR metrics are out of date: save to measure this file again';
+/** #536: the AI AGENTS feature's "Ask agent" command (registered in app/commands), reached by id only. */
+const ASK_AGENT_COMMAND = 'codeXR.agents.askAboutFunction';
 
 interface MetricSettings {
     readonly thresholds: MetricThresholds;
@@ -57,7 +60,7 @@ function bandDecoration(color: string): vscode.TextEditorDecorationType {
  * A saved file, or a measured file that changes on disk, is measured again.
  * The limits and the lenses are settings, applied without a new run.
  */
-class MetricsInEditor implements vscode.CodeLensProvider {
+class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvider {
     private readonly diagnostics = vscode.languages.createDiagnosticCollection('Code-XR');
     private readonly lensChanged = new vscode.EventEmitter<void>();
     private readonly decorations = { high: bandDecoration('editorWarning.foreground'), critical: bandDecoration('editorError.foreground') };
@@ -89,6 +92,7 @@ class MetricsInEditor implements vscode.CodeLensProvider {
             this.decorations.critical,
             { dispose: () => { this.tracker.dispose(); this.watcher?.dispose(); } },
             vscode.languages.registerCodeLensProvider({ scheme: 'file' }, this),
+            vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, this, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
             onAnalysisLaunched((event) => this.analysisLaunched(event)),
             vscode.workspace.onDidSaveTextDocument((document) => this.saved(document)),
             vscode.workspace.onDidChangeTextDocument((event) => this.edited(event.document)),
@@ -110,13 +114,38 @@ class MetricsInEditor implements vscode.CodeLensProvider {
         if (document.isDirty) {
             return [new vscode.CodeLens(new vscode.Range(0, 0, 0, 0), { title: STALE_TITLE, command: '' })];
         }
-        return functions.filter((fn) => fn.lineStart <= document.lineCount).map((fn) => {
+        return functions.filter((fn) => fn.lineStart <= document.lineCount).flatMap((fn) => {
             const { title, over } = metricLensTitle(fn, thresholds);
             const range = new vscode.Range(fn.lineStart - 1, 0, fn.lineStart - 1, 0);
-            return new vscode.CodeLens(range, over
-                ? { title, command: 'workbench.actions.view.problems', tooltip: `Show the problems of '${fn.name}'` }
-                : { title, command: '' });
+            return [
+                new vscode.CodeLens(range, over
+                    ? { title, command: 'workbench.actions.view.problems', tooltip: `Show the problems of '${fn.name}'` }
+                    : { title, command: '' }),
+                // #514 / #536: beside the numbers, draft a prompt about the function (shared core template).
+                new vscode.CodeLens(range, {
+                    title: '$(sparkle) Ask agent',
+                    command: ASK_AGENT_COMMAND,
+                    arguments: [document.uri.toString(), fn.lineStart],
+                    tooltip: `Draft a prompt asking an AI agent to refactor, explain or test '${fn.name}'`,
+                }),
+            ];
         });
+    }
+
+    /** #514 / #536: a Code-XR metric problem offers "Ask agent to simplify" as a quick fix (Problems view, light bulb). */
+    provideCodeActions(document: vscode.TextDocument, _range: vscode.Range, context: vscode.CodeActionContext): vscode.CodeAction[] {
+        const lines = new Set(context.diagnostics.filter((diagnostic) => diagnostic.source === METRICS_SOURCE).map((diagnostic) => diagnostic.range.start.line + 1));
+        return [...lines].map((line) => {
+            const action = new vscode.CodeAction('Ask agent to simplify this function (Code-XR)', vscode.CodeActionKind.QuickFix);
+            action.command = { title: action.title, command: ASK_AGENT_COMMAND, arguments: [document.uri.toString(), line, 'refactor'] };
+            action.diagnostics = context.diagnostics.filter((diagnostic) => diagnostic.source === METRICS_SOURCE && diagnostic.range.start.line + 1 === line);
+            return action;
+        });
+    }
+
+    /** The measured functions and the limits, for the AI AGENTS commands (#536). */
+    measured(): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
+        return { snapshot: this.snapshot, thresholds: readSettings().thresholds };
     }
 
     /** A folder's analysis ran: measure its functions (and follow its files on disk). */
@@ -172,6 +201,8 @@ class MetricsInEditor implements vscode.CodeLensProvider {
 
     private refresh(): void {
         this.diagnostics.clear();
+        // #536: the editor menu offers "Ask agent about this function" once something was measured.
+        void vscode.commands.executeCommand('setContext', 'codeXR.metrics.measured', this.snapshot !== null);
         if (this.snapshot) {
             const root = this.snapshot.root;
             const byFile = new Map<string, vscode.Diagnostic[]>();
@@ -204,6 +235,18 @@ class MetricsInEditor implements vscode.CodeLensProvider {
     }
 }
 
+let active: MetricsInEditor | undefined;
+
+/**
+ * #536: what the metric checks measured, read lazily by the AI AGENTS
+ * commands ("Ask agent", the prompt library). Nothing before activation.
+ */
+export function currentFunctionMetrics(): { readonly snapshot: FunctionMetricsSnapshot | null; readonly thresholds: MetricThresholds } {
+    return active?.measured() ?? { snapshot: null, thresholds: readSettings().thresholds };
+}
+
 export function registerMetricsInEditor(context: vscode.ExtensionContext): void {
-    new MetricsInEditor(new ExecutePython(context)).register(context);
+    active = new MetricsInEditor(new ExecutePython(context));
+    active.register(context);
+    context.subscriptions.push({ dispose: () => { active = undefined; } });
 }

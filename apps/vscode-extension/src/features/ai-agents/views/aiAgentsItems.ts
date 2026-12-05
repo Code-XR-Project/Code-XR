@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'ask-top-hotspot' | 'prompt-library';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -78,6 +78,34 @@ export function createNoAgentSessionsItem(): AiAgentsTreeItem {
         'Run Claude Code or Codex in this folder: its sessions appear here and can be watched in XR.',
         undefined,
         'codeXR.aiAgents.agentFlow.empty',
+    );
+}
+
+/** #536: draft a prompt about the most complex measured function (#514). */
+export function createAskTopHotspotItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Ask agent about the top hotspot',
+        vscode.TreeItemCollapsibleState.None,
+        'ask-top-hotspot',
+        { command: 'codeXR.agents.askAboutTopHotspot', title: 'Ask agent about the top hotspot' },
+        new vscode.ThemeIcon('flame'),
+        'Draft a prompt asking an AI agent to refactor, explain or test the most complex function Code-XR measured. It opens in a new editor and is copied to the clipboard; nothing is sent.',
+        'Ask agent',
+        'codeXR.aiAgents.askTopHotspot',
+    );
+}
+
+/** #536: pick a prompt of the prompt library (#528). */
+export function createPromptLibraryItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Prompt library',
+        vscode.TreeItemCollapsibleState.None,
+        'prompt-library',
+        { command: 'codeXR.agents.insertLibraryPrompt', title: 'Prompt library' },
+        new vscode.ThemeIcon('library'),
+        'Pick a built-in prompt or one of the project\'s .codexr/prompts/*.md, filled with the hotspots, selection, problems or diff. It opens in a new editor and is copied to the clipboard; nothing is sent.',
+        'Ask agent',
+        'codeXR.aiAgents.promptLibrary',
     );
 }
 

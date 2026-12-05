@@ -66,9 +66,6 @@
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
-      "src/core/agent-prompts/contextMentions.ts",
-      "src/core/agent-prompts/hotspotPrompt.ts",
-      "src/core/agent-prompts/promptLibrary.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
@@ -84,10 +81,10 @@
     }
   },
   "informational": {
-    "src.files": 374,
-    "src.lines": 63074,
-    "src.functions": 4577,
-    "src.unreachableLines": 1963,
+    "src.files": 376,
+    "src.lines": 63561,
+    "src.functions": 4633,
+    "src.unreachableLines": 1366,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
