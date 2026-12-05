@@ -95,6 +95,7 @@ const METRICS = [
     ['Spawn to usable (ms)', (r) => r.readyMs],
     ['Page: explorer ready (ms)', (r) => r.renderer.workbenchReadyMs],
     ['Page: editor ready (ms)', (r) => r.renderer.editorReadyMs],
+    ['Page: editor first line drawn (ms)', (r) => r.renderer.editorFirstViewLineMs ?? -1],
     ['Page: terminal ready (ms)', (r) => r.renderer.terminalReadyMs],
     ['CPU time to usable (ms)', (r) => r.startupCpuMs],
     ['Memory PSS (MB, Linux)', (r) => r.pssMB],

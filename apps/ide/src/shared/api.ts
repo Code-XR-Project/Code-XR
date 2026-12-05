@@ -35,6 +35,8 @@ export interface BenchReport {
     readonly workbenchReadyMs: number;
     /** A file clicked in the explorer is drawn in a Monaco tab. */
     readonly editorReadyMs: number;
+    /** #517: when Monaco drew its first line (the `editor-first-view-line` mark), -1 if never: what editorReadyMs would be with no wait of its own. */
+    readonly editorFirstViewLineMs?: number;
     /** The terminal panel ran a command and drew its output. */
     readonly terminalReadyMs: number;
     readonly failures: readonly string[];
