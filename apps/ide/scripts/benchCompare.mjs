@@ -73,6 +73,8 @@ const METRICS = [
     ['Page: plain JS loop (ms)', (r) => r.renderer.jsLoopMs ?? 0],
     ['Page: animation frames per second', (r) => r.renderer.framesPerSecond ?? 0],
     ['Page: zero-delay timer (ms)', (r) => r.renderer.timerDelayMs ?? 0],
+    ['Page: IPC round trip (ms)', (r) => r.renderer.ipcRoundTripMs ?? 0],
+    ['Page: fetch of index.html (ms)', (r) => r.renderer.assetFetchMs ?? 0],
 ];
 const rows = METRICS.map(([name, pick]) => {
     const electron = round1(median(collected.electron.warm.map(pick)));

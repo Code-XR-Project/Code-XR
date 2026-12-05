@@ -48,7 +48,9 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     const diagnosticsStarted = performance.now();
     const framesPerSecond = await countFrames(1000);
     const timerDelayMs = await timerDelay(20);
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, diagnosticsMs: 0 };
+    const ipcRoundTripMs = await meanMs(20, () => hooks.api.app.getInfo());
+    const assetFetchMs = await meanMs(10, () => fetch(new URL('index.html', window.location.href)).then((response) => response.text()));
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, ipcRoundTripMs, assetFetchMs, diagnosticsMs: 0 };
     const withDiagnostics: BenchReport = { ...report, diagnosticsMs: Math.round(performance.now() - diagnosticsStarted) };
     await hooks.api.app.benchReport(withDiagnostics);
 }
@@ -110,6 +112,20 @@ async function timerDelay(samples: number): Promise<number> {
     for (let index = 0; index < samples; index += 1) {
         const started = performance.now();
         await new Promise((resolve) => window.setTimeout(resolve, 0));
+        total += performance.now() - started;
+    }
+    return Math.round((total / samples) * 10) / 10;
+}
+
+async function meanMs(samples: number, call: () => Promise<unknown>): Promise<number> {
+    let total = 0;
+    for (let index = 0; index < samples; index += 1) {
+        const started = performance.now();
+        try {
+            await call();
+        } catch {
+            return -1;
+        }
         total += performance.now() - started;
     }
     return Math.round((total / samples) * 10) / 10;

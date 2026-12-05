@@ -49,6 +49,9 @@ export interface BenchReport {
     readonly timerDelayMs?: number;
     /** Time those measurements took before the report was sent: the bench takes it off its spawn-to-usable time. */
     readonly diagnosticsMs?: number;
+    /** Mean round trip of a cheap IPC call (app info) and of fetching the page's own index.html: what the shell's transports cost. */
+    readonly ipcRoundTripMs?: number;
+    readonly assetFetchMs?: number;
 }
 
 export interface AppInfo {
