@@ -101,6 +101,64 @@ pub fn terminal_environment(env: impl Iterator<Item = (String, String)>, unset: 
     result
 }
 
+/// ConPTY's opening question: where is the cursor (DSR 6)?
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+/// The answer: at the top left, where a new terminal's cursor is (CPR).
+const CURSOR_AT_START: &[u8] = b"\x1b[1;1R";
+
+/// What a Windows terminal's first output is, as far as the cursor question goes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Opening<'a> {
+    /// Only control sequences so far: read more.
+    Undecided,
+    /// It asked: answer it, and pass on what came before and after the question.
+    Asked { before: &'a [u8], after: &'a [u8] },
+    /// It did not: pass everything on.
+    NotAsked,
+}
+
+/// At most this much opening output is held back while looking for the question.
+const MAX_OPENING: usize = 256;
+
+/// portable-pty opens every ConPTY with PSEUDOCONSOLE_INHERIT_CURSOR, so the pseudo
+/// console first asks where the cursor is (`ESC [ 6 n`) and lets none of the program's
+/// output through until it is answered. The renderer's xterm.js answers it, but a
+/// terminal nobody shows is never answered: a program started for the sidecar (an
+/// agent's login, a task) hung before its first line (#489, the smoke run's
+/// program-input check on windows-latest, whose output was the question alone).
+/// node-pty, under Electron, does not ask for that flag. The core answers the opening
+/// question itself, top left (where a new pseudo console without the flag starts), and
+/// keeps it from the renderer, so it is answered exactly once whoever shows the terminal.
+/// Newer pseudo consoles send mode requests first (win32-input-mode, focus events):
+/// control sequences before the question are passed on, and anything else first means
+/// it did not ask.
+pub fn opening(head: &[u8]) -> Opening<'_> {
+    let mut at = 0;
+    while at < head.len() {
+        let rest = &head[at..];
+        if rest.len() < 2 {
+            return if rest[0] == 0x1b { Opening::Undecided } else { Opening::NotAsked };
+        }
+        if rest[0] != 0x1b || rest[1] != b'[' {
+            return Opening::NotAsked;
+        }
+        // A CSI sequence: parameter and intermediate bytes, then one final byte (0x40..=0x7e).
+        let Some(end) = rest[2..].iter().position(|byte| (0x40..=0x7e).contains(byte)) else {
+            return if rest[2..].iter().all(|byte| (0x20..=0x3f).contains(byte)) && head.len() < MAX_OPENING { Opening::Undecided } else { Opening::NotAsked };
+        };
+        let length = 2 + end + 1;
+        if &rest[..length] == CURSOR_QUERY {
+            return Opening::Asked { before: &head[..at], after: &rest[length..] };
+        }
+        at += length;
+    }
+    if head.len() < MAX_OPENING {
+        Opening::Undecided
+    } else {
+        Opening::NotAsked
+    }
+}
+
 /// UTF-8 decoding across reads: keeps an incomplete trailing sequence for the next chunk.
 pub struct Utf8Stream {
     carry: Vec<u8>,
@@ -200,18 +258,45 @@ impl Terminals {
             }
         });
         let output = messages.clone();
+        let answers = input.clone();
         std::thread::spawn(move || {
             let mut decoder = Utf8Stream::new();
             let mut buffer = vec![0u8; 64 * 1024];
+            // Windows: the first bytes, held until they tell whether ConPTY asked where the cursor is (`opening`).
+            let mut head: Option<Vec<u8>> = cfg!(windows).then(Vec::new);
             loop {
                 match reader.read(&mut buffer) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        let text = decoder.push(&buffer[..n]);
+                        let mut chunk = &buffer[..n];
+                        let held;
+                        if let Some(bytes) = head.as_mut() {
+                            bytes.extend_from_slice(chunk);
+                            let bytes = head.take().unwrap_or_default();
+                            held = match opening(&bytes) {
+                                Opening::Undecided => {
+                                    head = Some(bytes);
+                                    continue;
+                                }
+                                Opening::Asked { before, after } => {
+                                    let _ = answers.send(CURSOR_AT_START.to_vec());
+                                    [before, after].concat()
+                                }
+                                Opening::NotAsked => bytes,
+                            };
+                            chunk = &held;
+                        }
+                        let text = decoder.push(chunk);
                         if !text.is_empty() && output.send(Message::Data(text)).is_err() {
                             return;
                         }
                     }
+                }
+            }
+            if let Some(bytes) = head.take() {
+                let text = decoder.push(&bytes);
+                if !text.is_empty() {
+                    let _ = output.send(Message::Data(text));
                 }
             }
             let rest = decoder.finish();
@@ -348,6 +433,25 @@ impl Terminals {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn answers_only_the_opening_cursor_question() {
+        use super::{opening, Opening};
+        assert_eq!(opening(b""), Opening::Undecided);
+        assert_eq!(opening(b"\x1b"), Opening::Undecided);
+        assert_eq!(opening(b"\x1b["), Opening::Undecided);
+        assert_eq!(opening(b"\x1b[6n"), Opening::Asked { before: b"", after: b"" });
+        assert_eq!(opening(b"\x1b[6nready>"), Opening::Asked { before: b"", after: b"ready>" });
+        // Newer pseudo consoles request modes first; those requests are passed on.
+        assert_eq!(opening(b"\x1b[?1004h\x1b[?9001h"), Opening::Undecided);
+        assert_eq!(opening(b"\x1b[?1004h\x1b[?9001h\x1b[6n\x1b[H"), Opening::Asked { before: b"\x1b[?1004h\x1b[?9001h", after: b"\x1b[H" });
+        // Output first: the question, if any, is the program's own.
+        assert_eq!(opening(b"ready>"), Opening::NotAsked);
+        assert_eq!(opening(b"r"), Opening::NotAsked);
+        assert_eq!(opening(b"\x1b]0;title\x07\x1b[6n"), Opening::NotAsked);
+        assert_eq!(opening(b"\x1b[?25lready>\x1b[6n"), Opening::NotAsked);
+        assert_eq!(opening(&[b"\x1b[m".repeat(100).as_slice()].concat()), Opening::NotAsked);
+    }
+
     use super::*;
     use serde_json::json;
 
