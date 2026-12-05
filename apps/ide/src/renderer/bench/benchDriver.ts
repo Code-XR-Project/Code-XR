@@ -45,7 +45,7 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     hooks.toggleTerminal();
     const terminalReadyMs = await step('terminal', () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')]
         .some((row) => (row.textContent ?? '').trim().length > 0));
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources() };
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop() };
     await hooks.api.app.benchReport(report);
 }
 
@@ -71,4 +71,14 @@ function slowestResources(): string {
         .slice(0, 6)
         .map((entry) => `${entry.name.split('/').pop() ?? entry.name} @${Math.round(entry.startTime)} ttfb ${Math.round(entry.responseStart - entry.startTime)} total ${Math.round(entry.duration)}`)
         .join('; ');
+}
+
+function timeJsLoop(): number {
+    const started = performance.now();
+    let total = 0;
+    for (let index = 0; index < 20_000_000; index += 1) {
+        total = (total + index * 7) % 1_000_003;
+    }
+    const elapsed = performance.now() - started;
+    return total < 0 ? -1 : Math.round(elapsed);
 }

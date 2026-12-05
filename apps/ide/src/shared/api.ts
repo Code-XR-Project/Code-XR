@@ -42,6 +42,8 @@ export interface BenchReport {
     readonly visibility?: string;
     /** The slowest page resources: name, time to first byte and to the last (where an engine spends its start-up). */
     readonly resources?: string;
+    /** A fixed loop timed in the page after the run: how fast this engine runs plain JavaScript here (a JIT-less engine is many times slower). */
+    readonly jsLoopMs?: number;
 }
 
 export interface AppInfo {

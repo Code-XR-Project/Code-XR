@@ -70,6 +70,7 @@ const METRICS = [
     ['Memory RSS (MB)', (r) => r.rssMB],
     ['Processes', (r) => r.processes],
     ['Idle CPU (%)', (r) => r.idleCpuPct],
+    ['Page: plain JS loop (ms)', (r) => r.renderer.jsLoopMs ?? 0],
 ];
 const rows = METRICS.map(([name, pick]) => {
     const electron = round1(median(collected.electron.warm.map(pick)));
