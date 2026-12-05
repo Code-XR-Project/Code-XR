@@ -24,6 +24,9 @@ import {
 import { MAX_IMAGE_THUMBNAIL_CHARS } from '@codexr/core/agent-prompts/contextMentions';
 import { canOfferFork, forkRestoreCheckpoint } from '../../shared/sessionFork.ts';
 import { openForkPanel } from './forkPanel.ts';
+import { turnHighlightFiles } from './turnHighlightModel.ts';
+import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
+import { SCENE_HIGHLIGHT_BLOCK_KEYS } from '../../shared/sceneHighlight.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -64,6 +67,8 @@ export interface ChatViewDeps {
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
     /** #538: "Export chat as Markdown" in the header's More actions menu (no menu without it). */
     exportMarkdown?(state: AgentSessionState): void;
+    /** #541 (O38): "Show in scene" under a finished turn that edited files (no button without it). */
+    readonly sceneHighlight?: TurnSceneHighlight;
 }
 
 export interface ChatView {
@@ -90,6 +95,8 @@ const ICONS = {
     chevron: 'M9 6l6 6-6 6',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 4-4 5-12 6',
     flow: 'M3 19h18M6 19v-5M10 19V9M14 19v-7M18 19V6M6 14l4-5 4 3 4-6',
+    scene: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
+    clear: 'M6 6l12 12M18 6L6 18',
     remote: 'M4 6h16v10H4zM9 20h6M12 16v4',
     terminal: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
     down: 'M12 5v14M6 13l6 6 6-6',
@@ -639,8 +646,52 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 footer.append(chip);
             }
         }
+        const sceneActions = renderSceneActions(current, index);
+        if (sceneActions) {
+            footer.append(sceneActions);
+        }
         deps.decorateTurn?.(current, start, footer);
         return footer;
+    }
+
+    // ---- #541 (O38): the turn in the scene -----------------------------------
+    /** The Show in scene buttons drawn, by turn, with the turn's file count, to follow the scene. */
+    const sceneButtons = new Map<string, { readonly show: HTMLButtonElement; readonly clear: HTMLButtonElement; readonly fileCount: number }>();
+
+    function syncSceneButtons(): void {
+        const hooks = deps.sceneHighlight;
+        for (const entry of sceneButtons.values()) {
+            const blocked = hooks?.block(entry.fileCount) ?? 'noScene';
+            // aria-disabled, not disabled: the button keeps its tooltip and focus, and a press says why.
+            entry.show.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+            entry.show.title = blocked ? t(SCENE_HIGHLIGHT_BLOCK_KEYS[blocked]) : t('chat.sceneHighlight.showTitle');
+            entry.clear.hidden = !hooks?.active;
+        }
+    }
+    const stopSceneSync = deps.sceneHighlight?.onDidChange(syncSceneButtons);
+
+    function renderSceneActions(current: AgentSessionState, index: number): HTMLElement | null {
+        const hooks = deps.sceneHighlight;
+        const files = hooks ? turnHighlightFiles(current, index) : [];
+        if (!hooks || files.length === 0) {
+            return null;
+        }
+        const show = el('button', { className: 'af-link-button', attrs: { type: 'button', 'data-testid': 'af-turn-show-in-scene' } }, [icon(ICONS.scene), el('span', { text: t('chat.sceneHighlight.show') })]);
+        const clear = el('button', { className: 'af-link-button', attrs: { type: 'button', hidden: '', title: t('chat.sceneHighlight.clearTitle'), 'data-testid': 'af-turn-clear-scene' } }, [icon(ICONS.clear), el('span', { text: t('chat.sceneHighlight.clear') })]);
+        show.addEventListener('click', () => {
+            const blocked = hooks.block(files.length);
+            if (blocked) {
+                deps.onStatus(t(SCENE_HIGHLIGHT_BLOCK_KEYS[blocked]));
+                return;
+            }
+            void hooks.show(files);
+        });
+        clear.addEventListener('click', () => void hooks.clear());
+        const turnId = current.items[index]?.id ?? String(index);
+        sceneButtons.set(turnId, { show, clear, fileCount: files.length });
+        // Drawn before it is in the document: synced on the next frame, then on every scene change.
+        requestAnimationFrame(syncSceneButtons);
+        return el('div', { className: 'af-turn-actions' }, [show, clear]);
     }
 
     /** AF9: "Complexity max 9 -> 1, LOC -6", the per-file detail folded under it. */
@@ -1137,6 +1188,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         reload,
         dispose(): void {
             disposed = true;
+            stopSceneSync?.();
+            sceneButtons.clear();
             disarmEscape();
             mentionObserver.disconnect();
             if (frame) {

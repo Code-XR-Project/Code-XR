@@ -14,6 +14,7 @@ import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { revealInScene } from '@codexr/core/server/analysis/sceneReveal';
+import { highlightInScene, sceneHighlightUnsupportedMode, type SceneHighlightInput } from '@codexr/core/server/analysis/sceneHighlight';
 import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
 import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
@@ -21,6 +22,7 @@ import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind } from '../../shared/analysisKinds.ts';
 import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneLoadEvent, type SceneLoadState, type SceneShareEvent, type SceneShareState, type SceneUpdatedEvent } from '../../shared/api.ts';
+import type { SceneHighlightResult } from '../../shared/sceneHighlight.ts';
 import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type SceneModeEvent, type SceneModeResult, type SceneModes, type StopAllResult } from '../../shared/codexr.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
@@ -621,6 +623,38 @@ export class AnalysisService {
     revealInScene(contents: WebContents, absolutePath: string): boolean {
         const scene = this.scenes.get(contents.id);
         return scene !== undefined && revealInScene(absolutePath, [scene.serverId]) > 0;
+    }
+
+    /**
+     * #541 (O38): outlines an agent turn's files in this window's scene (the
+     * same core call the extension can make). Refused, with the reason, when
+     * the window shows no scene or one without a city (a LivePanel, the DOM,
+     * or an analysis other than the classic one or Agent Flow).
+     */
+    async highlightInScene(contents: WebContents, files: readonly SceneHighlightInput[]): Promise<SceneHighlightResult> {
+        const scene = this.scenes.get(contents.id);
+        if (!scene) {
+            return { ok: false, reason: 'no-scene' };
+        }
+        if (ANALYSIS_KIND_INFO[scene.kind].mode !== 'XR') {
+            return { ok: false, reason: 'unsupported' };
+        }
+        const modes = await sceneModesOf(scene.serverId).catch(() => null);
+        if (sceneHighlightUnsupportedMode(modes?.active) !== null) {
+            return { ok: false, reason: 'unsupported' };
+        }
+        if (files.length === 0 || highlightInScene(files, [scene.serverId]) === 0) {
+            return { ok: false, reason: 'no-match' };
+        }
+        return { ok: true };
+    }
+
+    /** #541: clears the outlines; a window without a scene has none. */
+    clearSceneHighlight(contents: WebContents): void {
+        const scene = this.scenes.get(contents.id);
+        if (scene) {
+            highlightInScene(null, [scene.serverId]);
+        }
     }
 
     /**

@@ -3,6 +3,7 @@ import type { UserKeybinding } from './keybindings.ts';
 import type { AnalysisKind } from './analysisKinds.ts';
 import type { OutputChannelId } from './output.ts';
 import type { FileFunctionMetrics, FunctionMetricsSnapshot } from './problems.ts';
+import type { SceneHighlightRequest, SceneHighlightResult } from './sceneHighlight.ts';
 /**
  * The contract between the renderer and the rest of the IDE.
  *
@@ -534,6 +535,13 @@ export interface CodeXRApi {
          * #333). Resolves false when the scene cannot reach it.
          */
         analyzeInScene(path: string): Promise<boolean>;
+        /**
+         * #541 (O38): outlines an agent turn's files (workspace paths) and,
+         * where named, functions in this window's scene, replacing any outline.
+         */
+        highlightInScene(request: SceneHighlightRequest): Promise<SceneHighlightResult>;
+        /** #541: takes the outlines of `highlightInScene` away (nothing happens without a scene). */
+        clearSceneHighlight(): Promise<void>;
         /** #16: the scene asked to open a file ("Open in editor", a LivePanel row). */
         onDidRequestOpenInEditor(listener: (event: SceneOpenInEditorEvent) => void): Unsubscribe;
         /**
@@ -821,6 +829,8 @@ export const IPC_CHANNELS = {
     analysisCopySceneAddress: 'codexr:analysis:copy-scene-address',
     analysisRevealInScene: 'codexr:analysis:reveal-in-scene',
     analysisAnalyzeInScene: 'codexr:analysis:analyze-in-scene',
+    analysisHighlightInScene: 'codexr:analysis:highlight-in-scene',
+    analysisClearSceneHighlight: 'codexr:analysis:clear-scene-highlight',
     analysisEnterXr: 'codexr:analysis:enter-xr',
     analysisOpenSceneInBrowser: 'codexr:analysis:open-scene-in-browser',
     analysisHeadsetLink: 'codexr:analysis:headset-link',

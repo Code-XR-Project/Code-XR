@@ -16,6 +16,7 @@ import { shouldAutoStartTour, TOUR_DONE_KEY, TOUR_SETTING, TOUR_SETTLE_MS } from
 import { createFirstRunGate } from './tour/firstRunGate.ts';
 import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
+import { createSceneHighlightStore } from './sceneHighlightStore.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createServersSection } from './codexr/serversSection.ts';
@@ -1376,6 +1377,8 @@ const firstRunGate = createFirstRunGate({
         }
     },
 });
+// #541 (O38): an agent turn's files outlined in this window's scene.
+const sceneHighlight = createSceneHighlightStore(api, (message) => workbench.setStatus(message));
 const agentWorkbench = installAgentWorkbench({
     platform: () => platform,
     keyLabel: (id) => {
@@ -1432,6 +1435,7 @@ const agentWorkbench = installAgentWorkbench({
     },
     onChatShown: (sessionId) => chatFootprints.chatShown(sessionId),
     onChatClosed: (sessionId) => chatFootprints.chatClosed(sessionId),
+    sceneHighlight,
 });
 // #514 (O12): drafts about the measured functions in the active chat, never sent.
 const askAgent = createAskAgent({
@@ -1583,6 +1587,7 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
             // Closed from its header, the Scene section, a stopped server or a new folder: the section follows.
             openScene = null;
             sceneSection.close();
+            sceneHighlight.sceneClosed();
         }
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
@@ -1594,6 +1599,7 @@ api.analysis.onDidOpenScene((scene) => {
     openScene = scene;
     startupAnimation.afterAnimation(() => scenePanel.show(scene));
     sceneSection.show(scene);
+    sceneHighlight.sceneOpened(scene);
 });
 // #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
 api.codexr.onDidCloseScene((event) => {
