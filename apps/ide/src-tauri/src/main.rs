@@ -97,6 +97,8 @@ async fn codexr_ipc(
         let label = webview.label().to_string();
         let traced = channel.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
+            // #499: not before the sidecar's services are up (the folder the window opens with is set then).
+            native.wait_for_ipc();
             // Handed on once its handler runs: the next call of the page goes then, not when this one is answered.
             drop(turn);
             native.handle(&app, &label, &channel, &args)

@@ -23,7 +23,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -89,7 +90,33 @@ pub struct Native {
     pub recent: RecentFolders,
     /// Variables the core set for its webview only, kept out of terminals.
     unset: Vec<&'static str>,
+    /// #499: the sidecar opened IPC (`host.ipc.open`): its services are up and the windows' folders set here.
+    ipc: IpcGate,
 }
+
+/// #499: shut until the sidecar opens IPC; then open for good.
+#[derive(Default)]
+pub struct IpcGate {
+    open: Mutex<bool>,
+    opened: Condvar,
+}
+
+impl IpcGate {
+    pub fn open(&self) {
+        *self.open.lock().unwrap() = true;
+        self.opened.notify_all();
+    }
+
+    /// Returns once the gate is open, or after `timeout`; whether it is open.
+    pub fn wait(&self, timeout: Duration) -> bool {
+        let open = self.open.lock().unwrap();
+        let (open, _) = self.opened.wait_timeout_while(open, timeout, |open| !*open).unwrap();
+        *open
+    }
+}
+
+/// How long a page's call to a native channel waits for the sidecar to open IPC (as its calls to the sidecar do).
+const IPC_WAIT: Duration = Duration::from_secs(60);
 
 /// The IDE's profile folder, as the sidecar computes it (tauriHost.ts `getPath('userData')`):
 /// `CODEXR_USER_DATA`, else `<config dir>/code-xr-ide`.
@@ -148,6 +175,22 @@ impl Native {
             searches: Arc::new(Searches::default()),
             recent: RecentFolders::open((!bench && !smoke).then(|| user_data_dir().join("recent-folders.json"))),
             unset,
+            ipc: IpcGate::default(),
+        }
+    }
+
+    /// #499: the sidecar's services are up (or the sidecar is gone): the native channels answer from now on.
+    /// It comes after the `host.workspace.set` of the folder the window opened with (both run in order on the reader).
+    pub fn open_ipc(&self) {
+        self.ipc.open();
+    }
+
+    /// #499: waits (on a blocking thread) until the sidecar opened IPC. The page loads while the sidecar boots
+    /// and can call before it is ready: a folder channel answered then said "No folder is open in this window"
+    /// for the folder the window was opening. The sidecar's own channels wait for it the same way (tauriHost.ts).
+    pub fn wait_for_ipc(&self) {
+        if !self.ipc.wait(IPC_WAIT) {
+            eprintln!("[codexr-ide] The sidecar has not opened IPC after {} s: answering the page anyway.", IPC_WAIT.as_secs());
         }
     }
 
@@ -352,5 +395,26 @@ impl Native {
             }
             _ => Err(format!("Unknown host operation {op}.")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ipc_gate_holds_calls_until_the_sidecar_opens_it() {
+        let gate = Arc::new(IpcGate::default());
+        assert!(!gate.wait(Duration::from_millis(10)), "shut at first: the wait times out");
+        let opener = gate.clone();
+        let started = std::time::Instant::now();
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            opener.open();
+        });
+        assert!(gate.wait(Duration::from_secs(10)), "opened by the sidecar");
+        assert!(started.elapsed() < Duration::from_secs(5), "released when opened, not at the timeout");
+        thread.join().unwrap();
+        assert!(gate.wait(Duration::from_millis(0)), "open for good");
     }
 }

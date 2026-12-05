@@ -143,8 +143,9 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
 /// `host.terminal.input` and `host.terminal.resize`: what the sidecar types into a task or
 /// a program must reach the pty in the order it was sent; on threads of their own, a line
 /// and its Enter could swap (#489). Both only queue for the pty's writer or set its size.
+/// `host.ipc.open` (#499): after the `host.workspace.set` sent before it, so a page's folder calls find the folder.
 pub fn runs_in_order(method: &str) -> bool {
-    matches!(method, "host.scene.setBounds" | "host.workspace.set" | "host.terminal.input" | "host.terminal.resize")
+    matches!(method, "host.scene.setBounds" | "host.workspace.set" | "host.ipc.open" | "host.terminal.input" | "host.terminal.resize")
 }
 
 /// The host requests that may block (they wait for the event loop) but must still
@@ -267,6 +268,10 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
         }
         op if op.starts_with("scene.") => scene::handle(app, &shell, sidecar, op, params),
         "workspace.set" => app.state::<Arc<Native>>().set_workspace(required(params, "window")?, str_param(params, "root")),
+        "ipc.open" => {
+            app.state::<Arc<Native>>().open_ipc();
+            Ok(Value::Null)
+        }
         op if op.starts_with("terminal.") => app.state::<Arc<Native>>().sidecar_terminal(op, params),
         op if op.starts_with("recent.") => app.state::<Arc<Native>>().recent.handle(op, params),
         "app.info" => Ok(json!({

@@ -204,6 +204,10 @@ impl Sidecar {
                     Ok(Some(status)) => {
                         this.died();
                         app.state::<std::sync::Arc<host::Shell>>().release_csp();
+                        // #499: nothing waits for the sidecar's IPC any more either.
+                        if let Some(native) = app.try_state::<std::sync::Arc<crate::native::Native>>() {
+                            native.open_ipc();
+                        }
                         if !this.is_exiting() {
                             eprintln!("[codexr-ide] The Node sidecar exited unexpectedly ({status}).");
                             host::show_fatal(&app, &format!("The Code-XR IDE's Node process stopped ({status}). The IDE will close; its log is in the terminal that started it."));

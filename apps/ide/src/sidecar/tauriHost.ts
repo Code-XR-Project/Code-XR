@@ -545,9 +545,15 @@ const ipcOpen = new Promise<void>((resolve) => {
     openIpcGate = resolve;
 });
 
-/** Every handler is registered: calls that waited run, later ones run at once. */
+/**
+ * Every handler is registered: calls that waited run, later ones run at once.
+ * #499: the core holds the page's calls to its own channels (workspace,
+ * terminal) until now too; this follows the `host.workspace.set` of the
+ * folder the window opened with, and the core applies both in order.
+ */
 export function openIpc(): void {
     openIpcGate();
+    hostNotify('ipc.open');
 }
 
 type OneWayListener = (event: { readonly sender: TauriWebContents; readonly senderFrame: { readonly url: string } }, ...args: unknown[]) => void;
