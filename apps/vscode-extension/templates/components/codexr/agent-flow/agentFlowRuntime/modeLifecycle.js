@@ -382,6 +382,7 @@
       showTooltip: showTooltip,
       tooltipModel: tooltipModel,
       legendModel: legendModel,
+      editorTargetOf: editorTargetOf,
       togglePin: togglePin,
       layoutLegends: layoutLegends,
       skylineY: skylineY,

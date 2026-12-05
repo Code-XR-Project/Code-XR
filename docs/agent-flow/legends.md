@@ -30,6 +30,7 @@ A leader line with a marker drops from the card's bottom edge to the pointed flo
 - Hover elsewhere while pinned: a second, transient card; none over the pinned building itself.
 - Click on the pinned building: unpins. Click on another building: the pin moves.
 - The pin refreshes its values on every render (step, seek, toggle) and is dropped with the view (new session, mode change).
+- Open in editor (#526): each pinned card (building and, with a floor pinned, function) carries an "Open in editor" button in a footer it reserves; the building opens the file, the function opens it at `lineStart` (a function the session removed opens the file without a line, a deleted file gets no button). Same contract as the drill-down inspector (#16): `CodeXRHostBridge.openInEditor({ path, line })` in the Code-XR IDE, else the room message `open-in-editor` to the analysis server, only from a page on this machine and never in an offline export. Paths are relative to the analysed root, which both hosts resolve and check. Hover cards have no button; only the button carries the raycaster class, and only while it shows. Unit test: `test/analysis/agentFlowOpenInEditor.test.cjs`.
 
 ## History, not the end state
 
