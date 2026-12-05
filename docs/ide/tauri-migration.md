@@ -163,9 +163,9 @@ Deviations from the design given for these stories:
 5. Secrets: Electron's `safeStorage` becomes AES-256-GCM in the sidecar with one random 256-bit key kept in the OS keyring (crate `keyring`), not one keyring entry per secret. Electron's ciphertexts are not readable (R10). Without a keyring (this container has no Secret Service) the secret store reports itself unavailable, as Electron's `basic_text` case does.
 6. The profile folder is the same as Electron's (`~/.config/code-xr-ide` and equivalents; `CODEXR_USER_DATA` overrides it) until the R10 migration.
 7. Build-time icons are generated placeholders (no binary committed); the window shows the real logo, loaded at run time. Installer icons come with R12.
-8. Menus are not built yet (logged); they were listed under R2 and move to the R9 native pieces with the About box.
+8. Menus were not built here; they were listed under R2 and came with the R9 native pieces and the About box (section 12).
 
-Degraded on Tauri, each with one logged "not yet on Tauri (Rn)" line, never a crash (the scene view, its bridge and Enter XR came with R5, section 9; extension webviews with R6, section 10; the workspace and terminal channels moved to the Rust core with R7, section 11): the application menu, About box, screen picker, permission handlers and dialogs with more than three buttons (R9: they answer their Cancel button), the smoke run (R11; `--codexr-smoke` starts a normal session), the Vite dev server (R2 follow-up), installers and a bundled Node (R12). The status bar still says "Electron" (cosmetic).
+Degraded on Tauri, each with one logged "not yet on Tauri (Rn)" line, never a crash (the scene view, its bridge and Enter XR came with R5, section 9; extension webviews with R6, section 10; the workspace and terminal channels moved to the Rust core with R7, section 11): the smoke run (R11; `--codexr-smoke` starts a normal session), running a script in a webview (R5/R11), the Vite dev server (R2 follow-up), installers and a bundled Node (R12). The application menu, About box, screen picker, permission handlers, dialogs with more than three buttons and the status bar's "Electron" were on this list until R9 (section 12).
 
 Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL): the window opens on `--folder=`, the explorer lists the folder, Monaco opens `package.json` with Git blame, the terminal runs bash and shows its prompt, settings load, Git status shows (branch, ahead/behind, the changed-file badge, in a trusted folder), and killing the sidecar shows an error dialog. Not verified: dialogs, clipboard, opener and trash (code paths compiled, not clicked), the extension host with real extensions, Windows and macOS.
 
@@ -225,7 +225,7 @@ src/main/analysis/sceneView.ts (unchanged flow)        src-tauri/src/scene.rs
 - **Enter XR.** A Tauri webview's `eval` returns nothing and cannot carry the person's gesture. `executeJavaScript` on a scene view runs the expression through the bridge (`sceneEvalScript`, answers matched by a random id and the view's label). Where `navigator.xr` exists (WebView2) and a headset is reported, Enter XR asks the scene to show its own Enter XR button, and the click inside the scene starts the session; the header says so. Where it does not (WKWebView, WebKitGTK: R1 spike), `SceneInfo.xrUnavailable` hides the header's Enter XR and the note points at *Open in browser* and *On a headset*: no dead button. The same change fixes the LivePanel check, which compared `startsWith('livepanel')` against kinds named `<target>-livepanel` and never hid the button.
 - **Windows by label.** A window with the scene beside its page holds two webviews, and Tauri then no longer returns it from `get_webview_window`: the host looks windows up with `get_window` and webviews with `get_webview` (the first run showed "no window main" on focus).
 
-Deviations: the XR permission is not armed or checked on Tauri (no webview permission handlers before R9; the in-scene click is the gesture, and WebView2 applies its own prompt); the scene's other requests are not filtered (Electron's `onBeforeRequest`; R9, or a CSP from the core in IDE mode); the screen picker stays degraded (R9, logged). Not verified by running: Enter XR on WebView2 with a headset, the eval path in a real webview (unit-tested in a VM context only, since Linux hides the button), Windows and macOS (CI), the Agent Flow view (scene-side, not exercised here). Left: R9 permission handlers and request filtering for the scene view, a headset test on Windows.
+Deviations: the XR permission is not armed or checked on Tauri (no webview permission handlers before R9; the in-scene click is the gesture, and WebView2 applies its own prompt); the scene's other requests are not filtered (Electron's `onBeforeRequest`; R9, or a CSP from the core in IDE mode); the screen picker stays degraded (R9, logged). Not verified by running: Enter XR on WebView2 with a headset, the eval path in a real webview (unit-tested in a VM context only, since Linux hides the button), Windows and macOS (CI), the Agent Flow view (scene-side, not exercised here). Left: a headset test on Windows. (R9 added the permission handlers and the screen capture path, and explains why request filtering has no Tauri equivalent: section 12.)
 
 ## 10. Extension webviews (R6 #484)
 
@@ -342,3 +342,80 @@ Not verified by running: search and replace from the UI (Rust tests only), trash
 - Still in the sidecar: `workspace:current`, open folder, open recent, close folder and Save As (they open dialogs or change the folder, which the sidecar owns), trust, settings and every other channel (R8).
 - `node-pty` stays a dependency: Electron uses it until R13. On Tauri it is no longer loaded.
 - Seen once in a trace and not investigated: a Monaco page error "request is not allowed by the user agent". It looks unrelated to this story (clipboard or permission related in WebKitGTK) and was probably there before.
+
+## 12. Native UI pieces (R9 #487)
+
+State on 5 Dec 2026: every "not yet on Tauri (R9)" line is gone. The pieces either work as on Electron or, where a system webview cannot do what Chromium did, use the engine's own equivalent; the cases are listed below. Electron is unchanged.
+
+| Piece | Electron | Tauri after R9 | Where |
+|---|---|---|---|
+| Message boxes | `dialog.showMessageBox`: any number of buttons, `defaultId`, `cancelId`, checkbox | The same options in the OS's own dialog: `GtkMessageDialog` (Linux), `TaskDialogIndirect` (Windows), `NSAlert` (macOS), one button per label in order, answering `{response, checkboxChecked}` | `src-tauri/src/message_box.rs`, `src/sidecar/messageBox.ts` |
+| Application menu | `Menu.buildFromTemplate` / `setApplicationMenu` | The same template, sent as plain nodes (`src/sidecar/menuModel.ts`) and built with `tauri::menu`; accelerators, checkboxes, roles, the macOS app and Help menus; `keybindings:set-menu` and the display-language rebuild reinstall it | `src-tauri/src/menu.rs` |
+| About | `app.setAboutPanelOptions` + a message box | The same box, with the shell's versions: Tauri and the engine (WebKitGTK, WebView2 or WKWebView), plus Node.js | `shellVersionList()` in both seams |
+| Status bar, welcome page | "Electron x · Chromium y" | `AppInfo.runtime`, from the shell: "linux · Tauri 2.13.0" | `ipc.ts`, `workbench.ts` |
+| Permissions | `setPermissionRequestHandler` per session | `on_permission_request` on every webview asks the sidecar (`permission.request`), which runs the session's handler; no answer within 5 s, or no sidecar, denies | `src-tauri/src/permissions.rs`, `TauriSession` |
+| Screen picker (virtual screen) | `setDisplayMediaRequestHandler` + `desktopCapturer` + a message box listing the sources | The engine's own picker, behind the same rule (a scene on its own server, COLLAB-IDE-1) | `permissions.rs`, `handlePermissionRequest` |
+| Clipboard from the renderer | `navigator.clipboard.writeText` (Chromium grants it) | `window.codexr.app.writeClipboard` → `codexr:app:write-clipboard` → the host clipboard, on both shells (16 MiB cap) | `ipc.ts`, `codexrApi.ts` |
+| Renderer build | `target: chrome140` | `['chrome140', 'safari16']`: the CSS gains the `-webkit-` prefixes WebKit needs (`user-select`, `backdrop-filter`), ~20 KB | `scripts/viteConfigs.mjs` |
+| `field-sizing: content` | Chromium only | The chat composer grows by script where `CSS.supports('field-sizing','content')` is false | `src/renderer/fieldSizing.ts` |
+| Drag and drop | HTML5 drops reach the page | Windows are built with `disable_drag_drop_handler()`, so Tauri's file-drop handler no longer swallows HTML5 drops (WebView2 and WebKitGTK) | `host.rs` |
+| CSP nonces | none (Electron serves the header) | none: `tauri.conf.json` keeps `csp: null` and `dangerousDisableAssetCspModification: true`, so Tauri adds no nonce or hash, which would cancel Monaco's inline styles under `'unsafe-inline'`; the core serves the sidecar's policy as a header (section 8) | test pin |
+
+**Message boxes.** plugin-dialog (rfd) stops at three buttons with fixed roles, reorders them by platform convention and has no checkbox, so the index it answers is not always the button's place in the list. `message_box.rs` ports Electron's three implementations instead (message_box_gtk.cc, message_box_win.cc with `noLink`, message_box_mac.mm). The dialog runs on the main thread (`run_on_main_thread`) and the request thread waits for it. `cancelId` follows Electron's default when it is not given (`electronCancelId`: the first button labelled Cancel or No, else 1 when `defaultId` is 0 and there are several buttons, else 0), and closing the dialog answers it. `TaskDialogIndirect` is looked up at run time (`GetProcAddress` on comctl32), because it exists only in comctl32 v6, which the manifest `tauri-build` embeds selects; without it the box answers its cancel button and logs why.
+
+**The menu.** The template keeps being built by `src/main/menu.ts`, unchanged. `menuModel.ts` turns it into nodes (`click` handlers stay in the sidecar under an id), and `menu.rs` builds them. A click on a `js:` item, Close or Quit comes back as `menu.click {id, window}`; the other roles act in Rust (minimize, full screen, reload, zoom, undo/redo/delete/paste through `execCommand`, devtools in debug builds only). An identical menu is not sent twice. Choices forced by muda (`tauri::menu`), found by running:
+
+- On GTK, muda's predefined Copy, Cut, Paste and Select All show their key but do not register it (the page handles the key), while Undo and Redo do register Ctrl+Z, which took it away from Monaco. On Linux, Undo and Redo are therefore custom items that run `document.execCommand`, with the key shown but not registered.
+- GTK handles a menu's accelerators before the page, so the items Electron builds with `registerAccelerator: false` are sent without an accelerator at all (the keybinding service handles those keys in the page, as on Electron).
+- Zoom in/out/reset: Tauri zooms the webview, so the scene view's bounds are scaled by the window's zoom factor (`scene.rs zoomed`): the scene keeps to its slot. 0.5 zoom levels per step, factor 1.2^level, as Chromium.
+- muda names `Plus` `Equal`; `role_accelerator` gives each role Electron's default key per OS.
+
+**Permissions.** The engines call their permission hook synchronously on the main thread (WebKitGTK's `permission-request`, WebView2's `PermissionRequested`, WKWebView's media capture delegate), so `permissions.rs` sends `permission.request {webview, kind, url}` and waits up to 5 s. The sidecar maps wry's kind to Electron's name (`electronPermission`: microphone and camera become `media` with their media type, `other` becomes `unknown`) and runs the handler of the webview's session: the app's pages have none (deny), the scene's session grants XR right after Enter XR (#19, `sceneXrPolicy.ts`) and nothing else. Autoplay is left to the engine (`Default`): Electron has no permission for it either. This closes a hole: without a handler, wry granted camera and microphone on WKWebView.
+
+**Screen capture for the virtual screen.** A system webview cannot be handed a stream picked outside it: there is no `desktopCapturer` and no way to answer `getDisplayMedia` with a source. So the scene's capture goes to the engine's own picker, behind the same rule as on Electron (a scene, on its own origin, with a display-media handler set):
+
+- WebKitGTK exposes `getDisplayMedia` only with its `enable-media-stream` setting, which only the scene views turn on (`allow_screen_capture`); the capture then goes through the desktop portal's picker (PipeWire).
+- WebView2 starts a capture without a permission request, so `ScreenCaptureStarting` (`ICoreWebView2_27`, WebView2 1.0.2420+) asks the sidecar the same question and cancels it when refused (`guard_screen_capture`, every webview of the core). An older runtime has no such event and its own picker decides (logged).
+- WKWebView reports only camera and microphone to its delegate; its `getDisplayMedia` (macOS 13+) shows the system's picker.
+
+`desktopCapturer.getSources` resolves `[]` on Tauri, and the many-button source picker of Electron is not shown there.
+
+**Request filtering.** Electron's scene session cancels requests that are not HTTPS, loopback, `data:`, `blob:` or `about:` (`webRequest.onBeforeRequest`). A system webview gives no hook on a page's subresource requests, so that call is a silent no-op on Tauri, documented in `TauriSession`. The equivalent there is the core's navigation rule (the scene view only navigates to its own server) and the local copies of the libraries the scene loads (section 9, `localSceneLibraries`), so the scene needs no CDN. A CSP from the scene server in IDE mode would close it fully; it belongs to the scene templates, which are the VS Code plugin's and stay untouched here.
+
+**Deviations from the issue.**
+
+- The screen picker is the engine's, not a Code-XR message box listing sources (no API can feed the chosen source back to the page).
+- On macOS the alert is app-modal (`runModal`), not a sheet on its window as Electron does with a parent: a sheet answers through a completion handler on the main run loop, which the waiting request thread cannot block on. It looks different, answers the same.
+- The About box has no icon (Electron passed the app's `NativeImage`; the message box takes none yet).
+- A role this OS has no item for (the Speech items outside macOS) is left out of the menu, where Electron ignored it.
+- No nonces were added: Tauri's own nonce injection is what is turned off, on purpose (above).
+
+**Verified by running** (Linux x64 container, Xvfb 1600x1000 without a window manager, WebKitGTK 2.52.6, release build, `CODEXR_NODE=$(which node)`, scratch folder and `CODEXR_USER_DATA` profile, a scratch extension showing a modal message with four items; screenshots in `ide-tauri/screenshots/r9-linux-*.png`):
+
+- A modal with five buttons (four items and Cancel): pressing "Gamma" answered index 2, Escape answered the cancel id (the extension got `undefined`), Enter pressed the default button.
+- The menu bar (File, Edit, View, Go, Window, Help) with accelerators and checkboxes drawn; Ctrl+B toggles the side bar through the menu's accelerator; Ctrl+= zooms and the scene view follows its slot; Edit > Undo undoes in Monaco and Ctrl+Z still reaches Monaco.
+- Help > About shows Tauri 2.13.0, WebKitGTK 2.52.6, Node.js 22 and the dependencies; the status bar says "linux · Tauri 2.13.0".
+- The scene's Share button now reaches WebKit's `getDisplayMedia` (it was refused before).
+- The copy-scene-address action writes the host clipboard: the X CLIPBOARD selection held `http://localhost:3000` afterwards.
+- Light and dark themes render the workbench; the dialogs and the menu draw in the GTK theme.
+
+**Not verified, and why:**
+
+- The capture itself on Linux: the container has no desktop portal or PipeWire (WebKit logs "Video capture was requested but no device was found"), and the scene template asks for `audio: true` and Chromium-only constraints, which WebKit rejects ("Invalid constraint"). The template is the VS Code plugin's; making its constraints portable is a follow-up there.
+- Dark GTK chrome: the container has only GTK's default theme, so the menu and dialogs stayed light under the dark workbench. On a desktop they follow the system's GTK theme, as Electron's do.
+- Pasting into Monaco text copied by another program: the host write is confirmed, but Ctrl+V inserted nothing when another X client owned the clipboard (pastes of the page's own copies work). It looks like WebKitGTK under Xvfb without a clipboard manager, unrelated to the new channel; to check on a desktop.
+- The chat composer's growth (needs an agent; unit-tested), the display-language rebuild of the menu, and drag and drop of a file onto the explorer (Xvfb has no drag source).
+
+**What CI must prove on Windows and macOS** (compiled here with `cargo clippy --release --target x86_64-pc-windows-msvc` and `--target aarch64-apple-darwin`, `-D warnings`, never run):
+
+- Windows: `TaskDialogIndirect` found through comctl32 v6 (the manifest), buttons in order, Escape and the close button answering the cancel id, the verification checkbox; muda's menu bar with accelerators while WebView2 has focus (WebView2 takes keys first, so a menu accelerator may need the page to pass it on); `ScreenCaptureStarting` on the runner's WebView2 version; HTML5 drop with the drop handler off.
+- macOS: `NSAlert` buttons in order with Return and Escape, the suppression button as checkbox; the app menu (About, Hide, Quit) and Window and Help menus from muda; WKWebView's camera and microphone now denied for the app's pages; the `-webkit-` prefixes on WKWebView (Safari 16 baseline). The minimum macOS version of the bundle belongs to R12.
+- All: the light and dark themes on each engine (the `ide-tauri-spike.yml` engine screenshots, or R11's), and the smoke probes once R11 runs them on Tauri.
+
+**Open problems.**
+
+- GTK prints "no accelerator installed in accel group" (about 26 lines per start) each time muda replaces a menu. Cosmetic; identical menus are no longer re-sent, which keeps it to start-up and real changes.
+- The scene's `getDisplayMedia` constraints (plugin side, above).
+- Running a script in a webview is still degraded (R5/R11), and the smoke run (R11).
+
+Tests: `test/tauriNativeUi.test.ts` (16) covers the message box request and answer, `electronCancelId`, the menu nodes of the real template on the three OS, the click path (Close, Quit, a checkbox), `aboutPanel`, the permission mapping and decisions (deny without a handler, display capture only for a scene on its own origin), the Vite targets, the CSP pin, the drop handler, no `navigator.clipboard` in the renderer, and the autosize helper. Rust: `message_box.rs`, `menu.rs`, `permissions.rs` and `scene.rs` tests (81 in all with the rest). The release binary is 10.50 MB on Linux x64 (10.44 MB before).
