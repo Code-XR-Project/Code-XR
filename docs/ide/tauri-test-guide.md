@@ -1,0 +1,47 @@
+# IDE on Tauri (epic #477): manual test guide
+
+The Code-XR IDE now runs on Tauri 2 (a Rust core and one Node sidecar) instead of Electron. CI runs the smoke probes, the Code-XR extension from its `.vsix`, the compatibility probe and the installed builds on Linux, Windows and macOS (`ide-tauri.yml`), and the benchmark against the last Electron build (`ide-bench.yml`). What CI cannot judge is how the app feels on a real machine, your real profile and your own accounts. Each row names the story it closes; when all rows of a story pass, move its card to **Done**. The numbers are in `tauri-migration.md`, section 19.
+
+## Before you start
+
+1. Close any Code-XR IDE you have open.
+2. Install the new build: the Windows installer is in the `code-xr-ide-Windows` artifact of the latest "IDE on Tauri" run on the branch (on macOS the `.dmg`, on Linux the `.deb`). Do not uninstall the Electron build first: test 1.2 checks that your data moves over.
+3. Use a small project of your own that is a git repository.
+
+## 1. Install and first start
+
+| # | Story | Steps | Expected |
+|---|---|---|---|
+| 1.1 | #490 | Run the installer. | It is about 35 MB on Windows (the Electron one was 129 MB). It installs without asking for Node or WebView2 (WebView2 is part of Windows 10/11). A Start menu entry "Code-XR IDE" appears. |
+| 1.2 | #488 | Start the IDE for the first time. | Your theme, settings, keybindings, recent folders, extensions, agents and saved agent keys are there; the layout and the last folder's open tabs come back. Only if a saved key cannot be read (another machine, a refused keyring) one message lists the keys to enter again. The zoom level is not carried over. |
+| 1.3 | #480 | Start it a second time while it is open, from the Start menu. | No second app: the existing window comes to the front. |
+| 1.4 | #487 | Help > About. | Shows the version, Tauri's version and the system webview's version; the dialog's buttons work. |
+
+## 2. Workbench
+
+| # | Story | Steps | Expected |
+|---|---|---|---|
+| 2.1 | #485 | Open your project. Create, rename and delete a file in the explorer; change a file outside the IDE. | The explorer follows every change at once; a deleted file goes to the Recycle Bin. |
+| 2.2 | #485 | Ctrl+Shift+F, search a word; Ctrl+P, type part of a file name. | Results appear quickly and skip ignored folders (`node_modules`, `.git`). |
+| 2.3 | #482 | Open a TypeScript or Python file; hover a symbol, go to its definition, break the syntax. | Hover, go to definition and red squiggles work, as before. |
+| 2.4 | #485 | Open a terminal (Ctrl+`), type a command, resize the panel, open a second terminal. | Typing appears instantly and in order; colours and resizing are right; each terminal is independent. |
+| 2.5 | #486 | Source Control: stage a change, commit, look at the diff; start a debug session on a small script. | Same behaviour as the Electron build. |
+| 2.6 | #487 | Change the theme from dark to light and back; use the menus (File, Edit, View...) and a dialog with several buttons (close an unsaved file). | The whole window, menus included, follows the theme; Markdown preview follows it too. The dialog shows every button and does what each says. |
+| 2.7 | #487 | Copy text from the editor to another app and back; open a PDF and an image. | Clipboard works both ways; PDF and image viewers show the file. |
+
+## 3. Code-XR, agents and extensions
+
+| # | Story | Steps | Expected |
+|---|---|---|---|
+| 3.1 | #483 | Run a Code-XR analysis of your project and open its scene in the right column. | The XR scene renders and is interactive; **Enter XR** opens it in a browser or headset (immersive mode inside the window is not offered any more). |
+| 3.2 | #482 | Open a Claude Code chat and ask something small about the project. | The agent answers and edits as before; the same session is visible from Claude Code. |
+| 3.3 | #484 | Install an extension from a `.vsix` (Extensions view) that has a webview, for example the Code-XR extension. | It installs, activates and its panel shows. |
+| 3.4 | #489 | Leave the IDE open and idle for a few minutes with a terminal open. | No fan or CPU activity from it (Task Manager: a few % at most). |
+
+## 4. Close
+
+| # | Story | Steps | Expected |
+|---|---|---|---|
+| 4.1 | #490 | Close the IDE, open it again. | It comes back with the same folder, tabs and layout. |
+| 4.2 | #491 | Settings > Apps: look for an "Electron" entry or process while the IDE runs (Task Manager, details). | No Electron anywhere; the processes are `codexr-ide`, `node` and `msedgewebview2`. |
+| 4.3 | #490 | Uninstall from Settings > Apps. | It uninstalls cleanly; your data stays in your profile for a later install. |

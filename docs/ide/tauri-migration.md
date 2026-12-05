@@ -782,3 +782,46 @@ The page's timeline after this round (medians of the same 12 runs): `html-receiv
 **What CI must show** (`ide-bench.yml`, interleaved against 58adf3a0): on Linux and macOS the explorer step well down (the policy wait and the second round trip gone, the panes not drawn), the editor and terminal steps and `readyMs` down, the timeline line per run showing `html-received` within ~20 ms of the navigation on Linux; on Windows no regression (WebView2 serves the app the same way; the gains there are the page's). macOS keeps WebKit's launch second: that and JavaScriptCore's compile of what remains are what is left of the gap.
 
 **Verified here** (Linux x64, Node 24, Xvfb + `dbus-run-session`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, scratch `HOME` and `CODEXR_USER_DATA`). `npm test` in `apps/ide` passes (gate, typecheck, lint with 0 warnings, 1,266 unit tests: 1,265 passing, 1 skipped) and so does the root `npm test` (the extension's 1,464 tests, then the IDE's gate and tests again). Every commit of the round passes `typecheck` and `lint` on its own. `cargo clippy --release --all-targets -D warnings` passes on the host, `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`; `cargo test --release` passes (110 tests, 1 ignored; the new one is `the_ipc_gate_holds_calls_until_the_sidecar_opens_it`). Four normal smoke runs and two `--hung-keyring` runs pass on the final build, each `--hung-keyring` run holding one keyring call, so the IPC gate and the #497 call order hold the probes (a call held at the gate keeps its turn). Packaging is unchanged (the sidecar's chunks are under `out/`, which the installers ship whole), so the installed `.deb` was not run again. Windows and macOS are left to CI.
+
+## 19. Final report (R14 #492)
+
+State on 5 Dec 2026, commit ffba5246 on `claude/project-thread-urap9o`. Every number below comes from CI, not from the container: the `compare` job of `ide-bench.yml` runs the Electron build of the pinned baseline (58adf3a0, the last commit before the migration) and the Tauri build of the commit interleaved on the same runner, and the medians are of the warm runs (the first, cold run of each round is reported apart). The sizes come from the `installers` job of `ide-tauri.yml` and the `electron baseline sizes` job of `ide-bench.yml`. Runners: GitHub's `windows-latest`, `ubuntu-latest` (Xvfb, software GL) and `macos-latest` (M1, virtualised).
+
+### What the migration delivered
+
+- The IDE runs on Tauri 2.13: a Rust core (`apps/ide/src-tauri`) owns the windows, the menus, the dialogs, the webviews, the workspace watcher, the terminals (ptys) and the profile; one Node sidecar (`src/sidecar`) keeps what has to stay on Node (extension host, agents over ACP, language servers, MCP, the shared Code-XR core). Section 4 has the architecture, ADR 0003 the decision.
+- No Electron left: no dependency, no code path, no CI job. `scripts/legacyShellGate.mjs` fails `npm test` on any mention outside its 7 allowlisted files (the profile migration from the Electron builds, and the benchmark's baseline).
+- Parity: every probe of the Electron smoke run passes on the Tauri build on the three OS (`ide-tauri.yml`: smoke, the Code-XR extension installed from its `.vsix`, the extension compatibility probe, the installed build's smoke, and a smoke run with a keyring that never answers). Data from an Electron install (settings, keybindings, recent folders, secrets, layout) moves over on first start (R10, section 13).
+- Installers on the three OS with a bundled Node 24.23.0 (SHA-pinned): NSIS on Windows, `.dmg` on macOS, `.deb` and AppImage on Linux.
+
+### Numbers (Electron baseline -> Tauri, warm medians)
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Start-up, launch to explorer, editor and terminal usable | 1,321 -> 1,430 ms (+8 %) | 907 -> 1,226 ms (+35 %) | 2,066 -> 6,320 ms (+206 %) |
+| Explorer shown | 222 -> 148 ms (-33 %) | | 472 -> 591 ms (+25 %) |
+| Editor ready | 481 -> 482 ms (0 %) | | 985 -> 3,874 ms |
+| First (cold) launch | 2,143 -> 3,584 ms | 1,782 -> 1,870 ms (+5 %) | 9,069 -> 7,455 ms (-18 %) |
+| Memory after start-up | private 285 -> 302 MB (+5.9 %) | PSS 439 -> 437 MB (-0.6 %) | RSS 583 -> 538 MB (-7.6 %) |
+| CPU to get there (process tree) | +25 % | +17 % | +55 % |
+| Idle CPU | 1.3 -> 2.1 % | 0.8 -> 1.2 % | 2.1 -> 4.0 % |
+| Processes | 7 -> 12 | 8 -> 5 | 5 -> 6 |
+| Installer | 129.2 -> 34.9 MB (-73 %) | `.deb` 107 -> 58.2 MB (-46 %) | `.dmg` 127.9 -> 56.5 MB (-56 %) |
+| Installed | 413.7 -> 147.9 MB (-64 %) | 324 -> 168.1 MB (-48 %) | 307.4 -> 179.1 MB (-42 %) |
+
+Averages over the three OS: installers -58 %, installed size -51 %, memory -0.8 % (equal within run-to-run spread), warm start-up +8 % / +35 % / +206 %. Of the installed size, the bundled Node is 86.9 MB on Windows, 103.9 MB on Linux and 117.2 MB on macOS: it is now the largest single part of the app. The AppImage stays about the same size (134 -> 132.3 MB), because it carries WebKitGTK and its libraries, which the `.deb` takes from the system.
+
+How the start-up moved during the work: b8cae77e (Electron removed) +10 % / +43 % / +217 %; 83a6f61b (first round of #499) +6 % / +32 % / +206 %; ffba5246 +8 % / +35 % / +206 %. The Linux container measures the page's part on its own (section 18): explorer 599 -> 239 ms, `readyMs` -18 % between b8cae77e and the round.
+
+### Reading the numbers
+
+- **Size is the clear gain.** No Chromium shipped: the system web engine (WebView2, WKWebView, WebKitGTK) does the rendering.
+- **Memory is a wash.** Electron's Chromium processes are gone, but the Node sidecar holds the same services Electron's main process held, and the system engine's processes are counted in the tree. A "Discord-like" drop would need the services off Node, which the extension host and the agent SDKs do not allow (section 2).
+- **Start-up is slower, and macOS most.** Chromium kept a V8 code cache for the app's scripts; none of the three system engines caches bytecode for responses of a custom-scheme handler (section 18), so every launch compiles the page's JavaScript again. On Windows the gap is small (the explorer is even faster), on Linux it is WebKitGTK on software GL. On macOS the time is in the editor: WKWebView's process launch (~1 s), then JavaScriptCore blocking the page's thread for ~1 s on Monaco's chunks and ~1.4 s until the editor's worker exists, with the page's own CPU low. That is follow-up #500, not part of this epic.
+- **Lost:** immersive WebXR inside the IDE's own window (the scene view opens in a browser or headset for that), which was Windows-only on Electron and never verified (ADR 0003).
+
+### What is left
+
+- #500: macOS editor start-up.
+- The manual test guide (`docs/ide/tauri-test-guide.md`), after which the stories R2-R14 can close.
+- The pull request of `claude/project-thread-urap9o` into `ide`.
