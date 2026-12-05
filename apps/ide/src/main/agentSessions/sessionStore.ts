@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { storedForkable } from '../../shared/sessionFork.ts';
 import { summarize, type AgentSessionState, type ProjectSessions, type SessionSummary, type SessionWorktree } from '../../shared/agentSession.ts';
 
 /**
@@ -76,11 +77,18 @@ function worktreeOf(value: unknown): SessionWorktree | undefined {
 
 /** Fills fields an older file may lack, so the reducer never meets `undefined`. */
 function normalize(state: AgentSessionState): AgentSessionState {
-    const { worktree: storedWorktree, historyPending: _history, ...rest } = state;
+    const { worktree: storedWorktree, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, ...rest } = state;
     const worktree = worktreeOf(storedWorktree);
+    // #531: cursors die with the agent, so only the latest message stays forkable.
+    const forkable = Array.isArray(rest.items) ? storedForkable(rest.items, Array.isArray(storedForkableIds) ? storedForkableIds.filter((id): id is string => typeof id === 'string') : undefined) : undefined;
+    const forkedFrom = storedForkedFrom && typeof storedForkedFrom === 'object' && isSessionId(storedForkedFrom.sessionId) && typeof storedForkedFrom.title === 'string'
+        ? { sessionId: storedForkedFrom.sessionId, title: storedForkedFrom.title }
+        : undefined;
     return settled({
         ...rest,
         ...(worktree ? { worktree } : {}),
+        ...(forkable ? { forkable } : {}),
+        ...(forkedFrom ? { forkedFrom } : {}),
         agentName: typeof state.agentName === 'string' ? state.agentName : state.agentRef,
         workspaceRoot: typeof state.workspaceRoot === 'string' ? state.workspaceRoot : null,
         createdAt: typeof state.createdAt === 'string' ? state.createdAt : state.updatedAt,

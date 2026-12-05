@@ -139,6 +139,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             undoHunks: (sessionId: string, path: string, hunkIds: readonly string[]) => ipc.invoke(AGENT_SESSION_CHANNELS.undoHunks, sessionId, path, hunkIds),
             previewRestore: (sessionId: string, checkpointId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.previewRestore, sessionId, checkpointId),
             restoreCheckpoint: (sessionId: string, checkpointId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.restoreCheckpoint, sessionId, checkpointId),
+            fork: (sessionId: string, messageId: string, options?: { readonly worktree?: boolean; readonly restore?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.fork, sessionId, messageId, options),
             // AF12: a chat's worktree is named by the chat id only; main looks up its path.
             worktreeAvailability: () => ipc.invoke(AGENT_SESSION_CHANNELS.worktreeAvailability),
             worktreeStatus: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.worktreeStatus, sessionId),

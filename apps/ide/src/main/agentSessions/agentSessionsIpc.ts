@@ -47,6 +47,8 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.undoHunks, (event, id, filePath, hunkIds) => service.undoHunks(portOf(event.sender), id, filePath, hunkIds));
     handle(C.previewRestore, (event, id, checkpointId) => service.previewRestore(portOf(event.sender), id, checkpointId));
     handle(C.restoreCheckpoint, (event, id, checkpointId) => service.restoreCheckpoint(portOf(event.sender), id, checkpointId));
+    // #531: the message, the worktree choice and the restore consent are checked in main.
+    handle(C.fork, (event, id, messageId, options) => service.fork(portOf(event.sender), id, messageId, options));
     // AF12: the worktree is looked up from the chat id in main; no path from the page is used.
     handle(C.worktreeAvailability, (event) => service.worktreeAvailability(portOf(event.sender)));
     handle(C.worktreeStatus, (event, id) => service.worktreeStatus(portOf(event.sender), id));
