@@ -46,6 +46,7 @@
       "platform"
     ],
     "core/agent-flow": [],
+    "core/agent-review": [],
     "core/agent-prompts": [
       "core/metrics"
     ],

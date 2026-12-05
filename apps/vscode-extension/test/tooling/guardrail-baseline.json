@@ -58,13 +58,19 @@
       "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
     ],
     "functions.over80Lines": 31,
-    "complexity.over10": 49,
+    "complexity.over10": 50,
     "complexity.over15": 8,
     "complexity.over20": 0,
     "complexity.over30": 0,
     "reachability.unreachable": [
       "src/core/agent-flow/acpSessionEvents.ts",
+      "src/core/agent-prompts/agentActivity.ts",
+      "src/core/agent-prompts/contextMentions.ts",
       "src/core/agent-prompts/hotspotPrompt.ts",
+      "src/core/agent-prompts/promptLibrary.ts",
+      "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-review/hunkReview.ts",
+      "src/core/agent-review/reviewComments.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
@@ -77,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 366,
-    "src.lines": 61606,
-    "src.functions": 4428,
-    "src.unreachableLines": 804,
+    "src.files": 373,
+    "src.lines": 62833,
+    "src.functions": 4545,
+    "src.unreachableLines": 1722,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -375,6 +381,20 @@
       "from": 3,
       "to": 4,
       "reason": "#514: core/agent-prompts is the IDE's shared core for the Ask-agent prompt templates; the extension reaches it when its chat lands (#216), the ide branch has only the IDE consumer",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "complexity.over10",
+      "from": 49,
+      "to": 50,
+      "reason": "#502 overnight batch 2: core/agent-prompts (context mentions, prompt library, regression prompt, activity helpers) and core/agent-review are the IDE's shared core; the extension reaches them when its chat lands (#214-#216), the ide branch has only the IDE consumer",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 4,
+      "to": 10,
+      "reason": "#502 overnight batch 2: core/agent-prompts (context mentions, prompt library, regression prompt, activity helpers) and core/agent-review are the IDE's shared core; the extension reaches them when its chat lands (#214-#216), the ide branch has only the IDE consumer",
       "date": "2026-12-05"
     }
   ]
