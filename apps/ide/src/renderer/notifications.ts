@@ -2,6 +2,7 @@ import { t, type MessageKey } from '../shared/i18n/i18n.ts';
 import { closeIcon, el } from './dom.ts';
 import { clampPercent } from './progressPercent.ts';
 import { stackLayout } from './notificationStack.ts';
+import { createToastTimer, type ToastTimer } from './toastTimer.ts';
 
 /**
  * VS Code-style notifications (#153): toasts stacked in the window's
@@ -9,7 +10,8 @@ import { stackLayout } from './notificationStack.ts';
  * close button, and progress notifications whose bar and message update in
  * place until the task ends.
  *
- * Info toasts fade on their own; warnings and errors stay until dismissed.
+ * Info toasts fade on their own (paused while hovered or focused, #509);
+ * warnings and errors stay until dismissed.
  * A polite live region announces each new notification once, so a progress
  * bar moving does not flood a screen reader.
  */
@@ -133,14 +135,14 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
     return {
         notify(severity, message, options = {}): NotificationHandle {
-            let timer: ReturnType<typeof setTimeout> | undefined;
+            let timer: ToastTimer | undefined;
             const body: Node[] = [el('p', { className: 'notification-message', text: message })];
             if (options.detail) {
                 body.push(el('p', { className: 'notification-detail', text: options.detail }));
             }
             const handle: NotificationHandle = {
                 close(): void {
-                    clearTimeout(timer);
+                    timer?.cancel();
                     drop(root);
                 },
             };
@@ -158,15 +160,27 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 handle.close();
                 options.onDismiss?.();
             };
-            const root = shell(severity, body, dismiss, severity === 'error' || Boolean(options.actions?.length));
-            root.dataset['severity'] = severity;
             const timeout = options.timeoutMs ?? (severity === 'info' && !options.actions?.length ? INFO_TIMEOUT_MS : 0);
+            // #509: a toast that closes on its own is not pinned, actions or not; one that waits for an answer is.
+            const root = shell(severity, body, dismiss, severity === 'error' || (Boolean(options.actions?.length) && timeout <= 0));
+            root.dataset['severity'] = severity;
             if (timeout > 0) {
-                timer = setTimeout(dismiss, timeout);
-                // Reading a toast keeps it.
-                root.addEventListener('mouseenter', () => clearTimeout(timer));
+                const running = createToastTimer(timeout, dismiss);
+                timer = running;
+                // #509: reading a toast, with the pointer or the keyboard, keeps it until the reader leaves.
+                root.addEventListener('mouseenter', () => running.hold('hover'));
+                root.addEventListener('mouseleave', () => running.release('hover'));
+                root.addEventListener('focusin', () => running.hold('focus'));
+                root.addEventListener('focusout', (event) => {
+                    if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) {
+                        running.release('focus');
+                    }
+                });
             }
-            announce(`${t(SEVERITY_LABEL[severity])}: ${message}`);
+            // #509: an error toast is role=alert, which a screen reader reads on its own; announcing it too read it twice.
+            if (severity !== 'error') {
+                announce(`${t(SEVERITY_LABEL[severity])}: ${message}`);
+            }
             return handle;
         },
 

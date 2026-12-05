@@ -113,7 +113,7 @@ describe('sessions model', () => {
     });
 
     it('counts what needs attention', () => {
-        assert.deepEqual(attentionCounts(projects), { running: 1, waiting: 1, unread: 1 });
+        assert.deepEqual(attentionCounts(projects), { running: 1, waiting: 1, unread: 1, failed: 0, done: 0, needsYou: 1 });
     });
 
     it('labels statuses', () => {
