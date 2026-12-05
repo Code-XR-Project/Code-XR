@@ -1,5 +1,6 @@
 import type { AgentSessionState, PromptAttachment, SlashCommandView, TranscriptItem } from '../../shared/agentSession.ts';
 import { diffLines, splitLines } from '../../shared/lineDiff.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 
 /**
  * Pure helpers of the agent-first chat (AF3): what the composer suggests,
@@ -23,13 +24,13 @@ export function slashSuggestions(text: string, commands: readonly SlashCommandVi
 export function toolStatusLabel(status: Extract<TranscriptItem, { kind: 'tool' }>['status']): string {
     switch (status) {
         case 'pending':
-            return 'Waiting';
+            return t('chat.tool.pending');
         case 'in_progress':
-            return 'Running';
+            return t('chat.tool.inProgress');
         case 'completed':
-            return 'Done';
+            return t('chat.tool.completed');
         case 'failed':
-            return 'Failed';
+            return t('chat.tool.failed');
     }
 }
 
@@ -173,4 +174,83 @@ export function attachmentLabel(item: PromptAttachment): string {
 export function formatTokens(used: number, size: number): string {
     const short = (value: number): string => (value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : value >= 1000 ? `${Math.round(value / 1000)}k` : String(value));
     return `${short(used)} / ${short(size)}`;
+}
+
+// ---- #510 (O8) / #511 (O9): states, starters, Esc, announcements -------------
+
+/** What the chat's transcript area shows: a skeleton, the empty prompt, the conversation, or the load error. */
+export type ChatPhase = 'loading' | 'empty' | 'ready' | 'error';
+
+/**
+ * #510: the transcript's phase. Until the first load resolves there is no
+ * state, so a restored chat shows a skeleton instead of flashing the empty
+ * prompt. A load error only takes over when nothing was ever loaded: a failed
+ * retry of a chat already on screen keeps its transcript.
+ */
+export function chatPhase(state: Pick<AgentSessionState, 'items'> | null, error: string | null): ChatPhase {
+    if (!state) {
+        return error ? 'error' : 'loading';
+    }
+    return state.items.length === 0 ? 'empty' : 'ready';
+}
+
+/** #510: the starter prompts of an empty chat, as message keys: each chip puts its text in the composer. */
+export function starterPrompts(): readonly MessageKey[] {
+    return ['chat.starter.architecture', 'chat.starter.complexity', 'chat.starter.tests', 'chat.starter.review'];
+}
+
+/** #510: how long the first Esc stays armed, in milliseconds. */
+export const ESCAPE_STOP_WINDOW_MS = 1500;
+
+/**
+ * #510: what Esc in the composer does. Nothing when no turn runs; the first
+ * press arms ("Press Esc again to stop") and a second one within
+ * `ESCAPE_STOP_WINDOW_MS` stops the turn, so one stray key never ends a long
+ * turn. `armedAt` is the time of the arming press, or null.
+ */
+export function escapeIntent(status: AgentSessionState['status'], armedAt: number | null, now: number): 'arm' | 'stop' | 'none' {
+    if (status !== 'running' && status !== 'awaiting') {
+        return 'none';
+    }
+    return armedAt !== null && now >= armedAt && now - armedAt <= ESCAPE_STOP_WINDOW_MS ? 'stop' : 'arm';
+}
+
+type AnnouncedState = Pick<AgentSessionState, 'status' | 'items'>;
+
+/** The newest permission request still waiting for an answer, if any. */
+function pendingPermission(state: AnnouncedState): Extract<TranscriptItem, { kind: 'permission' }> | undefined {
+    for (let index = state.items.length - 1; index >= 0; index -= 1) {
+        const item = state.items[index];
+        if (item?.kind === 'permission' && item.outcome === undefined) {
+            return item;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * #511: what the chat's screen-reader status region says when the state goes
+ * from `prev` to `next`, or null. Only transitions speak: the turn finished
+ * (or was stopped), a permission is requested, the turn failed. Streaming
+ * deltas, and the first load (`prev` null), say nothing.
+ */
+export function chatAnnouncement(prev: AnnouncedState | null, next: AnnouncedState): string | null {
+    if (!prev) {
+        return null;
+    }
+    const permission = pendingPermission(next);
+    if (next.status === 'awaiting' && permission && pendingPermission(prev)?.id !== permission.id) {
+        return t('chat.announce.permission', { title: permission.title });
+    }
+    if (next.status === prev.status) {
+        return null;
+    }
+    if (next.status === 'error') {
+        return t('chat.announce.error');
+    }
+    if (next.status === 'idle' && (prev.status === 'running' || prev.status === 'awaiting')) {
+        const last = next.items.at(-1);
+        return last?.kind === 'turn-end' && last.stopReason === 'cancelled' ? t('chat.announce.stopped') : t('chat.announce.finished');
+    }
+    return null;
 }
