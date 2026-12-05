@@ -22,6 +22,7 @@ mod agent_processes;
 mod assets;
 mod atomic_file;
 mod call_order;
+mod close_guard;
 mod collation;
 mod host;
 mod ignore_rules;
@@ -55,6 +56,7 @@ use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WindowEvent};
 
 use crate::call_order::CallOrder;
+use crate::close_guard::{CloseDecision, CloseGuard};
 use crate::native::Native;
 use crate::sidecar::Sidecar;
 
@@ -115,7 +117,7 @@ async fn codexr_ipc(
         return result;
     }
     let answer = sidecar.send_request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }));
-    // Written to the sidecar's stdin: the page's next call may go.
+    // Queued for the sidecar's stdin, in order (O31, #534): the page's next call may go.
     drop(turn);
     let result = match answer {
         Ok(answer) => answer.await,
@@ -279,19 +281,28 @@ fn main() {
             let sidecar = sidecar.clone();
             let shell = shell.clone();
             let call_order = call_order.clone();
+            let close_guard = CloseGuard::default();
             move |window, event| {
                 let label = window.label();
                 match event {
                     WindowEvent::CloseRequested { api, .. } => {
                         // The sidecar decides (unsaved editors, #14), unless it is gone.
+                        // O31 (#534): a second click while a hung sidecar leaves the first unanswered closes anyway.
                         if sidecar.is_alive() && !shell.close_allowed(label) {
-                            api.prevent_close();
-                            sidecar.notify("window.event", json!({ "window": label, "event": "close-requested" }));
+                            match close_guard.request(label, std::time::Instant::now(), sidecar.heard()) {
+                                CloseDecision::Ask => {
+                                    api.prevent_close();
+                                    sidecar.notify("window.event", json!({ "window": label, "event": "close-requested" }));
+                                }
+                                CloseDecision::Wait => api.prevent_close(),
+                                CloseDecision::Force => eprintln!("[codexr-ide] The sidecar did not answer the close request of {label}: closing it anyway."),
+                            }
                         }
                     }
                     WindowEvent::Destroyed => {
                         sidecar.events.forget(label);
                         call_order.forget(label);
+                        close_guard.forget(label);
                         menu::forget(window.app_handle(), label);
                         if let Some(native) = window.try_state::<Arc<Native>>() {
                             native.window_destroyed(label);
