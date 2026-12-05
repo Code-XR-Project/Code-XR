@@ -48,6 +48,7 @@
     "core/agent-board": [],
     "core/agent-flow": [],
     "core/agent-review": [],
+    "core/agent-transcript": [],
     "core/agent-prompts": [
       "core/metrics"
     ],
