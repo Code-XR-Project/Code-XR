@@ -44,11 +44,14 @@ icu_collator = "2.4.1"
 icu_locale_core = "2.4.0"
 # The menu's accelerators are checked with the parser tauri::menu uses (muda, the version tauri pins) (#487).
 muda = { version = "0.22.1", default-features = false }
+# R10 (#488): the Electron build's localStorage (Chromium's LevelDB), read from a copy in memory.
+rusty-leveldb = { version = "4.0.2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Case-only renames (file index, as Node's lstat) and the default locale (#496).
 # Message boxes with any number of buttons: TaskDialogIndirect, looked up at run time (#487).
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
+# R10 (#488): the Electron build's secret key, unprotected with DPAPI.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
 
 # Screen capture is checked through ScreenCaptureStarting (#487), the versions wry uses.
 webview2-com = "0.39.1"
@@ -59,6 +62,9 @@ windows-core = "0.62.2"
 gtk = "0.19.0"
 # The scene view's media stream setting, for getDisplayMedia (#487), the version wry uses.
 webkit2gtk = "3.1.0"
+# R10 (#488): the Electron build's secret key in the Secret Service or KWallet (the versions keyring uses).
+dbus = "0.9.12"
+dbus-secret-service = { version = "4.2.0", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Message boxes (#487): NSAlert, with the objc2 versions tauri already uses.

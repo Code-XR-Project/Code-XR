@@ -731,11 +731,18 @@ export const nativeTheme = new TauriNativeTheme();
  * random 256-bit key in the keyring (keyring crate: Keychain, Credential
  * Manager, Secret Service), handed to the sidecar once at start-up; strings
  * are sealed with AES-256-GCM. Electron's own ciphertexts (Chromium OSCrypt)
- * are not readable here: R10 migrates them.
+ * are not readable here: they are sealed again once, at the first start
+ * (profileMigration.ts, #488).
  */
 const CIPHER_PREFIX = Buffer.from('cxr1');
 let masterKey: Buffer | null = null;
 let keyringBackend = 'basic_text';
+let keyringError = 'the core did not answer';
+
+/** Why there is no secret store (the keyring's error), for the profile migration's message. */
+export function keyringProblem(): string {
+    return keyringError;
+}
 
 export const safeStorage = {
     isEncryptionAvailable: (): boolean => masterKey !== null,
@@ -754,7 +761,7 @@ export const safeStorage = {
             throw new Error('Decryption is not available: no OS keyring.');
         }
         if (sealed.length < 32 || !sealed.subarray(0, 4).equals(CIPHER_PREFIX)) {
-            throw new Error('Not a Code-XR (Tauri) ciphertext: secrets saved by the Electron build are migrated in R10.');
+            throw new Error('Not a Code-XR (Tauri) ciphertext: secrets saved by the Electron build are sealed again at the first start (#488).');
         }
         const iv = sealed.subarray(4, 16);
         const tag = sealed.subarray(16, 32);
@@ -776,7 +783,8 @@ export async function initTauriHost(): Promise<void> {
             }
         }
     } catch (error) {
-        console.warn(`[code-xr-ide] No OS keyring, so no secret store: ${error instanceof Error ? error.message : String(error)}`);
+        keyringError = error instanceof Error ? error.message : String(error);
+        console.warn(`[code-xr-ide] No OS keyring, so no secret store: ${keyringError}`);
     }
 }
 

@@ -20,6 +20,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::assets;
 use crate::message_box::{self, MessageBox};
+use crate::migration::{self, Migration};
 use crate::native::Native;
 use crate::scene::{self, Scenes};
 use crate::sidecar::Sidecar;
@@ -229,6 +230,13 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
         }
         "secrets.masterKey" => master_key(),
+        // #488: the profile migration's marker, and the key Electron's safeStorage used.
+        "migration.get" => Ok(app.try_state::<Arc<Migration>>().map(|migration| migration.get()).unwrap_or(Value::Null)),
+        "migration.record" => match app.try_state::<Arc<Migration>>() {
+            Some(migration) => migration.record(required(params, "step")?, params.get("value").cloned().unwrap_or(Value::Null)).map(|()| Value::Null),
+            None => Err("the migration has not started".to_string()),
+        },
+        "migration.electronSecretKey" => migration::electron_secret_key(&crate::native::user_data_dir()),
         "menu.set" => crate::menu::set(app, params),
         "app.exit" => {
             let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
@@ -350,6 +358,11 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
                 }
             }
             if payload.event() == PageLoadEvent::Finished && assets::is_app_url(payload.url()) {
+                if webview.label() == MAIN_WINDOW {
+                    if let Some(migration) = webview.try_state::<Arc<Migration>>() {
+                        migration.main_page_loaded();
+                    }
+                }
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
                 if show && !webview.is_visible().unwrap_or(true) {
                     let _ = webview.show();
@@ -362,6 +375,10 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         });
     if let Some(icon) = window_icon(shell) {
         builder = builder.icon(icon).map_err(|error| error.to_string())?;
+    }
+    // #488: the Electron build's localStorage, on the main window's first page (migration.rs).
+    if let Some(script) = migration_script(app, &spec.label) {
+        builder = builder.initialization_script(script);
     }
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
@@ -450,6 +467,14 @@ fn save_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
 pub(crate) fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     let spec = MessageBox::from_params(params)?;
     Ok(message_box::show(app, parent_dialog(app, params), spec)?.to_json())
+}
+
+/// The carried-over localStorage, for the main window while that move is pending.
+fn migration_script(app: &AppHandle, label: &str) -> Option<String> {
+    if label != MAIN_WINDOW {
+        return None;
+    }
+    app.try_state::<Arc<Migration>>().and_then(|migration| migration.main_window_script())
 }
 
 /// The secret store's key: 32 random bytes kept in the OS keyring, created on first use.

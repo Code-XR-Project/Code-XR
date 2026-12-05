@@ -3,7 +3,8 @@ import { writeProtocolLine } from './stdio.ts';
 import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
 import fs from 'node:fs';
-import { app, attachCore, handleInvoke, handleMenuClick, handlePermissionRequest, handleSceneMessage, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
+import { app, attachCore, coreRequest, dialog, handleInvoke, handleMenuClick, handlePermissionRequest, handleSceneMessage, handleWindowEvent, initTauriHost, keyringProblem, openIpc, safeStorage, TauriBrowserWindow } from './tauriHost.ts';
+import { migrateSecrets, secretsNoticeBox, type SecretsMigrationHost, type SecretsNotice } from './profileMigration.ts';
 import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
 import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
 import { useRealNodeRuntime } from '../main/nodeRuntime.ts';
@@ -97,6 +98,29 @@ const cacheDir = process.env['CODEXR_CACHE_DIR'] ?? null;
 delete process.env['CODEXR_CACHE_DIR'];
 delete process.env['NODE_COMPILE_CACHE'];
 
+/** #488: the profile migration's secrets step, over the core and the Tauri cipher. */
+const migrationHost: SecretsMigrationHost = {
+    platform: process.platform,
+    readMarker: async () => {
+        const marker = await coreRequest('migration.get');
+        return marker && typeof marker === 'object' ? (marker as Record<string, unknown>) : {};
+    },
+    record: async (step, value) => {
+        await coreRequest('migration.record', { step, value });
+    },
+    electronSecret: async () => {
+        const answer = (await coreRequest('migration.electronSecretKey')) as { secret?: unknown; source?: unknown } | null;
+        if (!answer || typeof answer.secret !== 'string') {
+            throw new Error('the core gave no key');
+        }
+        log.info(`The Electron build's secret key was read from ${String(answer.source)}.`);
+        return Buffer.from(answer.secret, 'base64');
+    },
+    canSeal: () => safeStorage.isEncryptionAvailable(),
+    seal: (plain) => safeStorage.encryptString(plain),
+    keyringProblem,
+};
+
 /** The core opens the window in the language decided last time (src-tauri/src/locale.rs): keep it current. */
 function rememberLocale(locale: Locale): void {
     if (!cacheDir || isBench) {
@@ -129,6 +153,9 @@ async function main(): Promise<void> {
     const webviewOrigins = await startWebviewServing(wantsLoopbackWebviews(process.platform, process.env), (message) => log.warn(message));
     const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS, frameSources: webviewFrameSources(webviewOrigins) });
     const [loadedUrl] = await Promise.all([win.attach(csp), initTauriHost()]);
+    // #488: before any vault is read (startServices), the Electron build's sealed secrets move to the
+    // keyring once; not in a benchmark or smoke run, which the core does not migrate either.
+    const secretsNotice: SecretsNotice | null = isBench || argv.includes(SMOKE_FLAG) ? null : await migrateSecrets(app.getPath('userData'), migrationHost, (message) => log.warn(message));
     app.on('will-quit', stopServices);
     app.on('window-all-closed', () => app.quit());
 
@@ -148,6 +175,10 @@ async function main(): Promise<void> {
     log.info(`Window loaded from ${win.webContents.getURL()} (Tauri).`);
     // The shared boot is typed against the seam's Electron types; tauriHost implements the subset it uses.
     await afterFirstWindow(win as unknown as BrowserWindow, services, bootOptions);
+    if (secretsNotice) {
+        // Asked once (the marker records it): which keys to enter again, and why.
+        void dialog.showMessageBox(win, secretsNoticeBox(secretsNotice)).catch((error: unknown) => log.warn(`The saved-keys message was not shown: ${String(error)}`));
+    }
 }
 
 main().catch((error: unknown) => {

@@ -76,6 +76,16 @@ export const en = {
     'menu.about': 'About Code-XR IDE',
 
     // Native dialogs (main process).
+    // #488: the one-time move from the Electron build's profile (src/sidecar/profileMigration.ts).
+    'profileMigration.title': 'Saved keys',
+    'profileMigration.unreadableMessage': 'Some saved keys could not be carried over from the previous version',
+    'profileMigration.unreadableDetail': 'These keys were sealed by the previous (Electron) version of Code-XR IDE and could not be read here ({reason}). Enter them again where you first set them:\n\n{list}\n\nThe previous files are kept beside the new ones, ending in .electron-backup.',
+    'profileMigration.noKeyringMessage': 'Your saved keys could not be carried over yet',
+    'profileMigration.noKeyringDetail': 'This version keeps saved keys in the OS keyring, and none is available ({reason}). The keys saved by the previous version are left as they are and are moved once a keyring is available; until then, keys you enter are kept for this session only.',
+    'profileMigration.vault.agents': 'IDE agents: provider API keys (Agents view)',
+    'profileMigration.vault.agentKeys': 'Coding agents: API keys (agent sign-in)',
+    'profileMigration.vault.localModels': 'Local models: API keys (Agents view)',
+    'profileMigration.vault.extensions': 'Extensions: stored secrets (each extension asks again)',
     'dialog.ok': 'OK',
     'dialog.cancel': 'Cancel',
     'dialog.openFolder': 'Open Folder',

@@ -20,6 +20,7 @@ mod ignore_rules;
 mod jsregex;
 mod locale;
 mod menu;
+mod migration;
 mod message_box;
 mod native;
 #[cfg(test)]
@@ -275,6 +276,11 @@ fn main() {
                 // #485: the workspace and terminal channels, answered by the core (native.rs).
                 let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
                 app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, args.iter().any(|arg| arg == "--codexr-bench"))));
+                // #488: what the Electron build left in the profile, moved once (before the sidecar
+                // can ask about it); never in a benchmark run (or a smoke run, until it moves here
+                // in R11), as on Electron.
+                let migrate = !args.iter().any(|arg| arg == "--codexr-bench" || arg == "--codexr-smoke");
+                app.manage(Arc::new(migration::Migration::start(&native::user_data_dir(), migrate)));
                 // The sidecar boots while the window's web processes start and the page
                 // loads: its policy and its IPC answers are awaited, never failed (host.rs,
                 // src/sidecar/index.ts).
