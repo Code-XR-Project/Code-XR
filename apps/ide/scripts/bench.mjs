@@ -182,7 +182,8 @@ async function oneRun(index) {
         }
         throw error;
     });
-    const readyMs = performance.now() - started;
+    // The page's own diagnostics (frame rate, timers) ran before it reported: not part of the start-up.
+    const readyMs = performance.now() - started - (report.diagnosticsMs ?? 0);
     const startupCpuMs = sum(treeOf(child.pid, preexisting), 'cpuMs');
     await sleep(SETTLE_MS);
     const settled = treeOf(child.pid, preexisting);

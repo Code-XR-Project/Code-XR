@@ -47,6 +47,8 @@ export interface BenchReport {
     /** Animation frames the page got in one second after the run, and the mean delay of a zero-delay timer: an engine that throttles the page shows it here. */
     readonly framesPerSecond?: number;
     readonly timerDelayMs?: number;
+    /** Time those measurements took before the report was sent: the bench takes it off its spawn-to-usable time. */
+    readonly diagnosticsMs?: number;
 }
 
 export interface AppInfo {

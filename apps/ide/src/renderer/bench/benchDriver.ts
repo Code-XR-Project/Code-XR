@@ -45,10 +45,12 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     hooks.toggleTerminal();
     const terminalReadyMs = await step('terminal', () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')]
         .some((row) => (row.textContent ?? '').trim().length > 0));
+    const diagnosticsStarted = performance.now();
     const framesPerSecond = await countFrames(1000);
     const timerDelayMs = await timerDelay(20);
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs };
-    await hooks.api.app.benchReport(report);
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, diagnosticsMs: 0 };
+    const withDiagnostics: BenchReport = { ...report, diagnosticsMs: Math.round(performance.now() - diagnosticsStarted) };
+    await hooks.api.app.benchReport(withDiagnostics);
 }
 
 function waitFor(ready: () => boolean): Promise<boolean> {
