@@ -207,6 +207,20 @@ Separate jobs on separate runners disagreed by up to 2x from one run to the next
 
 Reading: the skeleton is slower once warm on all three (+21 % Windows, +47 % Linux, +189 % macOS) and starts faster from cold on Linux and macOS. Memory is within 6 % on Linux and macOS and 22 % higher on Windows, where WebView2 runs 11 processes against Electron's 7. Most of the warm gap is inside the page (the explorer, Monaco and xterm steps), where Tauri pays a JSON hop to the sidecar per IPC call and, on Linux and macOS, JavaScriptCore instead of V8. macOS is bimodal (2.5 s in one run, 6-8 s in the next on the same build) and is being chased: the window was hidden while its page loaded, which WebKit treats as a background page.
 
+Where the macOS time goes (commit 22c3204d, one Tauri launch traced with `CODEXR_IPC_TRACE=1`, `benchCompare.mjs --trace-tauri`). That run's runner was fast (Electron 855 ms warm, Tauri 2,544 ms); the traced warm launch reached usable at 2.4 s:
+
+| Since launch | Step |
+|---|---|
+| 0-213 ms | Rust core up, sidecar spawned, main window and its WKWebView built |
+| 260 ms | the sidecar's policy received (nothing waits on the sidecar after this) |
+| 1,246 ms | WebKit asks for `/index.html`: about 1 s of WebKit's own process launch (WebContent, Networking, GPU) with nothing of ours in between |
+| 1,246-1,525 ms | the entry bundle parsed and run before the first IPC call (about 270 ms) |
+| 1,525-1,632 ms | the 40-odd start-up IPC calls, each answered within 1-2 ms (the round trip is 1-2 ms against Electron's 0.3, not the gap) |
+| 1,625-1,987 ms | the Monaco chunks served at once, then about 360 ms of JavaScriptCore compiling them before the file is read |
+| 2,290 ms | terminal created; usable |
+
+So the gap is (1) WebKit's process launch, about 1 s on the virtual M1, before any of the app's code runs, and (2) JavaScriptCore compiling the bundles on every launch, where Electron's V8 keeps a code cache across launches. Neither is in the IPC path or the sidecar. The earlier 6 s runs were the same shape on a slower runner (explorer at 1.5-2 s). What follows from it: start-up work the page does before the explorer (the entry bundle) and before the editor (Monaco's chunks) costs about 2-3x more on JavaScriptCore than on V8, so shrinking what loads at start is the lever on Linux and macOS, and it helps Electron too.
+
 ## 9. Scene view (R5 #483)
 
 State on 4 Dec 2026: on the Tauri build the analysis scene opens beside the code as on Electron. Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL, a two-file project, screenshots in the project files `ide-tauri/screenshots/r5-*.png`): the folder's automatic XR analysis opens the scene in the right slot; it follows a window resize and zen mode, hides while the welcome dialog is over it and comes back after; the close button removes it and a new analysis (File, XR) opens a second one on another port; a drill-down card's *Open in editor* opens `app.py` in Monaco through the scene bridge; saving a file updates the scene live; scene text renders with the vendored font.
