@@ -5,6 +5,15 @@ name: IDE installers
 #   Windows  NSIS installer (.exe)
 #   macOS    .dmg (Apple silicon; the runner's architecture)
 #
+# Twice while the desktop shell moves from Electron to Tauri 2 (epic #477):
+#   installers        electron-builder (apps/ide/electron-builder.config.cjs), as since #20
+#   tauri-installers  the Tauri bundler (R12 #490: apps/ide/scripts/tauriBundle.mjs), the same
+#                     four formats with the Node runtime and the Code-XR resources inside, the
+#                     WebView2 bootstrapper in the NSIS installer; each is installed into a
+#                     scratch folder and smoke-tested there without CODEXR_NODE, and its sizes
+#                     are measured (scripts/benchSizes.mjs). Names end in -tauri.
+# R13 (#491) removes the Electron job.
+#
 # A tag `ide-vX.Y.Z` (matching apps/ide/package.json's version) builds them
 # and attaches them to a DRAFT GitHub release, which the maintainer reviews
 # and publishes by hand: nothing reaches users from here on its own. A pull
@@ -27,8 +36,12 @@ on:
       - ide
     paths:
       - '.github/workflows/ide-release.yml'
+      - '.github/actions/ide-tauri-installers/**'
       - 'apps/ide/electron-builder.config.cjs'
       - 'apps/ide/package.json'
+      - 'apps/ide/src-tauri/tauri.conf.json'
+      - 'apps/ide/scripts/tauriBundle.mjs'
+      - 'apps/ide/scripts/bundledNode.mjs'
   workflow_dispatch:
 
 permissions:
@@ -96,9 +109,63 @@ jobs:
             apps/ide/release/*.exe
             apps/ide/release/*.dmg
 
+  tauri-installers:
+    name: tauri installers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: The tag matches the IDE's version
+        if: startsWith(github.ref, 'refs/tags/ide-v')
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/ide/package.json').version")
+          if [ "ide-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match apps/ide/package.json version $version" >&2
+            exit 1
+          fi
+
+      # Build, install into a scratch folder, smoke the installed IDE, measure.
+      - name: Tauri installers
+        uses: ./.github/actions/ide-tauri-installers
+
+      - name: Keep the installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-xr-ide-tauri-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            apps/ide/release-tauri/*.AppImage
+            apps/ide/release-tauri/*.deb
+            apps/ide/release-tauri/*.exe
+            apps/ide/release-tauri/*.dmg
+
+      - name: Keep the sizes
+        uses: actions/upload-artifact@v4
+        with:
+          name: sizes-tauri-${{ runner.os }}
+          path: apps/ide/release-tauri-sizes-*.json
+
   draft-release:
     name: draft release
-    needs: installers
+    needs: [installers, tauri-installers]
     if: startsWith(github.ref, 'refs/tags/ide-v')
     runs-on: ubuntu-latest
     permissions:
@@ -108,6 +175,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: installers
+          pattern: code-xr-ide-*
           merge-multiple: true
 
       - name: Create the draft release
@@ -118,4 +186,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --draft \
             --title "Code-XR IDE ${GITHUB_REF_NAME#ide-v}" \
-            --notes "Installers for the Code-XR IDE. They are not signed: see the IDE README, section Installers, for what each system asks the first time."
+            --notes "Installers for the Code-XR IDE. They are not signed: see the IDE README, section Installers, for what each system asks the first time. Files ending in -tauri are the Tauri build (smaller downloads, same features); the others are the Electron build."
