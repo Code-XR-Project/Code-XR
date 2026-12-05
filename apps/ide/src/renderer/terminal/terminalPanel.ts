@@ -42,6 +42,8 @@ export interface TerminalPanel {
     hasFocus(): boolean;
     /** #286: opens the find widget on the active terminal. */
     find(): void;
+    /** #499: loads xterm.js now (at idle), so the first terminal does not wait for it; starts nothing. */
+    preload(): Promise<void>;
 }
 
 export interface TerminalPanelHooks {
@@ -75,6 +77,15 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
     let activeId: number | null = null;
     let fontSize = 13;
     let loadingView: Promise<typeof XtermModule> | null = null;
+    let firstOpened = false;
+    /** xterm.js and its add-ons, in their own chunk: loaded once, by the first terminal or a preload. */
+    function xterm(): Promise<typeof XtermModule> {
+        loadingView ??= import('./xtermView.ts').then((module) => {
+            startupMark('terminal-modules-loaded');
+            return module;
+        });
+        return loadingView;
+    }
     let profiles: TerminalProfileList = { profiles: [], defaultProfileId: null };
     const tabs = new Map<number, TerminalTab>();
     // Output that arrived before `create` resolved in this page (the two travel separately).
@@ -214,14 +225,11 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
      */
     async function openTerminal(create: (cols: number, rows: number) => Promise<TerminalCreated>, task: string | null): Promise<number | null> {
         show(false);
-        if (!loadingView) {
+        if (!firstOpened) {
+            firstOpened = true;
             startupMark('terminal-requested');
-            loadingView = import('./xtermView.ts').then((module) => {
-                startupMark('terminal-modules-loaded');
-                return module;
-            });
         }
-        const [{ createXtermView }, os] = await Promise.all([loadingView, platform]);
+        const [{ createXtermView }, os] = await Promise.all([xterm(), platform]);
         const host = el('div', { className: 'terminal-host' });
         body.append(host);
         let id: number | null = null;
@@ -449,6 +457,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         hide,
         newTerminal,
         runTask: (label, start) => openTerminal(start, label),
+        preload: () => xterm().then(() => undefined),
         setFontSize(size: number): void {
             if (size === fontSize) {
                 return;

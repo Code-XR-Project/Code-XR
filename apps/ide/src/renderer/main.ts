@@ -60,6 +60,7 @@ import { parseSession, serializeSession, sessionKey } from './editor/tabsModel.t
 import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
 import { startBenchIfRequested } from './bench/benchDriver.ts';
+import { afterIdle } from './startup/idle.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
@@ -78,6 +79,8 @@ import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
+/** #499: how long the window stays quiet after its first paint before the editor's and the terminal's chunks load. */
+const WARM_UP_DELAY_MS = 200;
 import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
 
 startupMark('modules-evaluated');
@@ -138,15 +141,29 @@ const outlineView = createOutlineView(workbench.outlineView, {
 });
 let outline: OutlineController | null = null;
 let outlineLanguage: string | null = null;
+/**
+ * The editor's modules (Monaco and what drives it), in their own chunks: loaded once, by the
+ * first file opened or (#499) at idle after start-up. Loading creates no editor, model or
+ * worker: those come with the editor group (`editorGroup`) and the first file.
+ */
+function loadEditorModules() {
+    const loading = Promise.all([
+        import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
+        import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
+    ]);
+    void loading.then(() => startupMark('editor-modules-loaded'), () => undefined);
+    return loading;
+}
+let editorModulesLoading: ReturnType<typeof loadEditorModules> | null = null;
+function editorModules(): ReturnType<typeof loadEditorModules> {
+    editorModulesLoading ??= loadEditorModules();
+    return editorModulesLoading;
+}
 function editorGroup(): Promise<EditorGroup> {
     if (!editorsLoading) {
         startupMark('editor-requested');
     }
-    editorsLoading ??= Promise.all([
-        import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
-        import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
-    ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
-        startupMark('editor-modules-loaded');
+    editorsLoading ??= editorModules().then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -1564,6 +1581,17 @@ function notifyPython(status: PythonEnvStatus): void {
         notifications.notify('warning', status.message, { detail: status.detail });
     }
 }
+
+// #499: what the first file and the first terminal need is loaded once the explorer is on screen and
+// the page is idle, so neither waits for its chunks to be compiled (hundreds of milliseconds on
+// JavaScriptCore, which keeps no code cache across launches). Nothing is created: no editor, model,
+// worker, language client or terminal starts before it is asked for.
+void explorerListed
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => editorModules())
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => terminal.preload())
+    .catch((error: unknown) => console.warn(`[code-xr-ide] Loading the editor and the terminal ahead failed: ${String(error)}`));
 
 // scripts/bench.mjs: a benchmark run (`--codexr-bench`) times a session start from here; a normal window does nothing.
 startBenchIfRequested({ api, toggleTerminal: () => terminal.toggle() });
