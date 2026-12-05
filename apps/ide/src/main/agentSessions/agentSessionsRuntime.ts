@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
+import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -307,6 +307,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         probeDir: path.join(dir, 'probe'),
         homeDir: os.homedir(),
         terminalEnv: { ...terminalEnvironment(process.env), CI: '1', NO_COLOR: '1', GIT_PAGER: 'cat', PAGER: 'cat' },
+        // O22 (#524): the core kills what agents ran if this process dies.
+        agentProcesses,
         log: (line) => log.info(`[agent] ${line}`),
     });
 

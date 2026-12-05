@@ -24,6 +24,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
 
+use crate::agent_processes::AgentProcesses;
 use crate::host;
 
 type Pending = HashMap<u64, oneshot::Sender<Result<Value, String>>>;
@@ -91,12 +92,16 @@ pub struct Sidecar {
     /// #506: the sidecar's last stderr lines that did not come from its logger (a crash before
     /// the log file opened, Node's own fatal errors), appended to the log file if it dies.
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
+    /// O22 (#524): the commands agents ran, killed if the sidecar dies or the app exits.
+    pub agent_processes: AgentProcesses,
 }
 
 /// How many of the sidecar's last stderr lines are kept for its log (#506).
 const STDERR_TAIL_LINES: usize = 60;
 /// The sidecar logger's prefix (src/main/log.ts): those lines are in the log file already.
 const LOGGER_PREFIX: &str = "[code-xr-ide]";
+/// How long agents' commands get to end on SIGTERM before SIGKILL (O22, #524).
+const AGENT_PROCESS_GRACE: Duration = Duration::from_millis(1500);
 /// The log file's name in the log folder (src/main/logFile.ts `LOG_FILE_NAME`).
 pub const LOG_FILE_NAME: &str = "sidecar.log";
 
@@ -157,6 +162,15 @@ impl Sidecar {
             log_file: Mutex::new(None),
             interactive: AtomicBool::new(true),
             stderr_tail: Arc::new(Mutex::new(VecDeque::new())),
+            agent_processes: AgentProcesses::new(),
+        }
+    }
+
+    /// O22 (#524): kills the commands agents ran that the sidecar did not stop (it died, or ran out of time).
+    pub fn kill_agent_processes(&self) {
+        let killed = self.agent_processes.kill_all(AGENT_PROCESS_GRACE);
+        if killed > 0 {
+            eprintln!("[codexr-ide] Stopped {killed} command(s) coding agents left running.");
         }
     }
 
@@ -306,6 +320,8 @@ impl Sidecar {
                         }
                         if !this.is_exiting() {
                             eprintln!("[codexr-ide] The Node sidecar exited unexpectedly ({status}).");
+                            // O22 (#524): before the dialog, which may stay up a long time: no dev server outlives the sidecar.
+                            this.kill_agent_processes();
                             let status = status.to_string();
                             // #506: what it printed outside its logger (a crash before the log file opened) goes to the log too.
                             let _ = stderr_done.recv_timeout(Duration::from_millis(500));

@@ -113,6 +113,11 @@ fn required<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
     str_param(params, key).ok_or_else(|| format!("missing {key}"))
 }
 
+/// A process id parameter (`pid`), as the sidecar sends it.
+fn pid_param(params: &Value) -> Result<u32, String> {
+    params.get("pid").and_then(Value::as_u64).and_then(|pid| u32::try_from(pid).ok()).ok_or_else(|| "missing pid".to_string())
+}
+
 /// A window by label. Not `get_webview_window`: a window with the scene view beside
 /// its page holds two webviews, and Tauri no longer sees it as a webview window (#483).
 fn window_of(app: &AppHandle, params: &Value) -> Result<Window, String> {
@@ -139,8 +144,19 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
 /// a program must reach the pty in the order it was sent; on threads of their own, a line
 /// and its Enter could swap (#489). Both only queue for the pty's writer or set its size.
 /// `host.ipc.open` (#499): after the `host.workspace.set` sent before it, so a page's folder calls find the folder.
+/// `host.agentProcess.track` / `untrack` (O22, #524): an untrack must never overtake its track; both only
+/// update a set (and on Windows assign the process to a job), so they never block.
 pub fn runs_in_order(method: &str) -> bool {
-    matches!(method, "host.scene.setBounds" | "host.workspace.set" | "host.ipc.open" | "host.terminal.input" | "host.terminal.resize")
+    matches!(
+        method,
+        "host.scene.setBounds"
+            | "host.workspace.set"
+            | "host.ipc.open"
+            | "host.terminal.input"
+            | "host.terminal.resize"
+            | "host.agentProcess.track"
+            | "host.agentProcess.untrack"
+    )
 }
 
 /// The host requests that may block (they wait for the event loop) but must still
@@ -240,6 +256,12 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(crate::theme::set(app, theme))
         }
         "secrets.masterKey" => master_key(),
+        // O22 (#524): the commands coding agents run, killed if the sidecar dies (agent_processes.rs).
+        "agentProcess.track" => sidecar.agent_processes.track(pid_param(params)?).map(|()| Value::Null),
+        "agentProcess.untrack" => {
+            sidecar.agent_processes.untrack(pid_param(params)?);
+            Ok(Value::Null)
+        }
         // #488: the profile migration's marker, and the key the earlier builds' secret store used.
         "migration.get" => Ok(app.try_state::<Arc<Migration>>().map(|migration| migration.get()).unwrap_or(Value::Null)),
         "migration.record" => match app.try_state::<Arc<Migration>>() {

@@ -78,7 +78,7 @@ import {
     type RemoteControlReply,
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
-import { AgentTerminals } from './agentTerminals.ts';
+import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
 import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '../worktrees/worktreeManager.ts';
 import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
@@ -182,6 +182,8 @@ export interface AgentSessionServiceOptions {
     readonly homeDir: string;
     /** The environment of the commands agents run in terminals. */
     readonly terminalEnv: Readonly<Record<string, string>>;
+    /** O22 (#524): where the commands agents run are reported, so the Rust core kills them if this process dies. */
+    readonly agentProcesses?: AgentProcessRegistry;
     readonly platform?: NodeJS.Platform;
     readonly log?: (line: string) => void;
     readonly now?: () => string;
@@ -1481,10 +1483,9 @@ export class AgentSessionService {
     /** The app quits: every agent stops and every chat is written. */
     async stopAll(): Promise<void> {
         this.stopped = true;
-        for (const live of this.live.values()) {
-            this.stopAgent(live);
-        }
-        await this.options.store.flush();
+        // O22 (#524): the commands agents ran end with them: their process groups are waited for (SIGKILL after a grace).
+        const stopped = [...this.live.values()].map((live) => this.stopAgent(live));
+        await Promise.all([this.options.store.flush(), ...stopped]);
     }
 
     // ---- Internals ------------------------------------------------------------
@@ -1644,11 +1645,12 @@ export class AgentSessionService {
             root: workRoot,
             env: this.options.terminalEnv,
             isInside: (root, candidate) => isSameOrInside(root, candidate, this.platform),
+            ...(this.options.agentProcesses ? { processes: this.options.agentProcesses } : {}),
             events: { onOutput: (terminalId, chunk, exitCode, truncated) => this.queueTerminalOutput(live, terminalId, chunk, exitCode, truncated) },
         });
         const connection = this.connectAgent(resolution.launch, workRoot, this.handlersFor(live, terminals));
         connection.onClose((error) => {
-            terminals.disposeAll();
+            void terminals.disposeAll();
             if (live.agent?.connection === connection) {
                 live.agent = null;
                 this.cancelPermissions(live);
@@ -1744,7 +1746,7 @@ export class AgentSessionService {
             killTerminal: (params) => terminals.kill(params.terminalId),
             releaseTerminal: (params) => {
                 this.flushTerminalOutput(live);
-                terminals.release(params.terminalId);
+                void terminals.release(params.terminalId);
             },
         };
     }
@@ -2045,7 +2047,8 @@ export class AgentSessionService {
         }
     }
 
-    private stopAgent(live: Live): void {
+    /** Stops the chat's agent; resolves once the commands it ran are gone. */
+    private stopAgent(live: Live): Promise<void> {
         this.cancelPermissions(live);
         const agent = live.agent;
         live.agent = null;
@@ -2054,12 +2057,13 @@ export class AgentSessionService {
             this.endRemoteControl(live);
         }
         agent?.connection.close();
-        agent?.terminals.disposeAll();
+        const commands = agent?.terminals.disposeAll() ?? Promise.resolve();
         if (live.terminalTimer) {
             clearTimeout(live.terminalTimer);
             live.terminalTimer = null;
         }
         live.terminalBuffer.clear();
+        return commands;
     }
 }
 

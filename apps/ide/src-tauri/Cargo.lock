@@ -593,6 +593,7 @@ dependencies = [
  "icu_collator",
  "icu_locale_core",
  "keyring",
+ "libc",
  "muda",
  "notify",
  "objc2",
