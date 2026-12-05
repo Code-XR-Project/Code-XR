@@ -8,6 +8,7 @@ One night of audit and implementation on the Code-XR IDE (5 December 2026), all 
 2. **Batch 1** (O1 to O17, #503 to #519): bugs and polish found by the audit. Eight agents in isolated worktrees, integrated on one branch, gated together.
 3. **Batch 2** (O18 to O26, #520 to #528): new agent features the audit left over.
 4. **Batch 3** (O27 to O32, #530 to #535): agent board, chat fork, layout safety, UI never blocking on the sidecar, macOS start-up, accessibility checks.
+5. **Batch 4** (O33 to O35, #536 to #538): VS Code parity, a bug sweep of batches 2 and 3 (the board follows session events instead of polling), chat search and Markdown export.
 
 Each batch was gated before pushing: IDE `npm test`, extension `test:unit`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`.
 
@@ -23,6 +24,19 @@ New host-neutral modules in `apps/vscode-extension/src/core`, consumed by the ID
 | `core/metrics` (function delta) | #520 | Per-function metric delta between two snapshots |
 
 The Agent Flow "Open in editor" action (#526) lives in the shared scene template, so it works in both hosts.
+
+## VS Code parity (#536)
+
+The extension has no agent chat, so its "Ask agent" drafts open in an untitled Markdown editor and are copied to the clipboard.
+
+| Feature | Core module | VS Code |
+|---|---|---|
+| #514 Ask agent | core/agent-prompts | CodeLens, Problems quick fix, editor menu, top-hotspot command |
+| #528 Prompt library | core/agent-prompts | `codeXR.agents.insertLibraryPrompt` and an AI AGENTS row |
+| #526 Agent Flow "Open in editor" | shared template | already worked (editorNavigation.ts) |
+| #520, #527 turn deltas and "Ask to simplify" | core/metrics | not ported: the extension has no agent turns to compare |
+| #521 per-hunk review | core/agent-review | not ported: needs per-turn snapshots and a review UI |
+| #530 agent board | core/agent-board | not ported: no live chat sessions in the extension |
 
 ## Decisions worth knowing
 
