@@ -2,6 +2,8 @@ import { t } from '../shared/i18n/i18n.ts';
 import type { CodeXRApi, DirEntry, WorkspaceInfo } from '../shared/api.ts';
 import { el, fileIcon, icon } from './dom.ts';
 import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
+import { treeKeyAction } from './treeKeyModel.ts';
+import { treeKeyRow } from './treeKeyboard.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -326,20 +328,24 @@ export function createExplorer(
         if (!row || !node) {
             return;
         }
+        // #525: the arrows, Home and End follow the shared tree model.
         const rows = visibleRows();
-        const index = rows.indexOf(row);
-        const move = (target: HTMLElement | undefined): void => { if (target) { focusRow(target); } };
+        const action = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+            ? null
+            : treeKeyAction(event.key, rows.map(treeKeyRow), rows.indexOf(row));
+        if (action) {
+            event.preventDefault();
+            const subject = rows[action.index];
+            const subjectNode = subject ? nodes.get(subject) : undefined;
+            if (action.kind === 'focus' && subject) {
+                focusRow(subject);
+                subject.scrollIntoView({ block: 'nearest' });
+            } else if (subjectNode) {
+                void toggle(subjectNode, action.kind === 'expand');
+            }
+            return;
+        }
         switch (event.key) {
-            case 'ArrowDown': move(rows[index + 1]); break;
-            case 'ArrowUp': move(rows[index - 1]); break;
-            case 'Home': move(rows[0]); break;
-            case 'End': move(rows[rows.length - 1]); break;
-            case 'ArrowRight':
-                if (node.entry.kind === 'directory' && !node.expanded) { void toggle(node, true); } else if (node.expanded) { move(rows[index + 1]); }
-                break;
-            case 'ArrowLeft':
-                if (node.expanded) { void toggle(node, false); } else { move(row.parentElement?.parentElement?.closest('li')?.querySelector<HTMLElement>(':scope > [role="treeitem"]') ?? undefined); }
-                break;
             case 'Enter':
             case ' ':
                 activate(node);
