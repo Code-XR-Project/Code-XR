@@ -18,9 +18,17 @@ const log = channelLog('core');
 export class FunctionMetricsService {
     private readonly python: PythonEnvironmentService;
     private readonly windows = new Map<number, FunctionMetricsTracker>();
+    /** O22 (#524): who hears each new snapshot of a window (the agents' Code-XR MCP server's file). */
+    private readonly snapshotListeners = new Set<(contents: WebContents, snapshot: FunctionMetricsSnapshot | null) => void>();
 
     constructor(python: PythonEnvironmentService) {
         this.python = python;
+    }
+
+    /** O22 (#524): `listener` hears each new snapshot of a window's metrics; returns the function that stops it. */
+    onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsSnapshot | null) => void): () => void {
+        this.snapshotListeners.add(listener);
+        return () => this.snapshotListeners.delete(listener);
     }
 
     snapshot(contents: WebContents): FunctionMetricsSnapshot | null {
@@ -86,6 +94,9 @@ export class FunctionMetricsService {
                     onChange: (snapshot) => {
                         if (!contents.isDestroyed()) {
                             contents.send(IPC_EVENTS.metricsChanged, snapshot);
+                        }
+                        for (const listener of this.snapshotListeners) {
+                            listener(contents, snapshot);
                         }
                     },
                     onLog: (level, message) => log[level](message),

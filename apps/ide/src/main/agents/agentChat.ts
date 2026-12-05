@@ -8,6 +8,7 @@ import { parseArguments } from './providers/anthropic.ts';
 import { ProviderError, type ChatMessage, type ToolCall } from './providers/types.ts';
 import type { ToolCatalog } from './tools/toolCatalog.ts';
 import { clip, type AgentTool, type ToolWorkspace } from './tools/toolTypes.ts';
+import type { FunctionsSnapshot } from './tools/analysisState.ts';
 import type { UsageLedger } from './usageLedger.ts';
 import { addUsage } from '../../shared/usageFormat.ts';
 
@@ -47,6 +48,8 @@ export interface ChatWindow {
     readonly workspace: ToolWorkspace | null;
     /** The static folder of the window's Code-XR analysis (A10). */
     analysisOutput?(): string | null;
+    /** O22 (#524): the window's per-function metrics, for get_functions. */
+    functionMetrics?(): FunctionsSnapshot | null;
     emit(event: AgentChatEvent): void;
 }
 
@@ -436,6 +439,7 @@ export class AgentChat {
                 workspace: window.workspace,
                 signal,
                 ...(window.analysisOutput ? { analysisOutput: window.analysisOutput } : {}),
+                ...(window.functionMetrics ? { functionMetrics: window.functionMetrics } : {}),
                 progress: (output) => {
                     const now = Date.now();
                     if (now - lastProgress >= 200) {

@@ -314,7 +314,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.terminalKill, (event, id) => terminal.kill(event.sender, id));
 
     // The AI agent hub (agents/agentsIpc.ts).
-    registerAgentHandlers(handle, agents, (contents) => core.analysis.outputDirectory(contents));
+    registerAgentHandlers(handle, agents, (contents) => core.analysis.outputDirectory(contents), (contents) => core.metrics.snapshot(contents));
     // Epic #265 (AF1): agent-first chats with ACP agents (agentSessions/agentSessionsIpc.ts).
     registerAgentSessionHandlers(handle, agentSessions);
     // #17: Source Control (git/gitIpc.ts).

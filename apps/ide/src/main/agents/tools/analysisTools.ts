@@ -9,7 +9,7 @@ import type { AgentTool, ToolContext } from './toolTypes.ts';
  * read-only tool, so it never needs an approval.
  */
 
-export { dependenciesReport, evolutionReport, hotspotsReport, metricsReport } from './analysisQueries.ts';
+export { dependenciesReport, evolutionReport, functionsReport, hotspotsReport, metricsReport } from './analysisQueries.ts';
 
 function outputRoot(context: ToolContext): string {
     if (!context.workspace) {
@@ -30,5 +30,6 @@ export const ANALYSIS_TOOLS: readonly AgentTool[] = ANALYSIS_QUERIES.map((query)
     parameters: query.parameters,
     preview: (args) => ({ summary: query.summary(args) }),
     // async, so a missing folder rejects like every other tool failure instead of throwing.
-    run: async (args, context) => query.run(args, outputRoot(context)),
+    // O22 (#524): get_functions reads the window's per-function metrics (the Problems panel's).
+    run: async (args, context) => query.run(args, outputRoot(context), { functions: async () => context.functionMetrics?.() ?? null }),
 }));

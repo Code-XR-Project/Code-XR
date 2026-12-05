@@ -19,6 +19,7 @@ import { AgentSessionService, type WindowPort } from './agentSessionService.ts';
 import { SessionStore } from './sessionStore.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
 import { codexrMcpServerSpec } from './codexrMcpSpec.ts';
+import { McpStateFiles, type FunctionMetricsInput } from './mcpStateFiles.ts';
 import { SessionChanges } from '../checkpoints/sessionChanges.ts';
 import { toTurnMetricDeltaView } from '../analysis/metricDelta.ts';
 import type { AnalysisService } from '../analysis/analysisService.ts';
@@ -84,7 +85,11 @@ export interface AgentSessionsRuntimeOptions {
     /** AF10: the static folder of a window's Code-XR analysis, handed to the agents' Code-XR MCP server. */
     readonly analysisOutput?: (contents: WebContents) => string | null;
     /** AF9: the window's live analysis, measured before and after each turn. */
-    readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'>;
+    readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'> & Partial<Pick<AnalysisService, 'onSceneState'>>;
+    /** O22 (#524): the windows' per-function metrics, written beside the MCP state file for get_functions. */
+    readonly functionMetrics?: {
+        onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsInput | null) => void): () => void;
+    };
     /** #456: reads and stores the user's `agents.claude.remoteControl` setting. Absent (the smoke run), chats never start with it. */
     readonly claudeRemoteControlSetting?: {
         get(): Promise<unknown>;
@@ -171,6 +176,27 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             service.attachMetricDelta(sessionId, turnId, view);
         }
     };
+
+    // O22 (#524): the live analysis state each chat's Code-XR MCP server reads on every call,
+    // so a chat started before the analysis finished (or across a refresh) sees the current one.
+    const mcpState = new McpStateFiles({ dir: path.join(dir, 'mcp-state'), onError: (message) => log.warn(`[agent] ${message}`) });
+    mcpState.reset();
+    options.analysis?.onSceneState?.((folder, state) => {
+        void mcpState.update(folder, state);
+    });
+    /** The folder each window's last function snapshot described (a cleared snapshot names none). */
+    const metricsRoots = new Map<number, string>();
+    options.functionMetrics?.onSnapshot((contents, snapshot) => {
+        const root = snapshot?.root ?? metricsRoots.get(contents.id);
+        if (snapshot) {
+            metricsRoots.set(contents.id, snapshot.root);
+        } else {
+            metricsRoots.delete(contents.id);
+        }
+        if (root) {
+            void mcpState.updateFunctions(root, snapshot);
+        }
+    });
 
     // Agent Flow (#319): every chat is a live trace source of the XR scene.
     const agentFlow = new AgentFlowFeed();
@@ -271,7 +297,9 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             }
             const owner = webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root);
             const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
-            return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, isPackaged: app.isPackaged })];
+            // O22 (#524): until the state file is written, the server falls back to `--analysis`.
+            void mcpState.ensure(root, analysisDir);
+            return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, stateFile: mcpState.stateFile(root), isPackaged: app.isPackaged })];
         },
         // AF12: chats started in a worktree get it here, outside every project.
         worktreeStorageDir: path.join(userData, 'worktrees'),

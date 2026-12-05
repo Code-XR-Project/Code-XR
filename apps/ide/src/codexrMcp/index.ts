@@ -7,7 +7,7 @@ import { createCodexrMcpServer, parseArgs } from './server.ts';
  * `session/new` as a stdio server run by the IDE's own Node, so no system
  * Node is needed:
  *
- *   <the IDE's node> out/codexrMcp/index.cjs --root <project> --analysis <dir>
+ *   <the IDE's node> out/codexrMcp/index.cjs --root <project> --analysis <dir>  [--state <file>]
  *
  * stdout carries the protocol; diagnostics go to stderr only.
  */
