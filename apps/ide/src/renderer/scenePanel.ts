@@ -96,7 +96,10 @@ export function createScenePanel(
         frame = requestAnimationFrame(() => {
             const rect = slot.getBoundingClientRect();
             // O10: the native view stays hidden until its page loaded, so the placeholder shows.
-            const visible = open && !suspended && load.kind === 'loaded' && rect.width > 0 && rect.height > 0;
+            // A timeout reveals it anyway: the page may have loaded without the engine saying so,
+            // and a working scene must never stay hidden behind the placeholder.
+            const revealed = load.kind === 'loaded' || (load.kind === 'failed' && load.state === 'timeout');
+            const visible = open && !suspended && revealed && rect.width > 0 && rect.height > 0;
             api.setSceneBounds(visible ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null)
                 .catch((reason: unknown) => callbacks.onError(`Could not place the scene: ${String(reason)}`));
         });
@@ -242,6 +245,9 @@ export function createScenePanel(
             }, SCENE_PLACEHOLDER_TIMEOUT_MS);
         }
         placeholder.hidden = next.kind === 'loaded';
+        if (next.kind === 'failed' && next.state === 'timeout') {
+            callbacks.onError(t('scene.placeholder.timeoutRevealed'));
+        }
         placeholderText.textContent = scenePlaceholderText(next);
         placeholderActions.hidden = next.kind !== 'failed';
         reload.disabled = false;

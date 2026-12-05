@@ -763,6 +763,7 @@ export const en = {
     'scene.placeholder.loading': 'Loading the scene…',
     'scene.placeholder.failed': 'Scene did not load.',
     'scene.placeholder.timeout': 'Scene did not load: it took too long.',
+    'scene.placeholder.timeoutRevealed': 'The scene took too long to report that it loaded. It is shown anyway; if it stays blank, close the scene and run the analysis again.',
     'scene.placeholder.reload': 'Reload',
     'scene.placeholder.reloadTitle': 'Load the scene again from its server',
     'scene.placeholder.rerun': 'Run again',

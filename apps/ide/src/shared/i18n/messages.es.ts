@@ -766,6 +766,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'scene.placeholder.loading': 'Cargando la escena...',
     'scene.placeholder.failed': 'La escena no se cargó.',
     'scene.placeholder.timeout': 'La escena no se cargó: tardó demasiado.',
+    'scene.placeholder.timeoutRevealed': 'La escena tardó demasiado en avisar de que había cargado. Se muestra de todos modos; si sigue en blanco, cierra la escena y vuelve a ejecutar el análisis.',
     'scene.placeholder.reload': 'Recargar',
     'scene.placeholder.reloadTitle': 'Cargar de nuevo la escena desde su servidor',
     'scene.placeholder.rerun': 'Ejecutar de nuevo',
