@@ -32,6 +32,7 @@ import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
 import { aboutPanel, menuNodes, type MenuTemplateItem } from './menuModel.ts';
 import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './messageBox.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
+import { SHUTDOWN_GRACE_MS, settleWithin } from '../main/shutdown.ts';
 import { WEBVIEW_EVAL_RESULT_CHANNEL, toWebviewEvalResult, webviewEvalScript } from '../shared/webviewEval.ts';
 
 // -- The core connection -------------------------------------------------------
@@ -102,6 +103,12 @@ function readVersion(): string {
     } catch {
         return '0.0.0';
     }
+}
+
+/** What `will-quit` handlers get: `waitUntil` delays the exit until the task settles (capped, O3 #505). */
+export interface QuitEvent {
+    preventDefault(): void;
+    waitUntil(task: Promise<unknown>): void;
 }
 
 type PathName = 'userData' | 'appData' | 'temp' | 'home' | 'logs' | 'sessionData';
@@ -184,12 +191,18 @@ class TauriApp extends EventEmitter {
         }
         this.quitting = true;
         this.emit('before-quit');
-        this.emit('will-quit', { preventDefault: () => {} });
-        // The services stop their children asynchronously: give them a moment.
-        setTimeout(() => {
-            void hostRequest('app.exit', { code }).catch(() => undefined).finally(() => process.exit(code));
-        }, 250).unref();
-        setTimeout(() => process.exit(code), 3000).unref();
+        // O3 (#505): handlers hand their asynchronous shutdown over with `waitUntil`; the core is asked
+        // to end the app once all of it has settled, or after SHUTDOWN_GRACE_MS. The other handlers
+        // still get the moment they always had.
+        const stopping: Promise<unknown>[] = [];
+        const event: QuitEvent = { preventDefault: () => {}, waitUntil: (task) => { stopping.push(task); } };
+        this.emit('will-quit', event);
+        void Promise.all([settleWithin(stopping.map((task) => () => task), SHUTDOWN_GRACE_MS), new Promise((resolve) => setTimeout(resolve, 250))])
+            .then(() => hostRequest('app.exit', { code }))
+            .catch(() => undefined)
+            .finally(() => process.exit(code));
+        // Whatever happens to the request, the process ends.
+        setTimeout(() => process.exit(code), SHUTDOWN_GRACE_MS + 2000).unref();
     }
 
     /** The about panel options: the About item of the macOS application menu shows them (menu.rs). */
