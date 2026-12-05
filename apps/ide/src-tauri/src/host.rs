@@ -321,6 +321,10 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         .visible(spec.show && !HIDE_UNTIL_LOADED)
         // window.codexr, before the page's own scripts (src/bridge, built to out/bridge/index.js).
         .initialization_script(shell.bridge.clone())
+        // #487: the page's own drag and drop (tabs between groups, the explorer), as on Electron.
+        // Tauri's file-drop handler is on by default and, on Windows, takes every drag from
+        // WebView2, so HTML5 drag and drop never reaches the page; the IDE uses none of its events.
+        .disable_drag_drop_handler()
         // Navigation stays inside the app; everything else is refused, as on Electron (hardening.ts).
         // The handler also sees the frames' navigations: extensions' webviews may load their pages (#484).
         .on_navigation(|url| {

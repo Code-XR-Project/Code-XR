@@ -424,6 +424,12 @@ export interface CodeXRApi {
         onProgress(listener: (progress: ProgressEvent) => void): Unsubscribe;
         /** Benchmark run only: hands the renderer's timings to the host, which prints them (scripts/bench.mjs). */
         benchReport(report: BenchReport): Promise<void>;
+        /**
+         * #487: writes text to the OS clipboard through the host, on every engine. A page's
+         * `navigator.clipboard.writeText` needs a permission or a fresh gesture that WebKit
+         * and Chromium grant differently (and is lost after an await).
+         */
+        writeClipboard(text: string): Promise<void>;
     };
     readonly python: {
         /** Checks the environment again (runs Python, never downloads). */
@@ -703,6 +709,7 @@ export const IPC_CHANNELS = {
     appReloadWindow: 'codexr:app:reload-window',
     /** Benchmark run only (`--codexr-bench`): the renderer's timings, printed by the host for scripts/bench.mjs. */
     appBenchReport: 'codexr:app:bench-report',
+    appWriteClipboard: 'codexr:app:write-clipboard',
     workspaceOpenFolder: 'codexr:workspace:open-folder',
     workspaceCurrent: 'codexr:workspace:current',
     workspaceListDirectory: 'codexr:workspace:list-directory',

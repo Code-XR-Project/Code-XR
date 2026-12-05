@@ -139,6 +139,16 @@ export function sceneBridgeConfig(opts = {}) {
     };
 }
 
+/**
+ * #487: the engines the renderer runs on. Electron 45 is Chromium 140 (so is
+ * WebView2's evergreen runtime, or newer); WKWebView and WebKitGTK are WebKit,
+ * so the syntax is lowered and the CSS prefixed (`-webkit-user-select`,
+ * `-webkit-backdrop-filter`...) for Safari 16's WebKit: Electron 45's floor
+ * is macOS 12, whose system WebKit is Safari 16 or newer once updated
+ * (WebKitGTK 2.40 and later are newer still).
+ */
+export const RENDERER_TARGETS = ['chrome140', 'safari16'];
+
 /** @param {{ dev?: boolean }} [opts] */
 export function rendererConfig(opts = {}) {
     return {
@@ -150,7 +160,7 @@ export function rendererConfig(opts = {}) {
         build: {
             outDir: path.join(OUT_DIR, 'renderer'),
             emptyOutDir: true,
-            target: 'chrome140',
+            target: RENDERER_TARGETS,
             sourcemap: false,
         },
         server: { host: '127.0.0.1', port: 5174, strictPort: false },

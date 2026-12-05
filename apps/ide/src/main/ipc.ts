@@ -35,6 +35,9 @@ import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
+/** #487: the largest text a page may put on the clipboard (16 MiB of UTF-16 units). */
+const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
+
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 
 /**
@@ -76,6 +79,14 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         runtime: await shellVersionList(),
         isDevelopment,
     }));
+
+    // #487: the renderer's clipboard writes (copy buttons), the same on every engine.
+    handle(IPC_CHANNELS.appWriteClipboard, (_event, text: unknown) => {
+        if (typeof text !== 'string' || text.length > MAX_CLIPBOARD_TEXT) {
+            throw new Error('Clipboard text must be a string of at most 16 MiB.');
+        }
+        clipboard.writeText(text);
+    });
 
     // scripts/bench.mjs: one line on stdout, only in a benchmark run (a normal window has nothing to report).
     handle(IPC_CHANNELS.appBenchReport, (_event, report: unknown) => {

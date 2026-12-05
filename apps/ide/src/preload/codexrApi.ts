@@ -219,6 +219,7 @@ export function createCodexrApi(ipc: IpcAdapter): CodeXRApi {
             onNotification: (listener: (notification: HostNotification) => void) => ipc.on(IPC_EVENTS.hostNotification, listener),
             onProgress: (listener: (progress: ProgressEvent) => void) => ipc.on(IPC_EVENTS.progress, listener),
             benchReport: (report: BenchReport) => ipc.invoke(IPC_CHANNELS.appBenchReport, { ...report, failures: [...report.failures] }),
+            writeClipboard: (text: string) => ipc.invoke(IPC_CHANNELS.appWriteClipboard, text),
         }),
         python: Object.freeze({
             status: () => ipc.invoke(IPC_CHANNELS.pythonStatus),

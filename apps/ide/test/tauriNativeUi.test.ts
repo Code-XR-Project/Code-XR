@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import { aboutPanel, menuNodes, type MenuTemplateItem } from '../src/sidecar/menuModel.ts';
 import { menuTemplate } from '../src/main/menuTemplate.ts';
 import { menuToggles } from '../src/shared/settings.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ALLOWED_IPC_CHANNELS, IPC_CHANNELS } from '../src/shared/api.ts';
+import { buildContentSecurityPolicy } from '../src/main/security.ts';
+import { autosizeTextarea } from '../src/renderer/fieldSizing.ts';
 import { electronCancelId, messageBoxRequest, messageBoxResult } from '../src/sidecar/messageBox.ts';
 import { RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
@@ -181,5 +186,62 @@ describe('Webview permissions on Tauri (#487)', () => {
         const plain = new tauriHost.WebContentsView();
         plain.webContents.didLoad('http://127.0.0.1:3000/');
         assert.equal(await tauriHost.handlePermissionRequest({ webview: plain.webContents.label, kind: 'display-capture', url: 'http://127.0.0.1:3000/' }), false);
+    });
+});
+
+describe('The renderer on WebKit and WebView2 (#487)', () => {
+    const ide = path.join(import.meta.dirname, '..');
+
+    it('builds for Chromium and for WebKit', () => {
+        const configs = fs.readFileSync(path.join(ide, 'scripts', 'viteConfigs.mjs'), 'utf8');
+        assert.match(configs, /export const RENDERER_TARGETS = \['chrome140', 'safari16'\];/);
+        assert.match(configs, /target: RENDERER_TARGETS,/);
+    });
+
+    it('keeps Tauri from adding nonces to the policy, which would cancel Monaco\'s inline styles', () => {
+        const conf = JSON.parse(fs.readFileSync(path.join(ide, 'src-tauri', 'tauri.conf.json'), 'utf8')) as { app: { security: { csp: unknown; dangerousDisableAssetCspModification: unknown } } };
+        assert.equal(conf.app.security.csp, null);
+        assert.equal(conf.app.security.dangerousDisableAssetCspModification, true);
+        const csp = buildContentSecurityPolicy({ extraConnectSources: ['ipc:', 'http://ipc.localhost'] });
+        assert.match(csp, /style-src 'self' 'unsafe-inline'/);
+        assert.doesNotMatch(csp, /nonce-|sha256-/);
+    });
+
+    it('turns Tauri\'s file-drop handler off, so the page\'s drag and drop works on WebView2', () => {
+        const host = fs.readFileSync(path.join(ide, 'src-tauri', 'src', 'host.rs'), 'utf8');
+        assert.match(host, /\.disable_drag_drop_handler\(\)/);
+    });
+
+    it('copies through the host, with no navigator.clipboard left in the renderer', () => {
+        assert.ok(ALLOWED_IPC_CHANNELS.has(IPC_CHANNELS.appWriteClipboard));
+        const offenders: string[] = [];
+        const walk = (dir: string): void => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const file = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                    walk(file);
+                } else if (/\.ts$/.test(entry.name) && fs.readFileSync(file, 'utf8').includes('navigator.clipboard')) {
+                    offenders.push(path.relative(ide, file));
+                }
+            }
+        };
+        walk(path.join(ide, 'src', 'renderer'));
+        assert.deepEqual(offenders, []);
+    });
+
+    it('sizes the composer from script where the engine has no field-sizing', () => {
+        const listeners: Array<() => void> = [];
+        const area = { style: { height: '' }, scrollHeight: 120, addEventListener: (_type: string, listener: () => void) => listeners.push(listener) };
+        const fit = autosizeTextarea(area, () => false);
+        assert.equal(area.style.height, '');
+        area.scrollHeight = 90;
+        listeners[0]?.();
+        assert.equal(area.style.height, '90px');
+        area.scrollHeight = 40;
+        fit();
+        assert.equal(area.style.height, '40px');
+        const native = { style: { height: '' }, scrollHeight: 120, addEventListener: () => assert.fail('no listener where field-sizing works') };
+        autosizeTextarea(native, () => true)();
+        assert.equal(native.style.height, '');
     });
 });

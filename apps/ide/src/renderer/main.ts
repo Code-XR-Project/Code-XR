@@ -1213,6 +1213,7 @@ const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? docu
 });
 const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     onStatus: (message) => workbench.setStatus(message),
+    writeClipboard: (text) => api.app.writeClipboard(text),
     reviewEdit,
     showScene: () => showCodeXr('scene'),
     listFiles: async () => (await api.workspace.listFiles()).files,
@@ -1253,7 +1254,7 @@ const agentWorkbench = installAgentWorkbench({
         void editorGroup().then((group) => (line === undefined ? group.open(target) : group.openAt(target, line, 1, 0)));
     },
     copy: (text) => {
-        navigator.clipboard.writeText(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
+        api.app.writeClipboard(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
     },
     onStatus: (message) => workbench.setStatus(message),
     openProject: async (folder) => {
