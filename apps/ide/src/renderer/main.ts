@@ -1176,14 +1176,25 @@ void appInfo.then((info) => { platform = info.platform; }, () => undefined).fina
 function pushMenuAccelerators(suspended = false): void {
     api.keybindings.setMenuAccelerators(menuAccelerators(registry, suspended)).catch((error: unknown) => workbench.setStatus(`Could not update the menu keys: ${String(error)}`));
 }
+// Each report applied counts one; a read answers with the rules as they were when the
+// main process read them, so a read overtaken by a change (opening the view reads the file,
+// and a key recorded at once is saved before that read is answered) must not put the old
+// rules back: in the view and, worse, in the registry, where the new key stopped working (#489).
+let keybindingsApplied = 0;
 function applyKeybindings(report: KeybindingsReport): void {
+    keybindingsApplied += 1;
     registry.setUserKeybindings(report.entries);
     pushMenuAccelerators();
     applyEditorKeys?.();
     keybindingsView.show(report);
 }
 function loadKeybindings(): Promise<void> {
-    return api.keybindings.get().then(applyKeybindings, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
+    const asked = keybindingsApplied;
+    return api.keybindings.get().then((report) => {
+        if (keybindingsApplied === asked) {
+            applyKeybindings(report);
+        }
+    }, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
 }
 const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.keybindings, registry, platform, {
     onError: (message) => notifications.notify('error', message),
