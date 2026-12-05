@@ -1,6 +1,6 @@
 import type { AgentSessionState, PromptAttachment, PromptCommandView, SlashCommandView, TranscriptItem } from '../../shared/agentSession.ts';
 import type { ChatAttachment } from '../../shared/agents.ts';
-import { contextMentionLabel, findContextMentions, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGES, PROMPT_IMAGE_TYPES } from '@codexr/core/agent-prompts/contextMentions';
+import { CONTEXT_BUDGET_CHARS, contextMentionLabel, findContextMentions, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGES, PROMPT_IMAGE_TYPES } from '@codexr/core/agent-prompts/contextMentions';
 import { matchPromptCommand, type PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
 import { diffLines, splitLines } from '../../shared/lineDiff.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
@@ -305,7 +305,7 @@ export interface ComposerSnapshots {
  */
 export function promptAttachmentsFor(text: string, items: readonly ChatAttachment[], snapshots: ComposerSnapshots, prompts: readonly PromptCommandView[], agentCommands: readonly SlashCommandView[]): PromptAttachment[] {
     const out: PromptAttachment[] = [];
-    const snapshotOf = (context: 'problems' | 'terminal'): string => (context === 'problems' ? snapshots.problems() : snapshots.terminal());
+    const snapshotOf = (context: 'problems' | 'terminal'): string => capSnapshot(context, context === 'problems' ? snapshots.problems() : snapshots.terminal());
     const hasContext = (context: string, path?: string): boolean => out.some((item) => item.kind === 'context' && !item.inline && item.context === context && (item.path ?? '') === (path ?? ''));
     for (const item of items) {
         switch (item.kind) {
@@ -339,6 +339,20 @@ export function promptAttachmentsFor(text: string, items: readonly ChatAttachmen
     return out;
 }
 
+/**
+ * #537: a panel snapshot no larger than one message's whole context budget.
+ * The main process refuses a longer one (and with it the message), while
+ * the Problems panel of a big project, whose compiler messages can run to
+ * kilobytes each, easily passes that. The terminal keeps its latest text,
+ * the Problems list its first (errors come first).
+ */
+export function capSnapshot(context: 'problems' | 'terminal', text: string): string {
+    if (text.length <= CONTEXT_BUDGET_CHARS) {
+        return text;
+    }
+    return context === 'terminal' ? text.slice(text.length - CONTEXT_BUDGET_CHARS) : text.slice(0, CONTEXT_BUDGET_CHARS);
+}
+
 function placeholderAttachments(placeholder: PromptPlaceholder, snapshots: ComposerSnapshots): PromptAttachment[] {
     if (placeholder === 'selection') {
         const selection = snapshots.selection();
@@ -349,7 +363,7 @@ function placeholderAttachments(placeholder: PromptPlaceholder, snapshots: Compo
         return file ? [{ kind: 'file', path: file, inline: true }] : [];
     }
     if (placeholder === 'problems') {
-        return [{ kind: 'context', context: 'problems', text: snapshots.problems(), inline: true }];
+        return [{ kind: 'context', context: 'problems', text: capSnapshot('problems', snapshots.problems()), inline: true }];
     }
     // hotspots and diff are resolved by the main process.
     return [];

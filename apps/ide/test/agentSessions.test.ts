@@ -549,6 +549,23 @@ describe('AgentSessionService with a fake ACP agent', () => {
         await service.stopAll();
     });
 
+    it('tells the other windows, batched, which chats moved on, and not the owner (#537)', async () => {
+        const { service, window, messages, ref } = await setup('activity');
+        const other: AgentSessionMessage[] = [];
+        const second: WindowPort = { id: 2, send: (message) => other.push(message), isDestroyed: () => false };
+        await service.listProjects(second);
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'hello world', []);
+        await waitFor(() => other.some((message) => message.kind === 'sessions-activity'), 'the activity broadcast');
+        const activity = other.filter((message) => message.kind === 'sessions-activity');
+        // Two chunks and a plan arrive as one message naming the chat once.
+        assert.equal(activity.length, 1);
+        assert.deepEqual(activity[0]?.kind === 'sessions-activity' ? activity[0].sessionIds : null, [created.id]);
+        assert.equal(other.some((message) => message.kind === 'event'), false);
+        assert.equal(messages.some((message) => message.kind === 'sessions-activity'), false);
+        await service.stopAll();
+    });
+
     it('asks for permission, waits for the answer and remembers allow_always per agent and tool kind', async () => {
         const { service, window, ref, log } = await setup('permission');
         const created = await service.create(window, ref);

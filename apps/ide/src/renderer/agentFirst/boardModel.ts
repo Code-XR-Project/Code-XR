@@ -13,8 +13,6 @@ export const BOARD_TAB_ID = 'board:agents';
 
 /** Throttle of the board's redraws and reloads while agents stream events, ms. */
 export const BOARD_THROTTLE_MS = 300;
-/** While some agent works, the board reads the working chats again this often (tool steps are not broadcast), ms. */
-export const BOARD_POLL_MS = 4000;
 
 export interface BoardCard {
     readonly id: string;
@@ -109,4 +107,22 @@ export function staleDetails(projects: readonly ProjectSessions[], details: Read
 /** Whether an event of a chat changes the board's columns (the list must be read again), not only a card's step. */
 export function movesColumns(type: string): boolean {
     return type === 'status' || type === 'turn-end' || type === 'title' || type === 'permission' || type === 'permission-resolved' || type === 'user' || type === 'read';
+}
+
+/**
+ * #537: of the chats a `sessions-activity` message names, those whose
+ * transcript the board should read again: the ones it lists and shows a step
+ * for. Chats it does not list yet arrive with the next `sessions-changed`.
+ */
+export function activityToRead(projects: readonly ProjectSessions[], sessionIds: readonly string[]): string[] {
+    const wanted = new Set(sessionIds);
+    const ids: string[] = [];
+    for (const project of projects) {
+        for (const session of project.sessions) {
+            if (wanted.has(session.id) && needsDetail(session)) {
+                ids.push(session.id);
+            }
+        }
+    }
+    return ids;
 }

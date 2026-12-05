@@ -1,9 +1,9 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { boardColumnOf, boardMove, compareBoardCards, groupBoard, latestStep, oneLine, orderPermissionOptions, pendingPermission, type BoardTranscriptItem } from '@codexr/core/agent-board/agentBoard';
-import { applySessionEvent, emptySession, type AgentSessionState, type ProjectSessions, type SessionSummary } from '../src/shared/agentSession.ts';
+import { applySessionEvent, changesAgentStep, emptySession, type AgentSessionState, type ProjectSessions, type SessionSummary } from '../src/shared/agentSession.ts';
 import { setLocale } from '../src/shared/i18n/i18n.ts';
-import { BOARD_TAB_ID, buildBoard, columnLabel, movesColumns, needsDetail, staleDetails, stepLabel } from '../src/renderer/agentFirst/boardModel.ts';
+import { BOARD_TAB_ID, activityToRead, buildBoard, columnLabel, movesColumns, needsDetail, staleDetails, stepLabel } from '../src/renderer/agentFirst/boardModel.ts';
 import { chatIdOf } from '../src/renderer/agentFirst/agentWorkbenchModel.ts';
 import { changesIdOf } from '../src/renderer/agentFirst/changesModel.ts';
 
@@ -183,5 +183,24 @@ describe('the IDE board model (#530)', () => {
         assert.equal(columnLabel('approval'), 'Necesita aprobación');
         assert.equal(columnLabel('idle'), 'Inactivo');
         assert.equal(stepLabel({ kind: 'plan', text: 'x' }), 'Paso del plan: x');
+    });
+});
+
+describe('board updates from session activity, not polling (#537)', () => {
+    it('reads again only the listed chats it shows a step for', () => {
+        const projects: ProjectSessions[] = [{
+            root: '/p', name: 'p', current: false,
+            sessions: [summary({ id: 'work', status: 'running' }), summary({ id: 'rest' }), summary({ id: 'done', unread: true })],
+        }];
+        assert.deepEqual(activityToRead(projects, ['work', 'rest', 'done', 'unknown']), ['work', 'done']);
+        assert.deepEqual(activityToRead(projects, []), []);
+    });
+
+    it('names the events that move a card\'s step', () => {
+        assert.equal(changesAgentStep('tool'), true);
+        assert.equal(changesAgentStep('plan'), true);
+        assert.equal(changesAgentStep('assistant-chunk'), true);
+        assert.equal(changesAgentStep('usage'), false);
+        assert.equal(changesAgentStep('terminal-output'), false);
     });
 });

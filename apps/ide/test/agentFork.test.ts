@@ -97,6 +97,16 @@ describe('Fork rules (#531)', () => {
         // A first update without an anchor is dropped.
         assert.equal(applyCursorUpdate(cursors, { cursorId: 'd', fork: true }).has('d'), false);
     });
+
+    it('keeps only the cursors that can be fork points, however many steps the agent announces (#537)', () => {
+        let cursors: Map<string, StoredCursor> = new Map();
+        for (let index = 0; index < 1000; index += 1) {
+            cursors = applyCursorUpdate(cursors, parseCursorUpdate({ cursorId: `t${index}`, anchor: { type: 'tool_call', position: 'after' }, capabilities: { fork: {} } })!);
+            cursors = applyCursorUpdate(cursors, parseCursorUpdate({ cursorId: `a${index}`, anchor: { type: 'user_message', messageId: `m${index}`, position: 'after' }, capabilities: { fork: {} } })!);
+        }
+        cursors = applyCursorUpdate(cursors, parseCursorUpdate({ cursorId: 'b', anchor: { type: 'user_message', messageId: 'm1', position: 'before' }, capabilities: { fork: {} } })!);
+        assert.deepEqual([...cursors.keys()], ['b']);
+    });
 });
 
 // ---- The scripted agent -------------------------------------------------------

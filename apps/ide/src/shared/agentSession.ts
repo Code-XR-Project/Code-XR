@@ -547,10 +547,22 @@ export type SessionEvent =
 export type AgentSessionMessage =
     | { readonly kind: 'event'; readonly sessionId: string; readonly event: SessionEvent; readonly updatedAt: string }
     | { readonly kind: 'sessions-changed' }
+    /**
+     * #537: chats owned by another window streamed events that change what an
+     * agent does now (a tool, the plan, its answer). Sent, batched, to every
+     * window but the owner (which gets the events themselves), so the agent
+     * board can read those chats again instead of polling them.
+     */
+    | { readonly kind: 'sessions-activity'; readonly sessionIds: readonly string[] }
     | { readonly kind: 'agents-changed' }
     | ({ readonly kind: 'install-progress' } & InstallProgress)
     /** #523: the person clicked this chat's system notification: open it. */
     | { readonly kind: 'open-chat'; readonly sessionId: string };
+
+/** #537: whether an event changes the step a board card shows (so the other windows hear of it). */
+export function changesAgentStep(type: SessionEvent['type']): boolean {
+    return type === 'tool' || type === 'plan' || type === 'assistant-chunk';
+}
 
 /** #523: a system notification the renderer asks for (bounded in main, shown only while the window is not focused). */
 export interface SystemNoticeRequest {
