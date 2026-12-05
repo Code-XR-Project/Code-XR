@@ -71,6 +71,8 @@ const METRICS = [
     ['Processes', (r) => r.processes],
     ['Idle CPU (%)', (r) => r.idleCpuPct],
     ['Page: plain JS loop (ms)', (r) => r.renderer.jsLoopMs ?? 0],
+    ['Page: animation frames per second', (r) => r.renderer.framesPerSecond ?? 0],
+    ['Page: zero-delay timer (ms)', (r) => r.renderer.timerDelayMs ?? 0],
 ];
 const rows = METRICS.map(([name, pick]) => {
     const electron = round1(median(collected.electron.warm.map(pick)));

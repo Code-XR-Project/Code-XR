@@ -44,6 +44,9 @@ export interface BenchReport {
     readonly resources?: string;
     /** A fixed loop timed in the page after the run: how fast this engine runs plain JavaScript here (a JIT-less engine is many times slower). */
     readonly jsLoopMs?: number;
+    /** Animation frames the page got in one second after the run, and the mean delay of a zero-delay timer: an engine that throttles the page shows it here. */
+    readonly framesPerSecond?: number;
+    readonly timerDelayMs?: number;
 }
 
 export interface AppInfo {

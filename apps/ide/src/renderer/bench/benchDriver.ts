@@ -45,7 +45,9 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     hooks.toggleTerminal();
     const terminalReadyMs = await step('terminal', () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')]
         .some((row) => (row.textContent ?? '').trim().length > 0));
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop() };
+    const framesPerSecond = await countFrames(1000);
+    const timerDelayMs = await timerDelay(20);
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs };
     await hooks.api.app.benchReport(report);
 }
 
@@ -81,4 +83,32 @@ function timeJsLoop(): number {
     }
     const elapsed = performance.now() - started;
     return total < 0 ? -1 : Math.round(elapsed);
+}
+
+function countFrames(windowMs: number): Promise<number> {
+    return new Promise((resolve) => {
+        let frames = 0;
+        const started = performance.now();
+        const tick = (now: number): void => {
+            if (now - started >= windowMs) {
+                resolve(Math.round((frames * 1000) / (now - started)));
+                return;
+            }
+            frames += 1;
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        // A page that gets no frame at all still answers.
+        window.setTimeout(() => resolve(Math.round((frames * 1000) / windowMs)), windowMs * 3);
+    });
+}
+
+async function timerDelay(samples: number): Promise<number> {
+    let total = 0;
+    for (let index = 0; index < samples; index += 1) {
+        const started = performance.now();
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+        total += performance.now() - started;
+    }
+    return Math.round((total / samples) * 10) / 10;
 }
