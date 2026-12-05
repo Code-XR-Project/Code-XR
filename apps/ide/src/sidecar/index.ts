@@ -10,6 +10,7 @@ import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/
 import { BENCH_FLAG } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
 import { log } from '../main/log.ts';
+import { installCrashGuard } from './crashGuard.ts';
 
 /**
  * The Node sidecar (#482, epic #477).
@@ -27,6 +28,9 @@ import { log } from '../main/log.ts';
  * first, they kept the page waiting for Node to compile and run them, about
  * 100 ms on Linux.
  */
+
+// O1 (#503): an error nobody caught is logged (terminal, Output panel) instead of ending the app.
+installCrashGuard(process, (message, error) => log.error(message, error));
 
 // out/sidecar/index.cjs, beside out/main, out/extensionHost and out/renderer.
 const OUT_DIR = path.resolve(__dirname, '..');
