@@ -52,7 +52,7 @@ impl ChildExit {
     }
 
     /// The pid, while the process has not been reaped.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn pid(&self) -> Option<u32> {
         self.state.0.lock().unwrap().pid
     }
