@@ -109,6 +109,34 @@ export function sceneBridgeConfig(opts = {}) {
  */
 export const RENDERER_TARGETS = ['chrome140', 'safari16'];
 
+/**
+ * #499: Monaco's main entry (`monaco-editor`, editor.main.js) brings `monaco.lsp`,
+ * a bundled LSP client of 125 KB that the IDE never uses (its language
+ * features go through lsp/languageClient.ts and the sidecar). It is
+ * evaluated with the rest of the editor's chunks on every first file open,
+ * on JavaScriptCore with no code cache across launches: it is left out, and
+ * `monaco.lsp` is an empty namespace.
+ */
+export const MONACO_LSP_CLIENT = /monaco-editor[\\/]esm[\\/]external[\\/]monaco-lsp-client[\\/]out[\\/]index\.js$/;
+const EMPTY_LSP_CLIENT = '\0codexr-empty-monaco-lsp-client';
+
+function withoutMonacoLspClient() {
+    return {
+        name: 'codexr-without-monaco-lsp-client',
+        enforce: 'pre',
+        async resolveId(source, importer, options) {
+            if (!source.includes('monaco-lsp-client')) {
+                return null;
+            }
+            const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+            return resolved && MONACO_LSP_CLIENT.test(resolved.id) ? EMPTY_LSP_CLIENT : null;
+        },
+        load(id) {
+            return id === EMPTY_LSP_CLIENT ? 'export {};' : null;
+        },
+    };
+}
+
 /** @param {{ dev?: boolean }} [opts] */
 export function rendererConfig(opts = {}) {
     return {
@@ -123,6 +151,7 @@ export function rendererConfig(opts = {}) {
             target: RENDERER_TARGETS,
             sourcemap: false,
         },
+        plugins: [withoutMonacoLspClient()],
         // #173/#178: the pure, dependency-free metric logic of the core is
         // shared with the VS Code extension; the rest of the core stays in the sidecar.
         resolve: { alias: [

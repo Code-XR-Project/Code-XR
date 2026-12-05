@@ -1,9 +1,12 @@
-// #499: start-up loading. The idle wait the editor's and the terminal's chunks load after.
+// #499: start-up loading. The idle wait the editor's and the terminal's chunks
+// load after, and the Monaco LSP client left out of the renderer.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterIdle, IDLE_TIMEOUT_MS, type IdleHost } from '../src/renderer/startup/idle.ts';
+// @ts-expect-error -- a build script in plain JavaScript, no declarations
+import { MONACO_LSP_CLIENT } from '../scripts/viteConfigs.mjs';
 
 const IDE_ROOT = path.resolve(import.meta.dirname, '..');
 const read = (file: string): string => fs.readFileSync(path.join(IDE_ROOT, file), 'utf8');
@@ -49,5 +52,18 @@ describe('Start-up loading (#499)', () => {
         assert.match(warmUp, /editorModules\(\)/);
         assert.match(warmUp, /terminal\.preload\(\)/);
         assert.doesNotMatch(warmUp, /editorGroup\(\)|newTerminal|toggle\(\)/, 'modules only: no editor, model, worker or shell');
+    });
+
+    it('leaves only Monaco\'s LSP client out of the renderer', () => {
+        assert.ok(MONACO_LSP_CLIENT.test('/repo/node_modules/monaco-editor/esm/external/monaco-lsp-client/out/index.js'));
+        assert.ok(MONACO_LSP_CLIENT.test('C:\\repo\\node_modules\\monaco-editor\\esm\\external\\monaco-lsp-client\\out\\index.js'));
+        assert.ok(!MONACO_LSP_CLIENT.test('/repo/node_modules/monaco-editor/esm/vs/editor/editor.main.js'));
+        assert.ok(!MONACO_LSP_CLIENT.test('/repo/node_modules/vscode-languageserver-types/lib/esm/main.js'));
+        // The IDE's own language client never uses it.
+        for (const dir of ['src/renderer', 'src/shared']) {
+            for (const file of fs.readdirSync(path.join(IDE_ROOT, dir), { recursive: true }).map(String).filter((name) => name.endsWith('.ts'))) {
+                assert.doesNotMatch(read(path.join(dir, file)), /monaco\.lsp\b|monaco-lsp-client/, file);
+            }
+        }
     });
 });
