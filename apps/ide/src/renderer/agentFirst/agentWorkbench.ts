@@ -16,6 +16,9 @@ import { changesIdOf, changesTabId } from './changesModel.ts';
 import { createGettingStartedView, type GettingStartedView } from './gettingStartedView.ts';
 import { ONBOARDED_KEY, progressTitle, shouldShowOnboarding } from './agentSetupModel.ts';
 import { errorText as setupErrorText } from './agentSetup.ts';
+import { attentionText } from './sessionsModel.ts';
+import { createSessionNoticeTracker } from './sessionNotices.ts';
+import { t } from '../../shared/i18n/i18n.ts';
 import './agentFirst.css';
 
 /**
@@ -78,6 +81,8 @@ export interface AgentWorkbench {
 
 const MODE_KEY = 'codexr.layout.mode';
 const GUIDE_TAB_ID = 'guide:getting-started';
+/** #509: how long a "finished" toast stays when nobody reads it. */
+const FINISHED_TOAST_MS = 10_000;
 const DOCK_ART = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5';
 
 export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWorkbench {
@@ -100,7 +105,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     const hideDock = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Hide the live analysis column', 'aria-label': 'Hide the live analysis column' } }, [closeIcon()]);
     hideDock.addEventListener('click', () => setDockHidden(true));
     // CI3: the dock says what is happening instead of "Waiting" while the first analysis runs.
-    const live = el('span', { className: 'af-live', text: 'Waiting', attrs: { 'data-state': 'idle', 'data-testid': 'af-dock-live' } });
+    const live = el('span', { className: 'af-live', text: t('dock.live.waiting'), attrs: { 'data-state': 'idle', 'data-testid': 'af-dock-live' } });
     const dockBar = el('div', { className: 'progress-bar' });
     const dockTrack = el('div', { className: 'progress-track', attrs: { role: 'progressbar', 'aria-label': 'Analysis progress' } }, [dockBar]);
     const dockStep = el('p', { className: 'muted small af-dock-step' });
@@ -114,7 +119,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     function renderDock(): void {
         const folder = options.hasFolder();
         const running = dockAnalysis !== null && folder;
-        live.textContent = running ? 'Analysing' : 'Waiting';
+        // #508: with no folder open there is nothing to wait for.
+        live.textContent = running ? t('dock.live.analysing') : folder ? t('dock.live.waiting') : t('dock.live.noFolder');
         live.dataset['state'] = running ? 'running' : 'idle';
         dockNote.textContent = running
             ? `${dockAnalysis?.title ?? ''} The scene opens here when it is ready.`
@@ -239,6 +245,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     onShow: () => {
                         activeChatId = sessionId;
                         sessions.setActive(sessionId);
+                        // #509: the chat is on screen: its toast has done its job.
+                        notices.close(sessionId);
                         api.markRead(sessionId).catch(() => undefined);
                     },
                     onHide: () => {
@@ -303,23 +311,27 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         openBuiltinAgents: () => workbench.showView('agents'),
         onRemoved: (id) => tabClosers.get(id)?.(),
         onAttention: (counts) => {
-            const parts = [];
-            if (counts.running > 0) {
-                parts.push(`${counts.running} working`);
-            }
-            if (counts.waiting > 0) {
-                parts.push(`${counts.waiting} waiting for you`);
-            }
-            attention.textContent = parts.length ? `Agents: ${parts.join(', ')}` : '';
-            attention.hidden = parts.length === 0;
+            // #508: the status bar says what is going on, finished chats included; the Chats item counts the "Needs you" group.
+            const text = attentionText(counts);
+            attention.textContent = text;
+            attention.hidden = text === '';
+            attention.title = counts.needsYou > 0 ? t('chats.attention.openUrgent') : t('chats.attention.showChats');
+            workbench.setActivityBadge('chats', counts.needsYou, text);
         },
     });
-    const attention = el('button', { className: 'status-item', attrs: { type: 'button', hidden: '', 'data-testid': 'af-attention', title: 'Show the chats' } });
-    attention.addEventListener('click', () => workbench.showView('chats'));
+    const attention = el('button', { className: 'status-item', attrs: { type: 'button', hidden: '', 'data-testid': 'af-attention', title: t('chats.attention.showChats') } });
+    // #508: clicking opens the chat that needs the person most, or the list when none does.
+    attention.addEventListener('click', () => {
+        if (!sessions.openNeedingAttention('urgent')) {
+            workbench.showView('chats');
+        }
+    });
     workbench.editorStatus.parentElement?.prepend(attention);
 
     // ---- Messages from the main process -------------------------------------
     const lastSeen = new Map<string, AgentSessionState['status']>();
+    /** #509: one toast per chat. */
+    const notices = createSessionNoticeTracker();
     api.onMessage((message: AgentSessionMessage) => {
         if (message.kind === 'install-progress') {
             installProgress(message);
@@ -470,14 +482,29 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (event.type === 'status') {
             lastSeen.set(sessionId, event.status);
         }
+        // #509: read here or in another window: its toast closes.
+        if (event.type === 'read') {
+            notices.close(sessionId);
+        }
     }
 
     function notify(sessionId: string, severity: 'info' | 'warning' | 'error', fallback: string): void {
-        api.get(sessionId).then((state) => {
-            options.notifications.notify(severity, `${state.title}: ${fallback.replace(/^An agent/, state.agentName)}`, {
-                actions: [{ label: 'Open chat', run: () => void openChat(sessionId) }],
+        // #509: the title is read asynchronously; a chat opened meanwhile drops this toast.
+        const claim = notices.claim(sessionId);
+        const show = (message: string): void => {
+            notices.show(sessionId, claim, () => {
+                const handle = options.notifications.notify(severity, message, {
+                    actions: [{ label: 'Open chat', run: () => void openChat(sessionId) }],
+                    // A finished chat is news, not a question: it fades (paused while read); approvals and failures stay.
+                    ...(severity === 'info' ? { timeoutMs: FINISHED_TOAST_MS } : {}),
+                    onDismiss: () => notices.forget(sessionId, handle),
+                });
+                return handle;
             });
-        }).catch(() => options.notifications.notify(severity, fallback));
+        };
+        api.get(sessionId).then((state) => {
+            show(`${state.title}: ${fallback.replace(/^An agent/, state.agentName)}`);
+        }).catch(() => show(fallback));
     }
 
     // ---- Layout mode (AF4) --------------------------------------------------
@@ -505,6 +532,12 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
     } });
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: 'Show Chats', run: () => workbench.showView('chats') });
+    // #508: walks the "Needs you" group, from the chat on screen.
+    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
+        if (!sessions.openNeedingAttention('next')) {
+            options.onStatus(t('chats.nothingNeedsYou'));
+        }
+    } });
     options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: 'Search Chats', run: () => {
         workbench.showView('chats');
         sessions.focusSearch();

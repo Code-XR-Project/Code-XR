@@ -132,6 +132,8 @@ export interface Workbench {
     readonly extensionStatusRight: HTMLElement;
     /** Sizes and visibility of the side bar, panel and scene column (#169, layout/layout.ts). */
     readonly layout: WorkbenchLayout;
+    /** #508: a built-in activity item's badge (the Chats item counts the chats that need the person); 0 hides it. */
+    setActivityBadge(id: ViewId, value: number, tooltip: string): void;
     /** #261: adds an extension's view container (an activity item and its pane), before Settings. */
     addViewContainer(id: string, title: string, icon: Element | null): ExtensionViewContainer;
     /** #261: where extensions' views go in the built-in Explorer, Source Control and Run and Debug views. */
@@ -264,6 +266,27 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         };
     }
 
+    /** #508: the badges of built-in items, made on first use (the same look as an extension container's). */
+    const builtinBadges = new Map<ViewId, HTMLElement>();
+    function setActivityBadge(id: ViewId, value: number, tooltip: string): void {
+        const button = buttons.get(id);
+        if (!button) {
+            return;
+        }
+        let badge = builtinBadges.get(id);
+        if (!badge) {
+            badge = el('span', { className: 'activity-badge', attrs: { hidden: '', 'aria-hidden': 'true' } });
+            button.append(badge);
+            builtinBadges.set(id, badge);
+        }
+        badge.hidden = value <= 0;
+        badge.textContent = value > 99 ? '99+' : String(value);
+        const title = labels.get(id) ?? id;
+        const label = value > 0 && tooltip ? `${title} - ${tooltip}` : title;
+        button.title = label;
+        button.setAttribute('aria-label', label);
+    }
+
     const infoList = el('dl', { className: 'info-list' });
     const status = el('p', { className: 'muted', text: t('welcome.connecting') });
 
@@ -373,6 +396,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         extensionStatusRight,
         layout,
         addViewContainer,
+        setActivityBadge,
         extensionSections,
         onDidChangeView(listener) {
             viewListeners.add(listener);
