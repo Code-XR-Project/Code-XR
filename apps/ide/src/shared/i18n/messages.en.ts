@@ -389,6 +389,7 @@ export const en = {
     'notification.moreOne': '1 more notification',
     'notification.moreMany': '{count} more notifications',
     'notification.close': 'Close notification',
+    'notification.none': 'No notifications',
 
     // Workspace trust.
     'keybindings.title': 'Keyboard Shortcuts',
@@ -635,6 +636,7 @@ export const en = {
     'category.preferences': 'Preferences',
     'category.codeXr': 'Code-XR',
     'category.help': 'Help',
+    'category.notifications': 'Notifications',
     'command.help.startTour': 'Start the Guided Tour',
     'command.workbench.commandPalette': 'Command Palette…',
     'command.workbench.quickOpen': 'Go to File…',
@@ -696,6 +698,7 @@ export const en = {
     'command.view.toggleMaximizedPanel': 'Toggle Maximized Panel',
     'command.view.toggleZenMode': 'Toggle Zen Mode',
     'command.view.resetLayout': 'Reset Layout',
+    'command.notifications.focusLatest': 'Focus Latest',
     'command.workbench.openSettings': 'Open Settings',
     'command.workbench.selectTheme': 'Color Theme',
     'command.view.showScm': 'Show Source Control',

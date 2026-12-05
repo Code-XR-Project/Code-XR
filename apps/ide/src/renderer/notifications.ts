@@ -56,6 +56,12 @@ export interface NotificationCenter {
      * be hidden.
      */
     setRightInset(px: number): void;
+    /**
+     * #535 (O32): moves the keyboard focus to the newest notification on screen
+     * (Notifications: Focus Latest); Escape there gives the focus back. False,
+     * with "No notifications" announced, when there is none.
+     */
+    focusLatest(): boolean;
     /** How many notifications are on screen (tests, smoke). */
     readonly count: number;
 }
@@ -88,6 +94,32 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
     });
     stack.append(more);
 
+    let toastIds = 0;
+    /** #535: where the focus was before Focus Latest, given back on Escape. */
+    let focusBefore: HTMLElement | null = null;
+    stack.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !focusBefore) {
+            return;
+        }
+        const back = focusBefore;
+        focusBefore = null;
+        if (back.isConnected) {
+            event.preventDefault();
+            event.stopPropagation();
+            back.focus();
+        }
+    });
+    stack.addEventListener('focusout', (event) => {
+        if (!(event.relatedTarget instanceof Node && stack.contains(event.relatedTarget))) {
+            // The focus left the stack another way (a click, Tab, the toast closed): nothing to give back later.
+            queueMicrotask(() => {
+                if (!stack.contains(document.activeElement)) {
+                    focusBefore = null;
+                }
+            });
+        }
+    });
+
     const toasts = (): HTMLElement[] => [...stack.children].filter((child): child is HTMLElement => child !== more && child instanceof HTMLElement);
 
     function relayout(): void {
@@ -115,18 +147,32 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
     /** Removes a toast and lets the folded ones move up. */
     function drop(root: HTMLElement): void {
+        const hadFocus = root.contains(document.activeElement);
         root.remove();
+        if (hadFocus && focusBefore?.isConnected) {
+            // #535: the toast the keyboard was on closed: back to where Focus Latest came from.
+            focusBefore.focus();
+        }
+        if (hadFocus) {
+            focusBefore = null;
+        }
         relayout();
     }
 
     function shell(kind: NotificationSeverity | 'progress', body: Node[], onClose: () => void, pinned = false): HTMLElement {
         const close = el('button', { className: 'notification-close', attrs: { type: 'button', title: t('contextMenu.close'), 'aria-label': t('notification.close') } }, [closeIcon()]);
         close.addEventListener('click', onClose);
-        const root = el('div', { className: `notification is-${kind}`, attrs: { role: kind === 'error' ? 'alert' : 'group', 'data-testid': 'notification' } }, [
+        // #535: focusable from the code (Focus Latest), named by its message, so a screen reader reads it on arrival.
+        const root = el('div', { className: `notification is-${kind}`, attrs: { role: kind === 'error' ? 'alert' : 'group', tabindex: '-1', 'data-testid': 'notification' } }, [
             el('span', { className: 'notification-icon', attrs: { 'aria-hidden': 'true' } }),
             el('div', { className: 'notification-body' }, body),
             close,
         ]);
+        const message = body.find((node): node is HTMLElement => node instanceof HTMLElement && node.classList.contains('notification-message'));
+        if (message) {
+            message.id = `notification-message-${++toastIds}`;
+            root.setAttribute('aria-labelledby', message.id);
+        }
         root.dataset['pinned'] = String(pinned);
         stack.append(root);
         trim();
@@ -237,6 +283,20 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
         setRightInset(px: number): void {
             stack.style.right = `${Math.max(0, Math.round(px)) + 12}px`;
+        },
+
+        focusLatest(): boolean {
+            const latest = toasts().filter((toast) => !toast.hidden).at(-1);
+            if (!latest) {
+                announce(t('notification.none'));
+                return false;
+            }
+            const current = document.activeElement;
+            if (current instanceof HTMLElement && !stack.contains(current) && current !== document.body) {
+                focusBefore = current;
+            }
+            latest.focus();
+            return true;
         },
 
         get count(): number {

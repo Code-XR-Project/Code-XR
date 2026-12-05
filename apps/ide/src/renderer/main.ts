@@ -69,7 +69,7 @@ import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
-    AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
+    ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
 } from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
@@ -740,6 +740,7 @@ function applySettings(report: SettingsReport): void {
     showAutoSave(report);
     offerLanguageReload(report);
     terminal.setFontSize(settingOf<number>(report, 'terminal.integrated.fontSize'));
+    terminal.setScreenReaderMode(accessibilityModes(settingOf<string>(report, ACCESSIBILITY_SUPPORT_SETTING)).terminalScreenReader);
     metricThresholds = {
         complexity: settingOf<number>(report, 'problems.metrics.maxComplexity'),
         lines: settingOf<number>(report, 'problems.metrics.maxFunctionLines'),
@@ -1227,6 +1228,7 @@ registerWorkbenchCommands(registry, {
     hasPanel: () => panelHost.visible,
     toggleZenMode: () => workbench.layout.toggleZen(),
     resetLayout: () => workbench.layout.reset(),
+    focusLatestNotification: () => { notifications.focusLatest(); },
     openSettings: () => {
         workbench.showView('settings');
         settingsView.focus();

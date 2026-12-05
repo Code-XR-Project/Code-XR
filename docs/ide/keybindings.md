@@ -143,6 +143,7 @@ command the registry knows runs from a key.
 | Toggle Side Bar (`view.toggleSideBar`) | `Ctrl+B` / `Cmd+B` | same | same |
 | Toggle Panel (`view.togglePanel`) | `Ctrl+J` / `Cmd+J` | same | same |
 | Toggle Zen Mode (`view.toggleZenMode`) | `Ctrl+K Z` / `Cmd+K Z` | same | same |
+| Notifications: Focus Latest (`notifications.focusLatest`) | none (VS Code's Focus Notification Toast is unbound) | none | **`Ctrl+K Ctrl+Shift+N` / `Cmd+K Shift+Cmd+N`** (#535); Escape gives the focus back |
 | Toggle Maximized Panel, Reset Layout, Show Analysis, Show XR Scene | none | none | none (bindable) |
 | Zoom In / Out / Reset | `Ctrl+=` / `Ctrl+-` / `Ctrl+Numpad0` | Electron menu roles (`Ctrl++`, `Ctrl+-`, `Ctrl+0`) | unchanged: menu roles, not commands, so not rebindable |
 | Toggle Full Screen | W/L `F11`; mac `Ctrl+Cmd+F` | Electron menu role | unchanged. While a debug session is paused `F11` is Step Into, as in VS Code: the workbench takes the key first, so the menu does not also go full screen |

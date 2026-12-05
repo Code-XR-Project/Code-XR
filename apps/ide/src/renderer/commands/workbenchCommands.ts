@@ -65,6 +65,8 @@ export interface WorkbenchCommandTargets {
     hasPanel(): boolean;
     toggleZenMode(): void;
     resetLayout(): void;
+    /** #535 (O32): the keyboard focus to the newest notification. */
+    focusLatestNotification(): void;
     closeEditors(kind: CloseKind): void;
     cycleEditor(delta: number): void;
     keepEditor(): void;
@@ -179,6 +181,7 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'view.toggleMaximizedPanel', category: t('category.view'), title: t('command.view.toggleMaximizedPanel'), enabled: targets.hasPanel, run: targets.toggleMaximizedPanel },
         { id: 'view.toggleZenMode', category: t('category.view'), title: t('command.view.toggleZenMode'), run: targets.toggleZenMode },
         { id: 'view.resetLayout', category: t('category.view'), title: t('command.view.resetLayout'), run: targets.resetLayout },
+        { id: 'notifications.focusLatest', category: t('category.notifications'), title: t('command.notifications.focusLatest'), run: targets.focusLatestNotification },
         { id: 'workbench.openSettings', category: t('category.preferences'), title: t('command.workbench.openSettings'), run: targets.openSettings },
         { id: 'workbench.selectTheme', category: t('category.preferences'), title: t('command.workbench.selectTheme'), run: targets.selectColorTheme },
         { id: 'workbench.openKeybindings', category: t('category.preferences'), title: t('command.workbench.openKeybindings'), run: targets.openKeybindings },

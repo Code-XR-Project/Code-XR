@@ -72,7 +72,11 @@ function suggestionText(value: string): string {
     return value;
 }
 
+/** #535: each bar's popup has ids of its own (several chats can be open at once). */
+let attachmentBars = 0;
+
 export function createAttachmentBar(input: HTMLTextAreaElement, sources: AttachmentSources): AttachmentBar {
+    const popupId = `chat-mention-${++attachmentBars}`;
     let items: ChatAttachment[] = [];
     let files: readonly string[] | null = null;
     let suggestions: string[] = [];
@@ -80,8 +84,8 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
     let warned = false;
 
     const chips = el('div', { className: 'chat-chips', attrs: { 'aria-label': 'Attached', 'data-testid': 'agents-chips' } });
-    const popup = el('ul', { className: 'chat-mention', attrs: { role: 'listbox', id: 'chat-mention', hidden: '', 'aria-label': 'Attach a file' } });
-    input.setAttribute('aria-controls', 'chat-mention');
+    const popup = el('ul', { className: 'chat-mention', attrs: { role: 'listbox', id: popupId, hidden: '', 'aria-label': 'Attach a file' } });
+    input.setAttribute('aria-controls', popupId);
     input.setAttribute('aria-autocomplete', 'list');
 
     const renderChips = (): void => {
@@ -125,7 +129,7 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
     };
     const renderPopup = (): void => {
         popup.replaceChildren(...suggestions.map((value, index) => {
-            const row = el('li', { className: 'chat-mention-row', text: suggestionText(value), attrs: { role: 'option', id: `chat-mention-${index}`, 'aria-selected': String(index === selected) } });
+            const row = el('li', { className: 'chat-mention-row', text: suggestionText(value), attrs: { role: 'option', id: `${popupId}-${index}`, 'aria-selected': String(index === selected) } });
             row.addEventListener('mousedown', (event) => {
                 event.preventDefault();
                 pick(index);
@@ -134,7 +138,7 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
         }));
         popup.hidden = suggestions.length === 0;
         if (!popup.hidden) {
-            input.setAttribute('aria-activedescendant', `chat-mention-${selected}`);
+            input.setAttribute('aria-activedescendant', `${popupId}-${selected}`);
         }
     };
     const update = async (): Promise<void> => {

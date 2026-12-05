@@ -1,6 +1,7 @@
 import type { BrowserWindow } from './host/desktop.ts';
 import { APP_ORIGIN, originOf } from './security.ts';
 import { IPC_EVENTS } from '../shared/api.ts';
+import { auditA11y, INTERACTIVE_SELECTOR, type A11ySnapshot } from '../shared/a11yAudit.ts';
 
 /**
  * `--codexr-smoke`: start the IDE hidden, probe the security baseline from
@@ -489,6 +490,53 @@ const RENDERER_PROBE = `(async () => {
     };
 })()`;
 
+// #535 (O32): what the default workbench shows a screen reader, once start-up is over. Plain data
+// only (shared/a11yAudit.ts judges it, unit-tested). Monaco's and xterm.js's own DOM is left out:
+// the IDE does not draw it. Only rendered elements count (display:none, hidden and aria-hidden
+// subtrees are out of the accessibility tree); ids count wherever they are.
+export const A11Y_PROBE = `(async () => {
+    const wait = async (test, ms) => {
+        const until = Date.now() + ms;
+        while (!test() && Date.now() < until) { await new Promise((r) => setTimeout(r, 50)); }
+    };
+    await wait(() => document.querySelector('[data-testid="welcome"][data-ready="true"]'), 10000);
+    await wait(() => document.querySelector('[data-testid="explorer-tree"] [role="treeitem"]'), 10000);
+    // Let the idle work of the start (views drawn late, the status bar) settle.
+    await new Promise((r) => setTimeout(r, 1000));
+    const THIRD_PARTY = '.monaco-editor, .monaco-diff-editor, .monaco-aria-container, .xterm, [class^="monaco-"], [class*=" monaco-"]';
+    const foreign = (node) => !!node.closest(THIRD_PARTY);
+    const rendered = (node) => node.getClientRects().length > 0 && !node.closest('[aria-hidden="true"]') && getComputedStyle(node).visibility !== 'hidden';
+    const text = (node) => {
+        const alts = [...node.querySelectorAll('img[alt]')].map((img) => img.getAttribute('alt')).join(' ');
+        return ((node.textContent || '') + ' ' + alts).trim().slice(0, 80);
+    };
+    const where = (node) => node.getAttribute('data-testid') || (node.id ? '#' + node.id : '') || (typeof node.className === 'string' ? node.className.trim().split(/\\s+/).slice(0, 2).map((name) => '.' + name).join('') : '') || '';
+    const elements = [...document.querySelectorAll(${JSON.stringify(INTERACTIVE_SELECTOR)})]
+        .filter((node) => !foreign(node) && rendered(node))
+        .map((node) => ({
+            tag: node.tagName.toLowerCase(),
+            role: node.getAttribute('role'),
+            type: node.tagName === 'INPUT' ? (node.getAttribute('type') || 'text').toLowerCase() : null,
+            ariaLabel: node.getAttribute('aria-label'),
+            labelledByText: (node.getAttribute('aria-labelledby') || '').split(/\\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim(),
+            text: text(node),
+            title: node.getAttribute('title'),
+            labelText: node.labels ? [...node.labels].map((label) => label.textContent || '').join(' ').trim() : '',
+            value: node.tagName === 'INPUT' ? node.value : null,
+            where: where(node),
+        }));
+    const ids = [...document.querySelectorAll('[id]')].filter((node) => !foreign(node)).map((node) => node.id);
+    const groups = [...document.querySelectorAll('[role="tablist"], [role="tree"]')]
+        .filter((node) => !foreign(node) && rendered(node))
+        .map((node) => {
+            const role = node.getAttribute('role');
+            const items = [...node.querySelectorAll(role === 'tablist' ? '[role="tab"]' : '[role="treeitem"]')]
+                .filter((item) => rendered(item) && !item.disabled && item.getAttribute('aria-disabled') !== 'true');
+            return { role, where: node.getAttribute('aria-label') || where(node), itemTabIndexes: items.map((item) => item.tabIndex) };
+        });
+    return { elements, ids, groups };
+})()`;
+
 // Runs after the main process sent the `terminal.toggle` command. Typing goes
 // through xterm's own input handler (an 'input' event on its textarea, as an
 // IME or a paste would), so the bytes take the real path: xterm -> bridge ->
@@ -575,8 +623,17 @@ const TERMINAL_PROBE = `(async () => {
 })()`;
 
 /** Pure: turns what was observed into a verdict. */
-export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boolean, platform: string, terminal: TerminalProbe | null = null): SmokeResult {
+/**
+ * `a11y`: what the accessibility audit (#535) found on the default workbench,
+ * one message per problem; null when its probe did not run.
+ */
+export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boolean, platform: string, terminal: TerminalProbe | null = null, a11y: readonly string[] | null = []): SmokeResult {
     const failures: string[] = [];
+    if (a11y === null) {
+        failures.push('accessibility probe did not run');
+    } else {
+        failures.push(...a11y.map((problem) => `accessibility: ${problem}`));
+    }
     if (!probe) {
         failures.push('renderer probe did not run');
     } else {
@@ -641,6 +698,14 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
 
 export async function runSmoke(win: BrowserWindow, expectedOrigins: ReadonlySet<string>): Promise<SmokeResult> {
     const contents = win.webContents;
+    // #535 (O32): the accessibility audit first, on the workbench as start-up left it.
+    let a11y: string[] | null = null;
+    try {
+        a11y = auditA11y((await contents.executeJavaScript(A11Y_PROBE)) as A11ySnapshot);
+    } catch (error) {
+        process.stderr.write(`[smoke] accessibility probe threw: ${String(error)}\n`);
+        a11y = null;
+    }
     let probe: SmokeProbe | null = null;
     try {
         probe = (await contents.executeJavaScript(RENDERER_PROBE)) as SmokeProbe;
@@ -665,5 +730,5 @@ export async function runSmoke(win: BrowserWindow, expectedOrigins: ReadonlySet<
     const origin = originOf(contents.getURL());
     const navigationBlocked = origin !== null && (expectedOrigins.has(origin) || origin === APP_ORIGIN);
 
-    return evaluateSmoke(probe, navigationBlocked, process.platform, terminal);
+    return evaluateSmoke(probe, navigationBlocked, process.platform, terminal, a11y);
 }

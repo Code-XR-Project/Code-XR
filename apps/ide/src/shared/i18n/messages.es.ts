@@ -392,6 +392,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'notification.moreOne': '1 notificación más',
     'notification.moreMany': '{count} notificaciones más',
     'notification.close': 'Cerrar la notificación',
+    'notification.none': 'No hay notificaciones',
 
     // Confianza del área de trabajo.
     'keybindings.title': 'Métodos abreviados de teclado',
@@ -638,6 +639,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'category.preferences': 'Preferencias',
     'category.codeXr': 'Code-XR',
     'category.help': 'Ayuda',
+    'category.notifications': 'Notificaciones',
     'command.help.startTour': 'Iniciar la visita guiada',
     'command.workbench.commandPalette': 'Paleta de comandos...',
     'command.workbench.quickOpen': 'Ir al archivo...',
@@ -699,6 +701,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'command.view.toggleMaximizedPanel': 'Alternar panel maximizado',
     'command.view.toggleZenMode': 'Alternar modo Zen',
     'command.view.resetLayout': 'Restablecer diseño',
+    'command.notifications.focusLatest': 'Enfocar la más reciente',
     'command.workbench.openSettings': 'Abrir configuración',
     'command.workbench.selectTheme': 'Tema de color',
     'command.view.showScm': 'Mostrar control de código fuente',

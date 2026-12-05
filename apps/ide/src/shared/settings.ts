@@ -50,6 +50,20 @@ export function isColorTheme(value: unknown): value is ColorTheme {
 /** CI9 (#401): auto save, which File > Auto Save and the status bar turn on and off. */
 export const AUTO_SAVE_SETTING = 'files.autoSave';
 export const WORD_WRAP_SETTING = 'editor.wordWrap';
+export const ACCESSIBILITY_SUPPORT_SETTING = 'editor.accessibilitySupport';
+
+export type AccessibilitySupport = 'auto' | 'on' | 'off';
+
+/**
+ * #535 (O32): what editor.accessibilitySupport asks of each surface. Monaco
+ * takes the value as it is (it detects a screen reader on `auto`); xterm.js has
+ * no detection, so its screen-reader mode (a live region that reads the output)
+ * is on only with `on`. Anything unexpected is `auto`.
+ */
+export function accessibilityModes(value: unknown): { readonly monaco: AccessibilitySupport; readonly terminalScreenReader: boolean } {
+    const monaco: AccessibilitySupport = value === 'on' || value === 'off' ? value : 'auto';
+    return { monaco, terminalScreenReader: monaco === 'on' };
+}
 export const MINIMAP_SETTING = 'editor.minimap.enabled';
 
 export const SETTINGS: readonly SettingDefinition[] = [
@@ -74,6 +88,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: 'editor.bracketPairColorization.enabled', category: 'Editor', title: 'Bracket Pair Colorization', description: 'Colour matching brackets by depth.', type: 'boolean', default: true },
     { key: 'editor.cursorBlinking', category: 'Editor', title: 'Cursor Blinking', description: 'How the cursor blinks.', type: 'enum', options: ['blink', 'smooth', 'phase', 'expand', 'solid'], default: 'blink' },
     { key: 'editor.smoothScrolling', category: 'Editor', title: 'Smooth Scrolling', description: 'Animate scrolling in the editor.', type: 'boolean', default: false },
+    // #535 (O32): Monaco's screen-reader optimisations and xterm's screen-reader mode.
+    { key: ACCESSIBILITY_SUPPORT_SETTING, category: 'Editor', title: 'Accessibility Support', description: 'Optimise the editor and the terminal for screen readers. Auto lets the editor detect a screen reader; the terminal turns its screen-reader mode on only with On.', type: 'enum', options: ['auto', 'on', 'off'], optionLabels: ['Auto (detect a screen reader)', 'On', 'Off'], default: 'auto' },
     // #170: saving. A project's .editorconfig wins over the three whitespace settings for the files it covers.
     { key: 'editor.formatOnSave', category: 'Editor', title: 'Format On Save', description: 'Format the file as it is saved, with the formatter its language has. A save never waits on a formatter that fails or hangs.', type: 'boolean', default: false },
     // #172: the Outline section under the explorer, and the breadcrumbs above the editor.
