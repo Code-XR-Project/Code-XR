@@ -1,4 +1,5 @@
-import type { ChangedFileView, MetricChangeView, TurnMetricDeltaView } from '../../shared/agentSession.ts';
+import type { ChangedFileView, MetricChangeView, MetricDeltaFreshness, TurnMetricDeltaView } from '../../shared/agentSession.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 
 /**
  * Pure helpers of the review of a chat's changes (AF5, #270), its restores
@@ -92,8 +93,27 @@ export function formatMetricChange(change: MetricChangeView): string {
     return `${label} ${delta > 0 ? '+' : ''}${delta}`;
 }
 
+const PENDING_REASON_KEYS: Readonly<Record<Exclude<MetricDeltaFreshness, 'fresh'>, MessageKey>> = {
+    paused: 'metricDelta.reason.paused',
+    timeout: 'metricDelta.reason.timeout',
+    'not-following': 'metricDelta.reason.notFollowing',
+};
+
+/**
+ * O11 (#513): "delta pending: <reason>" when the delta was not measured on
+ * refreshed data, else null (an older chat's delta has no freshness: fresh).
+ */
+export function metricDeltaPending(delta: TurnMetricDeltaView): string | null {
+    const freshness = delta.freshness ?? 'fresh';
+    return freshness === 'fresh' ? null : t('metricDelta.pending', { reason: t(PENDING_REASON_KEYS[freshness]) });
+}
+
 /** The short line under a turn: the first few totals that moved, else the analysis' own summary. */
 export function metricDeltaHeadline(delta: TurnMetricDeltaView, max = 3): string {
+    const pending = metricDeltaPending(delta);
+    if (pending !== null) {
+        return pending;
+    }
     if (delta.totals.length === 0) {
         return delta.summary;
     }

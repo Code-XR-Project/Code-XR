@@ -1,5 +1,6 @@
 import { ANALYSIS_KIND_INFO, sceneKindLabel, type AnalysisKind } from '../shared/analysisKinds.ts';
-import type { EnterXrResult, SceneInfo, SceneShareState, SceneShareStatus } from '../shared/api.ts';
+import { SCENE_LOAD_TIMEOUT_MS, type EnterXrResult, type SceneInfo, type SceneLoadState, type SceneShareState, type SceneShareStatus, type SceneUpdatedEvent } from '../shared/api.ts';
+import { t, type MessageKey } from '../shared/i18n/i18n.ts';
 
 /**
  * Pure state of the scene's header (#155): what ran, where it is served, and
@@ -123,4 +124,122 @@ export function enterXrState(scene: Pick<SceneInfo, 'kind' | 'xrUnavailable'>): 
 /** What the note says after Enter XR answered. */
 export function enterXrNote(result: EnterXrResult): string {
     return result.ok ? result.message ?? '' : result.message;
+}
+
+/**
+ * O10 (#512): the scene header's freshness chip. Where the scene's analysis
+ * stands against the disk, from the last `SceneUpdatedEvent`, in order of
+ * what matters most: not following changes at all, showing another analysis
+ * (the classic view's data waits), a refresh running, else when it last
+ * caught up. Pure: `now` and `updatedAt` are milliseconds.
+ */
+export type SceneFreshness =
+    | { readonly kind: 'not-following' }
+    | { readonly kind: 'paused'; readonly mode: string }
+    | { readonly kind: 'updating' }
+    | { readonly kind: 'updated'; readonly seconds: number };
+
+/** How often the chip's "Updated 12 s ago" is redrawn. */
+export const SCENE_STATUS_TICK_MS = 15_000;
+
+export function sceneFreshness(status: Pick<SceneUpdatedEvent, 'refresh' | 'mode' | 'following'>, updatedAt: number, now: number): SceneFreshness {
+    if (!status.following) {
+        return { kind: 'not-following' };
+    }
+    if (status.refresh === 'paused') {
+        return { kind: 'paused', mode: status.mode };
+    }
+    if (status.refresh === 'pending') {
+        return { kind: 'updating' };
+    }
+    return { kind: 'updated', seconds: Math.max(0, Math.floor((now - updatedAt) / 1000)) };
+}
+
+const MODE_NAME_KEYS: Readonly<Record<string, MessageKey>> = {
+    'dependency-graph': 'scene.mode.dependencyGraph',
+    'historical-compare': 'scene.mode.historicalCompare',
+    'project-evolution': 'scene.mode.projectEvolution',
+    'agent-flow': 'scene.mode.agentFlow',
+    'drill-down': 'scene.mode.drillDown',
+    selection: 'scene.mode.selection',
+};
+
+/** "dependency graph": what the scene shows instead of the classic view. */
+export function sceneModeName(mode: string): string {
+    const key = MODE_NAME_KEYS[mode];
+    return key ? t(key) : t('scene.mode.other');
+}
+
+/** "12 s", "3 min", "2 h", "4 d". */
+export function elapsedLabel(seconds: number): string {
+    const whole = Math.max(0, Math.floor(seconds));
+    if (whole < 60) {
+        return t('scene.elapsed.seconds', { count: String(whole) });
+    }
+    if (whole < 3600) {
+        return t('scene.elapsed.minutes', { count: String(Math.floor(whole / 60)) });
+    }
+    if (whole < 86_400) {
+        return t('scene.elapsed.hours', { count: String(Math.floor(whole / 3600)) });
+    }
+    return t('scene.elapsed.days', { count: String(Math.floor(whole / 86_400)) });
+}
+
+/** "Updating…", "Updated 12 s ago", "Paused: dependency graph shown", "Not following changes". */
+export function sceneStatusLabel(freshness: SceneFreshness): string {
+    switch (freshness.kind) {
+        case 'not-following':
+            return t('scene.status.notFollowing');
+        case 'paused':
+            return t('scene.status.paused', { mode: sceneModeName(freshness.mode) });
+        case 'updating':
+            return t('scene.status.updating');
+        case 'updated':
+            return t('scene.status.updated', { elapsed: elapsedLabel(freshness.seconds) });
+    }
+}
+
+/** The chip's tooltip: what the state means. */
+export function sceneStatusTitle(freshness: SceneFreshness): string {
+    switch (freshness.kind) {
+        case 'not-following':
+            return t('scene.status.notFollowingTitle');
+        case 'paused':
+            return t('scene.status.pausedTitle');
+        case 'updating':
+            return t('scene.status.updatingTitle');
+        case 'updated':
+            return t('scene.status.updatedTitle');
+    }
+}
+
+/**
+ * O10 (#512): the scene slot's placeholder while the page loads, and after it
+ * failed. `loading` and `failed` keep the native view hidden, so the
+ * placeholder (with Reload and Run again after a failure) is what the slot shows.
+ */
+export type SceneLoadView =
+    | { readonly kind: 'loading' }
+    | { readonly kind: 'loaded' }
+    | { readonly kind: 'failed'; readonly state: 'failed' | 'timeout' };
+
+export const SCENE_LOADING: SceneLoadView = { kind: 'loading' };
+
+/** The renderer's own backstop, a little after the main process's timeout, should its answer never come. */
+export const SCENE_PLACEHOLDER_TIMEOUT_MS = SCENE_LOAD_TIMEOUT_MS + 5_000;
+
+export function sceneLoadView(state: SceneLoadState): SceneLoadView {
+    return state === 'loaded' ? { kind: 'loaded' } : { kind: 'failed', state };
+}
+
+/** What the placeholder says; empty once loaded. */
+export function scenePlaceholderText(view: SceneLoadView): string {
+    switch (view.kind) {
+        case 'loading':
+            return t('scene.placeholder.loading');
+        case 'loaded':
+            return '';
+        case 'failed':
+            return view.state === 'timeout' ? t('scene.placeholder.timeout') : t('scene.placeholder.failed');
+    }
 }

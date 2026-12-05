@@ -261,6 +261,17 @@ export interface MetricChangeView {
     readonly after: number | null;
 }
 
+/**
+ * O11 (#513): whether a turn's delta was measured on data that caught up
+ * with the disk.
+ * - `fresh`: the analysis refreshed after the turn's changes;
+ * - `paused`: the scene shows another analysis (dependency graph, history...),
+ *   so the classic view's data was not refreshed;
+ * - `timeout`: the refresh did not finish in time;
+ * - `not-following`: the scene does not follow changes on disk.
+ */
+export type MetricDeltaFreshness = 'fresh' | 'paused' | 'timeout' | 'not-following';
+
 /** A compact, serialisable metric delta of one turn (AF9), kept on its turn-end item. */
 export interface TurnMetricDeltaView {
     /** One line, from the analysis ("2 files (2 changed): code lines -6 ..."). */
@@ -271,6 +282,11 @@ export interface TurnMetricDeltaView {
     readonly files: readonly { readonly path: string; readonly status: string; readonly changes: readonly MetricChangeView[] }[];
     /** Files left out of `files` by the cap. */
     readonly moreFiles: number;
+    /**
+     * O11 (#513): absent or `fresh` when measured on refreshed data; any other
+     * value means the delta is pending (no totals or files are kept then).
+     */
+    readonly freshness?: MetricDeltaFreshness;
 }
 
 export interface PlanEntryView {

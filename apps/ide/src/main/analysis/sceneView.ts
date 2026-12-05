@@ -1,6 +1,7 @@
 import { BrowserWindow, WebContentsView, session, type Session, type WebContents } from '../host/desktop.ts';
-import type { SceneBounds } from '../../shared/api.ts';
+import { SCENE_LOAD_TIMEOUT_MS, type SceneBounds, type SceneLoadState } from '../../shared/api.ts';
 import { log } from '../log.ts';
+import { loadWithin } from './sceneRefresh.ts';
 import { localSceneOrigin } from './sceneUrl.ts';
 import { allowXrPermission, XR_ARM_MS, type XrArm } from './sceneXrPolicy.ts';
 import { SCENE_BRIDGE_INTERNALS } from '../../shared/sceneBridge.ts';
@@ -56,8 +57,13 @@ const views = new Map<number, WebContentsView>();
 /** #19: per window, the scene the person just asked to enter in XR. */
 const xrArms = new Map<number, XrArm>();
 
-/** Shows `url` in `win`'s scene view, replacing what it showed. Refuses anything but a local Code-XR server. */
-export async function showScene(win: BrowserWindow, url: string): Promise<void> {
+/**
+ * Shows `url` in `win`'s scene view, replacing what it showed. Refuses anything but a local Code-XR server.
+ * O10 (#512): resolves with how the load ended, `timeout` after `timeoutMs`
+ * (a Tauri webview reports no failed load, so one could otherwise hang the caller).
+ * The placeholder's Reload calls it again: a fresh view, never one whose creation may still hang.
+ */
+export async function showScene(win: BrowserWindow, url: string, timeoutMs = SCENE_LOAD_TIMEOUT_MS): Promise<SceneLoadState> {
     const origin = localSceneOrigin(url);
     if (!origin) {
         throw new Error(`Refused to show ${url}: not a local Code-XR server.`);
@@ -68,8 +74,9 @@ export async function showScene(win: BrowserWindow, url: string): Promise<void> 
     win.contentView.addChildView(view);
     views.set(win.id, view);
     win.once('closed', () => views.delete(win.id));
-    await view.webContents.loadURL(url);
+    return loadWithin(view.webContents.loadURL(url), timeoutMs);
 }
+
 
 /** Places the scene over the renderer's slot, or hides it (null). */
 export function setSceneBounds(win: BrowserWindow, bounds: SceneBounds | null): void {

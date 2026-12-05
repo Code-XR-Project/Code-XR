@@ -33,8 +33,6 @@
 .af-dock-art path { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-linejoin: round; }
 .af-live { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .af-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.af-live[data-state='live'] { color: var(--accent); }
-.af-live[data-state='live']::before { background: var(--accent); }
 .af-live[data-state='running'] { color: var(--accent); }
 .af-live[data-state='running']::before { background: var(--accent); animation: af-live-pulse 1.4s ease-in-out infinite; }
 @keyframes af-live-pulse { 50% { opacity: 0.35; } }
