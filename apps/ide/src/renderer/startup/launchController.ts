@@ -1,7 +1,7 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi } from '../../shared/api.ts';
-import { playLaunchAnimation, type LaunchAnimation } from './launchAnimation.ts';
-import { shouldPlayLaunchAnimation } from './launchModel.ts';
+import type { LaunchAnimation } from './launchAnimation.ts';
+import { shouldPlayLaunchAnimation } from './launchGate.ts';
 import codeXrLogoUrl from '../../../../vscode-extension/resources/icon.svg?url';
 
 /**
@@ -10,6 +10,9 @@ import codeXrLogoUrl from '../../../../vscode-extension/resources/icon.svg?url';
  * `workbench.startupAnimation` on. The scene is a native view drawn over the
  * page, so a scene that opens while the animation still plays is shown only
  * once the overlay is gone (`afterAnimation`).
+ *
+ * #518: the animation and its model load when it is about to play, not with
+ * the page; what waits for it also waits while they load.
  */
 export interface StartupAnimation {
     /** An analysis started; `automatic` when the folder opening started it. */
@@ -30,8 +33,37 @@ export function createStartupAnimation(deps: {
     const createdAt = performance.now();
     let played = false;
     let current: LaunchAnimation | null = null;
+    /** The animation's module is loading: it will play. */
+    let loading = false;
+    /** The analysis ended while it loaded. */
+    let endedEarly: boolean | null = null;
     let pending: Array<() => void> = [];
     const started = new Set<() => void>();
+
+    // The scene and the guided tour may both be waiting.
+    const release = (): void => {
+        const waiting = pending;
+        pending = [];
+        for (const show of waiting) {
+            show();
+        }
+    };
+    const start = (animation: LaunchAnimation): void => {
+        current = animation;
+        for (const listener of started) {
+            listener();
+        }
+        if (endedEarly !== null) {
+            animation.analysisEnded(endedEarly);
+            endedEarly = null;
+        }
+        const unsubscribe = deps.app.onProgress((event) => animation.progress(event));
+        void animation.done.then(() => {
+            unsubscribe();
+            current = null;
+            release();
+        });
+    };
 
     return {
         analysisStarted(automatic: boolean): void {
@@ -43,33 +75,30 @@ export function createStartupAnimation(deps: {
             if (!play) {
                 return;
             }
-            const animation = playLaunchAnimation({
-                projectName: deps.workspace.current().then((workspace) => workspace?.name ?? t('launch.yourProject')),
-                files: deps.workspace.listFiles().then((list) => list.files, () => []),
-                logoUrl: codeXrLogoUrl,
-                reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-            });
-            current = animation;
-            for (const listener of started) {
-                listener();
-            }
-            const unsubscribe = deps.app.onProgress((event) => animation.progress(event));
-            void animation.done.then(() => {
-                unsubscribe();
-                current = null;
-                // The scene and the guided tour may both be waiting.
-                const waiting = pending;
-                pending = [];
-                for (const show of waiting) {
-                    show();
-                }
+            loading = true;
+            void import('./launchAnimation.ts').then(({ playLaunchAnimation }) => {
+                loading = false;
+                start(playLaunchAnimation({
+                    projectName: deps.workspace.current().then((workspace) => workspace?.name ?? t('launch.yourProject')),
+                    files: deps.workspace.listFiles().then((list) => list.files, () => []),
+                    logoUrl: codeXrLogoUrl,
+                    reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+                }));
+            }, () => {
+                // Not played after all: whatever waits goes on.
+                loading = false;
+                release();
             });
         },
         analysisFinished(ok: boolean): void {
-            current?.analysisEnded(ok);
+            if (current) {
+                current.analysisEnded(ok);
+            } else if (loading) {
+                endedEarly = ok;
+            }
         },
         afterAnimation(show: () => void): void {
-            if (current) {
+            if (current || loading) {
                 pending.push(show);
             } else {
                 show();

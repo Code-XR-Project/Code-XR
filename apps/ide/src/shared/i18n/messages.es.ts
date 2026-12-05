@@ -783,4 +783,5 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'askAgent.drafted': 'Petición sobre \'{name}\' redactada en el chat: revísala y pulsa Enviar.',
     'askAgent.noFunction': 'Code-XR no ha medido ninguna función aquí. Analiza el proyecto para medir sus funciones.',
     'askAgent.noHotspot': 'Aún no hay puntos críticos: analiza el proyecto para medir sus funciones.',
+    'markdownPreview.failed': 'No se pudo iniciar la vista previa de Markdown: {error}',
 };

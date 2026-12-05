@@ -780,6 +780,8 @@ export const en = {
     'askAgent.drafted': 'Drafted a prompt about \'{name}\' in the chat: review it, then press Send.',
     'askAgent.noFunction': 'Code-XR has not measured a function here. Analyse the project to measure its functions.',
     'askAgent.noHotspot': 'No hotspot yet: analyse the project to measure its functions.',
+    // #518: the Markdown preview, whose module loads on first use.
+    'markdownPreview.failed': 'The Markdown preview could not start: {error}',
 };
 
 export type MessageKey = keyof typeof en;

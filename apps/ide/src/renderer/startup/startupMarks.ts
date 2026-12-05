@@ -49,6 +49,11 @@ export function startupMarkFrame(name: string): void {
     setTimeout(() => startupMark(`${name}+task`), 0);
 }
 
+/** #517: when a mark was first set (`performance.now()` clock), or undefined. */
+export function startupMarkTime(name: string): number | undefined {
+    return performance.getEntriesByName(`${STARTUP_MARK_PREFIX}${name}`, 'mark')[0]?.startTime;
+}
+
 /** A step at a time measured by the caller (`performance.now()` clock). */
 export function startupStep(name: string, at: number): void {
     extraSteps.push([name, at]);

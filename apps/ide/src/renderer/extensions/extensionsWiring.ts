@@ -8,6 +8,7 @@ import { createContributionsController, type ContributionsController } from './c
 import { createExtensionsView, type ExtensionsView } from './extensionsView.ts';
 import { ContextKeys } from './contextKeys.ts';
 import { createHostBridge } from './hostBridge.ts';
+import { needsEditorLanguages } from './languageModel.ts';
 import { fileUriOf, type MenuGroup } from './menuModel.ts';
 import { createViewsController, type ViewsWorkbench } from './viewsController.ts';
 import { createWebviewHost } from './webviewHost.ts';
@@ -204,10 +205,12 @@ export function installExtensions(deps: ExtensionsWorkbenchDeps): ExtensionsWork
     api.extensions.onDidChange((event) => {
         installed = event.installed;
         view.setInstalled(event.installed);
+        startLanguages();
         void refresh();
     });
     void api.extensions.list().then((list) => {
         installed = list;
+        startLanguages();
         return refresh();
     }).catch((error: unknown) => deps.notify('error', `Could not list the extensions: ${String(error)}`));
     const firedLanguages = new Set<string>();
@@ -218,6 +221,48 @@ export function installExtensions(deps: ExtensionsWorkbenchDeps): ExtensionsWork
         }
     };
     api.extensions.onDidChange(() => firedLanguages.clear());
+
+    /**
+     * #259, #260: onLanguage: events, the document sync, the language bridge and the
+     * editor menus. #518: loaded once Monaco is (watchEditorLanguages) and an extension
+     * needs them (needsEditorLanguages), so a window with none loads none of it.
+     */
+    let editorLoaded = false;
+    let languagesStarted = false;
+    function startLanguages(): void {
+        if (!editorLoaded || languagesStarted || !needsEditorLanguages(installed)) {
+            return;
+        }
+        languagesStarted = true;
+        void import('./monacoContributions.ts').then((part) => part.watchModelLanguages(fireLanguage));
+        void Promise.all([import('./documentSync.ts'), import('./languageBridge.ts'), import('./editorMenus.ts')]).then(([syncModule, bridgeModule, menusModule]) => {
+            if (languages) {
+                return;
+            }
+            const sync = syncModule.installDocumentSync(api.extensions);
+            // #261: the extensions' entries in the editor's context menu.
+            menusModule.installEditorMenus({
+                contextKeys,
+                menu: (menu, extra) => views.menu(menu, extra),
+                pathOf: (model) => sync.pathOf(model),
+                run: (command, path) => void api.workspace.current().then((workspace) => runCommand(command, workspace ? [{ $uri: fileUriOf(workspace.root, path) }] : [])),
+            });
+            const languageBridge = bridgeModule.createLanguageBridge({
+                extensions: api.extensions,
+                sync,
+                openFile: deps.openFile,
+                saveFile: deps.saveFile,
+                runCommand: (id, args) => {
+                    api.extensions.executeCommand(id, args).catch((error: unknown) => deps.notify('error', `Command '${id}' failed: ${error instanceof Error ? error.message : String(error)}`));
+                },
+            });
+            languages = { bridge: languageBridge, sync };
+            for (const notification of earlyNotifications.splice(0)) {
+                languageNotification(notification, languageBridge);
+            }
+            languagesReady(languages);
+        }).catch((error: unknown) => deps.notify('error', `Extensions' language features could not start: ${String(error)}`));
+    }
 
     const commands = [
         { id: 'extensions.showView', category: 'Extensions', title: 'Show Extensions', run: () => { deps.showView(); view.focusSearch(); } },
@@ -241,37 +286,8 @@ export function installExtensions(deps: ExtensionsWorkbenchDeps): ExtensionsWork
         contributions,
         themes: () => contributions.current().themes,
         watchEditorLanguages() {
-            void import('./monacoContributions.ts').then((part) => part.watchModelLanguages(fireLanguage));
-            if (languages) {
-                return;
-            }
-            void Promise.all([import('./documentSync.ts'), import('./languageBridge.ts'), import('./editorMenus.ts')]).then(([syncModule, bridgeModule, menusModule]) => {
-                if (languages) {
-                    return;
-                }
-                const sync = syncModule.installDocumentSync(api.extensions);
-                // #261: the extensions' entries in the editor's context menu.
-                menusModule.installEditorMenus({
-                    contextKeys,
-                    menu: (menu, extra) => views.menu(menu, extra),
-                    pathOf: (model) => sync.pathOf(model),
-                    run: (command, path) => void api.workspace.current().then((workspace) => runCommand(command, workspace ? [{ $uri: fileUriOf(workspace.root, path) }] : [])),
-                });
-                const languageBridge = bridgeModule.createLanguageBridge({
-                    extensions: api.extensions,
-                    sync,
-                    openFile: deps.openFile,
-                    saveFile: deps.saveFile,
-                    runCommand: (id, args) => {
-                        api.extensions.executeCommand(id, args).catch((error: unknown) => deps.notify('error', `Command '${id}' failed: ${error instanceof Error ? error.message : String(error)}`));
-                    },
-                });
-                languages = { bridge: languageBridge, sync };
-                for (const notification of earlyNotifications.splice(0)) {
-                    languageNotification(notification, languageBridge);
-                }
-                languagesReady(languages);
-            }).catch((error: unknown) => deps.notify('error', `Extensions' language features could not start: ${String(error)}`));
+            editorLoaded = true;
+            startLanguages();
         },
         documentSaved(path) {
             languages?.sync.saved(path);

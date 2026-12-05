@@ -429,6 +429,13 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     if crate::smoke::is_smoke_run() {
         builder = builder.data_directory(crate::smoke::webview_data_dir());
     }
+    // #517: the main window's timers and tasks are never suspended or throttled when it is
+    // hidden, occluded or behind another app (WKWebView on macOS 14+; a no-op elsewhere):
+    // the editor, the terminal and the chats keep running, and the macOS start-up bench
+    // measures the IDE rather than WebKit's throttling of a window that is not key.
+    if spec.label == MAIN_WINDOW {
+        builder = builder.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    }
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
     crate::trace(format_args!("built window {}", spec.label));

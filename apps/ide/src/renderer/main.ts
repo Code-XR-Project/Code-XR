@@ -10,7 +10,7 @@ import { createAnalysisRunView } from './analysisRunView.ts';
 import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
 import type { AnalysisSubject } from '../shared/analysisKinds.ts';
 import { createStartupAnimation } from './startup/launchController.ts';
-import { createGuidedTour } from './tour/tourView.ts';
+import { lazyGuidedTour } from './tour/lazyTour.ts';
 import { shouldAutoStartTour, TOUR_DONE_KEY, TOUR_SETTING, TOUR_SETTLE_MS } from './tour/tourModel.ts';
 import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
@@ -1362,7 +1362,7 @@ const agentWorkbench = installAgentWorkbench({
         onStatus: (message) => workbench.setStatus(message),
     },
     instructions: {
-        listFiles: async () => (await api.workspace.listFiles()).files,
+        listDirectory: (path) => api.workspace.listDirectory(path),
         createEntry: (parent, name, kind) => api.workspace.createEntry(parent, name, kind),
         writeFile: (path, text) => api.workspace.writeFile(path, text),
     },
@@ -1467,7 +1467,7 @@ const startupAnimation = createStartupAnimation({
 // CI12 (#404): the welcome card and the guided tour. On the first launch it
 // opens once the window has settled, after the launch animation if one plays;
 // an animation that starts while it is open puts it aside until it ends.
-const guidedTour = createGuidedTour({
+const guidedTour = lazyGuidedTour({
     platform: () => platform,
     logoUrl: codeXrLogoUrl,
     currentView: () => workbench.currentView,
@@ -1482,7 +1482,7 @@ const guidedTour = createGuidedTour({
             // Without storage the welcome may show again; nothing else depends on it.
         }
     },
-});
+}, () => import('./tour/tourView.ts')); // #518: loaded when it first opens
 startupAnimation.onDidStart(() => {
     guidedTour.hold();
     startupAnimation.afterAnimation(() => guidedTour.release());
