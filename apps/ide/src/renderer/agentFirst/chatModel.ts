@@ -1,4 +1,7 @@
-import type { AgentSessionState, PromptAttachment, SlashCommandView, TranscriptItem } from '../../shared/agentSession.ts';
+import type { AgentSessionState, PromptAttachment, PromptCommandView, SlashCommandView, TranscriptItem } from '../../shared/agentSession.ts';
+import type { ChatAttachment } from '../../shared/agents.ts';
+import { contextMentionLabel, findContextMentions, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGES, PROMPT_IMAGE_TYPES } from '@codexr/core/agent-prompts/contextMentions';
+import { matchPromptCommand, type PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
 import { diffLines, splitLines } from '../../shared/lineDiff.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 
@@ -167,7 +170,16 @@ export function lastUserIndex(items: readonly TranscriptItem[]): number {
 
 /** The label of an attachment chip. */
 export function attachmentLabel(item: PromptAttachment): string {
-    return item.kind === 'selection' && item.startLine !== undefined ? `${item.path}:${item.startLine}-${item.endLine ?? item.startLine}` : item.path;
+    switch (item.kind) {
+        case 'selection':
+            return item.startLine !== undefined ? `${item.path}:${item.startLine}-${item.endLine ?? item.startLine}` : item.path;
+        case 'context':
+            return contextMentionLabel(item.context === 'metrics' ? { kind: 'metrics', argument: item.path ?? '' } : { kind: item.context });
+        case 'image':
+            return item.name ?? 'image';
+        default:
+            return item.path;
+    }
 }
 
 /** "12k / 200k" for the context meter. */
@@ -253,4 +265,112 @@ export function chatAnnouncement(prev: AnnouncedState | null, next: AnnouncedSta
         return last?.kind === 'turn-end' && last.stopReason === 'cancelled' ? t('chat.announce.stopped') : t('chat.announce.finished');
     }
     return null;
+}
+
+// ---- #522 (O20) / #528 (O26): context mentions, images, the prompt library -----
+
+/** A slash suggestion: the agent's own command, or (#528) a prompt of the library. */
+export interface SlashSuggestion extends SlashCommandView {
+    readonly library?: 'builtin' | 'project';
+}
+
+/**
+ * #528: the agent's commands, then the library's prompts whose names the
+ * agent does not already use (its own commands are never shadowed).
+ */
+export function mergeSlashCommands(agent: readonly SlashCommandView[], prompts: readonly PromptCommandView[]): SlashSuggestion[] {
+    const taken = new Set(agent.map((command) => command.name.toLowerCase()));
+    return [
+        ...agent,
+        ...prompts.filter((prompt) => !taken.has(prompt.name.toLowerCase())).map((prompt): SlashSuggestion => ({ name: prompt.name, description: prompt.description, library: prompt.source })),
+    ];
+}
+
+/** What the window can snapshot for a message: the editor and the panels (#522, #528). */
+export interface ComposerSnapshots {
+    selection(): Extract<ChatAttachment, { kind: 'selection' }> | null;
+    /** The active editor's file (workspace path), or null. */
+    activeFile(): string | null;
+    /** The Problems panel, formatted (`formatProblems`). */
+    problems(): string;
+    /** The active terminal's recent text. */
+    terminal(): string;
+}
+
+/**
+ * The composer's chips as the `prompt` call's attachments, plus what the text
+ * needs: `@problems` / `@terminal` (chips or typed) carry the window's
+ * snapshot, and a library command (#528) gets the snapshots its placeholders
+ * use as inline attachments (they fill the prompt and are not sent on their own).
+ */
+export function promptAttachmentsFor(text: string, items: readonly ChatAttachment[], snapshots: ComposerSnapshots, prompts: readonly PromptCommandView[], agentCommands: readonly SlashCommandView[]): PromptAttachment[] {
+    const out: PromptAttachment[] = [];
+    const snapshotOf = (context: 'problems' | 'terminal'): string => (context === 'problems' ? snapshots.problems() : snapshots.terminal());
+    const hasContext = (context: string, path?: string): boolean => out.some((item) => item.kind === 'context' && !item.inline && item.context === context && (item.path ?? '') === (path ?? ''));
+    for (const item of items) {
+        switch (item.kind) {
+            case 'file':
+                out.push({ kind: 'file', path: item.path });
+                break;
+            case 'selection':
+                out.push({ kind: 'selection', path: item.path, startLine: item.startLine, endLine: item.endLine, text: item.text });
+                break;
+            case 'context':
+                if (!hasContext(item.context, item.path)) {
+                    out.push(item.context === 'problems' || item.context === 'terminal'
+                        ? { kind: 'context', context: item.context, text: snapshotOf(item.context) }
+                        : { kind: 'context', context: item.context, ...(item.path ? { path: item.path } : {}) });
+                }
+                break;
+            case 'image':
+                out.push({ kind: 'image', mimeType: item.mimeType, data: item.data, name: item.name, thumbnail: item.thumbnail });
+                break;
+        }
+    }
+    for (const mention of findContextMentions(text)) {
+        if ((mention.kind === 'problems' || mention.kind === 'terminal') && !hasContext(mention.kind)) {
+            out.push({ kind: 'context', context: mention.kind, text: snapshotOf(mention.kind) });
+        }
+    }
+    const command = matchPromptCommand(text, prompts.map((prompt) => ({ ...prompt, body: '' })), agentCommands.map((entry) => entry.name));
+    for (const placeholder of command?.prompt.placeholders ?? []) {
+        out.push(...placeholderAttachments(placeholder, snapshots));
+    }
+    return out;
+}
+
+function placeholderAttachments(placeholder: PromptPlaceholder, snapshots: ComposerSnapshots): PromptAttachment[] {
+    if (placeholder === 'selection') {
+        const selection = snapshots.selection();
+        return selection ? [{ kind: 'selection', path: selection.path, startLine: selection.startLine, endLine: selection.endLine, text: selection.text, inline: true }] : [];
+    }
+    if (placeholder === 'file') {
+        const file = snapshots.activeFile();
+        return file ? [{ kind: 'file', path: file, inline: true }] : [];
+    }
+    if (placeholder === 'problems') {
+        return [{ kind: 'context', context: 'problems', text: snapshots.problems(), inline: true }];
+    }
+    // hotspots and diff are resolved by the main process.
+    return [];
+}
+
+/** #522: why a pasted or dropped file cannot be attached as an image, as a message key, or null. */
+export function imageRejection(type: string, size: number, imagesSoFar: number, agentAcceptsImages: boolean | undefined): MessageKey | null {
+    if (agentAcceptsImages !== true) {
+        return 'chat.image.unsupported';
+    }
+    if (!PROMPT_IMAGE_TYPES.includes(type)) {
+        return 'chat.image.type';
+    }
+    if (size > MAX_PROMPT_IMAGE_BYTES) {
+        return 'chat.image.size';
+    }
+    return imagesSoFar >= MAX_PROMPT_IMAGES ? 'chat.image.tooMany' : null;
+}
+
+/** #522: a thumbnail's size that keeps the image's proportions within `max` pixels on its longer side (never enlarged). */
+export function thumbnailSize(width: number, height: number, max = 96): { readonly width: number; readonly height: number } {
+    const scale = Math.min(1, max / Math.max(width, height, 1));
+    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }

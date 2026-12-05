@@ -33,6 +33,8 @@ import {
     type ProjectSessions,
     type PromptAttachment,
     type SessionCost,
+    type MessageImageView,
+    type PromptCommandView,
     type SessionEvent,
     type SessionSummary,
     type ToolKind,
@@ -65,6 +67,9 @@ import {
     type ResolvedAttachment,
 } from './acpMapping.ts';
 import { loginProgram, nativeLoginProgram, type AgentCatalog } from './agentCatalog.ts';
+import { checkPromptImage, findContextMentions, fitContextBlocks, isContextMentionKind, isImageThumbnail, MAX_PROMPT_IMAGES, normalizeMentionPath } from '@codexr/core/agent-prompts/contextMentions';
+import type { PromptTemplate } from '@codexr/core/agent-prompts/promptLibrary';
+import { expandLibraryCommand, promptCommandViews, readPromptLibrary, resolveContext, type ContextRequest, type ContextSources, type PlaceholderSnapshots } from './promptContext.ts';
 import {
     commandLine,
     isRemoteControlPrompt,
@@ -181,6 +186,10 @@ export interface AgentSessionServiceOptions {
      * Absent, reported costs are only shown.
      */
     readonly recordCost?: (call: { readonly agent: string; readonly provider: string; readonly model: string; readonly reportedCost: number }) => void;
+    /** #522: the live data behind `@hotspots`, `@metrics:<file>`, `@diff` and the library's placeholders; absent, they say they are unavailable. */
+    readonly contextSources?: ContextSources;
+    /** #528: the prompt library of a project; default `.codexr/prompts/*.md` on disk plus the built-in prompts. */
+    readonly promptLibrary?: (root: string) => Promise<PromptTemplate[]>;
     /** Starts an agent (tests connect to an in-process agent instead). */
     readonly connect?: (launch: AgentLaunch, cwd: string, handlers: AcpClientHandlers) => AcpConnection;
     /** False in the smoke run: no agent process may start. */
@@ -246,6 +255,27 @@ interface AgentRuntime {
     readonly sessionId: string;
     readonly init: InitializeResponse;
     readonly terminals: AgentTerminals;
+}
+
+/** #522: the renderer's attachments, checked and sorted by what they become. */
+interface ParsedAttachments {
+    readonly resolved: ResolvedAttachment[];
+    readonly labels: string[];
+    readonly contexts: ContextRequest[];
+    readonly images: { readonly mimeType: string; readonly data: string }[];
+    readonly imageViews: MessageImageView[];
+    readonly snapshots: { -readonly [K in keyof PlaceholderSnapshots]: PlaceholderSnapshots[K] };
+}
+
+/** #522/#528: what `prompt` sends and records. */
+interface PreparedMessage {
+    /** What the agent receives (a library command expanded). */
+    readonly text: string;
+    readonly resolved: readonly ResolvedAttachment[];
+    readonly labels: readonly string[];
+    readonly contexts: readonly { readonly label: string; readonly text: string }[];
+    readonly images: readonly { readonly mimeType: string; readonly data: string }[];
+    readonly imageViews: readonly MessageImageView[];
 }
 
 interface Live {
@@ -1088,25 +1118,28 @@ export class AgentSessionService {
         }
         live.turnActive = true;
         live.cancelRequested = false;
-        let resolved: ResolvedAttachment[];
-        let labels: string[];
+        let message: PreparedMessage;
         try {
-            ({ resolved, labels } = await this.resolveAttachments(this.workRoot(live), attachments));
+            message = await this.prepareMessage(live, text, attachments);
         } catch (error) {
             live.turnActive = false;
             throw error;
         }
+        const { resolved, labels } = message;
         try {
             const checkpoint = await this.hook('beforePrompt', () => this.options.beforePrompt?.(live.state.id, this.workRoot(live))).then((result) => result?.checkpointId ?? null);
             const firstMessage = !live.state.items.some((item) => item.kind === 'user');
-            this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), ...(labels.length ? { attachments: labels } : {}), ...(checkpoint ? { checkpoint } : {}) });
+            this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), ...(labels.length ? { attachments: [...labels] } : {}), ...(checkpoint ? { checkpoint } : {}), ...(message.imageViews.length ? { images: message.imageViews } : {}) });
             if (firstMessage && live.state.title === 'New chat') {
                 this.emit(live, { type: 'title', title: titleFromPrompt(text) });
             }
             this.sessionsChanged();
             const agent = await this.ensureAgent(live, window);
             const embedded = agent.init.agentCapabilities?.promptCapabilities?.embeddedContext === true;
-            const response = await agent.connection.prompt(agent.sessionId, buildPromptBlocks(text, resolved, embedded));
+            if (message.images.length && agent.init.agentCapabilities?.promptCapabilities?.image !== true) {
+                throw new Error(`${live.state.agentName} does not accept images; the message was not sent.`);
+            }
+            const response = await agent.connection.prompt(agent.sessionId, buildPromptBlocks(message.text, resolved, embedded, { contexts: message.contexts, images: message.images }));
             this.flushTerminalOutput(live);
             const turnId = randomUUID();
             this.emit(live, { type: 'turn-end', id: turnId, stopReason: live.cancelRequested ? 'cancelled' : stopReasonOf(response.stopReason), at: this.now() });
@@ -1251,6 +1284,17 @@ export class AgentSessionService {
     /** #523: whether `sessionId` is a chat running in this window (a system notification names only its own chats). */
     ownsChat(window: WindowPort, sessionId: unknown): boolean {
         return typeof sessionId === 'string' && this.live.get(sessionId)?.ownerId === window.id;
+    }
+
+    /** #528: the chat's project's prompt library, read now (so an edited prompt file shows the next time the list opens). */
+    async listPrompts(window: WindowPort, sessionId: unknown): Promise<PromptCommandView[]> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        return promptCommandViews(await this.loadPromptLibrary(live.root));
+    }
+
+    private loadPromptLibrary(root: string): Promise<PromptTemplate[]> {
+        return (this.options.promptLibrary ?? readPromptLibrary)(root);
     }
 
     async markRead(window: WindowPort, sessionId: unknown): Promise<void> {
@@ -1780,6 +1824,8 @@ export class AgentSessionService {
             }
             const runtime: AgentRuntime = { connection, sessionId, init, terminals };
             live.agent = runtime;
+            // #522: the composer offers images only to an agent that accepts them.
+            this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true });
             return runtime;
         } catch (error) {
             connection.close();
@@ -1971,35 +2017,117 @@ export class AgentSessionService {
         await this.options.writeText(file, params.content);
     }
 
-    private async resolveAttachments(root: string, input: unknown): Promise<{ resolved: ResolvedAttachment[]; labels: string[] }> {
+    /**
+     * The message as the agent gets it (#522, #528): files and selections
+     * resolved inside the folder, context mentions (chips, and any typed in the
+     * text) resolved and capped, images checked, and a library command
+     * expanded with live values. The person's own text is what the transcript keeps.
+     */
+    private async prepareMessage(live: Live, text: string, input: unknown): Promise<PreparedMessage> {
+        const workRoot = this.workRoot(live);
+        const parsed = await this.resolveAttachments(workRoot, input);
+        if (parsed.images.length && live.state.promptImages === false) {
+            throw new Error(`${live.state.agentName} does not accept images.`);
+        }
+        const roots = { root: live.root, workRoot };
+        const requests = [...parsed.contexts];
+        const labels = [...parsed.labels];
+        for (const mention of findContextMentions(text)) {
+            const request: ContextRequest = mention.kind === 'metrics' ? { context: 'metrics', path: mention.argument ?? '' } : { context: mention.kind };
+            if (!requests.some((existing) => existing.context === request.context && (existing.path ?? '') === (request.path ?? ''))) {
+                requests.push(request);
+            }
+        }
+        const entries = await Promise.all(requests.map((request) => resolveContext(request, roots, this.options.contextSources)));
+        for (const entry of entries) {
+            if (!labels.includes(entry.label)) {
+                labels.push(entry.label);
+            }
+        }
+        let outgoing = text;
+        if (text.trimStart().startsWith('/')) {
+            const prompts = await this.loadPromptLibrary(live.root).catch((): PromptTemplate[] => []);
+            const expanded = await expandLibraryCommand(text, prompts, live.state.commands.map((command) => command.name), roots, this.options.contextSources, parsed.snapshots);
+            outgoing = expanded.text;
+        }
+        return { text: outgoing, resolved: parsed.resolved, labels, contexts: fitContextBlocks(entries), images: parsed.images, imageViews: parsed.imageViews };
+    }
+
+    private async resolveAttachments(root: string, input: unknown): Promise<ParsedAttachments> {
+        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {} };
         if (input === undefined || input === null) {
-            return { resolved: [], labels: [] };
+            return parsed;
         }
         if (!Array.isArray(input) || input.length > MAX_ATTACHMENTS) {
             throw new Error(`At most ${MAX_ATTACHMENTS} attachments.`);
         }
-        const resolved: ResolvedAttachment[] = [];
-        const labels: string[] = [];
+        const { resolved, labels, contexts, images, imageViews, snapshots } = parsed;
         for (const raw of input as unknown[]) {
-            const attachment = raw as Partial<PromptAttachment> | null;
-            if (!attachment || (attachment.kind !== 'file' && attachment.kind !== 'selection') || typeof attachment.path !== 'string' || !attachment.path || attachment.path.length > 4096) {
+            const attachment = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
+            if (attachment?.['kind'] === 'image') {
+                const problem = checkPromptImage(attachment['mimeType'], attachment['data']);
+                if (problem) {
+                    throw new Error(problem === 'size' ? 'An image is larger than 5 MB.' : problem === 'type' ? 'Only PNG, JPEG, WebP and GIF images can be sent.' : 'Invalid image.');
+                }
+                if (images.length >= MAX_PROMPT_IMAGES) {
+                    throw new Error(`At most ${MAX_PROMPT_IMAGES} images per message.`);
+                }
+                images.push({ mimeType: attachment['mimeType'] as string, data: attachment['data'] as string });
+                const rawName = attachment['name'];
+                const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim().slice(0, 200) : `image ${images.length}`;
+                const thumbnail = attachment['thumbnail'];
+                imageViews.push({ name, ...(isImageThumbnail(thumbnail) ? { thumbnail } : {}) });
+                continue;
+            }
+            if (attachment?.['kind'] === 'context') {
+                const context = attachment['context'];
+                const snapshot = attachment['text'];
+                if (!isContextMentionKind(context) || (snapshot !== undefined && (typeof snapshot !== 'string' || snapshot.length > MAX_PROMPT_LENGTH))) {
+                    throw new Error('Invalid context attachment.');
+                }
+                if (attachment['inline'] === true) {
+                    if (context === 'problems' && typeof snapshot === 'string') {
+                        snapshots.problems = snapshot;
+                    }
+                    continue;
+                }
+                if (context === 'metrics') {
+                    const file = typeof attachment['path'] === 'string' ? normalizeMentionPath(attachment['path']) : '';
+                    if (!file || file.length > 4096 || file.split('/').includes('..')) {
+                        throw new Error('Invalid context attachment.');
+                    }
+                    contexts.push({ context, path: file });
+                } else {
+                    contexts.push({ context, ...(typeof snapshot === 'string' ? { text: snapshot } : {}) });
+                }
+                continue;
+            }
+            const kind = attachment?.['kind'];
+            const relative = attachment?.['path'];
+            if (!attachment || (kind !== 'file' && kind !== 'selection') || typeof relative !== 'string' || !relative || relative.length > 4096) {
                 throw new Error('Invalid attachment.');
             }
             const api = this.platform === 'win32' ? path.win32 : path.posix;
-            const absolutePath = api.resolve(root, attachment.path);
+            const absolutePath = api.resolve(root, relative);
             if (!isSameOrInside(root, absolutePath, this.platform)) {
-                throw new Error(`${attachment.path} is outside the project folder.`);
+                throw new Error(`${relative} is outside the project folder.`);
             }
             const lineOf = (value: unknown): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined);
-            const startLine = lineOf(attachment.startLine);
-            const endLine = lineOf(attachment.endLine);
-            const label = attachmentLabel({ kind: attachment.kind, path: attachment.path, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) });
-            labels.push(label);
-            if (attachment.kind === 'selection') {
-                if (typeof attachment.text !== 'string' || attachment.text.length > MAX_PROMPT_LENGTH) {
+            const startLine = lineOf(attachment['startLine']);
+            const endLine = lineOf(attachment['endLine']);
+            const inline = attachment['inline'] === true;
+            if (kind === 'selection') {
+                const selected = attachment['text'];
+                if (typeof selected !== 'string' || selected.length > MAX_PROMPT_LENGTH) {
                     throw new Error('A selection needs its text.');
                 }
-                resolved.push({ kind: 'selection', absolutePath, relativePath: attachment.path, text: attachment.text, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) });
+                if (inline) {
+                    const lines = startLine !== undefined ? ` (lines ${startLine}-${endLine ?? startLine})` : '';
+                    snapshots.selection = `${relative}${lines}:\n\`\`\`\n${selected}\n\`\`\``;
+                    continue;
+                }
+                labels.push(attachmentLabel({ kind, path: relative, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) }));
+                resolved.push({ kind: 'selection', absolutePath, relativePath: relative, text: selected, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) });
                 continue;
             }
             let text: string | null = null;
@@ -2007,9 +2135,14 @@ export class AgentSessionService {
             if (stat?.isFile() && stat.size <= MAX_EMBEDDED_FILE) {
                 text = await this.options.readText(absolutePath).catch(() => null);
             }
-            resolved.push({ kind: 'file', absolutePath, relativePath: attachment.path, text });
+            if (inline) {
+                snapshots.file = text === null ? `${relative} (could not be read, or larger than 256 KB)` : `${relative}:\n\`\`\`\n${text}\n\`\`\``;
+                continue;
+            }
+            labels.push(attachmentLabel({ kind, path: relative }));
+            resolved.push({ kind: 'file', absolutePath, relativePath: relative, text });
         }
-        return { resolved, labels };
+        return parsed;
     }
 
     private queueTerminalOutput(live: Live, terminalId: string, chunk: string, exitCode: number | null | undefined, truncated: boolean): void {

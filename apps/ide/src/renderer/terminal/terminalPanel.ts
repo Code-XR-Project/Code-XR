@@ -44,6 +44,8 @@ export interface TerminalPanel {
     find(): void;
     /** #499: loads xterm.js now (at idle), so the first terminal does not wait for it; starts nothing. */
     preload(): Promise<void>;
+    /** #522: the active terminal's last `maxLines` lines, '' without one (for `@terminal`). */
+    recentOutput(maxLines?: number): string;
 }
 
 export interface TerminalPanelHooks {
@@ -458,6 +460,10 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         newTerminal,
         runTask: (label, start) => openTerminal(start, label),
         preload: () => xterm().then(() => undefined),
+        recentOutput(maxLines = 200): string {
+            const active = activeId === null ? undefined : tabs.get(activeId);
+            return active ? active.view.recentText(maxLines) : '';
+        },
         setFontSize(size: number): void {
             if (size === fontSize) {
                 return;

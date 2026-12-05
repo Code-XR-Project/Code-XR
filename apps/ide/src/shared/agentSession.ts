@@ -12,6 +12,8 @@
 
 import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import type { TerminalCreated } from './api.ts';
+import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
+import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
 
 /** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
 export interface SessionCost {
@@ -198,6 +200,8 @@ export type TranscriptItem =
           readonly checkpoint?: string;
           /** #431: typed on claude.ai or the Claude mobile app, over Remote Control. */
           readonly remote?: boolean;
+          /** #522: the images the message carried. */
+          readonly images?: readonly MessageImageView[];
       }
     | { readonly kind: 'assistant'; readonly id: string; readonly text: string }
     | { readonly kind: 'thought'; readonly id: string; readonly text: string }
@@ -458,6 +462,8 @@ export interface AgentSessionState extends SessionSummary {
     readonly historyPending?: boolean;
     /** #431: absent until the agent listed its commands. */
     readonly remoteControl?: RemoteControlView;
+    /** #522: the agent accepts images in a prompt (`promptCapabilities.image`); absent until it started. */
+    readonly promptImages?: boolean;
 }
 
 /** #298: a chat the agent keeps in its own history (ACP `session/list`), offered for import. */
@@ -486,7 +492,9 @@ export interface ProjectSessions {
  * receives the same events and applies the same function.
  */
 export type SessionEvent =
-    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string; readonly remote?: boolean }
+    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string; readonly remote?: boolean; readonly images?: readonly MessageImageView[] }
+    /** #522: what the agent accepts in a prompt (its `promptCapabilities`), learned when it starts. */
+    | { readonly type: 'prompt-capabilities'; readonly image: boolean }
     | { readonly type: 'assistant-chunk'; readonly text: string }
     | { readonly type: 'thought-chunk'; readonly text: string }
     | {
@@ -584,7 +592,7 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
     switch (event.type) {
         case 'user':
             return touch({
-                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}), ...(event.remote ? { remote: true } : {}) }],
+                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}), ...(event.remote ? { remote: true } : {}), ...(event.images?.length ? { images: event.images } : {}) }],
                 // #431: a message from claude.ai starts a turn the IDE did not send, so no turn-end follows it here.
                 status: event.remote ? state.status : 'running',
                 // A new prompt starts a new plan only when the agent sends one.
@@ -672,6 +680,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return touch({ plan: event.entries });
         case 'commands':
             return touch({ commands: event.commands });
+        case 'prompt-capabilities':
+            return state.promptImages === event.image ? state : touch({ promptImages: event.image });
         case 'modes':
             return touch({ modes: { current: event.current, available: event.available ?? state.modes?.available ?? [] } });
         case 'config':
@@ -762,14 +772,45 @@ export function titleFromPrompt(text: string): string {
 
 // ---- IPC -------------------------------------------------------------------
 
-export interface PromptAttachment {
-    readonly kind: 'file' | 'selection';
-    /** Workspace-relative path. */
-    readonly path: string;
-    readonly startLine?: number;
-    readonly endLine?: number;
-    /** The selected text (selection only); files are read by the main process. */
-    readonly text?: string;
+/**
+ * What a message carries besides its text. `path` is workspace-relative.
+ * `inline` (#528): only there to fill a prompt library placeholder
+ * (`{{selection}}`, `{{file}}`, `{{problems}}`); not sent as a block of its own.
+ */
+export type PromptAttachment =
+    | { readonly kind: 'file'; readonly path: string; readonly inline?: boolean }
+    | {
+          readonly kind: 'selection';
+          readonly path: string;
+          readonly startLine?: number;
+          readonly endLine?: number;
+          /** The selected text; files are read by the main process. */
+          readonly text?: string;
+          readonly inline?: boolean;
+      }
+    /**
+     * #522: an analysis-aware mention, resolved in the main process (`hotspots`,
+     * `diff`, `metrics` of `path`). `problems` and `terminal` live in the
+     * window's UI, which sends their `text` as a snapshot; the main process
+     * cleans, caps and formats it.
+     */
+    | { readonly kind: 'context'; readonly context: ContextMentionKind; readonly path?: string; readonly text?: string; readonly inline?: boolean }
+    /** #522: a pasted or dropped image (base64), sent only to agents that accept images; `thumbnail` is a small data URL kept on the message. */
+    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name?: string; readonly thumbnail?: string };
+
+/** #528: a prompt of the library, offered as a slash command beside the agent's own. */
+export interface PromptCommandView {
+    readonly name: string;
+    readonly description: string;
+    readonly source: 'builtin' | 'project';
+    /** The placeholders its text uses: the window sends the snapshots these need. */
+    readonly placeholders: readonly PromptPlaceholder[];
+}
+
+/** #522: an image of the person's message, as the transcript shows it. */
+export interface MessageImageView {
+    readonly name: string;
+    readonly thumbnail?: string;
 }
 
 export const AGENT_SESSION_CHANNELS = {
@@ -818,6 +859,7 @@ export const AGENT_SESSION_CHANNELS = {
     install: 'codexr:agent-sessions:install',
     uninstall: 'codexr:agent-sessions:uninstall',
     systemNotify: 'codexr:agent-sessions:system-notify',
+    listPrompts: 'codexr:agent-sessions:list-prompts',
 } as const;
 
 export const AGENT_SESSION_EVENTS = {
@@ -958,5 +1000,7 @@ export interface AgentSessionsApi {
      * `open-chat`. Resolves whether it was shown.
      */
     systemNotify(sessionId: string, notice: SystemNoticeRequest): Promise<boolean>;
+    /** #528: the prompt library of the chat's project (`.codexr/prompts/*.md`) and the built-in prompts, read now. */
+    listPrompts(sessionId: string): Promise<readonly PromptCommandView[]>;
     onMessage(listener: (message: AgentSessionMessage) => void): () => void;
 }

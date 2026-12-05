@@ -21,6 +21,8 @@ import { SessionStore } from './sessionStore.ts';
 import { parseSystemNotice } from './systemNotices.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
 import { codexrMcpServerSpec } from './codexrMcpSpec.ts';
+import { ideContextSources } from './promptContext.ts';
+import { runGit } from '../git/gitRunner.ts';
 import { SessionChanges } from '../checkpoints/sessionChanges.ts';
 import { toTurnMetricDeltaView, withFunctionDeltas } from '../analysis/metricDelta.ts';
 import { measureTurnFunctions } from './turnFunctionDelta.ts';
@@ -337,6 +339,12 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
             return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, isPackaged: app.isPackaged })];
         },
+        // #522/#528: @hotspots, @metrics, @diff and the prompt library's placeholders, from the
+        // analysis of the window that has the project open and from git in the chat's folder.
+        contextSources: ideContextSources((root) => {
+            const owner = windowOf(root);
+            return owner ? (options.analysisOutput?.(owner) ?? null) : null;
+        }, runGit),
         // AF12: chats started in a worktree get it here, outside every project.
         worktreeStorageDir: path.join(userData, 'worktrees'),
         spawnAllowed: !options.isSmoke,

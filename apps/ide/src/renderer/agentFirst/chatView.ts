@@ -3,7 +3,7 @@ import type { ChatAttachment } from '../../shared/agents.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import {
     applySessionEvent, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
-    type PlanEntryView, type PromptAttachment, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
+    type PlanEntryView, type PromptAttachment, type PromptCommandView, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
 } from '../../shared/agentSession.ts';
 import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
 import { renderRegressionChip } from './regressionChip.ts';
@@ -17,8 +17,10 @@ import { createWorktreeBar } from './worktreeBar.ts';
 import { branchLabel, branchTitle } from './worktreeModel.ts';
 import {
     changeCounts, chatAnnouncement, chatPhase, composerAction, diffLinesForCard, displayPath, escapeIntent, ESCAPE_STOP_WINDOW_MS, formatTokens, lastUserIndex,
-    slashSuggestions, starterPrompts, TOOL_ICONS, toolStatusLabel, turnChanges,
+    imageRejection, mergeSlashCommands, promptAttachmentsFor, slashSuggestions, starterPrompts, thumbnailSize, TOOL_ICONS, toolStatusLabel, turnChanges,
+    type ComposerSnapshots, type SlashSuggestion,
 } from './chatModel.ts';
+import { MAX_IMAGE_THUMBNAIL_CHARS } from '@codexr/core/agent-prompts/contextMentions';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -264,11 +266,30 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     });
     // #487: grows with its text on WebKit too, which has no `field-sizing`.
     const fitInput = autosizeTextarea(input);
-    const bar = createAttachmentBar(input, deps.attachments);
+    const bar = createAttachmentBar(input, { ...deps.attachments, contextMentions: true });
+    /** #528: the prompt library of the chat's project, read when the chat loads and each time `/` opens the list. */
+    let prompts: readonly PromptCommandView[] = [];
+    const refreshPrompts = (): void => {
+        deps.api.listPrompts(sessionId).then((list) => {
+            prompts = list;
+            if (!disposed && input.value.startsWith('/')) {
+                showSlash();
+            }
+        }, () => undefined);
+    };
+    const snapshots: ComposerSnapshots = {
+        selection: () => {
+            const selection = deps.attachments.activeSelection();
+            return selection?.kind === 'selection' ? selection : null;
+        },
+        activeFile: () => deps.attachments.activeFile?.() ?? null,
+        problems: () => deps.attachments.problems?.() ?? '',
+        terminal: () => deps.attachments.terminalOutput?.() ?? '',
+    };
     slashPopupCount += 1;
     const slashId = `af-slash-${slashPopupCount}`;
     const slashPopup = el('ul', { className: 'chat-mention af-slash', attrs: { role: 'listbox', id: slashId, hidden: '', 'aria-label': t('chat.commands') } });
-    let slashItems: ReturnType<typeof slashSuggestions> = [];
+    let slashItems: SlashSuggestion[] = [];
     let slashSelected = 0;
     // The attachment bar shows and hides its own popup: the combobox follows it.
     const mentionObserver = new MutationObserver(() => syncCombobox());
@@ -428,9 +449,16 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 const chips = item.attachments?.length
                     ? el('div', { className: 'chat-chips is-static' }, item.attachments.map((label) => el('span', { className: 'chat-chip', attrs: { title: label } }, [el('span', { className: 'chat-chip-label', text: label })])))
                     : null;
+                // #522: the images the message carried, as their thumbnails.
+                const images = item.images?.length
+                    ? el('div', { className: 'af-user-images' }, item.images.map((image) => (image.thumbnail
+                        ? el('img', { className: 'af-user-image', attrs: { src: image.thumbnail, alt: t('chat.image.alt', { name: image.name }), title: image.name } })
+                        : el('span', { className: 'chat-chip', text: image.name }))))
+                    : null;
                 return el('div', { className: item.remote ? 'af-message is-user is-remote' : 'af-message is-user', attrs: { 'data-testid': 'af-user' } }, [
                     ...(item.remote ? [el('span', { className: 'af-remote-origin muted', text: t('chat.fromClaude') })] : []),
                     el('p', { className: 'af-user-text', text: item.text }),
+                    ...(images ? [images] : []),
                     ...(chips ? [chips] : []),
                     actions,
                 ]);
@@ -767,11 +795,78 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         updateSendButton();
     }
 
-    function toPromptAttachments(items: readonly ChatAttachment[]): PromptAttachment[] {
-        return items.map((item) => (item.kind === 'file'
-            ? { kind: 'file', path: item.path }
-            : { kind: 'selection', path: item.path, startLine: item.startLine, endLine: item.endLine, text: item.text }));
+    function toPromptAttachments(text: string, items: readonly ChatAttachment[]): PromptAttachment[] {
+        return promptAttachmentsFor(text, items, snapshots, prompts, state?.commands ?? []);
     }
+
+    // ---- #522: images pasted or dropped into the composer --------------------
+    /** A small JPEG/PNG data URL of the image, for its chip and the message in the transcript. */
+    async function thumbnailOf(file: Blob): Promise<string> {
+        const bitmap = await createImageBitmap(file);
+        try {
+            const size = thumbnailSize(bitmap.width, bitmap.height);
+            const canvas = document.createElement('canvas');
+            canvas.width = size.width;
+            canvas.height = size.height;
+            canvas.getContext('2d')?.drawImage(bitmap, 0, 0, size.width, size.height);
+            const url = canvas.toDataURL('image/jpeg', 0.7);
+            return url.length <= MAX_IMAGE_THUMBNAIL_CHARS ? url : canvas.toDataURL('image/jpeg', 0.4);
+        } finally {
+            bitmap.close();
+        }
+    }
+
+    function base64Of(file: Blob): Promise<string> {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const url = String(reader.result ?? '');
+                resolve(url.slice(url.indexOf(',') + 1));
+            };
+            reader.onerror = () => reject(reader.error ?? new Error('unreadable'));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    /** Attaches the images among `files`; true when there was at least one image (so the paste or drop is handled). */
+    function attachImages(files: readonly File[]): boolean {
+        const images = files.filter((file) => file.type.startsWith('image/'));
+        if (images.length === 0) {
+            return false;
+        }
+        for (const file of images) {
+            const count = bar.items().filter((item) => item.kind === 'image').length;
+            const rejected = imageRejection(file.type, file.size, count, state?.promptImages);
+            if (rejected) {
+                deps.onStatus(t(rejected));
+                continue;
+            }
+            Promise.all([base64Of(file), thumbnailOf(file)]).then(([data, thumbnail]) => {
+                if (!disposed) {
+                    bar.restore({ kind: 'image', mimeType: file.type, data, name: file.name || `image-${count + 1}.${file.type.split('/')[1] ?? 'png'}`, thumbnail });
+                }
+            }, () => deps.onStatus(t('chat.image.unreadable')));
+        }
+        return true;
+    }
+
+    input.addEventListener('paste', (event) => {
+        const files = [...(event.clipboardData?.files ?? [])];
+        if (attachImages(files)) {
+            event.preventDefault();
+        }
+    });
+    input.addEventListener('dragover', (event) => {
+        if ([...(event.dataTransfer?.items ?? [])].some((item) => item.kind === 'file' && item.type.startsWith('image/'))) {
+            event.preventDefault();
+        }
+    });
+    input.addEventListener('drop', (event) => {
+        const files = [...(event.dataTransfer?.files ?? [])];
+        if (attachImages(files)) {
+            event.preventDefault();
+        }
+    });
 
     function submit(): void {
         if (!state) {
@@ -786,7 +881,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return;
         }
         const text = input.value;
-        const attachments = toPromptAttachments(bar.items());
+        const attachments = toPromptAttachments(text, bar.items());
         input.value = '';
         fitInput();
         bar.clear();
@@ -816,13 +911,14 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     }
 
     function showSlash(): void {
-        slashItems = state ? slashSuggestions(input.value, state.commands) : [];
+        slashItems = state ? slashSuggestions(input.value, mergeSlashCommands(state.commands, prompts)) : [];
         slashPopup.hidden = slashItems.length === 0;
         slashSelected = Math.min(slashSelected, Math.max(0, slashItems.length - 1));
         slashPopup.replaceChildren(...slashItems.map((command, index) => {
             const row = el('li', { className: 'chat-mention-row', attrs: { role: 'option', id: `${slashId}-${index}`, 'aria-selected': String(index === slashSelected) } }, [
                 el('span', { className: 'af-slash-name', text: `/${command.name}` }),
                 el('span', { className: 'muted', text: ` ${command.description}` }),
+                ...(command.library ? [el('span', { className: 'af-slash-badge', text: t(command.library === 'builtin' ? 'chat.prompt.builtin' : 'chat.prompt.project') })] : []),
             ]);
             row.addEventListener('mousedown', (event) => {
                 event.preventDefault();
@@ -870,6 +966,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
 
     input.addEventListener('input', () => {
         slashSelected = 0;
+        if (input.value === '/') {
+            // #528: an edited or new prompt file shows the next time the list opens.
+            refreshPrompts();
+        }
         showSlash();
         updateSendButton();
     });
@@ -930,6 +1030,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return;
         }
         state = loaded;
+        refreshPrompts();
         rendered.forEach((entry) => entry.node.remove());
         rendered.clear();
         drawnItems = null;
