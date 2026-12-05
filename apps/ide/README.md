@@ -18,6 +18,7 @@ Run them from the repository root after `npm ci`:
 | `npm run ide:smoke:tauri` | The same smoke run on the Tauri build (#489): builds it (`tauri:build`), then runs the probes inside the real page through the Rust core, plus the native menu, the message box path and the profile migration's "no trace". `node scripts/smoke.mjs --tauri` reruns it on the last build. On Linux: `xvfb-run -a dbus-run-session -- node scripts/smoke.mjs --tauri`. `scripts/vsixE2e.mjs --tauri <vsix>` and `npm run compat:tauri -- <vsix>` are the extension checks on that build. See [`docs/ide/tauri-migration.md`](../../docs/ide/tauri-migration.md), section 14. |
 | `npm run tauri:start --workspace=code-xr-ide -- --folder=<dir>` | The Tauri 2 build (epic #477, walking skeleton): web build, Node sidecar and bridge into `out/`, `cargo build --release` in `src-tauri/`, then run it (arguments after `--` go to the app). `tauri:build` only builds, `tauri:run` runs the last build. Needs Rust and Tauri's system libraries; the sidecar runs on `CODEXR_NODE` (default: the Node running the script). See [`docs/ide/tauri-migration.md`](../../docs/ide/tauri-migration.md#walking-skeleton). |
 | `npm run dist --workspace=code-xr-ide` | Build the installers for the OS it runs on into `apps/ide/release/` (#20): AppImage and `.deb` on Linux, an NSIS `.exe` on Windows, a `.dmg` on macOS. See [Installers](#installers-20). |
+| `npm run tauri:bundle --workspace=code-xr-ide` | The same four installers built by the Tauri bundler into `apps/ide/release-tauri/` (R12 #490), with the Node runtime and the Code-XR resources inside. See [Tauri installers](#tauri-installers-r12-490). |
 
 ## Layout
 
@@ -34,7 +35,7 @@ apps/ide/
 │   └── shared/      the renderer <-> main contract (api.ts), imported by all three
 ├── test/            unit tests (node:test, TypeScript run by Node's type stripping)
 ├── src-tauri/       the Tauri 2 shell (Rust core) of the walking skeleton (#480-#482)
-├── scripts/         build, dev, start and smoke runners (Vite's JS API), syncFileIcons.mjs, tauri.mjs
+├── scripts/         build, dev, start and smoke runners (Vite's JS API), syncFileIcons.mjs, tauri.mjs, tauriBundle.mjs + bundledNode.mjs (Tauri installers)
 ├── THIRD_PARTY_NOTICES.md   licences of bundled third-party material
 └── out/             build output, git-ignored: main/index.cjs, preload/index.cjs, renderer/
 ```
@@ -170,6 +171,18 @@ The installers are not signed because the project has no signing certificate (a 
 **Releases.** `.github/workflows/ide-release.yml` builds the three installers on Windows, Linux and macOS runners. A pull request that touches the packaging, or a manual run, keeps them as workflow artifacts to try one before tagging. Pushing a tag `ide-vX.Y.Z` that matches `apps/ide/package.json`'s version attaches them to a **draft** GitHub release, which the maintainer reviews and publishes by hand.
 
 **Updates.** The IDE does not update itself. Help > **Check for Updates…** reads the repository's public releases, picks the newest published `ide-vX.Y.Z` above the running version (drafts and pre-releases skipped) and offers to open its page; nothing is downloaded or installed. The setting **Check For Updates On Start-up** (`update.checkOnStartup`, off by default) runs the same check quietly when the IDE starts and speaks only when there is a newer release.
+
+### Tauri installers (R12 #490)
+
+`npm run tauri:bundle --workspace=code-xr-ide` builds the extension's Python backend copy, the Tauri build of the IDE, stages what an installed IDE needs (`scripts/tauriBundle.mjs`) and runs the Tauri bundler for the OS it runs on. The installers hold the Rust core, the IDE (`app/out`, the TypeScript language server), the same Code-XR resources as the Electron installers (entry for entry; `test/tauriBundle.test.ts` checks it) and a pinned Node runtime from nodejs.org (`scripts/bundledNode.mjs`, checked against a pinned SHA-256), which the sidecar, the extension host and the agents run on. No system Node is needed; `CODEXR_NODE` still overrides it. Windows installers download Microsoft's WebView2 bootstrapper only when the machine lacks WebView2 (Windows 10 and 11 ship it).
+
+| OS | File | First run |
+|---|---|---|
+| Windows | `Code-XR-IDE-Setup-<version>-x64-tauri.exe` (NSIS, per user; asks where to install) | Not signed: SmartScreen shows "Windows protected your PC": **More info > Run anyway**. |
+| macOS (Apple silicon) | `Code-XR-IDE-<version>-arm64-tauri.dmg` | Signed ad hoc, not notarised: right-click the app > **Open** the first time, or `xattr -dr com.apple.quarantine "/Applications/Code-XR IDE.app"`. |
+| Linux | `Code-XR-IDE-<version>-x64-tauri.AppImage`, `code-xr-ide_<version>_amd64-tauri.deb` | AppImage: `chmod +x` it, then run it. `.deb`: `sudo apt install ./code-xr-ide_<version>_amd64-tauri.deb` (it depends on the distribution's WebKitGTK 4.1). |
+
+Sizes on Linux x64 against Electron: `.deb` 58 MB (Electron 107 MB), installed 168 MB (324 MB), AppImage 128 MB (134 MB; an AppImage carries its own WebKitGTK). Windows and macOS sizes come from CI (`release-tauri-sizes-<os>.json` in the workflow artifacts). Both builds use the same profile folder, so switching between them keeps settings and recent folders. `ide-release.yml` builds both sets until R13 removes Electron; each Tauri installer is installed into a scratch folder there and smoke-tested without `CODEXR_NODE` (`node scripts/smoke.mjs --tauri --installed <installed binary>`, `node scripts/vsixE2e.mjs --tauri --installed <vsix> <installed binary>`). Details: [`docs/ide/tauri-migration.md`](../../docs/ide/tauri-migration.md), section 15.
 
 ## Security baseline
 

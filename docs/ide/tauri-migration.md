@@ -564,3 +564,85 @@ Rejected: moving the 500 lines of probes into the renderer bundle as a driver li
 
 - A statement passed to `executeJavaScript` on Tauri never answers (until the 5-minute limit): a syntax error in the wrapper cannot be reported back. Callers pass expressions (all do today).
 - The Tauri smoke job builds Rust without a target cache (only the registry is cached), so each OS pays a full release build plus clippy and the test build; caching `target` would trade minutes for gigabytes of cache per OS.
+
+## 15. Installers (R12 #490)
+
+State on 5 Dec 2026: `npm run tauri:bundle --workspace=code-xr-ide` builds the Tauri installers for the OS it runs on into `apps/ide/release-tauri/`: AppImage and `.deb` on Linux, an NSIS `.exe` on Windows (WebView2 through Microsoft's bootstrapper, downloaded by the installer only when the machine has no WebView2), a `.dmg` on macOS. Unsigned as the Electron ones (ad hoc signature on macOS). Each carries the Rust core, the IDE's build, the Code-XR resources and a pinned Node runtime, so an installed IDE needs neither Electron nor a system Node. The Electron installers (`npm run dist`) are unchanged and stay until R13.
+
+```
+scripts/tauriBundle.mjs
+  tauri.mjs build (cargo: false)        web build, sidecar, bridges into out/
+  stage -> src-tauri/target/stage/      app/out (no main/preload/scenePreload, no .map), app/package.json,
+                                        app/THIRD_PARTY_NOTICES.md, app/node_modules/{typescript-language-server,typescript},
+                                        node/{node,LICENSE}  <- bundledNode.mjs (nodejs.org, SHA-256 pinned, cached)
+                                        dist/code_analysis, templates, examples, resources (filtered),
+                                        test/vendor/scene-libraries, LICENSE, THIRD_PARTY_NOTICES-extension.md
+  tauri icon build-resources/icon.png   installer icons (git-ignored, as the build-time ones)
+  tauri build --config target/bundle.conf.json --bundles <this OS>   (overlay: bundle.active, resources, icon)
+  -> release-tauri/  Code-XR-IDE-<v>-x64-tauri.AppImage, code-xr-ide_<v>_amd64-tauri.deb,
+                     Code-XR-IDE-Setup-<v>-x64-tauri.exe, Code-XR-IDE-<v>-arm64-tauri.dmg
+
+installed                               Rust core (src-tauri/src/install.rs)
+  /usr/bin/code-xr-ide                    exe not in Cargo's output (no .cargo-lock beside it)
+  /usr/lib/Code-XR IDE/  (resource dir)   -> Tauri's resource_dir; holds app/out/bridge/index.js
+     app/out/...                          out = <res>/app/out, node = <res>/node/node[.exe]
+     node/node                            sidecar started with CODEXR_RESOURCES=<res>
+     dist/ templates/ resources/ ...      sidecar: app.isPackaged, installRoot() = CODEXR_RESOURCES
+```
+
+**Layout.** The resource folder of an installed Tauri IDE is laid out like Electron's `resources/`, so nothing in the Node half looks anywhere new: `app.getAppPath()` (out/sidecar/../..) is `app/`, which holds `out/`, `package.json` (the version) and the language server's packages (`lspHost.ts` resolves them from `app/package.json`), and `installRoot()` is the resource folder, which holds the extension's resources exactly where electron-builder's `extraResources` put them. The folder is `/usr/lib/Code-XR IDE` (.deb), `$APPDIR/usr/lib/Code-XR IDE` (AppImage), the install folder (NSIS, `%LOCALAPPDATA%\Code-XR IDE` by default, per user like electron-builder's `perMachine: false`) and `Code-XR IDE.app/Contents/Resources` (.dmg). Spaces in these paths are today's situation on Electron too (`/opt/Code-XR IDE`, `/Applications/Code-XR IDE.app`).
+
+**Finding it (install.rs).** The core takes the packaged layout when its executable is not in Cargo's output folder (`target/<profile>` holds a `.cargo-lock`; the bundler also copies the resources next to that binary, and that stale copy must never win over a fresh `apps/ide/out`) and Tauri's `resource_dir` holds `app/out/bridge/index.js`. Then `out` is `<res>/app/out`, the Node is `<res>/node/node` (`node.exe` on Windows) and the sidecar gets `CODEXR_RESOURCES=<res>`; the window icon comes from `<res>/resources/icon.png`. Otherwise it is the source tree, as before. `CODEXR_IDE_OUT` and `CODEXR_NODE` still win over both (development, CI's source-tree jobs). In the sidecar, `app.isPackaged` is `Boolean(CODEXR_RESOURCES)` and `installRoot()` reads it (`src/main/installRoot.ts`, shared by Electron's `process.resourcesPath`); the core mode is `production` as on a packaged Electron.
+
+**Parity with electron-builder** (`test/tauriBundle.test.ts` holds them together until R13 removes the Electron config):
+
+| electron-builder | Tauri installers |
+|---|---|
+| `extraResources`: `dist/code_analysis`, `templates`, `examples`, `resources` (icon.png, icon.svg, avatars, languages_icons/color), `test/vendor/scene-libraries`, `LICENSE`, `THIRD_PARTY_NOTICES-extension.md` | the same seven entries, same targets, same filter (`EXTENSION_RESOURCES`, compared entry for entry with the config) |
+| `files`: `out/**` minus `out/sidecar`, `out/bridge`; `package.json`; `THIRD_PARTY_NOTICES.md`; no `.map` | `out/` minus Electron's own entry points (`main`, `preload`, `scenePreload`); the same two files; no `.map`. A test fails if `out/` gains a folder neither list names |
+| asar-unpacked `typescript-language-server`, `typescript` | in `app/node_modules` with their production dependencies (none today) |
+| asar-unpacked `node-pty` | **left out**: on Tauri the core owns every pty (#485) and the sidecar never loads node-pty (`nativeTerminal.ts`); the installed smoke's terminal and program-input probes pass without it |
+| Electron's runtime (its Node: `ELECTRON_RUN_AS_NODE`) | Node 24.23.0 from nodejs.org, `node` and `LICENSE` only |
+| `appId` org.codexr.ide, `productName` Code-XR IDE, `executableName` / deb `packageName` code-xr-ide | `identifier`, `productName`, `mainBinaryName` the same (the .deb package is `code-xr-ide`); `version` read from `apps/ide/package.json` |
+| `linux.category` Development, `mac.category` developer-tools | `bundle.category` DeveloperTool (Development in the .desktop file), deb section `devel` |
+| `nsis.perMachine: false`, `mac.identity: '-'` | `installMode: currentUser`, `signingIdentity: '-'` |
+| file associations, protocol handlers | none in either |
+| `allowToChangeInstallationDirectory` | Tauri's NSIS always has a folder page in its interactive mode |
+
+**The bundled Node (scripts/bundledNode.mjs).** Version pinned (24.23.0, the Node 24 line Electron 45 embeds and `.nvmrc` names). The release's `SHASUMS256.txt` must hash to a SHA-256 pinned in the script, and the archive must hash to its line there; a forged list is refused and not kept (tested). Cached under `CODEXR_NODE_CACHE` or `~/.cache/codexr-ide/node` (CI caches it per OS and arch). Only `bin/node` (`node.exe`) and `LICENSE` are kept: no npm, npx, corepack, headers or docs; the IDE already finds npm on PATH for agent installs (Electron never shipped one). On Linux the binary is stripped of its symbol tables (127 to 109 MB; `.dynsym`, which native addons link against, stays); the macOS and Windows binaries are signed by the Node project and copied byte for byte. It is a resource, not a Tauri `externalBin`: the .deb puts `externalBin` sidecars in `/usr/bin`, where a `node` would collide with the distribution's.
+
+**Windows: no console window.** A release build of the core is now a GUI program (`windows_subsystem = "windows"`, as Electron's executable is): started from the Start menu it opens no console. The sidecar is started with `CREATE_NO_WINDOW`, and its children already hide theirs (`windowsHide`). Standard handles still reach a parent that passes pipes, which is how the smoke run and the benchmark read their result lines; CI on Windows is what proves it (below).
+
+**Measured here** (Linux x64 container, `benchSizes.mjs --label=tauri`, MiB as the Electron baseline of section 6):
+
+| | Electron 45 | Tauri | Change |
+|---|---|---|---|
+| AppImage | 133.6 MB | 127.7 MB | -4 % |
+| .deb | 107.3 MB | 58.2 MB | -46 % |
+| Installed (Linux) | 324 MB (runtime ~265, IDE ~52, Code-XR resources 8) | 168 MB (Node 103.9, core + IDE 56.4, Code-XR resources 7.8) | -48 % |
+
+Reading: the .deb and the installed size halve; the AppImage barely moves. An AppImage must run where WebKitGTK is not installed, so the bundler puts WebKitGTK (91 MB), JavaScriptCore (32 MB), ICU (36 MB), GTK and the rest, 243 MB uncompressed, beside the app, already zstd-compressed; that is about what Electron's own Chromium weighs. The .deb instead depends on the distribution's `libwebkit2gtk-4.1-0` and `libgtk-3-0`. Of the 168 MB installed, the Node runtime is 104 MB, so it is now the biggest single piece; the IDE's own `app/` is 47 MB (TypeScript alone 23 MB, the renderer 18 MB), the core 10 MB.
+
+**Verified by running here** (Linux x64 container, Xvfb, `dbus-run-session`, WebKitGTK 2.52; scratch `HOME`/`XDG_*`, `PATH=/usr/bin:/bin` with no Node on it, `CODEXR_NODE` unset):
+
+- `npm run tauri:bundle`: AppImage and .deb built (Tauri CLI 2.13.0, now a devDependency of the IDE).
+- The .deb extracted into a scratch prefix (`dpkg-deb -x`), `node scripts/smoke.mjs --tauri --installed <prefix>/usr/bin/code-xr-ide`: every probe passes; the core logs `Installed IDE in <prefix>/usr/lib/Code-XR IDE` and starts the sidecar on `<prefix>/usr/lib/Code-XR IDE/node/node`; the new runtime probe (`probeRuntime` in `smokeRun.ts`) reports Node v24.23.0 from the resource folder, `installRoot()` equal to it, the Python backend, templates, examples, icon and scene libraries present, and the TypeScript server resolvable from `app/`. The folder is a scratch copy of the files the probes open, not the repository.
+- The AppImage itself, the same way (`APPIMAGE_EXTRACT_AND_RUN=1`, no FUSE in the container): passes, resource folder `$APPDIR/usr/lib/Code-XR IDE`.
+- `node scripts/vsixE2e.mjs --tauri --installed <vsix> <prefix>/usr/bin/code-xr-ide`: the Code-XR extension installs from its .vsix and activates in the installed IDE, its extension host on the bundled Node.
+- Gates: typecheck, lint (0 warnings), 1,280 unit tests (1,279 passing, 1 skipped; `test/tauriBundle.test.ts` is new, 14 tests), `cargo clippy --release --all-targets -D warnings` on the host, `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`, `cargo test --release` (96 passing, 4 new in `install.rs`; `parity::case_canonicalization_matches_v8_for_every_bmp_unit` fails here on four code points, and fails the same on the commit before this story, so it is not R12's), `npm run tauri:build`, the source-tree Tauri smoke and the Electron smoke.
+
+**What CI must prove on Windows and macOS** (`.github/actions/ide-tauri-installers`, used by `ide-release.yml` job `tauri-installers` and by `ide-tauri.yml` job `installers` on pushes): the bundler builds the NSIS installer (with NSIS and the WebView2 bootstrapper it downloads) and the .dmg; the NSIS installer installs silently per user (`/S /D=`) and the .app copies out of the .dmg; `smoke.mjs --tauri --installed` passes against the installed `code-xr-ide.exe` and `Code-XR IDE.app/Contents/MacOS/code-xr-ide` without `CODEXR_NODE` (Tauri's resource folder is the install folder on Windows and `Contents/Resources` on macOS; Node's own signature on macOS survives the ad hoc signing of the bundle); the GUI-subsystem core still hands its result line to the smoke run's pipe on Windows and opens no console for the sidecar; vsix-in-ide in the installed IDE; and the download and installed sizes of both (`release-tauri-sizes-<os>.json` in the artifacts), to fill the Windows and macOS rows of R14's table.
+
+**Deviations from the issue.**
+
+1. `node-pty` is not shipped (above): the Tauri build never loads it, and it was 27 MB of prebuilds for every OS.
+2. Node is a resource, not `externalBin` (the .deb `/usr/bin/node` collision above).
+3. The Tauri installers carry `-tauri` in their names so both shells can sit in one draft release until R13 renames them.
+4. The CI job that builds the installers on pushes is separate from the `tauri` job and does not run on pull requests: it costs a full release build per OS plus bundling.
+
+**Open problems.**
+
+- The AppImage is as big as Electron's (above). xz instead of zstd would take roughly another 15-20 % off at the cost of start-up time; linuxdeploy also writes `librsvg` three times instead of symlinking it (13 MB uncompressed). Not changed here.
+- Gatekeeper on a downloaded .dmg (quarantine): the README's right-click > Open applies to the .app; whether the nested Node binary, signed by the Node project, needs anything more after the app is opened once is to be checked by hand on a Mac.
+- A WebView2-less Windows machine (the bootstrapper's download path) is not covered by CI: the runners have WebView2.
+- `tauri build` leaves `target/release/code-xr-ide` (the renamed binary) and the staged resources beside it; `npm run tauri:build` rebuilds `target/release/codexr-ide`, which the source-tree scripts use.
