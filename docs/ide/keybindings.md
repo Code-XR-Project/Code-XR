@@ -188,6 +188,7 @@ command the registry knows runs from a key.
 | Agents: New Chat (`agents.newChat`) | VS Code's chat: W/L `Ctrl+Alt+I`; mac `Ctrl+Cmd+I` | `Ctrl+Alt+I` / `Option+Cmd+I` | W/L same; mac **`Ctrl+Cmd+I`** |
 | Chat: New Chat (`chat.new`, agent layout) | none | `Ctrl+Shift+L` / `Shift+Cmd+L` | same, but while an editor has the focus the key stays Monaco's Select All Occurrences (VS Code's) |
 | Toggle Agent / Classic Layout (`layout.toggleAgentMode`) | n/a | `Ctrl+Alt+M` / `Option+Cmd+M` | same |
+| Toggle Live Analysis Column (`layout.toggleLiveAnalysis`, agent layout) | Toggle Secondary Side Bar: `Ctrl+Alt+B` / `Option+Cmd+B` | none | **`Ctrl+Alt+B` / `Option+Cmd+B`** (#532) |
 
 ## VS Code keys the IDE does not have (no command yet)
 

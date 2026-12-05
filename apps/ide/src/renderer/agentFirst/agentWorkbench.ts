@@ -11,7 +11,7 @@ import { closeIcon, el } from '../dom.ts';
 import { createChatView, type ChatView, type ChatViewDeps } from './chatView.ts';
 import { createSessionsView, type SessionsView } from './sessionsView.ts';
 import { createInstructionsView, type InstructionsViewDeps } from './instructionsView.ts';
-import { chatIdOf, chatTabId, parseLayoutMode, type LayoutMode } from './agentWorkbenchModel.ts';
+import { chatIdOf, chatTabId, DOCK_HIDDEN_KEY, dockReopenTitle, formatDockHidden, parseDockHidden, parseLayoutMode, type LayoutMode } from './agentWorkbenchModel.ts';
 import { createChangesView, type ChangesView } from './changesView.ts';
 import { changesIdOf, changesTabId } from './changesModel.ts';
 import { createGettingStartedView, type GettingStartedView } from './gettingStartedView.ts';
@@ -20,6 +20,7 @@ import { errorText as setupErrorText } from './agentSetup.ts';
 import { attentionText } from './sessionsModel.ts';
 import { createSessionNoticeTracker } from './sessionNotices.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
 import { shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
 import './agentFirst.css';
 
@@ -70,6 +71,14 @@ export interface AgentWorkbenchOptions {
     metricThresholds?(): MetricThresholds | null;
     /** #523: the `agents.systemNotifications` setting (absent: on). */
     systemNotifications?(): boolean;
+    /** #532: the key of a command as the palette shows it ('' without one), for tooltips. */
+    keyLabel?(commandId: string): string;
+    /**
+     * #532: the first-run guide's state, for the guided tour: `absent` (it does not open on its
+     * own this time), `open`, `closed` (done, skipped or its tab closed) or `dismissed`
+     * ("Don't show again": no tour either). Reported once the guide's first-run check settles.
+     */
+    onFirstRunGuide?(phase: Exclude<FirstRunGuidePhase, 'pending'>): void;
     /** Optional hooks of later stories. */
     readonly chatHooks?: Pick<ChatViewDeps, 'restoreCheckpoint' | 'previewRestore' | 'openChanges' | 'decorateTurn'>;
 }
@@ -123,8 +132,17 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     const artPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     artPath.setAttribute('d', DOCK_ART);
     art.append(artPath);
-    const hideDock = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Hide the live analysis column', 'aria-label': 'Hide the live analysis column' } }, [closeIcon()]);
-    hideDock.addEventListener('click', () => setDockHidden(true));
+    const hideDock = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('dock.hide'), 'aria-label': t('dock.hide'), 'data-testid': 'af-dock-hide' } }, [closeIcon()]);
+    hideDock.addEventListener('click', () => {
+        setDockHidden(true);
+        reopenDock.focus();
+    });
+    // #532: a slim vertical tab at the right edge while the column is hidden.
+    const reopenDock = el('button', { className: 'af-dock-reopen', attrs: { type: 'button', 'data-testid': 'af-dock-reopen' } }, [el('span', { className: 'af-dock-reopen-label', text: t('dock.reopen') })]);
+    reopenDock.addEventListener('click', () => {
+        setDockHidden(false);
+        hideDock.focus();
+    });
     // CI3: the dock says what is happening instead of "Waiting" while the first analysis runs.
     const live = el('span', { className: 'af-live', text: t('dock.live.waiting'), attrs: { 'data-state': 'idle', 'data-testid': 'af-dock-live' } });
     const dockBar = el('div', { className: 'progress-bar' });
@@ -136,6 +154,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     workbench.dockArea.replaceChildren(
         el('header', { className: 'af-dock-head' }, [el('span', { text: 'Live analysis' }), live, el('span', { className: 'af-spacer' }), hideDock]),
         el('div', { className: 'af-dock-body' }, [art, el('h3', { text: 'See your project change while the AI works' }), dockNote, analyse, dockProgress]),
+        reopenDock,
     );
     function renderDock(): void {
         const folder = options.hasFolder();
@@ -155,9 +174,20 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         dockBar.style.width = percent === undefined ? '' : `${Math.max(0, Math.min(100, percent))}%`;
         dockStep.textContent = dockAnalysis?.message ?? '';
     }
-    function setDockHidden(hidden: boolean): void {
+    function setDockHidden(hidden: boolean, remember = true): void {
         const shell = workbench.dockArea.parentElement;
         shell?.classList.toggle('dock-hidden', hidden);
+        const title = dockReopenTitle(options.keyLabel?.('layout.toggleLiveAnalysis') ?? '');
+        reopenDock.title = title;
+        reopenDock.setAttribute('aria-label', title);
+        if (!remember) {
+            return;
+        }
+        try {
+            localStorage.setItem(DOCK_HIDDEN_KEY, formatDockHidden(hidden));
+        } catch {
+            // Remembering the column is a convenience.
+        }
     }
 
     // ---- Chats as editor tabs (AF3) ----------------------------------------
@@ -448,6 +478,14 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     let hasChat = false;
     let inlineGuide: GettingStartedView | null = null;
     let closeGuideTab: (() => void) | null = null;
+    /** #532: the guide opened on its own at launch and has not closed yet (the tour waits for it). */
+    let firstRunGuideOpen = false;
+    const firstRunGuideClosed = (how: 'closed' | 'dismissed'): void => {
+        if (firstRunGuideOpen || how === 'dismissed') {
+            firstRunGuideOpen = false;
+            options.onFirstRunGuide?.(how);
+        }
+    };
     const readOnboarded = (): string | null => {
         try {
             return localStorage.getItem(ONBOARDED_KEY);
@@ -455,7 +493,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             return null;
         }
     };
-    function finishGuide(): void {
+    function finishGuide(how: 'closed' | 'dismissed' = 'closed'): void {
         try {
             localStorage.setItem(ONBOARDED_KEY, 'true');
         } catch {
@@ -466,6 +504,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             guides.delete(inlineGuide);
             inlineGuide = null;
         }
+        // Reported before the tab closes, whose own "closed" would let the tour start after a dismissal.
+        firstRunGuideClosed(how);
         closeGuideTab?.();
     }
     function createGuide(): GettingStartedView {
@@ -489,7 +529,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     finishGuide();
                 }
             },
-            skip: finishGuide,
+            skip: () => finishGuide('closed'),
+            dismiss: () => finishGuide('dismissed'),
         });
     }
     function guideInput(): CustomEditorInput {
@@ -507,6 +548,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     dispose: () => {
                         guides.delete(guide);
                         closeGuideTab = null;
+                        // #532: closing the first-run guide's tab lets the tour start.
+                        firstRunGuideClosed('closed');
                     },
                 };
             },
@@ -533,8 +576,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     // The guide opens on its own only on a first run: never once done or skipped, never for someone with chats.
     void refreshHasChat().then(() => {
         if (!shouldShowOnboarding(readOnboarded(), hasChat)) {
+            options.onFirstRunGuide?.('absent');
             return;
         }
+        firstRunGuideOpen = true;
+        options.onFirstRunGuide?.('open');
         const welcome = workbench.editorArea.querySelector<HTMLElement>('[data-testid="welcome"]');
         if (welcome?.isConnected) {
             inlineGuide = createGuide();
@@ -609,8 +655,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             // Remembering the mode is a convenience.
         }
         workbench.setLayoutMode(next);
+        // #532: the live analysis column keeps the state the person left it in (its reopen tab is always there).
         if (next === 'agent') {
-            setDockHidden(false);
             workbench.showView('chats');
         }
         sessions.setActive(activeChatId);
@@ -640,6 +686,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         setDockHidden(!shell?.classList.contains('dock-hidden'));
     } });
 
+    setDockHidden(readDockHidden(), false);
     setMode(mode);
     instructions.refresh().catch(() => undefined);
 
@@ -674,6 +721,14 @@ function readMode(): LayoutMode {
         return parseLayoutMode(localStorage.getItem(MODE_KEY));
     } catch {
         return parseLayoutMode(null);
+    }
+}
+
+function readDockHidden(): boolean {
+    try {
+        return parseDockHidden(localStorage.getItem(DOCK_HIDDEN_KEY));
+    } catch {
+        return parseDockHidden(null);
     }
 }
 

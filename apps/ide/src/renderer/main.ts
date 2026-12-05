@@ -13,6 +13,7 @@ import type { AnalysisSubject } from '../shared/analysisKinds.ts';
 import { createStartupAnimation } from './startup/launchController.ts';
 import { lazyGuidedTour } from './tour/lazyTour.ts';
 import { shouldAutoStartTour, TOUR_DONE_KEY, TOUR_SETTING, TOUR_SETTLE_MS } from './tour/tourModel.ts';
+import { createFirstRunGate } from './tour/firstRunGate.ts';
 import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
@@ -1352,7 +1353,22 @@ function workspacePathOf(path: string): string {
 }
 // #525: the explorer marks the files the chat last shown read and edited.
 const chatFootprints = createChatFootprintFeed(api.agentSessions, (footprint) => explorer.setChatFootprint(footprint));
+// #532: the guided tour waits for the first-run guide; "Don't show again" there skips the tour too.
+const firstRunGate = createFirstRunGate({
+    onDismissed: () => {
+        try {
+            localStorage.setItem(TOUR_DONE_KEY, 'skipped');
+        } catch {
+            // Without storage the welcome may show again; nothing else depends on it.
+        }
+    },
+});
 const agentWorkbench = installAgentWorkbench({
+    keyLabel: (id) => {
+        const binding = registry.keybindings(id)[0];
+        return binding ? formatKeybinding(binding, platform) : '';
+    },
+    onFirstRunGuide: (phase) => firstRunGate.guide(phase),
     workbench,
     api: api.agentSessions,
     registry,
@@ -1513,11 +1529,13 @@ api.settings.get().then((report) => {
         return;
     }
     // The folder opened at launch starts its analysis (and the animation) in the first moments.
-    setTimeout(() => startupAnimation.afterAnimation(() => {
+    // #532: then the first-run guide, if it opened, has to close first; the animation is waited for again
+    // in case it started meanwhile.
+    setTimeout(() => firstRunGate.whenTourMayStart(() => startupAnimation.afterAnimation(() => {
         if (!guidedTour.isOpen && readTourDone() === null) {
             guidedTour.start();
         }
-    }), TOUR_SETTLE_MS);
+    })), TOUR_SETTLE_MS);
 }, () => undefined);
 // #16: analyses of the open folder, and their scene beside the code.
 /** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
