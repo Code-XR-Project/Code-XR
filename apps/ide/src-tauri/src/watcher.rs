@@ -205,10 +205,12 @@ mod tests {
         assert!(seen.contains("src") && seen.contains("src/b.ts"), "{seen:?}");
         assert!(!seen.iter().any(|path| path.contains("node_modules")), "{seen:?}");
         // Reading a watched folder or a file in it is not a change.
-        while receiver.recv_timeout(Duration::from_millis(400)).is_ok() {}
+        // Windows delivers the writes' own events late (and in several parts), so wait for a quiet second first.
+        while receiver.recv_timeout(Duration::from_millis(1000)).is_ok() {}
         let _ = std::fs::read_dir(dir.0.join("src")).unwrap().count();
         let _ = std::fs::read_to_string(dir.0.join("src/a.ts")).unwrap();
-        assert!(receiver.recv_timeout(Duration::from_millis(500)).is_err(), "a read was reported as a change");
+        let late = receiver.recv_timeout(Duration::from_millis(500));
+        assert!(late.is_err(), "a read was reported as a change: {late:?}");
         watcher.set_folders(&[]);
         assert!(watcher.watched_folders().is_empty());
     }

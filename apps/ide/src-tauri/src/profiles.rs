@@ -490,7 +490,8 @@ mod tests {
         let registry = ProfileRegistry::new(SettingsFile::open(Some(file.clone())));
         let first = registry.list();
         let detected = first["profiles"].as_array().unwrap().len();
-        let added = registry.add_custom("/opt/shell/nu", vec!["-i".into()]).unwrap();
+        let shell = if cfg!(windows) { r"C:\opt\shell\nu.exe" } else { "/opt/shell/nu" };
+        let added = registry.add_custom(shell, vec!["-i".into()]).unwrap();
         let custom = added["profiles"].as_array().unwrap().last().unwrap().clone();
         assert_eq!(custom["source"], "custom");
         assert_eq!(custom["name"], "nu");
@@ -499,7 +500,7 @@ mod tests {
         registry.set_default(&id).unwrap();
         let reopened = ProfileRegistry::new(SettingsFile::open(Some(file)));
         assert_eq!(reopened.list()["defaultProfileId"], id);
-        assert_eq!(reopened.resolve(&Value::Null).unwrap().path, "/opt/shell/nu");
+        assert_eq!(reopened.resolve(&Value::Null).unwrap().path, shell);
         assert_eq!(reopened.resolve(&json!("nope")).unwrap_err(), "Unknown terminal profile.");
         let removed = reopened.remove_custom(&id).unwrap();
         assert_eq!(removed["profiles"].as_array().unwrap().len(), detected);

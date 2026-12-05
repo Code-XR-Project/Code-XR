@@ -48,25 +48,25 @@ pub struct JsMatch {
 }
 
 /// JavaScript's Canonicalize for a pattern with the `i` flag and without `u`.
+///
+/// Read from V8's own table (`test/fixtures/rust-parity/canonicalize.json`, written by
+/// `test/rustParity.test.ts` from Node's `toUpperCase`), not from Rust's `char::to_uppercase`:
+/// the two follow different Unicode versions (Rust 1.100 is on Unicode 17 and uppercases
+/// U+0277, U+027C, U+AB4B and U+AB4C, which V8 leaves alone), so std would move with the
+/// toolchain while the TypeScript search it mirrors moves with Node.
 pub fn canonicalize(unit: u16) -> u16 {
     static TABLE: OnceLock<Vec<u16>> = OnceLock::new();
-    TABLE.get_or_init(|| (0..=u16::MAX).map(canonicalize_slow).collect())[unit as usize]
+    TABLE.get_or_init(v8_table)[unit as usize]
 }
 
-fn canonicalize_slow(unit: u16) -> u16 {
-    let Some(c) = char::from_u32(unit as u32) else { return unit };
-    let mut upper = c.to_uppercase();
-    let (Some(first), None) = (upper.next(), upper.next()) else { return unit };
-    let mut buffer = [0u16; 2];
-    let encoded = first.encode_utf16(&mut buffer);
-    if encoded.len() != 1 {
-        return unit;
+fn v8_table() -> Vec<u16> {
+    let mut table: Vec<u16> = (0..=u16::MAX).collect();
+    let data: serde_json::Value = serde_json::from_str(include_str!("../../test/fixtures/rust-parity/canonicalize.json")).expect("canonicalize.json is JSON");
+    for pair in data["table"].as_array().expect("a table") {
+        let (Some(unit), Some(canonical)) = (pair[0].as_u64(), pair[1].as_u64()) else { continue };
+        table[unit as usize] = canonical as u16;
     }
-    let cu = encoded[0];
-    if unit >= 128 && cu < 128 {
-        return unit;
-    }
-    cu
+    table
 }
 
 /// `\s` without the `u` flag: WhiteSpace and LineTerminator.
