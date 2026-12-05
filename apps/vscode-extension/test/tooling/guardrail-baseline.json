@@ -58,12 +58,19 @@
       "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
     ],
     "functions.over80Lines": 31,
-    "complexity.over10": 49,
+    "complexity.over10": 50,
     "complexity.over15": 8,
     "complexity.over20": 0,
     "complexity.over30": 0,
     "reachability.unreachable": [
-      "src/core/agent-flow/acpSessionEvents.ts"
+      "src/core/agent-board/agentBoard.ts",
+      "src/core/agent-flow/acpSessionEvents.ts",
+      "src/core/agent-prompts/agentActivity.ts",
+      "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-review/hunkReview.ts",
+      "src/core/agent-review/reviewComments.ts",
+      "src/core/agent-transcript/transcriptMarkdown.ts",
+      "src/core/agent-transcript/transcriptSearch.ts"
     ],
     "templates.consoleLog": 31,
     "eslint.maxWarnings": 151,
@@ -74,10 +81,10 @@
     }
   },
   "informational": {
-    "src.files": 358,
-    "src.lines": 59565,
-    "src.functions": 4217,
-    "src.unreachableLines": 253,
+    "src.files": 376,
+    "src.lines": 64176,
+    "src.functions": 4683,
+    "src.unreachableLines": 1751,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -352,6 +359,20 @@
       "to": 14,
       "reason": "Agent Flow (#319): acpSessionEvents.ts is shared core imported only by the Code-XR IDE (apps/ide agentFlowFeed.ts), so it is unreachable from extension.ts by design; analysisFeatureHost.ts grows by 15 lines for the fifth mode's slot (the wiring itself lives in agentFlowHostWiring.ts)",
       "date": "2026-11-28"
+    },
+    {
+      "metric": "complexity.over10",
+      "from": 49,
+      "to": 50,
+      "reason": "#502 batch 4 port to v1.3.0: Ask agent, agent board, transcript and review core modules",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 1,
+      "to": 8,
+      "reason": "#502 batch 4 port to v1.3.0: Ask agent, agent board, transcript and review core modules",
+      "date": "2026-12-05"
     }
   ]
 }

@@ -8,6 +8,8 @@ import {
     createAutoRemoteControlItem,
     createImportFromWebItem,
     createNoAgentSessionsItem,
+    createAskTopHotspotItem,
+    createPromptLibraryItem,
     createWatchAgentFlowItem,
 } from './aiAgentsItems';
 import { describeAge, listWorkspaceAgentSessions } from '../commands/agentFlowCommands';
@@ -53,6 +55,8 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
                 : [createNoAgentSessionsItem()]),
             createImportFromWebItem(),
             createAutoRemoteControlItem(autoRemoteControlEnabled()),
+            createAskTopHotspotItem(),
+            createPromptLibraryItem(),
             createComingSoonItem(),
         ];
     }
