@@ -189,6 +189,8 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
             eprintln!("[codexr-ide] Scene view: blocked a new window for {url}");
             NewWindowResponse::Deny
         })
+        // #487: XR after Enter XR, screen capture on its own server, nothing else (permissions.rs).
+        .on_permission_request(crate::permissions::decide)
         .on_page_load(move |_webview, payload| {
             if payload.event() == PageLoadEvent::Finished && is_scene_page(payload.url(), &load_origin) {
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
@@ -203,6 +205,10 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
             shell.scenes.remove(&label);
             error.to_string()
         })?;
+    #[cfg(target_os = "linux")]
+    crate::permissions::allow_screen_capture(&webview);
+    #[cfg(windows)]
+    crate::permissions::guard_screen_capture(&webview);
     let visible = params.get("visible").and_then(Value::as_bool).unwrap_or(true);
     if rect.is_none() || !visible {
         let _ = webview.hide();

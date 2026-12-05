@@ -334,6 +334,8 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
             eprintln!("[codexr-ide] Blocked a new window for {url}");
             NewWindowResponse::Deny
         })
+        // #487: camera, microphone, geolocation, XR... asked of the sidecar's session handlers (permissions.rs).
+        .on_permission_request(crate::permissions::decide)
         .on_page_load(move |webview, payload| {
             if payload.event() == PageLoadEvent::Started {
                 eprintln!("[codexr-ide] Loading {} in {}", payload.url(), webview.label());
@@ -360,6 +362,8 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
     crate::trace(format_args!("built window {}", spec.label));
+    #[cfg(windows)]
+    crate::permissions::guard_screen_capture(window.as_ref());
     let _ = window.set_min_size(Some(LogicalSize::new(spec.min_width, spec.min_height)));
     if show && !HIDE_UNTIL_LOADED {
         let _ = window.set_focus();

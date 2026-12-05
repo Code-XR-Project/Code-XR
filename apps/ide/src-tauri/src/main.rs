@@ -24,6 +24,7 @@ mod message_box;
 mod native;
 #[cfg(test)]
 mod parity;
+mod permissions;
 mod profiles;
 mod recent;
 mod scene;

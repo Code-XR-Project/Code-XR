@@ -780,31 +780,149 @@ export async function initTauriHost(): Promise<void> {
     }
 }
 
-// -- Not yet on Tauri ---------------------------------------------------------------------------------
+// -- Sessions: permissions and screen capture (#487) ------------------------------------------------
 
-class StubSession {
+type PermissionCallback = (granted: boolean) => void;
+type PermissionRequestHandler = (contents: TauriWebContents, permission: string, callback: PermissionCallback, details: { requestingUrl: string; mediaTypes?: string[] }) => void;
+
+/** How long the core waits for an answer before it denies (src-tauri/src/permissions.rs waits a little longer). */
+const PERMISSION_TIMEOUT_MS = 4000;
+
+/**
+ * Electron's Session as the IDE uses it. The webviews ask the core for every
+ * permission (camera, microphone, geolocation, notifications, clipboard
+ * read, XR, display capture...); the core asks here (`permission.request`)
+ * and the session's handler decides, as on Electron: the scene's session
+ * grants XR right after Enter XR (sceneXrPolicy.ts) and nothing else; the
+ * app's windows have no handler and are denied everything, as Electron's
+ * hardening.ts denies it.
+ *
+ * Screen capture cannot be answered with a source picked here: a system
+ * webview takes no stream from outside. The display-media handler's presence
+ * says the session may capture; the core then lets the engine run its own
+ * picker for a scene on its own origin (allowScreenShareRequest's rule).
+ *
+ * Not on Tauri: `webRequest.onBeforeRequest` (a system webview gives no hook
+ * on a page's subresource requests). The scene view's equivalent is the
+ * core's navigation rule (only its own server) and the local copies of the
+ * libraries the scene loads (localSceneLibraries), so it needs no CDN.
+ */
+export class TauriSession {
     readonly protocol = {
         // The scene's libraries come from its own local server on Tauri (#483, core localSceneLibraries.ts).
         handle: (): void => {},
         unhandle: (): void => {},
     };
     readonly webRequest = {
-        onBeforeRequest: (): void => notYetOnTauri('Request filtering of a webview session (the scene view\'s other requests)', 'R9'),
+        onBeforeRequest: (): void => {},
         onHeadersReceived: (): void => {},
     };
-    setPermissionRequestHandler(): void {
-        notYetOnTauri('Webview permission handlers', 'R9');
+    private permissionHandler: PermissionRequestHandler | null = null;
+    private displayMedia = false;
+
+    setPermissionRequestHandler(handler: PermissionRequestHandler | null): void {
+        this.permissionHandler = handler;
     }
+
+    /** Electron asks the check handler for a page's synchronous queries; the system webviews ask none. */
     setPermissionCheckHandler(): void {}
-    setDisplayMediaRequestHandler(): void {
-        notYetOnTauri('Screen sharing from the scene', 'R9');
+
+    setDisplayMediaRequestHandler(handler: unknown): void {
+        this.displayMedia = typeof handler === 'function';
+    }
+
+    /** @internal Whether a capture request may reach the engine's own picker. */
+    allowsDisplayMedia(): boolean {
+        return this.displayMedia;
+    }
+
+    /** @internal The session's answer to one request, false without a handler or an answer in time. */
+    decide(contents: TauriWebContents, permission: string, details: { requestingUrl: string; mediaTypes?: string[] }): Promise<boolean> {
+        const handler = this.permissionHandler;
+        if (!handler) {
+            console.warn(`[code-xr-ide] Denied permission request: ${permission}`);
+            return Promise.resolve(false);
+        }
+        return new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => resolve(false), PERMISSION_TIMEOUT_MS);
+            timer.unref();
+            try {
+                handler(contents, permission, (granted) => {
+                    clearTimeout(timer);
+                    resolve(granted === true);
+                }, details);
+            } catch (error) {
+                clearTimeout(timer);
+                console.warn(`[code-xr-ide] A permission handler failed: ${String(error)}`);
+                resolve(false);
+            }
+        });
     }
 }
 
+const sessions = new Map<string, TauriSession>();
+
 export const session = {
-    defaultSession: new StubSession(),
-    fromPartition: (_partition: string): StubSession => new StubSession(),
+    defaultSession: new TauriSession(),
+    fromPartition(partition: string): TauriSession {
+        let found = sessions.get(partition);
+        if (!found) {
+            found = new TauriSession();
+            sessions.set(partition, found);
+        }
+        return found;
+    },
 };
+
+/** Tauri's permission names (wry's PermissionKind) as Electron's, with Electron's details. */
+export function electronPermission(kind: string): { permission: string; mediaTypes?: string[] } {
+    switch (kind) {
+        case 'microphone':
+            return { permission: 'media', mediaTypes: ['audio'] };
+        case 'camera':
+            return { permission: 'media', mediaTypes: ['video'] };
+        case 'midi':
+            return { permission: 'midiSysex' };
+        case 'pointer-lock':
+            return { permission: 'pointerLock' };
+        case 'file-system-access':
+            return { permission: 'fileSystem' };
+        case 'other':
+            // Electron's name for a request it does not list, an immersive XR session among them.
+            return { permission: 'unknown' };
+        default:
+            return { permission: kind };
+    }
+}
+
+function sameOrigin(url: string, other: string): boolean {
+    try {
+        return new URL(url).origin === new URL(other).origin && new URL(url).origin !== 'null';
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * `permission.request {webview, kind, url}` from the core: whether the
+ * webview `webview` showing `url` may have `kind`. Answers a boolean.
+ */
+export async function handlePermissionRequest(params: unknown): Promise<boolean> {
+    const { webview: label, kind, url } = (params ?? {}) as { webview?: unknown; kind?: unknown; url?: unknown };
+    const contents = typeof label === 'string' ? contentsByLabel.get(label) : undefined;
+    if (!contents || typeof kind !== 'string' || typeof url !== 'string') {
+        return false;
+    }
+    const owner = contents instanceof TauriSceneContents ? contents.session() : session.defaultSession;
+    if (kind === 'display-capture') {
+        // COLLAB-IDE-1's rule (sceneScreenShare.ts allowScreenShareRequest): the scene's own origin only.
+        const allowed = owner.allowsDisplayMedia() && contents instanceof TauriSceneContents && sameOrigin(url, contents.getURL());
+        console.warn(`[code-xr-ide] ${allowed ? 'Scene view: screen capture goes to the system picker' : 'Refused a screen capture request'} from ${url}`);
+        return allowed;
+    }
+    const { permission, mediaTypes } = electronPermission(kind);
+    return owner.decide(contents, permission, { requestingUrl: url, ...(mediaTypes ? { mediaTypes } : {}) });
+}
 
 export const protocol = {
     registerSchemesAsPrivileged: (): void => {},
@@ -838,11 +956,18 @@ interface SceneRect {
 class TauriSceneContents extends TauriWebContents {
     private created = false;
     private readonly view: WebContentsView;
+    private readonly owner: TauriSession;
 
-    constructor(label: string, view: WebContentsView) {
+    constructor(label: string, view: WebContentsView, owner: TauriSession) {
         super(label);
         this.view = view;
+        this.owner = owner;
         contentsByLabel.set(label, this);
+    }
+
+    /** The session it was made with (Electron's webPreferences.session): its handlers answer its permissions. */
+    session(): TauriSession {
+        return this.owner;
     }
 
     /** Whether the core has the webview yet. */
@@ -910,8 +1035,9 @@ export class WebContentsView {
     private bounds: SceneRect | null = null;
     private visible = true;
 
-    constructor(_options?: unknown) {
-        this.webContents = new TauriSceneContents(`scene-${nextSceneId++}`, this);
+    constructor(options?: { webPreferences?: { session?: unknown } }) {
+        const chosen = options?.webPreferences?.session;
+        this.webContents = new TauriSceneContents(`scene-${nextSceneId++}`, this, chosen instanceof TauriSession ? chosen : session.defaultSession);
     }
 
     setBounds(bounds: SceneRect): void {
@@ -980,11 +1106,13 @@ export function handleSceneMessage(params: unknown): void {
     }
 }
 
+/**
+ * Electron's desktopCapturer: nothing to list on Tauri. The display-media
+ * handler that calls it is never called here (a capture request goes to the
+ * engine's own picker, see TauriSession), so this only answers an empty list.
+ */
 export const desktopCapturer = {
-    getSources: (): Promise<never> => {
-        notYetOnTauri('The screen picker', 'R9');
-        return Promise.reject(new Error('The screen picker is not yet on Tauri (R9).'));
-    },
+    getSources: (): Promise<never[]> => Promise.resolve([]),
 };
 
 /** The system webview's name on this OS, for Help > About. */

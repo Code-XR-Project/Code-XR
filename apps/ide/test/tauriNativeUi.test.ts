@@ -141,3 +141,45 @@ describe('The application menu on Tauri (#487)', () => {
         });
     });
 });
+
+describe('Webview permissions on Tauri (#487)', () => {
+    it('names Tauri\'s permissions as Electron does', () => {
+        assert.deepEqual(tauriHost.electronPermission('camera'), { permission: 'media', mediaTypes: ['video'] });
+        assert.deepEqual(tauriHost.electronPermission('microphone'), { permission: 'media', mediaTypes: ['audio'] });
+        assert.deepEqual(tauriHost.electronPermission('other'), { permission: 'unknown' });
+        assert.deepEqual(tauriHost.electronPermission('geolocation'), { permission: 'geolocation' });
+    });
+
+    it('denies the app\'s windows everything, as hardening.ts does', async () => {
+        // A window the sidecar knows, with no permission handler on its (default) session.
+        const win = tauriHost.TauriBrowserWindow.adopt('main-permissions');
+        assert.equal(tauriHost.webContents.getAllWebContents().includes(win.webContents), true);
+        for (const kind of ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read', 'display-capture', 'other']) {
+            assert.equal(await tauriHost.handlePermissionRequest({ webview: 'main-permissions', kind, url: 'codexr://app/index.html' }), false, kind);
+        }
+        assert.equal(await tauriHost.handlePermissionRequest({ webview: 'nobody', kind: 'camera', url: 'x' }), false);
+    });
+
+    it('asks the scene session\'s handler, and lets a capture from the scene\'s own origin reach the system picker', async () => {
+        const sceneSession = tauriHost.session.fromPartition('codexr-scene-test');
+        assert.equal(tauriHost.session.fromPartition('codexr-scene-test'), sceneSession);
+        const asked: string[] = [];
+        sceneSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
+            asked.push(`${permission} ${details.requestingUrl}`);
+            callback(permission === 'unknown');
+        });
+        sceneSession.setDisplayMediaRequestHandler(() => {});
+        const view = new tauriHost.WebContentsView({ webPreferences: { session: sceneSession } });
+        view.webContents.didLoad('http://127.0.0.1:3000/index.html');
+        const label = view.webContents.label;
+        assert.equal(await tauriHost.handlePermissionRequest({ webview: label, kind: 'other', url: 'http://127.0.0.1:3000/index.html' }), true);
+        assert.equal(await tauriHost.handlePermissionRequest({ webview: label, kind: 'camera', url: 'http://127.0.0.1:3000/index.html' }), false);
+        assert.deepEqual(asked, ['unknown http://127.0.0.1:3000/index.html', 'media http://127.0.0.1:3000/index.html']);
+        assert.equal(await tauriHost.handlePermissionRequest({ webview: label, kind: 'display-capture', url: 'http://127.0.0.1:3000/x' }), true);
+        assert.equal(await tauriHost.handlePermissionRequest({ webview: label, kind: 'display-capture', url: 'http://127.0.0.1:4000/x' }), false);
+        // The default session has no display-media handler: a scene made with it cannot capture.
+        const plain = new tauriHost.WebContentsView();
+        plain.webContents.didLoad('http://127.0.0.1:3000/');
+        assert.equal(await tauriHost.handlePermissionRequest({ webview: plain.webContents.label, kind: 'display-capture', url: 'http://127.0.0.1:3000/' }), false);
+    });
+});

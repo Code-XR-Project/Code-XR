@@ -25,8 +25,11 @@ import { SCENE_BRIDGE_INTERNALS } from '../../shared/sceneBridge.ts';
  * #483: on Tauri the same code drives a second webview of the window in the
  * Rust core (src/sidecar/tauriHost.ts `WebContentsView`, src-tauri/src/
  * scene.rs); its bridge is src/sceneBridge, its libraries come from the local
- * server (localSceneLibraries in the core), and the session's handlers below
- * are not there yet (R9: permissions, request filtering, the screen picker).
+ * server (localSceneLibraries in the core). #487: the permission handler below
+ * answers the webview's requests through the core (src-tauri/src/permissions.rs);
+ * a screen capture goes to the engine's own picker, since a system webview takes
+ * no stream picked here; request filtering has no hook in a system webview (the
+ * core's navigation rule and the local libraries stand in for it).
  */
 
 const SCENE_PARTITION = 'codexr-scene';
