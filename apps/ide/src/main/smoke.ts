@@ -511,7 +511,9 @@ const TERMINAL_PROBE = `(async () => {
         await wait(() => lines().some((line) => line.trim() !== ''), 15000);
         const type = (data) => textarea().dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true }));
         textarea().focus();
-        type('echo codexr-smoke');
+        // One input per key, as typing sends them: keystrokes that overtook each other on the way to the
+        // pty (#489: an Enter before its line on macOS, \`echoc odexr-smoke\` on Linux) fail here.
+        for (const key of 'echo codexr-smoke') { type(key); }
         type('\\r');
         echoed = await wait(() => lines().some((line) => line.trim() === 'codexr-smoke'), 20000);
     }

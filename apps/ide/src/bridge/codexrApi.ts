@@ -15,6 +15,7 @@ import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsChangedEve
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugEvent, type DebugStepKind } from '../shared/debug.ts';
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type AnalysisAction, type AnalysisInfo, type CodeXrSettings, type CodeXrSettingsPatch, type SceneClosedEvent, type SceneModeEvent, type ServerAction, type ServersSnapshot } from '../shared/codexr.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspDiagnosticsEvent, type LspLanguage, type LspRequestMethod } from '../shared/lsp.ts';
+import { orderedInput } from './orderedInput.ts';
 
 const KNOWN_COMMANDS: ReadonlySet<string> = new Set(IDE_COMMANDS);
 
@@ -46,6 +47,8 @@ export interface IpcAdapter {
  * bridge script.
  */
 export function createCodexrApi(ipc: IpcAdapter): CodeXRApi {
+    // #489: one call at a time per terminal, so keystrokes cannot overtake each other on the way to the pty.
+    const terminalInput = orderedInput((id, data) => ipc.invoke(IPC_CHANNELS.terminalInput, id, data));
     return Object.freeze({
         // The AI agent hub: a stored API key never comes back through here.
         agents: Object.freeze({
@@ -315,7 +318,7 @@ export function createCodexrApi(ipc: IpcAdapter): CodeXRApi {
             removeCustomProfile: (profileId: string) => ipc.invoke(IPC_CHANNELS.terminalRemoveCustomProfile, profileId),
             create: (profileId: string | null, cols: number, rows: number, folder?: string) =>
                 ipc.invoke(IPC_CHANNELS.terminalCreate, profileId, cols, rows, folder ?? null),
-            input: (id: number, data: string) => ipc.invoke(IPC_CHANNELS.terminalInput, id, data),
+            input: (id: number, data: string) => terminalInput(id, data),
             resize: (id: number, cols: number, rows: number) => ipc.invoke(IPC_CHANNELS.terminalResize, id, cols, rows),
             kill: (id: number) => ipc.invoke(IPC_CHANNELS.terminalKill, id),
             onData: (listener: (event: TerminalDataEvent) => void) => ipc.on(IPC_EVENTS.terminalData, listener),

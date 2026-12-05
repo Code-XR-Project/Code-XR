@@ -140,8 +140,11 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
 /// to the event loop, so it never blocks the reader.
 /// `host.workspace.set` too: the core's copy of a window's folder must be in place
 /// before the sidecar's answer that tells the renderer the folder opened (native.rs).
+/// `host.terminal.input` and `host.terminal.resize`: what the sidecar types into a task or
+/// a program must reach the pty in the order it was sent; on threads of their own, a line
+/// and its Enter could swap (#489). Both only queue for the pty's writer or set its size.
 pub fn runs_in_order(method: &str) -> bool {
-    method == "host.scene.setBounds" || method == "host.workspace.set"
+    matches!(method, "host.scene.setBounds" | "host.workspace.set" | "host.terminal.input" | "host.terminal.resize")
 }
 
 /// The host requests that may block (they wait for the event loop) but must still
