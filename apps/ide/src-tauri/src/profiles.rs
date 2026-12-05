@@ -38,7 +38,8 @@ impl Profile {
     /// A profile the sidecar describes (a task's or a program's terminal, `TerminalProfile`).
     pub fn from_json(value: &Value) -> Option<Self> {
         let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
-        let args = value.get("args").and_then(Value::as_array).map(|args| args.iter().filter_map(|a| a.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let args =
+            value.get("args").and_then(Value::as_array).map(|args| args.iter().filter_map(|a| a.as_str().map(str::to_string)).collect()).unwrap_or_default();
         Some(Self { id: text("id")?, name: text("name")?, path: text("path")?, args, custom: value.get("source").and_then(Value::as_str) == Some("custom") })
     }
 }
@@ -103,7 +104,12 @@ fn windows_candidates(detection: &Detection) -> Vec<Candidate> {
         // Git Bash as a login, interactive shell: what its own shortcut starts, so ~/.bash_profile runs.
         Candidate { id: "git-bash", name: "Git Bash".into(), paths: git_bash, args: vec!["--login".into(), "-i".into()] },
         Candidate { id: "pwsh", name: "PowerShell".into(), paths: pwsh, args: Vec::new() },
-        Candidate { id: "powershell", name: "Windows PowerShell".into(), paths: vec![win_join(&system32, &["WindowsPowerShell", "v1.0", "powershell.exe"])], args: Vec::new() },
+        Candidate {
+            id: "powershell",
+            name: "Windows PowerShell".into(),
+            paths: vec![win_join(&system32, &["WindowsPowerShell", "v1.0", "powershell.exe"])],
+            args: Vec::new(),
+        },
         Candidate { id: "cmd", name: "Command Prompt".into(), paths: cmd, args: Vec::new() },
         Candidate { id: "wsl", name: "WSL".into(), paths: vec![win_join(&system32, &["wsl.exe"])], args: Vec::new() },
     ]
@@ -203,7 +209,8 @@ pub fn split_args(text: &str) -> Result<Vec<String>, String> {
 }
 
 fn is_custom_id(id: &str) -> bool {
-    id.strip_prefix("custom-").is_some_and(|rest| !rest.is_empty() && rest.len() <= 64 && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+    id.strip_prefix("custom-")
+        .is_some_and(|rest| !rest.is_empty() && rest.len() <= 64 && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
 }
 
 /// Custom profiles from the settings file; anything malformed is dropped.
@@ -214,9 +221,20 @@ pub fn parse_custom_profiles(data: Option<&Value>, windows: bool) -> Vec<Profile
     for item in list.iter().take(MAX_CUSTOM_PROFILES) {
         let text = |key: &str| item.get(key).and_then(Value::as_str);
         let (Some(id), Some(name), Some(file)) = (text("id"), text("name"), text("path")) else { continue };
-        let Some(args) = item.get("args").and_then(Value::as_array).and_then(|args| args.iter().map(|a| a.as_str().map(str::to_string)).collect::<Option<Vec<String>>>()) else { continue };
+        let Some(args) =
+            item.get("args").and_then(Value::as_array).and_then(|args| args.iter().map(|a| a.as_str().map(str::to_string)).collect::<Option<Vec<String>>>())
+        else {
+            continue;
+        };
         let absolute = if windows { is_win_absolute(file) } else { file.starts_with('/') };
-        if !is_custom_id(id) || ids.contains(id) || name.is_empty() || name.encode_utf16().count() > 200 || file.contains('\0') || !absolute || !is_valid_args(&args) {
+        if !is_custom_id(id)
+            || ids.contains(id)
+            || name.is_empty()
+            || name.encode_utf16().count() > 200
+            || file.contains('\0')
+            || !absolute
+            || !is_valid_args(&args)
+        {
             continue;
         }
         ids.insert(id.to_string());
@@ -239,7 +257,11 @@ pub fn custom_profile_name(file: &str, windows: bool) -> String {
 
 /// The profile list the renderer gets (`TerminalProfileList`).
 pub fn profile_list(profiles: &[Profile], saved_default: Option<&Value>) -> Value {
-    let default = saved_default.and_then(Value::as_str).filter(|id| profiles.iter().any(|p| p.id == *id)).map(str::to_string).or_else(|| profiles.first().map(|p| p.id.clone()));
+    let default = saved_default
+        .and_then(Value::as_str)
+        .filter(|id| profiles.iter().any(|p| p.id == *id))
+        .map(str::to_string)
+        .or_else(|| profiles.first().map(|p| p.id.clone()));
     json!({ "profiles": profiles.iter().map(Profile::to_json).collect::<Vec<_>>(), "defaultProfileId": default })
 }
 
@@ -373,7 +395,9 @@ fn env_value(name: &str) -> Option<String> {
     }
     if cfg!(windows) {
         let lower = name.to_lowercase();
-        return std::env::vars_os().find(|(key, value)| key.to_string_lossy().to_lowercase() == lower && !value.is_empty()).map(|(_, value)| value.to_string_lossy().into_owned());
+        return std::env::vars_os()
+            .find(|(key, value)| key.to_string_lossy().to_lowercase() == lower && !value.is_empty())
+            .map(|(_, value)| value.to_string_lossy().into_owned());
     }
     None
 }
@@ -441,7 +465,12 @@ mod tests {
 
     #[test]
     fn detects_windows_shells_in_preference_order() {
-        let files = [r"D:\Git\bin\bash.exe", r"C:\Program Files\PowerShell\7\pwsh.exe", r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", r"C:\Windows\System32\cmd.exe"];
+        let files = [
+            r"D:\Git\bin\bash.exe",
+            r"C:\Program Files\PowerShell\7\pwsh.exe",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            r"C:\Windows\System32\cmd.exe",
+        ];
         let profiles = detect(true, false, &[("ProgramFiles", r"C:\Program Files"), ("SystemRoot", r"C:\Windows")], &files, Some(r"D:\Git"));
         assert_eq!(profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["git-bash", "pwsh", "powershell", "cmd"]);
         assert_eq!(profiles[0].path, r"D:\Git\bin\bash.exe");

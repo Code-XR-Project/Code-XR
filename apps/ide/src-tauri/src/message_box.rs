@@ -72,7 +72,8 @@ impl MessageBox {
     /// Reads the request; `cancelId` and `defaultId` outside the buttons fall back as messageBox.ts documents.
     pub fn from_params(params: &Value) -> Result<Self, String> {
         let message = params.get("message").and_then(Value::as_str).ok_or("missing message")?.to_string();
-        let mut buttons: Vec<String> = params.get("buttons").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        let mut buttons: Vec<String> =
+            params.get("buttons").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
         if buttons.is_empty() {
             buttons.push("OK".into());
         }
@@ -147,7 +148,13 @@ mod platform {
             Kind::Question => gtk::MessageType::Question,
         };
         let parent = parent.and_then(|window| window.gtk_window().ok());
-        let dialog = gtk::MessageDialog::new(parent.as_ref(), gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT, kind, gtk::ButtonsType::None, &spec.message);
+        let dialog = gtk::MessageDialog::new(
+            parent.as_ref(),
+            gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
+            kind,
+            gtk::ButtonsType::None,
+            &spec.message,
+        );
         dialog.set_title(&spec.title);
         if let Some(detail) = &spec.detail {
             dialog.set_secondary_text(Some(detail));
@@ -198,7 +205,8 @@ mod platform {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::UI::Controls::{
-        TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_SIZE_TO_CONTENT, TDF_VERIFICATION_FLAG_CHECKED, TD_ERROR_ICON, TD_INFORMATION_ICON, TD_WARNING_ICON,
+        TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_SIZE_TO_CONTENT, TDF_VERIFICATION_FLAG_CHECKED, TD_ERROR_ICON,
+        TD_INFORMATION_ICON, TD_WARNING_ICON,
     };
 
     use super::{Answer, Kind, MessageBox};
@@ -243,7 +251,8 @@ mod platform {
         let message = wide(&spec.message);
         let detail = spec.detail.as_deref().map(wide);
         let labels: Vec<Vec<u16>> = spec.buttons.iter().map(|label| wide(label)).collect();
-        let buttons: Vec<TASKDIALOG_BUTTON> = labels.iter().enumerate().map(|(index, label)| TASKDIALOG_BUTTON { nButtonID: ID_START + index as i32, pszButtonText: label.as_ptr() }).collect();
+        let buttons: Vec<TASKDIALOG_BUTTON> =
+            labels.iter().enumerate().map(|(index, label)| TASKDIALOG_BUTTON { nButtonID: ID_START + index as i32, pszButtonText: label.as_ptr() }).collect();
         let checkbox = spec.checkbox.as_deref().map(wide);
         let mut config = TASKDIALOGCONFIG { cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32, hwndParent: owner, ..Default::default() };
         // Escape and the close button are allowed whenever there is a cancel button, which there always is here.

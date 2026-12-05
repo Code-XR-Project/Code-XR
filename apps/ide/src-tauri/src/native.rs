@@ -31,9 +31,9 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::profiles::{split_args, Profile, ProfileRegistry, SettingsFile};
 use crate::recent::RecentFolders;
 use crate::search::Searches;
-use crate::profiles::{split_args, Profile, ProfileRegistry, SettingsFile};
 use crate::sidecar::Sidecar;
 use crate::terminal::{dimension, terminal_environment, Event, Spawn, Terminals};
 use crate::watcher::{folders_to_watch, WorkspaceWatcher};
@@ -352,9 +352,22 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn start(&self, owner: Option<&str>, profile: &Profile, args: Vec<String>, env: Option<Vec<(String, String)>>, cwd: PathBuf, cols: u16, rows: u16, notify: bool) -> Result<Value, String> {
-        let env = env.unwrap_or_else(|| terminal_environment(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())), &self.unset));
-        let (id, pid) = self.terminals.start(Spawn { file: profile.path.clone(), args, cwd: cwd.clone(), env, cols, rows, owner: owner.map(str::to_string), notify })?;
+    fn start(
+        &self,
+        owner: Option<&str>,
+        profile: &Profile,
+        args: Vec<String>,
+        env: Option<Vec<(String, String)>>,
+        cwd: PathBuf,
+        cols: u16,
+        rows: u16,
+        notify: bool,
+    ) -> Result<Value, String> {
+        let env = env.unwrap_or_else(|| {
+            terminal_environment(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())), &self.unset)
+        });
+        let (id, pid) =
+            self.terminals.start(Spawn { file: profile.path.clone(), args, cwd: cwd.clone(), env, cols, rows, owner: owner.map(str::to_string), notify })?;
         eprintln!("[codexr-ide] Terminal {id}: {} in {}", profile.name, cwd.display());
         Ok(json!({ "id": id, "pid": pid, "profile": profile.to_json(), "cwd": cwd.to_string_lossy() }))
     }
@@ -391,21 +404,42 @@ impl Native {
             "terminal.defaultProfile" => Ok(self.profiles.resolve(&Value::Null)?.to_json()),
             "terminal.spawn" => {
                 let file = params.get("file").and_then(Value::as_str).ok_or("missing file")?;
-                let args: Vec<String> = params.get("args").and_then(Value::as_array).map(|list| list.iter().filter_map(|a| a.as_str().map(str::to_string)).collect()).unwrap_or_default();
-                let env: Option<Vec<(String, String)>> = params.get("env").and_then(Value::as_object).map(|env| env.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect());
+                let args: Vec<String> = params
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .map(|list| list.iter().filter_map(|a| a.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default();
+                let env: Option<Vec<(String, String)>> = params
+                    .get("env")
+                    .and_then(Value::as_object)
+                    .map(|env| env.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect());
                 let cwd = params.get("cwd").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(home_dir);
-                let (Some(cols), Some(rows)) = (dimension(params.get("cols").unwrap_or(&Value::Null)), dimension(params.get("rows").unwrap_or(&Value::Null))) else {
+                let (Some(cols), Some(rows)) = (dimension(params.get("cols").unwrap_or(&Value::Null)), dimension(params.get("rows").unwrap_or(&Value::Null)))
+                else {
                     return Err("Invalid terminal size.".into());
                 };
-                let profile = params
-                    .get("profile")
-                    .and_then(Profile::from_json)
-                    .unwrap_or_else(|| Profile { id: "program".into(), name: file.into(), path: file.into(), args: args.clone(), custom: true });
+                let profile = params.get("profile").and_then(Profile::from_json).unwrap_or_else(|| Profile {
+                    id: "program".into(),
+                    name: file.into(),
+                    path: file.into(),
+                    args: args.clone(),
+                    custom: true,
+                });
                 let profile = Profile { path: file.to_string(), ..profile };
                 self.start(window, &profile, args, env, cwd, cols, rows, true)
             }
-            "terminal.input" => self.terminals.input(window, params.get("id").unwrap_or(&Value::Null), params.get("data").unwrap_or(&Value::Null)).map(|_| Value::Null),
-            "terminal.resize" => self.terminals.resize(window, params.get("id").unwrap_or(&Value::Null), params.get("cols").unwrap_or(&Value::Null), params.get("rows").unwrap_or(&Value::Null)).map(|_| Value::Null),
+            "terminal.input" => {
+                self.terminals.input(window, params.get("id").unwrap_or(&Value::Null), params.get("data").unwrap_or(&Value::Null)).map(|_| Value::Null)
+            }
+            "terminal.resize" => self
+                .terminals
+                .resize(
+                    window,
+                    params.get("id").unwrap_or(&Value::Null),
+                    params.get("cols").unwrap_or(&Value::Null),
+                    params.get("rows").unwrap_or(&Value::Null),
+                )
+                .map(|_| Value::Null),
             "terminal.kill" => {
                 self.terminals.kill(window, params.get("id").unwrap_or(&Value::Null));
                 Ok(Value::Null)

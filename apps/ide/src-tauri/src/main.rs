@@ -28,8 +28,8 @@ mod install;
 mod jsregex;
 mod locale;
 mod menu;
-mod migration;
 mod message_box;
+mod migration;
 mod native;
 #[cfg(test)]
 mod parity;

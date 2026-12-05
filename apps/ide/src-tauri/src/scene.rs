@@ -198,12 +198,10 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
     let rect = params.get("bounds").and_then(scene_rect);
     let factor = crate::menu::zoom_factor_of(app, window_label);
     let (x, y, width, height) = rect.map(|rect| zoomed(rect, factor)).unwrap_or((0.0, 0.0, 1.0, 1.0));
-    let webview = window
-        .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(width, height))
-        .map_err(|error| {
-            shell.scenes.remove(&label);
-            error.to_string()
-        })?;
+    let webview = window.add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(width, height)).map_err(|error| {
+        shell.scenes.remove(&label);
+        error.to_string()
+    })?;
     #[cfg(target_os = "linux")]
     crate::permissions::allow_screen_capture(&webview);
     #[cfg(windows)]

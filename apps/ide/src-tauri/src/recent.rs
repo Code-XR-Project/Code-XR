@@ -28,7 +28,9 @@ pub fn parse_recent(text: &str) -> Vec<String> {
     let Ok(data) = serde_json::from_str::<Value>(text) else { return Vec::new() };
     data.get("folders")
         .and_then(Value::as_array)
-        .map(|folders| folders.iter().filter_map(Value::as_str).filter(|path| Path::new(path).is_absolute()).take(MAX_RECENT_FOLDERS).map(str::to_string).collect())
+        .map(|folders| {
+            folders.iter().filter_map(Value::as_str).filter(|path| Path::new(path).is_absolute()).take(MAX_RECENT_FOLDERS).map(str::to_string).collect()
+        })
         .unwrap_or_default()
 }
 

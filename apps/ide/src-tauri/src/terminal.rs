@@ -442,7 +442,10 @@ impl Terminals {
     }
 
     pub fn input(&self, owner: Option<&str>, id: &Value, data: &Value) -> Result<(), String> {
-        let data = data.as_str().filter(|data| data.len() <= MAX_INPUT_LENGTH * 3 && data.encode_utf16().count() <= MAX_INPUT_LENGTH).ok_or("Invalid terminal input.")?;
+        let data = data
+            .as_str()
+            .filter(|data| data.len() <= MAX_INPUT_LENGTH * 3 && data.encode_utf16().count() <= MAX_INPUT_LENGTH)
+            .ok_or("Invalid terminal input.")?;
         self.with_owned(owner, id, |terminal| {
             let _ = terminal.input.send(data.as_bytes().to_vec());
         })
@@ -525,7 +528,13 @@ mod tests {
 
     #[test]
     fn drops_the_ide_switches_and_announces_the_terminal() {
-        let env = vec![("PATH".to_string(), "/bin".to_string()), ("NODE_OPTIONS".into(), "--x".into()), ("node_options".into(), "--y".into()), ("TERM".into(), "dumb".into()), ("WEBKIT_DISABLE_DMABUF_RENDERER".into(), "1".into())];
+        let env = vec![
+            ("PATH".to_string(), "/bin".to_string()),
+            ("NODE_OPTIONS".into(), "--x".into()),
+            ("node_options".into(), "--y".into()),
+            ("TERM".into(), "dumb".into()),
+            ("WEBKIT_DISABLE_DMABUF_RENDERER".into(), "1".into()),
+        ];
         let result = terminal_environment(env.into_iter(), &["WEBKIT_DISABLE_DMABUF_RENDERER"]);
         let get = |key: &str| result.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         assert_eq!(get("PATH"), Some("/bin"));
@@ -645,7 +654,8 @@ mod tests {
         assert!(pid.is_some());
         assert!(wait_for(&seen, &format!("exit {id} 3")), "{:?}", seen.lock().unwrap());
         let lines = seen.lock().unwrap().clone();
-        let output: String = lines.iter().filter(|(_, _, line)| line.starts_with("data")).map(|(_, _, line)| line.splitn(3, ' ').nth(2).unwrap().to_string()).collect();
+        let output: String =
+            lines.iter().filter(|(_, _, line)| line.starts_with("data")).map(|(_, _, line)| line.splitn(3, ' ').nth(2).unwrap().to_string()).collect();
         assert!(output.contains("hello codexr"), "{output:?}");
         // The exit comes after every output event, and only to its owner.
         assert!(lines.last().unwrap().2.starts_with("exit"));

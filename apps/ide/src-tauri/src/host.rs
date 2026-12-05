@@ -13,7 +13,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tauri::image::Image;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, Window, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder, Window};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -127,12 +127,7 @@ fn window_icon(shell: &Shell) -> Option<Image<'static>> {
 }
 
 pub fn show_fatal(app: &AppHandle, message: &str) {
-    app.dialog()
-        .message(message)
-        .title("Code-XR")
-        .kind(MessageDialogKind::Error)
-        .buttons(MessageDialogButtons::Ok)
-        .blocking_show();
+    app.dialog().message(message).title("Code-XR").kind(MessageDialogKind::Error).buttons(MessageDialogButtons::Ok).blocking_show();
 }
 
 /// The host requests answered on the reader thread, in the order they came: the
@@ -306,7 +301,8 @@ pub fn main_window_url(locale: &str, bench: bool) -> Url {
 
 pub fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, url: Url) -> Result<(), String> {
     *shell.main_url.lock().unwrap() = Some(url.to_string());
-    let spec = WindowSpec { label: MAIN_WINDOW.into(), url, title: "Code-XR".into(), width: 1280.0, height: 800.0, min_width: 640.0, min_height: 400.0, show: true };
+    let spec =
+        WindowSpec { label: MAIN_WINDOW.into(), url, title: "Code-XR".into(), width: 1280.0, height: 800.0, min_width: 640.0, min_height: 400.0, show: true };
     build_window(app, shell, sidecar, spec)
 }
 
@@ -463,7 +459,8 @@ fn with_filters(mut dialog: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>, 
     if let Some(filters) = params.get("filters").and_then(Value::as_array) {
         for filter in filters {
             let name = filter.get("name").and_then(Value::as_str).unwrap_or("");
-            let extensions: Vec<&str> = filter.get("extensions").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let extensions: Vec<&str> =
+                filter.get("extensions").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             if !extensions.is_empty() && !extensions.contains(&"*") {
                 dialog = dialog.add_filter(name, &extensions);
             }

@@ -186,13 +186,19 @@ impl Sidecar {
     /// sidecar keeps its last display language beside it (locale.rs). `unset` are
     /// variables the core set for its webview only. `log_dir` is the app's log folder: the
     /// sidecar keeps its rotating log there (`CODEXR_LOG_DIR`, src/main/logFile.ts, #506).
-    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, layout: &crate::install::Layout, args: &[String], cache_dir: Option<&Path>, log_dir: Option<&Path>, unset: &[&str]) -> Result<(), String> {
+    pub fn start(
+        self: &std::sync::Arc<Self>,
+        app: AppHandle,
+        layout: &crate::install::Layout,
+        args: &[String],
+        cache_dir: Option<&Path>,
+        log_dir: Option<&Path>,
+        unset: &[&str],
+    ) -> Result<(), String> {
         let unwatched = args.iter().any(|arg| arg == "--codexr-bench" || arg == crate::smoke::SMOKE_FLAG);
         self.interactive.store(!unwatched, Ordering::SeqCst);
         *self.log_file.lock().unwrap() = log_dir.map(|dir| dir.join(LOG_FILE_NAME));
-        let script = std::env::var_os("CODEXR_SIDECAR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| layout.out.join("sidecar").join("index.cjs"));
+        let script = std::env::var_os("CODEXR_SIDECAR").map(std::path::PathBuf::from).unwrap_or_else(|| layout.out.join("sidecar").join("index.cjs"));
         if !script.is_file() {
             return Err(format!("The sidecar is missing ({}): run `npm run build` first.", script.display()));
         }

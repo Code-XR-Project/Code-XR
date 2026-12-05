@@ -61,7 +61,12 @@ pub struct Query {
 pub fn parse_query(value: &Value) -> Result<Query, String> {
     let record = value.as_object().ok_or("Invalid search query.")?;
     let text = |key: &str, max: usize| -> Result<String, String> {
-        record.get(key).and_then(Value::as_str).filter(|text| text.encode_utf16().count() <= max).map(str::to_string).ok_or_else(|| format!("Invalid search query field \"{key}\"."))
+        record
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|text| text.encode_utf16().count() <= max)
+            .map(str::to_string)
+            .ok_or_else(|| format!("Invalid search query field \"{key}\"."))
     };
     let flag = |key: &str| -> Result<bool, String> { record.get(key).and_then(Value::as_bool).ok_or_else(|| format!("Invalid search query field \"{key}\".")) };
     Ok(Query {
@@ -112,7 +117,8 @@ pub fn compile(query: &Query) -> Result<Compiled, String> {
     }
     let flags = if query.match_case { "g" } else { "gi" };
     // V8's SyntaxError message, wrapped as compileQuery wraps it; the reason's wording can differ.
-    let regex = JsRegex::new(&source, !query.match_case).map_err(|reason| format!("Invalid regular expression: Invalid regular expression: /{source}/{flags}: {reason}"))?;
+    let regex = JsRegex::new(&source, !query.match_case)
+        .map_err(|reason| format!("Invalid regular expression: Invalid regular expression: /{source}/{flags}: {reason}"))?;
     Ok(Compiled { engine: Engine::Js(regex), is_regex: query.is_regex })
 }
 
@@ -215,7 +221,11 @@ pub fn find_in_text(text: &str, compiled: &Compiled, limit: usize) -> (Vec<Value
 /// "src/**, *.ts" as rules, or None when the field is empty (compileGlobs); a malformed glob is
 /// the SyntaxError the TypeScript code throws.
 pub fn compile_globs(text: &str) -> Result<Option<Vec<IgnoreRule>>, String> {
-    let patterns: Vec<&str> = text.split(',').map(|pattern| pattern.trim_matches(|c: char| (c as u32) <= 0xFFFF && crate::jsregex::is_js_space(c as u16))).filter(|pattern| !pattern.is_empty()).collect();
+    let patterns: Vec<&str> = text
+        .split(',')
+        .map(|pattern| pattern.trim_matches(|c: char| (c as u32) <= 0xFFFF && crate::jsregex::is_js_space(c as u16)))
+        .filter(|pattern| !pattern.is_empty())
+        .collect();
     if patterns.is_empty() {
         return Ok(None);
     }
@@ -252,7 +262,15 @@ pub struct Stats {
 }
 
 /// Searches every file under `root`, reporting each file with matches as it is read (searchWorkspace).
-pub fn search_workspace(root: &Path, rules: &[IgnoreRule], query: &Query, compiled: &Compiled, cancelled: &AtomicBool, max_matches: usize, mut on_file: impl FnMut(&str, Vec<Value>, usize)) -> Result<Stats, String> {
+pub fn search_workspace(
+    root: &Path,
+    rules: &[IgnoreRule],
+    query: &Query,
+    compiled: &Compiled,
+    cancelled: &AtomicBool,
+    max_matches: usize,
+    mut on_file: impl FnMut(&str, Vec<Value>, usize),
+) -> Result<Stats, String> {
     let include = compile_globs(&query.include)?;
     let exclude = compile_globs(&query.exclude)?;
     let (files, _) = list_workspace_files(root, rules, SEARCH_FILE_LIMIT);
@@ -399,7 +417,8 @@ pub fn replace_in_text(text: &str, compiled: &Compiled, replacement: &str) -> (S
 pub fn replace_in_files(workspace: &Workspace, query: &Value, replacement: &Value, paths: &Value) -> Result<Value, String> {
     let query = parse_query(query)?;
     let replacement = replacement.as_str().filter(|text| text.encode_utf16().count() <= MAX_PATTERN).ok_or("Invalid replacement.")?;
-    let paths = paths.as_array().filter(|list| list.len() <= MAX_REPLACE_PATHS && list.iter().all(Value::is_string)).ok_or("Invalid list of files to replace in.")?;
+    let paths =
+        paths.as_array().filter(|list| list.len() <= MAX_REPLACE_PATHS && list.iter().all(Value::is_string)).ok_or("Invalid list of files to replace in.")?;
     let compiled = compile(&query)?;
     let (mut files, mut replacements, mut failed) = (0, 0, Vec::new());
     for path in paths {
@@ -495,10 +514,15 @@ impl Searches {
                     if !aborted {
                         flush(&mut pending, &mut last_flush);
                     }
-                    send(SEARCH_DONE_EVENT, json!({ "searchId": search_id, "files": stats.files, "matches": stats.matches, "limitHit": stats.limit_hit, "cancelled": aborted || stats.cancelled }));
+                    send(
+                        SEARCH_DONE_EVENT,
+                        json!({ "searchId": search_id, "files": stats.files, "matches": stats.matches, "limitHit": stats.limit_hit, "cancelled": aborted || stats.cancelled }),
+                    );
                 }
                 // A malformed include or exclude glob, as startSearch's catch reports it.
-                Err(error) => send(SEARCH_DONE_EVENT, json!({ "searchId": search_id, "files": 0, "matches": 0, "limitHit": false, "cancelled": false, "error": error })),
+                Err(error) => {
+                    send(SEARCH_DONE_EVENT, json!({ "searchId": search_id, "files": 0, "matches": 0, "limitHit": false, "cancelled": false, "error": error }))
+                }
             }
             let mut running = this.running.lock().unwrap();
             if running.get(&window).is_some_and(|(_, current)| Arc::ptr_eq(current, &flag)) {
@@ -533,7 +557,10 @@ mod tests {
     fn reports_an_invalid_pattern_or_an_empty_query() {
         assert_eq!(compile(&query("", false, false, false)).err().unwrap(), "Type something to search for.");
         assert!(compile(&query("(", true, false, false)).err().unwrap().starts_with("Invalid regular expression"));
-        assert_eq!(compile(&query("(", true, false, false)).err().unwrap(), "Invalid regular expression: Invalid regular expression: /(/gi: Unbalanced parenthesis");
+        assert_eq!(
+            compile(&query("(", true, false, false)).err().unwrap(),
+            "Invalid regular expression: Invalid regular expression: /(/gi: Unbalanced parenthesis"
+        );
         // Look-around and backreferences are JavaScript syntax, so they work (#496).
         assert_eq!(columns("ab ac", &query("a(?=b)", true, true, false)), vec![(1, 1, 1)]);
         assert_eq!(columns("xx xy", &query(r"(\w)\1", true, true, false)), vec![(1, 1, 2)]);
@@ -605,7 +632,10 @@ mod tests {
         let mut q = query("needle", false, true, false);
         let run = |q: &Query, max: usize| {
             let mut seen = Vec::new();
-            let stats = search_workspace(&ws.real_root, &ws.rules, q, &compile(q).unwrap(), &AtomicBool::new(false), max, |path, matches, total| seen.push((path.to_string(), matches.len(), total))).unwrap();
+            let stats = search_workspace(&ws.real_root, &ws.rules, q, &compile(q).unwrap(), &AtomicBool::new(false), max, |path, matches, total| {
+                seen.push((path.to_string(), matches.len(), total))
+            })
+            .unwrap();
             seen.sort();
             (seen, stats)
         };
@@ -619,7 +649,9 @@ mod tests {
         assert!(run(&q, SEARCH_MAX_MATCHES).0.is_empty());
         q.exclude = String::new();
         assert!(run(&q, 2).1.limit_hit);
-        let cancelled = search_workspace(&ws.real_root, &ws.rules, &q, &compile(&q).unwrap(), &AtomicBool::new(true), 10, |_, _, _| panic!("no file after a cancel")).unwrap();
+        let cancelled =
+            search_workspace(&ws.real_root, &ws.rules, &q, &compile(&q).unwrap(), &AtomicBool::new(true), 10, |_, _, _| panic!("no file after a cancel"))
+                .unwrap();
         assert!(cancelled.cancelled);
     }
 
@@ -643,7 +675,8 @@ mod tests {
     fn accepts_only_a_well_formed_query_and_id() {
         assert!(parse_query(&json!({ "pattern": "a", "isRegex": false, "matchCase": false, "wholeWord": false, "include": "", "exclude": "" })).is_ok());
         assert!(parse_query(&json!({ "pattern": "a", "isRegex": "no", "matchCase": false, "wholeWord": false, "include": "", "exclude": "" })).is_err());
-        assert!(parse_query(&json!({ "pattern": "a".repeat(2001), "isRegex": false, "matchCase": false, "wholeWord": false, "include": "", "exclude": "" })).is_err());
+        assert!(parse_query(&json!({ "pattern": "a".repeat(2001), "isRegex": false, "matchCase": false, "wholeWord": false, "include": "", "exclude": "" }))
+            .is_err());
         assert!(parse_query(&json!(null)).is_err());
         assert!(parse_search_id(&json!(-1)).is_err());
         assert!(parse_search_id(&json!(1.5)).is_err());

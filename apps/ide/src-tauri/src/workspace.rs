@@ -312,10 +312,7 @@ impl Workspace {
             _ => Ordering::Greater,
         });
         Ok(Value::Array(
-            entries
-                .into_iter()
-                .map(|(name, kind, path, ignored)| json!({ "name": name, "path": path, "kind": kind.as_str(), "ignored": ignored }))
-                .collect(),
+            entries.into_iter().map(|(name, kind, path, ignored)| json!({ "name": name, "path": path, "kind": kind.as_str(), "ignored": ignored })).collect(),
         ))
     }
 
@@ -438,7 +435,9 @@ impl Workspace {
             EntryKind::Directory => fs::create_dir(&target),
             EntryKind::File => fs::OpenOptions::new().write(true).create_new(true).open(&target).map(|_| ()),
         };
-        created.map_err(|error| if error.kind() == ErrorKind::AlreadyExists { format!("{entry_name} already exists.") } else { io_error(error, "open", &target) })?;
+        created.map_err(
+            |error| if error.kind() == ErrorKind::AlreadyExists { format!("{entry_name} already exists.") } else { io_error(error, "open", &target) },
+        )?;
         Ok(Value::String(child_path(&parse_workspace_path(parent)?.join("/"), &entry_name)))
     }
 
@@ -631,8 +630,8 @@ fn entry_id(path: &Path) -> std::io::Result<(u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_EXISTING,
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     // SAFETY: `wide` is NUL-terminated and outlives the call; the handle is closed below.
@@ -764,7 +763,8 @@ pub fn list_workspace_files(root: &Path, rules: &[IgnoreRule], limit: usize) -> 
     while !queue.is_empty() {
         let mut next = Vec::new();
         for relative in &queue {
-            let folder = if relative.is_empty() { root.to_path_buf() } else { relative.split('/').fold(root.to_path_buf(), |path, segment| path.join(segment)) };
+            let folder =
+                if relative.is_empty() { root.to_path_buf() } else { relative.split('/').fold(root.to_path_buf(), |path, segment| path.join(segment)) };
             let Ok(reader) = fs::read_dir(&folder) else { continue };
             for entry in reader.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
