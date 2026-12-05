@@ -874,6 +874,22 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .scene-share { flex: none; margin-left: auto; padding: 2px 8px; font-size: var(--fs-sm); white-space: nowrap; }
 .scene-share-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--crit); }
 .scene-slot { flex: 1; min-height: 0; }
+/* O10 (#512): the scene's freshness chip, and the slot's placeholder while the page loads or after it failed
+   (the native view is hidden then, so this is what the slot shows). */
+.scene-status { flex: none; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; border-radius: var(--radius-sm); padding: 0 4px; }
+.scene-status[hidden], .scene-follow[hidden] { display: none; }
+.scene-status[data-state='updating'] { color: var(--accent); }
+.scene-status[data-state='paused'], .scene-status[data-state='not-following'] { color: var(--warn); }
+.scene-follow { flex: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .scene-status.is-updated { animation: scene-status-updated 1.2s ease-out; }
+  @keyframes scene-status-updated { from { background: var(--active); color: var(--fg); } }
+}
+.scene-slot { display: flex; }
+.scene-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; color: var(--muted); }
+.scene-placeholder[hidden], .scene-placeholder-actions[hidden] { display: none; }
+.scene-placeholder-text { margin: 0; }
+.scene-placeholder-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 @media (max-width: 720px) {
   .workbench.has-scene { --scene-col: minmax(0, 1fr); }
 }
