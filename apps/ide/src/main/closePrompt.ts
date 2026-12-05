@@ -41,11 +41,12 @@ export function closePrompt(unsavedCount: number): ClosePrompt {
 export type ShowClosePrompt = (options: ClosePrompt['options']) => Promise<{ response: number }>;
 
 /**
- * O31 (#534): the person's choice, never a window that cannot close. The
+ * O31 (#534): the person's choice, never unsaved work dropped silently. The
  * prompt is shown on the window (`onWindow`); if that fails it is shown once
  * more as a plain native dialog of its own (`standalone`, no parent window);
- * if that fails too, the window closes without saving rather than staying
- * open for good. Each failure goes to `onError`.
+ * if that fails too, the window stays open (cancel) and closing it again asks
+ * again; a window whose sidecar hangs is force-closed by the second close
+ * (close_guard.rs). Each failure goes to `onError`.
  */
 export async function askToClose(
     prompt: ClosePrompt,
