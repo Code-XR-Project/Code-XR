@@ -165,7 +165,7 @@ Deviations from the design given for these stories:
 7. Build-time icons are generated placeholders (no binary committed); the window shows the real logo, loaded at run time. Installer icons come with R12.
 8. Menus are not built yet (logged); they were listed under R2 and move to the R9 native pieces with the About box.
 
-Degraded on Tauri, each with one logged "not yet on Tauri (Rn)" line, never a crash (the scene view, its bridge and Enter XR came with R5, section 9; extension webviews with R6, section 10): the application menu, About box, screen picker, permission handlers and dialogs with more than three buttons (R9: they answer their Cancel button), the smoke run (R11; `--codexr-smoke` starts a normal session), the Vite dev server (R2 follow-up), installers and a bundled Node (R12). The status bar still says "Electron" (cosmetic).
+Degraded on Tauri, each with one logged "not yet on Tauri (Rn)" line, never a crash (the scene view, its bridge and Enter XR came with R5, section 9; extension webviews with R6, section 10; the workspace and terminal channels moved to the Rust core with R7, section 11): the application menu, About box, screen picker, permission handlers and dialogs with more than three buttons (R9: they answer their Cancel button), the smoke run (R11; `--codexr-smoke` starts a normal session), the Vite dev server (R2 follow-up), installers and a bundled Node (R12). The status bar still says "Electron" (cosmetic).
 
 Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL): the window opens on `--folder=`, the explorer lists the folder, Monaco opens `package.json` with Git blame, the terminal runs bash and shows its prompt, settings load, Git status shows (branch, ahead/behind, the changed-file badge, in a trusted folder), and killing the sidecar shows an error dialog. Not verified: dialogs, clipboard, opener and trash (code paths compiled, not clicked), the extension host with real extensions, Windows and macOS.
 
@@ -260,3 +260,74 @@ Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL
 Not verified by running: Windows (WebView2) and macOS (WKWebView) at all, so neither the loopback server inside WebView2 nor the scheme on WKWebView; webview views in a side bar section (unit-tested, same code path); `command:` links and external links from a page. Seen twice in about fifteen runs and not investigated: the test extension's panels, opened during activation at start-up, were missing from the editor area (the extension had created them; once with a profile reused from an earlier run, once while the scratch profile was setting up its Python environment). It looks like the start-up order of the workbench, not the serving, and was not reproduced on Electron or with the panel opened later.
 
 Deviations: none from the plan's design (`<id>.localhost` on loopback is used where custom schemes cannot give per-webview origins, Windows only). Electron's `protocol.handle` stub in `tauriHost.ts` is now a silent no-op: the sidecar serves webviews through `webviews.ts`, not that seam.
+
+## 11. Workspace and terminal in the Rust core (R7 #485)
+
+State on 5 Dec 2026: on the Tauri build the Rust core answers the workspace and terminal channels itself. The renderer's call goes `codexr_ipc` → `native.rs` → the Rust module, on a blocking thread (`spawn_blocking`), with no hop to the sidecar. Requests, answers and events keep the shapes in `src/shared/api.ts` and the TS handlers, error messages included (`ENOENT: no such file or directory, realpath '<path>'`, the `MODIFIED_ON_DISK` marker). Electron is unchanged: it keeps the TS handlers until R13.
+
+```
+renderer --codexr_ipc--> main.rs: native channel? --yes--> native.rs --> workspace.rs / watcher.rs / search.rs
+                                                                       terminal.rs + profiles.rs / recent.rs
+                                     --no---> sidecar (ipc.ts, as before)
+sidecar --host.workspace.set {window, root}--> core   (in order: in place before the IPC answer reaches the page)
+sidecar --host.terminal.* / host.recent.*----> core   (task and program terminals, agents' commands, recent list)
+core ----workspace.fileSaved / filesChanged--> sidecar (metrics), terminal.output / terminal.exit (its terminals)
+```
+
+**What moved to Rust** (the list is `NATIVE_CHANNELS` in `native.rs`; `src/shared/nativeChannels.ts` mirrors it, and a unit test checks the two lists are equal, that every channel has a dispatcher arm, and that each is in `ALLOWED_IPC_CHANNELS`):
+
+| Area | Channels (`codexr:workspace:` / `codexr:terminal:`) | Rust module, crates |
+|---|---|---|
+| Files | `list-directory`, `list-files`, `read-file`, `read-image`, `read-document`, `write-file`, `create-entry`, `rename`, `copy-path`, `copy-entry`, `move-entry`, `trash`, `reveal-in-os` | `workspace.rs` (port of `workspace.ts`, `workspacePath.ts`), `ignore` 0.4.35 for `.gitignore`, `trash`, the opener plugin |
+| Watcher | `set-watched` and the change events | `watcher.rs`, `notify` 9.0.0: one non-recursive watch per folder, 150 ms batches |
+| Search | `search`, `cancel-search`, `replace-in-files` and the result/done events | `search.rs`, `grep-searcher` 0.1.18, `grep-regex` 0.1.15, `grep-matcher` 0.1.10, `regex` 1.13.2 |
+| Recent folders | `recent-folders` | `recent.rs`: the same `recent-folders.json`, ten entries |
+| Terminal | `profiles`, `set-default-profile`, `add-custom-profile`, `remove-custom-profile`, `create`, `input`, `resize`, `kill` and the data/exit events | `terminal.rs`, `profiles.rs`, `portable-pty` 0.9.0: the same `terminal-settings.json`, 20 terminals per window, output flushed every 5 ms or 64 KiB, every pty killed on exit (3 s budget, before the sidecar) |
+
+All versions are pinned in `Cargo.toml` and `Cargo.lock`. The release binary went from 7.74 MB to 8.61 MB on Linux x64 (+0.5 MB for files, watcher and terminal, +0.35 MB for search).
+
+**Shared state with the sidecar.** Each piece of state has one owner, and the other side keeps a copy that the owner updates.
+
+- *The open folder* stays owned by the sidecar. It opens folders through the folder picker, the recent list, the command line and trust prompts, which are dialogs and settings that live there. Whenever a window's folder changes (opened, closed, window gone), `nativeWorkspace.ts` sends `host.workspace.set {window, root}`. The core answers that request in order on the reader thread, like `host.scene.setBounds`, so the folder is in place before the IPC answer that opened it reaches the renderer: the renderer's next `list-directory` always sees the new folder. The core drops a window's folder and its watcher when the window is destroyed or its page starts loading again.
+- *Trust* is not copied. None of the moved channels is trust-gated on Electron either (trust gates Git, tasks, the extension host and analysis), so the core does not need it.
+- *Settings*: the two files the moved code reads, `terminal-settings.json` (profiles) and `recent-folders.json`, are now owned by the core. It is the only writer of both on Tauri, and the sidecar asks it: `host.recent.list|add|remove|clear` (each answers the list as it is now, which the sidecar keeps as its copy for the menu and the welcome page) and `host.terminal.defaultProfile`. Other settings stay with the sidecar until R8.
+- *Core → sidecar notifications*: the sidecar still computes metrics, so the core tells it about `workspace.fileSaved {window, path}` after a write and `workspace.filesChanged {window, paths}` after a watcher batch. Both use the same functions as Electron (`measureSavedFile`, `measureChangedFiles` in `ipc.ts`).
+- *Terminals the sidecar starts* (tasks, program runs, the agents' `commandRunner`) run on core ptys through `host.terminal.spawn|input|resize|kill`, with `terminal.output` / `terminal.exit` coming back. The sidecar buffers events that arrive before the spawn's answer (`nativeTerminal.ts`). A terminal the renderer can see goes to it as usual; a hidden one (the agents') reaches only the sidecar.
+
+The rule behind it: the core owns state that only the moved code reads and writes. State that also drives dialogs, menus or other services stays in the sidecar and is copied to the core by one ordered request, so neither side waits on the other on the hot path.
+
+**Deviations from the TS behaviour** (accepted, each covered by a Rust test where it can be):
+
+1. Search uses Rust regular expressions, not JavaScript's: no look-around and no backreferences in the pattern, and `\w`/`\b` are Unicode-aware. A pattern Rust refuses fails with its message, as an invalid JS pattern does. Replacement strings keep the JS forms (`$$`, `$&`, `$1`..`$99`, `$<name>`). Columns, lengths and previews are counted in UTF-16 units, as before.
+2. `.gitignore` uses the full syntax through the `ignore` crate, where the TS code had a subset. Some files may now be hidden from quick open or search that were listed before (for example negations and `**` patterns that are now honoured).
+3. The natural sort of the explorer approximates `Intl.Collator` (numeric, base sensitivity) without accent folding: `é` sorts after `z`, not with `e`.
+4. On Windows a rename that only changes case is detected by comparing the paths case-insensitively, since there is no inode to compare (the same as Node's behaviour there).
+
+**Before and after** (Linux x64 container, Xvfb 1920x1080, software GL, `node apps/ide/scripts/bench.mjs --runs=4 --idle-seconds=10 -- apps/ide/src-tauri/target/release/codexr-ide`, monorepo opened, median of 4; "before" is the release build of bebfbee4, "after" the build of 2d8f178b, same machine, one after the other):
+
+| Metric | Tauri before R7 | Tauri after R7 |
+|---|---|---|
+| Spawn to usable | 1,517 ms | 1,450 ms |
+| Renderer: workbench / editor / terminal ready | 480 / 1,055 / 1,365 ms | 433 / 1,009 / 1,270 ms |
+| CPU time to get there | 2,920 ms | 2,310 ms |
+| Memory, whole tree (PSS / RSS) | 425.7 / 611.1 MB | 417.3 / 603.2 MB |
+| of which sidecar / Rust core (PSS) | 67.0 / 84.4 MB | 51.6 / 87.5 MB |
+| Idle CPU (10 s) | 1.5 % (runs 1.7, 1.5, 1.5, 1.8) | 1.8 % (runs 1.9, 1.9, 1.8, 1.8) |
+
+Reading: start-up is 4 % faster to usable and uses 21 % less CPU, because the explorer, quick open and the terminal no longer go through the sidecar's JSON hop and Node's module loading for them. The sidecar is 15 MB smaller (node-pty and the watcher are not loaded) and the core 3 MB bigger. Idle CPU is 0.3 points higher, within the spread of the runs. Per-thread sampling of the core over 10 s idle showed 1 to 2 ticks in total, and no IPC happens at idle, so the difference is not in the core (the web process and Node account for the rest). A bug found this way was fixed before measuring: listing a watched folder made inotify report an `IN_OPEN` access event, which made the renderer relist every 160 ms. Access events are now ignored (`watcher.rs`, with a test that fails without the fix).
+
+Verified by running here (Linux x64, scratch folder and profile through `CODEXR_USER_DATA`, `CODEXR_IPC_TRACE` showing "answered in Rust"): the explorer lists the folder (`list-directory`), quick open (`list-files`), Monaco opens a file (`read-file`), `set-watched` is set up, and a file created outside the app shows in the explorer through the watcher. The terminal profiles load, and a terminal is created and runs a command whose output is drawn (bench run). `recent-folders.json` is written by the core, and a second launch without `--folder` lists it. Rust unit tests (58) cover the ports module by module, with real ptys and a real watcher on Unix.
+
+Not verified by running: search and replace from the UI (Rust tests only), trash, copy and move, rename, the custom profile dialogs, and task and program terminals on Tauri (TS test with a fake core only). Windows and macOS are not verified at all.
+
+**What runs where after R7, and what CI must prove on the other OS.** These code paths compile by reasoning only and are not built here:
+
+- Windows: ConPTY through `portable-pty`, and the Git Bash lookup through `reg.exe` with `CREATE_NO_WINDOW` (`profiles.rs`, `cfg(windows)`); stripping the `\\?\` prefix from real paths handed to the trash, the shell and a terminal's folder (`plain_path`); case-insensitive containment (`same_component`) and `same_entry`; the profile folder under `%APPDATA%`; `trash` on the Recycle Bin.
+- macOS: `notify`'s FSEvents backend used non-recursively, one watch per folder (FSEvents delivers coalesced events, and the 150 ms batch has to absorb them); login shells (`-l`) for the default profile; the profile folder under `~/Library/Application Support`.
+- Both: the Rust tests marked `cfg(unix)` (ptys, inode comparison) do not run on Windows. A `cargo test` on a Windows runner runs the rest; no CI job runs `cargo test` on Windows or macOS yet. The `ide-bench.yml` jobs build the release binary on all three OS, so they prove the code compiles there and the bench exercises the explorer and the terminal; the tests are still owed.
+
+**Degraded / left for later.** Nothing new is degraded on Tauri: every channel that moved keeps working, and none logs a "not yet on Tauri" line.
+
+- Still in the sidecar: `workspace:current`, open folder, open recent, close folder and Save As (they open dialogs or change the folder, which the sidecar owns), trust, settings and every other channel (R8).
+- `node-pty` stays a dependency: Electron uses it until R13. On Tauri it is no longer loaded.
+- Seen once in a trace and not investigated: a Monaco page error "request is not allowed by the user agent". It looks unrelated to this story (clipboard or permission related in WebKitGTK) and was probably there before.
