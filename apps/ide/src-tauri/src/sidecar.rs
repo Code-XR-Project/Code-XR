@@ -55,7 +55,7 @@ impl Events {
         self.queued.lock().unwrap().remove(label);
     }
 
-    fn deliver(&self, label: &str, message: Value) {
+    pub fn deliver(&self, label: &str, message: Value) {
         if let Some(channel) = self.channels.lock().unwrap().get(label) {
             if let Err(error) = channel.send(message) {
                 eprintln!("[codexr-ide] An event for {label} was not delivered: {error}");

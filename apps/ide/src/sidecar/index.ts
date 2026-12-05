@@ -15,6 +15,9 @@ import { BENCH_FLAG, benchUrl } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
 import { log } from '../main/log.ts';
 import type { BrowserWindow } from '../main/host/desktop.ts';
+import { NATIVE_IPC_CHANNELS } from '../shared/nativeChannels.ts';
+import { createNativeTerminalHost, listenToCoreTerminals } from './nativeTerminal.ts';
+import { listenToCoreWorkspaces, mirrorWorkspacesToCore } from './nativeWorkspace.ts';
 
 /**
  * The Node sidecar of the Tauri build (#482, epic #477).
@@ -52,6 +55,9 @@ const bootOptions: BootOptions = {
     isSmoke: false,
     isBench,
     extensionHostPath: path.join(OUT_DIR, 'extensionHost', 'index.cjs'),
+    // #485: the Rust core answers the workspace and terminal channels and owns the ptys.
+    nativeChannels: NATIVE_IPC_CHANNELS,
+    createTerminalHost: createNativeTerminalHost,
 };
 
 function connect(): RpcPeer {
@@ -65,6 +71,8 @@ function connect(): RpcPeer {
         TauriBrowserWindow.getAllWindows()[0]?.focus();
     });
     peer.onNotification('app.quit', () => app.quit());
+    // #485: the terminals this side asked the core for (tasks, programs, agents' commands).
+    listenToCoreTerminals(peer);
     const splitter = new LineSplitter((line) => peer.receive(line));
     process.stdin.on('data', (chunk: Buffer) => splitter.push(chunk));
     // The core is gone: so is the app.
@@ -107,7 +115,9 @@ async function main(): Promise<void> {
         log.warn('The smoke run is not yet on Tauri (R11): starting a normal session.');
     }
     useRealNodeRuntime();
-    connect();
+    const peer = connect();
+    // #485: the core keeps a copy of each window's folder for the channels it answers.
+    mirrorWorkspacesToCore();
     // The core opened the main window at launch: its page loads while the services
     // boot, its requests wait for the policy, and its IPC calls for openIpc().
     const win = TauriBrowserWindow.adopt(MAIN_WINDOW);
@@ -119,6 +129,7 @@ async function main(): Promise<void> {
     app.on('window-all-closed', () => app.quit());
 
     const services = await startServices(bootOptions);
+    listenToCoreWorkspaces(peer, services.core);
     openIpc();
     // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
     const url = benchUrl(withLocale(`${TAURI_APP_ORIGIN}/index.html`, getLocale()), isBench);

@@ -31,6 +31,9 @@ getrandom = "0.3"
 trash = "5"
 tokio = { version = "1", features = ["sync"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+portable-pty = "0.9.0"
+notify = "9.0.0"
+ignore = "0.4.35"
 
 [profile.release]
 # The size profile Tauri recommends (the R1 spike measured with it).

@@ -19,6 +19,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, Me
 use tauri_plugin_opener::OpenerExt;
 
 use crate::assets;
+use crate::native::Native;
 use crate::scene::{self, Scenes};
 use crate::sidecar::Sidecar;
 use crate::webviews;
@@ -130,8 +131,10 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
 /// The host requests answered on the reader thread, in the order they came: the
 /// scene view's place (a hide after a show must not overtake it). Each only posts
 /// to the event loop, so it never blocks the reader.
+/// `host.workspace.set` too: the core's copy of a window's folder must be in place
+/// before the sidecar's answer that tells the renderer the folder opened (native.rs).
 pub fn runs_in_order(method: &str) -> bool {
-    method == "host.scene.setBounds"
+    method == "host.scene.setBounds" || method == "host.workspace.set"
 }
 
 pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value) -> Result<Value, String> {
@@ -230,6 +233,8 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(Value::Null)
         }
         op if op.starts_with("scene.") => scene::handle(app, &shell, sidecar, op, params),
+        "workspace.set" => app.state::<Arc<Native>>().set_workspace(required(params, "window")?, str_param(params, "root")),
+        op if op.starts_with("terminal.") => app.state::<Arc<Native>>().sidecar_terminal(op, params),
         "app.info" => Ok(json!({
             "version": app.package_info().version.to_string(),
             "tauri": tauri::VERSION,
@@ -325,6 +330,11 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         .on_page_load(move |webview, payload| {
             if payload.event() == PageLoadEvent::Started {
                 eprintln!("[codexr-ide] Loading {} in {}", payload.url(), webview.label());
+                if assets::is_app_url(payload.url()) {
+                    if let Some(native) = webview.try_state::<Arc<Native>>() {
+                        native.page_started(webview.label());
+                    }
+                }
             }
             if payload.event() == PageLoadEvent::Finished && assets::is_app_url(payload.url()) {
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
@@ -381,7 +391,7 @@ fn path_value(path: tauri_plugin_dialog::FilePath) -> Option<Value> {
     path.into_path().ok().map(|path| Value::String(path.to_string_lossy().into_owned()))
 }
 
-fn open_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
+pub(crate) fn open_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     let mut dialog = with_filters(app.dialog().file(), params);
     if let Some(window) = parent_dialog(app, params) {
         dialog = dialog.set_parent(&window);
@@ -418,7 +428,7 @@ fn save_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
 }
 
 /// Up to three buttons (plugin-dialog's limit; more is R9). Answers the index of the button pressed.
-fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
+pub(crate) fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     let buttons: Vec<String> = params.get("buttons").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     let cancel = params.get("cancelId").and_then(Value::as_u64).unwrap_or(0);
     let kind = match str_param(params, "kind") {

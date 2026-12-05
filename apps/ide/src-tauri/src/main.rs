@@ -16,9 +16,14 @@
 mod assets;
 mod host;
 mod locale;
+mod native;
+mod profiles;
 mod scene;
 mod sidecar;
+mod terminal;
+mod watcher;
 mod webviews;
+mod workspace;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,6 +32,7 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WindowEvent};
 
+use crate::native::Native;
 use crate::sidecar::Sidecar;
 
 /// When the process started, for `trace`.
@@ -58,6 +64,21 @@ async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, c
         return Err("Refused.".into());
     }
     trace(format_args!("ipc {channel}"));
+    // #485: the workspace and terminal channels are answered here, off the async runtime's threads (file I/O).
+    if native::is_native(&channel) {
+        let Some(native) = webview.try_state::<Arc<Native>>().map(|state| state.inner().clone()) else {
+            return Err("The IDE is still starting.".into());
+        };
+        let app = webview.app_handle().clone();
+        let label = webview.label().to_string();
+        let traced = channel.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || native.handle(&app, &label, &channel, &args)).await.map_err(|error| error.to_string())?;
+        match &result {
+            Ok(_) => trace(format_args!("ipc {traced} answered in Rust")),
+            Err(error) => trace(format_args!("ipc {traced} failed in Rust: {error}")),
+        }
+        return result;
+    }
     let result = sidecar
         .request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }))
         .await;
@@ -218,6 +239,9 @@ fn main() {
                     }
                     WindowEvent::Destroyed => {
                         sidecar.events.forget(label);
+                        if let Some(native) = window.try_state::<Arc<Native>>() {
+                            native.window_destroyed(label);
+                        }
                         sidecar.notify("window.event", json!({ "window": label, "event": "destroyed" }));
                     }
                     WindowEvent::Focused(focused) => {
@@ -233,6 +257,9 @@ fn main() {
             let out = out.clone();
             move |app| {
                 trace("setup");
+                // #485: the workspace and terminal channels, answered by the core (native.rs).
+                let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
+                app.manage(Arc::new(Native::new(app.handle().clone(), webview_only)));
                 // The sidecar boots while the window's web processes start and the page
                 // loads: its policy and its IPC answers are awaited, never failed (host.rs,
                 // src/sidecar/index.ts).
@@ -266,7 +293,13 @@ fn main() {
                 });
             }
         }
-        RunEvent::Exit => sidecar.kill(),
+        RunEvent::Exit => {
+            // #137: every pty dies with the app (on Windows ConPTY gets a moment to tear the shells down).
+            if let Some(native) = app.try_state::<Arc<Native>>() {
+                native.terminals.kill_all(std::time::Duration::from_secs(3));
+            }
+            sidecar.kill();
+        }
         _ => {}
     });
 }

@@ -23,6 +23,7 @@ import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sce
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
 import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
+import type { Workspace } from './workspace/workspace.ts';
 import type { KeybindingsService } from './settings/keybindingsService.ts';
 import type { OutputService } from './outputPanel/outputService.ts';
 import { reinstallApplicationMenu, setMenuAccelerators, setMenuToggles } from './menu.ts';
@@ -41,11 +42,16 @@ type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
  * through `handle`, which refuses calls from frames outside the trusted
  * origins, so a handler never has to check its caller itself.
  */
-export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService): void {
+export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, nativeChannels: ReadonlySet<string> = new Set()): void {
     const registered = new Set<string>();
     const handle = (channel: string, handler: Handler): void => {
         if (!ALLOWED_IPC_CHANNELS.has(channel)) {
             throw new Error(`IPC channel ${channel} is not in IPC_CHANNELS.`);
+        }
+        // #485: on Tauri the Rust core answers these itself (src/shared/nativeChannels.ts); no route here.
+        if (nativeChannels.has(channel)) {
+            registered.add(channel);
+            return;
         }
         ipcMain.handle(channel, (event, ...args) => {
             if (!isTrustedIpcCall(channel, event.senderFrame?.url, ALLOWED_IPC_CHANNELS, origins)) {
@@ -108,8 +114,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.workspaceWriteFile, async (event, path, text, expectedMtimeMs) => {
         const workspace = workspaceOf(event.sender);
         const result = await workspace.writeFile(path, text, expectedMtimeMs);
-        // #173: a saved file is measured again for the Problems panel (when an analysis measured its folder).
-        core.metrics.fileSaved(event.sender, workspace.root, String(path), workspace.displayPath(path, 'absolute'));
+        measureSavedFile(core, event.sender, workspace, path);
         return result;
     });
     handle(IPC_CHANNELS.workspaceSetWatched, (event, entries) => {
@@ -119,12 +124,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             if (!sender.isDestroyed()) {
                 sender.send(IPC_EVENTS.workspaceFilesChanged, paths);
             }
-            // #178: a measured file changed on disk (another program, a git checkout): its lenses are measured again.
-            for (const path of paths) {
-                if (core.metrics.knows(sender, workspace.root, path)) {
-                    core.metrics.fileSaved(sender, workspace.root, path, workspace.displayPath(path, 'absolute'));
-                }
-            }
+            measureChangedFiles(core, sender, workspace, paths);
         });
     });
     handle(IPC_CHANNELS.workspaceReportUnsaved, (event, count) => reportUnsaved(event.sender, count));
@@ -316,6 +316,20 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     for (const channel of ALLOWED_IPC_CHANNELS) {
         if (!registered.has(channel)) {
             throw new Error(`IPC channel ${channel} has no handler.`);
+        }
+    }
+}
+
+/** #173: a saved file is measured again for the Problems panel (when an analysis measured its folder). */
+export function measureSavedFile(core: CoreServices, contents: WebContents, workspace: Workspace, path: unknown): void {
+    core.metrics.fileSaved(contents, workspace.root, String(path), workspace.displayPath(path, 'absolute'));
+}
+
+/** #178: a measured file changed on disk (another program, a git checkout): its lenses are measured again. */
+export function measureChangedFiles(core: CoreServices, contents: WebContents, workspace: Workspace, paths: readonly string[]): void {
+    for (const path of paths) {
+        if (core.metrics.knows(contents, workspace.root, path)) {
+            core.metrics.fileSaved(contents, workspace.root, path, workspace.displayPath(path, 'absolute'));
         }
     }
 }

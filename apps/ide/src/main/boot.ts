@@ -46,6 +46,10 @@ export interface BootOptions {
     readonly isBench: boolean;
     /** The extension host script, out of the asar archive when packaged. */
     readonly extensionHostPath: string;
+    /** #485: channels the shell answers itself (the Tauri core); they get no handler here. */
+    readonly nativeChannels?: ReadonlySet<string>;
+    /** #485: the terminal host, when the shell owns the ptys (the Tauri core); node-pty otherwise. */
+    readonly createTerminalHost?: (options: { readonly isSmoke: boolean }) => TerminalHost;
 }
 
 export interface BootedServices {
@@ -83,7 +87,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     // #174: the Output panel collects from the first line on.
     const output = new OutputService();
     output.install();
-    const terminalHost = createTerminalHost({ isSmoke });
+    const terminalHost = (options.createTerminalHost ?? createTerminalHost)({ isSmoke });
     terminals = terminalHost;
     /** #16: the scene view's own preload (only `CodeXRHostBridge.openInEditor`). */
     setScenePreloadPath(path.join(options.outDir, 'scenePreload', 'index.cjs'));
@@ -139,7 +143,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const extensionHosts = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
     extensions.attachHost((handle) => extensionHosts.register(handle));
     app.on('will-quit', () => void extensionHosts.stopAll());
-    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions);
+    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, options.nativeChannels);
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);

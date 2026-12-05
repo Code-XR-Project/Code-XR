@@ -1,0 +1,327 @@
+//! The `window.codexr` channels the Rust core answers itself (#485): the
+//! workspace's file operations, its watcher and the terminal. Every other
+//! channel is still forwarded to the Node sidecar (main.rs `codexr_ipc`).
+//! src/shared/nativeChannels.ts lists the same channels for the sidecar,
+//! which then does not register them; a unit test there checks both lists
+//! match.
+//!
+//! Shared state. The sidecar owns which folder each window has open (the
+//! folder picker, the recent list, `--folder=`, Close Folder, and the
+//! services that follow the folder: analyses, language servers, Git, the
+//! extension host). It tells the core with `host.workspace.set { window,
+//! root }`, a host request answered in order on the reader thread, so the
+//! core's copy is set before the sidecar's answer that tells the renderer a
+//! folder opened. The core opens its own `Workspace` from that root. The
+//! other way, the core tells the sidecar what its services need to hear:
+//! `workspace.fileSaved { window, path }` after a save and
+//! `workspace.filesChanged { window, paths }` when the watcher reports (the
+//! metrics of a measured file are taken again, #173/#178), and
+//! `terminal.output` / `terminal.exit` for the terminals the sidecar started
+//! (tasks, programs, agents' commands) through `host.terminal.spawn`.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_opener::OpenerExt;
+
+use crate::profiles::{split_args, Profile, ProfileRegistry, SettingsFile};
+use crate::sidecar::Sidecar;
+use crate::terminal::{dimension, terminal_environment, Event, Spawn, Terminals};
+use crate::watcher::{folders_to_watch, WorkspaceWatcher};
+use crate::workspace::{Workspace, COPY_LIMITS};
+
+/// The channels of src/shared/api.ts `IPC_CHANNELS` the core answers.
+pub const NATIVE_CHANNELS: &[&str] = &[
+    "codexr:workspace:list-directory",
+    "codexr:workspace:list-files",
+    "codexr:workspace:read-file",
+    "codexr:workspace:write-file",
+    "codexr:workspace:set-watched",
+    "codexr:workspace:create-entry",
+    "codexr:workspace:rename",
+    "codexr:workspace:copy-path",
+    "codexr:workspace:read-image",
+    "codexr:workspace:read-document",
+    "codexr:workspace:trash",
+    "codexr:workspace:copy-entry",
+    "codexr:workspace:move-entry",
+    "codexr:workspace:reveal-in-os",
+    "codexr:terminal:profiles",
+    "codexr:terminal:set-default-profile",
+    "codexr:terminal:add-custom-profile",
+    "codexr:terminal:remove-custom-profile",
+    "codexr:terminal:create",
+    "codexr:terminal:input",
+    "codexr:terminal:resize",
+    "codexr:terminal:kill",
+];
+
+const FILES_CHANGED_EVENT: &str = "codexr:workspace:files-changed";
+const TERMINAL_DATA_EVENT: &str = "codexr:terminal:data";
+const TERMINAL_EXIT_EVENT: &str = "codexr:terminal:exit";
+
+pub fn is_native(channel: &str) -> bool {
+    NATIVE_CHANNELS.contains(&channel)
+}
+
+struct Open {
+    workspace: Arc<Workspace>,
+    watcher: Option<Arc<WorkspaceWatcher>>,
+}
+
+pub struct Native {
+    folders: Mutex<HashMap<String, Open>>,
+    pub terminals: Arc<Terminals>,
+    profiles: ProfileRegistry,
+    /// Variables the core set for its webview only, kept out of terminals.
+    unset: Vec<&'static str>,
+}
+
+/// The IDE's profile folder, as the sidecar computes it (tauriHost.ts `getPath('userData')`):
+/// `CODEXR_USER_DATA`, else the same folder as Electron's until the R10 migration.
+pub fn user_data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("CODEXR_USER_DATA").filter(|dir| !dir.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Roaming"))
+    } else if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support")
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"))
+    };
+    base.join("code-xr-ide")
+}
+
+fn home_dir() -> PathBuf {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+/// Argument `index` of a call; a missing or `{"$undefined": true}` one is null (src/shared/jsonCodec.ts).
+fn arg(args: &[Value], index: usize) -> &Value {
+    static NULL: Value = Value::Null;
+    match args.get(index) {
+        Some(value) if value.get("$undefined").is_some() => &NULL,
+        Some(value) => value,
+        None => &NULL,
+    }
+}
+
+impl Native {
+    pub fn new(app: AppHandle, unset: Vec<&'static str>) -> Self {
+        let events = app.clone();
+        let sink = Arc::new(move |owner: Option<&str>, notify: bool, event: Event| {
+            let sidecar = events.state::<Arc<Sidecar>>();
+            let (channel, payload, method) = match event {
+                Event::Data { id, data } => (TERMINAL_DATA_EVENT, json!({ "id": id, "data": data }), "terminal.output"),
+                Event::Exit { id, exit_code } => (TERMINAL_EXIT_EVENT, json!({ "id": id, "exitCode": exit_code }), "terminal.exit"),
+            };
+            // A closed window hears nothing (and nothing is queued for it).
+            if let Some(owner) = owner.filter(|owner| events.get_webview(owner).is_some()) {
+                sidecar.events.deliver(owner, json!({ "channel": channel, "payload": payload }));
+            }
+            if notify {
+                sidecar.notify(method, payload);
+            }
+        });
+        Self {
+            folders: Mutex::new(HashMap::new()),
+            terminals: Arc::new(Terminals::new(sink)),
+            profiles: ProfileRegistry::new(SettingsFile::open(Some(user_data_dir().join("terminal-settings.json")))),
+            unset,
+        }
+    }
+
+    /// `host.workspace.set` from the sidecar: the folder a window has open now, or none.
+    pub fn set_workspace(&self, label: &str, root: Option<&str>) -> Result<Value, String> {
+        let mut folders = self.folders.lock().unwrap();
+        folders.remove(label);
+        if let Some(root) = root {
+            let workspace = Workspace::open(&PathBuf::from(root))?;
+            folders.insert(label.to_string(), Open { workspace: Arc::new(workspace), watcher: None });
+        }
+        Ok(Value::Null)
+    }
+
+    /// A window is gone: its folder and its terminals with it.
+    pub fn window_destroyed(&self, label: &str) {
+        self.folders.lock().unwrap().remove(label);
+        self.terminals.kill_owned_by(label);
+    }
+
+    /// A page started loading in a window: a reloaded page has lost its terminals' views, so their shells would be orphans.
+    pub fn page_started(&self, label: &str) {
+        self.terminals.kill_owned_by(label);
+    }
+
+    fn workspace(&self, label: &str) -> Result<Arc<Workspace>, String> {
+        self.folders.lock().unwrap().get(label).map(|open| open.workspace.clone()).ok_or_else(|| "No folder is open in this window.".to_string())
+    }
+
+    /// A native channel's call from the window `label`.
+    pub fn handle(&self, app: &AppHandle, label: &str, channel: &str, args: &[Value]) -> Result<Value, String> {
+        let a = |index: usize| arg(args, index);
+        match channel {
+            "codexr:workspace:list-directory" => self.workspace(label)?.list_directory(a(0)),
+            "codexr:workspace:list-files" => {
+                let (files, truncated) = self.workspace(label)?.list_files(crate::workspace::QUICK_OPEN_FILE_LIMIT);
+                Ok(json!({ "files": files, "truncated": truncated }))
+            }
+            "codexr:workspace:read-file" => self.workspace(label)?.read_file(a(0)),
+            "codexr:workspace:write-file" => {
+                let result = self.workspace(label)?.write_file(a(0), a(1), a(2))?;
+                // #173: a saved file is measured again for the Problems panel (the sidecar's metrics).
+                app.state::<Arc<Sidecar>>().notify("workspace.fileSaved", json!({ "window": label, "path": a(0) }));
+                Ok(result)
+            }
+            "codexr:workspace:set-watched" => self.set_watched(app, label, a(0)),
+            "codexr:workspace:create-entry" => self.workspace(label)?.create_entry(a(0), a(1), a(2)),
+            "codexr:workspace:rename" => self.workspace(label)?.rename(a(0), a(1)),
+            "codexr:workspace:copy-path" => {
+                let text = self.workspace(label)?.display_path(a(0), a(1).as_str().unwrap_or(""))?;
+                app.clipboard().write_text(text).map_err(|error| error.to_string())?;
+                Ok(Value::Null)
+            }
+            "codexr:workspace:read-image" => self.workspace(label)?.read_image(a(0)),
+            "codexr:workspace:read-document" => self.workspace(label)?.read_document(a(0)),
+            "codexr:workspace:trash" => {
+                let path = self.workspace(label)?.trashable_path(a(0))?;
+                trash::delete(&path).map_err(|error| error.to_string())?;
+                Ok(Value::Null)
+            }
+            "codexr:workspace:copy-entry" => self.workspace(label)?.copy_entry(a(0), a(1), COPY_LIMITS),
+            "codexr:workspace:move-entry" => self.workspace(label)?.move_entry(a(0), a(1), COPY_LIMITS),
+            "codexr:workspace:reveal-in-os" => {
+                let path = self.workspace(label)?.revealable_path(a(0))?;
+                if let Err(error) = app.opener().reveal_item_in_dir(&path) {
+                    eprintln!("[codexr-ide] Reveal failed: {error}");
+                }
+                Ok(Value::Null)
+            }
+            "codexr:terminal:profiles" => Ok(self.profiles.list()),
+            "codexr:terminal:set-default-profile" => self.profiles.set_default(a(0)),
+            "codexr:terminal:add-custom-profile" => self.add_custom_profile(app, label, a(0)),
+            "codexr:terminal:remove-custom-profile" => self.profiles.remove_custom(a(0)),
+            "codexr:terminal:create" => self.create_terminal(label, a(0), a(1), a(2), a(3)),
+            "codexr:terminal:input" => self.terminals.input(Some(label), a(0), a(1)).map(|_| Value::Null),
+            "codexr:terminal:resize" => self.terminals.resize(Some(label), a(0), a(1), a(2)).map(|_| Value::Null),
+            "codexr:terminal:kill" => {
+                self.terminals.kill(Some(label), a(0));
+                Ok(Value::Null)
+            }
+            _ => Err(format!("No handler registered for '{channel}'")),
+        }
+    }
+
+    fn set_watched(&self, app: &AppHandle, label: &str, entries: &Value) -> Result<Value, String> {
+        let folders = folders_to_watch(entries)?;
+        let watcher = {
+            let mut open = self.folders.lock().unwrap();
+            let open = open.get_mut(label).ok_or("No folder is open in this window.")?;
+            match &open.watcher {
+                Some(watcher) => watcher.clone(),
+                None => {
+                    let app = app.clone();
+                    let window = label.to_string();
+                    let watcher = Arc::new(WorkspaceWatcher::new(open.workspace.root.clone(), open.workspace.real_root.clone(), move |paths: Vec<String>| {
+                        let sidecar = app.state::<Arc<Sidecar>>();
+                        if app.get_webview(&window).is_some() {
+                            sidecar.events.deliver(&window, json!({ "channel": FILES_CHANGED_EVENT, "payload": paths }));
+                        }
+                        // #178: a measured file changed on disk (another program, a git checkout): its lenses are measured again.
+                        sidecar.notify("workspace.filesChanged", json!({ "window": window, "paths": paths }));
+                    }));
+                    open.watcher = Some(watcher.clone());
+                    watcher
+                }
+            }
+        };
+        watcher.set_folders(&folders);
+        Ok(Value::Null)
+    }
+
+    fn create_terminal(&self, label: &str, profile_id: &Value, cols: &Value, rows: &Value, folder: &Value) -> Result<Value, String> {
+        // #285: "Open in Integrated Terminal" names a workspace path; the cwd is its real path, checked inside the folder.
+        let cwd = if folder.is_null() {
+            self.folders.lock().unwrap().get(label).map(|open| open.workspace.root.clone()).unwrap_or_else(home_dir)
+        } else {
+            self.workspace(label)?.terminal_folder(folder)?
+        };
+        let (Some(cols), Some(rows)) = (dimension(cols), dimension(rows)) else {
+            return Err("Invalid terminal size.".into());
+        };
+        if self.terminals.count_of(label) >= crate::terminal::MAX_TERMINALS_PER_WINDOW {
+            return Err(format!("At most {} terminals per window.", crate::terminal::MAX_TERMINALS_PER_WINDOW));
+        }
+        let profile = self.profiles.resolve(profile_id)?;
+        self.start(Some(label), &profile, profile.args.clone(), None, cwd, cols, rows, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start(&self, owner: Option<&str>, profile: &Profile, args: Vec<String>, env: Option<Vec<(String, String)>>, cwd: PathBuf, cols: u16, rows: u16, notify: bool) -> Result<Value, String> {
+        let env = env.unwrap_or_else(|| terminal_environment(std::env::vars_os().map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())), &self.unset));
+        let (id, pid) = self.terminals.start(Spawn { file: profile.path.clone(), args, cwd: cwd.clone(), env, cols, rows, owner: owner.map(str::to_string), notify })?;
+        eprintln!("[codexr-ide] Terminal {id}: {} in {}", profile.name, cwd.display());
+        Ok(json!({ "id": id, "pid": pid, "profile": profile.to_json(), "cwd": cwd.to_string_lossy() }))
+    }
+
+    /// The page's arguments are confirmed by the person in a dialog the page cannot answer.
+    fn add_custom_profile(&self, app: &AppHandle, label: &str, args_text: &Value) -> Result<Value, String> {
+        let text = args_text.as_str().filter(|text| text.encode_utf16().count() <= 8192).ok_or("Invalid arguments.")?;
+        let args = split_args(text)?;
+        let parent = app.get_webview(label).map(|webview| webview.window().label().to_string());
+        let picked = crate::host::open_dialog(app, &json!({ "window": parent, "title": "Choose a shell executable" }))?;
+        let Some(file) = picked.as_array().and_then(|list| list.first()).and_then(Value::as_str).map(str::to_string) else {
+            return Ok(self.profiles.list());
+        };
+        let command_line = std::iter::once(file.as_str())
+            .chain(args.iter().map(String::as_str))
+            .map(|part| if part.is_empty() || part.chars().any(char::is_whitespace) { format!("\"{part}\"") } else { part.to_string() })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let answer = crate::host::message_dialog(
+            app,
+            &json!({ "window": parent, "kind": "question", "title": "Add terminal profile", "message": "Save this terminal profile?", "detail": format!("New terminals started from it will run:\n\n{command_line}"), "buttons": ["Save Profile", "Cancel"], "cancelId": 1 }),
+        )?;
+        if answer.as_u64() != Some(0) {
+            return Ok(self.profiles.list());
+        }
+        eprintln!("[codexr-ide] Saved terminal profile {command_line}");
+        self.profiles.add_custom(&file, args)
+    }
+
+    /// `host.terminal.*` from the sidecar: the terminals its services start (tasks, programs, agents' commands).
+    pub fn sidecar_terminal(&self, op: &str, params: &Value) -> Result<Value, String> {
+        let window = params.get("window").and_then(Value::as_str);
+        match op {
+            "terminal.defaultProfile" => Ok(self.profiles.resolve(&Value::Null)?.to_json()),
+            "terminal.spawn" => {
+                let file = params.get("file").and_then(Value::as_str).ok_or("missing file")?;
+                let args: Vec<String> = params.get("args").and_then(Value::as_array).map(|list| list.iter().filter_map(|a| a.as_str().map(str::to_string)).collect()).unwrap_or_default();
+                let env: Option<Vec<(String, String)>> = params.get("env").and_then(Value::as_object).map(|env| env.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect());
+                let cwd = params.get("cwd").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(home_dir);
+                let (Some(cols), Some(rows)) = (dimension(params.get("cols").unwrap_or(&Value::Null)), dimension(params.get("rows").unwrap_or(&Value::Null))) else {
+                    return Err("Invalid terminal size.".into());
+                };
+                let profile = params
+                    .get("profile")
+                    .and_then(Profile::from_json)
+                    .unwrap_or_else(|| Profile { id: "program".into(), name: file.into(), path: file.into(), args: args.clone(), custom: true });
+                let profile = Profile { path: file.to_string(), ..profile };
+                self.start(window, &profile, args, env, cwd, cols, rows, true)
+            }
+            "terminal.input" => self.terminals.input(window, params.get("id").unwrap_or(&Value::Null), params.get("data").unwrap_or(&Value::Null)).map(|_| Value::Null),
+            "terminal.resize" => self.terminals.resize(window, params.get("id").unwrap_or(&Value::Null), params.get("cols").unwrap_or(&Value::Null), params.get("rows").unwrap_or(&Value::Null)).map(|_| Value::Null),
+            "terminal.kill" => {
+                self.terminals.kill(window, params.get("id").unwrap_or(&Value::Null));
+                Ok(Value::Null)
+            }
+            _ => Err(format!("Unknown host operation {op}.")),
+        }
+    }
+}

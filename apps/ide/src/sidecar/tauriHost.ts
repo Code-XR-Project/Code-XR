@@ -57,6 +57,16 @@ function hostNotify(op: string, params?: unknown): void {
     core?.notify(`host.${op}`, params);
 }
 
+/** #485: a `host.<op>` request for the sidecar's own modules (the core's workspace copy, its terminals). */
+export function coreRequest(op: string, params?: unknown): Promise<unknown> {
+    return hostRequest(op, params);
+}
+
+/** #485: the webview of a window label, as the main-process code knows it (null once gone). */
+export function contentsOfLabel(label: string): TauriWebContents | null {
+    return contentsByLabel.get(label) ?? null;
+}
+
 /** Logs, once per feature, that something is not on Tauri yet and in which story it comes. */
 export function notYetOnTauri(feature: string, story: string): void {
     if (!notYetLogged.has(feature)) {
