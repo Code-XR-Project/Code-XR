@@ -1,6 +1,6 @@
 import { BrowserWindow, dialog, type WebContents } from './host/desktop.ts';
 import { IPC_EVENTS } from '../shared/api.ts';
-import { closePrompt, type ClosePromptChoice } from './closePrompt.ts';
+import { askToClose, closePrompt, type ClosePromptChoice } from './closePrompt.ts';
 import { log } from './log.ts';
 
 /**
@@ -39,9 +39,17 @@ export function guardWindowClose(win: BrowserWindow): void {
         }
         event.preventDefault();
         const prompt = closePrompt(count);
-        dialog.showMessageBox(win, prompt.options).then(({ response }) => {
-            handleChoice(win, prompt.choices[response] ?? 'cancel');
-        }).catch((error: unknown) => log.error('Close prompt failed.', error));
+        // O31 (#534): a prompt that fails falls back to a standalone native one, then to closing.
+        void askToClose(
+            prompt,
+            (options) => dialog.showMessageBox(win, options),
+            (options) => dialog.showMessageBox(options),
+            (message, error) => log.error(message, error),
+        ).then((choice) => {
+            if (!win.isDestroyed()) {
+                handleChoice(win, choice);
+            }
+        });
     });
     win.webContents.once('destroyed', () => {
         unsaved.delete(id);

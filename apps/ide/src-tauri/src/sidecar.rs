@@ -13,7 +13,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -76,7 +76,13 @@ impl Events {
 }
 
 pub struct Sidecar {
-    stdin: Mutex<Option<ChildStdin>>,
+    /// O31 (#534): the queue of the thread that writes to the sidecar's stdin (`spawn_writer`);
+    /// None when no sidecar runs. A write only queues, so a sidecar that stops reading never
+    /// blocks the caller (window events run on the UI thread).
+    stdin: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+    /// O31 (#534): how many lines the sidecar has sent, so the close handling can tell a hung
+    /// sidecar from one that is answering (main.rs, close_guard.rs).
+    heard: AtomicU64,
     child: Mutex<Option<Child>>,
     pending: Mutex<Pending>,
     next_id: AtomicU64,
@@ -152,6 +158,7 @@ impl Sidecar {
     pub fn new() -> Self {
         Self {
             stdin: Mutex::new(None),
+            heard: AtomicU64::new(0),
             child: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
@@ -252,7 +259,8 @@ impl Sidecar {
         eprintln!("[codexr-ide] Node sidecar started (pid {}, {node} {})", child.id(), script.display());
         let stdout = child.stdout.take().ok_or("no sidecar stdout")?;
         let stderr = child.stderr.take().ok_or("no sidecar stderr")?;
-        *self.stdin.lock().unwrap() = child.stdin.take();
+        let stdin = child.stdin.take().ok_or("no sidecar stdin")?;
+        self.attach_stdin(stdin);
         *self.child.lock().unwrap() = Some(child);
         self.alive.store(true, Ordering::SeqCst);
 
@@ -287,6 +295,7 @@ impl Sidecar {
             let app = app.clone();
             std::thread::spawn(move || {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    this.heard.fetch_add(1, Ordering::SeqCst);
                     if line.trim().is_empty() {
                         continue;
                     }
@@ -366,12 +375,25 @@ impl Sidecar {
         self.alive.store(false, Ordering::SeqCst);
     }
 
+    /// O31 (#534): the sidecar's stdin, written from now on by its own thread (`spawn_writer`).
+    fn attach_stdin(&self, stdin: impl Write + Send + 'static) {
+        *self.stdin.lock().unwrap() = Some(spawn_writer(stdin));
+    }
+
+    /// How many lines the sidecar has sent so far (O31, #534).
+    pub fn heard(&self) -> u64 {
+        self.heard.load(Ordering::SeqCst)
+    }
+
+    /// Queues one message for the writer thread and returns at once (O31, #534). Messages are
+    /// written in the order of these calls: the queue is FIFO and is filled under one lock, so
+    /// a request written before another is still written first (#497).
     fn write(&self, message: &Value) -> Result<(), String> {
         let mut line = serde_json::to_string(message).map_err(|error| error.to_string())?;
         line.push('\n');
-        let mut stdin = self.stdin.lock().unwrap();
-        let writer = stdin.as_mut().ok_or("The IDE's Node process is not running.")?;
-        writer.write_all(line.as_bytes()).and_then(|_| writer.flush()).map_err(|error| error.to_string())
+        let stdin = self.stdin.lock().unwrap();
+        let sender = stdin.as_ref().ok_or("The IDE's Node process is not running.")?;
+        sender.send(line.into_bytes()).map_err(|_| "The IDE's Node process stopped reading its input.".to_string())
     }
 
     pub fn notify(&self, method: &str, params: Value) {
@@ -483,9 +505,129 @@ impl Sidecar {
     }
 }
 
+/// O31 (#534): the thread that writes the sidecar's input, one line at a time in the order queued.
+/// It ends when the queue is dropped (the sidecar is stopped or gone), after writing what was
+/// queued, or at the first failed write (the sidecar is gone: the supervision reports that);
+/// the next `write` then fails instead of queuing into nothing.
+fn spawn_writer(mut stdin: impl Write + Send + 'static) -> mpsc::Sender<Vec<u8>> {
+    let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+    let spawned = std::thread::Builder::new().name("codexr-sidecar-stdin".into()).spawn(move || {
+        for line in receiver {
+            if let Err(error) = stdin.write_all(&line).and_then(|_| stdin.flush()) {
+                eprintln!("[codexr-ide] Could not write to the sidecar: {error}");
+                return;
+            }
+        }
+    });
+    if let Err(error) = spawned {
+        // The receiver went with the closure: every write fails (and says so) rather than hanging.
+        eprintln!("[codexr-ide] Could not start the sidecar's writer thread: {error}");
+    }
+    sender
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
+
+    /// A writer that keeps what it is given, or fails every write.
+    #[derive(Clone)]
+    struct Recorder {
+        written: Arc<Mutex<Vec<u8>>>,
+        fail: bool,
+    }
+
+    impl Write for Recorder {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.fail {
+                return Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "gone"));
+            }
+            self.written.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn running_sidecar(stdin: impl Write + Send + 'static) -> Sidecar {
+        let sidecar = Sidecar::new();
+        sidecar.attach_stdin(stdin);
+        sidecar.alive.store(true, Ordering::SeqCst);
+        sidecar
+    }
+
+    fn wait_until(what: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !what() {
+            assert!(Instant::now() < deadline, "timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn notify_returns_at_once_when_the_sidecar_never_reads() {
+        // A child that never reads its stdin: the pipe's buffer (64 KiB or less) fills at once.
+        let (reader, writer) = std::io::pipe().unwrap();
+        let sidecar = running_sidecar(writer);
+        let payload = "x".repeat(16 * 1024);
+        let started = Instant::now();
+        for index in 0..256 {
+            sidecar.notify("window.event", json!({ "index": index, "payload": payload }));
+        }
+        let pending = sidecar.send_request("ipc.invoke", json!({}));
+        assert!(pending.is_ok(), "a request is queued too");
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(2), "4 MiB to a child that never reads took {elapsed:?}");
+        // The child goes away: the writer thread fails its write and ends, without a panic.
+        drop(reader);
+        wait_until(|| sidecar.write(&json!({})).is_err());
+    }
+
+    #[test]
+    fn messages_reach_the_sidecar_whole_and_in_the_order_written() {
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let sidecar = Arc::new(running_sidecar(Recorder { written: written.clone(), fail: false }));
+        let threads: Vec<_> = (0..4)
+            .map(|thread| {
+                let sidecar = sidecar.clone();
+                std::thread::spawn(move || {
+                    for index in 0..200 {
+                        sidecar.notify("t", json!({ "thread": thread, "index": index }));
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert!(sidecar.send_request("ipc.invoke", json!({ "last": true })).is_ok());
+        wait_until(|| String::from_utf8_lossy(&written.lock().unwrap()).lines().count() == 801);
+        let text = String::from_utf8(written.lock().unwrap().clone()).unwrap();
+        let messages: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+        // Each caller's messages in its order, and the last one written last.
+        for thread in 0..4 {
+            let indexes: Vec<u64> = messages.iter().filter(|m| m["params"]["thread"] == thread).map(|m| m["params"]["index"].as_u64().unwrap()).collect();
+            assert_eq!(indexes, (0..200).collect::<Vec<u64>>());
+        }
+        assert_eq!(messages[800]["params"]["last"], true);
+        assert_eq!(messages[800]["id"], 1);
+    }
+
+    #[test]
+    fn a_sidecar_that_is_gone_fails_writes_without_a_panic() {
+        let sidecar = running_sidecar(Recorder { written: Arc::new(Mutex::new(Vec::new())), fail: true });
+        sidecar.notify("first", json!({}));
+        wait_until(|| sidecar.write(&json!({})).is_err());
+        // (Requests queued before the failure wait for `died`, which the supervision calls.)
+        let waiting = sidecar.pending.lock().unwrap().len();
+        assert!(sidecar.send_request("ipc.invoke", json!({})).is_err());
+        assert_eq!(sidecar.pending.lock().unwrap().len(), waiting, "a refused request leaves no waiter");
+        sidecar.kill();
+        assert_eq!(sidecar.write(&json!({})).unwrap_err(), "The IDE's Node process is not running.");
+        sidecar.notify("after", json!({}));
+    }
 
     #[test]
     fn a_failed_or_unexpected_exit_shows_the_log_path_and_a_clean_one_nothing() {

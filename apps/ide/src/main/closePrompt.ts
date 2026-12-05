@@ -36,3 +36,34 @@ export function closePrompt(unsavedCount: number): ClosePrompt {
         choices: ['save', 'discard', 'cancel'],
     };
 }
+
+/** Shows the prompt's options and answers the index of the button pressed. */
+export type ShowClosePrompt = (options: ClosePrompt['options']) => Promise<{ response: number }>;
+
+/**
+ * O31 (#534): the person's choice, never a window that cannot close. The
+ * prompt is shown on the window (`onWindow`); if that fails it is shown once
+ * more as a plain native dialog of its own (`standalone`, no parent window);
+ * if that fails too, the window closes without saving rather than staying
+ * open for good. Each failure goes to `onError`.
+ */
+export async function askToClose(
+    prompt: ClosePrompt,
+    onWindow: ShowClosePrompt,
+    standalone: ShowClosePrompt,
+    onError: (message: string, error: unknown) => void,
+): Promise<ClosePromptChoice> {
+    const attempts = [
+        { show: onWindow, failure: 'Close prompt failed; asking without the window.' },
+        { show: standalone, failure: 'Close prompt failed again; closing the window.' },
+    ];
+    for (const { show, failure } of attempts) {
+        try {
+            const { response } = await show(prompt.options);
+            return prompt.choices[response] ?? 'cancel';
+        } catch (error: unknown) {
+            onError(failure, error);
+        }
+    }
+    return 'discard';
+}
