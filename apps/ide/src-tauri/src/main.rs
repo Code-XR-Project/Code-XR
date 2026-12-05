@@ -19,6 +19,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod call_order;
 mod collation;
 mod host;
 mod ignore_rules;
@@ -50,6 +51,7 @@ use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WindowEvent};
 
+use crate::call_order::CallOrder;
 use crate::native::Native;
 use crate::sidecar::Sidecar;
 
@@ -66,9 +68,20 @@ pub fn trace(message: impl std::fmt::Display) {
 
 /// A `window.codexr` call: forwarded to the sidecar, which checks the channel
 /// against its allow-list and the page URL against the trusted origins
-/// (`isTrustedIpcCall`, src/main/security.ts).
+/// (`isTrustedIpcCall`, src/main/security.ts). `page` and `seq` are the bridge's
+/// stamp (src/bridge/ipcCalls.ts): a page's calls are handed on in the order it
+/// made them, and answered as each finishes (#497, call_order.rs).
 #[tauri::command]
-async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, channel: String, args: Vec<Value>) -> Result<Value, String> {
+async fn codexr_ipc(
+    webview: tauri::Webview,
+    sidecar: State<'_, Arc<Sidecar>>,
+    order: State<'_, Arc<CallOrder>>,
+    channel: String,
+    args: Vec<Value>,
+    page: Option<String>,
+    seq: Option<u64>,
+) -> Result<Value, String> {
+    let turn = order.turn(webview.label(), page.as_deref(), seq).await;
     let url = webview.url().map_err(|error| error.to_string())?;
     if !assets::is_app_url(&url) {
         eprintln!("[codexr-ide] Refused IPC {channel} from {url}");
@@ -83,16 +96,26 @@ async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, c
         let app = webview.app_handle().clone();
         let label = webview.label().to_string();
         let traced = channel.clone();
-        let result = tauri::async_runtime::spawn_blocking(move || native.handle(&app, &label, &channel, &args)).await.map_err(|error| error.to_string())?;
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            // Handed on once its handler runs: the next call of the page goes then, not when this one is answered.
+            drop(turn);
+            native.handle(&app, &label, &channel, &args)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
         match &result {
             Ok(_) => trace(format_args!("ipc {traced} answered in Rust")),
             Err(error) => trace(format_args!("ipc {traced} failed in Rust: {error}")),
         }
         return result;
     }
-    let result = sidecar
-        .request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }))
-        .await;
+    let answer = sidecar.send_request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }));
+    // Written to the sidecar's stdin: the page's next call may go.
+    drop(turn);
+    let result = match answer {
+        Ok(answer) => answer.await,
+        Err(error) => Err(error),
+    };
     match &result {
         Ok(value) => trace(format_args!("ipc {channel} answered ({} bytes)", value.to_string().len())),
         Err(error) => trace(format_args!("ipc {channel} failed: {error}")),
@@ -200,6 +223,7 @@ fn main() {
     let smoke = args.iter().any(|arg| arg == smoke::SMOKE_FLAG);
     let single_instance = !bench && !smoke;
     let sidecar = Arc::new(Sidecar::new());
+    let call_order = Arc::new(CallOrder::new());
     let shell = Arc::new(host::Shell::new(out.clone(), layout.install_root.clone(), bridge, scene_bridge));
 
     trace("main");
@@ -230,6 +254,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .manage(sidecar.clone())
+        .manage(call_order.clone())
         .manage(shell.clone())
         // #487: the application menu (menu.rs); clicks run in the sidecar or act on the focused window.
         .manage(menu::MenuState::default())
@@ -246,6 +271,7 @@ fn main() {
         .on_window_event({
             let sidecar = sidecar.clone();
             let shell = shell.clone();
+            let call_order = call_order.clone();
             move |window, event| {
                 let label = window.label();
                 match event {
@@ -258,6 +284,7 @@ fn main() {
                     }
                     WindowEvent::Destroyed => {
                         sidecar.events.forget(label);
+                        call_order.forget(label);
                         menu::forget(window.app_handle(), label);
                         if let Some(native) = window.try_state::<Arc<Native>>() {
                             native.window_destroyed(label);

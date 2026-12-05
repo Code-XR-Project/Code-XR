@@ -256,6 +256,11 @@ impl Sidecar {
     }
 
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, String> {
+        self.send_request(method, params)?.await
+    }
+
+    /// Writes the request at once (in the caller's order, #497) and returns the wait for its answer.
+    pub fn send_request(&self, method: &str, params: Value) -> Result<impl std::future::Future<Output = Result<Value, String>>, String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, sender);
@@ -263,7 +268,7 @@ impl Sidecar {
             self.pending.lock().unwrap().remove(&id);
             return Err(error);
         }
-        receiver.await.unwrap_or_else(|_| Err("The IDE's Node process is gone.".into()))
+        Ok(async move { receiver.await.unwrap_or_else(|_| Err("The IDE's Node process is gone.".into())) })
     }
 
     fn respond(&self, id: Value, result: Result<Value, String>) {

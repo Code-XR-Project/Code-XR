@@ -87,7 +87,7 @@ describe('Scripts run in an app page on Tauri (#489)', () => {
     it('the bridge defines the reply and sends it on the result channel; the core has the three smoke operations', () => {
         const bridge = read('src/bridge/index.ts');
         assert.match(bridge, /defineProperty\(window, WEBVIEW_EVAL_REPLY/);
-        assert.match(bridge, /channel: WEBVIEW_EVAL_RESULT_CHANNEL/);
+        assert.match(bridge, /calls\.send\(WEBVIEW_EVAL_RESULT_CHANNEL,/, 'stamped like every call (#497)');
         const host = read('src-tauri/src/host.rs');
         for (const op of ['webview.eval', 'stdout.line', 'smoke.native']) {
             assert.ok(host.includes(`"${op}" =>`), op);

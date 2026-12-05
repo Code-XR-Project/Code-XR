@@ -7,9 +7,10 @@
  * own scripts. It talks to the core only through Tauri's
  * internal IPC (no @tauri-apps/api dependency):
  *
- * - every call is the one command `codexr_ipc { channel, args }`, which the
- *   core forwards to the Node sidecar, where the same allow-list and trusted
- *   origin check (`isTrustedIpcCall`) decide;
+ * - every call is the one command `codexr_ipc { channel, args, page, seq }`,
+ *   which the core forwards to the Node sidecar, where the same allow-list and
+ *   trusted origin check (`isTrustedIpcCall`) decide; `page` and `seq` keep a
+ *   page's calls in the order it made them (ipcCalls.ts, #497);
  * - events arrive on one Tauri channel registered with `codexr_events`, as
  *   `{ channel, payload }`, in order;
  * - `__codexrEvalReply(id, ok, value)` answers a script the IDE ran in this
@@ -21,6 +22,7 @@
  */
 import type { Unsubscribe } from '../shared/api.ts';
 import { createCodexrApi, type IpcAdapter } from './codexrApi.ts';
+import { createIpcCalls } from './ipcCalls.ts';
 import { decodeValue, encodeArgs } from '../shared/jsonCodec.ts';
 import { WEBVIEW_EVAL_REPLY, WEBVIEW_EVAL_RESULT_CHANNEL, jsonSafe } from '../shared/webviewEval.ts';
 
@@ -100,17 +102,10 @@ function install(): void {
         forward('error', parts);
     };
 
+    // #497: every codexr_ipc call of this page, stamped in the order it was made.
+    const calls = createIpcCalls(tauriInvoke);
     const ipc: IpcAdapter = {
-        async invoke(channel: string, ...args: unknown[]): Promise<unknown> {
-            let result: unknown;
-            try {
-                result = await tauriInvoke('codexr_ipc', { channel, args: encodeArgs(args) });
-            } catch (error) {
-                // The IDE's rejection shape ("Error invoking remote method '<channel>': ..."), which the renderer strips where it shows one.
-                throw new Error(`Error invoking remote method '${channel}': Error: ${error instanceof Error ? error.message : String(error)}`);
-            }
-            return decodeValue(result);
-        },
+        invoke: (channel: string, ...args: unknown[]): Promise<unknown> => calls.invoke(channel, ...args),
         on<T>(channel: string, listener: (payload: T) => void): Unsubscribe {
             const wrapped = (payload: unknown): void => listener(payload as T);
             let set = listeners.get(channel);
@@ -129,7 +124,7 @@ function install(): void {
     Object.defineProperty(window, WEBVIEW_EVAL_REPLY, {
         value: (id: unknown, ok: unknown, value: unknown): void => {
             if (typeof id === 'string' && typeof ok === 'boolean') {
-                tauriInvoke('codexr_ipc', { channel: WEBVIEW_EVAL_RESULT_CHANNEL, args: encodeArgs([{ id, ok, value: jsonSafe(value) }]) }).catch((error: unknown) => {
+                calls.send(WEBVIEW_EVAL_RESULT_CHANNEL, encodeArgs([{ id, ok, value: jsonSafe(value) }])).catch((error: unknown) => {
                     originalError('[codexr] The IDE refused an evaluation result.', error);
                 });
             }
