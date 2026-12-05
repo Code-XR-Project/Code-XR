@@ -83,15 +83,15 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
     let selected = 0;
     let warned = false;
 
-    const chips = el('div', { className: 'chat-chips', attrs: { 'aria-label': 'Attached', 'data-testid': 'agents-chips' } });
-    const popup = el('ul', { className: 'chat-mention', attrs: { role: 'listbox', id: popupId, hidden: '', 'aria-label': 'Attach a file' } });
+    const chips = el('div', { className: 'chat-chips', attrs: { 'aria-label': t('chat.attach.chips'), 'data-testid': 'agents-chips' } });
+    const popup = el('ul', { className: 'chat-mention', attrs: { role: 'listbox', id: popupId, hidden: '', 'aria-label': t('chat.attach.popup') } });
     input.setAttribute('aria-controls', popupId);
     input.setAttribute('aria-autocomplete', 'list');
 
     const renderChips = (): void => {
         chips.hidden = items.length === 0;
         chips.replaceChildren(...items.map((item, index) => {
-            const remove = el('button', { className: 'chat-chip-remove', text: '×', attrs: { type: 'button', 'aria-label': `Remove ${labelOf(item)}` } });
+            const remove = el('button', { className: 'chat-chip-remove', text: '×', attrs: { type: 'button', 'aria-label': t('chat.attach.remove', { label: labelOf(item) }), title: t('chat.attach.remove', { label: labelOf(item) }) } });
             remove.addEventListener('click', () => {
                 items = items.filter((_, other) => other !== index);
                 renderChips();
@@ -112,7 +112,7 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
         if (selection) {
             add(selection);
         } else {
-            sources.onStatus('Select some code in the editor first.');
+            sources.onStatus(t('chat.attach.noSelection'));
         }
     };
 
@@ -154,7 +154,7 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
                 // No folder open: only @selection can be offered; try again next time.
                 if (!warned) {
                     warned = true;
-                    sources.onStatus('Open a folder to attach its files.');
+                    sources.onStatus(t('chat.attach.noFolder'));
                 }
             }
         }
@@ -207,7 +207,7 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
     input.addEventListener('input', () => void update());
     input.addEventListener('blur', close);
 
-    const attachButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Attach a file or the selection (@)', 'aria-label': 'Attach a file or the selection' } }, [icon(PAPERCLIP)]);
+    const attachButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('chat.attach.buttonTitle'), 'aria-label': t('chat.attach.button') } }, [icon(PAPERCLIP)]);
     attachButton.addEventListener('click', () => {
         if (sources.activeSelection()) {
             addSelection();

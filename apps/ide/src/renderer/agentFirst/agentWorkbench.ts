@@ -663,10 +663,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         const { sessionId, event } = message;
         const visible = activeChatId === sessionId && document.hasFocus();
         notifySystem(sessionId, event);
+        // #540: the in-app toast says what the system notification says (agents.notify.*), in the IDE's language.
         if (event.type === 'permission' && !visible) {
-            notify(sessionId, 'warning', 'An agent is waiting for your approval.');
+            notify(sessionId, 'warning', 'approval');
         } else if (event.type === 'turn-end' && !visible && event.stopReason !== 'cancelled') {
-            notify(sessionId, event.stopReason === 'error' ? 'error' : 'info', event.stopReason === 'error' ? 'An agent\'s turn failed.' : 'An agent finished.');
+            notify(sessionId, event.stopReason === 'error' ? 'error' : 'info', event.stopReason === 'error' ? 'failed' : 'finished');
         }
         if (event.type === 'status') {
             lastSeen.set(sessionId, event.status);
@@ -692,13 +693,13 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }).catch(() => undefined);
     }
 
-    function notify(sessionId: string, severity: 'info' | 'warning' | 'error', fallback: string): void {
+    function notify(sessionId: string, severity: 'info' | 'warning' | 'error', kind: AgentNoticeKind): void {
         // #509: the title is read asynchronously; a chat opened meanwhile drops this toast.
         const claim = notices.claim(sessionId);
         const show = (message: string): void => {
             notices.show(sessionId, claim, () => {
                 const handle = options.notifications.notify(severity, message, {
-                    actions: [{ label: 'Open chat', run: () => void openChat(sessionId) }],
+                    actions: [{ label: t('agents.notify.openChat'), run: () => void openChat(sessionId) }],
                     // A finished chat is news, not a question: it fades (paused while read); approvals and failures stay.
                     ...(severity === 'info' ? { timeoutMs: FINISHED_TOAST_MS } : {}),
                     onDismiss: () => notices.forget(sessionId, handle),
@@ -707,8 +708,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             });
         };
         api.get(sessionId).then((state) => {
-            show(`${state.title}: ${fallback.replace(/^An agent/, state.agentName)}`);
-        }).catch(() => show(fallback));
+            show(`${state.title}: ${t(SYSTEM_NOTICE_KEYS[kind], { agent: state.agentName })}`);
+        }).catch(() => show(t(SYSTEM_NOTICE_KEYS[kind], { agent: t('agents.notify.someAgent') })));
     }
 
     // ---- Layout mode (AF4) --------------------------------------------------
@@ -728,17 +729,17 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         renderDock();
     }
 
-    options.registry.register({ id: 'layout.toggleAgentMode', category: 'View', title: 'Toggle Agent / Classic Layout', run: () => setMode(mode === 'agent' ? 'classic' : 'agent') });
-    options.registry.register({ id: 'layout.agentMode', category: 'View', title: 'Agent Layout (Chats, Work Area, Live Analysis)', run: () => setMode('agent') });
-    options.registry.register({ id: 'layout.classicMode', category: 'View', title: 'Classic Layout', run: () => setMode('classic') });
-    options.registry.register({ id: 'chat.new', category: 'Chat', title: 'New Chat', run: () => void sessions.newChat() });
-    options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: 'Show Getting Started', run: () => {
+    options.registry.register({ id: 'layout.toggleAgentMode', category: 'View', title: t('command.layout.toggleAgentMode'), run: () => setMode(mode === 'agent' ? 'classic' : 'agent') });
+    options.registry.register({ id: 'layout.agentMode', category: 'View', title: t('command.layout.agentMode'), run: () => setMode('agent') });
+    options.registry.register({ id: 'layout.classicMode', category: 'View', title: t('command.layout.classicMode'), run: () => setMode('classic') });
+    options.registry.register({ id: 'chat.new', category: 'Chat', title: t('command.chat.new'), run: () => void sessions.newChat() });
+    options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: t('command.chat.showGettingStarted'), run: () => {
         showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
     } });
     options.registry.register({ id: 'chat.openBoard', category: 'Chat', title: t('board.open'), run: () => {
         openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
     } });
-    options.registry.register({ id: 'chat.showChats', category: 'Chat', title: 'Show Chats', run: () => workbench.showView('chats') });
+    options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
     // #508: walks the "Needs you" group, from the chat on screen.
     options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
         if (!sessions.openNeedingAttention('next')) {
@@ -769,7 +770,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             options.onStatus(t('chat.exportFailed', { error: errorText(error) }));
         }
     }
-    options.registry.register({ id: 'layout.toggleLiveAnalysis', category: 'View', title: 'Toggle Live Analysis Column', run: () => {
+    options.registry.register({ id: 'layout.toggleLiveAnalysis', category: 'View', title: t('command.layout.toggleLiveAnalysis'), run: () => {
         const shell = workbench.dockArea.parentElement;
         setDockHidden(!shell?.classList.contains('dock-hidden'));
     } });

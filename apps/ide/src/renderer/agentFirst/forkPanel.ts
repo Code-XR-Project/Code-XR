@@ -18,6 +18,8 @@ export interface ForkPanelDeps {
     previewRestore?(checkpoint: string): Promise<readonly string[]>;
     fork(options: { readonly worktree: boolean; readonly restore: boolean }): Promise<void>;
     onError(error: unknown): void;
+    /** #540: the box closed without forking (Cancel or Escape): the focus goes back to what opened it. */
+    onClose?(): void;
 }
 
 const SHOWN_FILES = 20;
@@ -37,7 +39,19 @@ export async function openForkPanel(box: HTMLElement, options: ForkPanelOptions,
     const close = (): void => {
         box.hidden = true;
         box.replaceChildren();
+        box.removeEventListener('keydown', onKey);
     };
+    const dismiss = (): void => {
+        close();
+        deps.onClose?.();
+    };
+    function onKey(event: KeyboardEvent): void {
+        if (event.key === 'Escape' && !apply.disabled) {
+            event.preventDefault();
+            event.stopPropagation();
+            dismiss();
+        }
+    }
     const worktreeBox = el('input', { attrs: { type: 'checkbox', 'data-testid': 'af-fork-worktree' } });
     const worktreeOption = el('label', { className: 'af-fork-worktree', attrs: { title: t('chat.forkInWorktreeTitle') } }, [worktreeBox, el('span', { text: t('chat.forkInWorktree') })]);
     const restoreText = el('p', { text: paths.length === 0 ? t('chat.forkNoRestore') : paths.length === 1 ? t('chat.forkRestoreOne') : t('chat.forkRestoreMany', { count: paths.length }) });
@@ -58,7 +72,7 @@ export async function openForkPanel(box: HTMLElement, options: ForkPanelOptions,
         apply.textContent = restores && paths.length > 0 ? t('chat.forkApplyRestore') : t('chat.forkApply');
     };
     worktreeBox.addEventListener('change', sync);
-    cancel.addEventListener('click', close);
+    cancel.addEventListener('click', dismiss);
     apply.addEventListener('click', () => {
         apply.disabled = true;
         cancel.disabled = true;
@@ -78,5 +92,6 @@ export async function openForkPanel(box: HTMLElement, options: ForkPanelOptions,
         el('div', { className: 'af-restore-actions' }, [apply, cancel]),
     );
     box.hidden = false;
+    box.addEventListener('keydown', onKey);
     apply.focus();
 }

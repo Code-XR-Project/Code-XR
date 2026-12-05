@@ -178,10 +178,13 @@ describe('the IDE board model (#530)', () => {
 
     it('speaks English and Spanish', () => {
         assert.equal(columnLabel('approval'), 'Needs approval');
+        // #540: the column says "Failed", as the Chats view's status does.
+        assert.equal(columnLabel('error'), 'Failed');
         assert.equal(stepLabel({ kind: 'tool', text: 'npm test' }), 'Tool: npm test');
         setLocale('es');
         assert.equal(columnLabel('approval'), 'Necesita aprobación');
         assert.equal(columnLabel('idle'), 'Inactivo');
+        assert.equal(columnLabel('error'), 'Con error');
         assert.equal(stepLabel({ kind: 'plan', text: 'x' }), 'Paso del plan: x');
     });
 });

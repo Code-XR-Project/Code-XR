@@ -1366,6 +1366,11 @@ function workspacePathOf(path: string): string {
 }
 // #525: the explorer marks the files the chat last shown read and edited.
 const chatFootprints = createChatFootprintFeed(api.agentSessions, (footprint) => explorer.setChatFootprint(footprint));
+// #540: the explorer's "Files touched by this chat" filter, from the palette too (it shows the explorer first).
+registry.register({ id: 'explorer.toggleChatFilter', category: t('category.view'), title: t('command.explorer.toggleChatFilter'), run: () => {
+    workbench.showView('explorer');
+    explorer.toggleChatFilter();
+} });
 // #532: the guided tour waits for the first-run guide; "Don't show again" there skips the tour too.
 const firstRunGate = createFirstRunGate({
     onDismissed: () => {

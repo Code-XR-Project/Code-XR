@@ -18,7 +18,7 @@ export function renderRegressionChip(delta: TurnMetricDeltaView, thresholds: Met
     if (regressions.length === 0 || !thresholds) {
         return null;
     }
-    const ask = el('button', { className: 'af-link-button', text: t('regression.ask'), attrs: { type: 'button', 'data-testid': 'af-regression-ask' } });
+    const ask = el('button', { className: 'af-link-button', text: t('regression.ask'), attrs: { type: 'button', title: t('regression.askTitle'), 'data-testid': 'af-regression-ask' } });
     ask.addEventListener('click', () => draft(regressionPrompt(regressions, thresholds)));
     return el('div', { className: 'af-regression-chip', attrs: { role: 'status', title: regressionChipTitle(regressions), 'data-testid': 'af-regression-chip' } }, [
         icon(WARNING_ICON, 'af-regression-icon'),

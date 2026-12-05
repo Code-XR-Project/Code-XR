@@ -60,11 +60,34 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
 
     const grid = el('div', { className: 'af-board-grid', attrs: { 'data-testid': 'af-board-grid' } });
     const empty = el('p', { className: 'muted af-board-empty', text: t('board.empty'), attrs: { hidden: '' } });
+    // #540: "Reading the chats" until the first list arrives, and a failed read says so in place, with Retry.
+    const loadNote = el('p', { className: 'muted af-board-empty', text: t('board.loading'), attrs: { role: 'status', 'data-testid': 'af-board-status' } });
+    const retry = el('button', { className: 'secondary-button af-small-button', text: t('chat.retry'), attrs: { type: 'button', hidden: '', 'data-testid': 'af-board-retry' } });
+    let loaded = false;
+    grid.hidden = true;
     const element = el('section', { className: 'af-board', attrs: { 'aria-label': t('board.label'), 'data-testid': 'af-board', tabindex: '-1' } }, [
         el('header', { className: 'af-board-head' }, [el('h2', { className: 'af-board-title', text: t('board.title') }), el('span', { className: 'muted small', text: t('board.hint') })]),
+        loadNote,
+        retry,
         empty,
         grid,
     ]);
+    retry.addEventListener('click', () => {
+        retry.hidden = true;
+        loadNote.textContent = t('board.loading');
+        firstLoad();
+    });
+    function firstLoad(): void {
+        refresh().catch((error: unknown) => {
+            if (loaded || disposed) {
+                deps.onStatus(errorText(error));
+                return;
+            }
+            loadNote.textContent = t('board.loadFailed', { error: errorText(error) });
+            retry.hidden = false;
+            retry.focus();
+        });
+    }
 
     // ---- Data ----------------------------------------------------------------
     async function refresh(): Promise<void> {
@@ -136,6 +159,13 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
 
     // ---- Drawing -------------------------------------------------------------
     function render(): void {
+        if (!loaded) {
+            loaded = true;
+            loadNote.hidden = true;
+            retry.hidden = true;
+        }
+        // #540: the board itself holds the focus while its first list loads: the first card takes it then.
+        const boardFocused = document.activeElement === element;
         const restore = element.contains(document.activeElement) ? focusId : null;
         columns = buildBoard(projects, details);
         for (const id of answering) {
@@ -155,6 +185,8 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
         updateRoving();
         if (restore) {
             cards.find((card) => card.dataset['session'] === restore)?.focus();
+        } else if (boardFocused) {
+            cards.find((card) => card.dataset['session'] === focusId)?.focus();
         }
     }
 
@@ -243,6 +275,12 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
 
     function answer(card: BoardCard, requestId: string, optionId: string): void {
         answering.add(requestId);
+        // #540: the clicked button goes disabled, which would drop the focus to the page: it stays on the card.
+        const host = element.querySelector<HTMLElement>(`.af-board-card[data-session="${CSS.escape(card.id)}"]`);
+        if (host?.contains(document.activeElement)) {
+            focusId = card.id;
+            host.focus();
+        }
         for (const button of element.querySelectorAll<HTMLButtonElement>(`[data-session="${CSS.escape(card.id)}"] [data-testid="af-board-permission"]`)) {
             button.disabled = true;
         }
@@ -319,7 +357,7 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
         }
     });
 
-    refresh().catch((error: unknown) => deps.onStatus(errorText(error)));
+    firstLoad();
 
     return {
         element,

@@ -11,7 +11,7 @@ import { branchLabel, branchTitle, parseWorktreeChoice } from './worktreeModel.t
 import { localModelForm } from './localModelForm.ts';
 import { highlightParts, type TextRange } from '@codexr/core/agent-transcript/transcriptSearch';
 import { createChatSearchController, searchProjects, searchStatus, type SessionMatch } from './chatSearch.ts';
-import { matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
+import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
 
 /**
  * The left column of the agent-first workbench (AF7, #272): the person's
@@ -185,9 +185,12 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     });
 
     // #538: titles filter at once; transcripts are searched in main, debounced, and the latest query wins.
+    // #540: the shortcut in the tooltip is this platform's (Cmd+F on macOS, Ctrl+F elsewhere).
+    const searchPlatform = keyPlatform(deps.platform?.());
+    const searchLabel = t('chats.searchLabel', { key: formatKeybinding('CmdOrCtrl+F', searchPlatform) });
     const search = el('input', {
         className: 'agents-input af-search',
-        attrs: { type: 'search', placeholder: t('chats.searchPlaceholder'), 'aria-label': t('chats.searchLabel'), title: t('chats.searchLabel'), 'aria-keyshortcuts': 'Control+F Meta+F Escape', 'data-testid': 'af-search' },
+        attrs: { type: 'search', placeholder: t('chats.searchPlaceholder'), 'aria-label': searchLabel, title: searchLabel, 'aria-keyshortcuts': `${searchPlatform === 'darwin' ? 'Meta' : 'Control'}+F Escape`, 'data-testid': 'af-search' },
     });
     const searchStatusLine = el('p', { className: 'af-search-status muted', attrs: { role: 'status', 'data-testid': 'af-search-status' } });
     const chatSearch = createChatSearchController({
@@ -211,7 +214,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         }
     });
     search.addEventListener('input', () => chatSearch.input(search.value));
-    const findKey = parseKeybinding('CmdOrCtrl+F', keyPlatform(deps.platform?.()));
+    const findKey = parseKeybinding('CmdOrCtrl+F', searchPlatform);
     container.addEventListener('keydown', (event) => {
         if (matchesKeybinding(event, findKey) && !event.defaultPrevented) {
             event.preventDefault();
@@ -420,7 +423,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             : status.key === 'searching' ? t('chats.searching')
                 : status.key === 'failed' ? t('chats.searchFailed', { error: status.error ?? '' })
                     : status.key === 'truncated' ? t('chats.searchTruncated', { count: status.count })
-                        : t('chats.matchCount', { count: status.count });
+                        : status.count === 1 ? t('chats.matchOne') : t('chats.matchCount', { count: status.count });
         // Written only when it changes, so a screen reader is not told the same count on every refresh.
         // Never hidden: a live region that appears together with its text is not announced.
         if (searchStatusLine.textContent !== text) {

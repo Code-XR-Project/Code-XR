@@ -1,6 +1,6 @@
 import type { ReviewHunk } from '@codexr/core/agent-review/hunkReview';
 import type { AgentSessionsApi, ChangedFileView, ChatChanges } from '../../shared/agentSession.ts';
-import { t } from '../../shared/i18n/i18n.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import { formatKeybinding } from '../commands/keybindings.ts';
 import { el, fileIcon } from '../dom.ts';
 import type { ChangesDiff, CommentZone, CommentZoneHandlers } from './changesDiff.ts';
@@ -36,6 +36,7 @@ export interface ChangesView {
 }
 
 const CONFIRM_MS = 4000;
+const STATUS_KEYS = { added: 'changes.status.added', modified: 'changes.status.modified', deleted: 'changes.status.deleted' } as const satisfies Record<ChangedFileView['status'], MessageKey>;
 const PLATFORM = navigator.userAgent.includes('Macintosh') ? 'darwin' : navigator.userAgent.includes('Windows') ? 'win32' : 'linux';
 
 export function createChangesView(sessionId: string, deps: ChangesViewDeps): ChangesView {
@@ -54,19 +55,19 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
     let editing: { readonly path: string; readonly line: number } | null = null;
 
     const summary = el('span', { className: 'af-changes-summary muted', attrs: { 'data-testid': 'af-changes-summary' } });
-    const keepAll = el('button', { className: 'secondary-button', text: 'Keep all', attrs: { type: 'button', 'data-testid': 'af-changes-keep-all', title: 'Accept every change as it is now' } });
-    const undoAll = el('button', { className: 'secondary-button is-danger', text: 'Undo all', attrs: { type: 'button', 'data-testid': 'af-changes-undo-all', title: 'Put every file back as it was before the chat changed it' } });
+    const keepAll = el('button', { className: 'secondary-button', text: t('changes.keepAll'), attrs: { type: 'button', 'data-testid': 'af-changes-keep-all', title: t('changes.keepAllTitle') } });
+    const undoAll = el('button', { className: 'secondary-button is-danger', text: t('changes.undoAll'), attrs: { type: 'button', 'data-testid': 'af-changes-undo-all', title: t('changes.undoAllTitle') } });
     const sendComments = el('button', { className: 'secondary-button', attrs: { type: 'button', hidden: '', 'data-testid': 'af-changes-send-comments', title: t('changes.comments.sendTitle') } });
     const hunkList = el('ol', { className: 'af-hunk-list', attrs: { hidden: '', 'aria-label': t('changes.hunks.label'), 'data-testid': 'af-changes-hunks' } });
     const notice = el('p', { className: 'af-changes-notice muted', attrs: { hidden: '', role: 'status' } });
-    const list = el('ul', { className: 'af-changes-list', attrs: { 'aria-label': 'Changed files', 'data-testid': 'af-changes-list' } });
+    const list = el('ul', { className: 'af-changes-list', attrs: { 'aria-label': t('changes.list'), 'data-testid': 'af-changes-list' } });
     const diffTitle = el('span', { className: 'af-changes-diff-title' });
-    const openButton = el('button', { className: 'af-link-button', text: 'Open file', attrs: { type: 'button', hidden: '' } });
+    const openButton = el('button', { className: 'af-link-button', text: t('changes.openFile'), attrs: { type: 'button', hidden: '' } });
     const diffNote = el('p', { className: 'af-changes-diff-note muted', attrs: { hidden: '' } });
     const diffHost = el('div', { className: 'af-changes-diff-host', attrs: { 'data-testid': 'af-changes-diff' } });
     const element = el('section', { className: 'af-changes', attrs: { 'data-testid': 'af-changes', 'data-session': sessionId } }, [
         el('header', { className: 'af-changes-header' }, [
-            el('div', { className: 'af-chat-heading' }, [el('h2', { className: 'af-chat-title', text: 'Changes' }), summary]),
+            el('div', { className: 'af-chat-heading' }, [el('h2', { className: 'af-chat-title', text: t('chat.changes') }), summary]),
             el('span', { className: 'af-spacer' }),
             sendComments,
             keepAll,
@@ -85,23 +86,23 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
         }
     });
     sendComments.addEventListener('click', () => void draftComments());
-    keepAll.addEventListener('click', () => void act(() => deps.api.keepChanges(sessionId, 'all'), 'Kept every change.'));
+    keepAll.addEventListener('click', () => void act(() => deps.api.keepChanges(sessionId, 'all'), t('changes.keptAll')));
     let undoArmed: ReturnType<typeof setTimeout> | null = null;
     undoAll.addEventListener('click', () => {
         if (!undoArmed) {
-            undoAll.textContent = `Undo ${files.length} file${files.length === 1 ? '' : 's'}?`;
+            undoAll.textContent = files.length === 1 ? t('changes.undoConfirmOne') : t('changes.undoConfirmMany', { count: files.length });
             undoArmed = setTimeout(disarmUndo, CONFIRM_MS);
             return;
         }
         disarmUndo();
-        void act(() => deps.api.undoChanges(sessionId, 'all'), 'Undid every change.');
+        void act(() => deps.api.undoChanges(sessionId, 'all'), t('changes.undoneAll'));
     });
     function disarmUndo(): void {
         if (undoArmed) {
             clearTimeout(undoArmed);
         }
         undoArmed = null;
-        undoAll.textContent = 'Undo all';
+        undoAll.textContent = t('changes.undoAll');
     }
 
     async function act(run: () => Promise<ChatChanges>, done: string): Promise<void> {
@@ -118,8 +119,20 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
         } finally {
             busy = false;
             renderButtons();
+            keepFocus();
         }
     }
+
+    /** #540: the row or button that had the focus was redrawn (or went disabled): the focus stays in the tab. */
+    function keepFocus(): void {
+        if (disposed || (document.activeElement !== document.body && document.activeElement !== null)) {
+            return;
+        }
+        const row = list.querySelector<HTMLElement>('.af-changes-row.is-selected') ?? list.querySelector<HTMLElement>('.af-changes-row');
+        (row ?? (keepAll.disabled ? null : keepAll))?.focus();
+    }
+    /** #540: the hunk list position to focus once it is drawn again after Keep or Undo on a hunk. */
+    let refocusHunk: number | null = null;
 
     function renderButtons(): void {
         renderSendComments();
@@ -139,8 +152,8 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
         summary.textContent = changesSummary(files);
         notice.hidden = changes.disabledReason === null && files.length > 0;
         notice.textContent = changes.disabledReason !== null
-            ? `Checkpoints are off for this project: ${changes.disabledReason}`
-            : 'Nothing to review: the files are as you last kept them.';
+            ? t('changes.disabled', { reason: changes.disabledReason })
+            : t('changes.nothing');
         const next = nextSelection(files, selected, previousIndex);
         renderList(next);
         renderButtons();
@@ -156,25 +169,25 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             const slash = file.path.lastIndexOf('/');
             const name = file.path.slice(slash + 1);
             const folder = slash >= 0 ? file.path.slice(0, slash) : '';
-            const keep = el('button', { className: 'af-link-button', text: 'Keep', attrs: { type: 'button', title: `Accept the change to ${file.path}`, 'data-action': 'keep' } });
-            const undo = el('button', { className: 'af-link-button is-danger', text: 'Undo', attrs: { type: 'button', title: `Put ${file.path} back as it was`, 'data-action': 'undo' } });
+            const keep = el('button', { className: 'af-link-button', text: t('changes.hunk.keep'), attrs: { type: 'button', title: t('changes.file.keepTitle', { path: file.path }), 'data-action': 'keep' } });
+            const undo = el('button', { className: 'af-link-button is-danger', text: t('changes.hunk.undo'), attrs: { type: 'button', title: t('changes.file.undoTitle', { path: file.path }), 'data-action': 'undo' } });
             keep.addEventListener('click', (event) => {
                 event.stopPropagation();
-                void act(() => deps.api.keepChanges(sessionId, [file.path]), `Kept ${file.path}.`);
+                void act(() => deps.api.keepChanges(sessionId, [file.path]), t('changes.file.kept', { path: file.path }));
             });
             undo.addEventListener('click', (event) => {
                 event.stopPropagation();
-                void act(() => deps.api.undoChanges(sessionId, [file.path]), `Undid the change to ${file.path}.`);
+                void act(() => deps.api.undoChanges(sessionId, [file.path]), t('changes.file.undone', { path: file.path }));
             });
             const row = el('li', {
                 className: `af-changes-row${file.path === active ? ' is-selected' : ''}`,
-                attrs: { 'data-path': file.path, 'data-status': file.status, tabindex: '0', role: 'button', 'aria-label': `${file.path}, ${file.status}` },
+                attrs: { 'data-path': file.path, 'data-status': file.status, tabindex: '0', role: 'button', 'aria-label': `${file.path}, ${t(STATUS_KEYS[file.status])}` },
             }, [
-                el('span', { className: 'af-changes-status', text: statusLetter(file.status), attrs: { 'data-status': file.status, title: file.status } }),
+                el('span', { className: 'af-changes-status', text: statusLetter(file.status), attrs: { 'data-status': file.status, title: t(STATUS_KEYS[file.status]) } }),
                 fileIcon(name, 'file'),
                 el('span', { className: 'af-changes-name', text: name, attrs: { title: file.path } }),
                 el('span', { className: 'af-changes-folder muted', text: folder }),
-                el('span', { className: 'af-diff-counts' }, file.binary ? [el('span', { className: 'muted', text: 'binary' })] : [el('span', { className: 'is-add', text: `+${file.additions}` }), el('span', { className: 'is-remove', text: ` -${file.deletions}` })]),
+                el('span', { className: 'af-diff-counts' }, file.binary ? [el('span', { className: 'muted', text: t('changes.binary') })] : [el('span', { className: 'is-add', text: `+${file.additions}` }), el('span', { className: 'is-remove', text: ` -${file.deletions}` })]),
                 el('span', { className: 'af-changes-actions' }, [keep, undo]),
             ]);
             row.addEventListener('click', () => select(file.path));
@@ -225,7 +238,7 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
         if (file.binary) {
             diff?.clear();
             diffNote.hidden = false;
-            diffNote.textContent = 'A binary file: no text diff to show.';
+            diffNote.textContent = t('changes.binaryNote');
             return;
         }
         try {
@@ -239,7 +252,7 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
         } catch (error) {
             if (token === showToken) {
                 diffNote.hidden = false;
-                diffNote.textContent = `Could not show the change: ${errorText(error)}`;
+                diffNote.textContent = t('changes.diffFailed', { error: errorText(error) });
             }
         }
     }
@@ -265,6 +278,16 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             return el('li', { className: 'af-hunk', attrs: { 'data-hunk': hunk.id, 'data-index': String(index) } }, [jump, el('span', { className: 'af-spacer' }), comment, keep, undo]);
         }));
         renderButtons();
+        if (refocusHunk !== null && (path !== null || nextSides === null)) {
+            const labels = [...hunkList.querySelectorAll<HTMLElement>('.af-hunk-label')];
+            const target = labels[Math.min(refocusHunk, labels.length - 1)];
+            refocusHunk = null;
+            if (target) {
+                target.focus();
+            } else {
+                keepFocus();
+            }
+        }
     }
 
     async function actOnHunk(kind: 'keep' | 'undo', hunk: ReviewHunk): Promise<void> {
@@ -273,6 +296,8 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             return;
         }
         busy = true;
+        refocusHunk = hunkList.contains(document.activeElement) ? Math.max(0, hunks.indexOf(hunk)) : null;
+        let failedAt: number | null = null;
         renderButtons();
         try {
             apply(await (kind === 'keep' ? deps.api.keepHunks(sessionId, path, [hunk.id]) : deps.api.undoHunks(sessionId, path, [hunk.id])));
@@ -284,10 +309,16 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
                 void refresh();
             } else {
                 deps.onStatus(message);
+                // Nothing is redrawn: the focus goes back to the hunk's own label, once enabled again.
+                failedAt = refocusHunk;
+                refocusHunk = null;
             }
         } finally {
             busy = false;
             renderButtons();
+            if (failedAt !== null) {
+                hunkList.querySelectorAll<HTMLElement>('.af-hunk-label')[failedAt]?.focus();
+            }
         }
     }
 
@@ -307,10 +338,12 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             }
             editing = null;
             renderComments();
+            diff?.focusLine(line);
         },
-        cancel() {
+        cancel(line) {
             editing = null;
             renderComments();
+            diff?.focusLine(line);
         },
         edit(line) {
             openComment(line);
@@ -321,6 +354,7 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
                 comments.remove(existing.id);
             }
             renderComments();
+            diff?.focusLine(line);
         },
         isSaveKey: (event) => isSaveKey(event, PLATFORM),
         saveKeyLabel: formatKeybinding('CmdOrCtrl+Enter', PLATFORM),
@@ -369,7 +403,7 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
         }
     }
 
-    summary.textContent = 'Loading...';
+    summary.textContent = t('changes.loading');
     renderButtons();
 
     return {

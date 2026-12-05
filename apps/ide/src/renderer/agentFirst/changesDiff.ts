@@ -45,6 +45,8 @@ export interface ChangesDiff {
     show(path: string, oldText: string, newText: string): void;
     /** Scrolls both sides to a disk line (a hunk picked in the list). */
     reveal(line: number): void;
+    /** #540: puts the keyboard focus on a disk line (a comment box closed: the focus was in it). */
+    focusLine(line: number): void;
     /** Shows these comments under their lines, replacing the previous ones. */
     setComments(zones: readonly CommentZone[], handlers: CommentZoneHandlers): void;
     clear(): void;
@@ -253,6 +255,13 @@ export function createChangesDiff(host: HTMLElement, hooks?: ChangesDiffHooks): 
         reveal(line) {
             modified.revealLineInCenter(Math.max(1, line));
             modified.setPosition({ lineNumber: Math.max(1, line), column: 1 });
+        },
+        focusLine(line) {
+            if (!models) {
+                return;
+            }
+            modified.setPosition({ lineNumber: Math.max(1, Math.min(line, models.modified.getLineCount())), column: 1 });
+            modified.focus();
         },
         setComments(list, handlers) {
             clearZones();

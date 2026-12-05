@@ -34,11 +34,11 @@ export function statusLetter(status: ChangedFileView['status']): 'A' | 'M' | 'D'
 /** "3 files, +40 -12". */
 export function changesSummary(files: readonly ChangedFileView[]): string {
     if (files.length === 0) {
-        return 'No pending changes.';
+        return t('changes.summaryNone');
     }
-    const additions = files.reduce((sum, file) => sum + file.additions, 0);
-    const deletions = files.reduce((sum, file) => sum + file.deletions, 0);
-    return `${files.length} file${files.length === 1 ? '' : 's'}, +${additions} -${deletions}`;
+    const added = files.reduce((sum, file) => sum + file.additions, 0);
+    const removed = files.reduce((sum, file) => sum + file.deletions, 0);
+    return files.length === 1 ? t('changes.summaryOne', { added, removed }) : t('changes.summaryMany', { count: files.length, added, removed });
 }
 
 /**

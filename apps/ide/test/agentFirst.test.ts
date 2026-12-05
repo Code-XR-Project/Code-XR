@@ -1,4 +1,5 @@
 import { describe, it } from 'node:test';
+import { setLocale } from '../src/shared/i18n/i18n.ts';
 import assert from 'node:assert/strict';
 import type { AgentView, ProjectSessions, SessionSummary, TranscriptItem } from '../src/shared/agentSession.ts';
 import { applySessionEvent, emptySession, summarize, titleFromPrompt } from '../src/shared/agentSession.ts';
@@ -179,6 +180,17 @@ describe('changes model (AF5, AF6, AF9)', () => {
         assert.equal(changesIdOf('chat-changes:'), null);
         assert.equal(changesIdOf('chat:s1'), null);
         assert.equal(chatIdOf(changesTabId('s1')), null, 'a Changes tab is not a chat tab');
+    });
+
+    it('summarises the list in the display language (#540)', () => {
+        setLocale('es');
+        try {
+            assert.equal(changesSummary([]), 'No hay cambios pendientes.');
+            assert.equal(changesSummary([file('a')]), '1 archivo, +1 -0');
+            assert.equal(changesSummary([file('a', 'modified', 3, 1), file('b', 'added', 2, 0)]), '2 archivos, +5 -1');
+        } finally {
+            setLocale('en');
+        }
     });
 
     it('summarises the list and keeps the selection sensible as files go', () => {

@@ -664,14 +664,25 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             if (!current || !deps.forkChat) {
                 return;
             }
+            // #540: a second press closes the open box (Escape and Cancel do too).
+            if (!box.hidden) {
+                box.hidden = true;
+                box.replaceChildren();
+                return;
+            }
             button.disabled = true;
             void openForkPanel(box, { restoreCheckpoint: current.worktree ? null : forkRestoreCheckpoint(current.items, messageId) }, {
                 worktreeAvailable: () => deps.api.worktreeAvailability().then((availability) => availability.ok),
                 ...(deps.previewRestore ? { previewRestore: (checkpoint: string) => deps.previewRestore!(current, checkpoint) } : {}),
                 fork: (options) => deps.forkChat!(current, messageId, options),
                 onError: (error) => deps.onStatus(errorText(error)),
+                onClose: () => button.focus(),
             }).finally(() => {
                 button.disabled = false;
+                // Disabling the pressed button dropped the focus: it comes back when no box took it.
+                if (box.hidden && (document.activeElement === document.body || document.activeElement === null)) {
+                    button.focus();
+                }
             });
         });
         return [button, box];

@@ -50,6 +50,8 @@ export interface Explorer {
     setGitDecorations(decorations: ReadonlyMap<string, ExplorerGitDecoration>): void;
     /** #525: the files the active chat edited ("A") and read (a dot); null when no chat is followed. */
     setChatFootprint(footprint: ChatFootprint | null): void;
+    /** #540: turns "Files touched by this chat" on or off, as its toolbar button does (the palette's way to it). */
+    toggleChatFilter(): void;
     /** #285: the entry operations of the context menu, on a workspace path (`''` is the top folder). */
     rename(path: string): void;
     trash(path: string): void;
@@ -782,6 +784,7 @@ export function createExplorer(
 
     return {
         show, openFolder, expandedFolders, refresh, newFile: () => createEntry('file'), newFolder: () => createEntry('directory'), reveal, setGitDecorations, setChatFootprint,
+        toggleChatFilter: () => setChatFilter(!chatFilterOn),
         rename: (path) => onNode(path, renameEntry),
         trash: (path) => onNode(path, trashEntry),
         cut: (path) => setClipboard(path, 'cut'),
