@@ -162,6 +162,8 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/xr\//, replacement: `${CORE_SRC}/xr/` },
             // #398: the analysable file extensions (a dependency-free table), for the analysis menus.
             { find: /^@codexr\/core\/analysis\/languages\//, replacement: `${CORE_SRC}/analysis/languages/` },
+            // #514: the "Ask agent" prompt templates (pure, type-only imports of core/metrics).
+            { find: /^@codexr\/core\/agent-prompts\//, replacement: `${CORE_SRC}/agent-prompts/` },
         ] },
     };
 }
