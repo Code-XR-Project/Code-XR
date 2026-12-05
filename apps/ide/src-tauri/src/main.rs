@@ -22,6 +22,7 @@ mod agent_processes;
 mod assets;
 mod atomic_file;
 mod call_order;
+mod child_exit;
 mod collation;
 mod host;
 mod ignore_rules;
