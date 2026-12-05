@@ -5,6 +5,7 @@ import './locale.ts';
 import { renderWorkbench } from './workbench.ts';
 import { isSchemeId } from './editor/customEditorRegistry.ts';
 import { createExplorer } from './explorer.ts';
+import { createChatFootprintFeed } from './chatFootprintFeed.ts';
 import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
 import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
@@ -1348,6 +1349,8 @@ let agentRoot: string | null = null;
 function workspacePathOf(path: string): string {
     return displayPath(path, agentRoot);
 }
+// #525: the explorer marks the files the chat last shown read and edited.
+const chatFootprints = createChatFootprintFeed(api.agentSessions, (footprint) => explorer.setChatFootprint(footprint));
 const agentWorkbench = installAgentWorkbench({
     workbench,
     api: api.agentSessions,
@@ -1388,6 +1391,8 @@ const agentWorkbench = installAgentWorkbench({
     openFolder: () => {
         registry.execute('workspace.openFolder');
     },
+    onChatShown: (sessionId) => chatFootprints.chatShown(sessionId),
+    onChatClosed: (sessionId) => chatFootprints.chatClosed(sessionId),
 });
 // #514 (O12): drafts about the measured functions in the active chat, never sent.
 const askAgent = createAskAgent({

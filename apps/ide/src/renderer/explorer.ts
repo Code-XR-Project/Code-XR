@@ -2,6 +2,9 @@ import { t } from '../shared/i18n/i18n.ts';
 import type { CodeXRApi, DirEntry, WorkspaceInfo } from '../shared/api.ts';
 import { el, fileIcon, icon } from './dom.ts';
 import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
+import { treeKeyAction } from './treeKeyModel.ts';
+import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
+import { treeKeyRow } from './treeKeyboard.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -25,6 +28,7 @@ const NEW_FILE = 'M6 3h8l4 4v14H6zM12 11v6M9 14h6';
 const NEW_FOLDER = 'M3 6h7l2 2h9v11H3zM12 11v6M9 14h6';
 const REFRESH = 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5';
 const COLLAPSE_ALL = 'M4 4h16v16H4zM8 12h8';
+const FILTER = 'M4 5h16l-6 7v6l-4 2v-8z';
 
 const parentOf = (path: string): string => path.split('/').slice(0, -1).join('/');
 
@@ -44,6 +48,8 @@ export interface Explorer {
     reveal(path: string): Promise<boolean>;
     /** #175: the Git state of the changed files and of the folders above them (colour, and a letter on files). */
     setGitDecorations(decorations: ReadonlyMap<string, ExplorerGitDecoration>): void;
+    /** #525: the files the active chat edited ("A") and read (a dot); null when no chat is followed. */
+    setChatFootprint(footprint: ChatFootprint | null): void;
     /** #285: the entry operations of the context menu, on a workspace path (`''` is the top folder). */
     rename(path: string): void;
     trash(path: string): void;
@@ -105,6 +111,11 @@ export function createExplorer(
         actionButton(t('explorer.refresh'), REFRESH, 'explorer-refresh', () => void refreshAll()),
         actionButton(t('explorer.collapseAll'), COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
     ]);
+    // #525: "Files touched by this chat" hides every other row.
+    const chatFilter = actionButton(t('explorer.chatFilter'), FILTER, 'explorer-chat-filter', () => setChatFilter(!chatFilterOn));
+    chatFilter.setAttribute('aria-pressed', 'false');
+    actions.prepend(chatFilter);
+    const filterNote = el('p', { className: 'muted side-note small explorer-filter-note', attrs: { hidden: '', 'data-testid': 'explorer-filter-note' } });
     actions.hidden = true;
     const header = el('div', { className: 'side-bar-header' }, [title, actions]);
     const body = el('div', { className: 'explorer-body' });
@@ -192,29 +203,96 @@ export function createExplorer(
     }
 
     // #175: rows follow the last Git status; a row rendered later picks its state up in renderItem.
+    // #525: and the active chat's footprint (an "A" for an edit, a dot for a read).
     let gitDecorations: ReadonlyMap<string, ExplorerGitDecoration> = new Map();
+    let footprint: ChatFootprint | null = null;
+    let chatFilterOn = false;
     function decorate(row: HTMLElement, path: string): void {
         const decoration = gitDecorations.get(path);
         const state = decoration?.state ?? '';
-        if ((row.dataset['git'] ?? '') === state && (row.querySelector('.tree-git-letter')?.textContent ?? '') === (decoration?.letter ?? '')) {
+        const agent = footprintMark(footprint, path) ?? '';
+        const signature = `${state}|${decoration?.letter ?? ''}|${agent}`;
+        if ((row.dataset['decor'] ?? '||') === signature) {
             return;
         }
+        row.dataset['decor'] = signature;
         if (state) {
             row.dataset['git'] = state;
         } else {
             delete row.dataset['git'];
         }
+        if (agent) {
+            row.dataset['agent'] = agent;
+        } else {
+            delete row.dataset['agent'];
+        }
         row.querySelector('.tree-git-letter')?.remove();
+        row.querySelector('.tree-agent-mark')?.remove();
+        const agentLabel = agent === 'edited' ? t('explorer.agentEdited') : agent === 'read' ? t('explorer.agentRead') : '';
+        if (agent) {
+            row.append(el('span', { className: 'tree-agent-mark', text: agent === 'edited' ? 'A' : '\u2022', attrs: { 'aria-hidden': 'true' } }));
+        }
         if (decoration?.letter) {
             row.append(el('span', { className: 'tree-git-letter', text: decoration.letter, attrs: { 'aria-hidden': 'true' } }));
         }
-        const base = row.title.replace(/ \((modified|added|deleted|untracked|renamed|conflict)\)$/, '');
-        row.title = state ? `${base} (${state})` : base;
+        const base = row.dataset['path'] ?? path;
+        row.title = `${base}${state ? ` (${state})` : ''}${agentLabel ? ` - ${agentLabel}` : ''}`;
+        // The marks are hidden from screen readers: the row says it in its name.
+        const label = row.querySelector('.tree-label')?.textContent ?? '';
+        if (agentLabel) {
+            row.setAttribute('aria-label', `${label}, ${agentLabel}`);
+        } else {
+            row.removeAttribute('aria-label');
+        }
     }
     function setGitDecorations(decorations: ReadonlyMap<string, ExplorerGitDecoration>): void {
         gitDecorations = decorations;
         for (const node of nodes.values()) {
             decorate(node.row, node.entry.path);
+        }
+    }
+    /** Folders the filter already opened for this chat: one the person closes again stays closed. */
+    const revealed = new Set<string>();
+    function setChatFootprint(next: ChatFootprint | null): void {
+        if (next?.sessionId !== footprint?.sessionId) {
+            revealed.clear();
+        }
+        footprint = next;
+        for (const node of nodes.values()) {
+            decorate(node.row, node.entry.path);
+        }
+        applyChatFilter();
+    }
+    function setChatFilter(on: boolean): void {
+        chatFilterOn = on;
+        revealed.clear();
+        applyChatFilter();
+    }
+    /** Hides the rows the chat did not touch (with the filter on) and opens the folders down to the touched files. */
+    function applyChatFilter(): void {
+        chatFilter.setAttribute('aria-pressed', String(chatFilterOn));
+        const label = footprint ? t('explorer.chatFilterOf', { name: footprint.chatTitle }) : t('explorer.chatFilter');
+        chatFilter.title = label;
+        chatFilter.setAttribute('aria-label', label);
+        for (const node of nodes.values()) {
+            node.item.hidden = chatFilterOn && !footprintKeeps(footprint, node.entry.path, node.entry.kind);
+        }
+        filterNote.hidden = !chatFilterOn || (footprint !== null && footprint.files.size > 0);
+        filterNote.textContent = footprint ? t('explorer.chatFilterEmpty') : t('explorer.chatFilterNoChat');
+        if (chatFilterOn) {
+            void revealFootprint();
+        }
+    }
+    async function revealFootprint(): Promise<void> {
+        for (const folder of foldersToReveal(footprint)) {
+            const node = nodeAt(folder);
+            if (!node || revealed.has(folder)) {
+                continue;
+            }
+            revealed.add(folder);
+            if (!node.expanded) {
+                await toggle(node, true);
+            }
         }
     }
 
@@ -253,6 +331,7 @@ export function createExplorer(
         const item = el('li', { attrs: { role: 'none' } }, [row]);
         nodes.set(row, { entry, row, item, group: null, expanded: false });
         decorate(row, entry.path);
+        item.hidden = chatFilterOn && !footprintKeeps(footprint, entry.path, entry.kind);
         row.classList.toggle('is-cut', clipboard?.mode === 'cut' && clipboard.path === entry.path);
         return item;
     }
@@ -326,20 +405,24 @@ export function createExplorer(
         if (!row || !node) {
             return;
         }
+        // #525: the arrows, Home and End follow the shared tree model.
         const rows = visibleRows();
-        const index = rows.indexOf(row);
-        const move = (target: HTMLElement | undefined): void => { if (target) { focusRow(target); } };
+        const action = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+            ? null
+            : treeKeyAction(event.key, rows.map(treeKeyRow), rows.indexOf(row));
+        if (action) {
+            event.preventDefault();
+            const subject = rows[action.index];
+            const subjectNode = subject ? nodes.get(subject) : undefined;
+            if (action.kind === 'focus' && subject) {
+                focusRow(subject);
+                subject.scrollIntoView({ block: 'nearest' });
+            } else if (subjectNode) {
+                void toggle(subjectNode, action.kind === 'expand');
+            }
+            return;
+        }
         switch (event.key) {
-            case 'ArrowDown': move(rows[index + 1]); break;
-            case 'ArrowUp': move(rows[index - 1]); break;
-            case 'Home': move(rows[0]); break;
-            case 'End': move(rows[rows.length - 1]); break;
-            case 'ArrowRight':
-                if (node.entry.kind === 'directory' && !node.expanded) { void toggle(node, true); } else if (node.expanded) { move(rows[index + 1]); }
-                break;
-            case 'ArrowLeft':
-                if (node.expanded) { void toggle(node, false); } else { move(row.parentElement?.parentElement?.closest('li')?.querySelector<HTMLElement>(':scope > [role="treeitem"]') ?? undefined); }
-                break;
             case 'Enter':
             case ' ':
                 activate(node);
@@ -403,7 +486,9 @@ export function createExplorer(
         });
         root.addEventListener('keydown', onKeyDown);
         tree = root;
-        body.replaceChildren(root);
+        body.replaceChildren(filterNote, root);
+        revealed.clear();
+        applyChatFilter();
         const first = root.querySelector<HTMLElement>('[role="treeitem"]');
         first?.setAttribute('tabindex', '0');
         if (!first) {
@@ -696,7 +781,7 @@ export function createExplorer(
     }
 
     return {
-        show, openFolder, expandedFolders, refresh, newFile: () => createEntry('file'), newFolder: () => createEntry('directory'), reveal, setGitDecorations,
+        show, openFolder, expandedFolders, refresh, newFile: () => createEntry('file'), newFolder: () => createEntry('directory'), reveal, setGitDecorations, setChatFootprint,
         rename: (path) => onNode(path, renameEntry),
         trash: (path) => onNode(path, trashEntry),
         cut: (path) => setClipboard(path, 'cut'),
