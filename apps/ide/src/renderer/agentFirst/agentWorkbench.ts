@@ -61,6 +61,9 @@ export interface AgentWorkbenchOptions {
     openFolder(): void;
     /** The workspace calls the project instructions section needs (AF11). */
     readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus'>;
+    /** #525: a chat tab came on screen / closed (the explorer's footprint follows the chat last shown). */
+    onChatShown?(sessionId: string): void;
+    onChatClosed?(sessionId: string): void;
     /** Optional hooks of later stories. */
     readonly chatHooks?: Pick<ChatViewDeps, 'restoreCheckpoint' | 'previewRestore' | 'openChanges' | 'decorateTurn'>;
 }
@@ -245,6 +248,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     onShow: () => {
                         activeChatId = sessionId;
                         sessions.setActive(sessionId);
+                        options.onChatShown?.(sessionId);
                         // #509: the chat is on screen: its toast has done its job.
                         notices.close(sessionId);
                         api.markRead(sessionId).catch(() => undefined);
@@ -260,6 +264,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                         view.dispose();
                         views.delete(view);
                         tabClosers.delete(sessionId);
+                        options.onChatClosed?.(sessionId);
                     },
                 };
             },
