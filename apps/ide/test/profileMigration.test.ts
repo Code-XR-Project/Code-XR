@@ -43,7 +43,7 @@ describe('Electron safeStorage blobs (#488)', () => {
     it('opens Linux v10 blobs without any OS key, and macOS and Windows blobs with theirs', () => {
         assert.equal(decryptElectronSecret(oscryptCbc('v10', 'peanuts', 1, 'basic key'), 'linux', null), 'basic key');
         const keychain = Buffer.from('keychain-password');
-        assert.equal(decryptElectronSecret(oscryptCbc('v10', keychain, 1003, 'mac ✓'), 'darwin', keychain), 'mac ✓');
+        assert.equal(decryptElectronSecret(oscryptCbc('v10', keychain, 1003, 'mac \u2713'), 'darwin', keychain), 'mac \u2713');
         const dpapiKey = crypto.randomBytes(32);
         assert.equal(decryptElectronSecret(oscryptGcm(dpapiKey, 'windows ñ'), 'win32', dpapiKey), 'windows ñ');
     });

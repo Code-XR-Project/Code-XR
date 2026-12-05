@@ -21,11 +21,11 @@
   ["#hash",false],
   ["!bang",false],
   ["x.txt",false],
-  ["😀.txt",false],
-  ["é.txt",false],
+  ["\ud83d\ude00.txt",false],
+  ["\u00e9.txt",false],
   ["e.txt",false],
-  ["Ölfass.md",false],
-  ["ölfass.md",false],
+  ["\u00d6lfass.md",false],
+  ["\u00f6lfass.md",false],
   ["a/b/c",false],
   ["a/x/b/c",false],
   ["README.md",false],
@@ -42,10 +42,10 @@
  "gitignore": [
   {"text":"# comment\n\n*.log\n!keep.log\nbuild/\n/dist\nsrc/gen/*\n!src/gen/keep.js\n**/deep/**\ndocs/\\[weird\\].md\nsp\\ ace\\ \n\\#hash\n\\!bang\n","ignored":[true,true,false,false,true,false,true,true,false,true,false,false,true,false,true,false,true,false,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]},
   {"text":"?.txt\n[!a-z].txt\n*.[mM][dD]\n.env*\n!.env.local\na/**/c\n","ignored":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,true,false,false,false,false,true,false,true,true,true,true,true,true,true,true,false,true,false,true,false,false,false,false]},
-  {"text":"README.md   \nÖlfass.md\n😀.txt\n﻿.env\n  \n\t# not a comment\n/\n!\nabc\\\n","ignored":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,true,false,false,false,true,false,false,false,false,false,false,false,false,false]},
+  {"text":"README.md   \n\u00d6lfass.md\n\ud83d\ude00.txt\n\ufeff.env\n  \n\t# not a comment\n/\n!\nabc\\\n","ignored":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,true,false,false,false,true,false,false,false,false,false,false,false,false,false]},
   {"text":"a\\b\n[\\w]bc\n[]a]\n[^a]bc\nc\r\n*\r\n!*.md\r\n","ignored":[true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false,true,true,true,true,true,true,true,true,false,false,true,true,false,false,true,true,true,true,true,true,true,true]},
   {"text":"[z-a]\n","error":"SyntaxError: Invalid regular expression: /^(?:.*/)?[z-a]$/: Range out of order in character class"},
-  {"text":"﻿*.log\n","ignored":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]}
+  {"text":"\ufeff*.log\n","ignored":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]}
  ],
  "globs": [
   {"text":"src","matches":[false,false,false,false,false,false,true,false,false,true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]},
@@ -55,10 +55,10 @@
   {"text":"**/deep","matches":[false,false,false,false,false,false,false,false,false,false,false,false,true,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]},
   {"text":"a/b","matches":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,false,true,false]},
   {"text":"[!a-z]*","matches":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,true,true,false,true,true,false,true,true,false,false,true,false,false,true,true,true,false,false,false,false]},
-  {"text":"😀*","matches":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]},
+  {"text":"\ud83d\ude00*","matches":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]},
   {"text":"","matches":null},
   {"text":" , ","matches":null},
   {"text":"[z-a]","error":"SyntaxError: Invalid regular expression: /^(?:.*/)?[z-a]$/: Range out of order in character class"},
-  {"text":"é.txt,E.TXT","matches":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]}
+  {"text":"\u00e9.txt,E.TXT","matches":[false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false]}
  ]
 }
