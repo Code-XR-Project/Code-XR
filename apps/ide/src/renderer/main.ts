@@ -64,6 +64,8 @@ import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
 import { startBenchIfRequested } from './bench/benchDriver.ts';
 import { afterIdle } from './startup/idle.ts';
+import { editorWarmUpWanted } from './startup/editorWarmUpPolicy.ts';
+import { benchOptions } from './bench/benchOptions.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
@@ -169,9 +171,13 @@ function editorModules(): ReturnType<typeof loadEditorModules> {
     editorModulesLoading ??= loadEditorModules();
     return editorModulesLoading;
 }
+/** O30 (#533): the start-up editor warm-up while it runs (editor/editorWarmUp.ts). */
+let editorWarmUp: { cancel(): void } | null = null;
 function editorGroup(): Promise<EditorGroup> {
     if (!editorsLoading) {
         startupMark('editor-requested');
+        // Gone before the real editor exists: nothing can find the throwaway one instead.
+        editorWarmUp?.cancel();
     }
     editorsLoading ??= editorModules().then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
         // #259: extensions activate on the languages of the files that open.
@@ -1648,12 +1654,37 @@ function notifyPython(status: PythonEnvStatus): void {
 // the page is idle, so neither waits for its chunks to be compiled (hundreds of milliseconds on
 // JavaScriptCore, which keeps no code cache across launches). Nothing is created: no editor, model,
 // worker, language client or terminal starts before it is asked for.
+// O30 (#533): then a throwaway editor is drawn once, offscreen, so the first file does not wait for
+// JavaScriptCore to compile the editor's widget and first render (startup/editorWarmUpPolicy.ts).
 void explorerListed
     .then(() => afterIdle(WARM_UP_DELAY_MS))
     .then(() => editorModules())
     .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => warmUpEditorIfWanted())
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
     .then(() => terminal.preload())
     .catch((error: unknown) => console.warn(`[code-xr-ide] Loading the editor and the terminal ahead failed: ${String(error)}`));
+
+async function warmUpEditorIfWanted(): Promise<void> {
+    if (!editorWarmUpWanted(benchOptions(window.location.search), editorsLoading !== null)) {
+        return;
+    }
+    const { warmUpEditor } = await import('./editor/editorWarmUp.ts');
+    // Checked again: a file may have been opened while the module loaded.
+    if (editorsLoading !== null) {
+        return;
+    }
+    try {
+        const warmUp = warmUpEditor();
+        editorWarmUp = warmUp;
+        await warmUp.done;
+    } catch (error: unknown) {
+        // Only an optimisation: the terminal is still loaded ahead after it.
+        console.warn(`[code-xr-ide] Warming the editor up failed: ${String(error)}`);
+    } finally {
+        editorWarmUp = null;
+    }
+}
 
 // scripts/bench.mjs: a benchmark run (`--codexr-bench`) times a session start from here; a normal window does nothing.
 startBenchIfRequested({ api, toggleTerminal: () => terminal.toggle() });
