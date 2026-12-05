@@ -10,6 +10,7 @@ import { ConnectedParticipantSummary } from '../collaboration/connectedParticipa
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { REVEAL_IN_SCENE_MESSAGE, scenePathOf } from './analysis/sceneReveal';
+import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
@@ -365,6 +366,31 @@ export class HttpServer {
         this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
             type: REVEAL_IN_SCENE_MESSAGE,
             payload: { path: scenePath },
+        });
+        return true;
+    }
+
+    /**
+     * #541: sends `highlight-in-scene` to the room: the files of `inputs`
+     * under the analysed folder (relative paths), or a clear for null. False
+     * when no file is under it (nothing is sent then) or there is no room.
+     */
+    public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
+        if (!this.collaborationRoomServer) {
+            return false;
+        }
+        let payload = clearSceneHighlightPayload();
+        if (inputs !== null) {
+            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            const built = root === null ? null : buildSceneHighlightPayload(root, inputs);
+            if (built === null) {
+                return false;
+            }
+            payload = built;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: HIGHLIGHT_IN_SCENE_MESSAGE,
+            payload,
         });
         return true;
     }

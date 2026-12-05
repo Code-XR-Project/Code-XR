@@ -4,6 +4,7 @@
  */
 
 import type { SceneModeResult, SceneModes } from '../analysis/sceneModeControl';
+import type { SceneHighlightInput } from '../analysis/sceneHighlight';
 
 /**
  * Certificate mode used by the server
@@ -72,6 +73,8 @@ export interface ActiveServerRuntime {
     createAuthenticatedBrowserUrl(baseUrl: string): string;
     /** #178: asks the scene to reveal a file of its analysed folder; false when the file is not in it. */
     revealInScene?(absolutePath: string): boolean;
+    /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
+    highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;
     /** #339: drills the scene's table into a file or folder; false when this server cannot reach it. */
     drillDownInScene?(absolutePath: string, kind: 'file' | 'directory'): boolean;
     /** #399: the analyses the scene's menu offers, and the one it shows (sceneModeControl.ts). */
