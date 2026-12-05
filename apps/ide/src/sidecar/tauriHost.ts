@@ -34,6 +34,7 @@ import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
 import { aboutPanel, menuNodes, type MenuTemplateItem } from './menuModel.ts';
 import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './messageBox.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
+import { WEBVIEW_EVAL_RESULT_CHANNEL, toWebviewEvalResult, webviewEvalScript } from '../shared/webviewEval.ts';
 
 export const DESKTOP_SHELL: 'electron' | 'tauri' = 'tauri';
 
@@ -268,9 +269,16 @@ export class TauriWebContents extends EventEmitter {
         void this.loadURL(this.url);
     }
 
-    executeJavaScript(_code: string, _userGesture?: boolean): Promise<unknown> {
-        notYetOnTauri('Running a script in a webview (smoke probes, scene XR)', 'R5/R11');
-        return Promise.reject(new Error('Running a script in a webview is not yet on Tauri.'));
+    /**
+     * #489: runs the expression `code` in this app page and answers its value,
+     * as Electron's executeJavaScript does (the smoke run drives the window
+     * with it). A Tauri webview's eval answers nothing, so the core evaluates
+     * a wrapper (shared/webviewEval.ts) whose answer comes back through the
+     * page's bridge (`__codexrEvalReply`) on `WEBVIEW_EVAL_RESULT_CHANNEL`.
+     * `userGesture` is ignored: a script run this way is no user activation.
+     */
+    executeJavaScript(code: string, _userGesture?: boolean): Promise<unknown> {
+        return evaluateIn(this.label, PAGE_EVAL_TIMEOUT_MS, (id) => hostRequest('webview.eval', { window: this.label, script: webviewEvalScript(id, code) }));
     }
 
     setWindowOpenHandler(): void {
@@ -566,6 +574,16 @@ export async function handleInvoke(params: unknown): Promise<unknown> {
     if (typeof label !== 'string' || typeof channel !== 'string') {
         throw new Error('Malformed IPC call.');
     }
+    // #489: the answer of a script this side ran in the page (executeJavaScript), never an ipcMain handler's.
+    if (channel === WEBVIEW_EVAL_RESULT_CHANNEL) {
+        const answer = toWebviewEvalResult(Array.isArray(args) ? decodeFromCore(args[0]) : null);
+        const contents = contentsByLabel.get(label);
+        if (!answer || !contents || contents instanceof TauriSceneContents) {
+            throw new Error('Malformed evaluation result.');
+        }
+        settleEvaluation(label, answer.id, answer.ok, answer.value);
+        return null;
+    }
     await ipcOpen;
     const handler = invokeHandlers.get(channel);
     if (!handler) {
@@ -578,6 +596,57 @@ export async function handleInvoke(params: unknown): Promise<unknown> {
     const decoded = Array.isArray(args) ? (decodeFromCore(args) as unknown[]) : [];
     const result = await handler(contents.ipcEvent(typeof url === 'string' ? url : ''), ...decoded);
     return encodeForCore(result);
+}
+
+// -- Scripts run in a webview (#483 scene, #489 app pages) -----------------------------------
+
+/**
+ * How long a script run in an app page may take: the smoke run's probes take
+ * a minute or two on a cold runner. Electron has no limit; this one only
+ * keeps a page that reloaded under the script from leaking its promise.
+ */
+const PAGE_EVAL_TIMEOUT_MS = 5 * 60_000;
+
+interface PendingEval {
+    readonly label: string;
+    readonly resolve: (value: unknown) => void;
+    readonly reject: (error: Error) => void;
+    readonly timer: NodeJS.Timeout;
+}
+
+const pendingEvals = new Map<string, PendingEval>();
+
+/** Starts an evaluation under a fresh id (`start` asks the core to run the wrapper) and waits for its answer. */
+function evaluateIn(label: string, timeoutMs: number, start: (id: string) => Promise<unknown>): Promise<unknown> {
+    const id = crypto.randomUUID();
+    return new Promise<unknown>((resolve, reject) => {
+        const timer = setTimeout(() => {
+            pendingEvals.delete(id);
+            reject(new Error(label.startsWith('scene-') ? 'The scene did not answer.' : `The page of ${label} did not answer.`));
+        }, timeoutMs);
+        timer.unref();
+        pendingEvals.set(id, { label, resolve, reject, timer });
+        start(id).catch((error: unknown) => {
+            clearTimeout(timer);
+            pendingEvals.delete(id);
+            reject(error instanceof Error ? error : new Error(String(error)));
+        });
+    });
+}
+
+/** An evaluation's answer from the webview `label`; ids it did not start there are ignored. */
+function settleEvaluation(label: string, id: string, ok: boolean, value: unknown): void {
+    const pending = pendingEvals.get(id);
+    if (!pending || pending.label !== label) {
+        return;
+    }
+    pendingEvals.delete(id);
+    clearTimeout(pending.timer);
+    if (ok) {
+        pending.resolve(value);
+    } else {
+        pending.reject(new Error(String(value)));
+    }
 }
 
 // -- JSON codec (bytes) ---------------------------------------------------------------------
@@ -942,15 +1011,6 @@ export const protocol = {
 
 /** How long a script run in the scene may take to answer. */
 const SCENE_EVAL_TIMEOUT_MS = 10_000;
-
-interface PendingEval {
-    readonly label: string;
-    readonly resolve: (value: unknown) => void;
-    readonly reject: (error: Error) => void;
-    readonly timer: NodeJS.Timeout;
-}
-
-const pendingEvals = new Map<string, PendingEval>();
 let nextSceneId = 1;
 
 interface SceneRect {
@@ -1006,20 +1066,7 @@ class TauriSceneContents extends TauriWebContents {
      * (`userGesture`, ignored): the scene bridge answers instead (sceneBridge.ts).
      */
     override executeJavaScript(code: string, _userGesture?: boolean): Promise<unknown> {
-        const id = crypto.randomUUID();
-        return new Promise<unknown>((resolve, reject) => {
-            const timer = setTimeout(() => {
-                pendingEvals.delete(id);
-                reject(new Error('The scene did not answer.'));
-            }, SCENE_EVAL_TIMEOUT_MS);
-            timer.unref();
-            pendingEvals.set(id, { label: this.label, resolve, reject, timer });
-            hostRequest('scene.eval', { webview: this.label, script: sceneEvalScript(id, code) }).catch((error: unknown) => {
-                clearTimeout(timer);
-                pendingEvals.delete(id);
-                reject(error instanceof Error ? error : new Error(String(error)));
-            });
-        });
+        return evaluateIn(this.label, SCENE_EVAL_TIMEOUT_MS, (id) => hostRequest('scene.eval', { webview: this.label, script: sceneEvalScript(id, code) }));
     }
 
     override close(): void {
@@ -1094,17 +1141,7 @@ export function handleSceneMessage(params: unknown): void {
         return;
     }
     if (checked.type === 'eval-result') {
-        const pending = pendingEvals.get(checked.id);
-        if (!pending || pending.label !== contents.label) {
-            return;
-        }
-        pendingEvals.delete(checked.id);
-        clearTimeout(pending.timer);
-        if (checked.ok) {
-            pending.resolve(checked.value);
-        } else {
-            pending.reject(new Error(String(checked.value)));
-        }
+        settleEvaluation(contents.label, checked.id, checked.ok, checked.value);
         return;
     }
     // Electron's sender frame is the scene's main frame: the bridge runs in the top frame only.

@@ -14,6 +14,7 @@ import { withLocale } from '../main/displayLanguage.ts';
 import { getLocale, type Locale } from '../shared/i18n/i18n.ts';
 import { BENCH_FLAG, benchUrl } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
+import { runTauriSmoke } from './smokeRun.ts';
 import { log } from '../main/log.ts';
 import type { BrowserWindow } from '../main/host/desktop.ts';
 import { NATIVE_IPC_CHANNELS } from '../shared/nativeChannels.ts';
@@ -47,14 +48,15 @@ const TAURI_IPC_ORIGINS = ['ipc:', 'http://ipc.localhost'];
 
 const argv = process.argv;
 const isBench = argv.includes(BENCH_FLAG);
+// #489: the smoke run drives the real page from inside it (smokeRun.ts), as on Electron.
+const isSmoke = argv.includes(SMOKE_FLAG);
 const origins = new Set([...trustedOrigins(), TAURI_APP_ORIGIN]);
 const bootOptions: BootOptions = {
     outDir: OUT_DIR,
     argv,
     origins,
     isDevelopment: false,
-    // The smoke run drives the window with executeJavaScript: it moves into the renderer in R11.
-    isSmoke: false,
+    isSmoke,
     isBench,
     extensionHostPath: path.join(OUT_DIR, 'extensionHost', 'index.cjs'),
     // #485: the Rust core answers the workspace and terminal channels and owns the ptys.
@@ -123,7 +125,7 @@ const migrationHost: SecretsMigrationHost = {
 
 /** The core opens the window in the language decided last time (src-tauri/src/locale.rs): keep it current. */
 function rememberLocale(locale: Locale): void {
-    if (!cacheDir || isBench) {
+    if (!cacheDir || isBench || isSmoke) {
         return;
     }
     const file = path.join(cacheDir, 'startup-locale');
@@ -139,9 +141,6 @@ function rememberLocale(locale: Locale): void {
 }
 
 async function main(): Promise<void> {
-    if (argv.includes(SMOKE_FLAG)) {
-        log.warn('The smoke run is not yet on Tauri (R11): starting a normal session.');
-    }
     useRealNodeRuntime();
     const peer = connect();
     // #485: the core keeps a copy of each window's folder for the channels it answers.
@@ -155,7 +154,7 @@ async function main(): Promise<void> {
     const [loadedUrl] = await Promise.all([win.attach(csp), initTauriHost()]);
     // #488: before any vault is read (startServices), the Electron build's sealed secrets move to the
     // keyring once; not in a benchmark or smoke run, which the core does not migrate either.
-    const secretsNotice: SecretsNotice | null = isBench || argv.includes(SMOKE_FLAG) ? null : await migrateSecrets(app.getPath('userData'), migrationHost, (message) => log.warn(message));
+    const secretsNotice: SecretsNotice | null = isBench || isSmoke ? null : await migrateSecrets(app.getPath('userData'), migrationHost, (message) => log.warn(message));
     app.on('will-quit', stopServices);
     app.on('window-all-closed', () => app.quit());
 
@@ -175,6 +174,10 @@ async function main(): Promise<void> {
     log.info(`Window loaded from ${win.webContents.getURL()} (Tauri).`);
     // The shared boot is typed against the seam's Electron types; tauriHost implements the subset it uses.
     await afterFirstWindow(win as unknown as BrowserWindow, services, bootOptions);
+    if (isSmoke) {
+        await runTauriSmoke(win, services, origins, argv);
+        return;
+    }
     if (secretsNotice) {
         // Asked once (the marker records it): which keys to enter again, and why.
         void dialog.showMessageBox(win, secretsNoticeBox(secretsNotice)).catch((error: unknown) => log.warn(`The saved-keys message was not shown: ${String(error)}`));

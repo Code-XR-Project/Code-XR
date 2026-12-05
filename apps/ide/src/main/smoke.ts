@@ -106,9 +106,15 @@ const RENDERER_PROBE = `(async () => {
     const title = document.title;
     const welcomeRendered = !!document.querySelector('[data-testid="welcome"][data-ready="true"]');
     let evalBlocked = false;
+    // Violation events are queued: wait for the eval check's own report (WebKit can deliver it
+    // well after 200 ms on a loaded machine, #489), so from here on any violation is the app's.
+    const ownReport = new Promise((r) => {
+        const seen = () => { document.removeEventListener('securitypolicyviolation', seen); r(true); };
+        document.addEventListener('securitypolicyviolation', seen);
+        setTimeout(() => { document.removeEventListener('securitypolicyviolation', seen); r(false); }, 3000);
+    });
     try { eval('1'); } catch { evalBlocked = true; }
-    // Violation events are queued: let the eval check's own report go by first,
-    // so from here on any violation is the app's.
+    if (evalBlocked) { await ownReport; }
     await new Promise((r) => setTimeout(r, 200));
     const cspViolations = [];
     document.addEventListener('securitypolicyviolation', (e) => cspViolations.push(e.violatedDirective + ' ' + (e.blockedURI || 'inline') + ' at ' + (e.sourceFile || '?') + ':' + e.lineNumber));
@@ -607,7 +613,8 @@ export async function runSmoke(win: BrowserWindow, expectedOrigins: ReadonlySet<
     }
 
     // Try to leave the app from inside the page, then check where it is.
-    await contents.executeJavaScript(`location.href = 'https://example.com/'; true`).catch(() => undefined);
+    // One expression, not statements: on Tauri the script is wrapped as an expression (shared/webviewEval.ts).
+    await contents.executeJavaScript(`(location.href = 'https://example.com/', true)`).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const origin = originOf(contents.getURL());
     const navigationBlocked = origin !== null && (expectedOrigins.has(origin) || origin === APP_ORIGIN);

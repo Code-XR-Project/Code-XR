@@ -31,6 +31,7 @@ mod recent;
 mod scene;
 mod search;
 mod sidecar;
+mod smoke;
 mod terminal;
 mod watcher;
 mod webviews;
@@ -193,8 +194,10 @@ fn main() {
         eprintln!("[codexr-ide] The scene bridge is missing ({}): {error}", out.join("sceneBridge").display());
         String::new()
     });
-    // A benchmark run may start while an IDE is open, as on Electron.
-    let single_instance = !args.iter().any(|arg| arg == "--codexr-bench");
+    // A benchmark or smoke run may start while an IDE is open, as on Electron.
+    let bench = args.iter().any(|arg| arg == "--codexr-bench");
+    let smoke = args.iter().any(|arg| arg == smoke::SMOKE_FLAG);
+    let single_instance = !bench && !smoke;
     let sidecar = Arc::new(Sidecar::new());
     let shell = Arc::new(host::Shell::new(out.clone(), bridge, scene_bridge));
 
@@ -275,11 +278,11 @@ fn main() {
                 trace("setup");
                 // #485: the workspace and terminal channels, answered by the core (native.rs).
                 let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
-                app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, args.iter().any(|arg| arg == "--codexr-bench"))));
+                app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, bench, smoke)));
                 // #488: what the Electron build left in the profile, moved once (before the sidecar
-                // can ask about it); never in a benchmark run (or a smoke run, until it moves here
-                // in R11), as on Electron.
-                let migrate = !args.iter().any(|arg| arg == "--codexr-bench" || arg == "--codexr-smoke");
+                // can ask about it); never in a benchmark or smoke run, as on Electron (the smoke
+                // run checks it, #489).
+                let migrate = !bench && !smoke;
                 app.manage(Arc::new(migration::Migration::start(&native::user_data_dir(), migrate)));
                 // The sidecar boots while the window's web processes start and the page
                 // loads: its policy and its IPC answers are awaited, never failed (host.rs,
@@ -288,7 +291,6 @@ fn main() {
                 // The switch is the webview's alone: the sidecar's children (terminals) do not inherit it.
                 let unset = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
                 sidecar.start(app.handle().clone(), &out, &args, cache_dir.as_deref(), &unset)?;
-                let bench = args.iter().any(|arg| arg == "--codexr-bench");
                 let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
                 eprintln!("[codexr-ide] Opening the main window on {url}");
                 host::open_main_window(app.handle(), &shell, &sidecar, url)?;

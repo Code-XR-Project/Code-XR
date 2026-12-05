@@ -20,6 +20,7 @@
  *   to press, where the webview exposes WebXR and a headset is there.
  */
 import { SCENE_BRIDGE_INTERNALS, SCENE_EVAL_REPLY, toSceneEditorTarget, type SceneBridgeMessage } from '../shared/sceneBridge.ts';
+import { jsonSafe } from '../shared/webviewEval.ts';
 
 interface TauriInternals {
     invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -37,18 +38,6 @@ interface AScene extends HTMLElement {
 type XrOffer = 'offered' | 'unsupported' | 'no-scene';
 
 const OVERLAY_ID = 'codexr-ide-enter-xr';
-
-/** Something JSON can carry back (the answer of an IDE script). */
-function jsonSafe(value: unknown): unknown {
-    if (value === undefined) {
-        return null;
-    }
-    try {
-        return JSON.parse(JSON.stringify(value)) as unknown;
-    } catch {
-        return String(value);
-    }
-}
 
 function overlayButton(scene: AScene): HTMLElement {
     const box = document.createElement('div');

@@ -4,6 +4,8 @@
  * the editor, optionally at a line. Shared by the scene preload, the main
  * process and the tests; pure.
  */
+import { isEvalId, replyingEvalScript } from './webviewEval.ts';
+
 export const SCENE_OPEN_IN_EDITOR_CHANNEL = 'codexr:scene:open-in-editor';
 
 export interface SceneEditorTarget {
@@ -48,8 +50,6 @@ export const SCENE_EVAL_REPLY = '__codexrSceneReply';
 /** The scene bridge's own calls the IDE runs in the scene (`offerEnterXr`). */
 export const SCENE_BRIDGE_INTERNALS = '__codexrScene';
 
-const EVAL_ID = /^[0-9a-f-]{16,64}$/;
-
 /** The message if `value` is a well-formed one, else null. */
 export function toSceneBridgeMessage(value: unknown): SceneBridgeMessage | null {
     if (typeof value !== 'object' || value === null) {
@@ -60,7 +60,7 @@ export function toSceneBridgeMessage(value: unknown): SceneBridgeMessage | null 
         const target = toSceneEditorTarget(record['target']);
         return target ? { type: 'open-in-editor', target } : null;
     }
-    if (record['type'] === 'eval-result' && typeof record['id'] === 'string' && EVAL_ID.test(record['id']) && typeof record['ok'] === 'boolean') {
+    if (record['type'] === 'eval-result' && isEvalId(record['id']) && typeof record['ok'] === 'boolean') {
         return { type: 'eval-result', id: record['id'], ok: record['ok'], value: record['value'] ?? null };
     }
     return null;
@@ -72,16 +72,5 @@ export function toSceneBridgeMessage(value: unknown): SceneBridgeMessage | null 
  * `code` is the IDE's own, never the page's.
  */
 export function sceneEvalScript(id: string, code: string): string {
-    if (!EVAL_ID.test(id)) {
-        throw new Error(`Not an evaluation id: ${id}`);
-    }
-    return [
-        '(() => {',
-        `const reply = window.${SCENE_EVAL_REPLY};`,
-        'if (typeof reply !== "function") { return; }',
-        'let result;',
-        `try { result = Promise.resolve((${code})); } catch (error) { result = Promise.reject(error); }`,
-        `result.then((value) => reply(${JSON.stringify(id)}, true, value), (error) => reply(${JSON.stringify(id)}, false, String(error && error.message || error)));`,
-        '})()',
-    ].join('\n');
+    return replyingEvalScript(SCENE_EVAL_REPLY, id, code);
 }

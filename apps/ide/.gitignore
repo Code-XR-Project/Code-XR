@@ -1,0 +1,9 @@
+# Already ignored by the repository's .gitignore files. Repeated here because the
+# IDE reads only the opened folder's root .gitignore (search, quick open): the smoke
+# runs open apps/ide, and without these lines its Search probe walks the Rust build
+# (src-tauri/target, gigabytes after cargo test and clippy) and times out (#489).
+/node_modules/
+/out/
+/release/
+/src-tauri/target/
+/src-tauri/gen/

@@ -49,6 +49,8 @@ export interface ProbeOptions {
     readonly hostEntry: string;
     /** Node flags for the host process (type stripping when it runs from source). */
     readonly execArgv?: readonly string[];
+    /** The Node that runs the host (the Tauri sidecar's, #489); this process's when absent. */
+    readonly execPath?: string;
     /** A folder the host sees as the open workspace; a throw-away one when absent. */
     readonly workspaceFolder?: string;
     readonly timeoutMs?: number;
@@ -125,6 +127,7 @@ async function runHost(
     let activation: HostActivationEvent | null = null;
     const child = fork(options.hostEntry, [], {
         execArgv: [...(options.execArgv ?? [])],
+        ...(options.execPath ? { execPath: options.execPath } : {}),
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         serialization: 'advanced',
     });

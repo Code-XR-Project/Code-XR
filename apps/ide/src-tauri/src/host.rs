@@ -238,6 +238,10 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
         },
         "migration.electronSecretKey" => migration::electron_secret_key(&crate::native::user_data_dir()),
         "menu.set" => crate::menu::set(app, params),
+        // #489: scripts the sidecar runs in an app page (the smoke run), the result line, the smoke run's native probe.
+        "webview.eval" => crate::smoke::evaluate(app, params),
+        "stdout.line" => crate::smoke::write_result_line(params),
+        "smoke.native" => crate::smoke::native_probe(app, params),
         "app.exit" => {
             let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
             sidecar.begin_exit();
@@ -329,6 +333,10 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         .visible(spec.show && !HIDE_UNTIL_LOADED)
         // window.codexr, before the page's own scripts (src/bridge, built to out/bridge/index.js).
         .initialization_script(shell.bridge.clone())
+        // #489: a smoke run's pages keep their storage in memory, so every run starts from an empty
+        // localStorage (no tab session or layout of an earlier run restored over the probes) and
+        // the person's own webview profile is never written.
+        .incognito(crate::smoke::is_smoke_run())
         // #487: the page's own drag and drop (tabs between groups, the explorer), as on Electron.
         // Tauri's file-drop handler is on by default and, on Windows, takes every drag from
         // WebView2, so HTML5 drag and drop never reaches the page; the IDE uses none of its events.

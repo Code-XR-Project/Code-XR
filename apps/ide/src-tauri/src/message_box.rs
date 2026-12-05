@@ -103,6 +103,13 @@ impl MessageBox {
     }
 }
 
+/// Whether this OS's dialog can be drawn here, without drawing one (the smoke run, #489):
+/// GTK is initialized (Linux), comctl32 v6 gives `TaskDialogIndirect` (Windows), AppKit is
+/// linked (macOS).
+pub fn native_ready() -> bool {
+    platform::ready()
+}
+
 /// Shows the message box over `parent` (or on its own) and waits for the answer.
 /// Called off the main thread (the sidecar's request threads); the dialog runs on it.
 pub fn show(app: &AppHandle, parent: Option<Window>, spec: MessageBox) -> Result<Answer, String> {
@@ -125,6 +132,10 @@ mod platform {
     /// GTK reads `_` as a mnemonic marker in button labels: a literal one is doubled.
     fn button_label(label: &str) -> String {
         label.replace('_', "__")
+    }
+
+    pub fn ready() -> bool {
+        gtk::is_initialized()
     }
 
     pub fn show(parent: Option<Window>, spec: MessageBox, answer: Sender<Answer>) {
@@ -216,6 +227,10 @@ mod platform {
         }
     }
 
+    pub fn ready() -> bool {
+        task_dialog_indirect().is_some()
+    }
+
     pub fn show(parent: Option<Window>, spec: MessageBox, answer: Sender<Answer>) {
         let fallback = Answer { response: spec.cancel_id, checked: spec.checked };
         let Some(task_dialog) = task_dialog_indirect() else {
@@ -275,6 +290,11 @@ mod platform {
 
     use super::{Answer, Kind, MessageBox};
 
+    /// NSAlert is AppKit's, which the app links: nothing to look up.
+    pub fn ready() -> bool {
+        true
+    }
+
     pub fn show(_parent: Option<Window>, spec: MessageBox, answer: Sender<Answer>) {
         let fallback = Answer { response: spec.cancel_id, checked: spec.checked };
         let Some(mtm) = MainThreadMarker::new() else {
@@ -326,6 +346,10 @@ mod platform {
     use tauri::Window;
 
     use super::{Answer, MessageBox};
+
+    pub fn ready() -> bool {
+        false
+    }
 
     pub fn show(_parent: Option<Window>, spec: MessageBox, answer: Sender<Answer>) {
         let _ = answer.send(Answer { response: spec.cancel_id, checked: spec.checked });

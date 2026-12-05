@@ -45,6 +45,7 @@
     "ide:build": "npm run build --workspace=code-xr-ide",
     "ide:start": "npm run start --workspace=code-xr-ide",
     "ide:smoke": "npm run smoke --workspace=code-xr-ide",
+    "ide:smoke:tauri": "npm run smoke:tauri --workspace=code-xr-ide",
     "ide:test": "npm run test --workspace=code-xr-ide"
   },
   "overrides": {

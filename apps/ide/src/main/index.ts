@@ -9,7 +9,7 @@ import { withLocale } from './displayLanguage.ts';
 import { getLocale } from '../shared/i18n/i18n.ts';
 import { runSmoke, SMOKE_FLAG, SMOKE_RESULT_PREFIX } from './smoke.ts';
 import { BENCH_FLAG, benchUrl } from './bench.ts';
-import { probeProgramInput } from './smokeProgramInput.ts';
+import { probeProgramInput, withProgramInput } from './smokeProgramInput.ts';
 import { APP_ORIGIN, trustedOrigins } from './security.ts';
 import { log } from './log.ts';
 import { appIconPath } from './appIcon.ts';
@@ -77,8 +77,7 @@ async function start(): Promise<void> {
     if (isSmoke) {
         const smoke = await runSmoke(win, origins);
         const programInput = await probeProgramInput(services.terminals, win.webContents, app.getPath('temp'));
-        const inputFailures = programInput.filter((run) => !run.answered && !(run.name === 'node-in-ide' && process.platform === 'win32')).map((run) => `typing did not reach a program run in a terminal (${run.name}): ${JSON.stringify(run)}`);
-        const result = { ...smoke, ok: smoke.ok && inputFailures.length === 0, failures: [...smoke.failures, ...inputFailures], programInput };
+        const result = withProgramInput(smoke, programInput);
         process.stdout.write(`${SMOKE_RESULT_PREFIX}${JSON.stringify(result)}\n`);
         await services.terminals.killAll();
         await services.languageServers.stopAll();

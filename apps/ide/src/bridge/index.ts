@@ -11,13 +11,18 @@
  *   core forwards to the Node sidecar, where the same allow-list and trusted
  *   origin check as on Electron (`isTrustedIpcCall`) decide;
  * - events arrive on one Tauri channel registered with `codexr_events`, as
- *   `{ channel, payload }`, in order.
+ *   `{ channel, payload }`, in order;
+ * - `__codexrEvalReply(id, ok, value)` answers a script the IDE ran in this
+ *   page (`webContents.executeJavaScript` in the sidecar, shared/webviewEval.ts:
+ *   a Tauri webview's `eval` returns nothing). The smoke run (#489) drives the
+ *   window this way, as Electron's main process does.
  *
  * Values cross JSON through src/shared/jsonCodec.ts (bytes, `undefined`).
  */
 import type { Unsubscribe } from '../shared/api.ts';
 import { createCodexrApi, type IpcAdapter } from '../preload/codexrApi.ts';
 import { decodeValue, encodeArgs } from '../shared/jsonCodec.ts';
+import { WEBVIEW_EVAL_REPLY, WEBVIEW_EVAL_RESULT_CHANNEL, jsonSafe } from '../shared/webviewEval.ts';
 
 interface TauriInternals {
     invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -119,6 +124,20 @@ function install(): void {
             };
         },
     };
+
+    // #489: the answer of a script the IDE ran here; the sidecar accepts only ids it is waiting for, from this window.
+    Object.defineProperty(window, WEBVIEW_EVAL_REPLY, {
+        value: (id: unknown, ok: unknown, value: unknown): void => {
+            if (typeof id === 'string' && typeof ok === 'boolean') {
+                tauriInvoke('codexr_ipc', { channel: WEBVIEW_EVAL_RESULT_CHANNEL, args: encodeArgs([{ id, ok, value: jsonSafe(value) }]) }).catch((error: unknown) => {
+                    originalError('[codexr] The IDE refused an evaluation result.', error);
+                });
+            }
+        },
+        writable: false,
+        configurable: false,
+        enumerable: false,
+    });
 
     Object.defineProperty(window, 'codexr', {
         value: createCodexrApi(ipc),

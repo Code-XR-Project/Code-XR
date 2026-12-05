@@ -138,9 +138,17 @@ export function createNativeTerminalHost(): TerminalHost {
         addCustomProfile: answeredByCore,
         removeCustomProfile: answeredByCore,
         create: answeredByCore,
-        input: answeredByCore,
-        resize: answeredByCore,
-        kill: answeredByCore,
+        // The renderer types, resizes and kills through the core directly; these are this side's own calls
+        // on a window's terminal (the smoke run types into a program it started, #489), sent the same way.
+        input(contents, id, data) {
+            void coreRequest('terminal.input', { window: labelOf(contents), id, data }).catch((error: unknown) => log.warn(`Typing into terminal ${String(id)} failed: ${String(error)}`));
+        },
+        resize(contents, id, cols, rows) {
+            void coreRequest('terminal.resize', { window: labelOf(contents), id, cols, rows }).catch(() => undefined);
+        },
+        kill(contents, id) {
+            void coreRequest('terminal.kill', { window: labelOf(contents), id }).catch(() => undefined);
+        },
         async runCommand(contents, command, cwd, cols, rows, hooks) {
             const profile = await defaultProfile();
             const spawned = await spawnInCore({ window: labelOf(contents), file: profile.path, args: shellInvocation(profile.path, command), profile, env: null, cwd, cols, rows });

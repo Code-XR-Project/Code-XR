@@ -11,6 +11,7 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && node scripts/start.mjs",
     "smoke": "node scripts/build.mjs && node scripts/smoke.mjs",
+    "smoke:tauri": "node scripts/tauri.mjs build && node scripts/smoke.mjs --tauri",
     "tauri:build": "node scripts/tauri.mjs build",
     "tauri:start": "node scripts/tauri.mjs start",
     "tauri:run": "node scripts/tauri.mjs run",
@@ -19,6 +20,7 @@
     "lint": "node ../../node_modules/eslint/bin/eslint.js src test scripts eslint.config.mjs --max-warnings 0",
     "test:unit": "node --import ./scripts/testCoreAlias.mjs --test --experimental-strip-types \"test/**/*.test.ts\"",
     "compat": "node --experimental-strip-types --no-warnings scripts/extensionCompat.mjs",
+    "compat:tauri": "node --experimental-strip-types --no-warnings scripts/extensionCompat.mjs --built",
     "test": "npm run typecheck && npm run lint && npm run test:unit"
   },
   "engines": {

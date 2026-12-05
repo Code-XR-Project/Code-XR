@@ -123,8 +123,9 @@ fn arg(args: &[Value], index: usize) -> &Value {
 }
 
 impl Native {
-    /// `bench`: a benchmark run records no recent folder, as on Electron.
-    pub fn new(app: AppHandle, unset: Vec<&'static str>, bench: bool) -> Self {
+    /// `bench`: a benchmark run records no recent folder, as on Electron. `smoke`: nor does a
+    /// smoke run, whose terminal profiles are in memory too (Electron's `memoryStore`, #489).
+    pub fn new(app: AppHandle, unset: Vec<&'static str>, bench: bool, smoke: bool) -> Self {
         let events = app.clone();
         let sink = Arc::new(move |owner: Option<&str>, notify: bool, event: Event| {
             let sidecar = events.state::<Arc<Sidecar>>();
@@ -143,9 +144,9 @@ impl Native {
         Self {
             folders: Mutex::new(HashMap::new()),
             terminals: Arc::new(Terminals::new(sink)),
-            profiles: ProfileRegistry::new(SettingsFile::open(Some(user_data_dir().join("terminal-settings.json")))),
+            profiles: ProfileRegistry::new(SettingsFile::open((!smoke).then(|| user_data_dir().join("terminal-settings.json")))),
             searches: Arc::new(Searches::default()),
-            recent: RecentFolders::open((!bench).then(|| user_data_dir().join("recent-folders.json"))),
+            recent: RecentFolders::open((!bench && !smoke).then(|| user_data_dir().join("recent-folders.json"))),
             unset,
         }
     }
