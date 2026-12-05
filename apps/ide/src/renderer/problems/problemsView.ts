@@ -35,6 +35,8 @@ export interface ProblemsView {
     focusFilter(): void;
     /** #178: shows the panel filtered to these words (a lens's function). */
     filterTo(text: string): void;
+    /** #522: every problem the panel holds (editor, metric and task problems), unfiltered: what `@problems` sends. */
+    all(): readonly Problem[];
 }
 
 export interface ProblemsHooks {
@@ -292,5 +294,6 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
             host.show('problems');
             render();
         },
+        all: () => [...editorProblems, ...metricProblems, ...[...taskProblems.values()].flat()],
     };
 }

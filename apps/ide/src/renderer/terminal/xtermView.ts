@@ -28,6 +28,8 @@ export interface XtermView {
     setFontSize(size: number): void;
     /** The selected text, or '' (#286: the find widget starts from it). */
     selection(): string;
+    /** #522: the last `maxLines` lines of the scrollback as text (for `@terminal`). */
+    recentText(maxLines: number): string;
     /**
      * #286: finds `term` in the scrollback and selects the next (or previous)
      * match; `incremental` keeps the current match while it still matches
@@ -254,6 +256,23 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
         },
         get rows() { return term.rows; },
         selection: () => term.getSelection(),
+        recentText(maxLines: number): string {
+            const buffer = term.buffer.active;
+            const lines: string[] = [];
+            for (let row = Math.max(0, buffer.length - maxLines); row < buffer.length; row += 1) {
+                const line = buffer.getLine(row);
+                if (!line) {
+                    continue;
+                }
+                const text = line.translateToString(true);
+                if (line.isWrapped && lines.length > 0) {
+                    lines[lines.length - 1] += text;
+                } else {
+                    lines.push(text);
+                }
+            }
+            return lines.join('\n');
+        },
         find(text, findOptions, direction, incremental = false): void {
             if (disposed) {
                 return;

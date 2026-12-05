@@ -291,7 +291,7 @@ interface FakeAgentLog {
 }
 
 /** A tiny ACP agent: its behaviour is chosen by the prompt's first word. */
-function fakeAgent(log: FakeAgentLog) {
+function fakeAgent(log: FakeAgentLog, options: { image?: boolean } = {}) {
     let client: AgentContext | null = null;
     const update = (sessionId: string, value: unknown): Promise<void> => (client as AgentContext).notify(methods.client.session.update, { sessionId, update: value as never });
     return agent({ name: 'fake' })
@@ -302,7 +302,7 @@ function fakeAgent(log: FakeAgentLog) {
             log.clientCapabilities = params.clientCapabilities;
             return {
             protocolVersion: 1,
-            agentCapabilities: { loadSession: false, promptCapabilities: { embeddedContext: true } },
+            agentCapabilities: { loadSession: false, promptCapabilities: { embeddedContext: true, ...(options.image ? { image: true } : {}) } },
             authMethods: [{ id: 'login', name: 'Log in', type: 'terminal', args: ['--login'] }],
             } as never;
         })
@@ -403,7 +403,7 @@ function fakeAgent(log: FakeAgentLog) {
         });
 }
 
-async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl'] } = {}) {
+async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary'] } = {}) {
     const root = path.join(base, name, 'project');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');
@@ -434,7 +434,9 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
             await fs.promises.writeFile(file, content);
         },
         openTerminal: () => Promise.reject(new Error('no terminal in tests')),
-        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log), handlers),
+        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log, { image: options.image === true }), handlers),
+        ...(options.contextSources ? { contextSources: options.contextSources } : {}),
+        ...(options.promptLibrary ? { promptLibrary: options.promptLibrary } : {}),
         ...(options.changes
             ? {
                 review: options.changes,
@@ -707,6 +709,84 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(log.prompts.length, 0);
         await assert.rejects(service.create(window, 'builtin:p1'), /Agents view/);
         await assert.rejects(service.get(window, '../x'), /Invalid chat/);
+        await service.stopAll();
+    });
+});
+
+describe('Context mentions, images and the prompt library in a chat (#522, #528)', () => {
+    const sources: NonNullable<AgentSessionServiceOptions['contextSources']> = {
+        hotspots: () => Promise.resolve('1. src/b.ts: maxComplexity=27'),
+        metrics: (_root, file) => Promise.resolve(`${file}: codeLines=3`),
+        diff: () => Promise.resolve('diff --git a/a.txt b/a.txt'),
+    };
+    const PNG = 'iVBORw0KGgo=';
+
+    it('resolves mentions (chips and typed) into capped context blocks and labels them on the message', async () => {
+        const { service, window, ref, log } = await setup('mentions', { contextSources: sources });
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'hello, look at @diff', [
+            { kind: 'context', context: 'hotspots' },
+            { kind: 'context', context: 'metrics', path: 'src\\a.ts' },
+            { kind: 'context', context: 'terminal', text: '\u001b[31mFAIL\u001b[0m' },
+        ]);
+        const blocks = log.prompts[0] as { type: string; text?: string }[];
+        assert.equal(blocks[0]?.text, 'hello, look at @diff');
+        assert.deepEqual(blocks.slice(1).map((block) => block.text), [
+            '<context source="@hotspots">\n1. src/b.ts: maxComplexity=27\n</context>',
+            '<context source="@metrics:src/a.ts">\nsrc/a.ts: codeLines=3\n</context>',
+            '<context source="@terminal">\nFAIL\n</context>',
+            '<context source="@diff">\ndiff --git a/a.txt b/a.txt\n</context>',
+        ]);
+        const user = (await service.get(window, created.id)).items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.deepEqual(user.attachments, ['@hotspots', '@metrics:src/a.ts', '@terminal', '@diff']);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'context', context: 'metrics', path: '../out.ts' }]), /Invalid context attachment/);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'context', context: 'nope' }]), /Invalid context attachment/);
+        await service.stopAll();
+    });
+
+    it('refuses images when the agent does not advertise promptCapabilities.image', async () => {
+        const { service, window, ref, log } = await setup('no-images');
+        const created = await service.create(window, ref);
+        await waitFor(() => log.clientCapabilities !== undefined, 'the agent to start');
+        await service.prompt(window, created.id, 'hello', []);
+        assert.equal((await service.get(window, created.id)).promptImages, false);
+        await assert.rejects(service.prompt(window, created.id, 'hello', [{ kind: 'image', mimeType: 'image/png', data: PNG }]), /does not accept images/);
+        assert.equal(log.prompts.length, 1);
+        await service.stopAll();
+    });
+
+    it('sends images to an agent that accepts them, checked, with their thumbnails on the message', async () => {
+        const { service, window, ref, log } = await setup('images', { image: true });
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'hello', [{ kind: 'image', mimeType: 'image/png', data: PNG, name: 'shot.png', thumbnail: 'data:image/jpeg;base64,AAAA' }]);
+        const state = await service.get(window, created.id);
+        assert.equal(state.promptImages, true);
+        assert.deepEqual((log.prompts[0] as { type: string }[]).map((block) => block.type), ['text', 'image']);
+        const user = state.items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.deepEqual(user.images, [{ name: 'shot.png', thumbnail: 'data:image/jpeg;base64,AAAA' }]);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'image', mimeType: 'image/svg+xml', data: PNG }]), /Only PNG, JPEG/);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'image', mimeType: 'image/png', data: 'A'.repeat(7_000_004) }]), /larger than 5 MB/);
+        await service.stopAll();
+    });
+
+    it('lists the prompt library and expands a command before it is sent, keeping the typed text in the transcript', async () => {
+        const { service, window, ref, log, root } = await setup('library', { contextSources: sources });
+        fs.mkdirSync(path.join(root, '.codexr', 'prompts'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.codexr', 'prompts', 'fix.md'), '---\nname: fix\ndescription: Fix the selection\n---\nFix {{selection}} using {{hotspots}}');
+        const created = await service.create(window, ref);
+        const listed = await service.listPrompts(window, created.id);
+        assert.deepEqual(listed.map((prompt) => `${prompt.name}:${prompt.source}`), ['fix:project', 'xr-refactor-hotspot:builtin', 'xr-review-turn:builtin']);
+        assert.deepEqual(listed[0]?.placeholders, ['selection', 'hotspots']);
+        await service.prompt(window, created.id, '/fix quickly', [{ kind: 'selection', path: 'a.txt', startLine: 1, endLine: 1, text: 'one', inline: true }]);
+        const sent = log.prompts[0] as { type: string; text?: string }[];
+        assert.equal(sent.length, 1, 'the inline selection only fills the placeholder');
+        assert.equal(sent[0]?.text, 'Fix a.txt (lines 1-1):\n```\none\n``` using 1. src/b.ts: maxComplexity=27\n\nquickly');
+        const user = (await service.get(window, created.id)).items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.equal(user.text, '/fix quickly');
+        assert.equal(user.attachments, undefined);
         await service.stopAll();
     });
 });

@@ -290,7 +290,11 @@ export interface EditReviewResult {
 /** Context attached to a message (A6). The main process reads files itself; only the selection's text crosses. */
 export type ChatAttachment =
     | { readonly kind: 'file'; readonly path: string }
-    | { readonly kind: 'selection'; readonly path: string; readonly startLine: number; readonly endLine: number; readonly text: string };
+    | { readonly kind: 'selection'; readonly path: string; readonly startLine: number; readonly endLine: number; readonly text: string }
+    /** #522: an analysis-aware mention chip of the agent-first composer (`@hotspots`, `@metrics:<file>`...). */
+    | { readonly kind: 'context'; readonly context: 'hotspots' | 'problems' | 'diff' | 'terminal' | 'metrics'; readonly path?: string }
+    /** #522: a pasted or dropped image of the agent-first composer (base64) and its small thumbnail (a data URL). */
+    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name: string; readonly thumbnail: string };
 
 /** Main -> renderer events of the agent hub; api.ts merges them into IPC_EVENTS. */
 export const AGENT_IPC_EVENTS = {

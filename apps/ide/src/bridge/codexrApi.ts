@@ -105,6 +105,7 @@ export function createCodexrApi(ipc: IpcAdapter): CodeXRApi {
             rename: (sessionId: string, title: string) => ipc.invoke(AGENT_SESSION_CHANNELS.rename, sessionId, title),
             remove: (sessionId: string, options?: { readonly removeWorktree?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.remove, sessionId, { removeWorktree: options?.removeWorktree === true }),
             markRead: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.markRead, sessionId),
+            listPrompts: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.listPrompts, sessionId),
             watchInXr: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.watchInXr, sessionId),
             // AF5/AF6: review and checkpoints; paths are workspace-relative and checked in main.
             changes: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.changes, sessionId),

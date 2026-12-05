@@ -1,4 +1,6 @@
 import type { ChatAttachment } from '../../shared/agents.ts';
+import { contextMentionSuggestions, metricsFileQuery, type ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
+import { t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
 
 /**
@@ -14,6 +16,14 @@ export interface AttachmentSources {
     /** The selection in the active editor, if any. */
     activeSelection(): ChatAttachment | null;
     onStatus(message: string): void;
+    /** #522: also offer the analysis-aware mentions (`@hotspots`, `@problems`, `@diff`, `@terminal`, `@metrics:<file>`). */
+    readonly contextMentions?: boolean;
+    /** #528: the active editor's file (workspace path), for the prompt library's `{{file}}`. */
+    activeFile?(): string | null;
+    /** #522: the Problems panel as text (`formatProblems`), for `@problems` and `{{problems}}`. */
+    problems?(): string;
+    /** #522: the active terminal's recent output, for `@terminal`. */
+    terminalOutput?(): string;
 }
 
 export interface AttachmentBar {
@@ -32,8 +42,34 @@ const MAX_SUGGESTIONS = 8;
 const SELECTION = '@selection';
 const PAPERCLIP = 'M8 12l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l7-7';
 
+const METRICS_PREFIX = '@metrics:';
+
 export function labelOf(item: ChatAttachment): string {
-    return item.kind === 'file' ? item.path : `${item.path}:${item.startLine}-${item.endLine}`;
+    switch (item.kind) {
+        case 'file':
+            return item.path;
+        case 'selection':
+            return `${item.path}:${item.startLine}-${item.endLine}`;
+        case 'context':
+            return item.context === 'metrics' ? `${METRICS_PREFIX}${item.path ?? ''}` : `@${item.context}`;
+        case 'image':
+            return item.name;
+    }
+}
+
+/** #522: a popup row's text: the special entries are described, files are their paths. */
+function suggestionText(value: string): string {
+    if (value === SELECTION) {
+        return '@selection (the editor selection)';
+    }
+    if (value.startsWith(METRICS_PREFIX) && value.length > METRICS_PREFIX.length) {
+        return t('chat.mention.metricsFile', { file: value.slice(METRICS_PREFIX.length) });
+    }
+    if (value.startsWith('@')) {
+        const kind = value.slice(1).replace(/:$/, '') as ContextMentionKind;
+        return t(`chat.mention.${kind}`);
+    }
+    return value;
 }
 
 export function createAttachmentBar(input: HTMLTextAreaElement, sources: AttachmentSources): AttachmentBar {
@@ -57,7 +93,8 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
                 renderChips();
                 input.focus();
             });
-            return el('span', { className: 'chat-chip', attrs: { title: labelOf(item) } }, [el('span', { className: 'chat-chip-label', text: labelOf(item) }), remove]);
+            const thumbnail = item.kind === 'image' ? [el('img', { className: 'chat-chip-thumb', attrs: { src: item.thumbnail, alt: t('chat.image.alt', { name: item.name }) } })] : [];
+            return el('span', { className: item.kind === 'image' ? 'chat-chip is-image' : 'chat-chip', attrs: { title: labelOf(item) } }, [...thumbnail, el('span', { className: 'chat-chip-label', text: labelOf(item) }), remove]);
         }));
     };
     const add = (item: ChatAttachment): void => {
@@ -88,7 +125,7 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
     };
     const renderPopup = (): void => {
         popup.replaceChildren(...suggestions.map((value, index) => {
-            const row = el('li', { className: 'chat-mention-row', text: value === SELECTION ? '@selection (the editor selection)' : value, attrs: { role: 'option', id: `chat-mention-${index}`, 'aria-selected': String(index === selected) } });
+            const row = el('li', { className: 'chat-mention-row', text: suggestionText(value), attrs: { role: 'option', id: `chat-mention-${index}`, 'aria-selected': String(index === selected) } });
             row.addEventListener('mousedown', (event) => {
                 event.preventDefault();
                 pick(index);
@@ -117,10 +154,17 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
                 }
             }
         }
-        const query = mention.query.toLowerCase();
+        const metricsQuery = sources.contextMentions ? metricsFileQuery(mention.query) : null;
+        const query = (metricsQuery ?? mention.query).toLowerCase();
         const matches = (files ?? []).filter((file) => file.toLowerCase().includes(query))
             .sort((a, b) => Number(!a.toLowerCase().split('/').pop()?.startsWith(query)) - Number(!b.toLowerCase().split('/').pop()?.startsWith(query)) || a.length - b.length);
-        suggestions = [...(SELECTION.slice(1).startsWith(query) ? [SELECTION] : []), ...matches].slice(0, MAX_SUGGESTIONS);
+        if (metricsQuery !== null) {
+            // #522: `@metrics:` then the file, chosen from the same list.
+            suggestions = matches.map((file) => `${METRICS_PREFIX}${file}`).slice(0, MAX_SUGGESTIONS);
+        } else {
+            const contexts = sources.contextMentions ? contextMentionSuggestions(query).map((kind) => (kind === 'metrics' ? METRICS_PREFIX : `@${kind}`)) : [];
+            suggestions = [...(SELECTION.slice(1).startsWith(query) ? [SELECTION] : []), ...contexts, ...matches].slice(0, MAX_SUGGESTIONS);
+        }
         selected = 0;
         renderPopup();
     };
@@ -132,10 +176,23 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
             return;
         }
         const end = input.selectionStart;
+        if (value === METRICS_PREFIX) {
+            // #522: keeps `@metrics:` in the box and lists the files to choose from.
+            input.value = `${input.value.slice(0, mention.start)}${METRICS_PREFIX}${input.value.slice(end)}`;
+            const caret = mention.start + METRICS_PREFIX.length;
+            input.setSelectionRange(caret, caret);
+            input.focus();
+            void update();
+            return;
+        }
         input.value = `${input.value.slice(0, mention.start)}${input.value.slice(end)}`;
         input.setSelectionRange(mention.start, mention.start);
         if (value === SELECTION) {
             addSelection();
+        } else if (value.startsWith(METRICS_PREFIX)) {
+            add({ kind: 'context', context: 'metrics', path: value.slice(METRICS_PREFIX.length) });
+        } else if (value.startsWith('@')) {
+            add({ kind: 'context', context: value.slice(1) as ContextMentionKind });
         } else {
             add({ kind: 'file', path: value });
         }

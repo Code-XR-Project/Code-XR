@@ -36,6 +36,7 @@ import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
 import { createProblemsView } from './problems/problemsView.ts';
+import { formatProblems } from '@codexr/core/agent-prompts/contextMentions';
 import { metricProblems, type FunctionMetricsSnapshot, type MetricThresholds, type Problem } from '../shared/problems.ts';
 import type { EditorGroup } from './editor/editorGroup.ts';
 import type { CustomEditorInput } from './editor/customEditor.ts';
@@ -1360,6 +1361,10 @@ const agentWorkbench = installAgentWorkbench({
             return selection ? { kind: 'selection', ...selection } : null;
         },
         onStatus: (message) => workbench.setStatus(message),
+        // #522/#528: what @problems, @terminal and the prompt library's {{file}} / {{problems}} send.
+        activeFile: () => editors?.activeModel()?.path ?? null,
+        problems: () => formatProblems(problemsView.all()),
+        terminalOutput: () => terminal.recentOutput(),
     },
     instructions: {
         listFiles: async () => (await api.workspace.listFiles()).files,

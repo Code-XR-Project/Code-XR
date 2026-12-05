@@ -249,6 +249,13 @@
 .af-send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .af-send[data-action='stop'] svg { fill: currentColor; }
 .af-slash-name { font-family: var(--font-mono); }
+/* #528: a library prompt among the agent's commands. */
+.af-slash-badge { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--fs-xs); }
+/* #522: images of a message: a thumbnail in the composer's chip and on the sent message. */
+.chat-chip.is-image { gap: 4px; padding-left: 2px; }
+.chat-chip-thumb { width: 20px; height: 20px; object-fit: cover; border-radius: var(--radius-sm); }
+.af-user-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.af-user-image { max-width: 96px; max-height: 96px; border: 1px solid var(--line); border-radius: var(--radius-sm); object-fit: contain; }
 
 /* ---- Project instructions (AF11) ---- */
 .af-instr-list { list-style: none; margin: 0; padding: 0 4px; }
