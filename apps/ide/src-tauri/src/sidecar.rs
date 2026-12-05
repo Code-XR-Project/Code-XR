@@ -80,11 +80,6 @@ pub struct Sidecar {
     pub events: Events,
 }
 
-/// The Node to run the sidecar on: `CODEXR_NODE`, else `node` from PATH (R12 bundles one as externalBin).
-fn node_command() -> String {
-    std::env::var("CODEXR_NODE").unwrap_or_else(|_| "node".to_string())
-}
-
 impl Sidecar {
     pub fn new() -> Self {
         Self {
@@ -111,22 +106,37 @@ impl Sidecar {
     }
 
     /// Starts `node out/sidecar/index.cjs <args>` (or `CODEXR_SIDECAR`) and the threads that serve it.
+    /// The Node is the layout's (install.rs): `CODEXR_NODE`, the installed IDE's own, else `node` from PATH.
+    /// An installed IDE tells the sidecar its resource folder (`CODEXR_RESOURCES`): the extension's
+    /// core reads the Python backend, the templates and the scene libraries from there.
     /// `cache_dir` is the app's cache folder: V8's compile cache of the sidecar lives
     /// there (NODE_COMPILE_CACHE, about 45 ms of its start-up once warm) and the
     /// sidecar keeps its last display language beside it (locale.rs). `unset` are
     /// variables the core set for its webview only.
-    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, out: &Path, args: &[String], cache_dir: Option<&Path>, unset: &[&str]) -> Result<(), String> {
+    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, layout: &crate::install::Layout, args: &[String], cache_dir: Option<&Path>, unset: &[&str]) -> Result<(), String> {
         let script = std::env::var_os("CODEXR_SIDECAR")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| out.join("sidecar").join("index.cjs"));
+            .unwrap_or_else(|| layout.out.join("sidecar").join("index.cjs"));
         if !script.is_file() {
             return Err(format!("The sidecar is missing ({}): run `npm run tauri:build` first.", script.display()));
         }
-        let node = node_command();
-        let mut command = Command::new(&node);
+        let node = layout.node.display().to_string();
+        let mut command = Command::new(&layout.node);
         command.arg(&script).args(args).env("CODEXR_TAURI", "1");
+        match &layout.packaged {
+            Some(resources) => command.env("CODEXR_RESOURCES", resources),
+            None => command.env_remove("CODEXR_RESOURCES"),
+        };
         for name in unset {
             command.env_remove(name);
+        }
+        // The core is a GUI program on Windows (main.rs): without this the sidecar, a console
+        // program, would open a console window of its own. Its children hide theirs (windowsHide).
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
         }
         if let Some(dir) = cache_dir {
             // The sidecar takes both out of its environment before starting any child.

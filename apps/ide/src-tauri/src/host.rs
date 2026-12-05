@@ -29,6 +29,8 @@ use crate::webviews;
 /// What the shell knows beside the sidecar: where the build is, the bridge scripts, the CSP, the scenes.
 pub struct Shell {
     out: PathBuf,
+    /// The extension's package: its icon (install.rs).
+    install_root: PathBuf,
     bridge: String,
     /// The scene view's initialization script (src/sceneBridge), empty when it was not built.
     scene_bridge: String,
@@ -52,9 +54,10 @@ const SHOW_ANYWAY_AFTER: Duration = Duration::from_secs(10);
 const CSP_WAIT: Duration = Duration::from_secs(60);
 
 impl Shell {
-    pub fn new(out: PathBuf, bridge: String, scene_bridge: String) -> Self {
+    pub fn new(out: PathBuf, install_root: PathBuf, bridge: String, scene_bridge: String) -> Self {
         Self {
             out,
+            install_root,
             bridge,
             scene_bridge,
             scenes: Scenes::default(),
@@ -119,7 +122,7 @@ fn window_of(app: &AppHandle, params: &Value) -> Result<Window, String> {
 
 /// The Code-XR logo, the file the extension uses as its icon (as Electron's window.ts does).
 fn window_icon(shell: &Shell) -> Option<Image<'static>> {
-    let file = shell.out.join("..").join("..").join("vscode-extension").join("resources").join("icon.png");
+    let file = shell.install_root.join("resources").join("icon.png");
     Image::from_path(file).ok()
 }
 

@@ -13,10 +13,16 @@
 //! Extensions' webviews (#484) are served on the `codexr-webview` scheme
 //! (webviews.rs) on Linux and macOS, by the sidecar on loopback on Windows.
 
+// R12 (#490): a release build is a GUI program on Windows, as Electron's was: started from the
+// Start menu it opens no console window. Its standard handles still reach a parent that passes
+// pipes (the smoke run and the benchmark read the result lines from stdout).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod assets;
 mod collation;
 mod host;
 mod ignore_rules;
+mod install;
 mod jsregex;
 mod locale;
 mod menu;
@@ -37,7 +43,6 @@ mod watcher;
 mod webviews;
 mod workspace;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -56,13 +61,6 @@ pub fn trace(message: impl std::fmt::Display) {
         let elapsed = STARTED.get().map(|started| started.elapsed().as_millis()).unwrap_or(0);
         eprintln!("[codexr-ide] +{elapsed} ms {message}");
     }
-}
-
-/// Where the IDE's build output is: `CODEXR_IDE_OUT`, or apps/ide/out next to this crate (unpackaged; R12 packages it).
-fn out_dir() -> PathBuf {
-    std::env::var_os("CODEXR_IDE_OUT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out"))
 }
 
 /// A `window.codexr` call: forwarded to the sidecar, which checks the channel
@@ -181,7 +179,10 @@ fn main() {
     let _ = STARTED.set(std::time::Instant::now());
     let set_dmabuf_switch = software_rendering_defaults();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let out = out_dir();
+    let context = tauri::generate_context!();
+    // R12 (#490): the source tree, or the resource folder of an installed IDE (install.rs).
+    let layout = install::resolve(context.package_info());
+    let out = layout.out.clone();
     let bridge = match std::fs::read_to_string(out.join("bridge").join("index.js")) {
         Ok(script) => script,
         Err(error) => {
@@ -199,7 +200,7 @@ fn main() {
     let smoke = args.iter().any(|arg| arg == smoke::SMOKE_FLAG);
     let single_instance = !bench && !smoke;
     let sidecar = Arc::new(Sidecar::new());
-    let shell = Arc::new(host::Shell::new(out.clone(), bridge, scene_bridge));
+    let shell = Arc::new(host::Shell::new(out.clone(), layout.install_root.clone(), bridge, scene_bridge));
 
     trace("main");
     let mut builder = tauri::Builder::default();
@@ -273,7 +274,7 @@ fn main() {
         .setup({
             let sidecar = sidecar.clone();
             let shell = shell.clone();
-            let out = out.clone();
+            let layout = layout.clone();
             move |app| {
                 trace("setup");
                 // #485: the workspace and terminal channels, answered by the core (native.rs).
@@ -290,14 +291,14 @@ fn main() {
                 let cache_dir = app.path().app_cache_dir().ok();
                 // The switch is the webview's alone: the sidecar's children (terminals) do not inherit it.
                 let unset = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
-                sidecar.start(app.handle().clone(), &out, &args, cache_dir.as_deref(), &unset)?;
+                sidecar.start(app.handle().clone(), &layout, &args, cache_dir.as_deref(), &unset)?;
                 let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
                 eprintln!("[codexr-ide] Opening the main window on {url}");
                 host::open_main_window(app.handle(), &shell, &sidecar, url)?;
                 Ok(())
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the Code-XR IDE");
     trace("built");
 

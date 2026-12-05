@@ -79,7 +79,10 @@ export function notYetOnTauri(feature: string, story: string): void {
 
 // -- Paths and app identity -------------------------------------------------------
 
-/** out/sidecar/index.cjs lives in apps/ide (unpackaged; packaging is R12). Read lazily: the bundle is CommonJS. */
+/**
+ * The folder holding out/ and package.json: apps/ide unpackaged, the installed IDE's
+ * `app` folder (R12 #490, the layout of scripts/tauriBundle.mjs). Read lazily: the bundle is CommonJS.
+ */
 function appPath(): string {
     return path.resolve(__dirname, '..', '..');
 }
@@ -108,7 +111,8 @@ function readVersion(): string {
 type PathName = 'userData' | 'appData' | 'temp' | 'home' | 'logs' | 'sessionData';
 
 class TauriApp extends EventEmitter {
-    readonly isPackaged = false;
+    /** An installed IDE: the core hands its resource folder over (CODEXR_RESOURCES, src-tauri/src/install.rs). */
+    readonly isPackaged = Boolean(process.env['CODEXR_RESOURCES']);
     readonly commandLine = { hasSwitch: (_name: string): boolean => false, appendSwitch: (): void => {} };
     readonly dock = undefined;
     private version: string | null = null;

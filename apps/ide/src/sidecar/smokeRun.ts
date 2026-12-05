@@ -6,6 +6,10 @@ import { answerVsixDialogs, evaluateVsix, VSIX_PROBE, VSIX_RESULT_PREFIX, vsixAr
 import type { BootedServices } from '../main/boot.ts';
 import type { BrowserWindow, WebContents } from '../main/host/desktop.ts';
 import { log } from '../main/log.ts';
+import { installRootFor } from '../main/installRoot.ts';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
 /**
  * The smoke run on the Tauri build (R11 #489). The same probes as Electron's
@@ -33,9 +37,53 @@ export interface NativeProbe {
     readonly migration: { readonly marker: unknown; readonly markerWritten: boolean; readonly localStorageScript: boolean };
 }
 
+/**
+ * What the sidecar runs on and finds (R12 #490): smoke.mjs --installed checks that an
+ * installed IDE runs on the Node it ships and finds the resources it ships.
+ */
+export interface RuntimeProbe {
+    readonly node: string;
+    readonly version: string;
+    readonly packaged: boolean;
+    /** The installed IDE's resource folder (CODEXR_RESOURCES), null unpackaged. */
+    readonly resources: string | null;
+    readonly installRoot: string;
+    /** The entries of INSTALLED_ENTRIES missing under installRoot. */
+    readonly missing: readonly string[];
+    /** Whether the TypeScript language server and tsserver resolve from the app folder. */
+    readonly typescriptServer: boolean;
+}
+
+/** What the extension's core and the sidecar read from the install root (electron-builder's extraResources). */
+export const INSTALLED_ENTRIES = ['dist/code_analysis', 'templates', 'examples', 'resources/icon.png', 'test/vendor/scene-libraries'];
+
+export function probeRuntime(): RuntimeProbe {
+    // appIcon.ts's installRoot(), from the same inputs (it imports the desktop seam, which the tests cannot).
+    const root = installRootFor(app.isPackaged, process.env['CODEXR_RESOURCES'] || undefined, __dirname);
+    let typescriptServer = false;
+    try {
+        const appRequire = createRequire(path.join(app.getAppPath(), 'package.json'));
+        appRequire.resolve('typescript-language-server/lib/cli.mjs');
+        appRequire.resolve('typescript/lib/tsserver.js');
+        typescriptServer = true;
+    } catch {
+        typescriptServer = false;
+    }
+    return {
+        node: process.execPath,
+        version: process.version,
+        packaged: app.isPackaged,
+        resources: process.env['CODEXR_RESOURCES'] || null,
+        installRoot: root,
+        missing: INSTALLED_ENTRIES.filter((entry) => !fs.existsSync(path.join(root, entry))),
+        typescriptServer,
+    };
+}
+
 export interface TauriSmokeResult extends SmokeRunResult {
     readonly shell: 'tauri';
     readonly native: NativeProbe | null;
+    readonly runtime: RuntimeProbe;
 }
 
 /** Pure: what the native probe must show. */
@@ -97,7 +145,7 @@ export async function runTauriSmoke(win: TauriBrowserWindow, services: BootedSer
         })) as NativeProbe | null;
         const combined = withProgramInput(smoke, programInput);
         const nativeFailures = evaluateNativeProbe(native);
-        const result: TauriSmokeResult = { ...combined, ok: combined.ok && nativeFailures.length === 0, failures: [...combined.failures, ...nativeFailures], shell: 'tauri', native };
+        const result: TauriSmokeResult = { ...combined, ok: combined.ok && nativeFailures.length === 0, failures: [...combined.failures, ...nativeFailures], shell: 'tauri', native, runtime: probeRuntime() };
         ok = result.ok;
         line = `${SMOKE_RESULT_PREFIX}${JSON.stringify(result)}`;
     }

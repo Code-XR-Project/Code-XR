@@ -5,8 +5,9 @@
 //   node scripts/tauri.mjs start [-- args]  build, then run the Tauri app (args go to the app, e.g. --folder=)
 //   node scripts/tauri.mjs run [-- args]    run the last build
 //
-// The Rust core starts the sidecar on CODEXR_NODE (default: the Node running
-// this script); packaging a Node runtime as externalBin is R12.
+// Unpackaged, the Rust core starts the sidecar on CODEXR_NODE (default here: the
+// Node running this script). The installers (scripts/tauriBundle.mjs, R12 #490)
+// ship a pinned Node, which an installed IDE finds in its resource folder.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +29,7 @@ function cargoCommand() {
 // tauri-build wants an RGBA icon (and a .ico on Windows) for the binary; they
 // are generated here, git-ignored, so no binary is committed. The window shows
 // the real Code-XR logo, loaded at run time (src-tauri/src/host.rs). The
-// installers' icons come with packaging (R12).
+// installers' icons are made from build-resources/icon.png (scripts/tauriBundle.mjs).
 
 function crc32(buffer) {
     let crc = -1;
@@ -105,7 +106,8 @@ function assertOneTauriHost(bundle) {
     }
 }
 
-export async function buildTauri() {
+/** `cargo: false` stops before the Rust core: the bundler compiles it (scripts/tauriBundle.mjs). */
+export async function buildTauri({ cargo: compile = true } = {}) {
     // The web build is the Electron one (renderer, extension host, MCP, local agent...).
     const web = spawnSync(process.execPath, [path.join(IDE_ROOT, 'scripts', 'build.mjs')], { stdio: 'inherit' });
     if (web.status !== 0) {
@@ -116,6 +118,9 @@ export async function buildTauri() {
     await build(bridgeConfig());
     await build(sceneBridgeConfig());
     writeIcons();
+    if (!compile) {
+        return;
+    }
     const locked = fs.existsSync(path.join(TAURI_DIR, 'Cargo.lock')) ? ['--locked'] : [];
     const cargo = spawnSync(cargoCommand(), ['build', '--release', ...locked], { cwd: TAURI_DIR, stdio: 'inherit' });
     if (cargo.status !== 0) {

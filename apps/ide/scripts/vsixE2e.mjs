@@ -13,6 +13,8 @@
 // WebDriver on macOS), so the smoke run does it from inside the page:
 // `--codexr-smoke --codexr-smoke-vsix=<file>` answers the same two dialogs, installs, and
 // prints one CODEXR_VSIX_RESULT line (src/main/vsixProbe.ts, src/sidecar/smokeRun.ts).
+// R12 (#490): add --installed with an installed IDE's binary to leave CODEXR_NODE out, so the
+// extension host runs on the Node the installer ships.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,6 +23,7 @@ import { IDE_ROOT } from './viteConfigs.mjs';
 import { electronBinary, launchFlags } from './electronBinary.mjs';
 
 const tauri = process.argv.includes('--tauri');
+const installed = tauri && process.argv.includes('--installed');
 const positional = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
 const vsix = positional[0] ? path.resolve(positional[0]) : '';
 if (!vsix || !fs.existsSync(vsix)) {
@@ -30,6 +33,17 @@ if (!vsix || !fs.existsSync(vsix)) {
 
 if (tauri) {
     process.exit(await runOnTauri(positional[1] ? path.resolve(positional[1]) : path.join(IDE_ROOT, 'src-tauri', 'target', 'release', process.platform === 'win32' ? 'codexr-ide.exe' : 'codexr-ide')));
+}
+
+function tauriEnv(profile) {
+    if (installed) {
+        const env = { ...process.env, CODEXR_USER_DATA: profile };
+        delete env.CODEXR_NODE;
+        delete env.CODEXR_IDE_OUT;
+        delete env.CODEXR_SIDECAR;
+        return env;
+    }
+    return { ...process.env, CODEXR_NODE: process.env.CODEXR_NODE || process.execPath, CODEXR_USER_DATA: profile };
 }
 
 /** The Tauri build: a smoke run with the package, its verdict read from stdout. */
@@ -45,7 +59,7 @@ async function runOnTauri(binary) {
     fs.writeFileSync(path.join(folder, 'main.py'), 'def add(a, b):\n    return a + b\n');
     const child = spawn(binary, ['--codexr-smoke', `--codexr-smoke-vsix=${vsix}`, `--folder=${folder}`], {
         stdio: ['ignore', 'pipe', 'inherit'],
-        env: { ...process.env, CODEXR_NODE: process.env.CODEXR_NODE || process.execPath, CODEXR_USER_DATA: profile },
+        env: tauriEnv(profile),
     });
     let stdout = '';
     child.stdout.on('data', (chunk) => {
