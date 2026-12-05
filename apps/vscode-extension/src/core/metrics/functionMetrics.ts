@@ -3,10 +3,12 @@
  * IDE (its Problems panel, CodeLens and complexity strip, #173 and #178) and
  * the VS Code extension (the same warnings as diagnostics, the same lenses).
  *
- * Pure on purpose: no `vscode`, no Node, no imports at all, because the IDE
+ * Pure on purpose: no `vscode`, no Node, no runtime imports, because the IDE
  * also loads it in its sandboxed renderer. Each app keeps only a thin
  * adapter that runs the backend's `functions` mode and draws the result.
  */
+
+import type { FunctionDelta } from './functionMetricsDelta';
 
 export type ProblemSeverity = 'error' | 'warning' | 'info';
 
@@ -50,6 +52,12 @@ export interface FunctionMetricsSnapshot {
     /** The folder they describe (absolute). */
     readonly root: string;
     readonly files: readonly FileFunctionMetrics[];
+    /**
+     * #520: the functions the last agent turn changed (`FunctionDelta` of
+     * functionMetricsDelta.ts), attached by a host until the person keeps or
+     * undoes the turn's files; the lenses quote their change.
+     */
+    readonly turnDeltas?: readonly FunctionDelta[];
 }
 
 /** A limit of 0 turns that check off. */
@@ -161,17 +169,28 @@ export function complexityBand(complexity: number): ComplexityBand {
     return complexity > 25 ? 'critical' : complexity > 10 ? 'high' : 'normal';
 }
 
-/** #178: the lens over a function, "CCN 7 · NLOC 42 · 3 params", each value over its limit marked. */
-export function metricLensTitle(fn: FunctionMetric, thresholds: MetricThresholds): { readonly title: string; readonly over: boolean } {
-    const part = (label: string, value: number, limit: number, unit = ''): { text: string; over: boolean } => {
+/**
+ * #178: the lens over a function, "CCN 7 · NLOC 42 · 3 params", each value over its limit marked.
+ * #520: with a `baseline` (the function before the last agent turn, or 'new'
+ * when the turn added it) each value the turn moved says by how much:
+ * "CCN 13 (+4 this turn)".
+ */
+export function metricLensTitle(
+    fn: FunctionMetric,
+    thresholds: MetricThresholds,
+    baseline?: { readonly complexity: number; readonly lineCount: number; readonly parameters: number } | 'new' | null,
+): { readonly title: string; readonly over: boolean } {
+    const part = (label: string, value: number, limit: number, was: number | undefined, unit = ''): { text: string; over: boolean } => {
         const over = limit > 0 && value > limit;
-        return { text: `${label}${value}${unit}${over ? ` > ${limit}` : ''}`, over };
+        const moved = was !== undefined && was !== value ? ` (${value > was ? '+' : ''}${value - was} this turn)` : '';
+        return { text: `${label}${value}${unit}${moved}${over ? ` > ${limit}` : ''}`, over };
     };
+    const before = baseline && baseline !== 'new' ? baseline : undefined;
     const parts = [
-        part('CCN ', fn.complexity, thresholds.complexity),
-        part('NLOC ', fn.lineCount, thresholds.lines),
-        part('', fn.parameters, thresholds.parameters, fn.parameters === 1 ? ' param' : ' params'),
+        part('CCN ', fn.complexity, thresholds.complexity, before?.complexity),
+        part('NLOC ', fn.lineCount, thresholds.lines, before?.lineCount),
+        part('', fn.parameters, thresholds.parameters, before?.parameters, fn.parameters === 1 ? ' param' : ' params'),
     ];
     const over = parts.some((p) => p.over);
-    return { title: `${over ? '$(warning) ' : ''}${parts.map((p) => p.text).join(' · ')}`, over };
+    return { title: `${over ? '$(warning) ' : ''}${parts.map((p) => p.text).join(' · ')}${baseline === 'new' ? ' · new this turn' : ''}`, over };
 }
