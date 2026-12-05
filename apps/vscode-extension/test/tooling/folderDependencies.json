@@ -45,6 +45,7 @@
       "features/visualize-data",
       "platform"
     ],
+    "core/agent-board": [],
     "core/agent-flow": [],
     "core/agent-review": [],
     "core/agent-prompts": [
