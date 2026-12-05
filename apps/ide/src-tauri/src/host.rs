@@ -43,6 +43,8 @@ pub struct Shell {
 /// What is served while no policy can come any more (the sidecar died before sending it).
 const LOCKED_CSP: &str = "default-src 'none'";
 /// A window whose page has not loaded by then is shown anyway.
+/// Whether a window stays hidden until its page has loaded (see `build_window`).
+const HIDE_UNTIL_LOADED: bool = cfg!(target_os = "linux");
 const SHOW_ANYWAY_AFTER: Duration = Duration::from_secs(10);
 /// How long a request of the page waits for the sidecar's policy.
 const CSP_WAIT: Duration = Duration::from_secs(60);
@@ -307,11 +309,13 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         .title(spec.title)
         .inner_size(spec.width, spec.height)
         .min_inner_size(spec.min_width, spec.min_height)
-        // Shown once the page loaded, as Electron's window waits for ready-to-show
-        // (src/main/window.ts). It also spares WebKitGTK a blocking wait: a visible
-        // view painted before its web process is up stalls the UI thread for up to
-        // 500 ms (DidUpdateBackingStoreState), measured in the container.
-        .visible(false)
+        // On Linux, shown once the page loaded, as Electron's window waits for ready-to-show
+        // (src/main/window.ts): it spares WebKitGTK a blocking wait, as a visible view painted
+        // before its web process is up stalls the UI thread for up to 500 ms
+        // (DidUpdateBackingStoreState), measured in the container. Elsewhere it is shown at
+        // once: WKWebView and WebView2 treat a page loading in a hidden window as in the
+        // background (timers throttled), and neither has that stall.
+        .visible(spec.show && !HIDE_UNTIL_LOADED)
         // window.codexr, before the page's own scripts (src/bridge, built to out/bridge/index.js).
         .initialization_script(shell.bridge.clone())
         // Navigation stays inside the app; everything else is refused, as on Electron (hardening.ts).
@@ -354,6 +358,9 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     let window = builder.build().map_err(|error| error.to_string())?;
     crate::trace(format_args!("built window {}", spec.label));
     let _ = window.set_min_size(Some(LogicalSize::new(spec.min_width, spec.min_height)));
+    if show && !HIDE_UNTIL_LOADED {
+        let _ = window.set_focus();
+    }
     if show {
         // Never left invisible: a page that has not loaded by now is shown as it is.
         std::thread::spawn(move || {
