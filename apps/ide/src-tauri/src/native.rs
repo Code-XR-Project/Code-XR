@@ -107,6 +107,10 @@ impl IpcGate {
         self.opened.notify_all();
     }
 
+    pub fn is_open(&self) -> bool {
+        *self.open.lock().unwrap()
+    }
+
     /// Returns once the gate is open, or after `timeout`; whether it is open.
     pub fn wait(&self, timeout: Duration) -> bool {
         let open = self.open.lock().unwrap();
@@ -197,6 +201,11 @@ impl Native {
     /// It comes after the `host.workspace.set` of the folder the window opened with (both run in order on the reader).
     pub fn open_ipc(&self) {
         self.ipc.open();
+    }
+
+    /// #506: whether the sidecar got as far as opening IPC (its start-up is over).
+    pub fn ipc_is_open(&self) -> bool {
+        self.ipc.is_open()
     }
 
     /// #499: waits (on a blocking thread) until the sidecar opened IPC. The page loads while the sidecar boots
