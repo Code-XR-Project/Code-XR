@@ -106,9 +106,15 @@ function treeOf(rootPid, preexisting) {
         children.set(p.ppid, [...(children.get(p.ppid) ?? []), p]);
     }
     const tree = [];
+    // Visited by pid: Windows reuses pids, so a stale parent id can close a cycle.
+    const seen = new Set();
     const queue = table.filter((p) => p.pid === rootPid);
     while (queue.length > 0) {
         const p = queue.shift();
+        if (seen.has(p.pid)) {
+            continue;
+        }
+        seen.add(p.pid);
         tree.push(p);
         queue.push(...(children.get(p.pid) ?? []));
     }
