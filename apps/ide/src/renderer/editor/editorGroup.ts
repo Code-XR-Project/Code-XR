@@ -3,7 +3,7 @@ import { el, fileIcon, icon } from '../dom.ts';
 import { followSystemTheme, monaco } from './monaco.ts';
 import { startupMarkFrame, startupMarkOnce } from '../startup/startupMarks.ts';
 import { languageName, type EditorStatusState, type EndOfLine, type Indentation, type LanguageInfo } from './editorStatusModel.ts';
-import { settingOf, type SettingValues } from '../../shared/settings.ts';
+import { ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, settingOf, type SettingValues } from '../../shared/settings.ts';
 import type { FileFunctionMetrics, FunctionDelta, FunctionMetric, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
 import type { HotspotIntent } from '../agentFirst/askAgent.ts';
 import { installMetricLens } from './metricLens.ts';
@@ -1896,6 +1896,8 @@ export function createEditorGroup(
                 bracketPairColorization: { enabled: settingOf<boolean>(snapshot, 'editor.bracketPairColorization.enabled') },
                 cursorBlinking: settingOf<'blink' | 'smooth' | 'phase' | 'expand' | 'solid'>(snapshot, 'editor.cursorBlinking'),
                 smoothScrolling: settingOf<boolean>(snapshot, 'editor.smoothScrolling'),
+                // #535 (O32): editor.accessibilitySupport.
+                accessibilitySupport: accessibilityModes(settingOf<string>(snapshot, ACCESSIBILITY_SUPPORT_SETTING)).monaco,
             } as monaco.editor.IEditorOptions;
             editorOptions = { ...editorOptions, ...options };
             for (const group of groups) {

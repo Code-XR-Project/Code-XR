@@ -72,6 +72,11 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     'editor.bracketPairColorization.enabled': { title: 'Coloración de pares de corchetes', description: 'Colorea los corchetes que se corresponden según su profundidad.' },
     'editor.cursorBlinking': { title: 'Parpadeo del cursor', description: 'Cómo parpadea el cursor.' },
     'editor.smoothScrolling': { title: 'Desplazamiento suave', description: 'Anima el desplazamiento en el editor.' },
+    'editor.accessibilitySupport': {
+        title: 'Compatibilidad con la accesibilidad',
+        description: 'Optimiza el editor y el terminal para lectores de pantalla. Automático deja que el editor detecte un lector de pantalla; el terminal solo activa su modo de lector de pantalla con Activada.',
+        optionLabels: ['Automático (detectar un lector de pantalla)', 'Activada', 'Desactivada'],
+    },
     'editor.formatOnSave': {
         title: 'Dar formato al guardar',
         description: 'Da formato al archivo al guardarlo, con el formateador de su lenguaje. Guardar nunca espera a un formateador que falla o se bloquea.',

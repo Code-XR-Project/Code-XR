@@ -157,6 +157,8 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     'view.toggleSideBar': { keys: ['CmdOrCtrl+B'], owner: 'menu' },
     'view.togglePanel': { keys: ['CmdOrCtrl+J'], owner: 'menu' },
     'view.toggleZenMode': { keys: ['CmdOrCtrl+K Z'] },
+    // #535 (O32): a chord free on every OS, in Monaco and in VS Code's defaults (Ctrl/Cmd+K Ctrl/Cmd+N is the next chat needing attention).
+    'notifications.focusLatest': { keys: ['CmdOrCtrl+K CmdOrCtrl+Shift+N'] },
     // The terminal.
     'terminal.toggle': { keys: ['Ctrl+`'], owner: 'menu' },
     'terminal.new': { keys: ['Ctrl+Shift+`'], owner: 'menu' },

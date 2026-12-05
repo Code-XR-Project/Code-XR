@@ -5,6 +5,7 @@ import { createTerminalFind } from './terminalFind.ts';
 import { createWorkspaceFileChecker, type ListDirectory } from './terminalLinks.ts';
 import type * as XtermModule from './xtermView.ts';
 import { startupMark } from '../startup/startupMarks.ts';
+import { tablistKeyTarget } from '../tablistKeyModel.ts';
 import type { XtermView } from './xtermView.ts';
 
 /**
@@ -38,6 +39,8 @@ export interface TerminalPanel {
     runTask(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
     /** #18: the terminals' font size, for the open ones and the next. */
     setFontSize(size: number): void;
+    /** #535 (O32): xterm's screen-reader mode, for the open terminals and the next. */
+    setScreenReaderMode(on: boolean): void;
     /** #286: the focus is in a terminal (or its find widget): the scope of the terminal's Ctrl+F. */
     hasFocus(): boolean;
     /** #286: opens the find widget on the active terminal. */
@@ -78,6 +81,7 @@ interface TerminalTab {
 export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'], platform: Promise<string>, hooks: TerminalPanelHooks): TerminalPanel {
     let activeId: number | null = null;
     let fontSize = 13;
+    let screenReaderMode = false;
     let loadingView: Promise<typeof XtermModule> | null = null;
     let firstOpened = false;
     /** xterm.js and its add-ons, in their own chunk: loaded once, by the first terminal or a preload. */
@@ -135,7 +139,8 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
     new ResizeObserver(scheduleFit).observe(body);
 
 
-    function activate(id: number | null): void {
+    /** `focusView` false: the tab keeps the focus (#535: arrow keys in the tab list). */
+    function activate(id: number | null, focusView = true): void {
         activeId = id;
         for (const entry of tabs.values()) {
             const selected = entry.id === id;
@@ -149,9 +154,29 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         find.setTarget(active?.view ?? null);
         if (active) {
             scheduleFit();
-            active.view.focus();
+            if (focusView) {
+                active.view.focus();
+            }
         }
     }
+
+    // #535 (O32): Left/Right/Home/End move between the terminal tabs and show the one reached.
+    tabList.addEventListener('keydown', (event) => {
+        const byTab = new Map([...tabs.values()].map((entry) => [entry.tab as Element, entry]));
+        const order = [...tabList.children].flatMap((child) => byTab.get(child) ?? []);
+        const index = order.findIndex((entry) => entry.tab === event.target);
+        if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+            return;
+        }
+        const target = tablistKeyTarget(event.key, order.length, index);
+        const entry = target === null ? undefined : order[target];
+        if (!entry) {
+            return;
+        }
+        event.preventDefault();
+        activate(entry.id, false);
+        entry.tab.focus();
+    });
 
     function uniqueTitle(base: string): string {
         const titles = new Set([...tabs.values()].map((entry) => entry.label.textContent));
@@ -240,6 +265,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         const view: XtermView = createXtermView(host, {
             platform: os,
             fontSize,
+            screenReaderMode,
             onInput: (data) => {
                 if (id !== null && !tabs.get(id)?.exited) {
                     void api.input(id, data).catch(() => undefined);
@@ -278,7 +304,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         const terminalId = id;
         const label = el('span', { className: 'tab-label' });
         const close = el('button', { className: 'tab-close', attrs: { type: 'button', 'aria-label': 'Kill terminal', title: 'Kill terminal', tabindex: '-1' } }, [icon(ICONS.close)]);
-        const tab = el('div', { className: 'terminal-tab', attrs: { role: 'tab', 'data-terminal-id': String(terminalId) } }, [icon(task === null ? ICONS.terminal : ICONS.task, 'terminal-tab-icon'), label, close]);
+        const tab = el('div', { className: 'terminal-tab', attrs: { role: 'tab', tabindex: '-1', 'aria-selected': 'false', 'data-terminal-id': String(terminalId) } }, [icon(task === null ? ICONS.terminal : ICONS.task, 'terminal-tab-icon'), label, close]);
         label.textContent = uniqueTitle(task === null ? profileName : `Task - ${task}`);
         tab.title = `${label.textContent} (double-click to rename)`;
         host.dataset['terminalId'] = String(terminalId);
@@ -463,6 +489,15 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         recentOutput(maxLines = 200): string {
             const active = activeId === null ? undefined : tabs.get(activeId);
             return active ? active.view.recentText(maxLines) : '';
+        },
+        setScreenReaderMode(on: boolean): void {
+            if (on === screenReaderMode) {
+                return;
+            }
+            screenReaderMode = on;
+            for (const entry of tabs.values()) {
+                entry.view.setScreenReaderMode(on);
+            }
         },
         setFontSize(size: number): void {
             if (size === fontSize) {
