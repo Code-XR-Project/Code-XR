@@ -95,7 +95,8 @@ describe('Scripts run in an app page on Tauri (#489)', () => {
         // The result channel is never an ipcMain handler: the renderer's allow-list does not carry it.
         assert.ok(!read('src/main/security.ts').includes(WEBVIEW_EVAL_RESULT_CHANNEL));
         // The smoke run is a smoke run on Tauri too, and no longer a normal session.
-        const sidecar = read('src/sidecar/index.ts');
+        // #499: index.ts hands the run to session.ts, loaded once the window's policy is sent.
+        const sidecar = read('src/sidecar/index.ts') + read('src/sidecar/session.ts');
         assert.ok(!sidecar.includes('not yet on Tauri (R11)'));
         assert.match(sidecar, /isSmoke,/);
     });

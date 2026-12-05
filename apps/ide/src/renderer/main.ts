@@ -81,7 +81,7 @@ import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
 /** #499: how long the window stays quiet after its first paint before the editor's and the terminal's chunks load. */
 const WARM_UP_DELAY_MS = 200;
-import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
+import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry, WorkspaceInfo } from '../shared/api.ts';
 
 startupMark('modules-evaluated');
 const root = document.getElementById('app');
@@ -619,7 +619,7 @@ function folderOpened(root: string): void {
     runView.folderOpened(root);
 }
 
-api.workspace.onDidChange((workspace) => {
+function workspaceChanged(workspace: WorkspaceInfo | null): void {
     // CI3: the folder state first, then the agent workbench, whose Get started reads it
     // (it said "Open a project folder: Next" with a folder open).
     folderIsOpen = workspace !== null;
@@ -637,6 +637,25 @@ api.workspace.onDidChange((workspace) => {
         void workspaceTrust.refresh();
     }
     showWorkspace(workspace);
+}
+// #499: the page now subscribes before the sidecar sets the start-up folder, so that folder's own
+// change event can arrive while the first `workspace:current` is still out. It says nothing that
+// answer does not (the answer waits for the folder, native.rs IpcGate), so it is dropped instead of
+// reloading every view a second time (Quick Open's file list, Git, trust: twice the work at start-up).
+let startupWorkspaceRead = false;
+api.workspace.onDidChange((workspace) => {
+    if (startupWorkspaceRead) {
+        workspaceChanged(workspace);
+        return;
+    }
+    void startupWorkspace.then(
+        (current) => {
+            if ((current?.root ?? null) !== (workspace?.root ?? null)) {
+                workspaceChanged(workspace);
+            }
+        },
+        () => workspaceChanged(workspace),
+    );
 });
 startupWorkspace.then(
     (workspace) => {
@@ -651,7 +670,10 @@ startupWorkspace.then(
         return explorer.show(workspace, startupRootListing).then(() => startupMark('explorer-shown'));
     },
     (error: unknown) => workbench.showError(`Could not read the open folder: ${String(error)}`),
-).finally(() => explorerWasListed());
+).finally(() => {
+    startupWorkspaceRead = true;
+    explorerWasListed();
+});
 
 // #165: search across the workspace, in its own side-bar view.
 const searchView = createSearchView(workbench.searchView, api.workspace, {

@@ -12,7 +12,10 @@ import { IDE_ROOT, OUT_DIR, bridgeConfig, nodeTargetConfig, rendererConfig, scen
  * connection, and every window.codexr call fails. It happened on Windows.
  */
 export function assertOneTauriHost(bundle) {
-    const copies = fs.readFileSync(bundle, 'utf8').split('No handler registered for').length - 1;
+    // #499: the sidecar is split in chunks (index.cjs and out/sidecar/assets): one copy in all of them.
+    const dir = path.dirname(bundle);
+    const chunks = [bundle, ...fs.readdirSync(path.join(dir, 'assets')).filter((name) => name.endsWith('.cjs')).map((name) => path.join(dir, 'assets', name))];
+    const copies = chunks.reduce((total, chunk) => total + fs.readFileSync(chunk, 'utf8').split('No handler registered for').length - 1, 0);
     if (copies !== 1) {
         throw new Error(`The sidecar bundle holds ${copies} copies of src/sidecar/tauriHost.ts, not one: check how src/main/host/desktop.ts reaches it.`);
     }

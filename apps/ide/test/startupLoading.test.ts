@@ -1,5 +1,6 @@
 // #499: start-up loading. The idle wait the editor's and the terminal's chunks
-// load after, and the Monaco LSP client left out of the renderer.
+// load after, the Monaco LSP client left out of the renderer, and the sidecar's
+// split (the services out of its entry chunk).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -65,5 +66,20 @@ describe('Start-up loading (#499)', () => {
                 assert.doesNotMatch(read(path.join(dir, file)), /monaco\.lsp\b|monaco-lsp-client/, file);
             }
         }
+    });
+
+    it('sends the window\'s policy before the sidecar loads its services', () => {
+        const entry = read('src/sidecar/index.ts');
+        const imports = [...entry.matchAll(/^import (?!type).* from '([^']+)';$/gm)].map((match) => match[1]);
+        for (const heavy of ['../main/boot.ts', './session.ts', './smokeRun.ts', './nativeWorkspace.ts', './nativeTerminal.ts', './profileMigration.ts']) {
+            assert.ok(!imports.includes(heavy), `${heavy} is loaded after the policy, not with the entry`);
+        }
+        assert.ok(entry.indexOf('win.attach(csp)') < entry.indexOf("import('./session.ts')"), 'the policy first');
+        // The core holds the page's calls to its own channels until the services are up (native.rs).
+        assert.match(read('src/sidecar/tauriHost.ts'), /hostNotify\('ipc\.open'\)/);
+        assert.match(read('src-tauri/src/host.rs'), /"ipc\.open" =>/);
+        assert.match(read('src-tauri/src/main.rs'), /native\.wait_for_ipc\(\);\s*\/\/ Handed on once its handler runs/);
+        // The start-up folder's own change event, which can now arrive before the page's first read, reloads nothing.
+        assert.match(read('src/renderer/main.ts'), /if \(\(current\?\.root \?\? null\) !== \(workspace\?\.root \?\? null\)\) \{\s*workspaceChanged\(workspace\);/);
     });
 });
