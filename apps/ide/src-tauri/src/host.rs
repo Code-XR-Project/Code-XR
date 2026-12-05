@@ -13,7 +13,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tauri::image::Image;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, Window, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder, Window};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -127,12 +127,7 @@ fn window_icon(shell: &Shell) -> Option<Image<'static>> {
 }
 
 pub fn show_fatal(app: &AppHandle, message: &str) {
-    app.dialog()
-        .message(message)
-        .title("Code-XR")
-        .kind(MessageDialogKind::Error)
-        .buttons(MessageDialogButtons::Ok)
-        .blocking_show();
+    app.dialog().message(message).title("Code-XR").kind(MessageDialogKind::Error).buttons(MessageDialogButtons::Ok).blocking_show();
 }
 
 /// The host requests answered on the reader thread, in the order they came: the
@@ -263,6 +258,12 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
         "app.exit" => {
             let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
             sidecar.begin_exit();
+            // #506: an exit for an error (a failed start-up, src/sidecar/index.ts) says so, with the log's path.
+            let started = app.try_state::<Arc<Native>>().is_some_and(|native| native.ipc_is_open());
+            if let Some(message) = sidecar.fatal_notice(&crate::sidecar::SidecarExit::Requested(code), started) {
+                eprintln!("[codexr-ide] The Node sidecar asked to exit with code {code}.");
+                show_fatal(app, &message);
+            }
             app.exit(code);
             Ok(Value::Null)
         }
@@ -300,7 +301,8 @@ pub fn main_window_url(locale: &str, bench: bool) -> Url {
 
 pub fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, url: Url) -> Result<(), String> {
     *shell.main_url.lock().unwrap() = Some(url.to_string());
-    let spec = WindowSpec { label: MAIN_WINDOW.into(), url, title: "Code-XR".into(), width: 1280.0, height: 800.0, min_width: 640.0, min_height: 400.0, show: true };
+    let spec =
+        WindowSpec { label: MAIN_WINDOW.into(), url, title: "Code-XR".into(), width: 1280.0, height: 800.0, min_width: 640.0, min_height: 400.0, show: true };
     build_window(app, shell, sidecar, spec)
 }
 
@@ -427,6 +429,13 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     if crate::smoke::is_smoke_run() {
         builder = builder.data_directory(crate::smoke::webview_data_dir());
     }
+    // #517: the main window's timers and tasks are never suspended or throttled when it is
+    // hidden, occluded or behind another app (WKWebView on macOS 14+; a no-op elsewhere):
+    // the editor, the terminal and the chats keep running, and the macOS start-up bench
+    // measures the IDE rather than WebKit's throttling of a window that is not key.
+    if spec.label == MAIN_WINDOW {
+        builder = builder.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    }
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
     crate::trace(format_args!("built window {}", spec.label));
@@ -457,7 +466,8 @@ fn with_filters(mut dialog: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>, 
     if let Some(filters) = params.get("filters").and_then(Value::as_array) {
         for filter in filters {
             let name = filter.get("name").and_then(Value::as_str).unwrap_or("");
-            let extensions: Vec<&str> = filter.get("extensions").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let extensions: Vec<&str> =
+                filter.get("extensions").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             if !extensions.is_empty() && !extensions.contains(&"*") {
                 dialog = dialog.add_filter(name, &extensions);
             }

@@ -30,11 +30,7 @@ pub fn environment_language(get: impl Fn(&str) -> Option<String>) -> Option<Stri
 
 pub fn initial_locale(cache_dir: Option<&Path>, bench: bool) -> String {
     let remembered = if bench { None } else { cache_dir.and_then(|dir| std::fs::read_to_string(dir.join(LOCALE_FILE)).ok()) };
-    remembered
-        .as_deref()
-        .and_then(language_of)
-        .or_else(|| environment_language(|name| std::env::var(name).ok()))
-        .unwrap_or_else(|| "en".into())
+    remembered.as_deref().and_then(language_of).or_else(|| environment_language(|name| std::env::var(name).ok())).unwrap_or_else(|| "en".into())
 }
 
 #[cfg(test)]
@@ -43,7 +39,8 @@ mod tests {
 
     #[test]
     fn reads_the_environment_like_the_sidecar() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
+        let env =
+            |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
         assert_eq!(environment_language(env(&[("LANG", "es_ES.UTF-8")])).as_deref(), Some("es"));
         assert_eq!(environment_language(env(&[("LANGUAGE", "C:es"), ("LANG", "en_US.UTF-8")])).as_deref(), Some("es"));
         assert_eq!(environment_language(env(&[("LC_ALL", "C.UTF-8")])), None);

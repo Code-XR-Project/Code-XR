@@ -190,7 +190,8 @@ fn role_item(app: &AppHandle, role: &str, label: Option<&str>, accel: Option<&st
 
 fn about_metadata(about: &Value) -> AboutMetadata<'static> {
     let owned = |key: &str| text(about, key).map(str::to_string);
-    let authors: Vec<String> = about.get("authors").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+    let authors: Vec<String> =
+        about.get("authors").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
     AboutMetadata {
         name: owned("name"),
         version: owned("version"),
@@ -209,10 +210,20 @@ fn build_items(app: &AppHandle, nodes: &[Value], about: &Value) -> Result<Vec<Bu
         let enabled = flag(node, "enabled", true);
         match text(node, "type") {
             Some("separator") => built.push(Built::Predefined(PredefinedMenuItem::separator(app).map_err(err)?)),
-            Some("normal") => built.push(plain(app, text(node, "id").ok_or("menu item without id")?, text(node, "label").unwrap_or(""), enabled, text(node, "accelerator"))?),
+            Some("normal") => {
+                built.push(plain(app, text(node, "id").ok_or("menu item without id")?, text(node, "label").unwrap_or(""), enabled, text(node, "accelerator"))?)
+            }
             Some("checkbox") => {
                 let accel = text(node, "accelerator").and_then(accelerator);
-                let item = CheckMenuItem::with_id(app, text(node, "id").ok_or("menu item without id")?, text(node, "label").unwrap_or(""), enabled, flag(node, "checked", false), accel.as_deref()).map_err(err)?;
+                let item = CheckMenuItem::with_id(
+                    app,
+                    text(node, "id").ok_or("menu item without id")?,
+                    text(node, "label").unwrap_or(""),
+                    enabled,
+                    flag(node, "checked", false),
+                    accel.as_deref(),
+                )
+                .map_err(err)?;
                 built.push(Built::Check(item));
             }
             Some("role") => {
@@ -420,7 +431,29 @@ mod tests {
 
     #[test]
     fn every_role_of_the_template_has_a_label() {
-        for role in ["undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "delete", "selectAll", "minimize", "close", "quit", "reload", "toggleDevTools", "resetZoom", "zoomIn", "zoomOut", "togglefullscreen", "startSpeaking", "stopSpeaking", "windowMenu", "help"] {
+        for role in [
+            "undo",
+            "redo",
+            "cut",
+            "copy",
+            "paste",
+            "pasteAndMatchStyle",
+            "delete",
+            "selectAll",
+            "minimize",
+            "close",
+            "quit",
+            "reload",
+            "toggleDevTools",
+            "resetZoom",
+            "zoomIn",
+            "zoomOut",
+            "togglefullscreen",
+            "startSpeaking",
+            "stopSpeaking",
+            "windowMenu",
+            "help",
+        ] {
             assert!(!role_label(role).is_empty(), "{role}");
         }
     }

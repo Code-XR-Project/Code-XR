@@ -129,7 +129,6 @@ body.is-debugging .status-bar { background: var(--status-debug); }
   min-width: 0;
   padding: 3px 0;
   border: 0;
-  outline: 0;
   background: none;
   color: var(--fg);
   font: var(--fs-sm) var(--font-mono);

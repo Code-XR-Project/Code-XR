@@ -9,7 +9,8 @@ import type { Workspace } from '../workspace/workspace.ts';
 
 /**
  * Settings storage (#18, part 2). The user's settings are one JSON file in
- * the IDE's user-data folder, read once and kept in memory; the folder's are
+ * the IDE's user-data folder, kept in memory and read again before each
+ * change (O2, #504); the folder's are
  * `.codexr/settings.json` in the open folder, read through the workspace
  * (so its path checks apply) every time they are asked for, which is how an
  * edit made in the editor takes effect. Writes keep keys this version does
@@ -78,6 +79,7 @@ function applyChange(raw: Record<string, unknown>, key: string, value: unknown):
 export class SettingsService {
     private userRaw: Record<string, unknown> = {};
     private userError: string | null = null;
+    private userWrites: Promise<void> = Promise.resolve();
     private readonly loaded: Promise<void>;
     private readonly storage: SettingsStorage;
 
@@ -119,8 +121,7 @@ export class SettingsService {
             throw new Error('Unknown setting.');
         }
         if (scope === 'user') {
-            this.userRaw = applyChange(this.userRaw, key, value);
-            await this.storage.write(formatSettingsFile(this.userRaw));
+            await this.updateUser(key, value);
         } else if (scope === 'folder') {
             if (settingDefinition(key)?.userOnly) {
                 throw new Error('This setting can only be set for the user.');
@@ -137,6 +138,26 @@ export class SettingsService {
             throw new Error('Unknown settings scope.');
         }
         return this.snapshot(workspace);
+    }
+
+    /**
+     * O2 (#504): a user-scope change starts from the file on disk (an edit made
+     * outside the IDE is kept) and refuses to write over a file that does not
+     * parse: its contents would read as {} and the rest of the user's settings
+     * would be lost. Changes run one at a time, so each sees the one before.
+     */
+    private updateUser(key: string, value: unknown): Promise<void> {
+        const run = this.userWrites.catch(() => undefined).then(async () => {
+            await this.reloadUser();
+            if (this.userError) {
+                throw new Error(`The setting was not changed: ${this.userError}. Fix settings.json and try again.`);
+            }
+            const next = applyChange(this.userRaw, key, value);
+            await this.storage.write(formatSettingsFile(next));
+            this.userRaw = next;
+        });
+        this.userWrites = run;
+        return run;
     }
 
     /** Creates the folder's settings file if needed and returns its workspace path, for the editor. */

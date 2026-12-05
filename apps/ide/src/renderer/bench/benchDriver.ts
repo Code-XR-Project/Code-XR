@@ -1,5 +1,6 @@
 import type { BenchReport, CodeXRApi } from '../../shared/api.ts';
-import { startupStep, startupTimeline } from '../startup/startupMarks.ts';
+import { startupMarkTime, startupStep, startupTimeline } from '../startup/startupMarks.ts';
+import { waitFor, type WaitHost } from './waitFor.ts';
 
 /**
  * The renderer half of a benchmark run (`--codexr-bench`, query `bench=1`).
@@ -30,7 +31,7 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     const visibility = (): string => `${document.visibilityState}${document.hasFocus() ? '+focus' : ''}`;
     const visibleAtStart = visibility();
     const step = async (name: string, ready: () => boolean): Promise<number> => {
-        if (await waitFor(ready)) {
+        if (await waitFor(ready, STEP_TIMEOUT_MS, browserWaitHost())) {
             return performance.now();
         }
         failures.push(`${name} not ready after ${STEP_TIMEOUT_MS / 1000}s`);
@@ -57,25 +58,26 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     const timerDelayMs = await timerDelay(20);
     const ipcRoundTripMs = await meanMs(20, () => hooks.api.app.getInfo());
     const assetFetchMs = await meanMs(10, () => fetch(new URL('index.html', window.location.href)).then((response) => response.text()));
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, ipcRoundTripMs, assetFetchMs, diagnosticsMs: 0, startup };
+    // #517: when Monaco drew its first line, whatever the step's own wait added (editorGroup.ts).
+    const editorFirstViewLineMs = startupMarkTime('editor-first-view-line') ?? -1;
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, editorFirstViewLineMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, ipcRoundTripMs, assetFetchMs, diagnosticsMs: 0, startup };
     const withDiagnostics: BenchReport = { ...report, diagnosticsMs: Math.round(performance.now() - diagnosticsStarted) };
     await hooks.api.app.benchReport(withDiagnostics);
 }
 
-function waitFor(ready: () => boolean): Promise<boolean> {
-    const started = performance.now();
-    return new Promise((resolve) => {
-        const poll = (): void => {
-            if (ready()) {
-                resolve(true);
-            } else if (performance.now() - started > STEP_TIMEOUT_MS) {
-                resolve(false);
-            } else {
-                window.setTimeout(poll, 16);
-            }
-        };
-        poll();
-    });
+/** #517: the page's own wait host (bench/waitFor.ts): a MutationObserver over the whole document. */
+function browserWaitHost(): WaitHost {
+    return {
+        observe(onChange) {
+            const observer = new MutationObserver(onChange);
+            observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+            return () => observer.disconnect();
+        },
+        requestAnimationFrame: (run) => window.requestAnimationFrame(run),
+        cancelAnimationFrame: (handle) => window.cancelAnimationFrame(handle),
+        setTimeout: (run, ms) => window.setTimeout(run, ms),
+        clearTimeout: (handle) => window.clearTimeout(handle),
+    };
 }
 
 function slowestResources(): string {

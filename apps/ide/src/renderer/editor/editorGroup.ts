@@ -4,12 +4,14 @@ import { followSystemTheme, monaco } from './monaco.ts';
 import { startupMarkFrame, startupMarkOnce } from '../startup/startupMarks.ts';
 import { languageName, type EditorStatusState, type EndOfLine, type Indentation, type LanguageInfo } from './editorStatusModel.ts';
 import { settingOf, type SettingValues } from '../../shared/settings.ts';
-import type { FileFunctionMetrics, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
+import type { FileFunctionMetrics, FunctionMetric, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
+import type { HotspotIntent } from '../agentFirst/askAgent.ts';
 import { installMetricLens } from './metricLens.ts';
 import { installGitDecorations, type GitDecorationsHooks } from './gitDecorations.ts';
 import { installDebugDecorations, type DebugDecorationsHooks } from './debugDecorations.ts';
 import { installAnalysisEditorMenu, type AnalysisEditorMenuHooks } from './analysisEditorMenu.ts';
-import { createMarkdownPreview, type MarkdownPreview } from './markdownPreview.ts';
+import { lazyMarkdownPreview } from './lazyMarkdownPreview.ts';
+import type { MarkdownPreview } from './markdownPreview.ts';
 import { isMarkdownPath } from './markdownPath.ts';
 import { applyTextEdits, type FileTextEdits, type WorkspaceEditOutcome } from '../lsp/lspEdits.ts';
 import type { CustomEditorContext, CustomEditorInput, CustomEditorResolver, CustomEditorView } from './customEditor.ts';
@@ -319,6 +321,11 @@ export function createEditorGroup(
         analyzeInScene?(path: string): void;
         /** #398: the analyses of the editor's context menu ("Run Last", the "Code-XR: Analysis" submenu). */
         analysis?: Pick<AnalysisEditorMenuHooks, 'state' | 'run'>;
+        /** #514: "Ask agent" about a measured function, from its lens and the editor's context menu. */
+        askAgent?: {
+            functionAt(path: string, line: number): FunctionMetric | null;
+            ask(path: string, fn: FunctionMetric, intent?: HotspotIntent): void;
+        };
         /** #175: the files' text at HEAD and their blame, from the main process (null when Git has nothing to say). */
         git?: GitDecorationsHooks;
         /** #180: the breakpoints in the glyph margin, owned by the debugger. */
@@ -453,14 +460,25 @@ export function createEditorGroup(
     const metricLens = installMetricLens(FILE_SCHEME, {
         isStale: (model) => [...docs.values()].some((doc) => doc.model === model && isDirty(doc)),
         showProblems: (path, name) => callbacks.showFunctionProblems?.(path, name),
+        ...(callbacks.askAgent ? { askAgent: callbacks.askAgent.ask } : {}),
     });
     // #175: change markers against HEAD and the cursor line's blame.
     const gitDecorations = callbacks.git ? installGitDecorations(callbacks.git) : null;
     // #180: breakpoints and the paused line.
     const debugDecorations = callbacks.debug ? installDebugDecorations(callbacks.debug) : null;
     // #398: the analyses of the editor's context menu, on the file of the folder it shows.
+    const askAgent = callbacks.askAgent;
     const analysisMenu = callbacks.analysis ? installAnalysisEditorMenu({
         ...callbacks.analysis,
+        ...(askAgent ? {
+            askAgent: {
+                hasFunction: (path: string, line: number) => askAgent.functionAt(path, line) !== null,
+                ask: (path: string, line: number, intent: HotspotIntent) => {
+                    const fn = askAgent.functionAt(path, line);
+                    if (fn) { askAgent.ask(path, fn, intent); }
+                },
+            },
+        } : {}),
         pathOf: (uri) => {
             const key = uri.toString();
             return uri.scheme === FILE_SCHEME ? [...docs.values()].find((doc) => doc.model.uri.toString() === key)?.path ?? null : null;
@@ -1444,7 +1462,7 @@ export function createEditorGroup(
 
     /** #253: the view of a Markdown preview tab: the open file's live text, else the file on disk. */
     function markdownPreviewTab(path: string, context: CustomEditorContext): CustomEditorView {
-        const view = createMarkdownPreview({
+        const view = lazyMarkdownPreview({
             readImage: (image) => api.readImage(image),
             openExternalLink: (url) => api.openExternalLink(url),
             openFile: (target) => void openIn(current, target),
@@ -1477,7 +1495,10 @@ export function createEditorGroup(
         };
         void follow();
         return {
-            element: view.element,
+            // #518: a getter, the preview's module loads on first use (lazyMarkdownPreview.ts).
+            get element() {
+                return view.element;
+            },
             onShow: () => void follow(),
             fileChanged: () => { if (!subscription) { void follow(); } },
             dispose: () => {
@@ -1494,7 +1515,7 @@ export function createEditorGroup(
             return false;
         }
         if (!preview) {
-            preview = createMarkdownPreview({
+            preview = lazyMarkdownPreview({
                 readImage: (path) => api.readImage(path),
                 openExternalLink: (url) => api.openExternalLink(url),
                 openFile: (path) => void openIn(current, path),
@@ -1942,6 +1963,8 @@ export function createEditorGroup(
         },
         setFunctionMetrics(metricFiles: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void {
             metricLens.update(metricFiles, thresholds, enabled);
+            // #514: the "Ask agent" entry of the context menu follows the measured functions.
+            analysisMenu?.refresh();
         },
         setMetricProblems(problems: readonly Problem[]): void {
             const next = new Map<string, Problem[]>();

@@ -291,6 +291,15 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.analysisEnterXr, (event) => core.analysis.enterXr(ownerOf(event)));
     handle(IPC_CHANNELS.analysisOpenSceneInBrowser, (event) => core.analysis.openSceneInBrowser(ownerOf(event), (url) => shell.openExternal(url)));
     handle(IPC_CHANNELS.analysisHeadsetLink, (event) => core.analysis.headsetLink(ownerOf(event)));
+    // O10 (#512): the scene placeholder's Reload and Run again act on the calling window's scene only.
+    handle(IPC_CHANNELS.analysisReloadScene, (event) => core.analysis.reloadScene(ownerOf(event)));
+    handle(IPC_CHANNELS.analysisRerunScene, (event) => core.analysis.rerunScene(ownerOf(event), currentWorkspaceInfo(event.sender)?.root));
+    handle(IPC_CHANNELS.analysisSetFollowsChanges, (_event, enabled) => {
+        if (typeof enabled !== 'boolean') {
+            throw new Error('Following changes is on or off.');
+        }
+        return core.analysis.setFollowsChanges(enabled);
+    });
     // #137: the terminal. Profiles are addressed by id only; a terminal only by
     // the window that created it (TerminalService checks the owner).
     handle(IPC_CHANNELS.terminalProfiles, () => terminal.profiles());

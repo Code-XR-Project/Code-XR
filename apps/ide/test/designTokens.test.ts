@@ -84,4 +84,107 @@ describe('design tokens (visual polish V1)', () => {
         const hits = scan(/Consolas|Menlo/);
         assert.deepEqual(hits, [], report(hits));
     });
+
+    it('gives every text token 4.5:1 on every surface it is drawn on, in both themes (O13)', () => {
+        const failures: string[] = [];
+        for (const [theme, tokens] of Object.entries(themeTokens())) {
+            const pairs: Array<[string, string]> = [
+                ...TEXT_TOKENS.flatMap((text) => SURFACES.map((surface): [string, string] => [text, surface])),
+                ...FILLED_PAIRS,
+            ];
+            for (const [text, background] of pairs) {
+                const fg = tokens[text];
+                const bg = tokens[background];
+                assert.ok(fg && bg, `${theme}: ${text} or ${background} is not declared`);
+                const ratio = contrast(fg, bg);
+                if (ratio < 4.5) {
+                    failures.push(`${theme}: ${text} ${fg} on ${background} ${bg} = ${ratio.toFixed(2)}:1`);
+                }
+            }
+        }
+        assert.deepEqual(failures, [], failures.join('\n'));
+    });
+
+    it('draws a global focus-visible ring from the accent token (O13)', () => {
+        const css = withoutComments(readFileSync(join(RENDERER, 'styles.css'), 'utf8'));
+        const rule = /(^|\n)\s*(:where\(:focus-visible[^{]*\)|:focus-visible)\s*\{([^}]*)\}/.exec(css);
+        assert.ok(rule, 'no global :focus-visible rule in styles.css');
+        assert.match(rule[3] ?? '', /outline:\s*1px solid var\(--accent\)/);
+        // Monaco and xterm focus hidden textareas; a ring there would draw over the editor or terminal.
+        assert.match(rule[2] ?? '', /:not\([^)]*\.monaco-editor \*[^)]*\.xterm \*/);
+    });
+
+    it('never removes the focus outline without a replacement (O13)', () => {
+        const hits: Hit[] = [];
+        for (const file of cssFiles(RENDERER)) {
+            const css = withoutComments(readFileSync(file, 'utf8'));
+            for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+                const selector = match[1] ?? '';
+                const body = match[2] ?? '';
+                if (!/outline(-style)?:\s*(none|0)\b/.test(body)) {
+                    continue;
+                }
+                const name = selector.trim().replace(/\s+/g, ' ');
+                if (OUTLINE_ALLOWED.some((allowed) => allowed.test(name))) {
+                    continue;
+                }
+                const line = css.slice(0, match.index + match[0].indexOf(body)).split('\n').length;
+                hits.push({ file: relative(RENDERER, file), line, text: name });
+            }
+        }
+        assert.deepEqual(hits, [], report(hits));
+    });
 });
+
+/** Text roles drawn straight on the workbench surfaces. */
+const TEXT_TOKENS = ['--fg', '--muted', '--accent', '--ok', '--crit', '--warn', '--symbol'];
+/** Every surface those roles land on: frames, editor, raised cards, hovered and selected rows. */
+const SURFACES = ['--chrome', '--panel', '--editor', '--raised', '--hover', '--active'];
+/** Filled controls: their own foreground on their own fill. */
+const FILLED_PAIRS: Array<[string, string]> = [
+    ['--on-accent', '--button-bg'],
+    ['--on-accent', '--button-hover'],
+    ['--on-warn', '--warn'],
+    ['--status-fg', '--status'],
+    ['--status-fg', '--status-debug'],
+];
+
+/**
+ * Rules that may drop the outline because the element signals focus some other
+ * way, which the comment names.
+ */
+const OUTLINE_ALLOWED: RegExp[] = [
+    // Text inputs that already carry an accent border (focus is the caret plus that border).
+    /^\.tree-input$/, /^\.tab-rename$/, /^\.quick-input-field$/,
+    /^\.terminal-find-input:focus$/, /^\.keybinding-recorder:focus$/,
+    // Fields inside a wrapper that turns its border accent on :focus-within.
+    /^\.af-input:focus$/, /^\.af-option \.af-select:focus$/,
+];
+
+/** The colour tokens of each theme: the dark `:root` block, overlaid by the light media query. */
+function themeTokens(): Record<'dark' | 'light', Record<string, string>> {
+    const css = withoutComments(readFileSync(join(RENDERER, 'styles.css'), 'utf8'));
+    const blocks = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map((match) => match[1] ?? '');
+    const lightAt = css.indexOf('@media (prefers-color-scheme: light)');
+    const lightBlock = [...css.slice(lightAt).matchAll(/:root\s*\{([^}]*)\}/g)][0]?.[1];
+    assert.ok(blocks.length >= 2 && lightBlock, 'both theme blocks are found');
+    const parse = (block: string): Record<string, string> => Object.fromEntries(
+        [...block.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((match) => [match[1] ?? '', (match[2] ?? '').toLowerCase()]),
+    );
+    const dark = parse(blocks[0] ?? '');
+    return { dark, light: { ...dark, ...parse(lightBlock ?? '') } };
+}
+
+function luminance(hex: string): number {
+    const channel = (offset: number): number => {
+        const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+        return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+function contrast(a: string, b: string): number {
+    const hi = Math.max(luminance(a), luminance(b));
+    const lo = Math.min(luminance(a), luminance(b));
+    return (hi + 0.05) / (lo + 0.05);
+}

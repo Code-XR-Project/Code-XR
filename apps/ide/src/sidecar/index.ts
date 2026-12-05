@@ -9,7 +9,8 @@ import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
 import { BENCH_FLAG } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
-import { log } from '../main/log.ts';
+import { log, startLogFile } from '../main/log.ts';
+import { installCrashGuard } from './crashGuard.ts';
 
 /**
  * The Node sidecar (#482, epic #477).
@@ -27,6 +28,9 @@ import { log } from '../main/log.ts';
  * first, they kept the page waiting for Node to compile and run them, about
  * 100 ms on Linux.
  */
+
+// O1 (#503): an error nobody caught is logged (terminal, Output panel) instead of ending the app.
+installCrashGuard(process, (message, error) => log.error(message, error));
 
 // out/sidecar/index.cjs, beside out/main, out/extensionHost and out/renderer.
 const OUT_DIR = path.resolve(__dirname, '..');
@@ -78,6 +82,12 @@ function connect(): RpcPeer {
 const cacheDir = process.env['CODEXR_CACHE_DIR'] ?? null;
 delete process.env['CODEXR_CACHE_DIR'];
 delete process.env['NODE_COMPILE_CACHE'];
+// #506: the app's log folder, given by the core: the log file there is what its fatal dialog points at.
+const logDir = process.env['CODEXR_LOG_DIR'];
+delete process.env['CODEXR_LOG_DIR'];
+if (logDir) {
+    startLogFile(logDir);
+}
 
 /** #488: the profile migration's secrets step, over the core and the Tauri cipher. */
 const migrationHost: SecretsMigrationHost = {

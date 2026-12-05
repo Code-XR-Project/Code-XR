@@ -4,17 +4,19 @@
 //! Core to sidecar: `ipc.invoke` (requests), `window.event`,
 //! `app.secondInstance` (notifications). Sidecar to core: `webview.send`
 //! (notifications, delivered on the webview's event channel) and `host.<op>`
-//! (requests, answered by host.rs). The sidecar logs to stderr only; lines
-//! that start with `CODEXR_` (the benchmark's and smoke run's result lines)
-//! are passed to this process's stdout, everything else to its stderr.
+//! (requests, answered by host.rs). The sidecar logs to stderr and (#506) to a
+//! rotating `sidecar.log` in the app's log folder; lines on its stderr that
+//! start with `CODEXR_` (the benchmark's and smoke run's result lines) are
+//! passed to this process's stdout, everything else to its stderr. A sidecar
+//! that fails or dies shows a dialog naming that file (`fatal_message`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -82,6 +84,63 @@ pub struct Sidecar {
     /// The thread that runs the host requests of `host::runs_in_sequence`, started on first use.
     sequence: Mutex<Option<mpsc::Sender<Job>>>,
     pub events: Events,
+    /// #506: the sidecar's log file (`<app log dir>/sidecar.log`), named by the fatal dialog.
+    log_file: Mutex<Option<PathBuf>>,
+    /// #506: false in a benchmark or smoke run, which nobody watches: no dialog may hold it.
+    interactive: AtomicBool,
+    /// #506: the sidecar's last stderr lines that did not come from its logger (a crash before
+    /// the log file opened, Node's own fatal errors), appended to the log file if it dies.
+    stderr_tail: Arc<Mutex<VecDeque<String>>>,
+}
+
+/// How many of the sidecar's last stderr lines are kept for its log (#506).
+const STDERR_TAIL_LINES: usize = 60;
+/// The sidecar logger's prefix (src/main/log.ts): those lines are in the log file already.
+const LOGGER_PREFIX: &str = "[code-xr-ide]";
+/// The log file's name in the log folder (src/main/logFile.ts `LOG_FILE_NAME`).
+pub const LOG_FILE_NAME: &str = "sidecar.log";
+
+/// Why the sidecar ended (#506).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SidecarExit {
+    /// It asked the core to end the app (`host.app.exit`) with this code.
+    Requested(i32),
+    /// The process ended on its own (a crash, `process.exit`), with this status.
+    Unexpected(String),
+}
+
+/// #506: the message of the fatal dialog for a sidecar exit, or None when no dialog is due: a
+/// requested exit with code 0, or a run nobody watches (a benchmark or smoke run). `started`:
+/// the sidecar had opened IPC (its services were up). An installed IDE has no terminal, so the
+/// dialog names the log file; without one (no log folder) the log is in the terminal.
+pub fn fatal_message(exit: &SidecarExit, started: bool, interactive: bool, log_file: Option<&Path>) -> Option<String> {
+    if !interactive || *exit == SidecarExit::Requested(0) {
+        return None;
+    }
+    let what = match (exit, started) {
+        (SidecarExit::Requested(code), false) => format!("The Code-XR IDE could not start (exit code {code})."),
+        (SidecarExit::Requested(code), true) => format!("The Code-XR IDE stopped because of an error (exit code {code})."),
+        (SidecarExit::Unexpected(status), false) => format!("The Code-XR IDE's Node process stopped while starting ({status})."),
+        (SidecarExit::Unexpected(status), true) => format!("The Code-XR IDE's Node process stopped ({status})."),
+    };
+    let log = match log_file {
+        Some(file) => format!("Its log, to attach to a report:\n{}", file.display()),
+        None => "Its log is in the terminal that started it.".to_string(),
+    };
+    Some(format!("{what} The IDE will close.\n\n{log}"))
+}
+
+/// Appends the sidecar's last stderr lines to its log file, once it is gone (no other writer).
+fn append_stderr_tail(file: &Path, status: &str, lines: &[String]) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut out = std::fs::OpenOptions::new().create(true).append(true).open(file)?;
+    writeln!(out, "--- The Node process stopped ({status}); its last output that was not logged above: ---")?;
+    for line in lines {
+        writeln!(out, "{line}")?;
+    }
+    out.flush()
 }
 
 impl Sidecar {
@@ -95,7 +154,15 @@ impl Sidecar {
             exiting: AtomicBool::new(false),
             sequence: Mutex::new(None),
             events: Events::new(),
+            log_file: Mutex::new(None),
+            interactive: AtomicBool::new(true),
+            stderr_tail: Arc::new(Mutex::new(VecDeque::new())),
         }
+    }
+
+    /// #506: the fatal dialog's message for this exit, if one is due (`fatal_message`).
+    pub fn fatal_notice(&self, exit: &SidecarExit, started: bool) -> Option<String> {
+        fatal_message(exit, started, self.interactive.load(Ordering::SeqCst), self.log_file.lock().unwrap().as_deref())
     }
 
     pub fn is_alive(&self) -> bool {
@@ -117,11 +184,21 @@ impl Sidecar {
     /// `cache_dir` is the app's cache folder: V8's compile cache of the sidecar lives
     /// there (NODE_COMPILE_CACHE, about 45 ms of its start-up once warm) and the
     /// sidecar keeps its last display language beside it (locale.rs). `unset` are
-    /// variables the core set for its webview only.
-    pub fn start(self: &std::sync::Arc<Self>, app: AppHandle, layout: &crate::install::Layout, args: &[String], cache_dir: Option<&Path>, unset: &[&str]) -> Result<(), String> {
-        let script = std::env::var_os("CODEXR_SIDECAR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| layout.out.join("sidecar").join("index.cjs"));
+    /// variables the core set for its webview only. `log_dir` is the app's log folder: the
+    /// sidecar keeps its rotating log there (`CODEXR_LOG_DIR`, src/main/logFile.ts, #506).
+    pub fn start(
+        self: &std::sync::Arc<Self>,
+        app: AppHandle,
+        layout: &crate::install::Layout,
+        args: &[String],
+        cache_dir: Option<&Path>,
+        log_dir: Option<&Path>,
+        unset: &[&str],
+    ) -> Result<(), String> {
+        let unwatched = args.iter().any(|arg| arg == "--codexr-bench" || arg == crate::smoke::SMOKE_FLAG);
+        self.interactive.store(!unwatched, Ordering::SeqCst);
+        *self.log_file.lock().unwrap() = log_dir.map(|dir| dir.join(LOG_FILE_NAME));
+        let script = std::env::var_os("CODEXR_SIDECAR").map(std::path::PathBuf::from).unwrap_or_else(|| layout.out.join("sidecar").join("index.cjs"));
         if !script.is_file() {
             return Err(format!("The sidecar is missing ({}): run `npm run build` first.", script.display()));
         }
@@ -147,6 +224,11 @@ impl Sidecar {
             // The sidecar takes both out of its environment before starting any child.
             command.env("NODE_COMPILE_CACHE", dir.join("node-compile-cache")).env("CODEXR_CACHE_DIR", dir);
         }
+        match log_dir {
+            // Taken out of its environment at once too (src/sidecar/index.ts).
+            Some(dir) => command.env("CODEXR_LOG_DIR", dir),
+            None => command.env_remove("CODEXR_LOG_DIR"),
+        };
         let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -161,17 +243,29 @@ impl Sidecar {
         self.alive.store(true, Ordering::SeqCst);
 
         // The sidecar's logs, and the result lines harnesses read from stdout.
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if line.starts_with("CODEXR_") {
-                    let mut out = std::io::stdout().lock();
-                    let _ = writeln!(out, "{line}");
-                    let _ = out.flush();
-                } else {
-                    eprintln!("{line}");
+        let (stderr_closed, stderr_done) = mpsc::channel::<()>();
+        {
+            let tail = self.stderr_tail.clone();
+            std::thread::spawn(move || {
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                    if line.starts_with("CODEXR_") {
+                        let mut out = std::io::stdout().lock();
+                        let _ = writeln!(out, "{line}");
+                        let _ = out.flush();
+                    } else {
+                        eprintln!("{line}");
+                        if !line.starts_with(LOGGER_PREFIX) {
+                            let mut tail = tail.lock().unwrap();
+                            if tail.len() == STDERR_TAIL_LINES {
+                                tail.pop_front();
+                            }
+                            tail.push_back(line);
+                        }
+                    }
                 }
-            }
-        });
+                let _ = stderr_closed.send(());
+            });
+        }
 
         // The protocol.
         {
@@ -205,12 +299,25 @@ impl Sidecar {
                         this.died();
                         app.state::<std::sync::Arc<host::Shell>>().release_csp();
                         // #499: nothing waits for the sidecar's IPC any more either.
-                        if let Some(native) = app.try_state::<std::sync::Arc<crate::native::Native>>() {
+                        let native = app.try_state::<std::sync::Arc<crate::native::Native>>();
+                        let started = native.as_ref().is_some_and(|native| native.ipc_is_open());
+                        if let Some(native) = native {
                             native.open_ipc();
                         }
                         if !this.is_exiting() {
                             eprintln!("[codexr-ide] The Node sidecar exited unexpectedly ({status}).");
-                            host::show_fatal(&app, &format!("The Code-XR IDE's Node process stopped ({status}). The IDE will close; its log is in the terminal that started it."));
+                            let status = status.to_string();
+                            // #506: what it printed outside its logger (a crash before the log file opened) goes to the log too.
+                            let _ = stderr_done.recv_timeout(Duration::from_millis(500));
+                            let lines: Vec<String> = this.stderr_tail.lock().unwrap().drain(..).collect();
+                            if let Some(file) = this.log_file.lock().unwrap().clone() {
+                                if let Err(error) = append_stderr_tail(&file, &status, &lines) {
+                                    eprintln!("[codexr-ide] Could not write to {}: {error}", file.display());
+                                }
+                            }
+                            if let Some(message) = this.fatal_notice(&SidecarExit::Unexpected(status), started) {
+                                host::show_fatal(&app, &message);
+                            }
                             app.exit(1);
                         }
                         return;
@@ -357,5 +464,61 @@ impl Sidecar {
             None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
         };
         let _ = waiter.send(result);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_or_unexpected_exit_shows_the_log_path_and_a_clean_one_nothing() {
+        let log = Path::new("/logs/sidecar.log");
+        assert_eq!(fatal_message(&SidecarExit::Requested(0), true, true, Some(log)), None, "a quit");
+        assert_eq!(fatal_message(&SidecarExit::Requested(0), false, true, Some(log)), None);
+
+        let start_up = fatal_message(&SidecarExit::Requested(1), false, true, Some(log)).unwrap();
+        assert!(start_up.starts_with("The Code-XR IDE could not start (exit code 1)."), "{start_up}");
+        assert!(start_up.contains(&log.display().to_string()));
+        let later = fatal_message(&SidecarExit::Requested(2), true, true, Some(log)).unwrap();
+        assert!(later.contains("stopped because of an error (exit code 2)"), "{later}");
+
+        let crash = fatal_message(&SidecarExit::Unexpected("exit status: 0".into()), true, true, Some(log)).unwrap();
+        assert!(crash.contains("Node process stopped (exit status: 0)") && crash.contains("sidecar.log"), "{crash}");
+        let early = fatal_message(&SidecarExit::Unexpected("signal: 9".into()), false, true, Some(log)).unwrap();
+        assert!(early.contains("stopped while starting (signal: 9)"), "{early}");
+
+        let no_folder = fatal_message(&SidecarExit::Requested(1), false, true, None).unwrap();
+        assert!(no_folder.ends_with("Its log is in the terminal that started it."), "{no_folder}");
+    }
+
+    #[test]
+    fn a_run_nobody_watches_shows_no_dialog() {
+        let log = Some(Path::new("/logs/sidecar.log"));
+        assert_eq!(fatal_message(&SidecarExit::Requested(1), true, false, log), None);
+        assert_eq!(fatal_message(&SidecarExit::Unexpected("exit status: 1".into()), true, false, log), None);
+    }
+
+    #[test]
+    fn the_last_unlogged_output_is_appended_to_the_log() {
+        let dir = crate::workspace::tests::Scratch::new("sidecar-log");
+        let file = dir.0.join("logs").join(LOG_FILE_NAME);
+        append_stderr_tail(&file, "exit status: 1", &["Error: Cannot find module 'x'".into(), "    at load".into()]).unwrap();
+        append_stderr_tail(&file, "exit status: 2", &[]).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert!(lines[0].contains("exit status: 1"));
+        assert_eq!(lines[1], "Error: Cannot find module 'x'");
+        assert!(lines[3].contains("exit status: 2"));
+    }
+
+    #[test]
+    fn the_sidecar_knows_its_log_file_only_once_started() {
+        let sidecar = Sidecar::new();
+        let notice = sidecar.fatal_notice(&SidecarExit::Requested(1), false).unwrap();
+        assert!(notice.contains("terminal that started it"));
+        *sidecar.log_file.lock().unwrap() = Some(PathBuf::from("/logs").join(LOG_FILE_NAME));
+        assert!(sidecar.fatal_notice(&SidecarExit::Requested(1), false).unwrap().contains(LOG_FILE_NAME));
     }
 }

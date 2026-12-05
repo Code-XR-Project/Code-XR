@@ -513,6 +513,10 @@ describe('sub-agents (A11)', () => {
     it('runs two sub-agents in parallel with clean contexts and returns their answers to the supervisor', async () => {
         let active = 0;
         let peak = 0;
+        // O14: a barrier instead of a 30 ms sleep. Each sub-agent holds its reply until both are
+        // in flight; run one after the other, the first would wait out the guard and peak stay 1.
+        let bothIn: () => void = () => undefined;
+        const bothInFlight = new Promise<void>((resolve) => { bothIn = resolve; });
         const bodies: Array<Record<string, unknown>> = [];
         const { chat, agent, profiles, provider } = await setup(async (_url, init) => {
             const body = JSON.parse(String(init.body)) as { messages: Array<{ role: string; content: string }> };
@@ -526,7 +530,12 @@ describe('sub-agents (A11)', () => {
             }
             active += 1;
             peak = Math.max(peak, active);
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            if (active === 2) {
+                bothIn();
+            }
+            let guard: ReturnType<typeof setTimeout> | undefined;
+            await Promise.race([bothInFlight, new Promise((resolve) => { guard = setTimeout(resolve, 5_000); })]);
+            clearTimeout(guard);
             active -= 1;
             return answer(last?.content === 'review a.ts' ? 'Looks fine.' : 'Three layers.', 10);
         }, [delegateTaskTool]);

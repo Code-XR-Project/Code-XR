@@ -27,7 +27,8 @@ interface RpcMessage {
 }
 
 export type RequestHandler = (params: unknown) => unknown;
-export type NotificationHandler = (params: unknown) => void;
+/** May return a promise: its rejection is caught and logged like a throw (O1, #503). */
+export type NotificationHandler = (params: unknown) => unknown;
 
 export interface RpcTransport {
     /** Writes one message (no newline). */
@@ -124,10 +125,14 @@ export class RpcPeer {
             this.onLog(`No handler for the notification ${method}.`);
             return;
         }
+        const failed = (error: unknown): void => this.onLog(`The notification ${method} failed: ${String(error)}`);
         try {
-            handler(params);
+            const result = handler(params);
+            if (result instanceof Promise) {
+                result.catch(failed);
+            }
         } catch (error) {
-            this.onLog(`The notification ${method} failed: ${String(error)}`);
+            failed(error);
         }
     }
 

@@ -74,7 +74,7 @@ export function webviewTheme(root: HTMLElement = document.documentElement): { ki
         '--vscode-editor-font-weight': 'normal',
         '--vscode-foreground': fg,
         '--vscode-descriptionForeground': muted,
-        '--vscode-errorForeground': token('--crit', '#f85149'),
+        '--vscode-errorForeground': token('--crit', '#f96962'),
         '--vscode-focusBorder': accent,
         '--vscode-editor-background': editor,
         '--vscode-editor-foreground': fg,

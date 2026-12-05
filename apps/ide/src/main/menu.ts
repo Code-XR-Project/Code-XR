@@ -8,6 +8,7 @@ import { menuTemplate } from './menuTemplate.ts';
 import { t } from '../shared/i18n/i18n.ts';
 import { clearRecentFolders, openRecentFromMenu } from './workspace/workspaceWindows.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
+import { log } from './log.ts';
 
 /** What Help > About shows of the IDE's dependencies (#161), set once the core runs. */
 export interface AboutDependencies {
@@ -172,12 +173,21 @@ function recentSubmenu(folders: readonly string[]): MenuItemConstructorOptions[]
             label: folder,
             click: (_item, win) => {
                 const target = win instanceof BrowserWindow ? win : BrowserWindow.getFocusedWindow();
-                if (target) { void openRecentFromMenu(target, folder); }
+                if (target) { openRecentFromMenu(target, folder).catch(reportMenuFailure(t('menu.openRecent'), target)); }
             },
         })),
         { type: 'separator' },
-        { label: t('menu.clearRecent'), click: () => void clearRecentFolders() },
+        { label: t('menu.clearRecent'), click: (_item, win) => void clearRecentFolders().catch(reportMenuFailure(t('menu.clearRecent'), win instanceof BrowserWindow ? win : undefined)) },
     ];
+}
+
+/** O1 (#503): a menu action that fails says so (log, Output panel, a dialog) instead of becoming an unhandled rejection. */
+function reportMenuFailure(action: string, win: BrowserWindow | undefined): (error: unknown) => void {
+    return (error) => {
+        log.error(`${action} failed.`, error);
+        const options = { type: 'error' as const, title: action, message: error instanceof Error ? error.message : String(error) };
+        (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).catch(() => undefined);
+    };
 }
 
 /** Menu commands the renderer runs (it owns the editors and their unsaved state). */

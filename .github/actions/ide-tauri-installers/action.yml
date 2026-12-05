@@ -28,15 +28,13 @@ runs:
       shell: bash
       run: rustup toolchain install stable --profile minimal && rustup default stable
 
-    - name: Cargo registry cache
-      uses: actions/cache@v4
+    # target/ plus the registry and git checkouts (O14 #516); the same key per OS as the
+    # `tauri` job of ide-tauri.yml, which builds the same release profile.
+    - name: Rust cache
+      uses: Swatinem/rust-cache@v2
       with:
-        path: |
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-          ~/.cargo/git/db
-        key: cargo-registry-${{ runner.os }}-${{ hashFiles('apps/ide/src-tauri/Cargo.lock') }}
-        restore-keys: cargo-registry-${{ runner.os }}-
+        workspaces: apps/ide/src-tauri -> target
+        shared-key: ide-tauri-${{ runner.os }}
 
     # The pinned Node runtime (scripts/bundledNode.mjs): checked against its pinned SHA-256
     # whether it comes from the cache or from nodejs.org.

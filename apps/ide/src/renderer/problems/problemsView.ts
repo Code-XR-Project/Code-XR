@@ -1,7 +1,9 @@
 import { filterProblems, groupProblems, PROBLEM_SEVERITIES, problemCounts, type Problem, type ProblemOrigin, type ProblemSeverity } from '../../shared/problems.ts';
 import { copyText, el, fileIcon, icon } from '../dom.ts';
 import type { PanelHost } from '../panel/panelHost.ts';
-import { showContextMenu } from '../contextMenu.ts';
+import { showContextMenu, type ContextMenuItem } from '../contextMenu.ts';
+import { t } from '../../shared/i18n/i18n.ts';
+import { canAskAbout, HOTSPOT_INTENTS, intentLabel, type HotspotIntent } from '../agentFirst/askAgent.ts';
 
 /**
  * The Problems view of the bottom panel (#173): what the editor's languages
@@ -9,6 +11,7 @@ import { showContextMenu } from '../contextMenu.ts';
  * functions, in one list grouped by file. A row opens its file at the
  * problem; its context menu (#287) offers the language server's quick fixes
  * there. The list (shared/problems.ts) is pure; this view only draws it.
+ * #514: a metric row's menu also asks the agent about its function.
  */
 
 export const PROBLEM_ICONS: Record<ProblemSeverity, string> = {
@@ -38,6 +41,8 @@ export interface ProblemsHooks {
     open(problem: Problem): void;
     /** #287: opens the problem's file at its range and shows the quick fixes there (Monaco's Ctrl+. menu). */
     quickFix?(problem: Problem): void;
+    /** #514: drafts a prompt about a metric problem's function in the active chat. */
+    askAgent?(problem: Problem, intent: HotspotIntent): void;
     /** Width taken by the scene column on the right, for the context menu. */
     rightInset?(): number;
     /** The totals changed (the status bar's counts). */
@@ -203,9 +208,18 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
     /** #287: a problem's context menu. The metric checks are Code-XR's own and have no fixes. */
     function showProblemMenu(problem: Problem, x: number, y: number): void {
         const quickFix = hooks.quickFix;
+        const askAgent = hooks.askAgent;
+        const ask: ContextMenuItem[] = askAgent && canAskAbout(problem) ? [{
+            label: t('askAgent.menu'),
+            testId: 'problems-menu-ask-agent',
+            submenu: HOTSPOT_INTENTS.map((intent) => ({
+                label: intentLabel(intent), run: () => askAgent(problem, intent), testId: `problems-menu-ask-agent-${intent}`,
+            })),
+        }] : [];
         showContextMenu([
             { label: 'Go to Problem', run: () => hooks.open(problem), testId: 'problems-menu-open' },
             { label: 'Quick Fix...', run: () => quickFix?.(problem), enabled: quickFix !== undefined && problem.origin !== 'metrics', testId: 'problems-menu-quick-fix' },
+            ...ask,
             { separator: true },
             { label: 'Copy Message', run: () => copyText(problem.message), testId: 'problems-menu-copy' },
         ], x, y, { label: 'Problem', ...(hooks.rightInset ? { rightInset: hooks.rightInset } : {}) });

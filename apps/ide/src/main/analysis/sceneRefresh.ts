@@ -12,6 +12,10 @@
  * coordinator's view state, through this pure, host-free module.
  */
 
+import type { SceneLoadState, SceneRefreshState } from '../../shared/api.ts';
+
+export type { SceneUpdatedEvent } from '../../shared/api.ts';
+
 /** The fields of the core's `AnalysisViewState` this module reads. */
 export interface RefreshView {
     readonly mode: string;
@@ -28,7 +32,7 @@ export interface RefreshView {
  *   evolution, the mode menu), where the core leaves `data.json` alone until
  *   the classic view comes back, so waiting would not help.
  */
-export type RefreshState = 'settled' | 'pending' | 'paused';
+export type RefreshState = SceneRefreshState;
 
 /** `data.json` is the classic view's dataset, the coordinator's `single` mode. */
 const DATA_MODE = 'single';
@@ -106,16 +110,47 @@ export function followRefreshes(port: RefreshPort, onRefreshed: (revision: numbe
     });
 }
 
-/**
- * Sent to the window when its scene's analysis was refreshed after a change
- * on disk (to be declared in shared/api.ts as `SceneUpdatedEvent` with the
- * IPC event `codexr:analysis:scene-updated` when it is wired).
- */
-export interface SceneUpdatedEvent {
-    /** The scene's local URL, like the other scene events, to drop a stale one. */
-    readonly url: string;
-    /** The refresh count of the classic view: increases by at least 1 per event. */
+/** O10 (#512): what the scene header's freshness chip needs from the core's view state. */
+export interface RefreshStatus {
     readonly revision: number;
-    /** How many files the analysis holds now, when known. */
-    readonly files?: number;
+    readonly refresh: RefreshState;
+    readonly mode: string;
+}
+
+export function refreshStatus(view: RefreshView): RefreshStatus {
+    return { revision: dataRevision(view), refresh: refreshState(view), mode: view.mode };
+}
+
+/**
+ * O10 (#512): calls `onStatus` with the current status at once, then each
+ * time its revision, refresh state or mode changes (the core reports every
+ * change of its view state, most of which change none of these). Returns the
+ * function that stops it.
+ */
+export function followRefreshStatus(port: RefreshPort, onStatus: (status: RefreshStatus, previous: RefreshStatus | null) => void): () => void {
+    let last = refreshStatus(port.view());
+    onStatus(last, null);
+    return port.onChange(() => {
+        const next = refreshStatus(port.view());
+        if (next.revision !== last.revision || next.refresh !== last.refresh || next.mode !== last.mode) {
+            const previous = last;
+            last = next;
+            onStatus(next, previous);
+        }
+    });
+}
+
+/**
+ * O10 (#512): how loading a page ended. A Tauri webview reports only a
+ * finished load (no failure), so a load that never finishes would leave the
+ * caller waiting for ever: after `timeoutMs` it is `timeout`. Never rejects.
+ */
+export function loadWithin(load: Promise<unknown>, timeoutMs: number): Promise<SceneLoadState> {
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => resolve('timeout'), timeoutMs);
+        load.then(
+            () => { clearTimeout(timer); resolve('loaded'); },
+            () => { clearTimeout(timer); resolve('failed'); },
+        );
+    });
 }

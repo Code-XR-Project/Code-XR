@@ -180,6 +180,8 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     // The editor keeps Ctrl/Cmd+Shift+L (Select All Occurrences) while it has the focus.
     'chat.new': { keys: ['CmdOrCtrl+Shift+L'], when: '!editorTextFocus' },
     'layout.toggleAgentMode': { keys: ['CmdOrCtrl+Alt+M'] },
+    // #508: a chord, free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+N unbound too).
+    'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+K CmdOrCtrl+N'] },
     ...Object.fromEntries(EDITOR_ACTIONS.map((action) => [action.id, {
         keys: action.keys,
         ...(action.mac ? { mac: action.mac } : {}),

@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createIpcCalls, newPageId } from '../src/bridge/ipcCalls.ts';
+import { ALLOWED_IPC_CHANNELS, IPC_CHANNELS, IPC_EVENTS } from '../src/shared/api.ts';
 
 interface Sent {
     readonly command: string;
@@ -92,5 +93,27 @@ describe('IPC call order (#497)', () => {
         const call = calls.invoke('workspace:current');
         tauri.sent[0]?.fail(new Error('Refused.'));
         await assert.rejects(call, /^Error: Error invoking remote method 'workspace:current': Error: Refused\.$/);
+    });
+});
+
+describe('scene freshness calls and events (O10, #512)', () => {
+    it('are declared, allowed, and stamped like any call', async () => {
+        for (const channel of [IPC_CHANNELS.analysisReloadScene, IPC_CHANNELS.analysisRerunScene, IPC_CHANNELS.analysisSetFollowsChanges]) {
+            assert.ok(ALLOWED_IPC_CHANNELS.has(channel), channel);
+        }
+        assert.equal(IPC_EVENTS.analysisSceneUpdated, 'codexr:analysis:scene-updated');
+        assert.equal(IPC_EVENTS.analysisSceneLoad, 'codexr:analysis:scene-load');
+        // Events go main -> renderer only: never something the page can invoke.
+        assert.equal(ALLOWED_IPC_CHANNELS.has(IPC_EVENTS.analysisSceneUpdated), false);
+        assert.equal(ALLOWED_IPC_CHANNELS.has(IPC_EVENTS.analysisSceneLoad), false);
+        const tauri = fakeTauri();
+        const calls = createIpcCalls(tauri.invoke, 'page');
+        const reload = calls.invoke(IPC_CHANNELS.analysisReloadScene);
+        const follow = calls.invoke(IPC_CHANNELS.analysisSetFollowsChanges, true);
+        assert.deepEqual(tauri.sent.map((sent) => [sent.payload.channel, sent.payload.seq]), [[IPC_CHANNELS.analysisReloadScene, 0], [IPC_CHANNELS.analysisSetFollowsChanges, 1]]);
+        tauri.sent[1]?.answer(true);
+        tauri.sent[0]?.answer('timeout');
+        assert.equal(await reload, 'timeout');
+        assert.equal(await follow, true);
     });
 });

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readMetrics, type FileMetrics } from '../src/main/agents/tools/analysisQueries.ts';
-import { computeMetricDelta, formatMetricDelta, metricTotals, toTurnMetricDeltaView } from '../src/main/analysis/metricDelta.ts';
+import { computeMetricDelta, formatMetricDelta, freshnessOfSettle, metricTotals, pendingSummary, toTurnMetricDeltaView } from '../src/main/analysis/metricDelta.ts';
+import { metricDeltaHeadline, metricDeltaPending } from '../src/renderer/agentFirst/changesModel.ts';
 
 /** AF9 (#274): the metric delta of an agent's turn, from two analyses' records. */
 
@@ -150,5 +151,54 @@ describe('metric delta as a chat keeps it (AF9)', () => {
         assert.equal(toTurnMetricDeltaView(computeMetricDelta(before, before, ['src/b.ts'])), null);
         assert.equal(toTurnMetricDeltaView(computeMetricDelta(null, afterTurn)), null);
         assert.equal(toTurnMetricDeltaView(computeMetricDelta(before, null)), null);
+    });
+});
+
+describe('metric delta freshness (O11, #513)', () => {
+    it('maps how the wait for the scene ended to a freshness', () => {
+        assert.equal(freshnessOfSettle('settled'), 'fresh');
+        assert.equal(freshnessOfSettle('no-scene'), 'fresh');
+        assert.equal(freshnessOfSettle('paused'), 'paused');
+        assert.equal(freshnessOfSettle('timeout'), 'timeout');
+        assert.equal(freshnessOfSettle('pending'), 'timeout');
+        assert.equal(freshnessOfSettle('not-following'), 'not-following');
+    });
+
+    it('is fresh by default and says what moved', () => {
+        const report = computeMetricDelta(before, afterTurn, ['src/a.ts']);
+        assert.equal(report.freshness, 'fresh');
+        assert.equal(pendingSummary('fresh'), null);
+        assert.equal(toTurnMetricDeltaView(report)?.freshness, undefined);
+    });
+
+    it('never says "No metric changes." on data that did not catch up', () => {
+        // The scene showed the dependency graph: data.json is still the one from before the turn.
+        const stale = computeMetricDelta(before, before, ['src/b.ts'], 'paused');
+        assert.equal(stale.freshness, 'paused');
+        assert.notEqual(stale.summary, 'No metric changes.');
+        assert.match(stale.summary, /^Delta pending: /);
+        assert.match(formatMetricDelta(stale), /^Delta pending: /);
+        // Fresh, the same comparison is quiet (nothing moved), as before.
+        assert.equal(toTurnMetricDeltaView(computeMetricDelta(before, before, ['src/b.ts'])), null);
+    });
+
+    it('keeps a pending delta on the turn, without numbers, for every reason', () => {
+        for (const freshness of ['paused', 'timeout', 'not-following'] as const) {
+            const view = toTurnMetricDeltaView(computeMetricDelta(before, afterTurn, ['src/a.ts'], freshness));
+            assert.ok(view);
+            assert.equal(view.freshness, freshness);
+            assert.deepEqual([view.totals, view.files, view.moreFiles], [[], [], 0]);
+            assert.match(metricDeltaPending(view) ?? '', /^delta pending: /);
+            assert.equal(metricDeltaHeadline(view), metricDeltaPending(view));
+            assert.deepEqual(JSON.parse(JSON.stringify(view)), view);
+        }
+        assert.equal(metricDeltaHeadline(toTurnMetricDeltaView(computeMetricDelta(before, afterTurn, ['src/a.ts'], 'paused'))!), 'delta pending: the scene shows another analysis');
+        // Without an analysis on either side there is still nothing to show.
+        assert.equal(toTurnMetricDeltaView(computeMetricDelta(null, afterTurn, null, 'timeout')), null);
+        assert.equal(toTurnMetricDeltaView(computeMetricDelta(before, null, null, 'timeout')), null);
+    });
+
+    it('reads a delta saved before freshness existed as fresh', () => {
+        assert.equal(metricDeltaPending({ summary: 's', totals: [], files: [], moreFiles: 0 }), null);
     });
 });

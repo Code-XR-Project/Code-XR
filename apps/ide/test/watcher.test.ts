@@ -66,8 +66,13 @@ describe('WorkspaceWatcher', () => {
             // macOS backs fs.watch with FSEvents, whose stream starts
             // asynchronously: a write in the same tick as the watch can land
             // before the stream does and never be reported (seen on CI, macos-latest).
-            // Let the watchers settle first, as any real edit would.
-            await new Promise((resolve) => setTimeout(resolve, 300));
+            // O14: wait until the watch demonstrably reports (a probe file, rewritten until it
+            // is seen) instead of guessing a settle time; fs.watch has no ready event.
+            const probe = path.join(root, 'src', 'probe.txt');
+            for (let attempt = 0; attempt < 100 && !(await rec.until((s) => s.has('src/probe.txt'), 50)).has('src/probe.txt'); attempt += 1) {
+                fs.writeFileSync(probe, String(attempt));
+            }
+            assert.ok((await rec.until((s) => s.has('src/probe.txt'), 1000)).has('src/probe.txt'), 'the watch never reported the probe');
             fs.writeFileSync(path.join(root, 'src', 'main.ts'), 'export const x = 1;\n');
             fs.writeFileSync(path.join(root, 'src', 'new.ts'), '');
             const seen = await rec.until((s) => s.has('src/main.ts') && s.has('src/new.ts'), 5000);

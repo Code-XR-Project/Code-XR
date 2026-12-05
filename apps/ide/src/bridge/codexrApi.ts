@@ -2,7 +2,7 @@ import type { ColorTheme, SettingScope, SettingValue } from '../shared/settings.
 import type { UserKeybinding } from '../shared/keybindings.ts';
 import type { OutputChannelId } from '../shared/output.ts';
 import type { FunctionMetricsSnapshot } from '../shared/problems.ts';
-import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AnalysisKind, type AutoStartMode, type BenchReport, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneOpenInEditorEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
+import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AnalysisKind, type AutoStartMode, type BenchReport, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneLoadEvent, type SceneUpdatedEvent, type SceneOpenInEditorEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS } from '../shared/git.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent, type AgentProfileInput, type ApprovalDecision, type EditReviewResult, type ChatAttachment, type McpServerInput, type ModelPrice, type BudgetSettings, type ProviderInput } from '../shared/agents.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AcpAgentDefinition, type AgentSessionMessage, type ImportableSession, type LocalModelInput, type PromptAttachment } from '../shared/agentSession.ts';
@@ -16,6 +16,7 @@ import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugEvent, type DebugStepKi
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type AnalysisAction, type AnalysisInfo, type CodeXrSettings, type CodeXrSettingsPatch, type SceneClosedEvent, type SceneModeEvent, type ServerAction, type ServersSnapshot } from '../shared/codexr.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspDiagnosticsEvent, type LspLanguage, type LspRequestMethod } from '../shared/lsp.ts';
 import { orderedInput } from './orderedInput.ts';
+import { shareInFlightReads, type SharedReadRules } from './sharedReads.ts';
 
 const KNOWN_COMMANDS: ReadonlySet<string> = new Set(IDE_COMMANDS);
 
@@ -34,6 +35,26 @@ export interface IpcAdapter {
     on<T>(channel: string, listener: (payload: T) => void): Unsubscribe;
 }
 
+/** Calls that open or close a folder: every shared read depends on it. */
+const FOLDER_CALLS: readonly string[] = [IPC_CHANNELS.workspaceOpenFolder, IPC_CHANNELS.workspaceOpenRecent, IPC_CHANNELS.workspaceCloseFolder, IPC_CHANNELS.workspaceSetTrust];
+/** Calls that write the folder's files (`.vscode/settings.json`, `.vscode/launch.json`). */
+const FILE_WRITES: readonly string[] = [
+    IPC_CHANNELS.workspaceWriteFile, IPC_CHANNELS.workspaceSaveAs, IPC_CHANNELS.workspaceCreateEntry, IPC_CHANNELS.workspaceRename,
+    IPC_CHANNELS.workspaceTrash, IPC_CHANNELS.workspaceMoveEntry, IPC_CHANNELS.workspaceCopyEntry, IPC_CHANNELS.workspaceReplaceInFiles,
+];
+
+/** #519: the reads the page repeats while it starts, and what makes a pending one stale. */
+export const SHARED_READS: SharedReadRules = {
+    reads: {
+        [IPC_CHANNELS.settingsGet]: { calls: [...FOLDER_CALLS, ...FILE_WRITES], events: [IPC_EVENTS.settingsChanged] },
+        [AGENT_SESSION_CHANNELS.listProjects]: { calls: FOLDER_CALLS, events: [AGENT_SESSION_EVENTS.message] },
+        [EXTENSION_IPC_CHANNELS.extensionsList]: { calls: FOLDER_CALLS, events: [EXTENSION_IPC_EVENTS.extensionsChanged] },
+        [AGENT_IPC_CHANNELS.agentsListProviders]: { calls: FOLDER_CALLS },
+        [DEBUG_IPC_CHANNELS.debugConfigurations]: { calls: [...FOLDER_CALLS, ...FILE_WRITES], events: [IPC_EVENTS.workspaceFilesChanged] },
+    },
+    dropAllOn: [IPC_EVENTS.workspaceChanged, IPC_EVENTS.workspaceTrustChanged],
+};
+
 /**
  * The only bridge between the sandboxed renderer and the rest of the IDE.
  *
@@ -46,7 +67,9 @@ export interface IpcAdapter {
  * It may import src/shared only: everything it imports is bundled into the
  * bridge script.
  */
-export function createCodexrApi(ipc: IpcAdapter): CodeXRApi {
+export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
+    // #519: the start-up's repeated reads share one call while it is in flight (sharedReads.ts).
+    const ipc = shareInFlightReads(shell, SHARED_READS);
     // #489: one call at a time per terminal, so keystrokes cannot overtake each other on the way to the pty.
     const terminalInput = orderedInput((id, data) => ipc.invoke(IPC_CHANNELS.terminalInput, id, data));
     return Object.freeze({
@@ -257,6 +280,11 @@ export function createCodexrApi(ipc: IpcAdapter): CodeXRApi {
             closeScene: () => ipc.invoke(IPC_CHANNELS.analysisCloseScene),
             onDidOpenScene: (listener: (scene: SceneInfo) => void) => ipc.on(IPC_EVENTS.analysisSceneOpened, listener),
             onDidChangeSceneFiles: (listener: (event: SceneFilesEvent) => void) => ipc.on(IPC_EVENTS.analysisSceneFilesChanged, listener),
+            onDidUpdateScene: (listener: (event: SceneUpdatedEvent) => void) => ipc.on(IPC_EVENTS.analysisSceneUpdated, listener),
+            onDidLoadScene: (listener: (event: SceneLoadEvent) => void) => ipc.on(IPC_EVENTS.analysisSceneLoad, listener),
+            reloadScene: () => ipc.invoke(IPC_CHANNELS.analysisReloadScene),
+            rerunScene: () => ipc.invoke(IPC_CHANNELS.analysisRerunScene),
+            setFollowsChanges: (enabled: boolean) => ipc.invoke(IPC_CHANNELS.analysisSetFollowsChanges, enabled === true),
             onDidRequestOpenInEditor: (listener: (event: SceneOpenInEditorEvent) => void) => ipc.on(IPC_EVENTS.analysisOpenInEditor, listener),
             // #155: no server id crosses the bridge; main acts on the calling window's scene.
             shareScene: () => ipc.invoke(IPC_CHANNELS.analysisShareScene),

@@ -285,7 +285,8 @@ fn kwallet_password() -> Result<Vec<u8>, String> {
         if handle < 0 {
             return Err("the wallet did not open".to_string());
         }
-        let password: Result<(String,), _> = proxy.method_call("org.kde.KWallet", "readPassword", (handle, "Chromium Keys", "Chromium Safe Storage", app_id.clone()));
+        let password: Result<(String,), _> =
+            proxy.method_call("org.kde.KWallet", "readPassword", (handle, "Chromium Keys", "Chromium Safe Storage", app_id.clone()));
         let _: Result<(i32,), _> = proxy.method_call("org.kde.KWallet", "close", (handle, false, app_id));
         let (password,) = password.map_err(|error| error.to_string())?;
         if password.is_empty() {
@@ -336,7 +337,9 @@ fn dpapi_unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
     let mut output = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
     // SAFETY: `input` points at `data` for the call; DPAPI only reads it. On success `output`
     // holds a buffer DPAPI allocated with LocalAlloc, copied out and freed here.
-    let ok = unsafe { CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output) };
+    let ok = unsafe {
+        CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+    };
     if ok == 0 || output.pbData.is_null() {
         return Err(format!("DPAPI could not unprotect the key ({})", std::io::Error::last_os_error()));
     }

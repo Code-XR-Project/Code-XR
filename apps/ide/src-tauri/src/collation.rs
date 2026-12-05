@@ -32,7 +32,11 @@ pub fn posix_to_bcp47(name: &str) -> String {
 /// ICU's default locale on Unix: the first set of `LC_ALL`, `LC_MESSAGES`, `LANG`.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn posix_default_locale(get: impl Fn(&str) -> Option<String>) -> String {
-    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| get(name)).find(|value| !value.is_empty()).map_or_else(|| "en-US".into(), |value| posix_to_bcp47(&value))
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|name| get(name))
+        .find(|value| !value.is_empty())
+        .map_or_else(|| "en-US".into(), |value| posix_to_bcp47(&value))
 }
 
 /// The tag `Intl` resolves `undefined` to.
@@ -76,7 +80,8 @@ mod tests {
 
     #[test]
     fn reads_the_locale_as_icu_does() {
-        let env = |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
+        let env =
+            |pairs: &'static [(&'static str, &'static str)]| move |name: &str| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| value.to_string());
         assert_eq!(posix_default_locale(env(&[("LANG", "es_ES.UTF-8")])), "es-ES");
         assert_eq!(posix_default_locale(env(&[("LANGUAGE", "es"), ("LANG", "en_US.UTF-8")])), "en-US");
         assert_eq!(posix_default_locale(env(&[("LC_ALL", "sv_SE.UTF-8"), ("LANG", "en_US.UTF-8")])), "sv-SE");

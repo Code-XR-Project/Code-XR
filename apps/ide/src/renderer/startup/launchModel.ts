@@ -1,5 +1,8 @@
 import { t } from '../../shared/i18n/i18n.ts';
 
+// #518: the gate is a module of its own, so the page decides without loading the animation.
+export { LAUNCH_WINDOW_MS, shouldPlayLaunchAnimation, type LaunchGate } from './launchGate.ts';
+
 /**
  * The launch animation's model (#403): when it plays, how the analysis
  * progress reads, how the open folder becomes a city of buildings, where
@@ -8,8 +11,6 @@ import { t } from '../../shared/i18n/i18n.ts';
  * (test/launchModel.test.ts); launchAnimation.ts only draws what this says.
  */
 
-/** The animation plays for the first automatic analysis that starts this long after the window opened, at most. */
-export const LAUNCH_WINDOW_MS = 45_000;
 /** It never lasts longer than this, whatever the analysis does. */
 export const MAX_DURATION_MS = 12_000;
 /** The finished city holds this long before the lenses open. */
@@ -28,21 +29,6 @@ export const RISE_STAGGER_MS = 22;
 export const MAX_BUILDINGS = 168;
 /** The title of the core's analysis progress (executePython.ts). */
 export const ANALYSIS_PROGRESS_TITLE = 'Code-XR Analysis';
-
-export interface LaunchGate {
-    /** The `workbench.startupAnimation` setting. */
-    readonly enabled: boolean;
-    /** The analysis was started by the folder opening, not by the person. */
-    readonly automatic: boolean;
-    /** Milliseconds since the window's renderer started. */
-    readonly sinceStartMs: number;
-    readonly alreadyPlayed: boolean;
-}
-
-/** Only once per window, only for the analysis of the folder the IDE opened with. */
-export function shouldPlayLaunchAnimation(gate: LaunchGate): boolean {
-    return gate.enabled && gate.automatic && !gate.alreadyPlayed && gate.sinceStartMs >= 0 && gate.sinceStartMs <= LAUNCH_WINDOW_MS;
-}
 
 export interface CountedProgress {
     readonly current: number;

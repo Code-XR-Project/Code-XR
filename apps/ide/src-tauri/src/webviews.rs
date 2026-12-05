@@ -149,7 +149,8 @@ mod tests {
 
     #[test]
     fn builds_the_response_the_sidecar_describes() {
-        let page = response_of(&json!({ "status": 200, "headers": { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }, "body": "<p>hi</p>" }));
+        let page =
+            response_of(&json!({ "status": 200, "headers": { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }, "body": "<p>hi</p>" }));
         assert_eq!(page.status(), StatusCode::OK);
         assert_eq!(page.headers().get("content-type").unwrap(), "text/html; charset=utf-8");
         assert_eq!(page.headers().get("cache-control").unwrap(), "no-store");
