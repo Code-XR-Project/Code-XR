@@ -21,7 +21,7 @@
 .viewer-separator { width: 1px; height: 16px; margin: 0 6px; background: var(--line); }
 .viewer-zoom { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
 .viewer-info { font-variant-numeric: tabular-nums; }
-.viewer-scroll { flex: 1; min-height: 0; overflow: auto; outline: none; }
+.viewer-scroll { flex: 1; min-height: 0; overflow: auto; }
 .viewer-scroll[hidden], .viewer-message[hidden] { display: none; }
 .viewer-message { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; }
 .viewer-find { display: flex; align-items: center; gap: 2px; }

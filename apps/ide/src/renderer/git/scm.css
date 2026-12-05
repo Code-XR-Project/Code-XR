@@ -96,7 +96,6 @@
   flex-direction: column;
   background: var(--editor);
 }
-.scm-diff:focus { outline: none; }
 .scm-diff-header {
   display: flex;
   align-items: center;
