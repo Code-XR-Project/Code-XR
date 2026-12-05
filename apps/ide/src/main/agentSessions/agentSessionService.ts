@@ -31,7 +31,6 @@ import {
     type RemoteControlView,
     type PermissionOptionView,
     type ProjectSessions,
-    type PromptAttachment,
     type SessionCost,
     type MessageImageView,
     type PromptCommandView,
