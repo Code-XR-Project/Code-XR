@@ -55,6 +55,20 @@ export function reviewLines(text: string): string[] {
 export function splitHunks(base: string, disk: string): ReviewHunk[] {
     const a = reviewLines(base);
     const b = reviewLines(disk);
+    const { start, endA, endB } = commonEnds(a, b);
+    const n = endA - start;
+    const m = endB - start;
+    if (n === 0 && m === 0) {
+        return [];
+    }
+    if (n === 0 || m === 0 || (n + 1) * (m + 1) > MAX_CELLS) {
+        return [makeHunk(start, a.slice(start, endA), start, b.slice(start, endB))];
+    }
+    return walkHunks(a.slice(start, endA), b.slice(start, endB), start);
+}
+
+/** Where the common prefix ends and the common suffix starts, on both sides. */
+function commonEnds(a: readonly string[], b: readonly string[]): { start: number; endA: number; endB: number } {
     let start = 0;
     while (start < a.length && start < b.length && a[start] === b[start]) {
         start += 1;
@@ -65,52 +79,60 @@ export function splitHunks(base: string, disk: string): ReviewHunk[] {
         endA -= 1;
         endB -= 1;
     }
-    const n = endA - start;
-    const m = endB - start;
-    if (n === 0 && m === 0) {
-        return [];
-    }
-    if (n === 0 || m === 0 || (n + 1) * (m + 1) > MAX_CELLS) {
-        return [makeHunk(start, a.slice(start, endA), start, b.slice(start, endB))];
-    }
-    // Longest common subsequence over the middle, filled from the end so the walk goes forwards.
-    const width = m + 1;
-    const table = new Uint32Array((n + 1) * width);
-    for (let i = n - 1; i >= 0; i -= 1) {
-        for (let j = m - 1; j >= 0; j -= 1) {
-            table[i * width + j] = a[start + i] === b[start + j]
+    return { start, endA, endB };
+}
+
+/** Longest common subsequence lengths of every suffix pair, filled from the end so the walk goes forwards. */
+function lcsTable(a: readonly string[], b: readonly string[]): Uint32Array {
+    const width = b.length + 1;
+    const table = new Uint32Array((a.length + 1) * width);
+    for (let i = a.length - 1; i >= 0; i -= 1) {
+        for (let j = b.length - 1; j >= 0; j -= 1) {
+            table[i * width + j] = a[i] === b[j]
                 ? (table[(i + 1) * width + j + 1] ?? 0) + 1
                 : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
         }
     }
+    return table;
+}
+
+/** The hunks of two differing middles (`offset`: their first line in the whole texts). */
+function walkHunks(a: readonly string[], b: readonly string[], offset: number): ReviewHunk[] {
+    const table = lcsTable(a, b);
+    const width = b.length + 1;
     const hunks: ReviewHunk[] = [];
     let i = 0;
     let j = 0;
-    let open: { baseStart: number; diskStart: number; baseLines: string[]; diskLines: string[] } | null = null;
-    const close = (): void => {
-        if (open) {
-            hunks.push(makeHunk(open.baseStart, open.baseLines, open.diskStart, open.diskLines));
-            open = null;
-        }
-    };
-    while (i < n || j < m) {
-        if (i < n && j < m && a[start + i] === b[start + j]) {
-            close();
+    let open: OpenHunk | null = null;
+    while (i < a.length || j < b.length) {
+        if (i < a.length && j < b.length && a[i] === b[j]) {
+            open = closeHunk(hunks, open);
             i += 1;
             j += 1;
             continue;
         }
-        open ??= { baseStart: start + i, diskStart: start + j, baseLines: [], diskLines: [] };
-        if (j < m && (i >= n || (table[i * width + j + 1] ?? 0) >= (table[(i + 1) * width + j] ?? 0))) {
-            open.diskLines.push(b[start + j] ?? '');
+        open ??= { baseStart: offset + i, diskStart: offset + j, baseLines: [], diskLines: [] };
+        const takeDisk = j < b.length && (i >= a.length || (table[i * width + j + 1] ?? 0) >= (table[(i + 1) * width + j] ?? 0));
+        if (takeDisk) {
+            open.diskLines.push(b[j] ?? '');
             j += 1;
         } else {
-            open.baseLines.push(a[start + i] ?? '');
+            open.baseLines.push(a[i] ?? '');
             i += 1;
         }
     }
-    close();
+    closeHunk(hunks, open);
     return hunks;
+}
+
+interface OpenHunk { baseStart: number; diskStart: number; baseLines: string[]; diskLines: string[] }
+
+/** Ends the hunk being collected, if any (returns null, the new state of "the open hunk"). */
+function closeHunk(hunks: ReviewHunk[], open: OpenHunk | null): null {
+    if (open) {
+        hunks.push(makeHunk(open.baseStart, open.baseLines, open.diskStart, open.diskLines));
+    }
+    return null;
 }
 
 /**
