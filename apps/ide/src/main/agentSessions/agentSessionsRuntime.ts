@@ -2,7 +2,9 @@ import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebC
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_SESSION_EVENTS, type InstallDescription } from '../../shared/agentSession.ts';
+import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription } from '../../shared/agentSession.ts';
+import { t } from '../../shared/i18n/i18n.ts';
+import { exportOptions, exportTarget } from './chatExport.ts';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
 import { log } from '../log.ts';
 import type { AgentProfiles } from '../agents/agentProfiles.ts';
@@ -55,6 +57,8 @@ export interface AgentSessionsRuntime {
     confirmImportFromWeb(contents: WebContents, commandLine: string): Promise<boolean>;
     /** #523: a system notification for a chat of this window, only while the window is not focused. */
     systemNotify(contents: WebContents, sessionId: unknown, notice: unknown): Promise<boolean>;
+    /** #538: writes the chat as Markdown where the person chooses in the system's save dialog; null when cancelled. */
+    exportMarkdown(contents: WebContents, sessionId: unknown): Promise<ChatExportResult | null>;
 }
 
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
@@ -408,6 +412,19 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 log.warn(`[agent] Could not show a system notification: ${String(error)}`);
                 return false;
             }
+        },
+        async exportMarkdown(contents, sessionId) {
+            // The text is rendered here from the stored chat, never taken from the page; the page only names the chat.
+            const exported = await service.transcriptMarkdown(portOf(contents), sessionId, exportOptions());
+            const owner = BrowserWindow.fromWebContents(contents);
+            const options = { title: t('chat.exportDialogTitle'), defaultPath: path.join(exported.root, exported.fileName), filters: [{ name: 'Markdown', extensions: ['md'] }] };
+            const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+            if (result.canceled || !result.filePath) {
+                return null;
+            }
+            const target = exportTarget(result.filePath, (file) => fs.existsSync(file));
+            await fs.promises.writeFile(target, exported.text, 'utf8');
+            return { path: target };
         },
         async confirmInstall(contents, description) {
             const update = description.installedVersion !== null;

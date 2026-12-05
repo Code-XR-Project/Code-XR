@@ -25,6 +25,9 @@ import {
     type AgentView,
     type ChangeDiffView,
     type ChatChanges,
+    type ChatSearchHitView,
+    type ChatSearchResult,
+    MAX_CHAT_SEARCH_HITS,
     type ImportableSession,
     type InstallDescription,
     type LoginTerminal,
@@ -85,6 +88,8 @@ import {
     type RemoteControlReply,
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
+import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
+import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
@@ -400,6 +405,8 @@ export class AgentSessionService {
     private readonly options: AgentSessionServiceOptions;
     private readonly live = new Map<string, Live>();
     private readonly ports = new Map<number, WindowPort>();
+    /** #538: the latest chat search of each window; an older one still reading stops. */
+    private readonly searchGenerations = new Map<number, number>();
     private readonly platform: NodeJS.Platform;
     private readonly now: () => string;
     private sessionsChangedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1468,6 +1475,49 @@ export class AgentSessionService {
         this.remember(window);
         const live = await this.open(window, sessionId);
         return promptCommandViews(await this.loadPromptLibrary(live.root));
+    }
+
+    /**
+     * #538: the chats whose title or transcript holds `query`, over the same
+     * projects as `listProjects`, read one stored chat at a time (an open chat
+     * from memory). A newer search from the same window makes this one stop
+     * at the next chat and resolve `cancelled`; at most `MAX_CHAT_SEARCH_HITS`.
+     */
+    async searchChats(window: WindowPort, query: unknown): Promise<ChatSearchResult> {
+        this.remember(window);
+        const text = typeof query === 'string' ? query.slice(0, MAX_QUERY_LENGTH) : '';
+        const generation = (this.searchGenerations.get(window.id) ?? 0) + 1;
+        this.searchGenerations.set(window.id, generation);
+        const hits: ChatSearchHitView[] = [];
+        if (normalizeQuery(text) === '') {
+            return { query: text, hits, cancelled: false, truncated: false };
+        }
+        const seen = new Set<string>();
+        for await (const stored of this.options.store.states(this.options.rootOf(window))) {
+            if (this.searchGenerations.get(window.id) !== generation || this.stopped) {
+                return { query: text, hits: [], cancelled: true, truncated: false };
+            }
+            if (seen.has(stored.id)) {
+                continue;
+            }
+            seen.add(stored.id);
+            const hit = searchChat(this.live.get(stored.id)?.state ?? stored, text);
+            if (!hit) {
+                continue;
+            }
+            if (hits.length >= MAX_CHAT_SEARCH_HITS) {
+                return { query: text, hits, cancelled: false, truncated: true };
+            }
+            hits.push(hit);
+        }
+        return { query: text, hits, cancelled: false, truncated: false };
+    }
+
+    /** #538: the chat as Markdown, the file name to suggest, and its project folder (where the save dialog starts). */
+    async transcriptMarkdown(window: WindowPort, sessionId: unknown, options: TranscriptMarkdownOptions = {}): Promise<{ readonly text: string; readonly fileName: string; readonly root: string }> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        return { text: renderTranscriptMarkdown(live.state, options), fileName: markdownFileName(live.state.title), root: live.root };
     }
 
     private loadPromptLibrary(root: string): Promise<PromptTemplate[]> {

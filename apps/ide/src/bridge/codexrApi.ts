@@ -129,6 +129,9 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             remove: (sessionId: string, options?: { readonly removeWorktree?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.remove, sessionId, { removeWorktree: options?.removeWorktree === true }),
             markRead: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.markRead, sessionId),
             listPrompts: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.listPrompts, sessionId),
+            // #538: the search runs in main over the stored chats; the export's path comes from main's save dialog.
+            searchChats: (query: string) => ipc.invoke(AGENT_SESSION_CHANNELS.searchChats, query),
+            exportMarkdown: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.exportMarkdown, sessionId),
             watchInXr: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.watchInXr, sessionId),
             // AF5/AF6: review and checkpoints; paths are workspace-relative and checked in main.
             changes: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.changes, sessionId),

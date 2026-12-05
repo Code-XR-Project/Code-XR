@@ -3,12 +3,15 @@ import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions,
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
 import {
-    attentionCounts, availabilityLabel, defaultAgent, filterProjects, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, statusLabel,
+    attentionCounts, availabilityLabel, defaultAgent, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, statusLabel,
     type AttentionCounts,
 } from './sessionsModel.ts';
 import { agentActions, type AgentSetupDeps } from './agentSetup.ts';
 import { branchLabel, branchTitle, parseWorktreeChoice } from './worktreeModel.ts';
 import { localModelForm } from './localModelForm.ts';
+import { highlightParts, type TextRange } from '@codexr/core/agent-transcript/transcriptSearch';
+import { createChatSearchController, searchProjects, searchStatus, type SessionMatch } from './chatSearch.ts';
+import { matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
 
 /**
  * The left column of the agent-first workbench (AF7, #272): the person's
@@ -45,6 +48,8 @@ export interface SessionsViewDeps {
     readonly extraSections?: readonly HTMLElement[];
     /** #530: opens the agent board tab (a button beside the layout switch). */
     openBoard?(): void;
+    /** #538: the OS, for Ctrl+F or Cmd+F (`process.platform` names); guessed from the user agent without it. */
+    platform?(): string;
 }
 
 export interface SessionsView {
@@ -60,6 +65,8 @@ export interface SessionsView {
     /** Called whenever the agents list changes (the first-run guide follows it). */
     onAgentsChange(listener: (agents: readonly AgentView[]) => void): void;
     focusSearch(): void;
+    /** #538: whether the keyboard focus is in the Chats view (Ctrl/Cmd+F then searches the chats). */
+    hasFocus(): boolean;
     /**
      * #508: opens a chat that needs the person: the next one after the active
      * chat (`next`, the command) or the most urgent one (`urgent`, the status
@@ -85,7 +92,6 @@ const ICONS = {
 export function createSessionsView(container: HTMLElement, deps: SessionsViewDeps): SessionsView {
     let projects: readonly ProjectSessions[] = [];
     let agents: readonly AgentView[] = [];
-    let query = '';
     let active: string | null = null;
     const collapsed = readCollapsed();
     let refreshTimer = 0;
@@ -178,7 +184,16 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         void refreshWorktreeAvailability(root ?? null);
     });
 
-    const search = el('input', { className: 'agents-input af-search', attrs: { type: 'search', placeholder: 'Search chats', 'aria-label': 'Search chats', 'data-testid': 'af-search' } });
+    // #538: titles filter at once; transcripts are searched in main, debounced, and the latest query wins.
+    const search = el('input', {
+        className: 'agents-input af-search',
+        attrs: { type: 'search', placeholder: t('chats.searchPlaceholder'), 'aria-label': t('chats.searchLabel'), title: t('chats.searchLabel'), 'aria-keyshortcuts': 'Control+F Meta+F Escape', 'data-testid': 'af-search' },
+    });
+    const searchStatusLine = el('p', { className: 'af-search-status muted', attrs: { role: 'status', 'data-testid': 'af-search-status' } });
+    const chatSearch = createChatSearchController({
+        search: (text) => deps.api.searchChats(text),
+        onChange: () => renderProjects(),
+    });
     search.addEventListener('keydown', (event) => {
         // #509: Down from the search moves into the list.
         if (event.key === 'ArrowDown') {
@@ -187,12 +202,27 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 event.preventDefault();
                 first.focus();
             }
+        } else if (event.key === 'Escape' && search.value !== '') {
+            // #538: Esc clears the search (a second Esc goes on to the workbench).
+            event.preventDefault();
+            event.stopPropagation();
+            search.value = '';
+            chatSearch.input('');
         }
     });
-    search.addEventListener('input', () => {
-        query = search.value;
-        renderProjects();
+    search.addEventListener('input', () => chatSearch.input(search.value));
+    const findKey = parseKeybinding('CmdOrCtrl+F', keyPlatform(deps.platform?.()));
+    container.addEventListener('keydown', (event) => {
+        if (matchesKeybinding(event, findKey) && !event.defaultPrevented) {
+            event.preventDefault();
+            event.stopPropagation();
+            focusSearch();
+        }
     });
+    function focusSearch(): void {
+        search.focus();
+        search.select();
+    }
 
     // ---- Lists -------------------------------------------------------------
     const projectList = el('div', { className: 'af-projects', attrs: { 'data-testid': 'af-projects' } });
@@ -243,6 +273,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         el('div', { className: 'af-new-row' }, [newChatButton, agentSelect]),
         worktreeOption,
         search,
+        searchStatusLine,
         lists,
         agentsSection,
         ...(deps.extraSections ?? []),
@@ -358,15 +389,18 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         const focusedHead = focused?.classList.contains('af-project-head') === true ? focused.closest<HTMLElement>('.af-project')?.dataset['root'] ?? null : null;
 
         const now = Date.now();
+        const searchState = chatSearch.state();
+        const query = searchState.query.trim();
         const pinned = query ? [] : needsYou(projects);
         needsList.replaceChildren(...pinned.map((entry) => sessionRow(entry.project, entry.session, now, 'needs')));
         needsSection.hidden = pinned.length === 0;
-        const shown = filterProjects(projects, query);
+        const { projects: shown, matches } = searchProjects(projects, query, searchState.hits);
         if (shown.length === 0) {
-            projectList.replaceChildren(el('p', { className: 'muted side-note', text: query ? t('chats.noMatch') : t('chats.empty') }));
+            projectList.replaceChildren(el('p', { className: 'muted side-note', text: query ? (searchState.pending ? t('chats.searching') : t('chats.noMatch')) : t('chats.empty') }));
         } else {
-            projectList.replaceChildren(...shown.map((project) => projectSection(project, now)));
+            projectList.replaceChildren(...shown.map((project) => projectSection(project, now, query !== '', matches)));
         }
+        renderSearchStatus(shown.reduce((sum, project) => sum + project.sessions.length, 0));
 
         const target = focusAfterRender(previous, rows().map((row) => row.dataset['key'] ?? ''));
         if (target) {
@@ -380,8 +414,22 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         }
     }
 
-    function projectSection(project: ProjectSessions, now: number): HTMLElement {
-        const isCollapsed = collapsed.has(project.root) && !query;
+    function renderSearchStatus(shown: number): void {
+        const status = searchStatus(chatSearch.state(), shown);
+        const text = status.key === 'none' ? ''
+            : status.key === 'searching' ? t('chats.searching')
+                : status.key === 'failed' ? t('chats.searchFailed', { error: status.error ?? '' })
+                    : status.key === 'truncated' ? t('chats.searchTruncated', { count: status.count })
+                        : t('chats.matchCount', { count: status.count });
+        // Written only when it changes, so a screen reader is not told the same count on every refresh.
+        // Never hidden: a live region that appears together with its text is not announced.
+        if (searchStatusLine.textContent !== text) {
+            searchStatusLine.textContent = text;
+        }
+    }
+
+    function projectSection(project: ProjectSessions, now: number, searching: boolean, matches: ReadonlyMap<string, SessionMatch>): HTMLElement {
+        const isCollapsed = collapsed.has(project.root) && !searching;
         const head = el('button', { className: `af-project-head${project.current ? ' is-current' : ''}`, attrs: { type: 'button', 'aria-expanded': String(!isCollapsed), title: project.root } }, [
             icon(ICONS.chevron, 'af-project-chevron'),
             icon(ICONS.folder, 'af-project-icon'),
@@ -404,7 +452,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             children.push(open);
         }
         if (!isCollapsed) {
-            children.push(el('ul', { className: 'af-session-list' }, project.sessions.map((session) => sessionRow(project, session, now, project.root))));
+            children.push(el('ul', { className: 'af-session-list' }, project.sessions.map((session) => sessionRow(project, session, now, project.root, matches.get(session.id)))));
         }
         return el('section', { className: 'af-project', attrs: { 'data-root': project.root, 'data-current': String(project.current) } }, children);
     }
@@ -418,7 +466,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     }
 
     /** `group` tells the pinned copy of a chat (`needs`) from its row under its project (the project's folder). */
-    function sessionRow(project: ProjectSessions, session: SessionSummary, now: number, group: string): HTMLElement {
+    function sessionRow(project: ProjectSessions, session: SessionSummary, now: number, group: string, match?: SessionMatch): HTMLElement {
         const sub = [...(group === 'needs' ? [project.name] : []), session.agentName, statusLabel(session), shortTime(session.updatedAt, now)];
         const row = el('li', {
             className: `af-session${session.id === active ? ' is-active' : ''}${session.unread ? ' is-unread' : ''}`,
@@ -435,8 +483,10 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         }, [
             el('span', { className: 'af-dot', attrs: { 'data-status': session.status, 'data-unread': String(session.unread), 'aria-label': statusLabel(session) } }),
             el('span', { className: 'af-session-main' }, [
-                el('span', { className: 'af-session-title', text: session.title }),
+                highlighted('af-session-title', session.title, match?.titleRanges ?? []),
                 el('span', { className: 'af-session-sub muted', text: sub.filter(Boolean).join(' · ') }),
+                // #538: where the transcript matched, as one line.
+                ...(match?.snippet ? [highlighted('af-session-snippet', match.snippet.text, [match.snippet.match])] : []),
             ]),
             ...(session.worktree ? [el('span', { className: `af-badge af-branch${session.worktree.removed ? ' is-removed' : ''}`, text: branchLabel(session.worktree), attrs: { title: branchTitle(session.worktree), 'data-testid': 'af-session-branch' } })] : []),
             ...(session.pendingChanges > 0 ? [el('span', { className: 'af-badge af-pending', text: String(session.pendingChanges), attrs: { title: `${session.pendingChanges} changed file(s) to review` } })] : []),
@@ -579,6 +629,8 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     async function refresh(): Promise<void> {
         projects = await deps.api.listProjects();
         renderProjects();
+        // #538: a chat that changed may now match (or not): its transcript is searched again, a little later.
+        chatSearch.refresh();
         void refreshWorktreeAvailability(projects.find((project) => project.current)?.root ?? null);
         deps.onAttention?.(attentionCounts(projects));
     }
@@ -644,8 +696,9 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         onAgentsChange(listener): void {
             agentListeners.push(listener);
         },
-        focusSearch(): void {
-            search.focus();
+        focusSearch,
+        hasFocus(): boolean {
+            return document.activeElement instanceof Node && container.contains(document.activeElement);
         },
         openNeedingAttention(which): boolean {
             const entry = which === 'next' ? nextAttention(projects, active ?? deps.activeChat()) : needsYou(projects)[0] ?? null;
@@ -656,6 +709,20 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             return true;
         },
     };
+}
+
+/** #538: a text with its matches as `<mark>` elements (text nodes only, never markup). */
+function highlighted(className: string, text: string, ranges: readonly TextRange[]): HTMLElement {
+    const span = el('span', { className });
+    for (const part of highlightParts(text, ranges)) {
+        span.append(part.match ? el('mark', { className: 'af-match', text: part.text }) : document.createTextNode(part.text));
+    }
+    return span;
+}
+
+function keyPlatform(platform: string | undefined): KeyPlatform {
+    const name = platform ?? (navigator.userAgent.includes('Macintosh') ? 'darwin' : navigator.userAgent.includes('Windows') ? 'win32' : 'linux');
+    return name as KeyPlatform;
 }
 
 function errorText(error: unknown): string {

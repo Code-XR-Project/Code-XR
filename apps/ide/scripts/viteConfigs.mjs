@@ -234,6 +234,8 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/agent-review\//, replacement: `${CORE_SRC}/agent-review/` },
             // #530: the agent board's columns, card order, latest step and arrow keys (pure, no imports).
             { find: /^@codexr\/core\/agent-board\//, replacement: `${CORE_SRC}/agent-board/` },
+            // #538: chat search matching and highlights (pure, no imports).
+            { find: /^@codexr\/core\/agent-transcript\//, replacement: `${CORE_SRC}/agent-transcript/` },
         ] },
     };
 }

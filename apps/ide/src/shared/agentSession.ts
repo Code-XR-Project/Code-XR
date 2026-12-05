@@ -470,6 +470,33 @@ export interface AgentSessionState extends SessionSummary {
     readonly forkedFrom?: { readonly sessionId: string; readonly title: string };
 }
 
+/** #538: the most chats one search returns. */
+export const MAX_CHAT_SEARCH_HITS = 200;
+
+/** #538: a chat that matched a search; ranges index the title / the snippet's text. */
+export interface ChatSearchHitView {
+    readonly sessionId: string;
+    readonly titleMatches: readonly { readonly start: number; readonly end: number }[];
+    /** Where the transcript matched, as one line, or null when only the title did. */
+    readonly snippet: { readonly text: string; readonly match: { readonly start: number; readonly end: number } } | null;
+}
+
+export interface ChatSearchResult {
+    /** The query as it was sent. */
+    readonly query: string;
+    readonly hits: readonly ChatSearchHitView[];
+    /** A newer search of the same window started first: `hits` is empty and means nothing. */
+    readonly cancelled: boolean;
+    /** More chats matched than `MAX_CHAT_SEARCH_HITS`. */
+    readonly truncated: boolean;
+}
+
+/** #538: where a chat export was written. */
+export interface ChatExportResult {
+    /** The file, as the person chose it in the save dialog. */
+    readonly path: string;
+}
+
 /** #298: a chat the agent keeps in its own history (ACP `session/list`), offered for import. */
 export interface ImportableSession {
     readonly agentSessionId: string;
@@ -869,6 +896,8 @@ export const AGENT_SESSION_CHANNELS = {
     uninstall: 'codexr:agent-sessions:uninstall',
     systemNotify: 'codexr:agent-sessions:system-notify',
     listPrompts: 'codexr:agent-sessions:list-prompts',
+    searchChats: 'codexr:agent-sessions:search-chats',
+    exportMarkdown: 'codexr:agent-sessions:export-markdown',
 } as const;
 
 export const AGENT_SESSION_EVENTS = {
@@ -1019,5 +1048,17 @@ export interface AgentSessionsApi {
     systemNotify(sessionId: string, notice: SystemNoticeRequest): Promise<boolean>;
     /** #528: the prompt library of the chat's project (`.codexr/prompts/*.md`) and the built-in prompts, read now. */
     listPrompts(sessionId: string): Promise<readonly PromptCommandView[]>;
+    /**
+     * #538: the chats of the listed projects whose title or transcript holds
+     * `query` (case- and accent-insensitive, `core/agent-transcript`), read in
+     * main from the stored chats, at most `MAX_CHAT_SEARCH_HITS`. A newer search
+     * from the same window cancels this one: it then resolves `cancelled`.
+     */
+    searchChats(query: string): Promise<ChatSearchResult>;
+    /**
+     * #538: writes the chat as Markdown (`core/agent-transcript`) where the
+     * person chooses in the system's save dialog. Null when cancelled.
+     */
+    exportMarkdown(sessionId: string): Promise<ChatExportResult | null>;
     onMessage(listener: (message: AgentSessionMessage) => void): () => void;
 }

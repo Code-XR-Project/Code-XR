@@ -81,6 +81,8 @@ export interface AgentWorkbenchOptions {
      * ("Don't show again": no tour either). Reported once the guide's first-run check settles.
      */
     onFirstRunGuide?(phase: Exclude<FirstRunGuidePhase, 'pending'>): void;
+    /** #538: the OS (`process.platform` names), for the Chats view's Ctrl/Cmd+F. */
+    platform?(): string;
     /** Optional hooks of later stories. */
     readonly chatHooks?: Pick<ChatViewDeps, 'restoreCheckpoint' | 'previewRestore' | 'openChanges' | 'decorateTurn'>;
 }
@@ -101,6 +103,11 @@ export interface AgentWorkbench {
     resolveCustomEditor(id: string): CustomEditorInput | null;
     /** The folder of the window changed: chats of the old folder close, the list reloads. */
     folderChanged(): void;
+    /**
+     * #538: Ctrl/Cmd+F while the Chats view has the focus searches the chats
+     * (the application menu owns the key): true when it did.
+     */
+    findInChats(): boolean;
     /** CI3: an analysis of this window runs (its title and progress), or none (null). */
     analysisProgress(progress: { readonly title: string; readonly message?: string | undefined; readonly percent?: number | undefined } | null): void;
 }
@@ -224,6 +231,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 await openChat(fork.id);
             },
             runInTerminal: options.runInTerminal,
+            exportMarkdown: (state) => exportChat(state.id),
             ...(options.metricThresholds ? { metricThresholds: options.metricThresholds } : {}),
             ...options.chatHooks,
         };
@@ -458,6 +466,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         },
         activeChat: () => activeChatId,
         onStatus: options.onStatus,
+        ...(options.platform ? { platform: options.platform } : {}),
         mode: () => mode,
         setMode,
         runInTerminal: options.runInTerminal,
@@ -736,10 +745,30 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             options.onStatus(t('chats.nothingNeedsYou'));
         }
     } });
-    options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: 'Search Chats', run: () => {
+    options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: t('chats.searchCommand'), run: () => {
         workbench.showView('chats');
         sessions.focusSearch();
     } });
+    // #538: the chat on screen (else the last one shown that is still open), as Markdown.
+    options.registry.register({ id: 'chat.exportMarkdown', category: 'Chat', title: t('chat.exportCommand'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        if (!target || !viewOf(target)) {
+            options.onStatus(t('chat.exportNoChat'));
+            return;
+        }
+        void exportChat(target);
+    } });
+
+    async function exportChat(sessionId: string): Promise<void> {
+        try {
+            const written = await api.exportMarkdown(sessionId);
+            if (written) {
+                options.onStatus(t('chat.exported', { path: written.path }));
+            }
+        } catch (error) {
+            options.onStatus(t('chat.exportFailed', { error: errorText(error) }));
+        }
+    }
     options.registry.register({ id: 'layout.toggleLiveAnalysis', category: 'View', title: 'Toggle Live Analysis Column', run: () => {
         const shell = workbench.dockArea.parentElement;
         setDockHidden(!shell?.classList.contains('dock-hidden'));
@@ -758,6 +787,13 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         resolveCustomEditor,
         get mode() {
             return mode;
+        },
+        findInChats(): boolean {
+            if (!sessions.hasFocus()) {
+                return false;
+            }
+            sessions.focusSearch();
+            return true;
         },
         analysisProgress(progress): void {
             dockAnalysis = progress;
