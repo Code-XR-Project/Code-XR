@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::Value;
 
@@ -66,6 +67,7 @@ impl WorkspaceWatcher {
                 // Opening or reading an entry is not a change (fs.watch never reports it); a listing
                 // of a watched folder opens it, so reporting it would relist the folder forever.
                 Ok(event) if matches!(event.kind, EventKind::Access(_)) => return,
+                Ok(event) if is_folder_metadata(&event.kind, &event.paths) => return,
                 Ok(event) => event.paths,
                 Err(error) => error.paths,
             };
@@ -115,6 +117,18 @@ impl WorkspaceWatcher {
         folders.sort();
         folders
     }
+}
+
+/// Whether an event only says that a folder's own metadata changed. Windows reports a
+/// folder's last-write time as a modification of the folder in its parent listing, and
+/// NTFS writes that time lazily, often when the folder is next opened: listing a watched
+/// folder's sub-folder reported the sub-folder as changed (#489), and the explorer, which
+/// relists on every change, would list it again. The explorer shows no folder times, and
+/// what changes inside a folder arrives as its own path (an entry added, removed, renamed
+/// or written), so dropping these loses nothing it shows. A folder renamed or deleted is
+/// a different kind (Name, Remove), and a path that is no longer a folder is kept.
+fn is_folder_metadata(kind: &EventKind, paths: &[PathBuf]) -> bool {
+    matches!(kind, EventKind::Modify(ModifyKind::Any | ModifyKind::Metadata(_))) && !paths.is_empty() && paths.iter().all(|path| path.is_dir())
 }
 
 /// An event's paths as workspace paths: the folder that lists each, and the entry itself.
@@ -213,6 +227,24 @@ mod tests {
         assert!(late.is_err(), "a read was reported as a change: {late:?}");
         watcher.set_folders(&[]);
         assert!(watcher.watched_folders().is_empty());
+    }
+
+    #[test]
+    fn a_folder_metadata_change_is_not_a_change() {
+        use notify::event::{CreateKind, DataChange, MetadataKind, RemoveKind};
+        let dir = Scratch::new("watch-meta");
+        dir.write("src/a.ts", "a");
+        let folder = vec![dir.0.join("src")];
+        let file = vec![dir.0.join("src/a.ts")];
+        assert!(is_folder_metadata(&EventKind::Modify(ModifyKind::Any), &folder));
+        assert!(is_folder_metadata(&EventKind::Modify(ModifyKind::Metadata(MetadataKind::WriteTime)), &folder));
+        // A file's write, a folder created or removed, and a path that is gone are changes.
+        assert!(!is_folder_metadata(&EventKind::Modify(ModifyKind::Any), &file));
+        assert!(!is_folder_metadata(&EventKind::Modify(ModifyKind::Data(DataChange::Any)), &folder));
+        assert!(!is_folder_metadata(&EventKind::Create(CreateKind::Folder), &folder));
+        assert!(!is_folder_metadata(&EventKind::Remove(RemoveKind::Folder), &folder));
+        assert!(!is_folder_metadata(&EventKind::Modify(ModifyKind::Any), &[dir.0.join("gone")]));
+        assert!(!is_folder_metadata(&EventKind::Modify(ModifyKind::Any), &[]));
     }
 
     #[cfg(unix)]
