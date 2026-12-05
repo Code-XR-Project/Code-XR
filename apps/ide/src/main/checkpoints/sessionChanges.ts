@@ -1,7 +1,8 @@
 import path from 'node:path';
+import { keepHunks, revertHunks } from '@codexr/core/agent-review/hunkReview';
 import { CheckpointStore, normalizeProjectPath, type ChangedFile, type CheckpointStoreOptions, type DiffText } from './checkpointStore.ts';
 import {
-    baseFor, basesToQuery, createReviewBase, keepAll, keepFiles, mergePendingChanges, parseReviewBase, type ReviewBaseState,
+    baseFor, basesToQuery, createReviewBase, keepAll, keepFile, keepFiles, mergePendingChanges, parseReviewBase, type ReviewBaseState,
 } from './reviewBase.ts';
 
 /**
@@ -157,6 +158,29 @@ export class SessionChanges {
         return targets;
     }
 
+    /**
+     * #521: puts some hunks of one file back as they were at its base and
+     * writes the result to disk; the other hunks stay. The ids are those of
+     * `splitHunks(base, disk)` (core/agent-review), so a file that changed
+     * since the hunks were shown is refused instead of written wrongly.
+     */
+    async undoHunks(sessionId: string, root: string, filePath: string, hunkIds: readonly string[]): Promise<void> {
+        const { store, relative, oldText, newText } = await this.textSides(sessionId, root, filePath);
+        await store.writeText(relative, revertHunks(oldText, newText, hunkIds));
+    }
+
+    /**
+     * #521: accepts some hunks of one file: its base becomes the base with
+     * those hunks applied (a checkpoint of its own), so they stop being
+     * pending while the others still are. The disk is not touched.
+     */
+    async keepHunks(sessionId: string, root: string, filePath: string, hunkIds: readonly string[]): Promise<void> {
+        const { state, store, base, relative, oldText, newText } = await this.textSides(sessionId, root, filePath);
+        const checkpointId = await store.commitWithFile(base, relative, keepHunks(oldText, newText, hunkIds));
+        // Re-read: another keep may have moved other files' bases meanwhile.
+        await this.saveBase(sessionId, keepFile(this.reviewBase(sessionId) ?? state, relative, checkpointId));
+    }
+
     /** What `restoreCheckpoint` would write. */
     previewRestore(root: string, checkpointId: string): Promise<string[]> {
         return this.storeFor(root).previewRestore(checkCheckpointId(checkpointId));
@@ -185,6 +209,24 @@ export class SessionChanges {
             throw new Error('This chat has no checkpoint to compare with yet.');
         }
         return state;
+    }
+
+    /** Both sides of a file whose change can be reviewed hunk by hunk: it exists on both sides and is UTF-8 text. */
+    private async textSides(sessionId: string, root: string, filePath: string): Promise<{
+        readonly state: ReviewBaseState; readonly store: CheckpointStore; readonly base: string; readonly relative: string; readonly oldText: string; readonly newText: string;
+    }> {
+        const relative = normalizeProjectPath(filePath);
+        const state = this.requireBase(sessionId);
+        const store = this.storeFor(root);
+        const base = baseFor(state, relative);
+        const { oldText, newText } = await store.diffText(base, relative);
+        if (oldText === null || newText === null) {
+            throw new Error(`${relative} was ${oldText === null ? 'added' : 'deleted'}: keep or undo the whole file.`);
+        }
+        if (oldText.includes('�') || newText.includes('�')) {
+            throw new Error(`${relative} is not UTF-8 text: keep or undo the whole file.`);
+        }
+        return { state, store, base, relative, oldText, newText };
     }
 
     private saveBase(sessionId: string, state: ReviewBaseState): Promise<void> {

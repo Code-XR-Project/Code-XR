@@ -767,6 +767,8 @@ export const AGENT_SESSION_CHANNELS = {
     changeDiff: 'codexr:agent-sessions:change-diff',
     keepChanges: 'codexr:agent-sessions:keep-changes',
     undoChanges: 'codexr:agent-sessions:undo-changes',
+    keepHunks: 'codexr:agent-sessions:keep-hunks',
+    undoHunks: 'codexr:agent-sessions:undo-hunks',
     previewRestore: 'codexr:agent-sessions:preview-restore',
     restoreCheckpoint: 'codexr:agent-sessions:restore-checkpoint',
     worktreeAvailability: 'codexr:agent-sessions:worktree-availability',
@@ -860,6 +862,10 @@ export interface AgentSessionsApi {
     keepChanges(sessionId: string, paths: readonly string[] | 'all'): Promise<ChatChanges>;
     /** AF5: puts these files (or all) back as they were at their review base. */
     undoChanges(sessionId: string, paths: readonly string[] | 'all'): Promise<ChatChanges>;
+    /** #521: accepts these hunks of one file (ids of core/agent-review `splitHunks`): its review base takes them, the disk is untouched. */
+    keepHunks(sessionId: string, path: string, hunkIds: readonly string[]): Promise<ChatChanges>;
+    /** #521: puts these hunks of one file back as they were at its review base, on disk; the other hunks stay. */
+    undoHunks(sessionId: string, path: string, hunkIds: readonly string[]): Promise<ChatChanges>;
     /** AF6: the files `restoreCheckpoint` would write, without writing anything. */
     previewRestore(sessionId: string, checkpointId: string): Promise<readonly string[]>;
     /** AF6: puts every file back as it was before the message with this checkpoint; returns the paths written. */

@@ -127,6 +127,8 @@ interface RunOptions {
     readonly okExitCodes?: readonly number[] | undefined;
     /** Without a work tree and an index: for `init` and object reads. */
     readonly bare?: boolean | undefined;
+    /** #521: another index than the snapshot one (a per-hunk keep builds its tree there). */
+    readonly indexFile?: string | undefined;
 }
 
 interface RunResult {
@@ -361,6 +363,59 @@ export class CheckpointStore {
         });
     }
 
+    /**
+     * #521: a checkpoint that is `commitId` with one file's content replaced
+     * (or removed, for null), for a per-hunk "Keep": it becomes that file's
+     * review base. Built on a private index of its own, so the snapshot index
+     * is untouched, and chained on the checkpoint ref so it stays reachable.
+     */
+    commitWithFile(commitId: string, filePath: string, content: string | null, label = 'Kept part of a change'): Promise<string> {
+        return this.locked(async () => {
+            const commit = await this.resolveCommit(commitId);
+            const relative = normalizeProjectPath(filePath);
+            const indexFile = `${this.indexFile}.hunk-${randomBytes(6).toString('hex')}`;
+            try {
+                await this.run(['read-tree', commit], { indexFile });
+                if (content === null) {
+                    await this.run(['update-index', '--force-remove', '--', relative], { indexFile });
+                } else {
+                    const blob = (await this.run(['hash-object', '-w', '--no-filters', '--stdin'], { input: Buffer.from(content, 'utf8') })).stdout.toString('utf8').trim();
+                    const mode = (await this.treeEntries(commit, [relative])).get(relative)?.mode ?? '100644';
+                    await this.run(['update-index', '--add', '--cacheinfo', `${mode},${blob},${relative}`], { indexFile });
+                }
+                const tree = (await this.run(['write-tree'], { indexFile })).stdout.toString('utf8').trim();
+                const parent = await this.currentHead();
+                const id = (await this.run(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', '-'], { input: label })).stdout.toString('utf8').trim();
+                await this.run(['update-ref', CHECKPOINT_REF, id]);
+                return id;
+            } finally {
+                await fs.rm(indexFile, { force: true });
+                await fs.rm(`${indexFile}.lock`, { force: true });
+            }
+        });
+    }
+
+    /**
+     * #521: writes one text file of the project (a per-hunk "Undo"), keeping
+     * its executable bit. Refuses a folder or a symbolic link in its place.
+     */
+    writeText(filePath: string, content: string): Promise<void> {
+        return this.locked(async () => {
+            const relative = normalizeProjectPath(filePath);
+            const current = await fs.lstat(this.absolute(relative)).catch((error: unknown) => {
+                if (isNotFound(error)) {
+                    return null;
+                }
+                throw error;
+            });
+            if (current?.isSymbolicLink()) {
+                throw new Error(`${relative} is a symbolic link now; undo the whole file instead.`);
+            }
+            const executable = current?.isFile() === true && (current.mode & 0o111) !== 0;
+            await this.writeFile(relative, executable ? '100755' : '100644', Buffer.from(content, 'utf8'));
+        });
+    }
+
     /** Restores every snapshotted file that differs from the checkpoint; returns the paths changed. */
     restoreAll(commitId: string): Promise<string[]> {
         return this.locked(async () => {
@@ -422,7 +477,7 @@ export class CheckpointStore {
         if (!options.bare) {
             env['GIT_DIR'] = this.gitDir;
             env['GIT_WORK_TREE'] = this.projectRoot;
-            env['GIT_INDEX_FILE'] = this.indexFile;
+            env['GIT_INDEX_FILE'] = options.indexFile ?? this.indexFile;
         }
         const fullArgs = [...this.configArgs, ...args];
         return new Promise((resolve, reject) => {

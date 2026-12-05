@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { JsonKeyValueStore } from '../src/main/core/jsonStore.ts';
+import { splitHunks } from '@codexr/core/agent-review/hunkReview';
 import { SessionChanges } from '../src/main/checkpoints/sessionChanges.ts';
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-session-changes-')));
@@ -95,6 +96,53 @@ describe('SessionChanges', () => {
         assert.equal(read(root, 'keep.txt'), 'K\n', 'a kept file goes back to what was kept');
         assert.deepEqual((await changes.pending('s1', root)).files, []);
         await assert.rejects(changes.undo('s1', root, ['../outside.txt']), /cannot leave the project/);
+        await changes.dispose();
+    });
+
+    it('undoes and keeps single hunks of a CRLF file (#521)', async () => {
+        const original = 'one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\n';
+        const { root, changes } = setup({ 'a.txt': original, 'other.txt': 'o\n' });
+        await changes.beforePrompt('s1', root);
+        const edited = 'ONE\r\ntwo\r\nthree\r\nFOUR\r\nfive\r\nsix\r\nSEVEN\r\n';
+        write(root, 'a.txt', edited);
+        write(root, 'other.txt', 'O\n');
+        const sides = await changes.diff('s1', root, 'a.txt');
+        const hunks = splitHunks(sides.oldText ?? '', sides.newText ?? '');
+        assert.equal(hunks.length, 3);
+        const [first, middle, last] = hunks;
+        assert.ok(first && middle && last);
+
+        // Undo the middle hunk: written to disk, CRLF intact, the other two still pending.
+        await changes.undoHunks('s1', root, 'a.txt', [middle.id]);
+        assert.equal(read(root, 'a.txt'), 'ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nSEVEN\r\n');
+        const afterUndo = await changes.diff('s1', root, 'a.txt');
+        assert.equal(afterUndo.oldText, original, 'undo does not move the base');
+        assert.equal(splitHunks(afterUndo.oldText ?? '', afterUndo.newText ?? '').length, 2);
+
+        // Keep the first hunk: the base takes it, the disk is untouched.
+        const now = splitHunks(afterUndo.oldText ?? '', afterUndo.newText ?? '');
+        await changes.keepHunks('s1', root, 'a.txt', [now[0]?.id ?? '']);
+        assert.equal(read(root, 'a.txt'), 'ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nSEVEN\r\n');
+        const afterKeep = await changes.diff('s1', root, 'a.txt');
+        assert.equal(afterKeep.oldText, 'ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\n');
+        const left = splitHunks(afterKeep.oldText ?? '', afterKeep.newText ?? '');
+        assert.deepEqual(left.map((hunk) => hunk.diskLines), [['SEVEN\r']]);
+        assert.deepEqual((await changes.pending('s1', root)).files.map((file) => [file.path, file.additions, file.deletions]), [['a.txt', 1, 1], ['other.txt', 1, 1]]);
+
+        // Then undo the last one: the file is back at its (moved) base and no longer pending.
+        await changes.undoHunks('s1', root, 'a.txt', [left[0]?.id ?? '']);
+        assert.equal(read(root, 'a.txt'), 'ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\n');
+        assert.deepEqual((await changes.pending('s1', root)).files.map((file) => file.path), ['other.txt']);
+        // Undoing the whole file goes back to the kept base, not to the chat's first snapshot.
+        write(root, 'a.txt', 'x\r\n');
+        await changes.undo('s1', root, ['a.txt']);
+        assert.equal(read(root, 'a.txt'), 'ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\n');
+
+        // A stale id, an added file and a path outside the project are refused.
+        await assert.rejects(changes.undoHunks('s1', root, 'other.txt', [middle.id]), /changed since/);
+        write(root, 'new.txt', 'n\n');
+        await assert.rejects(changes.keepHunks('s1', root, 'new.txt', ['x']), /added: keep or undo the whole file/);
+        await assert.rejects(changes.undoHunks('s1', root, '../outside.txt', ['x']), /cannot leave the project/);
         await changes.dispose();
     });
 

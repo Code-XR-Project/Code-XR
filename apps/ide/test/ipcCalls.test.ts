@@ -117,3 +117,18 @@ describe('scene freshness calls and events (O10, #512)', () => {
         assert.equal(await follow, true);
     });
 });
+
+describe('per-hunk review calls (O19, #521)', () => {
+    it('are declared, allowed, and carry the chat, the path and the hunk ids', async () => {
+        assert.equal(IPC_CHANNELS.keepHunks, 'codexr:agent-sessions:keep-hunks');
+        assert.equal(IPC_CHANNELS.undoHunks, 'codexr:agent-sessions:undo-hunks');
+        assert.ok(ALLOWED_IPC_CHANNELS.has(IPC_CHANNELS.keepHunks));
+        assert.ok(ALLOWED_IPC_CHANNELS.has(IPC_CHANNELS.undoHunks));
+        const tauri = fakeTauri();
+        const calls = createIpcCalls(tauri.invoke, 'page');
+        const undo = calls.invoke(IPC_CHANNELS.undoHunks, 'chat-1', 'src/a.ts', ['1+1:1+2:abc']);
+        assert.deepEqual(tauri.sent[0]?.payload.args, ['chat-1', 'src/a.ts', ['1+1:1+2:abc']]);
+        tauri.sent[0]?.answer({ files: [], disabledReason: null });
+        assert.deepEqual(await undo, { files: [], disabledReason: null });
+    });
+});
