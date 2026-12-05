@@ -110,7 +110,7 @@ Notes:
 
 ## 7. Plan (epic, stories R0-R14)
 
-Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps working at every step (Electron stays until R13).
+Each story is one or more PRs to `ide`, merged on green CI; the IDE keeps working at every step (Electron stays until R13). R13 is done: section 16.
 
 | # | Story | Done when |
 |---|---|---|
@@ -658,3 +658,44 @@ Reading: the .deb and the installed size halve; the AppImage barely moves. An Ap
 - Gatekeeper on a downloaded .dmg (quarantine): the README's right-click > Open applies to the .app; whether the nested Node binary, signed by the Node project, needs anything more after the app is opened once is to be checked by hand on a Mac.
 - A WebView2-less Windows machine (the bootstrapper's download path) is not covered by CI: the runners have WebView2.
 - `tauri build` leaves `target/release/code-xr-ide` (the renamed binary) and the staged resources beside it; `npm run tauri:build` rebuilds `target/release/codexr-ide`, which the source-tree scripts use.
+
+## 16. Electron removed (R13 #491)
+
+State on 5 Dec 2026: the IDE runs on Tauri 2 and its Node sidecar only. `apps/ide` has no `electron` or `electron-builder` dependency, no Electron entry point, no preload, no Playwright `_electron` driver and no Electron CI job; the root lockfile has no Electron package left (`electron-to-chromium`, a browserslist data package with no Electron code, stays as a dependency of the build tools). The VS Code extension is untouched.
+
+**Removed.**
+
+| What | Where it was |
+|---|---|
+| The Electron main process: entry, window, `codexr://` app protocol and asset paths, process-wide hardening, `ELECTRON_RUN_AS_NODE` runtime, the extensions' webview protocol server, the scene's screen-share picker | `src/main/index.ts`, `window.ts`, `appProtocol.ts`, `assetPath.ts`, `hardening.ts`, `nodeRuntime.ts`, `extensions/webviewServer.ts`, `analysis/sceneScreenShare.ts` (and their tests) |
+| Both preloads | `src/preload/index.ts`, `src/scenePreload/index.ts`; the API builder moved to `src/bridge/codexrApi.ts` |
+| Packaging and start-up | `electron-builder.config.cjs`, `scripts/electronBinary.mjs`, `scripts/start.mjs`, `npm run dist`; the Tauri installers lose their `-tauri` suffix and go to `apps/ide/release/` |
+| The Electron-only checks | `secureWebPreferences`/`assertSecureWebPreferences` (`security.ts`), the Playwright paths of `vsixE2e.mjs` and `smoke.mjs`, the `DESKTOP_SHELL` switch, the Vite alias that swapped the seam (`desktop.ts` now re-exports `tauriHost.ts`), the `protocol`/`desktopCapturer` stand-ins |
+| Electron's environment | `ELECTRON_RUN_AS_NODE` and friends: no child is started with them, and the terminals strip only `NODE_OPTIONS` (TypeScript and `terminal.rs` alike) |
+| CI | `ci.yml` jobs `ide-smoke` and `vsix-in-ide` (the Tauri ones in `ide-tauri.yml` replace them), `ide-release.yml`'s Electron installer job (`tauri-installers` is now `installers`, artifacts `code-xr-ide-<os>`, sizes `release-sizes-<os>.json`) |
+
+Renamed where the word now meant the desktop host: `core/electronHost.ts` -> `core/ideHost.ts` (`createIdeHost`), `agents/electronCipher.ts` -> `agents/safeStorageCipher.ts`, `electronAccelerator` -> `menuItemAccelerator`, `electronPermission` -> `sessionPermission`, `electronCancelId` -> `defaultCancelId`, the core's `migration.electronSecretKey` -> `migration.legacySecretKey`. The root scripts keep their names and now drive Tauri: `ide:dev` (build, run, rebuild and restart on change), `ide:build` (bundles + `cargo build --release`), `ide:start`, `ide:smoke` (`ide:smoke:tauri` is gone: it is the smoke run), `ide:test`.
+
+**The gate.** `apps/ide/scripts/legacyShellGate.mjs` lists the tracked files of `apps/ide`, `.github` and the root `package.json` (`git ls-files`) and fails on any case-insensitive mention of Electron in a path or a line, outside its allowlist; it also fails on an allowlist entry that matches no file, so the list cannot rot. It is the first step of `npm test` in `apps/ide` (so of the root `npm test` and `ci.yml`'s gate) and a step of `ide-tauri.yml`; `test/legacyShellGate.test.ts` checks it. The allowlist, each entry with its reason in the script:
+
+| Path | Why it may name Electron |
+|---|---|
+| `apps/ide/scripts/legacyShellGate.mjs` | the gate itself |
+| `apps/ide/src-tauri/src/migration.rs` | R10: reads the earlier builds' profile formats (LevelDB localStorage, the OSCrypt key) |
+| `apps/ide/src/sidecar/profileMigration.ts` | R10: re-seals the earlier builds' secrets |
+| `apps/ide/test/profileMigration.test.ts`, `apps/ide/test/fixtures/electron-profile/` | R10: their test and a profile as those builds wrote it |
+| `apps/ide/scripts/benchCompare.mjs`, `.github/workflows/ide-bench.yml` | R14: the before/after benchmark builds and runs the historical baseline |
+
+Outside its scope on purpose: `docs/` (this plan, the inventory, ADRs, audits), the CHANGELOGs and the git history, which record what was there.
+
+**The pinned baseline.** The benchmark's "before" side is commit `58adf3a035a0a0f4859da67163354b9c69cab48e` (the branch head right before this story, "fix(ide): Dark preview reaches WebView2, parity fixtures stay LF on Windows (#489)"), pinned as `BASELINE_SHA` in `ide-bench.yml`. Job `baseline-sizes` checks it out and builds its installers with its own `npm run dist` and `benchSizes.mjs`; job `compare` checks it out beside the working tree, moves it to `$RUNNER_TEMP/baseline`, runs its own `npm ci` and `npm run ide:build` there, and `benchCompare.mjs --baseline=<checkout> --baseline-ref=<sha>` runs it (`node_modules/electron/path.txt` of that checkout, `<checkout>/apps/ide`) interleaved with the Tauri build of the current commit, the opened folder being the current repository for both. Nothing in the current tree depends on it.
+
+**Verified by running here** (Linux x64 container, Node 24, Xvfb + `dbus-run-session`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, scratch `HOME` and `CODEXR_USER_DATA`):
+
+- Gates: the legacy-shell gate (716 tracked files, Electron only in the 7 allowlisted places), typecheck, lint (0 warnings), 1,249 unit tests (1,248 passing, 1 skipped; 19 fewer than before with the Electron web-preferences tests gone, 2 new for the gate), `cargo clippy --release --locked --all-targets -D warnings` on the host, `x86_64-pc-windows-msvc` and `aarch64-apple-darwin`, `cargo test --release` (99 passing, 1 ignored), `npm run build`.
+- `npm run ide:smoke`'s run (`node scripts/smoke.mjs` on the build): every probe passes, program input answered for the native program and for Node.
+- `node scripts/vsixE2e.mjs <vsix>` and `extensionCompat.mjs --built <vsix>`: the Code-XR extension installs, activates and shows its tree.
+- `npm run tauri:bundle`: `release/Code-XR-IDE-0.1.0-x64.AppImage` (127.7 MB) and `release/code-xr-ide_0.1.0_amd64.deb` (58.2 MB), names without `-tauri`. The .deb extracted into a scratch prefix, with `CODEXR_NODE` unset and no Node on `PATH`: `smoke.mjs --installed` passes on the bundled Node v24.23.0 and `vsixE2e.mjs --installed` passes; installed size 168.1 MB.
+- `benchCompare.mjs --baseline=<archive of 58adf3a0, its own npm ci and ide:build> --rounds=1 --runs=2`: both shells run interleaved and the table is written (numbers from one round in a container, not a result: R14 takes them from CI).
+
+**Not verified here.** Windows and macOS (CI: `ide-tauri.yml`, `ide-release.yml`, `ide-bench.yml`); the CI baseline jobs themselves (the archive-based local run stands in for `actions/checkout` at the SHA).
