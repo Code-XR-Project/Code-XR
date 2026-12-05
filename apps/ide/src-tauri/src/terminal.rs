@@ -279,7 +279,7 @@ impl Terminals {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn count_of(&self, owner: &str) -> usize {
         self.running.lock().unwrap().values().filter(|running| running.owner.as_deref() == Some(owner)).count()
     }
