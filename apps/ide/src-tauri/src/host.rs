@@ -239,6 +239,8 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
                 _ => None,
             };
             app.set_theme(theme);
+            #[cfg(windows)]
+            set_webview2_color_scheme(app, theme);
             let dark = app.get_window("main").and_then(|window| window.theme().ok()).map(|theme| theme == Theme::Dark);
             Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
         }
@@ -514,3 +516,35 @@ fn master_key() -> Result<Value, String> {
     };
     Ok(json!({ "key": key, "backend": "keyring" }))
 }
+
+/// WebView2 takes `prefers-color-scheme` from its profile, which Tauri only updates when tao
+/// reports a ThemeChanged for the window; the app-wide `set_theme` posts none on Windows, so
+/// the picker's Dark preview never reached the page (#489). Set it on every webview directly,
+/// in call order (`with_webview` queues on the main thread).
+#[cfg(windows)]
+fn set_webview2_color_scheme(app: &AppHandle, theme: Option<Theme>) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_13, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+    };
+    use windows_core::Interface;
+    let scheme = match theme {
+        Some(Theme::Dark) => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+        Some(Theme::Light) => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
+    };
+    for webview in app.webviews().into_values() {
+        let _ = webview.with_webview(move |platform| {
+            // SAFETY: COM calls on the webview's own thread, as with_webview runs them.
+            unsafe {
+                let Ok(core) = platform.controller().CoreWebView2() else { return };
+                let Ok(core) = core.cast::<ICoreWebView2_13>() else { return };
+                if let Ok(profile) = core.Profile() {
+                    if let Err(error) = profile.SetPreferredColorScheme(scheme) {
+                        eprintln!("[codexr-ide] Could not set the page's colour scheme: {error}");
+                    }
+                }
+            }
+        });
+    }
+}
+
