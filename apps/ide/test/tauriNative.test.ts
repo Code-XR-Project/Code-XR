@@ -7,6 +7,7 @@ import { NATIVE_IPC_CHANNELS } from '../src/shared/nativeChannels.ts';
 import { RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
 import { createNativeTerminalHost, listenToCoreTerminals } from '../src/sidecar/nativeTerminal.ts';
+import { coreRecentFolders } from '../src/sidecar/nativeRecent.ts';
 
 describe('Channels the Rust core answers (#485)', () => {
     it('lists the same channels in TypeScript and in src-tauri/src/native.rs, all of them in the contract', () => {
@@ -62,5 +63,41 @@ describe('The sidecar\'s terminals on the Rust core (#485)', () => {
         assert.deepEqual(spawn?.params?.['args'], ['-c', 'npm run build']);
         assert.equal(spawn?.params?.['env'], null);
         assert.throws(() => host.input(contents as never, 7, 'x'), /Rust core/);
+    });
+});
+
+describe('The recent folders kept by the Rust core (#485)', () => {
+    it('changes the list through the core and answers membership from its last answer', async () => {
+        let stored: string[] = ['/old'];
+        const methods: string[] = [];
+        let peer: RpcPeer | null = null;
+        peer = new RpcPeer({
+            write: (line) => {
+                const message = JSON.parse(line) as { id: number; method: string; params?: { folder?: string } };
+                methods.push(message.method);
+                const folder = message.params?.folder ?? '';
+                if (message.method === 'host.recent.add') {
+                    stored = [folder, ...stored.filter((entry) => entry !== folder)];
+                } else if (message.method === 'host.recent.remove') {
+                    stored = stored.filter((entry) => entry !== folder);
+                } else if (message.method === 'host.recent.clear') {
+                    stored = [];
+                }
+                queueMicrotask(() => peer?.receive(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: stored })));
+            },
+        });
+        tauriHost.attachCore(peer);
+        const heard: (readonly string[])[] = [];
+        const recent = coreRecentFolders((list) => heard.push(list));
+        await recent.load();
+        assert.deepEqual(recent.folders, ['/old']);
+        await recent.add('/new');
+        assert.ok(recent.has('/new') && recent.has('/old') && !recent.has('/other') && !recent.has(3));
+        await recent.remove('/old');
+        assert.deepEqual(recent.folders, ['/new']);
+        await recent.clear();
+        assert.deepEqual(recent.folders, []);
+        assert.deepEqual(methods, ['host.recent.list', 'host.recent.add', 'host.recent.remove', 'host.recent.clear']);
+        assert.equal(heard.length, 4);
     });
 });

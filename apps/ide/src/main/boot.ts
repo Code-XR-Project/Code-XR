@@ -22,6 +22,7 @@ import { IPC_EVENTS } from '../shared/api.ts';
 import { folderArgument } from './workspace/workspacePath.ts';
 import { initRecentFolders, openRecentFolder, recentFolderList, setWorkspace } from './workspace/workspaceWindows.ts';
 import { chooseStartupFolder } from './workspace/startupFolder.ts';
+import type { RecentFolderStore } from './recentFolders.ts';
 import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
 import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
@@ -50,6 +51,8 @@ export interface BootOptions {
     readonly nativeChannels?: ReadonlySet<string>;
     /** #485: the terminal host, when the shell owns the ptys (the Tauri core); node-pty otherwise. */
     readonly createTerminalHost?: (options: { readonly isSmoke: boolean }) => TerminalHost;
+    /** #485: the recent folders, when the shell keeps them (the Tauri core); a file here otherwise. */
+    readonly createRecentFolders?: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
 }
 
 export interface BootedServices {
@@ -152,7 +155,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
     if (!isSmoke && !isBench) {
-        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list))
+        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list), options.createRecentFolders)
             .catch((error: unknown) => log.warn(`Recent folders unavailable: ${String(error)}`));
     }
     return { core, terminals: terminalHost, languageServers: lsp, settings, locale };

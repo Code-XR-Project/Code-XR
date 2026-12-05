@@ -237,6 +237,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
         op if op.starts_with("scene.") => scene::handle(app, &shell, sidecar, op, params),
         "workspace.set" => app.state::<Arc<Native>>().set_workspace(required(params, "window")?, str_param(params, "root")),
         op if op.starts_with("terminal.") => app.state::<Arc<Native>>().sidecar_terminal(op, params),
+        op if op.starts_with("recent.") => app.state::<Arc<Native>>().recent.handle(op, params),
         "app.info" => Ok(json!({
             "version": app.package_info().version.to_string(),
             "tauri": tauri::VERSION,

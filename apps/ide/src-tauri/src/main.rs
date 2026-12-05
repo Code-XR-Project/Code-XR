@@ -18,6 +18,7 @@ mod host;
 mod locale;
 mod native;
 mod profiles;
+mod recent;
 mod scene;
 mod search;
 mod sidecar;
@@ -260,7 +261,7 @@ fn main() {
                 trace("setup");
                 // #485: the workspace and terminal channels, answered by the core (native.rs).
                 let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
-                app.manage(Arc::new(Native::new(app.handle().clone(), webview_only)));
+                app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, args.iter().any(|arg| arg == "--codexr-bench"))));
                 // The sidecar boots while the window's web processes start and the page
                 // loads: its policy and its IPC answers are awaited, never failed (host.rs,
                 // src/sidecar/index.ts).

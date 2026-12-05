@@ -18,6 +18,8 @@
 //! metrics of a measured file are taken again, #173/#178), and
 //! `terminal.output` / `terminal.exit` for the terminals the sidecar started
 //! (tasks, programs, agents' commands) through `host.terminal.spawn`.
+//! The recent folders are the core's (recent.rs): the renderer reads them
+//! here, the sidecar changes them with `host.recent.*` when it opens a folder.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -28,6 +30,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 
+use crate::recent::RecentFolders;
 use crate::search::Searches;
 use crate::profiles::{split_args, Profile, ProfileRegistry, SettingsFile};
 use crate::sidecar::Sidecar;
@@ -54,6 +57,7 @@ pub const NATIVE_CHANNELS: &[&str] = &[
     "codexr:workspace:search",
     "codexr:workspace:cancel-search",
     "codexr:workspace:replace-in-files",
+    "codexr:workspace:recent-folders",
     "codexr:terminal:profiles",
     "codexr:terminal:set-default-profile",
     "codexr:terminal:add-custom-profile",
@@ -82,6 +86,7 @@ pub struct Native {
     pub terminals: Arc<Terminals>,
     profiles: ProfileRegistry,
     searches: Arc<Searches>,
+    pub recent: RecentFolders,
     /// Variables the core set for its webview only, kept out of terminals.
     unset: Vec<&'static str>,
 }
@@ -118,7 +123,8 @@ fn arg(args: &[Value], index: usize) -> &Value {
 }
 
 impl Native {
-    pub fn new(app: AppHandle, unset: Vec<&'static str>) -> Self {
+    /// `bench`: a benchmark run records no recent folder, as on Electron.
+    pub fn new(app: AppHandle, unset: Vec<&'static str>, bench: bool) -> Self {
         let events = app.clone();
         let sink = Arc::new(move |owner: Option<&str>, notify: bool, event: Event| {
             let sidecar = events.state::<Arc<Sidecar>>();
@@ -139,6 +145,7 @@ impl Native {
             terminals: Arc::new(Terminals::new(sink)),
             profiles: ProfileRegistry::new(SettingsFile::open(Some(user_data_dir().join("terminal-settings.json")))),
             searches: Arc::new(Searches::default()),
+            recent: RecentFolders::open((!bench).then(|| user_data_dir().join("recent-folders.json"))),
             unset,
         }
     }
@@ -223,6 +230,7 @@ impl Native {
             }
             "codexr:workspace:cancel-search" => self.searches.cancel(label, a(0)).map(|_| Value::Null),
             "codexr:workspace:replace-in-files" => crate::search::replace_in_files(&*self.workspace(label)?, a(0), a(1), a(2)),
+            "codexr:workspace:recent-folders" => Ok(json!(self.recent.folders())),
             "codexr:terminal:profiles" => Ok(self.profiles.list()),
             "codexr:terminal:set-default-profile" => self.profiles.set_default(a(0)),
             "codexr:terminal:add-custom-profile" => self.add_custom_profile(app, label, a(0)),

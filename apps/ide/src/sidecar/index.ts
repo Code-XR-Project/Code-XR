@@ -17,6 +17,7 @@ import { log } from '../main/log.ts';
 import type { BrowserWindow } from '../main/host/desktop.ts';
 import { NATIVE_IPC_CHANNELS } from '../shared/nativeChannels.ts';
 import { createNativeTerminalHost, listenToCoreTerminals } from './nativeTerminal.ts';
+import { coreRecentFolders } from './nativeRecent.ts';
 import { listenToCoreWorkspaces, mirrorWorkspacesToCore } from './nativeWorkspace.ts';
 
 /**
@@ -58,6 +59,7 @@ const bootOptions: BootOptions = {
     // #485: the Rust core answers the workspace and terminal channels and owns the ptys.
     nativeChannels: NATIVE_IPC_CHANNELS,
     createTerminalHost: createNativeTerminalHost,
+    createRecentFolders: coreRecentFolders,
 };
 
 function connect(): RpcPeer {
