@@ -58,9 +58,15 @@ describe('extension host protocol (#259)', () => {
     it('delivers notifications and rejects what is pending on dispose', async () => {
         const [main, host] = pair();
         const seen: unknown[] = [];
-        main.handle('log', (line) => seen.push(line));
+        // O14: await the delivery itself, not a 5 ms timer.
+        const delivered = new Promise<void>((resolve) => {
+            main.handle('log', (line) => {
+                seen.push(line);
+                resolve();
+            });
+        });
         host.notify('log', 'hello');
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await delivered;
         assert.deepEqual(seen, ['hello']);
         host.handle('slow', () => new Promise(() => undefined));
         const waiting = main.request('slow');
