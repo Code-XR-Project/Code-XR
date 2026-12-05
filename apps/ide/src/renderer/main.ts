@@ -705,6 +705,7 @@ const settingsView = createSettingsView(workbench.settingsView, api.settings, {
     onError: (message) => notifications.notify('error', message),
     openFolderFile: openFolderSettingsFile,
     openKeybindings: () => registry.execute('workbench.openKeybindings'),
+    isShown: () => !workbench.settingsView.hidden,
 });
 api.settings.onDidChange(applySettings);
 
@@ -1214,6 +1215,15 @@ const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.key
     onRecording: (recording) => pushMenuAccelerators(recording),
     openJson: () => registry.execute('workbench.openKeybindingsFile'),
     formatKey: (key) => formatKeybinding(key, platform),
+    isShown: () => !workbench.keybindingsView.hidden,
+});
+// #499: the two panes draw when they come on screen (with the pane, before anything reads it).
+workbench.onDidChangeView((id) => {
+    if (id === 'settings') {
+        settingsView.shown();
+    } else if (id === 'keybindings') {
+        keybindingsView.shown();
+    }
 });
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();

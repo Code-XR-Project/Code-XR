@@ -18,6 +18,8 @@ export interface SettingsView {
     /** Shows a new snapshot (from the main process). */
     show(report: SettingsReport): void;
     focus(): void;
+    /** #499: the pane came on screen; it draws now if a snapshot arrived while it was hidden. */
+    shown(): void;
 }
 
 export interface SettingsViewHooks {
@@ -26,6 +28,12 @@ export interface SettingsViewHooks {
     openFolderFile(): void;
     /** Opens the Keyboard Shortcuts view (#18, part 3). */
     openKeybindings(): void;
+    /**
+     * #499: whether the pane is on screen. A hidden pane is drawn when it is shown
+     * (`shown`), not for every snapshot: its rows were built at start-up, before the
+     * explorer, and again for each of the settings reads of the start. Absent: always drawn.
+     */
+    isShown?(): boolean;
 }
 
 export function createSettingsView(container: HTMLElement, api: CodeXRApi['settings'], hooks: SettingsViewHooks): SettingsView {
@@ -157,7 +165,13 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
         ]);
     }
 
+    let stale = false;
     function render(): void {
+        if (hooks.isShown && !hooks.isShown()) {
+            stale = true;
+            return;
+        }
+        stale = false;
         const hasFolder = report.folder !== null;
         if (!hasFolder && scope === 'folder') {
             scope = 'user';
@@ -196,5 +210,10 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
     return {
         show,
         focus: () => search.focus(),
+        shown: () => {
+            if (stale) {
+                render();
+            }
+        },
     };
 }
