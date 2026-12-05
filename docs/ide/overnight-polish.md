@@ -27,6 +27,7 @@ The Agent Flow "Open in editor" action (#526) lives in the shared scene template
 ## Decisions worth knowing
 
 - **A close prompt that cannot be shown keeps the window open** (#534). The first version closed and discarded unsaved work when both the window prompt and the standalone dialog failed; that was reversed. A second close click still forces a hung window shut.
+- **macOS start-up** (#533): the editor is warmed at idle, the layout no longer measures the DOM, and the core waits on the sidecar's exit instead of polling.
 - **The scene is revealed when its load times out** (#512), with a message, instead of staying hidden behind the placeholder.
 - **Source-reading tests normalise CRLF**, because Windows checkouts use CRLF and regexes anchored on `\n` fail there.
 - **`rustfmt.toml`** (`max_width = 160`) was added and the crate formatted; `cargo fmt --check` is a CI gate.
