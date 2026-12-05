@@ -109,9 +109,9 @@ describe('design tokens (visual polish V1)', () => {
         const css = withoutComments(readFileSync(join(RENDERER, 'styles.css'), 'utf8'));
         const rule = /(^|\n)\s*(:where\(:focus-visible[^{]*\)|:focus-visible)\s*\{([^}]*)\}/.exec(css);
         assert.ok(rule, 'no global :focus-visible rule in styles.css');
-        assert.match(rule[3], /outline:\s*1px solid var\(--accent\)/);
+        assert.match(rule[3] ?? '', /outline:\s*1px solid var\(--accent\)/);
         // Monaco and xterm focus hidden textareas; a ring there would draw over the editor or terminal.
-        assert.match(rule[2], /:not\([^)]*\.monaco-editor \*[^)]*\.xterm \*/);
+        assert.match(rule[2] ?? '', /:not\([^)]*\.monaco-editor \*[^)]*\.xterm \*/);
     });
 
     it('never removes the focus outline without a replacement (O13)', () => {
@@ -119,10 +119,15 @@ describe('design tokens (visual polish V1)', () => {
         for (const file of cssFiles(RENDERER)) {
             const css = withoutComments(readFileSync(file, 'utf8'));
             for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-                const [, selector, body] = match;
-                if (!/outline(-style)?:\s*(none|0)\b/.test(body)) {continue;}
+                const selector = match[1] ?? '';
+                const body = match[2] ?? '';
+                if (!/outline(-style)?:\s*(none|0)\b/.test(body)) {
+                    continue;
+                }
                 const name = selector.trim().replace(/\s+/g, ' ');
-                if (OUTLINE_ALLOWED.some((allowed) => allowed.test(name))) {continue;}
+                if (OUTLINE_ALLOWED.some((allowed) => allowed.test(name))) {
+                    continue;
+                }
                 const line = css.slice(0, match.index + match[0].indexOf(body)).split('\n').length;
                 hits.push({ file: relative(RENDERER, file), line, text: name });
             }
@@ -159,15 +164,15 @@ const OUTLINE_ALLOWED: RegExp[] = [
 /** The colour tokens of each theme: the dark `:root` block, overlaid by the light media query. */
 function themeTokens(): Record<'dark' | 'light', Record<string, string>> {
     const css = withoutComments(readFileSync(join(RENDERER, 'styles.css'), 'utf8'));
-    const blocks = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map((match) => match[1]);
+    const blocks = [...css.matchAll(/:root\s*\{([^}]*)\}/g)].map((match) => match[1] ?? '');
     const lightAt = css.indexOf('@media (prefers-color-scheme: light)');
     const lightBlock = [...css.slice(lightAt).matchAll(/:root\s*\{([^}]*)\}/g)][0]?.[1];
     assert.ok(blocks.length >= 2 && lightBlock, 'both theme blocks are found');
     const parse = (block: string): Record<string, string> => Object.fromEntries(
-        [...block.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((match) => [match[1], match[2].toLowerCase()]),
+        [...block.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map((match) => [match[1] ?? '', (match[2] ?? '').toLowerCase()]),
     );
-    const dark = parse(blocks[0]);
-    return { dark, light: { ...dark, ...parse(lightBlock) } };
+    const dark = parse(blocks[0] ?? '');
+    return { dark, light: { ...dark, ...parse(lightBlock ?? '') } };
 }
 
 function luminance(hex: string): number {
@@ -179,6 +184,7 @@ function luminance(hex: string): number {
 }
 
 function contrast(a: string, b: string): number {
-    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    const hi = Math.max(luminance(a), luminance(b));
+    const lo = Math.min(luminance(a), luminance(b));
     return (hi + 0.05) / (lo + 0.05);
 }
