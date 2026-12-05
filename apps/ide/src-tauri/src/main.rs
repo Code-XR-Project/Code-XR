@@ -20,6 +20,8 @@ mod ignore_rules;
 mod jsregex;
 mod locale;
 mod native;
+#[cfg(test)]
+mod parity;
 mod profiles;
 mod recent;
 mod scene;
