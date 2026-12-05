@@ -39,9 +39,9 @@ describe('asking to close (O31, #534)', () => {
         assert.equal(errors.length, 1);
     });
 
-    it('closes without saving when no prompt can be shown, so the window is never stuck', async () => {
+    it('keeps the window open when no prompt can be shown, so unsaved work is never dropped silently', async () => {
         const errors: string[] = [];
-        assert.equal(await askToClose(closePrompt(2), fails, fails, (message) => errors.push(message)), 'discard');
+        assert.equal(await askToClose(closePrompt(2), fails, fails, (message) => errors.push(message)), 'cancel');
         assert.equal(errors.length, 2);
     });
 

@@ -55,7 +55,7 @@ export async function askToClose(
 ): Promise<ClosePromptChoice> {
     const attempts = [
         { show: onWindow, failure: 'Close prompt failed; asking without the window.' },
-        { show: standalone, failure: 'Close prompt failed again; closing the window.' },
+        { show: standalone, failure: 'Close prompt failed again; keeping the window open so unsaved work is not lost.' },
     ];
     for (const { show, failure } of attempts) {
         try {
@@ -65,5 +65,6 @@ export async function askToClose(
             onError(failure, error);
         }
     }
-    return 'discard';
+    // Never drop unsaved work without the person's answer: the window stays, and closing it again asks again.
+    return 'cancel';
 }
