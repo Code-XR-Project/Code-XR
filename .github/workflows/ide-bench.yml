@@ -8,6 +8,13 @@ name: IDE benchmark
 # docs/ide/tauri-migration.md): the same driver and the same numbers before and
 # after. Not a gate: runners are noisy, so it only reports (job summary + JSON
 # artifact). Runs on a manual dispatch and on pull requests that touch it.
+#
+# R13 (#491) removed Electron from the tree. The "before" side is now the last commit
+# that had it, BASELINE_SHA below, checked out next to the working tree and built there
+# with its own scripts; nothing of the current tree depends on Electron. This file and
+# apps/ide/scripts/benchCompare.mjs are the only places allowed to name it
+# (apps/ide/scripts/legacyShellGate.mjs). Change BASELINE_SHA only to re-measure an
+# older Electron build: any later commit has no Electron to build.
 
 on:
   workflow_dispatch:
@@ -45,19 +52,29 @@ env:
   npm_config_fund: 'false'
   npm_config_update_notifier: 'false'
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  # The Electron baseline: the branch head right before R13 (#491) removed Electron
+  # (commit 58adf3a0, "fix(ide): Dark preview reaches WebView2, parity fixtures stay LF
+  # on Windows (#489)"). Pinned, never a branch name: the baseline must not move.
+  BASELINE_SHA: 58adf3a035a0a0f4859da67163354b9c69cab48e
 
 jobs:
-  electron:
-    name: electron (${{ matrix.os }})
+  # The Electron installers and installed app at the baseline commit, built by that
+  # commit's own electron-builder configuration and measured by its own benchSizes.mjs.
+  baseline-sizes:
+    name: electron baseline sizes (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      # No signing identity is looked up on macOS (mac.identity in the baseline's config).
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
-      - name: Checkout
+      - name: Checkout the baseline
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE_SHA }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -67,10 +84,6 @@ jobs:
 
       - name: Install
         run: npm ci
-
-      - name: Allow the Chromium sandbox (Linux)
-        if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Build the installers
         run: npm run dist --workspace=code-xr-ide
@@ -83,7 +96,7 @@ jobs:
         shell: bash
         run: |
           {
-            echo "### Electron installer sizes on ${{ runner.os }}"
+            echo "### Electron baseline (${BASELINE_SHA:0:8}) installer sizes on ${{ runner.os }}"
             echo '```json'
             cat apps/ide/bench-sizes-electron-${{ runner.os }}.json || true
             echo '```'
@@ -97,9 +110,10 @@ jobs:
           if-no-files-found: warn
           path: apps/ide/bench-*.json
 
-  # Electron against Tauri (epic #477) on the same runner, interleaved round by round
-  # (scripts/benchCompare.mjs): runner noise lands on both shells. Until R12 bundles a Node
-  # runtime, Tauri's sidecar runs on the runner's Node (CODEXR_NODE); Tauri sizes come with R12.
+  # The Electron baseline against the Tauri build of this commit on the same runner,
+  # interleaved round by round (scripts/benchCompare.mjs): runner noise lands on both.
+  # The baseline is checked out and built outside the working tree, so the opened folder
+  # (the repository) is the same for both.
   compare:
     name: compare (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -113,6 +127,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Checkout the baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE_SHA }}
+          path: baseline-checkout
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -122,14 +142,24 @@ jobs:
       - name: Install
         run: npm ci
 
+      # Its own npm ci (Electron's binary included) and its own IDE build (out/main, out/preload...).
+      - name: Build the baseline
+        shell: bash
+        run: |
+          mv baseline-checkout "$RUNNER_TEMP/baseline"
+          cd "$RUNNER_TEMP/baseline"
+          npm ci
+          npm run ide:build
+
       - name: Tauri system libraries (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
-      # Ubuntu 24.04 restricts unprivileged user namespaces, which Chromium's sandbox and
-      # WebKitGTK's bubblewrap sandbox need (desktop Ubuntu ships AppArmor profiles for both).
+      # Ubuntu 24.04 restricts unprivileged user namespaces, which Chromium's sandbox (the
+      # baseline) and WebKitGTK's bubblewrap sandbox need (desktop Ubuntu ships AppArmor
+      # profiles for both).
       - name: Allow the web sandboxes (Linux)
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -137,16 +167,16 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal && rustup default stable
 
-      - name: Build (web, sidecar, bridge, Rust core)
-        run: npm run tauri:build --workspace=code-xr-ide
+      - name: Build (bundles, sidecar, bridges, Rust core)
+        run: npm run build --workspace=code-xr-ide
 
-      # Both shells run in a session bus of their own, as on a desktop: the runner's systemd
-      # user bus activates portals that cannot reach the virtual display, and GTK (Tauri)
-      # waits 25 s + 2 x 5 s on them at start-up (measured, #480); Electron is unaffected.
+      # Both run in a session bus of their own, as on a desktop: the runner's systemd user
+      # bus activates portals that cannot reach the virtual display, and GTK (Tauri) waits
+      # 25 s + 2 x 5 s on them at start-up (measured, #480); the baseline is unaffected.
       - name: Compare (Linux, virtual display)
         if: runner.os == 'Linux'
         shell: bash
-        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/benchCompare.mjs --rounds=4 --runs=3 --trace-tauri --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- apps/ide/src-tauri/target/release/codexr-ide
+        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/benchCompare.mjs --baseline="$RUNNER_TEMP/baseline" --baseline-ref="$BASELINE_SHA" --rounds=4 --runs=3 --trace-tauri --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- apps/ide/src-tauri/target/release/codexr-ide
 
       - name: Compare
         if: runner.os != 'Linux'
@@ -154,7 +184,7 @@ jobs:
         run: |
           exe=apps/ide/src-tauri/target/release/codexr-ide
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/benchCompare.mjs --rounds=4 --runs=3 --trace-tauri --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- "$exe"
+          CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/benchCompare.mjs --baseline="$RUNNER_TEMP/baseline" --baseline-ref="$BASELINE_SHA" --rounds=4 --runs=3 --trace-tauri --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- "$exe"
 
       - name: Keep the numbers
         if: always()

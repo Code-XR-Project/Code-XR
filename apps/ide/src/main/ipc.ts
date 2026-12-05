@@ -72,8 +72,6 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         platform: process.platform,
         arch: process.arch,
         versions: {
-            electron: process.versions.electron ?? '',
-            chrome: process.versions.chrome ?? '',
             node: process.versions.node,
         },
         runtime: await shellVersionList(),

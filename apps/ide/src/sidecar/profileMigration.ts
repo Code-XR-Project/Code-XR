@@ -210,10 +210,10 @@ export async function migrateSecrets(userData: string, host: SecretsMigrationHos
 }
 
 /** The message box for a notice, with Electron's options. */
-export function secretsNoticeBox(notice: SecretsNotice): { type: 'warning'; title: string; message: string; detail: string; buttons: string[]; noLink: true } {
+export function secretsNoticeBox(notice: SecretsNotice): { type: 'warning'; title: string; message: string; detail: string; buttons: string[] } {
     if (notice.kind === 'no-keyring') {
-        return { type: 'warning', title: t('profileMigration.title'), message: t('profileMigration.noKeyringMessage'), detail: t('profileMigration.noKeyringDetail', { reason: notice.reason }), buttons: [t('dialog.ok')], noLink: true };
+        return { type: 'warning', title: t('profileMigration.title'), message: t('profileMigration.noKeyringMessage'), detail: t('profileMigration.noKeyringDetail', { reason: notice.reason }), buttons: [t('dialog.ok')] };
     }
     const list = notice.lost.map((entry) => `- ${t(entry.label)}: ${entry.ids.join(', ')}`).join('\n');
-    return { type: 'warning', title: t('profileMigration.title'), message: t('profileMigration.unreadableMessage'), detail: t('profileMigration.unreadableDetail', { reason: notice.reason, list }), buttons: [t('dialog.ok')], noLink: true };
+    return { type: 'warning', title: t('profileMigration.title'), message: t('profileMigration.unreadableMessage'), detail: t('profileMigration.unreadableDetail', { reason: notice.reason, list }), buttons: [t('dialog.ok')] };
 }

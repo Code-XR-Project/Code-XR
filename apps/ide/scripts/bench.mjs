@@ -1,15 +1,16 @@
 // Times a session start of the IDE and measures what it costs, from outside the app,
-// so the same numbers can be taken for any desktop shell (Electron today, the next one after).
+// so the same numbers can be taken for any build of it (scripts/benchCompare.mjs runs two).
 //
 // Usage:
 //   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-runs=0,1] -- <command> [args...]
-// With no command it launches the built Electron IDE (npm run build first).
+// With no command it launches the last build (npm run build first); its sidecar runs on
+// CODEXR_NODE, the Node running this script by default.
 //
 // One run: spawn the app with --codexr-bench --folder=<dir>; the renderer's driver
 // (src/renderer/bench/benchDriver.ts) waits for the explorer, opens package.json in
 // Monaco, opens the terminal and the app prints one CODEXR_BENCH_RESULT line. From
-// here we then take, for the WHOLE process tree (main, renderers, GPU, webview
-// helpers, extension host, shells...):
+// here we then take, for the WHOLE process tree (the app, its web processes, GPU, webview
+// helpers, sidecar, extension host, shells...):
 //   - readyMs       spawn -> that line (what the person waits for)
 //   - startupCpuMs  CPU time the tree burnt to get there
 //   - memory        after a settle pause: Linux PSS (shared pages split fairly) and RSS,
@@ -35,7 +36,7 @@ const options = Object.fromEntries((separator === -1 ? argv : argv.slice(0, sepa
 const runs = Number(options.runs ?? 5);
 const idleSeconds = Number(options['idle-seconds'] ?? 20);
 const folder = path.resolve(options.folder ?? path.join(IDE_ROOT, '..', '..'));
-const label = options.label ?? 'electron';
+const label = options.label ?? 'ide';
 // --trace-runs=0,2 (or --trace-first for run 0): those runs' stderr, each line with its
 // time since launch (where a slow start goes; with CODEXR_IPC_TRACE=1 the Tauri core adds its own steps).
 const traceRuns = new Set(String(options['trace-runs'] ?? (options['trace-first'] !== undefined ? '0' : '')).split(',').filter((n) => n !== '').map(Number));
@@ -45,8 +46,7 @@ if (command.length > 0 && /[\\/]/.test(command[0]) && fs.existsSync(command[0]))
     command[0] = path.resolve(command[0]);
 }
 if (command.length === 0) {
-    const { electronBinary, launchFlags } = await import('./electronBinary.mjs');
-    command = [electronBinary(), ...launchFlags(), IDE_ROOT];
+    command = [path.join(IDE_ROOT, 'src-tauri', 'target', 'release', process.platform === 'win32' ? 'codexr-ide.exe' : 'codexr-ide')];
 }
 
 /** Every process on the machine: pid, ppid, name, memory (bytes) and CPU time (ms). */
@@ -145,7 +145,7 @@ async function oneRun(index) {
     const child = spawn(command[0], [...command.slice(1), '--codexr-bench', `--folder=${folder}`], {
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
-        env: { ...process.env, CODEXR_IDE_DEV_SERVER_URL: '' },
+        env: { ...process.env, CODEXR_NODE: process.env.CODEXR_NODE || process.execPath },
     });
     let stdout = '';
     // The app's last stderr lines, printed when a run fails (a CI log is the only place they show).

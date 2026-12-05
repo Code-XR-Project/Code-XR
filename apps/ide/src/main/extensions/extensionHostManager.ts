@@ -11,7 +11,7 @@ import {
 import { isProviderKind, type DiagnosticsUpdate, type ProvideRequest, type ProviderRegistration, type WorkspaceEditData } from '../../shared/extensionLanguageProtocol.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, isWorkbenchActivationEvent, type ExtensionActivation, type ExtensionId } from '../../shared/extensions.ts';
 import { KeyVault } from '../agents/keyVault.ts';
-import { electronCipher } from '../agents/electronCipher.ts';
+import { safeStorageCipher } from '../agents/safeStorageCipher.ts';
 import { channelLog } from '../log.ts';
 import { serverEnvironment } from '../lsp/lspServers.ts';
 import { isOpenableExternalLink } from '../security.ts';
@@ -26,7 +26,6 @@ import { inlineTreeIcons } from './viewIcons.ts';
 import { ExtensionSettingsStore } from './extensionSettings.ts';
 import type { ActivationSource, ExtensionsService } from './extensionsService.ts';
 import type { LoadedExtension } from './extensionStore.ts';
-import { nodeModeEnv } from '../nodeRuntime.ts';
 
 type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
 
@@ -86,7 +85,7 @@ export class ExtensionHostManager implements ActivationSource {
         this.isDevelopment = options.isDevelopment;
         const root = this.service.store.root;
         this.settingsStore = new ExtensionSettingsStore(path.join(root, 'settings.json'));
-        this.secrets = new KeyVault(path.join(root, 'secrets.json'), electronCipher());
+        this.secrets = new KeyVault(path.join(root, 'secrets.json'), safeStorageCipher());
         this.machineId = readOrCreateMachineId(path.join(root, 'machine-id'));
         this.service.setActivationSource(this);
         this.service.onDidChange(() => this.restartAll('the installed extensions changed'));
@@ -144,7 +143,7 @@ export class ExtensionHostManager implements ActivationSource {
         const child = fork(this.hostScript, [], {
             execPath: process.execPath,
             cwd: folder ?? app.getPath('home'),
-            env: serverEnvironment(process.env, { ...nodeModeEnv(), CODEXR_EXTENSION_HOST: '1' }),
+            env: serverEnvironment(process.env, { CODEXR_EXTENSION_HOST: '1' }),
             stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
             serialization: 'advanced',
             ...(this.isDevelopment ? { execArgv: ['--enable-source-maps'] } : {}),
@@ -472,7 +471,7 @@ export class ExtensionHostManager implements ActivationSource {
                 // A modal message is a native dialog, as in VS Code: it must be answered before anything else.
                 const win = ownerWindow();
                 const buttons = [...request.items, 'Cancel'];
-                const options = { type: request.severity === 'info' ? 'info' as const : request.severity, message: request.message, ...(request.detail ? { detail: request.detail } : {}), buttons, cancelId: buttons.length - 1, defaultId: 0, noLink: true, title: request.extensionId };
+                const options = { type: request.severity === 'info' ? 'info' as const : request.severity, message: request.message, ...(request.detail ? { detail: request.detail } : {}), buttons, cancelId: buttons.length - 1, defaultId: 0, title: request.extensionId };
                 const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
                 return response < request.items.length ? response : null;
             }

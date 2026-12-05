@@ -3,8 +3,8 @@ import path from 'node:path';
 import type { KeyStorage, SecretStoreStatus } from '../../shared/agents.ts';
 
 /**
- * The slice of Electron's `safeStorage` the vault needs, as an interface so
- * the tests can run without Electron (see electronCipher.ts for the real one).
+ * The slice of the desktop's `safeStorage` the vault needs, as an interface so
+ * the tests can run without the core (see safeStorageCipher.ts for the real one).
  */
 export interface SecretCipher {
     /** True when strings can be encrypted with an OS-backed key. */
@@ -16,9 +16,9 @@ export interface SecretCipher {
 }
 
 /**
- * Electron on Linux falls back to `basic_text` when there is no keyring: the
- * "encryption" then uses a hard-coded password, which is obfuscation, not
- * protection. The vault treats it like no store at all.
+ * `basic_text` is what the desktop reports without an OS keyring (the name
+ * Chromium gives its hard-coded-password fallback, which is obfuscation, not
+ * protection). The vault treats it like no store at all.
  */
 const WEAK_BACKENDS: ReadonlySet<string> = new Set(['basic_text', 'unknown']);
 

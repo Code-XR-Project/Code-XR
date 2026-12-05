@@ -43,7 +43,7 @@ export interface SmokeProbe {
     readonly fileIconsBroken: readonly string[];
     /** #18: F1 from the editor opened the palette with the commands, ":3" offered line 3, Escape gave the focus back. */
     readonly palette: { readonly opened: boolean; readonly hasSave: boolean; readonly lineOffered: boolean; readonly focusReturned: boolean };
-    /** #164: quick open found src/main/index.ts by a fuzzy name, listed by the main process. */
+    /** #164: quick open found src/main/boot.ts by a fuzzy name, listed by the main process. */
     readonly quickOpenFound: boolean;
     /** #165: Ctrl/Cmd+Shift+F opened the Search view and "renderWorkbench" found src/renderer/workbench.ts. */
     readonly searchFound: boolean;
@@ -86,7 +86,7 @@ export interface TerminalProbe {
     /** #286: Ctrl/Cmd+F opened the find widget, it counted `codexr-smoke`, and Escape closed it. */
     readonly find: { readonly opened: boolean; readonly count: string; readonly closed: boolean };
     /**
-     * #286: hovering `src/main/index.ts:3:1` in the output showed the link hint;
+     * #286: hovering `src/main/boot.ts:3:1` in the output showed the link hint;
      * Ctrl/Cmd+click opened it at line 3; Ctrl/Cmd+F in that editor then opened
      * Monaco's find, not the terminal's.
      */
@@ -241,11 +241,11 @@ const RENDERER_PROBE = `(async () => {
             field.value = ':3';
             field.dispatchEvent(new Event('input'));
             palette.lineOffered = labels().includes('Go to line 3');
-            field.value = 'mainindex';
+            field.value = 'mainboot';
             field.dispatchEvent(new Event('input'));
             const quickOpenUntil = Date.now() + 10000;
             const found = () => [...document.querySelectorAll('[data-testid="quick-input-list"] .quick-input-row')]
-                .some((row) => row.getAttribute('data-id') === 'src/main/index.ts');
+                .some((row) => row.getAttribute('data-id') === 'src/main/boot.ts');
             while (!found() && Date.now() < quickOpenUntil) {
                 await new Promise((r) => setTimeout(r, 50));
             }
@@ -536,7 +536,7 @@ const TERMINAL_PROBE = `(async () => {
     // #286: a file link in the output, hovered then Ctrl/Cmd+clicked where xterm drew it.
     const link = { hinted: false, opened: false, editorKept: false };
     if (echoed) {
-        const target = 'src/main/index.ts:3:1';
+        const target = 'src/main/boot.ts:3:1';
         const type = (data) => textarea().dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true }));
         textarea().focus();
         type('echo ' + target);
@@ -557,7 +557,7 @@ const TERMINAL_PROBE = `(async () => {
             screen.dispatchEvent(new MouseEvent('mouseup', { ...point, ...modifier, button: 0 }));
             link.opened = await wait(() => {
                 const tab = document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]');
-                return tab?.getAttribute('data-path') === 'src/main/index.ts' && /^Ln 3,/.test(document.querySelector('[data-testid="editor-status"] .status-item')?.textContent ?? '');
+                return tab?.getAttribute('data-path') === 'src/main/boot.ts' && /^Ln 3,/.test(document.querySelector('[data-testid="editor-status"] .status-item')?.textContent ?? '');
             }, 15000);
         }
         // Ctrl/Cmd+F is the terminal's only while it has focus: in the editor it is Monaco's find.
@@ -604,7 +604,7 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
         if (!probe.palette.opened || !probe.palette.hasSave) { failures.push(`F1 did not open the command palette with the commands (${JSON.stringify(probe.palette)})`); }
         if (!probe.palette.lineOffered || !probe.palette.focusReturned) { failures.push(`go to line or closing the palette failed (${JSON.stringify(probe.palette)})`); }
         if (!probe.searchFound) { failures.push('the Search view did not find renderWorkbench in src/renderer/workbench.ts'); }
-        if (!probe.quickOpenFound) { failures.push('quick open did not find src/main/index.ts'); }
+        if (!probe.quickOpenFound) { failures.push('quick open did not find src/main/boot.ts'); }
         if (!/^Ln \d+, Col \d+ \| .+ \| UTF-8 \| (LF|CRLF) \| JSON$/.test(probe.editorStatus)) { failures.push(`the status bar did not show the editor's position and language (got "${probe.editorStatus}")`); }
         if (!probe.layout.zen || !probe.layout.resized || !probe.layout.saved || !probe.layout.sideBarToggled) { failures.push(`the layout did not respond (${JSON.stringify(probe.layout)})`); }
         if (Object.values(probe.settings).some((ok) => !ok)) { failures.push(`the Settings view did not change the editor (${JSON.stringify(probe.settings)})`); }

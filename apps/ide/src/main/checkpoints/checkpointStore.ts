@@ -408,7 +408,6 @@ export class CheckpointStore {
                 env[key] = value;
             }
         }
-        delete env['ELECTRON_RUN_AS_NODE'];
         delete env['NODE_OPTIONS'];
         env['GIT_CONFIG_NOSYSTEM'] = '1';
         env['GIT_CONFIG_GLOBAL'] = path.join(this.gitDir, EMPTY_CONFIG_NAME);

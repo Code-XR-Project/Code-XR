@@ -111,7 +111,7 @@ function service(): { service: TerminalService; ptys: FakePty[] } {
                 return pty;
             },
             resolveProfile: (id) => (id === null || id === 'bash' ? Promise.resolve(BASH) : Promise.reject(new Error('Unknown terminal profile.'))),
-            env: { PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--inspect' },
+            env: { PATH: '/usr/bin', NODE_OPTIONS: '--inspect' },
             dataChannel: 'data',
             exitChannel: 'exit',
             flushDelayMs: 0,
@@ -134,7 +134,6 @@ describe('TerminalService', () => {
         assert.equal(pty.options.cwd, '/work');
         assert.equal(pty.options.env['TERM'], 'xterm-256color');
         assert.equal(pty.options.env['PATH'], '/usr/bin');
-        assert.equal(pty.options.env['ELECTRON_RUN_AS_NODE'], undefined);
         assert.equal(pty.options.env['NODE_OPTIONS'], undefined);
     });
 
@@ -233,8 +232,8 @@ describe('TerminalService', () => {
 });
 
 describe('terminalEnvironment', () => {
-    it('drops the IDE process switches and announces the terminal', () => {
-        const env = terminalEnvironment({ HOME: '/home/ada', Electron_Run_As_Node: '1', CODEXR_IDE_DEV_SERVER_URL: 'http://x', EMPTY: undefined });
+    it('drops the sidecar\'s Node options and announces the terminal', () => {
+        const env = terminalEnvironment({ HOME: '/home/ada', node_options: '--inspect', EMPTY: undefined });
         assert.deepEqual(env, { HOME: '/home/ada', TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'codexr' });
     });
 });

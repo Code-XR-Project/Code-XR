@@ -145,7 +145,6 @@ export function createTerminalHost(options: { readonly isSmoke: boolean }): Term
                 buttons: ['Save Profile', 'Cancel'],
                 defaultId: 0,
                 cancelId: 1,
-                noLink: true,
             };
             const { response } = owner ? await dialog.showMessageBox(owner, confirm) : await dialog.showMessageBox(confirm);
             if (response !== 0) {

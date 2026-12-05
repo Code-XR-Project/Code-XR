@@ -63,7 +63,7 @@ import {
     type MappingContext,
     type ResolvedAttachment,
 } from './acpMapping.ts';
-import { loginProgram, consoleLoginProgram, nativeLoginProgram, type AgentCatalog } from './agentCatalog.ts';
+import { loginProgram, nativeLoginProgram, type AgentCatalog } from './agentCatalog.ts';
 import {
     commandLine,
     isRemoteControlPrompt,
@@ -465,13 +465,12 @@ export class AgentSessionService {
         }
         if (spec.view.type === 'terminal') {
             const launch = resolution.launch;
-            const native = await nativeLoginProgram(loginProgram(launch, spec), {
+            const program = await nativeLoginProgram(loginProgram(launch, spec), {
                 platform: this.platform,
                 arch: process.arch,
                 env: launch.env,
                 exists: (file) => fs.promises.stat(file).then((stat) => stat.isFile(), () => false),
             });
-            const program = await consoleLoginProgram(native, launch, { platform: this.platform, findNode: () => this.options.catalog.findSystemNode() });
             const cwd = this.options.rootOf(window) ?? this.options.homeDir;
             const size = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 1000 ? value : fallback);
             const opened = await this.options.openTerminal(window, {
@@ -868,13 +867,12 @@ export class AgentSessionService {
             throw new Error(resolution.detail);
         }
         const launch = resolution.launch;
-        const native = await nativeLoginProgram(loginProgram(launch, { args: ['--cli', ...args] }), {
+        const program = await nativeLoginProgram(loginProgram(launch, { args: ['--cli', ...args] }), {
             platform: this.platform,
             arch: process.arch,
             env: launch.env,
             exists: (file) => fs.promises.stat(file).then((stat) => stat.isFile(), () => false),
         });
-        const program = await consoleLoginProgram(native, launch, { platform: this.platform, findNode: () => this.options.catalog.findSystemNode() });
         const size = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 1000 ? value : fallback);
         const opened = await this.options.openTerminal(window, {
             ...program,

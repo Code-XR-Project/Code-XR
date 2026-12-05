@@ -72,7 +72,7 @@ export interface ProviderInput {
 /** How safe key storage is on this machine, shown in the providers settings. */
 export interface SecretStoreStatus {
     readonly available: boolean;
-    /** Electron's Linux backend name (`gnome_libsecret`, `kwallet6`, `basic_text`…), or the OS store elsewhere. */
+    /** The secret store's backend (`keyring`, or `basic_text` without an OS keyring). */
     readonly backend: string;
 }
 

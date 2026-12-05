@@ -9,9 +9,8 @@
 //   --json <file>    also write the full results as JSON
 //   --markdown       print the Markdown table of docs/ide/extensions-compatibility.md
 //   --open-vsx ...   download these extensions from Open VSX first (the same client and SHA-256 check as the IDE)
-//   --built          run the built host (out/extensionHost/index.cjs, after `node scripts/build.mjs`) on plain
-//                    Node (CODEXR_NODE, else this one): how the Tauri build's sidecar starts it (#489), where
-//                    Electron runs the same bundle with ELECTRON_RUN_AS_NODE
+//   --built          run the built host (out/extensionHost/index.cjs, after `npm run build`) on
+//                    CODEXR_NODE, else this Node: exactly how the sidecar starts it (#489)
 // A folder stands for every .vsix directly inside it. Exit code 1 when an extension failed to install, activate or answer.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -50,7 +49,7 @@ for (let index = 0; index < args.length; index++) {
 
 const builtHost = path.join(IDE_ROOT, 'out', 'extensionHost', 'index.cjs');
 if (built && !fs.existsSync(builtHost)) {
-    console.error(`[compat] no built extension host at ${builtHost}: run \`node scripts/build.mjs\` (or \`npm run tauri:build\`) first.`);
+    console.error(`[compat] no built extension host at ${builtHost}: run \`npm run build\` first.`);
     process.exit(2);
 }
 if (built) {

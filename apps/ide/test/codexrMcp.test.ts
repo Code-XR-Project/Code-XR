@@ -151,15 +151,15 @@ describe('Code-XR MCP server (AF10)', () => {
 });
 
 describe('codexrMcpServerSpec', () => {
-    it('runs the bundled server with the IDE\'s own binary in Node mode', () => {
-        const spec = codexrMcpServerSpec({ execPath: '/opt/Code-XR IDE/code-xr-ide', appPath: '/opt/Code-XR IDE/resources/app.asar', root: '/home/me/project', analysisDir: '/home/me/.codexr/out', isPackaged: true });
+    it('runs the bundled server on the IDE\'s own Node', () => {
+        const spec = codexrMcpServerSpec({ execPath: '/usr/lib/Code-XR IDE/node/node', appPath: '/usr/lib/Code-XR IDE/app', root: '/home/me/project', analysisDir: '/home/me/.codexr/out', isPackaged: true });
         assert.deepEqual(spec, {
             name: 'code-xr',
-            command: '/opt/Code-XR IDE/code-xr-ide',
-            args: [path.join('/opt/Code-XR IDE/resources/app.asar', 'out', 'codexrMcp', 'index.cjs'), '--root', '/home/me/project', '--analysis', '/home/me/.codexr/out'],
-            env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }],
+            command: '/usr/lib/Code-XR IDE/node/node',
+            args: [path.join('/usr/lib/Code-XR IDE/app', 'out', 'codexrMcp', 'index.cjs'), '--root', '/home/me/project', '--analysis', '/home/me/.codexr/out'],
+            env: [],
         });
-        const dev = codexrMcpServerSpec({ execPath: '/repo/node_modules/electron/dist/electron', appPath: '/repo/apps/ide', root: '/p', analysisDir: null, isPackaged: false });
+        const dev = codexrMcpServerSpec({ execPath: '/usr/bin/node', appPath: '/repo/apps/ide', root: '/p', analysisDir: null, isPackaged: false });
         assert.deepEqual(dev.args, [path.join('/repo/apps/ide', 'out', 'codexrMcp', 'index.cjs'), '--root', '/p', '--analysis', '']);
     });
 });

@@ -405,7 +405,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
             ]));
             status.textContent = t('welcome.security');
             statusLeft.textContent = `Code-XR IDE ${info.version}`;
-            const [shellName, shellVersion] = info.runtime[0] ?? ['Electron', info.versions.electron];
+            const [shellName, shellVersion] = info.runtime[0] ?? ['Tauri', ''];
             statusRight.textContent = `${info.platform} · ${shellName} ${shellVersion}`;
             welcome.setAttribute('data-ready', 'true');
         },

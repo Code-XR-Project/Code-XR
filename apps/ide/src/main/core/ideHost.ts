@@ -32,7 +32,7 @@ export interface HostEvents {
     progress(update: { id: number; title: string; message?: string | undefined; percent?: number | undefined; done: boolean }): void;
 }
 
-export interface ElectronHostOptions {
+export interface IdeHostOptions {
     /** Per-user storage of the core (python-env/, the global state file). */
     readonly storageDir: string;
     /** Where templates/ and the backend are found; the extension's package root while the IDE runs from the repository. */
@@ -48,7 +48,7 @@ const NEVER_CANCELLED: HostCancellation = {
     onCancellationRequested: () => NOOP_DISPOSABLE,
 };
 
-export function createElectronHost(options: ElectronHostOptions): CodeXRHost {
+export function createIdeHost(options: IdeHostOptions): CodeXRHost {
     let progressIds = 0;
     const store = new JsonKeyValueStore(path.join(options.storageDir, 'global-state.json'));
     const ownerWindow = (): BrowserWindow | undefined => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -150,7 +150,6 @@ async function askNatively(
         buttons,
         defaultId: buttons.length - 1,
         cancelId: buttons.length - 1,
-        noLink: true,
     };
     const { response } = owner ? await dialog.showMessageBox(owner, dialogOptions) : await dialog.showMessageBox(dialogOptions);
     return actions[response];

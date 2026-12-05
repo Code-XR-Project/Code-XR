@@ -178,7 +178,7 @@ describe('ACP mapping', () => {
         const kept = keepTail('aé€', 3);
         assert.equal(kept.truncated, true);
         assert.equal(kept.text, '€');
-        assert.equal(loginCommandLine('posix', "'/bin/agent' --login", { ELECTRON_RUN_AS_NODE: '1', PATH: '/bin' }, { PATH: '/bin' }), "env ELECTRON_RUN_AS_NODE='1' '/bin/agent' --login");
+        assert.equal(loginCommandLine('posix', "'/bin/agent' --login", { CODEXR_AGENT: '1', PATH: '/bin' }, { PATH: '/bin' }), "env CODEXR_AGENT='1' '/bin/agent' --login");
         assert.equal(loginCommandLine('powershell', 'agent', { A: '1' }, {}), "$env:A='1'; agent");
         assert.equal(loginCommandLine('cmd', 'agent', {}, {}), 'agent');
     });
@@ -255,13 +255,12 @@ describe('AgentCatalog', () => {
         fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true });
         fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@google/gemini-cli', bin: { gemini: 'dist/index.js' } }));
         fs.writeFileSync(path.join(pkg, 'dist', 'index.js'), '');
-        const catalog = new AgentCatalog({ packagesDir: packages, store: new JsonKeyValueStore(path.join(base, 'catalog2.json')), env: { PATH: '' }, platform: 'linux', execPath: '/electron', builtinProfiles: () => Promise.resolve([]) });
+        const catalog = new AgentCatalog({ packagesDir: packages, store: new JsonKeyValueStore(path.join(base, 'catalog2.json')), env: { PATH: '' }, platform: 'linux', execPath: '/ide/node', builtinProfiles: () => Promise.resolve([]) });
         const gemini = catalog.definition('acp:gemini');
         assert.ok(gemini);
         const resolution = await catalog.resolve(gemini);
         assert.ok(resolution.found);
-        assert.deepEqual([resolution.launch.command, ...resolution.launch.args], ['/electron', path.join(pkg, 'dist', 'index.js'), '--acp']);
-        assert.equal(resolution.launch.env['ELECTRON_RUN_AS_NODE'], '1');
+        assert.deepEqual([resolution.launch.command, ...resolution.launch.args], ['/ide/node', path.join(pkg, 'dist', 'index.js'), '--acp']);
     });
 
     it('validates and stores custom agents', async () => {

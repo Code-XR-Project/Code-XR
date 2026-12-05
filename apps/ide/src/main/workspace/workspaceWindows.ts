@@ -78,7 +78,6 @@ export async function openRecentFromMenu(win: BrowserWindow, folder: string): Pr
             buttons: [t('openRecent.discardAndOpen'), t('dialog.cancel')],
             defaultId: 1,
             cancelId: 1,
-            noLink: true,
         });
         if (response !== 0) {
             return;

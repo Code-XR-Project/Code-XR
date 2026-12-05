@@ -209,7 +209,6 @@ export class ExtensionsService {
             buttons: ['Install', 'Cancel'],
             defaultId: 0,
             cancelId: 1,
-            noLink: true,
             title: 'Install extension',
             message: `Install ${manifest.displayName}?`,
             detail: lines.join('\n'),
@@ -282,7 +281,7 @@ export class ExtensionsService {
             return false;
         }
         const win = BrowserWindow.fromWebContents(contents);
-        const options = { type: 'question' as const, buttons: ['Uninstall', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true, title: 'Uninstall extension', message: `Uninstall ${extension.manifest.displayName}?`, detail: `${extension.manifest.id} ${extension.manifest.version} and its files are removed.` };
+        const options = { type: 'question' as const, buttons: ['Uninstall', 'Cancel'], defaultId: 0, cancelId: 1, title: 'Uninstall extension', message: `Uninstall ${extension.manifest.displayName}?`, detail: `${extension.manifest.id} ${extension.manifest.version} and its files are removed.` };
         const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
         if (response !== 0) {
             return false;

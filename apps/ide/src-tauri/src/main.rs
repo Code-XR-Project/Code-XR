@@ -186,7 +186,7 @@ fn main() {
     let bridge = match std::fs::read_to_string(out.join("bridge").join("index.js")) {
         Ok(script) => script,
         Err(error) => {
-            eprintln!("[codexr-ide] The bridge is missing ({}): run `npm run tauri:build` first. {error}", out.join("bridge").display());
+            eprintln!("[codexr-ide] The bridge is missing ({}): run `npm run build` first. {error}", out.join("bridge").display());
             std::process::exit(1);
         }
     };

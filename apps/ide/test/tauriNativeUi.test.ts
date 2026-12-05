@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ALLOWED_IPC_CHANNELS, IPC_CHANNELS } from '../src/shared/api.ts';
 import { buildContentSecurityPolicy } from '../src/main/security.ts';
 import { autosizeTextarea } from '../src/renderer/fieldSizing.ts';
-import { electronCancelId, messageBoxRequest, messageBoxResult } from '../src/sidecar/messageBox.ts';
+import { defaultCancelId, messageBoxRequest, messageBoxResult } from '../src/sidecar/messageBox.ts';
 import { RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
 
@@ -35,11 +35,11 @@ function fakeCore(answer: (method: string, params: Record<string, unknown>) => u
 
 describe('Message boxes on Tauri (#487)', () => {
     it('picks the cancel button as Electron does', () => {
-        assert.equal(electronCancelId(['Save', 'Don\'t Save', 'Cancel'], undefined), 2);
-        assert.equal(electronCancelId(['Yes', 'NO'], undefined), 1);
-        assert.equal(electronCancelId(['Open', 'Later'], 0), 1);
-        assert.equal(electronCancelId(['Open', 'Later'], undefined), 0);
-        assert.equal(electronCancelId(['OK'], 0), 0);
+        assert.equal(defaultCancelId(['Save', 'Don\'t Save', 'Cancel'], undefined), 2);
+        assert.equal(defaultCancelId(['Yes', 'NO'], undefined), 1);
+        assert.equal(defaultCancelId(['Open', 'Later'], 0), 1);
+        assert.equal(defaultCancelId(['Open', 'Later'], undefined), 0);
+        assert.equal(defaultCancelId(['OK'], 0), 0);
     });
 
     it('passes every button, the default, the cancel button and the checkbox to the core', () => {
@@ -149,10 +149,10 @@ describe('The application menu on Tauri (#487)', () => {
 
 describe('Webview permissions on Tauri (#487)', () => {
     it('names Tauri\'s permissions as Electron does', () => {
-        assert.deepEqual(tauriHost.electronPermission('camera'), { permission: 'media', mediaTypes: ['video'] });
-        assert.deepEqual(tauriHost.electronPermission('microphone'), { permission: 'media', mediaTypes: ['audio'] });
-        assert.deepEqual(tauriHost.electronPermission('other'), { permission: 'unknown' });
-        assert.deepEqual(tauriHost.electronPermission('geolocation'), { permission: 'geolocation' });
+        assert.deepEqual(tauriHost.sessionPermission('camera'), { permission: 'media', mediaTypes: ['video'] });
+        assert.deepEqual(tauriHost.sessionPermission('microphone'), { permission: 'media', mediaTypes: ['audio'] });
+        assert.deepEqual(tauriHost.sessionPermission('other'), { permission: 'unknown' });
+        assert.deepEqual(tauriHost.sessionPermission('geolocation'), { permission: 'geolocation' });
     });
 
     it('denies the app\'s windows everything, as hardening.ts does', async () => {

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, shellVersionList, type MenuItemConstructorOptions } from './host/desktop.ts';
 import { appIconPath } from './appIcon.ts';
 import { IDE_COMMANDS, IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
-import { electronAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
+import { menuItemAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
 import { defaultKeybindings, isMenuOwned } from '../shared/defaultKeybindings.ts';
 import { menuToggles, type MenuToggles } from '../shared/settings.ts';
 import { menuTemplate } from './menuTemplate.ts';
@@ -42,7 +42,6 @@ async function showAbout(win: BrowserWindow | undefined): Promise<void> {
         buttons: repairable ? [t('dialog.ok'), t('about.installMissing')] : [t('dialog.ok')],
         defaultId: 0,
         cancelId: 0,
-        noLink: true,
         icon: nativeImage.createFromPath(appIconPath()).resize({ width: 64, height: 64 }),
     };
     const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
@@ -109,7 +108,7 @@ function reinstall(): void {
 /** The key a menu item shows: the one the renderer resolved, else the command's first built-in single-stroke key. */
 function acceleratorFor(id: string): string | undefined {
     const key = Object.hasOwn(acceleratorOverrides, id) ? acceleratorOverrides[id] ?? undefined : menuAccelerator(defaultKeybindings(id, process.platform));
-    return key === undefined ? undefined : electronAccelerator(key, process.platform) ?? undefined;
+    return key === undefined ? undefined : menuItemAccelerator(key, process.platform) ?? undefined;
 }
 
 /**

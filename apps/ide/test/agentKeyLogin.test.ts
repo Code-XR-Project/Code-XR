@@ -7,7 +7,7 @@ import { agent, methods } from '@agentclientprotocol/sdk';
 import { JsonKeyValueStore } from '../src/main/core/jsonStore.ts';
 import { AcpConnection, type AgentLaunch } from '../src/main/agentSessions/acpConnection.ts';
 import { mapAuthMethods } from '../src/main/agentSessions/acpMapping.ts';
-import { AgentCatalog, agentEnvironment, consoleLoginProgram, type AgentSecrets } from '../src/main/agentSessions/agentCatalog.ts';
+import { AgentCatalog, agentEnvironment, type AgentSecrets } from '../src/main/agentSessions/agentCatalog.ts';
 import { AgentSessionService, type WindowPort } from '../src/main/agentSessions/agentSessionService.ts';
 import { SessionStore } from '../src/main/agentSessions/sessionStore.ts';
 import { setupActions } from '../src/renderer/agentFirst/agentSetupModel.ts';
@@ -193,16 +193,5 @@ describe('sign-in for every agent (#297)', () => {
         const view = await service.probeAgent(window, ref);
         assert.equal(view.availability, 'needs-login');
         assert.equal(log.statusCalls, 3);
-    });
-
-    it('runs a JavaScript sign-in with the system Node.js on Windows, never through the IDE executable', async () => {
-        const launch: AgentLaunch = { command: 'C:\\ide\\Code-XR IDE.exe', args: ['C:\\pk\\agent\\index.js'], env: { ELECTRON_RUN_AS_NODE: '1' } };
-        const program = { command: launch.command, args: ['C:\\pk\\agent\\index.js', '--login'] };
-        assert.deepEqual(await consoleLoginProgram(program, launch, { platform: 'win32', findNode: () => Promise.resolve('C:\\node\\node.exe') }), { command: 'C:\\node\\node.exe', args: program.args });
-        await assert.rejects(consoleLoginProgram(program, launch, { platform: 'win32', findNode: () => Promise.resolve(null) }), /without Node\.js.*node C:\\pk\\agent\\index\.js --login/);
-        // A native program, and every other platform, stay as they are.
-        const native = { command: 'C:\\pk\\claude.exe', args: ['auth', 'login'] };
-        assert.deepEqual(await consoleLoginProgram(native, launch, { platform: 'win32', findNode: () => Promise.resolve(null) }), native);
-        assert.deepEqual(await consoleLoginProgram(program, launch, { platform: 'linux', findNode: () => Promise.resolve(null) }), program);
     });
 });

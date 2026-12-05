@@ -592,11 +592,11 @@ export class AgentInstaller {
         }
     }
 
-    /** The environment npm runs with: the person's own (proxy, npm config, CA), without Electron's switches. */
+    /** The environment npm runs with: the person's own (proxy, npm config, CA), without NODE_OPTIONS. */
     private npmEnv(): Record<string, string> {
         const env: Record<string, string> = {};
         for (const [key, value] of Object.entries(this.options.env)) {
-            if (value !== undefined && !/^ELECTRON_/i.test(key) && key.toUpperCase() !== 'NODE_OPTIONS') {
+            if (value !== undefined && key.toUpperCase() !== 'NODE_OPTIONS') {
                 env[key] = value;
             }
         }

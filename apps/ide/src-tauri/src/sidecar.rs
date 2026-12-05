@@ -123,7 +123,7 @@ impl Sidecar {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| layout.out.join("sidecar").join("index.cjs"));
         if !script.is_file() {
-            return Err(format!("The sidecar is missing ({}): run `npm run tauri:build` first.", script.display()));
+            return Err(format!("The sidecar is missing ({}): run `npm run build` first.", script.display()));
         }
         let node = layout.node.display().to_string();
         let mut command = Command::new(&layout.node);

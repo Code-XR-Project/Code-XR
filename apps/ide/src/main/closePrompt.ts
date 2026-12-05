@@ -16,7 +16,6 @@ export interface ClosePrompt {
         readonly buttons: string[];
         readonly defaultId: number;
         readonly cancelId: number;
-        readonly noLink: true;
     };
     /** The choice for each button index. */
     readonly choices: readonly ClosePromptChoice[];
@@ -33,7 +32,6 @@ export function closePrompt(unsavedCount: number): ClosePrompt {
             buttons: [t('closePrompt.saveAll'), t('closePrompt.dontSave'), t('dialog.cancel')],
             defaultId: 0,
             cancelId: 2,
-            noLink: true,
         },
         choices: ['save', 'discard', 'cancel'],
     };

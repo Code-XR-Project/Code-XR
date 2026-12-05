@@ -1,7 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { decodeValue, encodeArgs, encodeValue } from '../src/shared/jsonCodec.ts';
 import { LineSplitter, RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
@@ -46,21 +44,20 @@ describe('Tauri walking skeleton (#480-#482)', () => {
         await assert.rejects(lost, /core is gone/);
     });
 
-    it('implements every name of the desktop seam', () => {
-        const seam = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'main', 'host', 'desktop.ts'), 'utf8');
-        const block = /export \{([^}]*)\} from 'electron';/.exec(seam)?.[1] ?? '';
-        const names = [...block.matchAll(/\b([A-Za-z]+)\b/g)].map((match) => match[1]);
-        assert.ok(names.length > 10, 'the seam lists its names');
+    it('is the desktop seam: the services import the Tauri host itself', async () => {
+        const seam = await import('../src/main/host/desktop.ts') as Record<string, unknown>;
         const host = tauriHost as Record<string, unknown>;
-        assert.deepEqual(names.filter((name) => name === undefined || host[name] === undefined), []);
-        assert.equal(host['DESKTOP_SHELL'], 'tauri');
+        for (const name of ['app', 'BrowserWindow', 'clipboard', 'dialog', 'ipcMain', 'Menu', 'nativeTheme', 'net', 'protocol', 'safeStorage', 'session', 'shell', 'webContents', 'WebContentsView']) {
+            assert.ok(host[name] !== undefined, name);
+            assert.equal(seam[name], host[name], name);
+        }
     });
 
-    it('adds only Tauri IPC origins to the CSP of the Tauri build', () => {
-        const electron = buildContentSecurityPolicy();
-        assert.match(electron, /connect-src 'self';/);
+    it('adds only Tauri IPC origins to the CSP', () => {
+        const base = buildContentSecurityPolicy();
+        assert.match(base, /connect-src 'self';/);
         const tauri = buildContentSecurityPolicy({ extraConnectSources: ['ipc:', 'http://ipc.localhost'] });
         assert.match(tauri, /connect-src 'self' ipc: http:\/\/ipc\.localhost;/);
-        assert.equal(tauri.replace(" ipc: http://ipc.localhost", ''), electron);
+        assert.equal(tauri.replace(" ipc: http://ipc.localhost", ''), base);
     });
 });

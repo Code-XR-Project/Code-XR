@@ -36,8 +36,6 @@ import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './m
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
 import { WEBVIEW_EVAL_RESULT_CHANNEL, toWebviewEvalResult, webviewEvalScript } from '../shared/webviewEval.ts';
 
-export const DESKTOP_SHELL: 'electron' | 'tauri' = 'tauri';
-
 // -- The core connection -------------------------------------------------------
 
 let core: RpcPeer | null = null;
@@ -214,10 +212,14 @@ let focusedLabel: string | null = null;
 
 interface IpcEvent {
     readonly sender: TauriWebContents;
-    readonly senderFrame: { readonly url: string };
+    readonly senderFrame: WebFrameMain;
     readonly frameId: number;
     readonly processId: number;
 }
+/** What an IPC handler receives with the call: the webview it came from and its frame. */
+export type IpcMainInvokeEvent = IpcEvent;
+/** A frame of a webview, as the IPC checks read it. */
+export interface WebFrameMain { readonly url: string }
 
 /** A Tauri webview seen as Electron's WebContents (the subset main uses). */
 export class TauriWebContents extends EventEmitter {
@@ -482,6 +484,8 @@ export class TauriBrowserWindow extends EventEmitter {
 }
 
 export const BrowserWindow = TauriBrowserWindow;
+export type BrowserWindow = TauriBrowserWindow;
+export type WebContents = TauriWebContents;
 
 export const webContents = {
     fromId: (id: number): TauriWebContents | undefined => [...contentsByLabel.values()].find((contents) => contents.id === id),
@@ -941,6 +945,8 @@ export class TauriSession {
     }
 }
 
+export type Session = TauriSession;
+
 const sessions = new Map<string, TauriSession>();
 
 export const session = {
@@ -956,7 +962,7 @@ export const session = {
 };
 
 /** Tauri's permission names (wry's PermissionKind) as Electron's, with Electron's details. */
-export function electronPermission(kind: string): { permission: string; mediaTypes?: string[] } {
+export function sessionPermission(kind: string): { permission: string; mediaTypes?: string[] } {
     switch (kind) {
         case 'microphone':
             return { permission: 'media', mediaTypes: ['audio'] };
@@ -1001,7 +1007,7 @@ export async function handlePermissionRequest(params: unknown): Promise<boolean>
         console.warn(`[code-xr-ide] ${allowed ? 'Scene view: screen capture goes to the system picker' : 'Refused a screen capture request'} from ${url}`);
         return allowed;
     }
-    const { permission, mediaTypes } = electronPermission(kind);
+    const { permission, mediaTypes } = sessionPermission(kind);
     return owner.decide(contents, permission, { requestingUrl: url, ...(mediaTypes ? { mediaTypes } : {}) });
 }
 

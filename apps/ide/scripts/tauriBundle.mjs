@@ -1,30 +1,27 @@
-// The Tauri installers of the IDE (R12 #490, docs/ide/tauri-migration.md section 15).
+// The IDE's installers (R12 #490, docs/ide/tauri-migration.md section 15).
 //
-//   node scripts/tauriBundle.mjs              build, stage, bundle: this OS's installers into release-tauri/
+//   node scripts/tauriBundle.mjs              build, stage, bundle: this OS's installers into release/
 //   node scripts/tauriBundle.mjs --stage-only build and stage, no bundler (what the unit test inspects)
 //
 // Linux: AppImage and .deb. Windows: NSIS (.exe), WebView2 by its bootstrapper.
-// macOS: .dmg (the runner's architecture). Unsigned, as the Electron installers.
+// macOS: .dmg (the runner's architecture). Unsigned (ad hoc signature on macOS).
 //
 // What an installed IDE holds beside the Rust core (the resource folder: Linux
 // /usr/lib/Code-XR IDE or the AppImage's usr/lib/Code-XR IDE, Windows the install
-// folder, macOS Code-XR IDE.app/Contents/Resources), laid out as the Electron
-// installers lay out resources/, so the sidecar and the extension's core find
-// everything where they already look:
+// folder, macOS Code-XR IDE.app/Contents/Resources), so the sidecar and the
+// extension's core find everything where they look:
 //
-//   app/          the IDE (electron-builder's `files`, Electron's resources/app):
-//                 out/ without the Electron-only main, preload and scenePreload, no
-//                 source maps; package.json; THIRD_PARTY_NOTICES.md; node_modules/
-//                 with the runtime packages run as files (typescript-language-server
-//                 and TypeScript; node-pty is not loaded on Tauri, the core owns the ptys)
+//   app/          the IDE: out/ (no source maps), package.json, THIRD_PARTY_NOTICES.md, and
+//                 node_modules/ with the runtime packages run as files (typescript-language-server
+//                 and TypeScript; node-pty is not shipped, the core owns the ptys)
 //   node/         the pinned Node runtime (scripts/bundledNode.mjs) and its LICENSE
 //   dist/code_analysis, templates, examples, resources (filtered), test/vendor/scene-libraries,
 //   LICENSE, THIRD_PARTY_NOTICES-extension.md
-//                 the Code-XR resources: electron-builder's extraResources, entry for entry
+//                 the Code-XR resources
 //
 // The stage is src-tauri/target/stage; the bundler gets it through a config overlay
 // (src-tauri/target/bundle.conf.json), so a plain `cargo build`, clippy or test never
-// needs it. The installers are copied to release-tauri/ under names without spaces.
+// needs it. The installers are copied to release/ under names without spaces.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,12 +32,9 @@ import { NODE_VERSION, ensureBundledNode, nodeArchive } from './bundledNode.mjs'
 export const EXTENSION_ROOT = path.join(IDE_ROOT, '..', 'vscode-extension');
 export const TAURI_DIR = path.join(IDE_ROOT, 'src-tauri');
 export const STAGE_DIR = path.join(TAURI_DIR, 'target', 'stage');
-export const RELEASE_DIR = path.join(IDE_ROOT, 'release-tauri');
+export const RELEASE_DIR = path.join(IDE_ROOT, 'release');
 
-/**
- * The Code-XR resources, from apps/vscode-extension: the same entries as
- * electron-builder.config.cjs `extraResources` (test/tauriBundle.test.ts holds the two together until R13).
- */
+/** The Code-XR resources, from apps/vscode-extension. */
 export const EXTENSION_RESOURCES = [
     { from: 'dist/code_analysis', to: 'dist/code_analysis' },
     { from: 'templates', to: 'templates' },
@@ -51,24 +45,22 @@ export const EXTENSION_RESOURCES = [
     { from: 'THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES-extension.md' },
 ];
 
-/** out/ folders the Tauri build runs: everything `npm run tauri:build` writes but Electron's own entry points. */
+/** out/ folders the IDE runs: everything `npm run build` writes. */
 export const APP_OUT = ['bridge', 'codexrMcp', 'extensionHost', 'localAgent', 'renderer', 'sceneBridge', 'sidecar'];
-/** out/ folders only Electron loads (its main process and preloads): not shipped by Tauri. */
-export const ELECTRON_ONLY_OUT = ['main', 'preload', 'scenePreload'];
-/** Files of apps/ide shipped in app/ (electron-builder's `files` beside out/). */
+/** Files of apps/ide shipped in app/ beside out/. */
 export const APP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md'];
 /**
  * The runtime packages run as files, with their own dependencies: the TypeScript
  * language server (src/main/lsp/lspHost.ts resolves both from app/package.json).
- * electron-builder also ships node-pty; on Tauri the core owns every pty (#485) and
- * the sidecar never loads it (nativeTerminal.ts), so it is left out.
+ * node-pty is left out: the core owns every pty (#485) and the sidecar never loads
+ * it (nativeTerminal.ts).
  */
 export const APP_PACKAGES = ['typescript-language-server', 'typescript'];
 
 /** The bundles built on each OS (tauri build --bundles). */
 export const BUNDLES = { linux: ['appimage', 'deb'], win32: ['nsis'], darwin: ['dmg'] };
 
-/** electron-builder's filter glob as a regular expression: `**` any number of folders, `*` within one name. */
+/** A resource filter glob as a regular expression: `**` any number of folders, `*` within one name. */
 function globToRegExp(pattern) {
     const parts = pattern.split('/');
     const source = parts.map((part, index) => {
@@ -142,7 +134,7 @@ export async function stage({ platform = process.platform, arch = process.arch, 
     const out = path.join(IDE_ROOT, 'out');
     for (const name of APP_OUT) {
         if (!fs.existsSync(path.join(out, name))) {
-            throw new Error(`out/${name} is missing: run \`npm run tauri:build\` first.`);
+            throw new Error(`out/${name} is missing: run \`npm run build\` first.`);
         }
     }
     const pythonBackend = path.join(EXTENSION_ROOT, 'dist', 'code_analysis');
@@ -181,7 +173,7 @@ function tauriCli() {
     return path.join(pkg, 'tauri.js');
 }
 
-/** The installer icons, made from the IDE's 512x512 icon (build-resources/icon.png, as electron-builder uses). */
+/** The installer icons, made from the IDE's 512x512 icon (build-resources/icon.png). */
 function writeInstallerIcons() {
     const dir = path.join(TAURI_DIR, 'target', 'installer-icons');
     fs.rmSync(dir, { recursive: true, force: true });
@@ -192,14 +184,14 @@ function writeInstallerIcons() {
     return ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.png', 'icon.icns', 'icon.ico'].map((name) => path.join(dir, name));
 }
 
-/** Release names without spaces, `-tauri` while the Electron installers are published beside them (R13 drops it). */
+/** Release names without spaces. */
 export function releaseName(file, version) {
     const arch = /(?:amd64|x86_64|x64)/.test(file) ? 'x64' : /(?:aarch64|arm64)/.test(file) ? 'arm64' : 'unknown';
     const names = {
-        '.AppImage': `Code-XR-IDE-${version}-${arch}-tauri.AppImage`,
-        '.deb': `code-xr-ide_${version}_${arch === 'x64' ? 'amd64' : arch}-tauri.deb`,
-        '.exe': `Code-XR-IDE-Setup-${version}-${arch}-tauri.exe`,
-        '.dmg': `Code-XR-IDE-${version}-${arch}-tauri.dmg`,
+        '.AppImage': `Code-XR-IDE-${version}-${arch}.AppImage`,
+        '.deb': `code-xr-ide_${version}_${arch === 'x64' ? 'amd64' : arch}.deb`,
+        '.exe': `Code-XR-IDE-Setup-${version}-${arch}.exe`,
+        '.dmg': `Code-XR-IDE-${version}-${arch}.dmg`,
     };
     const extension = Object.keys(names).find((ending) => file.endsWith(ending));
     return extension ? names[extension] : null;

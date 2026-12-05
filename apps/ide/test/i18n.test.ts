@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { MenuItemConstructorOptions } from 'electron';
+import type { MenuItemConstructorOptions } from '../src/main/host/desktop.ts';
 import {
     formatMessage, getLocale, isLocaleSetting, localeFromQuery, LOCALES, MESSAGE_CATALOGUES, placeholdersOf, resolveLocale, setLocale, supportedLocaleOf, t, translate, type MessageKey,
 } from '../src/shared/i18n/i18n.ts';

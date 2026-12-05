@@ -1,28 +1,22 @@
-// Vite configurations for the three Electron targets, shared by build.mjs
-// and dev.mjs so development and production bundle the same way.
+// Vite configurations of the IDE's bundles, shared by build.mjs and dev.mjs so
+// development and production bundle the same way.
 //
-//   out/main/index.cjs      main process   (Node, CommonJS)
-//   out/preload/index.cjs   preload        (sandboxed: may only require 'electron')
-//   out/renderer/           renderer       (browser, served from codexr://app/)
-//   out/codexrMcp/index.cjs the Code-XR MCP server for external agents (AF10;
-//                           a separate process run with ELECTRON_RUN_AS_NODE)
-//   out/extensionHost/index.cjs  extension host (#259: a Node child process on Electron's own Node)
-//   out/localAgent/index.cjs     the local-model ACP agent (#312: a child process per chat, ELECTRON_RUN_AS_NODE)
-//
-// The Tauri build (#480-#483, scripts/tauri.mjs) adds three more:
-//   out/sidecar/index.cjs   the Node sidecar: the main process's services on plain Node,
-//                           with src/main/host/desktop.ts swapped for src/sidecar/tauriHost.ts
-//   out/bridge/index.js     window.codexr for the Tauri webview (an IIFE the Rust core injects)
-//   out/sceneBridge/index.js  CodeXRHostBridge for the Tauri scene view (an IIFE the Rust core injects)
+//   out/sidecar/index.cjs        the Node sidecar (#482): the IDE's services on the Node the
+//                                installers ship, talking to the Rust core (src-tauri) over stdio
+//   out/renderer/                renderer (browser, served by the core from codexr://app/)
+//   out/bridge/index.js          window.codexr for the main webview (an IIFE the Rust core injects)
+//   out/sceneBridge/index.js     CodeXRHostBridge for the scene view (an IIFE the Rust core injects)
+//   out/codexrMcp/index.cjs      the Code-XR MCP server for external agents (AF10; a Node child process)
+//   out/extensionHost/index.cjs  extension host (#259: a Node child process of the sidecar)
+//   out/localAgent/index.cjs     the local-model ACP agent (#312: a Node child process per chat)
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizePath } from 'vite';
 
 export const IDE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT_DIR = path.join(IDE_ROOT, 'out');
 /**
- * The extension's vscode-free core (#13), bundled into the main process from
+ * The extension's vscode-free core (#13), bundled into the sidecar from
  * source. Type-checked through declarations: see scripts/coreTypes.mjs.
  */
 export const CORE_SRC = path.resolve(IDE_ROOT, '..', 'vscode-extension', 'src', 'core');
@@ -32,44 +26,15 @@ export const LOGGING_SRC = path.resolve(IDE_ROOT, '..', 'vscode-extension', 'src
 export const LOCAL_MODELS_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'local-models', 'src');
 
 const BUILTIN_EXTERNALS = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
-const NODE_EXTERNALS = ['electron', /^electron\//, ...BUILTIN_EXTERNALS];
 /**
  * Native modules cannot be bundled: they load their compiled `.node` file
- * from their own package folder at run time. node-pty (#137, the terminal)
- * stays a plain `require('node-pty')` of the main process, resolved from
- * node_modules; it uses N-API, so the same binary loads in Node and Electron.
+ * from their own package folder at run time. node-pty (#137) stays a plain
+ * `require('node-pty')`, loaded only by the terminal fallback of
+ * src/main/terminal/terminalHost.ts; the sidecar's terminals are the core's.
  */
-const MAIN_NATIVE_EXTERNALS = ['node-pty'];
+const NATIVE_EXTERNALS = ['node-pty'];
 
-/** #482: the seam the sidecar build swaps (see src/main/host/desktop.ts). */
-const DESKTOP_SEAM = path.join(IDE_ROOT, 'src', 'main', 'host', 'desktop.ts');
-// Vite's own spelling of the id (forward slashes): with Windows backslashes the seam and
-// the sidecar's `./tauriHost.ts` were two modules, so ipc.ts registered its handlers in a
-// second copy whose map nobody read ("No handler registered", Windows only).
-const TAURI_HOST = normalizePath(path.join(IDE_ROOT, 'src', 'sidecar', 'tauriHost.ts'));
-
-/**
- * The sidecar's resolver: the desktop seam resolves to the Tauri host, and a
- * direct `electron` import anywhere in the bundle fails the build (it would
- * bundle the npm package's path stub and break at run time).
- */
-function tauriSeamPlugin() {
-    return {
-        name: 'codexr-tauri-desktop-seam',
-        enforce: 'pre',
-        resolveId(source, importer) {
-            if (source === 'electron' || source.startsWith('electron/')) {
-                throw new Error(`The sidecar cannot import ${source} (from ${importer}): import src/main/host/desktop.ts instead.`);
-            }
-            if (importer && source.endsWith('host/desktop.ts') && path.resolve(path.dirname(importer), source) === DESKTOP_SEAM) {
-                return TAURI_HOST;
-            }
-            return null;
-        },
-    };
-}
-
-/** @param {'main' | 'preload' | 'scenePreload' | 'codexrMcp' | 'extensionHost' | 'localAgent' | 'sidecar'} target @param {{ dev?: boolean }} [opts] */
+/** @param {'codexrMcp' | 'extensionHost' | 'localAgent' | 'sidecar'} target @param {{ dev?: boolean }} [opts] */
 export function nodeTargetConfig(target, opts = {}) {
     return {
         configFile: false,
@@ -84,17 +49,13 @@ export function nodeTargetConfig(target, opts = {}) {
             sourcemap: opts.dev ? 'inline' : false,
             ssr: path.join(IDE_ROOT, 'src', target, 'index.ts'),
             rolldownOptions: {
-                // A sandboxed preload cannot load local files: everything but
-                // electron itself must be bundled in. The main process follows
-                // the same rule so out/ is self-contained, native modules aside.
-                external: target === 'main' ? [...NODE_EXTERNALS, ...MAIN_NATIVE_EXTERNALS]
-                    // #482: no electron in the sidecar, not even as an external (tauriSeamPlugin rejects it).
-                    : target === 'sidecar' ? [...BUILTIN_EXTERNALS, ...MAIN_NATIVE_EXTERNALS] : NODE_EXTERNALS,
+                // Everything but Node's own modules is bundled in, so out/ is
+                // self-contained, native modules aside.
+                external: target === 'sidecar' ? [...BUILTIN_EXTERNALS, ...NATIVE_EXTERNALS] : BUILTIN_EXTERNALS,
                 output: { format: 'cjs', entryFileNames: 'index.cjs' },
             },
         },
         ssr: { noExternal: true },
-        plugins: target === 'sidecar' ? [tauriSeamPlugin()] : [],
         resolve: { alias: [{ find: /^@codexr\/core\//, replacement: `${CORE_SRC}/` }, { find: /^@codexr\/logging\//, replacement: `${LOGGING_SRC}/` }, { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` }] },
     };
 }
@@ -140,12 +101,11 @@ export function sceneBridgeConfig(opts = {}) {
 }
 
 /**
- * #487: the engines the renderer runs on. Electron 45 is Chromium 140 (so is
- * WebView2's evergreen runtime, or newer); WKWebView and WebKitGTK are WebKit,
- * so the syntax is lowered and the CSS prefixed (`-webkit-user-select`,
- * `-webkit-backdrop-filter`...) for Safari 16's WebKit: Electron 45's floor
- * is macOS 12, whose system WebKit is Safari 16 or newer once updated
- * (WebKitGTK 2.40 and later are newer still).
+ * #487: the engines the renderer runs on. WebView2's evergreen runtime is
+ * Chromium 140 or newer; WKWebView and WebKitGTK are WebKit, so the syntax is
+ * lowered and the CSS prefixed (`-webkit-user-select`, `-webkit-backdrop-filter`...)
+ * for Safari 16's WebKit: the floor is macOS 12, whose system WebKit is
+ * Safari 16 or newer once updated (WebKitGTK 2.40 and later are newer still).
  */
 export const RENDERER_TARGETS = ['chrome140', 'safari16'];
 
@@ -163,9 +123,8 @@ export function rendererConfig(opts = {}) {
             target: RENDERER_TARGETS,
             sourcemap: false,
         },
-        server: { host: '127.0.0.1', port: 5174, strictPort: false },
         // #173/#178: the pure, dependency-free metric logic of the core is
-        // shared with the VS Code extension; the rest of the core stays in main.
+        // shared with the VS Code extension; the rest of the core stays in the sidecar.
         resolve: { alias: [
             // #311: the local-model presets and endpoint rules, for the add-local-model form.
             { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` },

@@ -33,7 +33,7 @@ export interface MessageBoxRequest {
     readonly checkboxChecked: boolean;
 }
 
-export function electronCancelId(buttons: readonly string[], defaultId: number | undefined): number {
+export function defaultCancelId(buttons: readonly string[], defaultId: number | undefined): number {
     const found = buttons.findIndex((label) => ['cancel', 'no'].includes(label.toLowerCase()));
     if (found >= 0) {
         return found;
@@ -52,7 +52,7 @@ export function messageBoxRequest(window: string | null, options: MessageBoxOpti
         detail: options.detail ?? null,
         buttons,
         defaultId: valid(options.defaultId) ? options.defaultId : null,
-        cancelId: valid(options.cancelId) ? options.cancelId : electronCancelId(buttons, options.defaultId),
+        cancelId: valid(options.cancelId) ? options.cancelId : defaultCancelId(buttons, options.defaultId),
         checkboxLabel: options.checkboxLabel ?? null,
         checkboxChecked: options.checkboxChecked === true,
     };

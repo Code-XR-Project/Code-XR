@@ -1,7 +1,14 @@
 #!/usr/bin/env node
-// Electron against Tauri on the same machine, interleaved, so runner noise falls on both.
+// The historical Electron baseline against the Tauri build on the same machine, interleaved,
+// so runner noise falls on both (R0/R14 of the migration, docs/ide/tauri-migration.md).
 //
-//   node scripts/benchCompare.mjs [--rounds=4] [--runs=3] [--idle-seconds=15] [--trace-tauri] [--out=<file.json>] [--summary=<file.md>] -- <tauri binary>
+//   node scripts/benchCompare.mjs --baseline=<dir> [--rounds=4] [--runs=3] [--idle-seconds=15] [--trace-tauri] [--out=<file.json>] [--summary=<file.md>] -- <tauri binary>
+//
+// Electron left this tree with R13 (#491). The baseline is a separate checkout of the last
+// commit that had it (ide-bench.yml pins the SHA), with `npm ci` and its own `npm run build`
+// done: <dir> is that checkout's root. Its Electron executable is read from its own
+// node_modules/electron (path.txt), and the app is its apps/ide; nothing here needs an
+// Electron package of the current tree.
 //
 // Each round runs scripts/bench.mjs on Electron, then on Tauri (--runs each); the first run of
 // every invocation is a launch after the other shell, so it is dropped as a warm-up, and the
@@ -24,9 +31,26 @@ const options = Object.fromEntries((separator === -1 ? argv : argv.slice(0, sepa
     .map((arg) => arg.replace(/^--/, '').split('='))
     .map(([key, value]) => [key, value ?? 'true']));
 const tauri = separator === -1 ? [] : argv.slice(separator + 1);
-if (tauri.length === 0) {
-    console.error('Usage: node scripts/benchCompare.mjs [--rounds=4] [--runs=3] -- <tauri binary>');
+if (tauri.length === 0 || !options.baseline || options.baseline === 'true') {
+    console.error('Usage: node scripts/benchCompare.mjs --baseline=<checkout of the Electron baseline> [--rounds=4] [--runs=3] -- <tauri binary>');
     process.exit(2);
+}
+
+/** The baseline's launch command: its Electron executable, then its app folder (apps/ide). */
+function baselineCommand(root) {
+    const electronPackage = path.join(root, 'node_modules', 'electron');
+    const pathFile = path.join(electronPackage, 'path.txt');
+    if (!fs.existsSync(pathFile)) {
+        throw new Error(`No Electron executable in ${electronPackage}: run \`npm ci\` in the baseline checkout (with ELECTRON_SKIP_BINARY_DOWNLOAD unset).`);
+    }
+    const executable = path.join(electronPackage, 'dist', fs.readFileSync(pathFile, 'utf8').trim());
+    const app = path.join(root, 'apps', 'ide');
+    if (!fs.existsSync(path.join(app, 'out', 'main', 'index.cjs'))) {
+        throw new Error(`The baseline is not built (${path.join(app, 'out', 'main', 'index.cjs')} is missing): run \`npm run ide:build\` in it.`);
+    }
+    // Chromium refuses to start as root without --no-sandbox (containers); never passed for a normal user.
+    const sandbox = typeof process.getuid === 'function' && process.getuid() === 0 ? ['--no-sandbox'] : [];
+    return [executable, ...sandbox, app];
 }
 const rounds = Number(options.rounds ?? 4);
 const runs = Number(options.runs ?? 3);
@@ -34,7 +58,7 @@ const idleSeconds = Number(options['idle-seconds'] ?? 15);
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-compare-'));
 
 const shells = [
-    { label: 'electron', command: [] },
+    { label: 'electron', command: ['--', ...baselineCommand(path.resolve(options.baseline))] },
     { label: 'tauri', command: ['--', path.resolve(tauri[0]), ...tauri.slice(1)] },
 ];
 const collected = { electron: { cold: null, warm: [] }, tauri: { cold: null, warm: [] } };
@@ -110,7 +134,7 @@ const sign = (value) => (value === null ? '' : `${value > 0 ? '+' : ''}${value} 
 const markdown = [
     `### Electron vs Tauri on ${summary.platform} (${summary.cpu}, ${summary.cores} cores)`,
     '',
-    `${rounds} interleaved rounds, ${collected.electron.warm.length} warm runs per shell (medians); first launch: Electron ${cold.electron} ms, Tauri ${cold.tauri} ms.`,
+    `Electron: the baseline build at ${options['baseline-ref'] ?? path.resolve(options.baseline)}. ${rounds} interleaved rounds, ${collected.electron.warm.length} warm runs per shell (medians); first launch: Electron ${cold.electron} ms, Tauri ${cold.tauri} ms.`,
     '',
     '| Metric | Electron | Tauri | Change |',
     '|---|---|---|---|',

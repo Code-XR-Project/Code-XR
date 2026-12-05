@@ -7,7 +7,6 @@ import { app, attachCore, coreRequest, dialog, handleInvoke, handleMenuClick, ha
 import { migrateSecrets, secretsNoticeBox, type SecretsMigrationHost, type SecretsNotice } from './profileMigration.ts';
 import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
 import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
-import { useRealNodeRuntime } from '../main/nodeRuntime.ts';
 import { afterFirstWindow, startServices, stopServices, type BootOptions } from '../main/boot.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
 import { withLocale } from '../main/displayLanguage.ts';
@@ -141,7 +140,6 @@ function rememberLocale(locale: Locale): void {
 }
 
 async function main(): Promise<void> {
-    useRealNodeRuntime();
     const peer = connect();
     // #485: the core keeps a copy of each window's folder for the channels it answers.
     mirrorWorkspacesToCore();

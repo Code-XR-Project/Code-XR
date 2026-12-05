@@ -21,6 +21,7 @@
 
 /** The subset of Electron's MenuItemConstructorOptions the IDE's template uses. */
 export interface MenuTemplateItem {
+    readonly id?: string;
     readonly label?: string;
     readonly type?: 'normal' | 'separator' | 'submenu' | 'checkbox' | 'radio';
     readonly role?: string;
@@ -30,7 +31,7 @@ export interface MenuTemplateItem {
     readonly visible?: boolean;
     readonly checked?: boolean;
     readonly submenu?: readonly MenuTemplateItem[] | unknown;
-    readonly click?: (item: unknown, win: unknown, event: unknown) => void;
+    readonly click?: (item: MenuTemplateItem, win: unknown, event: unknown) => void;
 }
 
 export type MenuNode =

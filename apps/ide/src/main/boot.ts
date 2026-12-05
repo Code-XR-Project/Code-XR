@@ -26,7 +26,6 @@ import type { RecentFolderStore } from './recentFolders.ts';
 import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
 import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
-import { setScenePreloadPath } from './analysis/sceneView.ts';
 import { createLspHost, type LspHost } from './lsp/lspHost.ts';
 import { stopAllDebugSessions } from './debug/debugHost.ts';
 
@@ -92,8 +91,6 @@ export async function startServices(options: BootOptions): Promise<BootedService
     output.install();
     const terminalHost = (options.createTerminalHost ?? createTerminalHost)({ isSmoke });
     terminals = terminalHost;
-    /** #16: the scene view's own preload (only `CodeXRHostBridge.openInEditor`). */
-    setScenePreloadPath(path.join(options.outDir, 'scenePreload', 'index.cjs'));
     const core = startCore({ isSmoke });
     setAboutDependencies({
         async describe() {
