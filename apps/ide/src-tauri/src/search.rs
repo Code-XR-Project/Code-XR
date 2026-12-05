@@ -1,17 +1,18 @@
 //! Search across the workspace (#165, served in Rust since #485): the port of
 //! src/main/workspace/searchService.ts, textSearch.ts and the disk side of
 //! src/shared/searchText.ts. The files are those quick open lists (no `.git`,
-//! `node_modules`, gitignored entries or symbolic links, `ignore`'s gitignore
-//! matcher), minus binary and very large files. Lines that can match are
-//! found with `grep-searcher` and `grep-regex`; the columns and replacements
-//! come from the `regex` crate on the same pattern. Matching is per line, as
-//! in VS Code, so `^` and `$` are a line's ends; columns, lengths and previews
-//! are counted in UTF-16 units, as Monaco and the JavaScript version count.
+//! `node_modules`, entries the root `.gitignore` ignores, or symbolic links),
+//! minus binary and very large files. Matching is per line, as in VS Code, so
+//! `^` and `$` are a line's ends; columns, lengths and previews are counted in
+//! UTF-16 units, as Monaco and the JavaScript version count.
 //!
-//! The engine is Rust's `regex`, not JavaScript's: no look-around and no
-//! backreferences (such a pattern reports "Invalid regular expression"), and
-//! `\w`, `\d`, `\b` are Unicode-aware. Literal searches, the flags, include
-//! and exclude globs and `$1`/`$<name>` replacements behave as before.
+//! Patterns mean what they mean in JavaScript (#496): the TypeScript code
+//! builds `new RegExp(source, 'g' | 'gi')`, so a regular expression query, and
+//! a literal one that needs JavaScript's case rules, runs on [`JsRegex`]
+//! (look-around, backreferences, ASCII `\w`/`\b`, the same case folding). A
+//! literal query that is case-sensitive, or ASCII, means the same in Rust's
+//! `regex` with Unicode off for `\b` and case: that fast path keeps
+//! `grep-searcher`, which finds the lines that can match.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,10 +22,11 @@ use std::time::{Duration, Instant};
 
 use grep_regex::RegexMatcherBuilder;
 use grep_searcher::{sinks, BinaryDetection, SearcherBuilder};
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use serde_json::{json, Value};
 
+use crate::ignore_rules::{is_ignored, parse_gitignore, IgnoreRule};
+use crate::jsregex::{JsMatch, JsRegex};
 use crate::workspace::{list_workspace_files, Workspace, BINARY_SNIFF_BYTES, MODIFIED_ON_DISK};
 
 /// Files above this are skipped (minified bundles, data dumps).
@@ -77,28 +79,50 @@ pub fn parse_search_id(value: &Value) -> Result<u64, String> {
     value.as_u64().filter(|id| *id <= 9_007_199_254_740_991).ok_or_else(|| "Invalid search id.".to_string())
 }
 
+/// `query.pattern.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')`.
+fn js_escape(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len() * 2);
+    for c in pattern.chars() {
+        if ".*+?^${}()|[]\\/".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// The query as a pattern, or the reason it is not one (compileQuery).
 pub fn compile(query: &Query) -> Result<Compiled, String> {
     if query.pattern.is_empty() {
         return Err("Type something to search for.".into());
     }
-    let mut source = if query.is_regex { query.pattern.clone() } else { regex::escape(&query.pattern) };
+    if !query.is_regex && (query.match_case || query.pattern.is_ascii()) {
+        // The same matches as JavaScript: a literal, ASCII word boundaries, ASCII-only case folding.
+        let literal = regex::escape(&query.pattern);
+        let body = if query.whole_word { format!(r"(?-u:\b)(?:{literal})(?-u:\b)") } else { literal };
+        let source = if query.match_case { body } else { format!("(?i-u:{body})") };
+        let regex = Regex::new(&source).map_err(|error| format!("Invalid regular expression: {error}"))?;
+        // A pattern grep refuses per line (one naming `\n`) is scanned line by line instead.
+        let lines = RegexMatcherBuilder::new().line_terminator(Some(b'\n')).build(&source).ok();
+        return Ok(Compiled { engine: Engine::Literal { regex, lines }, is_regex: false });
+    }
+    let mut source = if query.is_regex { query.pattern.clone() } else { js_escape(&query.pattern) };
     if query.whole_word {
         source = format!(r"\b(?:{source})\b");
     }
-    let regex = RegexBuilder::new(&source).case_insensitive(!query.match_case).build().map_err(|error| format!("Invalid regular expression: {}", first_line(&error.to_string())))?;
-    // Lines that can match, found fast; a pattern grep refuses per line (one naming `\n`) is scanned line by line instead.
-    let lines = RegexMatcherBuilder::new().case_insensitive(!query.match_case).line_terminator(Some(b'\n')).build(&source).ok();
-    Ok(Compiled { regex, lines, is_regex: query.is_regex })
+    let flags = if query.match_case { "g" } else { "gi" };
+    // V8's SyntaxError message, wrapped as compileQuery wraps it; the reason's wording can differ.
+    let regex = JsRegex::new(&source, !query.match_case).map_err(|reason| format!("Invalid regular expression: Invalid regular expression: /{source}/{flags}: {reason}"))?;
+    Ok(Compiled { engine: Engine::Js(regex), is_regex: query.is_regex })
 }
 
-fn first_line(text: &str) -> String {
-    text.lines().rfind(|line| !line.trim().is_empty()).unwrap_or(text).trim().to_string()
+enum Engine {
+    Literal { regex: Regex, lines: Option<grep_regex::RegexMatcher> },
+    Js(JsRegex),
 }
 
 pub struct Compiled {
-    regex: Regex,
-    lines: Option<grep_regex::RegexMatcher>,
+    engine: Engine,
     is_regex: bool,
 }
 
@@ -106,11 +130,8 @@ fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-/// One match for display: 1-based line and column (UTF-16), and the line around it.
-fn preview(line: &str, line_number: usize, start_byte: usize, end_byte: usize) -> Value {
-    let units: Vec<u16> = line.encode_utf16().collect();
-    let start = utf16_len(&line[..start_byte]);
-    let length = utf16_len(&line[start_byte..end_byte]);
+/// One match for display: 1-based line and column (UTF-16), and the line around it (preview()).
+fn preview(units: &[u16], line_number: usize, start: usize, length: usize) -> Value {
     let from = start.saturating_sub(PREVIEW_BEFORE);
     // Do not cut a line just before the match when only a few characters precede it.
     let cut_start = if from <= 8 { 0 } else { from };
@@ -118,67 +139,96 @@ fn preview(line: &str, line_number: usize, start_byte: usize, end_byte: usize) -
     let body = String::from_utf16_lossy(&units[cut_start..to]).replace('\t', " ");
     let text = if cut_start > 0 { format!("…{body}") } else { body };
     let preview_start = if cut_start > 0 { start + 1 - cut_start } else { start };
-    json!({ "line": line_number, "column": start + 1, "length": length, "preview": text.trim_end(), "previewStart": preview_start })
+    // trimEnd(): JavaScript's whitespace.
+    let text = text.trim_end_matches(|c: char| (c as u32) <= 0xFFFF && crate::jsregex::is_js_space(c as u16));
+    json!({ "line": line_number, "column": start + 1, "length": length, "preview": text, "previewStart": preview_start })
+}
+
+/// The line as findInText sees it: `text.split('\n')`, then one trailing `\r` removed.
+fn strip_line(raw: &str) -> &str {
+    let line = raw.strip_suffix('\n').unwrap_or(raw);
+    line.strip_suffix('\r').unwrap_or(line)
 }
 
 /// Every non-empty match in `text`, line by line, at most `limit` listed; `total` counts them all (findInText).
 pub fn find_in_text(text: &str, compiled: &Compiled, limit: usize) -> (Vec<Value>, usize) {
     let mut matches = Vec::new();
     let mut total = 0;
-    let mut scan = |line_number: usize, raw: &str| {
-        let line = raw.strip_suffix('\n').unwrap_or(raw);
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        for found in compiled.regex.find_iter(line) {
-            if found.start() == found.end() {
-                continue;
-            }
-            total += 1;
-            if matches.len() < limit {
-                matches.push(preview(line, line_number, found.start(), found.end()));
+    match &compiled.engine {
+        Engine::Literal { regex, lines } => {
+            let mut scan = |line_number: usize, raw: &str| {
+                let line = strip_line(raw);
+                let mut units: Option<Vec<u16>> = None;
+                for found in regex.find_iter(line) {
+                    if found.start() == found.end() {
+                        continue;
+                    }
+                    total += 1;
+                    if matches.len() < limit {
+                        let units = units.get_or_insert_with(|| line.encode_utf16().collect());
+                        matches.push(preview(units, line_number, utf16_len(&line[..found.start()]), utf16_len(found.as_str())));
+                    }
+                }
+            };
+            match lines {
+                Some(matcher) => {
+                    let mut searcher = SearcherBuilder::new().line_number(true).binary_detection(BinaryDetection::none()).build();
+                    let _ = searcher.search_slice(
+                        matcher,
+                        text.as_bytes(),
+                        sinks::UTF8(|line_number, line| {
+                            scan(line_number as usize, line);
+                            Ok(true)
+                        }),
+                    );
+                }
+                None => {
+                    for (index, line) in text.split('\n').enumerate() {
+                        scan(index + 1, line);
+                    }
+                }
             }
         }
-    };
-    match &compiled.lines {
-        Some(matcher) => {
-            let mut searcher = SearcherBuilder::new().line_number(true).binary_detection(BinaryDetection::none()).build();
-            let _ = searcher.search_slice(
-                matcher,
-                text.as_bytes(),
-                sinks::UTF8(|line_number, line| {
-                    scan(line_number as usize, line);
-                    Ok(true)
-                }),
-            );
-        }
-        None => {
-            for (index, line) in text.split('\n').enumerate() {
-                scan(index + 1, line);
+        Engine::Js(regex) => {
+            for (index, raw) in text.split('\n').enumerate() {
+                let units: Vec<u16> = strip_line(raw).encode_utf16().collect();
+                let subject = regex.subject(&units);
+                let mut last_index = 0;
+                while let Some(found) = regex.find_at(&subject, last_index) {
+                    if found.end == found.start {
+                        // An empty match ("a*", "^") finds nothing to show; step past it.
+                        last_index = found.end + 1;
+                        continue;
+                    }
+                    total += 1;
+                    if matches.len() < limit {
+                        matches.push(preview(&units, index + 1, found.start, found.end - found.start));
+                    }
+                    last_index = found.end;
+                }
             }
         }
     }
     (matches, total)
 }
 
-/// "src/**, *.ts" as gitignore-style patterns, or None when the field is empty (compileGlobs).
-pub fn compile_globs(text: &str) -> Option<Gitignore> {
-    let patterns: Vec<&str> = text.split(',').map(str::trim).filter(|pattern| !pattern.is_empty()).collect();
+/// "src/**, *.ts" as rules, or None when the field is empty (compileGlobs); a malformed glob is
+/// the SyntaxError the TypeScript code throws.
+pub fn compile_globs(text: &str) -> Result<Option<Vec<IgnoreRule>>, String> {
+    let patterns: Vec<&str> = text.split(',').map(|pattern| pattern.trim_matches(|c: char| (c as u32) <= 0xFFFF && crate::jsregex::is_js_space(c as u16))).filter(|pattern| !pattern.is_empty()).collect();
     if patterns.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let mut builder = GitignoreBuilder::new("");
-    for pattern in patterns {
-        let _ = builder.add_line(None, pattern);
-    }
-    builder.build().ok()
+    parse_gitignore(&patterns.join("\n")).map(Some).map_err(|message| format!("SyntaxError: {message}"))
 }
 
-/// A file matches when it, or one of its folders, matches a pattern (pathMatches).
-pub fn path_matches(relative: &str, globs: &Gitignore) -> bool {
-    if globs.matched(relative, false).is_ignore() {
+/// A file matches when it, or one of its folders, matches a pattern ("src" covers everything under src/).
+pub fn path_matches(relative: &str, globs: &[IgnoreRule]) -> bool {
+    if is_ignored(relative, false, globs) {
         return true;
     }
     let parts: Vec<&str> = relative.split('/').collect();
-    (1..parts.len()).any(|depth| globs.matched(parts[..depth].join("/"), true).is_ignore())
+    (1..parts.len()).any(|depth| is_ignored(&parts[..depth].join("/"), true, globs))
 }
 
 /// A text file for searching; None for binary, too large or unreadable files.
@@ -202,15 +252,15 @@ pub struct Stats {
 }
 
 /// Searches every file under `root`, reporting each file with matches as it is read (searchWorkspace).
-pub fn search_workspace(root: &Path, rules: &Gitignore, query: &Query, compiled: &Compiled, cancelled: &AtomicBool, max_matches: usize, mut on_file: impl FnMut(&str, Vec<Value>, usize)) -> Stats {
-    let include = compile_globs(&query.include);
-    let exclude = compile_globs(&query.exclude);
+pub fn search_workspace(root: &Path, rules: &[IgnoreRule], query: &Query, compiled: &Compiled, cancelled: &AtomicBool, max_matches: usize, mut on_file: impl FnMut(&str, Vec<Value>, usize)) -> Result<Stats, String> {
+    let include = compile_globs(&query.include)?;
+    let exclude = compile_globs(&query.exclude)?;
     let (files, _) = list_workspace_files(root, rules, SEARCH_FILE_LIMIT);
     let mut stats = Stats { files: 0, matches: 0, limit_hit: false, cancelled: false };
     for file in files {
         if cancelled.load(Ordering::Relaxed) {
             stats.cancelled = true;
-            return stats;
+            return Ok(stats);
         }
         if include.as_ref().is_some_and(|globs| !path_matches(&file, globs)) || exclude.as_ref().is_some_and(|globs| path_matches(&file, globs)) {
             continue;
@@ -225,68 +275,64 @@ pub fn search_workspace(root: &Path, rules: &Gitignore, query: &Query, compiled:
         on_file(&file, found, total);
         if stats.matches >= max_matches {
             stats.limit_hit = true;
-            return stats;
+            return Ok(stats);
         }
     }
     stats.cancelled = cancelled.load(Ordering::Relaxed);
-    stats
+    Ok(stats)
 }
 
-/// Expands `$$`, `$&`, `$1`..`$99` and `$<name>` for one match, as JavaScript's String.replace does.
-pub fn expand_replacement(replacement: &str, captures: &regex::Captures, regex: &Regex) -> String {
-    let group_count = captures.len() - 1;
-    let has_names = regex.capture_names().any(|name| name.is_some());
-    let group = |index: usize| captures.get(index).map(|m| m.as_str()).unwrap_or("");
-    let chars: Vec<char> = replacement.chars().collect();
-    let mut out = String::new();
+/// Expands `$$`, `$&`, `$1`..`$99` and `$<name>` for one match, as expandReplacement does with the
+/// arguments String.replace hands its callback; all in UTF-16 units, like the JavaScript strings.
+pub fn expand_replacement(replacement: &[u16], line: &[u16], found: &JsMatch, regex: &JsRegex) -> Vec<u16> {
+    let slice = |range: Option<(usize, usize)>| range.map_or(&[][..], |(start, end)| &line[start..end]);
+    let group_count = found.groups.len();
+    let is = |index: usize, c: char| replacement.get(index) == Some(&(c as u16));
+    let digit = |index: usize| replacement.get(index).filter(|unit| (0x30..=0x39).contains(*unit)).map(|unit| (unit - 0x30) as usize);
+    let mut out = Vec::with_capacity(replacement.len());
     let mut i = 0;
-    while i < chars.len() {
-        if chars[i] != '$' || i + 1 >= chars.len() {
-            out.push(chars[i]);
+    while i < replacement.len() {
+        if !is(i, '$') || i + 1 >= replacement.len() {
+            out.push(replacement[i]);
             i += 1;
-            continue;
-        }
-        let next = chars[i + 1];
-        if next == '$' {
-            out.push('$');
+        } else if is(i + 1, '$') {
+            out.push('$' as u16);
             i += 2;
-        } else if next == '&' {
-            out.push_str(group(0));
+        } else if is(i + 1, '&') {
+            out.extend_from_slice(slice(Some((found.start, found.end))));
             i += 2;
-        } else if next == '<' {
-            match chars[i + 2..].iter().position(|c| *c == '>') {
+        } else if is(i + 1, '<') {
+            match replacement[i + 2..].iter().position(|unit| *unit == '>' as u16) {
                 Some(close) => {
-                    let name: String = chars[i + 2..i + 2 + close].iter().collect();
-                    if has_names {
-                        out.push_str(captures.name(&name).map(|m| m.as_str()).unwrap_or(""));
+                    let token = &replacement[i..i + 3 + close];
+                    if regex.has_named_groups() {
+                        let name = String::from_utf16_lossy(&replacement[i + 2..i + 2 + close]);
+                        out.extend_from_slice(slice(regex.named_group(found, &name)));
                     } else {
-                        out.push_str(&format!("$<{name}>"));
+                        out.extend_from_slice(token);
                     }
                     i += 3 + close;
                 }
                 None => {
-                    out.push('$');
+                    out.push('$' as u16);
                     i += 1;
                 }
             }
-        } else if next.is_ascii_digit() {
-            let two = chars.get(i + 2).filter(|c| c.is_ascii_digit()).map(|c| format!("{next}{c}"));
-            let digits = two.clone().unwrap_or_else(|| next.to_string());
-            let number: usize = digits.parse().unwrap_or(0);
-            if number >= 1 && number <= group_count {
-                out.push_str(group(number));
-                i += 1 + digits.len();
-            } else if two.is_some() && (1..=group_count).contains(&(number / 10)) {
-                out.push_str(group(number / 10));
-                out.push(chars[i + 2]);
-                i += 3;
+        } else if let Some(first) = digit(i + 1) {
+            let second = digit(i + 2);
+            let two = second.map_or(first, |second| first * 10 + second);
+            let length = if second.is_some() { 2 } else { 1 };
+            if (1..=group_count).contains(&two) {
+                out.extend_from_slice(slice(found.groups[two - 1]));
+            } else if second.is_some() && (1..=group_count).contains(&first) {
+                out.extend_from_slice(slice(found.groups[first - 1]));
+                out.push(replacement[i + 2]);
             } else {
-                out.push('$');
-                out.push_str(&digits);
-                i += 1 + digits.len();
+                out.extend_from_slice(&replacement[i..i + 1 + length]);
             }
+            i += 1 + length;
         } else {
-            out.push('$');
+            out.push('$' as u16);
             i += 1;
         }
     }
@@ -296,6 +342,7 @@ pub fn expand_replacement(replacement: &str, captures: &regex::Captures, regex: 
 /// Replaces every non-empty match, line by line, keeping line endings (replaceInText).
 pub fn replace_in_text(text: &str, compiled: &Compiled, replacement: &str) -> (String, usize) {
     let mut count = 0;
+    let replacement_units: Vec<u16> = replacement.encode_utf16().collect();
     let lines: Vec<String> = text
         .split('\n')
         .map(|line| {
@@ -303,22 +350,44 @@ pub fn replace_in_text(text: &str, compiled: &Compiled, replacement: &str) -> (S
                 Some(body) => (body, true),
                 None => (line, false),
             };
-            let replaced = compiled.regex.replace_all(body, |captures: &regex::Captures| {
-                let whole = captures.get(0).map(|m| m.as_str()).unwrap_or("");
-                if whole.is_empty() {
-                    return String::new();
+            let replaced = match &compiled.engine {
+                Engine::Literal { regex, .. } => regex
+                    .replace_all(body, |_: &regex::Captures| {
+                        count += 1;
+                        replacement.to_string()
+                    })
+                    .into_owned(),
+                Engine::Js(regex) => {
+                    let units: Vec<u16> = body.encode_utf16().collect();
+                    let subject = regex.subject(&units);
+                    let mut out: Vec<u16> = Vec::with_capacity(units.len());
+                    let (mut last_index, mut copied) = (0, 0);
+                    while let Some(found) = regex.find_at(&subject, last_index) {
+                        if found.end == found.start {
+                            // Empty matches are not listed, so they are not replaced either.
+                            last_index = found.end + 1;
+                            continue;
+                        }
+                        count += 1;
+                        out.extend_from_slice(&units[copied..found.start]);
+                        if compiled.is_regex {
+                            out.extend(expand_replacement(&replacement_units, &units, &found, regex));
+                        } else {
+                            out.extend_from_slice(&replacement_units);
+                        }
+                        copied = found.end;
+                        last_index = found.end;
+                    }
+                    out.extend_from_slice(&units[copied..]);
+                    // A lone surrogate (a match may split a pair without the `u` flag) is written as
+                    // U+FFFD, as Node encodes such a string to UTF-8.
+                    String::from_utf16_lossy(&out)
                 }
-                count += 1;
-                if compiled.is_regex {
-                    expand_replacement(replacement, captures, &compiled.regex)
-                } else {
-                    replacement.to_string()
-                }
-            });
+            };
             if carriage {
                 format!("{replaced}\r")
             } else {
-                replaced.into_owned()
+                replaced
             }
         })
         .collect();
@@ -405,7 +474,7 @@ impl Searches {
                 }
                 *last_flush = Instant::now();
             };
-            let stats = search_workspace(&workspace.real_root, &workspace.rules, &query, &compiled, &flag, SEARCH_MAX_MATCHES, |path, matches, total| {
+            let result = search_workspace(&workspace.real_root, &workspace.rules, &query, &compiled, &flag, SEARCH_MAX_MATCHES, |path, matches, total| {
                 if flag.load(Ordering::Relaxed) {
                     return;
                 }
@@ -414,11 +483,17 @@ impl Searches {
                     flush(&mut pending, &mut last_flush);
                 }
             });
-            let aborted = flag.load(Ordering::Relaxed);
-            if !aborted {
-                flush(&mut pending, &mut last_flush);
+            match result {
+                Ok(stats) => {
+                    let aborted = flag.load(Ordering::Relaxed);
+                    if !aborted {
+                        flush(&mut pending, &mut last_flush);
+                    }
+                    send(SEARCH_DONE_EVENT, json!({ "searchId": search_id, "files": stats.files, "matches": stats.matches, "limitHit": stats.limit_hit, "cancelled": aborted || stats.cancelled }));
+                }
+                // A malformed include or exclude glob, as startSearch's catch reports it.
+                Err(error) => send(SEARCH_DONE_EVENT, json!({ "searchId": search_id, "files": 0, "matches": 0, "limitHit": false, "cancelled": false, "error": error })),
             }
-            send(SEARCH_DONE_EVENT, json!({ "searchId": search_id, "files": stats.files, "matches": stats.matches, "limitHit": stats.limit_hit, "cancelled": aborted || stats.cancelled }));
             let mut running = this.running.lock().unwrap();
             if running.get(&window).is_some_and(|(_, current)| Arc::ptr_eq(current, &flag)) {
                 running.remove(&window);
@@ -452,7 +527,10 @@ mod tests {
     fn reports_an_invalid_pattern_or_an_empty_query() {
         assert_eq!(compile(&query("", false, false, false)).err().unwrap(), "Type something to search for.");
         assert!(compile(&query("(", true, false, false)).err().unwrap().starts_with("Invalid regular expression"));
-        assert!(compile(&query("a(?=b)", true, false, false)).err().unwrap().starts_with("Invalid regular expression"));
+        assert_eq!(compile(&query("(", true, false, false)).err().unwrap(), "Invalid regular expression: Invalid regular expression: /(/gi: Unbalanced parenthesis");
+        // Look-around and backreferences are JavaScript syntax, so they work (#496).
+        assert_eq!(columns("ab ac", &query("a(?=b)", true, true, false)), vec![(1, 1, 1)]);
+        assert_eq!(columns("xx xy", &query(r"(\w)\1", true, true, false)), vec![(1, 1, 2)]);
         assert!(compile(&query("\\/x", true, false, false)).is_ok());
     }
 
@@ -500,11 +578,12 @@ mod tests {
 
     #[test]
     fn matches_globs_against_the_file_or_any_of_its_folders() {
-        let globs = compile_globs("src, *.md").unwrap();
+        let globs = compile_globs("src, *.md").unwrap().unwrap();
         assert!(path_matches("src/a/b.ts", &globs));
         assert!(path_matches("docs/x.md", &globs));
         assert!(!path_matches("lib/src.ts", &globs));
-        assert!(compile_globs(" , ").is_none());
+        assert!(compile_globs(" , ").unwrap().is_none());
+        assert!(compile_globs("[z-a]").unwrap_err().starts_with("SyntaxError: Invalid regular expression: /^(?:.*/)?[z-a]$/: "));
     }
 
     #[test]
@@ -520,7 +599,7 @@ mod tests {
         let mut q = query("needle", false, true, false);
         let run = |q: &Query, max: usize| {
             let mut seen = Vec::new();
-            let stats = search_workspace(&ws.real_root, &ws.rules, q, &compile(q).unwrap(), &AtomicBool::new(false), max, |path, matches, total| seen.push((path.to_string(), matches.len(), total)));
+            let stats = search_workspace(&ws.real_root, &ws.rules, q, &compile(q).unwrap(), &AtomicBool::new(false), max, |path, matches, total| seen.push((path.to_string(), matches.len(), total))).unwrap();
             seen.sort();
             (seen, stats)
         };
@@ -534,7 +613,7 @@ mod tests {
         assert!(run(&q, SEARCH_MAX_MATCHES).0.is_empty());
         q.exclude = String::new();
         assert!(run(&q, 2).1.limit_hit);
-        let cancelled = search_workspace(&ws.real_root, &ws.rules, &q, &compile(&q).unwrap(), &AtomicBool::new(true), 10, |_, _, _| panic!("no file after a cancel"));
+        let cancelled = search_workspace(&ws.real_root, &ws.rules, &q, &compile(&q).unwrap(), &AtomicBool::new(true), 10, |_, _, _| panic!("no file after a cancel")).unwrap();
         assert!(cancelled.cancelled);
     }
 

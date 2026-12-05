@@ -17,8 +17,10 @@ use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use base64::Engine;
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{json, Value};
+
+use crate::collation::natural_compare;
+use crate::ignore_rules::{is_ignored, parse_gitignore, IgnoreRule};
 
 /// Files above this are not sent to the editor (Monaco slows down well before).
 pub const MAX_EDITOR_FILE_BYTES: u64 = 5 * 1024 * 1024;
@@ -191,70 +193,6 @@ pub fn plain_path(path: PathBuf) -> PathBuf {
     path
 }
 
-// -- Natural order (Intl.Collator numeric, base sensitivity) ----------------------------------
-
-fn char_class(c: char) -> u8 {
-    if c.is_alphabetic() {
-        2
-    } else if c.is_numeric() {
-        1
-    } else {
-        0
-    }
-}
-
-/// Names compared as the explorer sorts them: case-insensitive, digit runs by value, punctuation before digits before letters.
-pub fn natural_compare(a: &str, b: &str) -> Ordering {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let (mut i, mut j) = (0, 0);
-    while i < a.len() && j < b.len() {
-        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
-            let start_i = i;
-            while i < a.len() && a[i].is_ascii_digit() {
-                i += 1;
-            }
-            let start_j = j;
-            while j < b.len() && b[j].is_ascii_digit() {
-                j += 1;
-            }
-            let x: String = a[start_i..i].iter().collect::<String>().trim_start_matches('0').to_string();
-            let y: String = b[start_j..j].iter().collect::<String>().trim_start_matches('0').to_string();
-            let order = x.len().cmp(&y.len()).then_with(|| x.cmp(&y));
-            if order != Ordering::Equal {
-                return order;
-            }
-            continue;
-        }
-        let (x, y) = (a[i], b[j]);
-        let order = char_class(x).cmp(&char_class(y)).then_with(|| x.to_lowercase().cmp(y.to_lowercase()));
-        if order != Ordering::Equal {
-            return order;
-        }
-        i += 1;
-        j += 1;
-    }
-    (a.len() - i).cmp(&(b.len() - j))
-}
-
-// -- The root .gitignore ----------------------------------------------------------------------
-
-/// The root `.gitignore` as a matcher (the `ignore` crate, the full gitignore syntax).
-pub fn root_gitignore(root: &Path) -> Gitignore {
-    let mut builder = GitignoreBuilder::new(root);
-    if let Ok(text) = fs::read_to_string(root.join(".gitignore")) {
-        for line in text.lines() {
-            let _ = builder.add_line(None, line);
-        }
-    }
-    builder.build().unwrap_or_else(|_| Gitignore::empty())
-}
-
-/// Whether a workspace path is ignored by the rules, per entry (callers list one folder at a time).
-pub fn is_ignored(rules: &Gitignore, relative: &str, is_dir: bool) -> bool {
-    rules.matched(relative, is_dir).is_ignore()
-}
-
 // -- The workspace ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -277,7 +215,8 @@ pub struct Workspace {
     pub root: PathBuf,
     /// The root with symlinks resolved.
     pub real_root: PathBuf,
-    pub rules: Gitignore,
+    /// The root `.gitignore`'s rules (ignore_rules.rs).
+    pub rules: Vec<IgnoreRule>,
 }
 
 struct CopyItem {
@@ -299,7 +238,9 @@ impl Workspace {
             return Err(format!("Not a folder: {}", root.display()));
         }
         let real_root = fs::canonicalize(&root).map_err(|error| io_error(error, "realpath", &root))?;
-        let rules = root_gitignore(&root);
+        // As fs.readFile(..., 'utf8'): invalid bytes become U+FFFD, a missing file is empty, a bad rule fails the open.
+        let gitignore = fs::read(root.join(".gitignore")).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        let rules = parse_gitignore(&gitignore)?;
         Ok(Self { root, real_root, rules })
     }
 
@@ -354,16 +295,17 @@ impl Workspace {
         let absolute = self.real_path_inside(relative)?;
         let reader = fs::read_dir(&absolute).map_err(|error| io_error(error, "scandir", &absolute))?;
         let mut entries: Vec<(String, EntryKind, String, bool)> = Vec::new();
-        for entry in reader.flatten() {
+        for entry in readdir_order(reader.flatten().collect()) {
             let name = entry.file_name().to_string_lossy().into_owned();
             if is_excluded(&name) {
                 continue;
             }
             let Some(kind) = self.kind_of(&entry) else { continue };
             let path = child_path(&parent, &name);
-            let ignored = is_ignored(&self.rules, &path, kind == EntryKind::Directory);
+            let ignored = is_ignored(&path, kind == EntryKind::Directory, &self.rules);
             entries.push((name, kind, path, ignored));
         }
+        // A stable sort, as Array.prototype.sort: names the collator calls equal keep readdir's order.
         entries.sort_by(|a, b| match (a.1, b.1) {
             (x, y) if x == y => natural_compare(&a.0, &b.0),
             (EntryKind::Directory, _) => Ordering::Less,
@@ -524,8 +466,13 @@ impl Workspace {
         let source = self.entry_path_inside(relative)?;
         let name = self.check_creatable_name(new_name)?;
         let target = source.parent().map(|parent| parent.join(&name)).ok_or("No parent folder.")?;
-        if fs::symlink_metadata(&target).is_ok() && !same_entry(&source, &target) {
-            return Err(format!("{name} already exists."));
+        // As workspace.ts: a taken name is refused unless lstat says it is the same entry (dev and ino),
+        // which is what lets a case-only rename through on a case-insensitive disk, on every OS.
+        if let Ok(existing) = entry_id(&target) {
+            let same = entry_id(&source).map_err(|error| io_error(error, "lstat", &source))?;
+            if !same_id(existing, same) {
+                return Err(format!("{name} already exists."));
+            }
         }
         fs::rename(&source, &target).map_err(|error| io_error(error, "rename", &source))?;
         let segments = parse_workspace_path(relative)?;
@@ -667,20 +614,56 @@ impl Workspace {
     }
 }
 
-/// Two paths name the same entry (a rename that only changes case on a case-insensitive disk).
+/// An entry's `(dev, ino)` as Node's `fs.lstat` reports them, without following a symlink.
 #[cfg(unix)]
-fn same_entry(a: &Path, b: &Path) -> bool {
+fn entry_id(path: &Path) -> std::io::Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
-    match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
-        (Ok(x), Ok(y)) => x.ino() == y.ino() && x.dev() == y.dev(),
-        _ => false,
-    }
+    let metadata = fs::symlink_metadata(path)?;
+    Ok((metadata.dev(), metadata.ino()))
 }
 
-/// Windows: Node's lstat gives no stable inode there either; the same entry is the same path but for case.
-#[cfg(not(unix))]
-fn same_entry(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+/// Windows: libuv's lstat opens the entry itself (a reparse point is not followed) and reports the
+/// volume serial number as `dev` and the NTFS file index as `ino`; GetFileInformationByHandle gives
+/// the same two numbers. A case-only rename is the same file index, a different file is not.
+#[cfg(windows)]
+fn entry_id(path: &Path) -> std::io::Result<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is NUL-terminated and outlives the call; the handle is closed below.
+    let handle = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is valid, and `handle` is open.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(handle, &mut info) };
+    let error = std::io::Error::last_os_error();
+    unsafe { CloseHandle(handle) };
+    if ok == 0 {
+        return Err(error);
+    }
+    Ok((info.dwVolumeSerialNumber as u64, ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64))
+}
+
+/// `existing.ino !== same.ino || existing.dev !== same.dev`, negated. Node hands both as JavaScript
+/// numbers (doubles), so they are compared as doubles too: above 2^53 two numbers can round alike.
+fn same_id(a: (u64, u64), b: (u64, u64)) -> bool {
+    a.0 as f64 == b.0 as f64 && a.1 as f64 == b.1 as f64
 }
 
 fn write_copy(plan: &CopyPlan, target: &Path) -> Result<()> {
@@ -759,9 +742,22 @@ pub fn image_mime_type(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The order Node's `fs.readdir` returns: libuv sorts a folder's names by their bytes (`strcmp`) on
+/// Unix, and keeps the file system's order on Windows. (`fs.opendir`, which quick open walks, keeps
+/// the file system's order everywhere, as `read_dir` does.)
+#[cfg_attr(not(unix), allow(unused_mut))]
+fn readdir_order(mut entries: Vec<fs::DirEntry>) -> Vec<fs::DirEntry> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        entries.sort_by(|a, b| a.file_name().as_bytes().cmp(b.file_name().as_bytes()));
+    }
+    entries
+}
+
 /// Every file of the workspace, breadth first (shallow files survive the limit), skipping the
 /// excluded names and what the root `.gitignore` ignores, not following symlinks (fileIndex.ts).
-pub fn list_workspace_files(root: &Path, rules: &Gitignore, limit: usize) -> (Vec<String>, bool) {
+pub fn list_workspace_files(root: &Path, rules: &[IgnoreRule], limit: usize) -> (Vec<String>, bool) {
     let mut files = Vec::new();
     let mut queue = vec![String::new()];
     while !queue.is_empty() {
@@ -777,10 +773,10 @@ pub fn list_workspace_files(root: &Path, rules: &Gitignore, limit: usize) -> (Ve
                 let Ok(file_type) = entry.file_type() else { continue };
                 let entry_path = child_path(relative, &name);
                 if file_type.is_dir() {
-                    if !is_ignored(rules, &entry_path, true) {
+                    if !is_ignored(&entry_path, true, rules) {
                         next.push(entry_path);
                     }
-                } else if file_type.is_file() && !is_ignored(rules, &entry_path, false) {
+                } else if file_type.is_file() && !is_ignored(&entry_path, false, rules) {
                     files.push(entry_path);
                     if files.len() >= limit {
                         return (files, true);

@@ -14,7 +14,10 @@
 //! (webviews.rs) on Linux and macOS, by the sidecar on loopback on Windows.
 
 mod assets;
+mod collation;
 mod host;
+mod ignore_rules;
+mod jsregex;
 mod locale;
 mod native;
 mod profiles;
