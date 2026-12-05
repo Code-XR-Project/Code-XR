@@ -118,6 +118,10 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Inicia cada chat de Claude Code con Remote Control, para seguirlo desde claude.ai/code o la app móvil de Claude sin pulsar nada. Preguntar (lo predeterminado) pregunta una vez, en el primer chat de Claude Code. El código sigue ejecutándose en este equipo; los mensajes pasan por los servidores de Anthropic. Necesita iniciar sesión con claude.ai. Dejar de compartir en un chat lo termina para ese chat.',
         optionLabels: ['Preguntar una vez', 'Siempre', 'Nunca'],
     },
+    'agents.systemNotifications': {
+        title: 'Notificaciones del sistema',
+        description: 'Cuando un agente termina, falla o necesita tu aprobación mientras la ventana del IDE está en segundo plano, muestra una notificación del sistema operativo (al hacer clic se abre el chat). Las aprobaciones además hacen parpadear la barra de tareas o rebotar el Dock. La notificación dentro del IDE se muestra igualmente.',
+    },
     'git.blame.inline': {
         title: 'Blame en línea',
         description: 'Al final de la línea del cursor, muestra quién la cambió por última vez, cuándo y el resumen del commit (de git blame sobre el texto del editor).',

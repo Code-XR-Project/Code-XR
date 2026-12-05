@@ -202,6 +202,8 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             window.destroy().map_err(|error| error.to_string())?;
             Ok(Value::Null)
         }
+        // #523: an agent finished or needs approval while the window is in the background.
+        "notification.show" => crate::notifications::show(app, params),
         "dialog.open" => open_dialog(app, params),
         "dialog.save" => save_dialog(app, params),
         "dialog.message" => message_dialog(app, params),

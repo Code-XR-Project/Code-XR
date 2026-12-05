@@ -618,7 +618,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 refreshSoon();
                 return;
             }
-            if (message.kind === 'install-progress') {
+            if (message.kind === 'install-progress' || message.kind === 'open-chat') {
                 return;
             }
             const type = message.event.type;

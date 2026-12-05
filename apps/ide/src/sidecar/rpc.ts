@@ -6,7 +6,8 @@
  *
  * Core to sidecar:  `ipc.invoke { window, url, channel, args }` (a request: a
  *                   call of window.codexr), `window.event { window, event, url? }`,
- *                   `app.secondInstance { argv }`, `app.quit` (notifications).
+ *                   `app.secondInstance { argv }`, `app.quit`,
+ *                   `notification.click { window, chat }` (notifications).
  * Sidecar to core:  `webview.send { window, channel, payload }` (a notification:
  *                   an event for one webview), `host.<op>` (requests: dialogs,
  *                   clipboard, windows... see tauriHost.ts).

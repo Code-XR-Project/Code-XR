@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import type {
     AuthMethod,
     AvailableCommand,
@@ -222,8 +223,11 @@ export function mapSessionUpdate(update: SessionUpdate, ctx: MappingContext): Se
             return [{ type: 'config', options: mapConfigOptions(update.configOptions) }];
         case 'session_info_update':
             return typeof update.title === 'string' && update.title.trim() ? [{ type: 'title', title: update.title.trim() }] : [];
-        case 'usage_update':
-            return [{ type: 'usage', used: update.used, size: update.size }];
+        case 'usage_update': {
+            // #523: the session's cumulative cost, when the agent reports one.
+            const cost = parseAgentCost(update.cost);
+            return [{ type: 'usage', used: update.used, size: update.size, ...(cost ? { cost } : {}) }];
+        }
         case 'notice': {
             const text = update.description ? `${update.title}: ${update.description}` : update.title;
             return [{ type: 'notice', id: ctx.newId(), level: noticeLevel(update.severity), text }];

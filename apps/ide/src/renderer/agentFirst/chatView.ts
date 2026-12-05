@@ -11,7 +11,8 @@ import type { MetricThresholds } from '../../shared/problems.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
 import { createAttachmentBar, type AttachmentSources } from '../agents/chatAttachments.ts';
 import { el, icon } from '../dom.ts';
-import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import { getLocale, t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import { formatAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { createWorktreeBar } from './worktreeBar.ts';
 import { branchLabel, branchTitle } from './worktreeModel.ts';
 import {
@@ -318,8 +319,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         setHeaderLabel(changesButton, t('chat.changesCount', { count: state.pendingChanges }), t('chat.changesTitle', { count: state.pendingChanges }));
         usageMeter.hidden = !state.usage;
         if (state.usage) {
-            usageMeter.textContent = t('chat.context', { tokens: formatTokens(state.usage.used, state.usage.size) });
-            usageMeter.title = t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() });
+            // #523: "Context 41k / 200k · $0.42"; no figure (never $0.00) when the agent reports no cost.
+            const cost = formatAgentCost(state.usage.cost, getLocale());
+            usageMeter.textContent = t('chat.context', { tokens: formatTokens(state.usage.used, state.usage.size) }) + (cost ? ` · ${cost}` : '');
+            usageMeter.title = `${t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() })}\n${cost ? t('chat.costTitle', { cost }) : t('chat.costNone')}`;
         }
         const worktree = state.worktree;
         branchBadge.hidden = !worktree;

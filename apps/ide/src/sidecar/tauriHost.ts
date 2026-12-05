@@ -454,6 +454,16 @@ export class TauriBrowserWindow extends EventEmitter {
         hostNotify('window.setTitle', { window: this.label, title });
     }
 
+    /**
+     * #523: a system notification (notifications.rs), and for `attention` the
+     * window asks for the person's attention too (taskbar flash, Dock bounce,
+     * urgency hint). A click on it emits `notification-click` on the app with
+     * this window and `chat`.
+     */
+    showNotification(notice: { readonly title: string; readonly body: string; readonly chat?: string; readonly attention?: boolean }): Promise<void> {
+        return hostRequest('notification.show', { window: this.label, ...notice }).then(() => undefined);
+    }
+
     setDocumentEdited(_edited: boolean): void {
         // macOS only; nothing to do on Tauri yet.
     }
@@ -540,6 +550,15 @@ export function handleWindowEvent(params: unknown): void {
             break;
         default:
             break;
+    }
+}
+
+/** #523: the person clicked a system notification (`notification.click`): the core already focused its window. */
+export function handleNotificationClick(params: unknown): void {
+    const { window: label, chat } = (params ?? {}) as { window?: unknown; chat?: unknown };
+    const win = typeof label === 'string' ? windowsByLabel.get(label) : undefined;
+    if (win && !win.isDestroyed()) {
+        app.emit('notification-click', {}, win, typeof chat === 'string' ? chat : null);
     }
 }
 

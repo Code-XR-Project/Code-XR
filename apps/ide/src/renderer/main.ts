@@ -67,7 +67,7 @@ import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
-    AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, toggledSetting, WORD_WRAP_SETTING,
+    AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
 } from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
@@ -1356,6 +1356,8 @@ const agentWorkbench = installAgentWorkbench({
     api: api.agentSessions,
     registry,
     notifications,
+    // #523: operating-system notifications while the window is in the background.
+    systemNotifications: () => settingsReport === null || settingOf<boolean>(settingsReport, SYSTEM_NOTIFICATIONS_SETTING),
     attachments: {
         listFiles: async () => (await api.workspace.listFiles()).files,
         activeSelection: () => {
