@@ -197,12 +197,24 @@ export interface ChangeReview {
     diff(sessionId: string, root: string, path: string): Promise<{ readonly oldText: string | null; readonly newText: string | null }>;
     keep(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<void>;
     undo(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<unknown>;
+    /** #521: per-hunk Keep/Undo of one file (absent: the review offers per-file decisions only). */
+    keepHunks?(sessionId: string, root: string, path: string, hunkIds: readonly string[]): Promise<void>;
+    undoHunks?(sessionId: string, root: string, path: string, hunkIds: readonly string[]): Promise<void>;
     previewRestore(root: string, checkpointId: string): Promise<string[]>;
     restoreCheckpoint(root: string, checkpointId: string): Promise<string[]>;
     forget?(sessionId: string): Promise<void>;
 }
 
 const MAX_REVIEW_PATHS = 5000;
+const MAX_HUNK_IDS = 5000;
+
+/** #521: hunk ids from the renderer (core/agent-review `hunkId`): a non-empty list of short strings. */
+function hunkIds(value: unknown): readonly string[] {
+    if (!Array.isArray(value) || value.length === 0 || value.length > MAX_HUNK_IDS) {
+        throw new Error('Invalid list of changes.');
+    }
+    return [...new Set(value.map((entry) => requireString(entry, 'change id', 64)))];
+}
 
 /** Paths from the renderer: an array of project-relative paths (normalised), or 'all'. */
 function reviewPaths(value: unknown): readonly string[] | 'all' {
@@ -1261,6 +1273,30 @@ export class AgentSessionService {
     async undoChanges(window: WindowPort, sessionId: unknown, paths: unknown): Promise<ChatChanges> {
         const { live, review } = await this.reviewOf(window, sessionId, true);
         await review.undo(live.state.id, this.workRoot(live), reviewPaths(paths));
+        return this.refreshChanges(live, review);
+    }
+
+    /** #521: keeps some hunks of one file (its base takes them). */
+    async keepHunks(window: WindowPort, sessionId: unknown, filePath: unknown, ids: unknown): Promise<ChatChanges> {
+        const { live, review } = await this.reviewOf(window, sessionId, true);
+        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
+        const chosen = hunkIds(ids);
+        if (!review.keepHunks) {
+            throw new Error('Keeping part of a file is not available here.');
+        }
+        await review.keepHunks(live.state.id, this.workRoot(live), relative, chosen);
+        return this.refreshChanges(live, review);
+    }
+
+    /** #521: undoes some hunks of one file (written to disk). */
+    async undoHunks(window: WindowPort, sessionId: unknown, filePath: unknown, ids: unknown): Promise<ChatChanges> {
+        const { live, review } = await this.reviewOf(window, sessionId, true);
+        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
+        const chosen = hunkIds(ids);
+        if (!review.undoHunks) {
+            throw new Error('Undoing part of a file is not available here.');
+        }
+        await review.undoHunks(live.state.id, this.workRoot(live), relative, chosen);
         return this.refreshChanges(live, review);
     }
 

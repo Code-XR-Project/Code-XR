@@ -207,7 +207,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     }
                     options.openFile(path);
                 };
-                const view = createChangesView(sessionId, { api, openFile, onStatus: options.onStatus });
+                // #521: "Send comments" drafts the follow-up in this chat's own composer.
+                const view = createChangesView(sessionId, { api, openFile, onStatus: options.onStatus, draft: (text) => draftInSession(sessionId, text) });
                 const set = changesViews.get(sessionId) ?? new Set<ChangesView>();
                 set.add(view);
                 changesViews.set(sessionId, set);
@@ -317,6 +318,18 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     // ---- Drafts from the analysis (#514) -------------------------------------
     function viewOf(sessionId: string): ChatView | undefined {
         return [...views].reverse().find((view) => view.sessionId === sessionId);
+    }
+
+    /** #521: like `draftInChat`, but always in this chat (opened, or brought to the front, first). */
+    async function draftInSession(sessionId: string, text: string): Promise<boolean> {
+        try {
+            await openChat(sessionId);
+        } catch {
+            return false;
+        }
+        const view = viewOf(sessionId);
+        view?.insert(text);
+        return view !== undefined;
     }
 
     async function draftInChat(text: string): Promise<boolean> {

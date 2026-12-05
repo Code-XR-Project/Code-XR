@@ -42,6 +42,8 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.changeDiff, (event, id, filePath) => service.changeDiff(portOf(event.sender), id, filePath));
     handle(C.keepChanges, (event, id, paths) => service.keepChanges(portOf(event.sender), id, paths));
     handle(C.undoChanges, (event, id, paths) => service.undoChanges(portOf(event.sender), id, paths));
+    handle(C.keepHunks, (event, id, filePath, hunkIds) => service.keepHunks(portOf(event.sender), id, filePath, hunkIds));
+    handle(C.undoHunks, (event, id, filePath, hunkIds) => service.undoHunks(portOf(event.sender), id, filePath, hunkIds));
     handle(C.previewRestore, (event, id, checkpointId) => service.previewRestore(portOf(event.sender), id, checkpointId));
     handle(C.restoreCheckpoint, (event, id, checkpointId) => service.restoreCheckpoint(portOf(event.sender), id, checkpointId));
     // AF12: the worktree is looked up from the chat id in main; no path from the page is used.

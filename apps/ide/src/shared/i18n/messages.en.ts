@@ -799,6 +799,33 @@ export const en = {
     'askAgent.noHotspot': 'No hotspot yet: analyse the project to measure its functions.',
     // #518: the Markdown preview, whose module loads on first use.
     'markdownPreview.failed': 'The Markdown preview could not start: {error}',
+    // #521: the Changes tab, part by part, and line comments for the agent (the drafted prompt stays in English).
+    'changes.hunks.label': 'Parts of this change',
+    'changes.hunk.line': 'Line {line}',
+    'changes.hunk.lines': 'Lines {first}-{last}',
+    'changes.hunk.removedAt': 'Removed before line {line}',
+    'changes.hunk.show': 'Show this part in the diff',
+    'changes.hunk.keep': 'Keep',
+    'changes.hunk.keepTitle': 'Accept this part of the change',
+    'changes.hunk.undo': 'Undo',
+    'changes.hunk.undoTitle': 'Put this part back as it was',
+    'changes.hunk.comment': 'Comment',
+    'changes.hunk.commentTitle': 'Leave a comment on this part for the agent',
+    'changes.hunk.kept': 'Kept a part of {path}.',
+    'changes.hunk.undone': 'Undid a part of {path}.',
+    'changes.hunk.stale': '{path} changed since its changes were shown; they are shown again.',
+    'changes.comment.add': 'Comment on This Line',
+    'changes.comment.label': 'Comment on line {line}',
+    'changes.comment.placeholder': 'What should the agent do about line {line}?',
+    'changes.comment.hint': '{key} to save, Esc to cancel',
+    'changes.comment.save': 'Save',
+    'changes.comment.cancel': 'Cancel',
+    'changes.comment.edit': 'Edit',
+    'changes.comment.delete': 'Delete',
+    'changes.comments.send': 'Send comments ({count})',
+    'changes.comments.sendTitle': 'Put one follow-up message with every comment in the chat box, to read and send',
+    'changes.comments.drafted': 'The comments are in the chat box: review them, then press Send.',
+    'changes.comments.noChat': 'Could not open the chat to put the comments in.',
 };
 
 export type MessageKey = keyof typeof en;

@@ -349,6 +349,23 @@
 .af-changes-diff-note[hidden] { display: none; }
 .af-changes-diff-host { flex: 1; min-height: 0; }
 
+/* ---- Hunks and line comments (#521) --------------------------------------- */
+.af-hunk-list { flex: none; max-height: 30%; margin: 0; padding: 2px 0; list-style: none; overflow: auto; border-bottom: 1px solid var(--line); }
+.af-hunk-list[hidden] { display: none; }
+.af-hunk { display: flex; align-items: center; gap: 10px; padding: 2px 12px; font-size: var(--fs-sm); }
+.af-hunk:hover, .af-hunk:focus-within { background: var(--hover); }
+.af-hunk-label { padding: 0; border: 0; background: none; color: var(--fg); font: inherit; font-family: var(--font-mono); cursor: pointer; white-space: pre; }
+.af-hunk-label:hover { color: var(--accent); }
+.af-comment-glyph { cursor: pointer; }
+.af-comment-glyph::before { content: ''; position: absolute; left: 5px; top: 5px; width: 9px; height: 7px; border: 1px solid var(--muted); border-radius: var(--radius-sm); }
+.af-comment-glyph.has-comment::before { border-color: var(--accent); background: var(--accent); }
+.af-comment-box { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); box-shadow: var(--shadow-sm); color: var(--fg); font-family: var(--font-ui); font-size: var(--fs-sm); }
+.af-comment-input { box-sizing: border-box; width: 100%; resize: none; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--editor); color: var(--fg); font: inherit; }
+.af-comment-input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
+.af-comment-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.af-comment-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.af-comment-hint { margin-right: auto; font-size: var(--fs-xs); }
+
 /* ---- Worktree chats (AF12) ------------------------------------------------ */
 .af-new-worktree { display: flex; align-items: center; gap: 6px; margin: -2px 12px 0; font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
 .af-new-worktree[hidden] { display: none; }

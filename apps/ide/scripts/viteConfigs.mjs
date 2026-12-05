@@ -230,6 +230,8 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/analysis\/languages\//, replacement: `${CORE_SRC}/analysis/languages/` },
             // #514: the "Ask agent" prompt templates (pure, type-only imports of core/metrics).
             { find: /^@codexr\/core\/agent-prompts\//, replacement: `${CORE_SRC}/agent-prompts/` },
+            // #521: per-hunk review and the review-comment prompt (pure, no imports).
+            { find: /^@codexr\/core\/agent-review\//, replacement: `${CORE_SRC}/agent-review/` },
         ] },
     };
 }

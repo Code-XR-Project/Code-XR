@@ -12,6 +12,7 @@ import { AgentCatalog, agentEnvironment, findOnPath, diskProbe } from '../src/ma
 import { AgentSessionService, type AgentSessionServiceOptions, type WindowPort } from '../src/main/agentSessions/agentSessionService.ts';
 import { keepTail, loginCommandLine } from '../src/main/agentSessions/agentTerminals.ts';
 import { SessionStore, projectKey } from '../src/main/agentSessions/sessionStore.ts';
+import { splitHunks } from '@codexr/core/agent-review/hunkReview';
 import { SessionChanges } from '../src/main/checkpoints/sessionChanges.ts';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-agent-sessions-'));
@@ -619,6 +620,25 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(fs.readFileSync(file, 'utf8'), 'one\ntwo\nthree\n');
         state = await service.get(window, created.id);
         assert.equal(state.pendingChanges, 1, 'the restore differs from what was kept');
+
+        // #521: per hunk. Undo writes the hunk back; keep moves the base and leaves the disk.
+        let sides = await service.changeDiff(window, created.id, 'a.txt');
+        let hunks = splitHunks(sides.oldText ?? '', sides.newText ?? '');
+        listed = await service.undoHunks(window, created.id, 'a.txt', hunks.map((hunk) => hunk.id));
+        assert.equal(listed.files.length, 0);
+        assert.equal(fs.readFileSync(file, 'utf8'), 'written');
+        await service.restoreCheckpoint(window, created.id, first.checkpoint);
+        sides = await service.changeDiff(window, created.id, 'a.txt');
+        hunks = splitHunks(sides.oldText ?? '', sides.newText ?? '');
+        listed = await service.keepHunks(window, created.id, 'a.txt', [hunks[0]?.id ?? '']);
+        assert.equal(listed.files.length, 0);
+        assert.equal(fs.readFileSync(file, 'utf8'), 'one\ntwo\nthree\n');
+        assert.equal((await service.get(window, created.id)).pendingChanges, 0);
+        await assert.rejects(service.undoHunks(window, created.id, 'a.txt', []), /Invalid list of changes/);
+        await assert.rejects(service.keepHunks(window, created.id, 'a.txt', [7]), /Invalid change id/);
+        await assert.rejects(service.keepHunks(window, created.id, 'a.txt', ['x'.repeat(65)]), /Invalid change id/);
+        await assert.rejects(service.undoHunks(window, created.id, '../secret.txt', ['x']), /cannot leave the project/);
+        await assert.rejects(service.undoHunks(window, created.id, 'a.txt', ['0+1:0+1:zz']), /changed since/);
 
         // The renderer is untrusted: foreign checkpoints, paths that leave the project and bad lists are refused.
         await assert.rejects(service.restoreCheckpoint(window, created.id, 'a'.repeat(40)), /not part of this chat/);
