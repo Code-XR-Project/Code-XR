@@ -1,5 +1,5 @@
 // #499: first, so its first mark is the moment the entry chunk starts to run.
-import { startupMark } from './startup/startupMarks.ts';
+import { startupMark, startupMarkFrame } from './startup/startupMarks.ts';
 // CI13 (#405): first, so every module below and everything drawn is in the window's display language.
 import './locale.ts';
 import { renderWorkbench } from './workbench.ts';
@@ -147,9 +147,16 @@ let outlineLanguage: string | null = null;
  * worker: those come with the editor group (`editorGroup`) and the first file.
  */
 function loadEditorModules() {
+    // #499: each import marks when its module graph is evaluated (`loaded:<module>`): the first to
+    // finish carries Monaco, whose own evaluation starts at `monaco-eval-start` (editor/monaco.ts).
+    const loaded = <T>(name: string) => (module: T): T => {
+        startupMark(`loaded:${name}`);
+        return module;
+    };
     const loading = Promise.all([
-        import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
-        import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
+        import('./editor/editorGroup.ts').then(loaded('editorGroup')), import('./lsp/languageClient.ts').then(loaded('languageClient')),
+        import('./editor/outlineController.ts').then(loaded('outlineController')), import('./viewers/fileViewers.ts').then(loaded('fileViewers')),
+        import('./settings/keybindingsJsonTab.ts').then(loaded('keybindingsJsonTab')), import('./editor/editorKeybindings.ts').then(loaded('editorKeybindings')),
     ]);
     void loading.then(() => startupMark('editor-modules-loaded'), () => undefined);
     return loading;
@@ -246,6 +253,7 @@ function editorGroup(): Promise<EditorGroup> {
             editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
         }
         startupMark('editor-created');
+        startupMarkFrame('editor-created');
         return editors;
     });
     return editorsLoading;

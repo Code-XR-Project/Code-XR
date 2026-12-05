@@ -1,6 +1,7 @@
 import { MODIFIED_ON_DISK, type CodeXRApi, type FileContent } from '../../shared/api.ts';
 import { el, fileIcon, icon } from '../dom.ts';
 import { followSystemTheme, monaco } from './monaco.ts';
+import { startupMarkFrame, startupMarkOnce } from '../startup/startupMarks.ts';
 import { languageName, type EditorStatusState, type EndOfLine, type Indentation, type LanguageInfo } from './editorStatusModel.ts';
 import { settingOf, type SettingValues } from '../../shared/settings.ts';
 import type { FileFunctionMetrics, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
@@ -628,6 +629,8 @@ export function createEditorGroup(
             }
         } else if (group.editor.getModel() !== tab.doc.model) {
             group.editor.setModel(tab.doc.model);
+            startupMarkOnce('editor-model-set');
+            startupMarkFrame('editor-model-set');
             if (tab.viewState) {
                 group.editor.restoreViewState(tab.viewState);
             }
@@ -663,6 +666,7 @@ export function createEditorGroup(
     function createDoc(content: Extract<FileContent, { kind: 'text' }>): Doc {
         const uri = monaco.Uri.from({ scheme: FILE_SCHEME, path: `/${content.path}` });
         const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(content.text, undefined, uri);
+        startupMarkOnce('editor-model-created');
         const doc: Doc = {
             path: content.path, model, savedVersion: model.getAlternativeVersionId(), mtimeMs: content.mtimeMs,
             diskState: 'same', bom: content.text.startsWith(BOM), config: {}, autoSaveTimer: undefined, saving: false, lensStale: false,
@@ -1139,7 +1143,15 @@ export function createEditorGroup(
         const customHost = el('div', { className: 'editor-custom-host', attrs: { 'data-testid': 'editor-custom-host', hidden: '' } });
         const titleActions = el('div', { className: 'editor-title-actions', attrs: { 'data-testid': 'editor-title-actions', hidden: '' } });
         const root = el('div', { className: 'editor-group', attrs: { 'data-testid': 'editor-group' } }, [strip, titleActions, host, customHost, placeholder]);
+        startupMarkOnce('editor-widget-create');
         const editor = monaco.editor.create(host, { ...editorOptions, model: null });
+        startupMarkOnce('editor-widget-created');
+        // #499: the first layout and the first line drawn, against the marks around them.
+        const firstLayout = editor.onDidLayoutChange(() => {
+            startupMarkOnce('editor-first-layout');
+            firstLayout.dispose();
+        });
+        watchFirstViewLine(host);
         const sceneShown = editor.createContextKey<boolean>('codexrSceneShown', sceneIsShown);
         const group: Group = { root, strip, host, placeholder, customHost, titleActions, editor, sceneShown, tabs: new Map(), active: null, disposables: [] };
         const ifCurrent = (listener: () => void) => () => { if (current === group) { listener(); } };
@@ -2146,4 +2158,20 @@ export function createEditorGroup(
             await Promise.all([...docs.values()].filter((doc) => watchedPaths(doc).some((path) => changed.has(path))).map(followDisk));
         },
     };
+}
+
+/** #499: marks the first line Monaco draws (`editor-first-view-line`): what the benchmark's editor step waits for. */
+let viewLineWatched = false;
+function watchFirstViewLine(host: HTMLElement): void {
+    if (viewLineWatched || typeof MutationObserver === 'undefined') {
+        return;
+    }
+    viewLineWatched = true;
+    const observer = new MutationObserver(() => {
+        if (host.querySelector('.view-line')) {
+            startupMarkOnce('editor-first-view-line');
+            observer.disconnect();
+        }
+    });
+    observer.observe(host, { childList: true, subtree: true });
 }

@@ -1,5 +1,5 @@
 import type { BenchReport, CodeXRApi } from '../../shared/api.ts';
-import { startupTimeline } from '../startup/startupMarks.ts';
+import { startupStep, startupTimeline } from '../startup/startupMarks.ts';
 
 /**
  * The renderer half of a benchmark run (`--codexr-bench`, query `bench=1`).
@@ -40,12 +40,16 @@ async function runBench(hooks: BenchHooks): Promise<void> {
         return -1;
     };
     const explorerRow = (): HTMLElement | null => document.querySelector(`[data-testid="explorer-tree"] [data-path="${BENCH_FILE}"]`);
+    probeJsSpeed();
     const workbenchReadyMs = await step('explorer', () => explorerRow() !== null);
+    probeJsSpeed();
     explorerRow()?.click();
     const editorReadyMs = await step('editor', () => !!document.querySelector(`.editor-tab[data-path="${BENCH_FILE}"]`) && !!document.querySelector('.monaco-editor .view-line'));
+    probeJsSpeed();
     hooks.toggleTerminal();
     const terminalReadyMs = await step('terminal', () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')]
         .some((row) => (row.textContent ?? '').trim().length > 0));
+    probeJsSpeed();
     // #499: taken before the diagnostics below add marks or resources of their own.
     const startup = startupTimeline();
     const diagnosticsStarted = performance.now();
@@ -80,6 +84,20 @@ function slowestResources(): string {
         .slice(0, 6)
         .map((entry) => `${entry.name.split('/').pop() ?? entry.name} @${Math.round(entry.startTime)} ttfb ${Math.round(entry.responseStart - entry.startTime)} total ${Math.round(entry.duration)}`)
         .join('; ');
+}
+
+/**
+ * #499: the same small loop at each step (`js-probe-<ms>ms` in the timeline, a few ms each). A
+ * page whose process runs slower at start-up than at the end (a background app's lower priority,
+ * efficiency cores) shows it here, apart from the work each step does.
+ */
+function probeJsSpeed(): void {
+    const started = performance.now();
+    let total = 0;
+    for (let index = 0; index < 1_000_000; index += 1) {
+        total = (total + index * 7) % 1_000_003;
+    }
+    startupStep(`js-probe-${total < 0 ? -1 : Math.round((performance.now() - started) * 10) / 10}ms`, started);
 }
 
 function timeJsLoop(): number {
