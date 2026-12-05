@@ -91,6 +91,7 @@ impl RecentFolders {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn list(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
     }

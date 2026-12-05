@@ -180,7 +180,7 @@ pub fn decode_chromium_string(bytes: &[u8]) -> Option<String> {
     let (format, body) = bytes.split_first()?;
     match format {
         0 if body.len() % 2 == 0 => {
-            let units: Vec<u16> = body.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+            let units: Vec<u16> = body.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect();
             // A lone surrogate cannot be carried in the script's JSON; it becomes U+FFFD.
             Some(String::from_utf16_lossy(&units))
         }

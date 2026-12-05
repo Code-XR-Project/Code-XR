@@ -387,8 +387,10 @@ mod tests {
         assert_eq!(stream.finish(), "\u{FFFD}");
     }
 
+    #[cfg(unix)]
     type Seen = Arc<Mutex<Vec<(Option<String>, bool, String)>>>;
 
+    #[cfg(unix)]
     fn recorder() -> (Sink, Seen) {
         let seen: Seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
@@ -402,6 +404,7 @@ mod tests {
         (sink, seen)
     }
 
+    #[cfg(unix)]
     fn wait_for(seen: &Seen, what: &str) -> bool {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(10) {
