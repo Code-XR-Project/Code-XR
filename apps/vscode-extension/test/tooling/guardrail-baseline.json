@@ -63,6 +63,7 @@
     "complexity.over20": 0,
     "complexity.over30": 0,
     "reachability.unreachable": [
+      "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextMentions.ts",
@@ -83,10 +84,10 @@
     }
   },
   "informational": {
-    "src.files": 373,
-    "src.lines": 62833,
-    "src.functions": 4545,
-    "src.unreachableLines": 1722,
+    "src.files": 374,
+    "src.lines": 63074,
+    "src.functions": 4577,
+    "src.unreachableLines": 1963,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -395,6 +396,13 @@
       "from": 4,
       "to": 10,
       "reason": "#502 overnight batch 2: core/agent-prompts (context mentions, prompt library, regression prompt, activity helpers) and core/agent-review are the IDE's shared core; the extension reaches them when its chat lands (#214-#216), the ide branch has only the IDE consumer",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 10,
+      "to": 11,
+      "reason": "#502 overnight batch 3: core/agent-board (board columns, card order, latest step, arrow keys) is the IDE's shared core for the agent board (#530); the extension reaches it when its chat lands (#214-#216)",
       "date": "2026-12-05"
     }
   ]
