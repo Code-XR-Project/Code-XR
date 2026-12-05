@@ -5,7 +5,9 @@ import {
     applySessionEvent, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
     type PlanEntryView, type PromptAttachment, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
 } from '../../shared/agentSession.ts';
-import { metricDeltaFileLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
+import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
+import { renderRegressionChip } from './regressionChip.ts';
+import type { MetricThresholds } from '../../shared/problems.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
 import { createAttachmentBar, type AttachmentSources } from '../agents/chatAttachments.ts';
 import { el, icon } from '../dom.ts';
@@ -48,6 +50,8 @@ export interface ChatViewDeps {
     openChanges?(state: AgentSessionState): void;
     /** AF9: lets the analysis add its line under a finished turn. */
     decorateTurn?(state: AgentSessionState, turnStart: number, footer: HTMLElement): void;
+    /** #527: the Problems limits, for the regression chip under a turn (no chip without them). */
+    metricThresholds?(): MetricThresholds | null;
     /** #431: runs a program in a terminal of its own in the panel (`TerminalPanel.runTask`), for Continue in terminal. */
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
 }
@@ -559,6 +563,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         }
         if (item.metricDelta) {
             footer.append(renderMetricDelta(item.metricDelta));
+            const chip = renderRegressionChip(item.metricDelta, deps.metricThresholds?.() ?? null, (text) => {
+                insertText(text);
+                deps.onStatus(t('regression.drafted'));
+            });
+            if (chip) {
+                footer.append(chip);
+            }
         }
         deps.decorateTurn?.(current, start, footer);
         return footer;
@@ -567,9 +578,11 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     /** AF9: "Complexity max 9 -> 1, LOC -6", the per-file detail folded under it. */
     function renderMetricDelta(delta: TurnMetricDeltaView): HTMLElement {
         const lines = metricDeltaFileLines(delta);
+        const functions = metricDeltaFunctionLines(delta);
         return el('details', { className: 'af-metric-delta', attrs: { 'data-testid': 'af-metric-delta' } }, [
             el('summary', { attrs: { title: delta.summary } }, [el('span', { className: 'af-metric-delta-label', text: t('chat.metrics') }), el('span', { text: ` ${metricDeltaHeadline(delta)}` })]),
             el('p', { className: 'muted', text: delta.summary }),
+            ...(functions.length > 0 ? [el('ul', { className: 'af-metric-delta-files af-metric-delta-functions', attrs: { 'data-testid': 'af-metric-delta-functions' } }, functions.map((line) => el('li', { text: line })))] : []),
             ...(lines.length > 0 ? [el('ul', { className: 'af-metric-delta-files' }, lines.map((line) => el('li', { text: line })))] : []),
         ]);
     }

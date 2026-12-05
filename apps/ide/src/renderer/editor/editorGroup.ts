@@ -4,7 +4,7 @@ import { followSystemTheme, monaco } from './monaco.ts';
 import { startupMarkFrame, startupMarkOnce } from '../startup/startupMarks.ts';
 import { languageName, type EditorStatusState, type EndOfLine, type Indentation, type LanguageInfo } from './editorStatusModel.ts';
 import { settingOf, type SettingValues } from '../../shared/settings.ts';
-import type { FileFunctionMetrics, FunctionMetric, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
+import type { FileFunctionMetrics, FunctionDelta, FunctionMetric, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
 import type { HotspotIntent } from '../agentFirst/askAgent.ts';
 import { installMetricLens } from './metricLens.ts';
 import { installGitDecorations, type GitDecorationsHooks } from './gitDecorations.ts';
@@ -271,8 +271,8 @@ export interface EditorGroup {
     editorProblems(): Problem[];
     /** #173: the Code-XR metric problems, drawn as squiggles in the open files and in the ones opened later. */
     setMetricProblems(problems: readonly Problem[]): void;
-    /** #178: the measured functions as lenses and a complexity strip; `enabled` is the setting. */
-    setFunctionMetrics(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void;
+    /** #178: the measured functions as lenses and a complexity strip; `enabled` is the setting; `turn` the last agent turn's function deltas (#520). */
+    setFunctionMetrics(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean, turn?: readonly FunctionDelta[]): void;
     /** #178: a scene is shown beside the code; the editor's context menu offers "Reveal in XR Scene" only then. */
     setSceneShown(shown: boolean): void;
     /** #398: an analysis started or ended, or could start now: the editor's context menu follows. */
@@ -1957,8 +1957,8 @@ export function createEditorGroup(
         setExecutionPoint(point): void {
             debugDecorations?.setExecutionPoint(point);
         },
-        setFunctionMetrics(metricFiles: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void {
-            metricLens.update(metricFiles, thresholds, enabled);
+        setFunctionMetrics(metricFiles: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean, turn?: readonly FunctionDelta[]): void {
+            metricLens.update(metricFiles, thresholds, enabled, turn);
             // #514: the "Ask agent" entry of the context menu follows the measured functions.
             analysisMenu?.refresh();
         },

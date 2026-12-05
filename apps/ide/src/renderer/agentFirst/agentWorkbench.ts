@@ -1,4 +1,5 @@
 import type { AgentSessionMessage, AgentSessionsApi, AgentSessionState, InstallProgress } from '../../shared/agentSession.ts';
+import type { MetricThresholds } from '../../shared/problems.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import type { AttachmentSources } from '../agents/chatAttachments.ts';
 import type { CommandRegistry } from '../commands/commandRegistry.ts';
@@ -61,6 +62,8 @@ export interface AgentWorkbenchOptions {
     openFolder(): void;
     /** The workspace calls the project instructions section needs (AF11). */
     readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus'>;
+    /** #527: the Problems limits, for the regression chip under a chat's turns. */
+    metricThresholds?(): MetricThresholds | null;
     /** Optional hooks of later stories. */
     readonly chatHooks?: Pick<ChatViewDeps, 'restoreCheckpoint' | 'previewRestore' | 'openChanges' | 'decorateTurn'>;
 }
@@ -173,6 +176,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 refreshChanges(state.id);
             },
             runInTerminal: options.runInTerminal,
+            ...(options.metricThresholds ? { metricThresholds: options.metricThresholds } : {}),
             ...options.chatHooks,
         };
     }

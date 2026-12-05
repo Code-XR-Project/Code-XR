@@ -1,4 +1,5 @@
 import { complexityBand, metricLensTitle, type FileFunctionMetrics, type FunctionMetric, type MetricThresholds } from '../../shared/problems.ts';
+import { deltaForFunction, type FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import { t } from '../../shared/i18n/i18n.ts';
 import { monaco } from './monaco.ts';
 
@@ -15,11 +16,15 @@ import { monaco } from './monaco.ts';
  *
  * #514: beside each function's lens, an "Ask agent" lens drafts a prompt
  * about it (refactor, the default intent) in the active chat.
+ *
+ * #520: a function the last agent turn changed says by how much, "CCN 13
+ * (+4 this turn)", until its file is kept or undone in the Changes review
+ * (the main process then drops it from `turn`).
  */
 
 export interface MetricLens {
-    /** The measured functions, the limits, and whether the setting shows them. */
-    update(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void;
+    /** The measured functions, the limits, whether the setting shows them, and the last agent turn's function deltas (#520). */
+    update(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean, turn?: readonly FunctionDelta[]): void;
     /** A model was opened (it gets its strip) or its unsaved state changed (its lenses follow). */
     refresh(model: monaco.editor.ITextModel): void;
     /** A model is about to be disposed. */
@@ -42,6 +47,7 @@ export function installMetricLens(scheme: string, hooks: {
     let byPath = new Map<string, readonly FunctionMetric[]>();
     let thresholds: MetricThresholds = { complexity: 0, lines: 0, parameters: 0 };
     let enabled = true;
+    let turn: readonly FunctionDelta[] = [];
     const strips = new Map<monaco.editor.ITextModel, string[]>();
     const changed = new monaco.Emitter<monaco.languages.CodeLensProvider>();
     const pathOf = (model: monaco.editor.ITextModel): string => model.uri.path.replace(/^\//, '');
@@ -80,7 +86,8 @@ export function installMetricLens(scheme: string, hooks: {
             }
             const lastLine = model.getLineCount();
             const lenses = functions.filter((fn) => fn.lineStart <= lastLine).flatMap((fn): monaco.languages.CodeLens[] => {
-                const { title, over } = metricLensTitle(fn, thresholds);
+                const delta = deltaForFunction(turn, pathOf(model), fn);
+                const { title, over } = metricLensTitle(fn, thresholds, delta ? (delta.before ?? 'new') : null);
                 const range = new monaco.Range(fn.lineStart, 1, fn.lineStart, 1);
                 const metric: monaco.languages.CodeLens = {
                     range,
@@ -125,8 +132,9 @@ export function installMetricLens(scheme: string, hooks: {
     }
 
     return {
-        update(files, nextThresholds, nextEnabled): void {
+        update(files, nextThresholds, nextEnabled, nextTurn = []): void {
             byPath = new Map(files.map((file) => [file.path, file.functions]));
+            turn = nextTurn;
             thresholds = nextThresholds;
             enabled = nextEnabled;
             for (const model of monaco.editor.getModels()) {

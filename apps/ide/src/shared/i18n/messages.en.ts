@@ -738,6 +738,17 @@ export const en = {
     'metricDelta.reason.paused': 'the scene shows another analysis',
     'metricDelta.reason.timeout': 'the analysis did not catch up in time',
     'metricDelta.reason.notFollowing': 'the scene is not following changes',
+    // O18 (#520): the functions a turn changed; O25 (#527): its regression chip.
+    'metricDelta.fn.where': '{name} in {file}',
+    'metricDelta.fn.new': 'new, CCN {ccn}, NLOC {nloc}',
+    'metricDelta.fn.removed': 'removed (CCN {ccn})',
+    'metricDelta.fn.more': 'and {count} more functions',
+    'metricDelta.fn.params': 'params',
+    'regression.chipOne': '1 function over a Problems limit',
+    'regression.chipMany': '{count} functions over a Problems limit',
+    'regression.chipTitle': 'This turn pushed these functions over a limit: {names}',
+    'regression.ask': 'Ask to simplify',
+    'regression.drafted': 'Drafted a prompt to simplify them: review it, then press Send.',
     // O10 (#512): the scene header's freshness chip and the scene slot's placeholder.
     'scene.status.updating': 'Updating…',
     'scene.status.updated': 'Updated {elapsed} ago',

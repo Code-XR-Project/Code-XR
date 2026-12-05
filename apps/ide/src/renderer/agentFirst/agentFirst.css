@@ -317,6 +317,10 @@
 .af-metric-delta-label { font-weight: 600; color: var(--fg); }
 .af-metric-delta p { margin: 4px 0; }
 .af-metric-delta-files { margin: 0; padding-left: 18px; font-family: var(--font-mono); font-size: var(--fs-xs); }
+.af-metric-delta-functions { margin-bottom: 4px; }
+/* #527: a turn that pushed functions over a Problems limit. */
+.af-regression-chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; align-self: flex-start; padding: 2px 8px; border: 1px solid var(--warn); border-radius: var(--radius-pill); font-size: var(--fs-xs); }
+.af-regression-icon { width: 12px; height: 12px; fill: none; stroke: var(--warn); stroke-width: 2; }
 .af-link-button.is-danger { color: var(--crit); }
 .af-link-button:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
 
