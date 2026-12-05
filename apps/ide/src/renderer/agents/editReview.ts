@@ -2,6 +2,7 @@ import type { editor } from 'monaco-editor';
 import type { EditReviewRequest, EditReviewResult } from '../../shared/agents.ts';
 import { applyHunks, diffLines, type Hunk } from '../../shared/lineDiff.ts';
 import { el } from '../dom.ts';
+import { trapTab } from '../focusTrap.ts';
 
 /**
  * The review of a change an agent proposes (A8): a Monaco diff over the
@@ -30,6 +31,8 @@ export function createEditReviewer(host: HTMLElement, hooks: EditReviewHooks): (
 }
 
 async function review(host: HTMLElement, hooks: EditReviewHooks, request: EditReviewRequest): Promise<EditReviewResult> {
+    // #525: the focus goes back where it was when the review closes.
+    const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const hunks = diffLines(request.original, request.proposed);
     const accepted = new Set(hunks.map((_, index) => index));
     const { monaco } = await import('../editor/monaco.ts');
@@ -40,7 +43,7 @@ async function review(host: HTMLElement, hooks: EditReviewHooks, request: EditRe
     const acceptAll = el('button', { className: 'secondary-button', text: 'Accept all', attrs: { type: 'button', 'data-action': 'accept-all' } });
     const reject = el('button', { className: 'secondary-button', text: 'Reject', attrs: { type: 'button', 'data-action': 'reject' } });
     const error = el('p', { className: 'error small', attrs: { role: 'alert', hidden: '' } });
-    const layer = el('div', { className: 'edit-review', attrs: { role: 'dialog', 'aria-modal': 'false', 'aria-label': `Review change to ${request.path}`, 'data-testid': 'edit-review' } }, [
+    const layer = el('div', { className: 'edit-review', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': `Review change to ${request.path}`, 'data-testid': 'edit-review' } }, [
         el('div', { className: 'edit-review-head' }, [
             el('div', { className: 'edit-review-title' }, [
                 el('span', { className: 'edit-review-kicker', text: request.isNew ? 'New file proposed by an agent' : 'Change proposed by an agent' }),
@@ -98,7 +101,11 @@ async function review(host: HTMLElement, hooks: EditReviewHooks, request: EditRe
             diff?.dispose();
             original.dispose();
             proposed.dispose();
+            const hadFocus = layer.contains(document.activeElement);
             layer.remove();
+            if ((hadFocus || document.activeElement === document.body) && returnFocus?.isConnected) {
+                returnFocus.focus();
+            }
             resolve(result);
         };
         const apply = async (chosen: ReadonlySet<number>): Promise<void> => {
@@ -127,6 +134,17 @@ async function review(host: HTMLElement, hooks: EditReviewHooks, request: EditRe
         applySelected.addEventListener('click', () => void apply(accepted));
         acceptAll.addEventListener('click', () => void apply(new Set(hunks.map((_, index) => index))));
         reject.addEventListener('click', () => finish({ outcome: 'rejected', accepted: 0, total: hunks.length }));
+        // #525: Tab stays in the review; Escape rejects it (unless Monaco used the key, or a write is running).
+        layer.addEventListener('keydown', (event) => {
+            if (trapTab(event, layer)) {
+                return;
+            }
+            if (event.key === 'Escape' && !event.defaultPrevented && !reject.disabled) {
+                event.preventDefault();
+                event.stopPropagation();
+                reject.click();
+            }
+        });
     });
 }
 
