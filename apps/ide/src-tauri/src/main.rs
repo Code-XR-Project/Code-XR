@@ -39,6 +39,7 @@ mod search;
 mod sidecar;
 mod smoke;
 mod terminal;
+mod theme;
 mod watcher;
 mod webviews;
 mod workspace;

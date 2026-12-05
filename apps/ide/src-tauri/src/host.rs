@@ -238,11 +238,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
                 Some("light") => Some(Theme::Light),
                 _ => None,
             };
-            app.set_theme(theme);
-            #[cfg(windows)]
-            set_webview2_color_scheme(app, theme);
-            let dark = app.get_window("main").and_then(|window| window.theme().ok()).map(|theme| theme == Theme::Dark);
-            Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
+            Ok(crate::theme::set(app, theme))
         }
         "secrets.masterKey" => master_key(),
         // #488: the profile migration's marker, and the key the earlier builds' secret store used.
@@ -350,7 +346,8 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         // #489: a smoke run's pages keep their storage in memory, so every run starts from an empty
         // localStorage (no tab session or layout of an earlier run restored over the probes) and
         // the person's own webview profile is never written.
-        .incognito(crate::smoke::is_smoke_run())
+        // On Windows a folder of the run's own instead (smoke::webview_data_dir: InPrivate kept the page on Light).
+        .incognito(crate::smoke::is_smoke_run() && !cfg!(windows))
         // #487: the page's own drag and drop (tabs between groups, the explorer).
         // Tauri's file-drop handler is on by default and, on Windows, takes every drag from
         // WebView2, so HTML5 drag and drop never reaches the page; the IDE uses none of its events.
@@ -401,6 +398,10 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     // #488: the earlier builds' localStorage, on the main window's first page (migration.rs).
     if let Some(script) = migration_script(app, &spec.label) {
         builder = builder.initialization_script(script);
+    }
+    #[cfg(windows)]
+    if crate::smoke::is_smoke_run() {
+        builder = builder.data_directory(crate::smoke::webview_data_dir());
     }
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
@@ -515,35 +516,3 @@ fn master_key() -> Result<Value, String> {
     };
     Ok(json!({ "key": key, "backend": "keyring" }))
 }
-
-/// WebView2 takes `prefers-color-scheme` from its profile, which Tauri only updates when tao
-/// reports a ThemeChanged for the window; the app-wide `set_theme` posts none on Windows, so
-/// the picker's Dark preview never reached the page (#489). Set it on every webview directly,
-/// in call order (`with_webview` queues on the main thread).
-#[cfg(windows)]
-fn set_webview2_color_scheme(app: &AppHandle, theme: Option<Theme>) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_13, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK, COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
-    };
-    use windows_core::Interface;
-    let scheme = match theme {
-        Some(Theme::Dark) => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
-        Some(Theme::Light) => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
-        _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO,
-    };
-    for webview in app.webviews().into_values() {
-        let _ = webview.with_webview(move |platform| {
-            // SAFETY: COM calls on the webview's own thread, as with_webview runs them.
-            unsafe {
-                let Ok(core) = platform.controller().CoreWebView2() else { return };
-                let Ok(core) = core.cast::<ICoreWebView2_13>() else { return };
-                if let Ok(profile) = core.Profile() {
-                    if let Err(error) = profile.SetPreferredColorScheme(scheme) {
-                        eprintln!("[codexr-ide] Could not set the page's colour scheme: {error}");
-                    }
-                }
-            }
-        });
-    }
-}
-

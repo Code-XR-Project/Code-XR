@@ -34,6 +34,28 @@ pub fn is_smoke_run() -> bool {
     std::env::args().any(|arg| arg == SMOKE_FLAG)
 }
 
+/// Where a smoke run's app pages keep their storage on Windows (#489), instead of WebView2's
+/// InPrivate mode. With the InPrivate profile the page kept `prefers-color-scheme` on the OS's
+/// Light although tao's ThemeChanged and the core both set the profile's PreferredColorScheme to
+/// Dark without an error, so the theme picker's Dark preview never showed (Edge's InPrivate windows
+/// have been reported to ignore the browser theme the same way). Inferred, not seen: theme.rs's
+/// report says what the profile read back if it still fails. A folder of the run's own, new for
+/// every run, gives the same empty start: inside the scratch profile the harnesses pass
+/// (CODEXR_USER_DATA, which they delete), else a new folder in the temp directory.
+#[cfg(windows)]
+pub fn webview_data_dir() -> std::path::PathBuf {
+    use std::sync::OnceLock;
+    static DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let unique = format!("codexr-smoke-webview-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_nanos()).unwrap_or(0));
+        match std::env::var_os("CODEXR_USER_DATA").filter(|dir| !dir.is_empty()) {
+            Some(profile) => std::path::PathBuf::from(profile).join(unique),
+            None => std::env::temp_dir().join(unique),
+        }
+    })
+    .clone()
+}
+
 /// The result lines a harness reads (`CODEXR_SMOKE_RESULT`, `CODEXR_VSIX_RESULT`, ...): one line, the prefix, bounded.
 pub fn is_result_line(line: &str) -> bool {
     line.starts_with("CODEXR_") && !line.contains('\n') && !line.contains('\r') && line.len() <= 4 * 1024 * 1024
@@ -102,6 +124,8 @@ pub fn native_probe(app: &AppHandle, params: &Value) -> Result<Value, String> {
         "menu": menu_items(app),
         "messageBox": message_box_probe(params.get("messageBox").unwrap_or(&Value::Null), message_box::native_ready()),
         "migration": { "marker": marker, "markerWritten": marker_written, "localStorageScript": pending_script },
+        // #489: what the core did for each theme the page asked for, and what the webviews read now.
+        "theme": crate::theme::report(app),
     }))
 }
 

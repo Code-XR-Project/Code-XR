@@ -34,6 +34,15 @@ export interface NativeProbe {
     readonly menu: readonly string[];
     readonly messageBox: { readonly buttons?: readonly string[]; readonly defaultId?: number | null; readonly cancelId?: number; readonly nativeReady: boolean; readonly error?: string };
     readonly migration: { readonly marker: unknown; readonly markerWritten: boolean; readonly localStorageScript: boolean };
+    /** #489: each theme the core applied (with what WebView2's profiles read back) and the state now (src-tauri/src/theme.rs). */
+    readonly theme?: unknown;
+}
+
+const THEME_FAILURE = 'the theme picker did not switch the theme';
+
+/** Pure: a failed theme check carries what the core did, so the log says which side did not follow (#489). */
+export function withThemeReport(failures: readonly string[], native: NativeProbe | null): string[] {
+    return failures.map((failure) => (failure.startsWith(THEME_FAILURE) ? `${failure}; the core: ${JSON.stringify(native?.theme ?? 'no report')}` : failure));
 }
 
 /**
@@ -143,7 +152,7 @@ export async function runTauriSmoke(win: TauriBrowserWindow, services: BootedSer
         })) as NativeProbe | null;
         const combined = withProgramInput(smoke, programInput);
         const nativeFailures = evaluateNativeProbe(native);
-        const result: TauriSmokeResult = { ...combined, ok: combined.ok && nativeFailures.length === 0, failures: [...combined.failures, ...nativeFailures], shell: 'tauri', native, runtime: probeRuntime() };
+        const result: TauriSmokeResult = { ...combined, ok: combined.ok && nativeFailures.length === 0, failures: [...withThemeReport(combined.failures, native), ...nativeFailures], shell: 'tauri', native, runtime: probeRuntime() };
         ok = result.ok;
         line = `${SMOKE_RESULT_PREFIX}${JSON.stringify(result)}`;
     }

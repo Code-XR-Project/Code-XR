@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
 import { WEBVIEW_EVAL_REPLY, WEBVIEW_EVAL_RESULT_CHANNEL, replyingEvalScript, toWebviewEvalResult, webviewEvalScript } from '../src/shared/webviewEval.ts';
-import { evaluateNativeProbe, NATIVE_PROBE_MESSAGE_BOX, type NativeProbe } from '../src/sidecar/smokeRun.ts';
+import { evaluateNativeProbe, NATIVE_PROBE_MESSAGE_BOX, withThemeReport, type NativeProbe } from '../src/sidecar/smokeRun.ts';
 import { messageBoxRequest } from '../src/sidecar/messageBox.ts';
 import { answerVsixDialogs, evaluateVsix, vsixArgument, type VsixProbe } from '../src/main/vsixProbe.ts';
 import { withProgramInput } from '../src/main/smokeProgramInput.ts';
@@ -118,6 +118,18 @@ describe('The Tauri smoke run\'s native probe (#489: R9, R10)', () => {
         for (const migration of [{ marker: { version: 1 }, markerWritten: false, localStorageScript: false }, { marker: {}, markerWritten: true, localStorageScript: false }, { marker: {}, markerWritten: false, localStorageScript: true }, { marker: null, markerWritten: false, localStorageScript: false }]) {
             assert.match(evaluateNativeProbe({ ...healthyNative, migration })[0] ?? '', /profile migration/, JSON.stringify(migration));
         }
+    });
+
+    it('adds what the core did to a failed theme check, and only to it (#489)', () => {
+        const theme = { applied: [{ set: 'dark', window: 'dark', webviews: [{ webview: 'main', inPrivate: false, set: 'dark', reads: 'dark' }] }], window: 'light', webviews: null };
+        const failures = ['the theme picker did not switch the theme ({"previewed":false}, saw {})', 'the Output panel did not show the logs ({})'];
+        const reported = withThemeReport(failures, { ...healthyNative, theme });
+        assert.equal(reported[0], `${failures[0]}; the core: ${JSON.stringify(theme)}`);
+        assert.equal(reported[1], failures[1]);
+        assert.match(withThemeReport(failures, null)[0] ?? '', /the core: "no report"$/);
+        assert.deepEqual(withThemeReport([], null), []);
+        // The prefix withThemeReport looks for is the one evaluateSmoke writes.
+        assert.ok(read('src/main/smoke.ts').includes('`the theme picker did not switch the theme ('));
     });
 
     it('asks the core to parse the request the sidecar would send for a real dialog', () => {
