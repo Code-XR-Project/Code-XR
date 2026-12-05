@@ -342,6 +342,8 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     let loads = sidecar.clone();
     let load_label = spec.label.clone();
     let show = spec.show;
+    // #499: macOS only, the first load of the page focuses its window if it is not focused (below).
+    let first_load = std::sync::atomic::AtomicBool::new(true);
     let mut builder = WebviewWindowBuilder::new(app, &spec.label, WebviewUrl::CustomProtocol(spec.url))
         .title(spec.title)
         .inner_size(spec.width, spec.height)
@@ -399,6 +401,17 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
                     // Shown, the window comes to the front and takes the focus. On
                     // macOS show() alone orders it in without activating the app, and WebKit then
                     // treats the page as in the background (its timers throttled).
+                    let _ = webview.set_focus();
+                } else if cfg!(target_os = "macos")
+                    && show
+                    && first_load.swap(false, std::sync::atomic::Ordering::Relaxed)
+                    && !webview.is_focused().unwrap_or(true)
+                {
+                    // #499: on macOS the window is shown and focused when it is built (build_window),
+                    // but that does not always make it key: on CI the bench pages started "visible"
+                    // without the focus, and a page of an app in the background may be run and drawn
+                    // at a lower priority. Asked again once the page has loaded; once, so a later
+                    // reload never takes the focus from another app.
                     let _ = webview.set_focus();
                 }
             }
