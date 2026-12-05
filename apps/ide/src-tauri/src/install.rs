@@ -69,11 +69,20 @@ pub fn layout_from(source_out: &Path, resources: Option<&Path>, out_override: Op
     Layout { out, install_root, packaged, node }
 }
 
+/// Windows hands the resource folder back as a verbatim path (`\\?\D:\...`), which Node, the
+/// TypeScript server and path comparisons treat as a different place than `D:\...` (#490).
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// This process's layout.
 pub fn resolve(package_info: &tauri::PackageInfo) -> Layout {
     let source_out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out");
     let installed = std::env::current_exe().ok().is_some_and(|exe| !is_cargo_output(&exe));
-    let resources = if installed { tauri::utils::platform::resource_dir(package_info, &tauri::Env::default()).ok() } else { None };
+    let resources = if installed { tauri::utils::platform::resource_dir(package_info, &tauri::Env::default()).ok().map(without_verbatim_prefix) } else { None };
     let non_empty = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     let layout = layout_from(&source_out, resources.as_deref(), non_empty("CODEXR_IDE_OUT"), non_empty("CODEXR_NODE"));
     match &layout.packaged {
@@ -87,6 +96,13 @@ pub fn resolve(package_info: &tauri::PackageInfo) -> Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drops_the_verbatim_prefix_of_a_drive_path_only() {
+        assert_eq!(without_verbatim_prefix(PathBuf::from(r"\\?\D:\a\app")), PathBuf::from(r"D:\a\app"));
+        assert_eq!(without_verbatim_prefix(PathBuf::from(r"\\?\UNC\server\share")), PathBuf::from(r"\\?\UNC\server\share"));
+        assert_eq!(without_verbatim_prefix(PathBuf::from("/usr/lib/x")), PathBuf::from("/usr/lib/x"));
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("codexr-install-{name}-{}", std::process::id()));

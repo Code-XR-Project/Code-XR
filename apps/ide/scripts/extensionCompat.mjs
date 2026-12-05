@@ -15,11 +15,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const IDE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { probeVsix, probeTable } = await import(path.join(IDE_ROOT, 'src/main/extensions/compatProbe.ts'));
-const { OpenVsxClient } = await import(path.join(IDE_ROOT, 'src/main/extensions/openVsx.ts'));
+const { probeVsix, probeTable } = await import(pathToFileURL(path.join(IDE_ROOT, 'src/main/extensions/compatProbe.ts')).href);
+const { OpenVsxClient } = await import(pathToFileURL(path.join(IDE_ROOT, 'src/main/extensions/openVsx.ts')).href);
 
 const args = process.argv.slice(2);
 const files = [];
