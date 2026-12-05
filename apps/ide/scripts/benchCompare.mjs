@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Electron against Tauri on the same machine, interleaved, so runner noise falls on both.
 //
-//   node scripts/benchCompare.mjs [--rounds=4] [--runs=3] [--idle-seconds=15] [--out=<file.json>] [--summary=<file.md>] -- <tauri binary>
+//   node scripts/benchCompare.mjs [--rounds=4] [--runs=3] [--idle-seconds=15] [--trace-tauri] [--out=<file.json>] [--summary=<file.md>] -- <tauri binary>
 //
 // Each round runs scripts/bench.mjs on Electron, then on Tauri (--runs each); the first run of
 // every invocation is a launch after the other shell, so it is dropped as a warm-up, and the
 // medians are over every other run. Round 0's first run of each shell is reported as "cold".
 // Extra environment for Tauri (CODEXR_NODE) is the caller's; on Linux run this whole script
 // under xvfb-run and dbus-run-session, as the CI job does.
+// --trace-tauri adds one more Tauri invocation after the rounds, outside the medians, with
+// CODEXR_IPC_TRACE=1 and its warm run's stderr timed (each IPC call and asset the core serves).
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -51,6 +53,12 @@ for (let round = 0; round < rounds; round += 1) {
         }
         collected[shell.label].warm.push(...report.results.slice(1));
     }
+}
+
+if (options['trace-tauri'] !== undefined) {
+    const shell = shells[1];
+    console.error('[compare] traced Tauri invocation (not in the medians):');
+    spawnSync(process.execPath, [path.join(IDE_ROOT, 'scripts', 'bench.mjs'), '--label=tauri-trace', '--runs=2', '--trace-runs=1', `--idle-seconds=2`, `--out=${path.join(scratch, 'tauri-trace.json')}`, ...shell.command], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, CODEXR_IPC_TRACE: '1' } });
 }
 
 const median = (values) => {

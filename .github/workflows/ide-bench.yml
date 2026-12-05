@@ -146,7 +146,7 @@ jobs:
       - name: Compare (Linux, virtual display)
         if: runner.os == 'Linux'
         shell: bash
-        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/benchCompare.mjs --rounds=4 --runs=3 --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- apps/ide/src-tauri/target/release/codexr-ide
+        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/benchCompare.mjs --rounds=4 --runs=3 --trace-tauri --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- apps/ide/src-tauri/target/release/codexr-ide
 
       - name: Compare
         if: runner.os != 'Linux'
@@ -154,7 +154,7 @@ jobs:
         run: |
           exe=apps/ide/src-tauri/target/release/codexr-ide
           if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/benchCompare.mjs --rounds=4 --runs=3 --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- "$exe"
+          CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/benchCompare.mjs --rounds=4 --runs=3 --trace-tauri --out=apps/ide/bench-compare-${{ runner.os }}.json --summary="$GITHUB_STEP_SUMMARY" -- "$exe"
 
       - name: Keep the numbers
         if: always()
