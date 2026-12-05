@@ -34,8 +34,8 @@ export default [
                 patterns: [
                     { group: ['node:*'], message: 'The renderer cannot use Node. Add a member to CodeXRApi instead.' },
                     { group: ['../main/*', '../sidecar/*', '../bridge/*'], message: 'The renderer may only import src/shared.' },
-                    // core/metrics, core/xr and core/agent-prompts are the exceptions: pure logic shared with the extension (#173/#178, #19, #514).
-                    { group: ['@codexr/core/*', '!@codexr/core/metrics', '!@codexr/core/xr', '!@codexr/core/agent-prompts', '@codexr/logging/*'], message: 'The core runs in the main process only (#15), except the pure core/metrics, core/xr and core/agent-prompts. Add a member to CodeXRApi instead.' },
+                    // core/metrics, core/xr, core/agent-prompts and core/agent-review are the exceptions: pure logic shared with the extension (#173/#178, #19, #514, #521).
+                    { group: ['@codexr/core/*', '!@codexr/core/metrics', '!@codexr/core/xr', '!@codexr/core/agent-prompts', '!@codexr/core/agent-review', '@codexr/logging/*'], message: 'The core runs in the main process only (#15), except the pure core/metrics, core/xr, core/agent-prompts and core/agent-review. Add a member to CodeXRApi instead.' },
                 ],
             }],
             'no-restricted-properties': ['error',
