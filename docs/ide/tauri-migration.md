@@ -191,6 +191,22 @@ Tried without a measured win (not kept): `WEBKIT_DISABLE_COMPOSITING_MODE=1` (al
 
 Read with care: this is software-rendered WebKitGTK in a container. Of the Tauri tree now, the web process is 256 MB PSS (Electron's renderer: 163 MB), the sidecar 109 MB, the Rust process 84 MB. The renderer itself is still about twice as slow on JavaScriptCore as on V8 here: from Monaco's chunks being requested to the next ones about 570 ms pass with the scheme handler answering each file in under 5 ms (2.7 MB in 5 ms) and IPC round trips of 0 to 35 ms (48 calls to the usable point), so that time is parse and evaluation of about 4 MB of JavaScript. CI on macOS (before these changes) showed 2.1 s before the page's time origin and 2.8 s between the explorer and Monaco; the next CI run tells how much of it the window-at-launch change takes.
 
+### CI on the three OS, interleaved (5 Dec 2026)
+
+Separate jobs on separate runners disagreed by up to 2x from one run to the next (the same Tauri build measured 1.6 s and 7.4 s on macOS), so `scripts/benchCompare.mjs` now runs both shells on the same runner, interleaved: 4 rounds of Electron then Tauri, 3 launches each, the first launch of every batch dropped as a warm-up, medians over the 8 others (`ide-bench.yml`, job `compare`). Commit bebfbee4, GitHub runners (Windows: AMD EPYC 4 cores; Linux: Xeon 4 cores, Xvfb, software GL; macOS: M1 virtual, 3 cores):
+
+| | Linux Electron | Linux Tauri | Windows Electron | Windows Tauri | macOS Electron | macOS Tauri |
+|---|---|---|---|---|---|---|
+| First launch | 5,100 ms | 2,959 ms | 3,047 ms | 3,924 ms | 10,988 ms | 7,863 ms |
+| Spawn to usable (warm) | 849 ms | 1,248 ms | 1,167 ms | 1,412 ms | 2,015 ms | 5,826 ms |
+| Page: explorer / editor / terminal | 223 / 443 / 581 | 437 / 865 / 1,080 | 189 / 407 / 985 | 256 / 490 / 1,116 | 538 / 1,025 / 1,306 | 1,720 / 3,472 / 4,002 |
+| CPU time to usable | 1,695 ms | 2,190 ms | 2,032 ms | 2,852 ms | 3,180 ms | 5,570 ms |
+| Memory | PSS 440 MB | PSS 466 MB | private 285 MB | private 349 MB | RSS 583 MB | RSS 564 MB |
+| Processes | 8 | 5 | 7 | 11 | 5 | 6 |
+| Idle CPU | 0.9 % | 1.1 % | 1.6 % | 1.7 % | 2.4 % | 5.0 % |
+
+Reading: the skeleton is slower once warm on all three (+21 % Windows, +47 % Linux, +189 % macOS) and starts faster from cold on Linux and macOS. Memory is within 6 % on Linux and macOS and 22 % higher on Windows, where WebView2 runs 11 processes against Electron's 7. Most of the warm gap is inside the page (the explorer, Monaco and xterm steps), where Tauri pays a JSON hop to the sidecar per IPC call and, on Linux and macOS, JavaScriptCore instead of V8. macOS is bimodal (2.5 s in one run, 6-8 s in the next on the same build) and is being chased: the window was hidden while its page loaded, which WebKit treats as a background page.
+
 ## 9. Scene view (R5 #483)
 
 State on 4 Dec 2026: on the Tauri build the analysis scene opens beside the code as on Electron. Verified by running here (Linux x64 container, Xvfb, WebKitGTK 2.52, software GL, a two-file project, screenshots in the project files `ide-tauri/screenshots/r5-*.png`): the folder's automatic XR analysis opens the scene in the right slot; it follows a window resize and zen mode, hides while the welcome dialog is over it and comes back after; the close button removes it and a new analysis (File, XR) opens a second one on another port; a drill-down card's *Open in editor* opens `app.py` in Monaco through the scene bridge; saving a file updates the scene live; scene text renders with the vendored font.
