@@ -1354,7 +1354,7 @@ const agentWorkbench = installAgentWorkbench({
         onStatus: (message) => workbench.setStatus(message),
     },
     instructions: {
-        listFiles: async () => (await api.workspace.listFiles()).files,
+        listDirectory: (path) => api.workspace.listDirectory(path),
         createEntry: (parent, name, kind) => api.workspace.createEntry(parent, name, kind),
         writeFile: (path, text) => api.workspace.writeFile(path, text),
     },

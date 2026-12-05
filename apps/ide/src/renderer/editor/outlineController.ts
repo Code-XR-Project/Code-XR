@@ -82,13 +82,13 @@ function fromDocumentSymbols(symbols: readonly monaco.languages.DocumentSymbol[]
     }));
 }
 
-/** The language server's symbols, or null when none runs for the file (or it found none). */
+/** The language server's symbols (empty when it found none), or null when no server answered for the file. */
 async function serverSymbols(model: monaco.editor.ITextModel): Promise<OutlineSymbol[] | null> {
     if (!SERVER_LANGUAGES.has(model.getLanguageId())) {
         return null;
     }
-    const symbols = await languageServerSymbols(model).catch(() => []);
-    return symbols.length > 0 ? sortOutline(fromDocumentSymbols(symbols), 'position') : null;
+    const symbols = await languageServerSymbols(model).catch(() => null);
+    return symbols === null ? null : sortOutline(fromDocumentSymbols(symbols), 'position');
 }
 
 async function typeScriptSymbols(model: monaco.editor.ITextModel): Promise<OutlineSymbol[]> {
@@ -160,7 +160,8 @@ export function createOutlineController(options: {
         }
         const { path, model } = target;
         const languageId = model.getLanguageId();
-        const fromServer = await serverSymbols(model);
+        const answer = await serverSymbols(model);
+        const fromServer = answer !== null && answer.length > 0 ? answer : null;
         if (run !== generation) {
             return;
         }
@@ -170,7 +171,8 @@ export function createOutlineController(options: {
             return;
         }
         if (TYPESCRIPT_LANGUAGES.has(languageId)) {
-            const symbols = await typeScriptSymbols(model).catch(() => null);
+            // #519: Monaco's TypeScript worker (6.9 MB to parse) only when no language server answered.
+            const symbols = answer ?? await typeScriptSymbols(model).catch(() => null);
             if (run === generation) {
                 publish(symbols && symbols.length > 0 ? { kind: 'symbols', path, symbols, source: 'language' } : { kind: 'empty', path, reason: 'No symbols found in this file.' });
             }

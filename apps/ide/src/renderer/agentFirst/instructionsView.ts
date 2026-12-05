@@ -1,6 +1,6 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
-import { instructionEntries, otherRuleFiles, splitWorkspacePath, type InstructionEntry } from './instructionsModel.ts';
+import { findInstructionFiles, instructionEntries, otherRuleFiles, splitWorkspacePath, type InstructionDirEntry, type InstructionEntry } from './instructionsModel.ts';
 
 /**
  * The "Project instructions" section of the Chats view (AF11, #276): which
@@ -10,7 +10,8 @@ import { instructionEntries, otherRuleFiles, splitWorkspacePath, type Instructio
  */
 
 export interface InstructionsViewDeps {
-    listFiles(): Promise<readonly string[]>;
+    /** #519: one folder of the project (`workspace.listDirectory`): the files are found by name (findInstructionFiles). */
+    listDirectory(path: string): Promise<readonly InstructionDirEntry[]>;
     createEntry(parent: string, name: string, kind: 'file' | 'directory'): Promise<string>;
     writeFile(path: string, text: string): Promise<unknown>;
     openFile(path: string): void;
@@ -56,7 +57,7 @@ export function createInstructionsView(deps: InstructionsViewDeps): Instructions
         }
         let files: readonly string[] = [];
         try {
-            files = await deps.listFiles();
+            files = await findInstructionFiles((path) => deps.listDirectory(path));
         } catch {
             files = [];
         }
