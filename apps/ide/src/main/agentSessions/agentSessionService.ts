@@ -17,6 +17,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import {
     applySessionEvent,
+    changesAgentStep,
     emptySession,
     summarize,
     titleFromPrompt,
@@ -329,6 +330,8 @@ const MAX_ATTACHMENTS = 50;
 const MAX_EMBEDDED_FILE = 256 * 1024;
 const MAX_READ_FILE = 10 * 1024 * 1024;
 const TERMINAL_FLUSH_MS = 50;
+/** #537: how often the other windows hear which chats' agents moved on (one batched message). */
+const ACTIVITY_BROADCAST_MS = 500;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 /** #297: how often to ask `auth/status` again while the agent answers `unknown`. */
 const AUTH_STATUS_ATTEMPTS = 4;
@@ -403,6 +406,9 @@ export class AgentSessionService {
     private readonly platform: NodeJS.Platform;
     private readonly now: () => string;
     private sessionsChangedTimer: ReturnType<typeof setTimeout> | null = null;
+    /** #537: chats whose step changed since the last activity broadcast, with the window that owned them then. */
+    private readonly activity = new Map<string, number | null>();
+    private activityTimer: ReturnType<typeof setTimeout> | null = null;
     private stopped = false;
     /** #456: the one pending "continue Claude Code chats on claude.ai?" question. */
     private remoteControlQuestion: Promise<boolean> | null = null;
@@ -1858,6 +1864,9 @@ export class AgentSessionService {
         if (event.type === 'title' || event.type === 'status' || event.type === 'permission' || event.type === 'pending-changes') {
             this.sessionsChanged();
         }
+        if (changesAgentStep(event.type)) {
+            this.activityChanged(live.state.id, live.ownerId);
+        }
         this.feedAgentFlow(live, event);
         if (event.type === 'commands' || event.type === 'notice' || event.type === 'turn-end') {
             this.trackRemoteControl(live, event);
@@ -1902,6 +1911,31 @@ export class AgentSessionService {
             this.broadcast({ kind: 'sessions-changed' });
         }, 100);
         this.sessionsChangedTimer.unref?.();
+    }
+
+    /** #537: the other windows' agent boards hear of the chat's new step, batched every ACTIVITY_BROADCAST_MS. */
+    private activityChanged(sessionId: string, ownerId: number | null): void {
+        this.activity.set(sessionId, ownerId);
+        if (this.activityTimer) {
+            return;
+        }
+        this.activityTimer = setTimeout(() => {
+            this.activityTimer = null;
+            const pending = [...this.activity];
+            this.activity.clear();
+            for (const [id, port] of this.ports) {
+                if (port.isDestroyed()) {
+                    this.ports.delete(id);
+                    continue;
+                }
+                // The owner already applied the events themselves.
+                const sessionIds = pending.filter(([, owner]) => owner !== id).map(([sessionId]) => sessionId);
+                if (sessionIds.length > 0) {
+                    port.send({ kind: 'sessions-activity', sessionIds });
+                }
+            }
+        }, ACTIVITY_BROADCAST_MS);
+        this.activityTimer.unref?.();
     }
 
     private ensureAgent(live: Live, window: WindowPort): Promise<AgentRuntime> {

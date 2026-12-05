@@ -3,7 +3,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentSessionMessage, AgentSessionsApi, AgentSessionState, ProjectSessions } from '../../shared/agentSession.ts';
 import { el } from '../dom.ts';
 import { applySessionEvent } from '../../shared/agentSession.ts';
-import { BOARD_POLL_MS, BOARD_THROTTLE_MS, buildBoard, columnLabel, movesColumns, staleDetails, stepLabel, type BoardCard } from './boardModel.ts';
+import { BOARD_THROTTLE_MS, activityToRead, buildBoard, columnLabel, movesColumns, staleDetails, stepLabel, type BoardCard } from './boardModel.ts';
 import { shortTime, statusLabel } from './sessionsModel.ts';
 
 /**
@@ -15,8 +15,10 @@ import { shortTime, statusLabel } from './sessionsModel.ts';
  *
  * It reads the same list as the Chats view (`listProjects`) and each shown
  * chat's transcript (`get`), and follows the same messages, throttled:
- * `sessions-changed` (broadcast to every window) reloads the list, and the
- * events of the chats this window owns update their cards' steps directly.
+ * `sessions-changed` (broadcast to every window) reloads the list, the
+ * events of the chats this window owns update their cards' steps directly,
+ * and `sessions-activity` (#537: the other windows' chats moved on) reads
+ * just those chats' transcripts again. Nothing polls.
  * The cards are one roving tab stop; the arrow keys move between them.
  */
 
@@ -47,7 +49,9 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
     let disposed = false;
     let renderTimer = 0;
     let refreshTimer = 0;
-    let pollTimer = 0;
+    let detailTimer = 0;
+    /** #537: chats another window owns whose step changed, read again at the next throttle tick. */
+    const toRead = new Set<string>();
     /** The card that holds the board's single Tab stop. */
     let focusId: string | null = null;
     /** Approvals answered from this board, until the list says they are gone (the buttons stay off meanwhile). */
@@ -104,17 +108,30 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
         }, BOARD_THROTTLE_MS);
     }
 
-    /** Tool steps are sent only to the window that owns a chat: while one works, read the working chats again now and then. */
-    function schedulePoll(): void {
-        window.clearTimeout(pollTimer);
-        pollTimer = 0;
-        if (!visible || disposed || !columns.some((column) => column.id === 'working' && column.cards.length > 0)) {
+    /** #537: reads again the transcripts of the chats `sessions-activity` named (throttled; only those the board shows a step for). */
+    function readActivitySoon(sessionIds: readonly string[]): void {
+        // A hidden board catches up when shown: `refresh` reads every transcript whose chat moved since.
+        if (!visible) {
             return;
         }
-        pollTimer = window.setTimeout(() => {
-            pollTimer = 0;
-            refresh().catch(() => undefined);
-        }, BOARD_POLL_MS);
+        for (const id of activityToRead(projects, sessionIds)) {
+            toRead.add(id);
+        }
+        if (detailTimer || disposed || toRead.size === 0) {
+            return;
+        }
+        detailTimer = window.setTimeout(() => {
+            detailTimer = 0;
+            const ids = [...toRead];
+            toRead.clear();
+            Promise.all(ids.map((id) => deps.api.get(id).then((state) => {
+                details.set(id, state);
+            }, () => undefined))).then(() => {
+                if (!disposed) {
+                    render();
+                }
+            }, () => undefined);
+        }, BOARD_THROTTLE_MS);
     }
 
     // ---- Drawing -------------------------------------------------------------
@@ -139,7 +156,6 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
         if (restore) {
             cards.find((card) => card.dataset['session'] === restore)?.focus();
         }
-        schedulePoll();
     }
 
     function renderColumn(column: BoardColumn<BoardCard>, nowMs: number): HTMLElement {
@@ -316,6 +332,10 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
                 refreshSoon();
                 return;
             }
+            if (message.kind === 'sessions-activity') {
+                readActivitySoon(message.sessionIds);
+                return;
+            }
             if (message.kind !== 'event') {
                 return;
             }
@@ -335,8 +355,6 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
         },
         hide(): void {
             visible = false;
-            window.clearTimeout(pollTimer);
-            pollTimer = 0;
         },
         focus(): void {
             const card = cardElements().find((candidate) => candidate.dataset['session'] === focusId) ?? cardElements()[0];
@@ -346,7 +364,7 @@ export function createBoardView(deps: BoardViewDeps): BoardView {
             disposed = true;
             window.clearTimeout(renderTimer);
             window.clearTimeout(refreshTimer);
-            window.clearTimeout(pollTimer);
+            window.clearTimeout(detailTimer);
         },
     };
 }

@@ -623,7 +623,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 refreshSoon();
                 return;
             }
-            if (message.kind === 'install-progress' || message.kind === 'open-chat') {
+            if (message.kind === 'install-progress' || message.kind === 'open-chat' || message.kind === 'sessions-activity') {
                 return;
             }
             const type = message.event.type;
