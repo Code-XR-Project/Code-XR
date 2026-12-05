@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     ACTIVITY_BAR_WIDTH, clampPanel, clampScene, clampSideBar, DEFAULT_LAYOUT, LIMITS, parseLayout, serializeLayout, STATUS_BAR_HEIGHT,
+    NARROW_WINDOW_MAX_WIDTH, sideBarShownWidth,
 } from '../src/renderer/layout/layoutModel.ts';
 import { CHORD_TIMEOUT_MS, createKeyDispatcher, formatKeybinding, parseChord, type StrokeBinding } from '../src/renderer/commands/keybindings.ts';
 
@@ -32,6 +33,22 @@ describe('layout limits (#169)', () => {
         assert.equal(clampScene(5000, wide, 260), wide.width - ACTIVITY_BAR_WIDTH - 260 - LIMITS.editorMin);
         // With the side bar hidden the scene may take its room.
         assert.equal(clampScene(5000, wide, 0), wide.width - ACTIVITY_BAR_WIDTH - LIMITS.editorMin);
+    });
+});
+
+describe('side bar width without measuring (O30, #533)', () => {
+    const shown = { zen: false, hidden: false };
+    it('is the clamped saved width while the side bar is shown', () => {
+        assert.equal(sideBarShownWidth(DEFAULT_LAYOUT, shown, wide), DEFAULT_LAYOUT.sideBarWidth);
+        assert.equal(sideBarShownWidth({ ...DEFAULT_LAYOUT, sideBarWidth: 50 }, shown, wide), LIMITS.sideBarMin);
+    });
+
+    it('is zero when hidden, in zen mode, or in a window styles.css calls narrow', () => {
+        assert.equal(sideBarShownWidth({ ...DEFAULT_LAYOUT, sideBarVisible: false }, shown, wide), 0);
+        assert.equal(sideBarShownWidth(DEFAULT_LAYOUT, { zen: true, hidden: false }, wide), 0);
+        assert.equal(sideBarShownWidth(DEFAULT_LAYOUT, { zen: false, hidden: true }, wide), 0);
+        assert.equal(sideBarShownWidth(DEFAULT_LAYOUT, shown, { width: NARROW_WINDOW_MAX_WIDTH, height: 600 }), 0);
+        assert.ok(sideBarShownWidth(DEFAULT_LAYOUT, shown, { width: NARROW_WINDOW_MAX_WIDTH + 1, height: 600 }) > 0);
     });
 });
 
