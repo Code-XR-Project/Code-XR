@@ -32,6 +32,7 @@ import {
     type PermissionOptionView,
     type ProjectSessions,
     type PromptAttachment,
+    type SessionCost,
     type SessionEvent,
     type SessionSummary,
     type ToolKind,
@@ -77,6 +78,7 @@ import {
     teleportArgs,
     type RemoteControlReply,
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
+import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
@@ -173,6 +175,12 @@ export interface AgentSessionServiceOptions {
         watch(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }): number;
         forget(sessionId: string): void;
     };
+    /**
+     * #523: the part of a chat's reported cost not recorded yet, in US dollars
+     * (the usage ledger's unit; other currencies show in the chat only).
+     * Absent, reported costs are only shown.
+     */
+    readonly recordCost?: (call: { readonly agent: string; readonly provider: string; readonly model: string; readonly reportedCost: number }) => void;
     /** Starts an agent (tests connect to an in-process agent instead). */
     readonly connect?: (launch: AgentLaunch, cwd: string, handlers: AcpClientHandlers) => AcpConnection;
     /** False in the smoke run: no agent process may start. */
@@ -1228,6 +1236,11 @@ export class AgentSessionService {
         return { scenes: feed.watch({ state: live.state, root: live.root, workRoot: this.flowRoot(live) }) };
     }
 
+    /** #523: whether `sessionId` is a chat running in this window (a system notification names only its own chats). */
+    ownsChat(window: WindowPort, sessionId: unknown): boolean {
+        return typeof sessionId === 'string' && this.live.get(sessionId)?.ownerId === window.id;
+    }
+
     async markRead(window: WindowPort, sessionId: unknown): Promise<void> {
         this.remember(window);
         const live = await this.open(window, sessionId);
@@ -1546,8 +1559,29 @@ export class AgentSessionService {
         }
     }
 
+    /** #523: hands the ledger what a cumulative cost adds to the one this chat reported before. */
+    private recordCost(state: AgentSessionState, cost: SessionCost): void {
+        if (!this.options.recordCost || cost.currency.toUpperCase() !== 'USD') {
+            return;
+        }
+        const previous = state.usage?.cost;
+        const added = newAgentCost(previous && previous.currency.toUpperCase() === 'USD' ? previous.amount : undefined, cost.amount);
+        if (added <= 0) {
+            return;
+        }
+        const model = state.configOptions.find((option) => option.category === 'model' || option.id === 'model');
+        try {
+            this.options.recordCost({ agent: state.agentName, provider: state.agentName, model: model?.current ?? state.agentRef, reportedCost: added });
+        } catch (error) {
+            this.options.log?.(`Could not record the cost of ${state.id}: ${errorMessage(error)}`);
+        }
+    }
+
     private emit(live: Live, event: SessionEvent): void {
         const updatedAt = this.now();
+        if (event.type === 'usage' && event.cost) {
+            this.recordCost(live.state, event.cost);
+        }
         live.state = applySessionEvent(live.state, event, updatedAt);
         const port = live.ownerId === null ? undefined : this.ports.get(live.ownerId);
         if (port && !port.isDestroyed()) {

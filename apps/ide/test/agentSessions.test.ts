@@ -127,6 +127,9 @@ describe('ACP mapping', () => {
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review', description: 'Review', input: { hint: 'what' } }] }, ctx), [{ type: 'commands', commands: [{ name: 'review', description: 'Review', hint: 'what' }] }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' }, ctx), [{ type: 'modes', current: 'plan' }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'usage_update', used: 10, size: 100 }, ctx), [{ type: 'usage', used: 10, size: 100 }]);
+        // #523: the cumulative cost is carried; a malformed one is dropped.
+        assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'usage_update', used: 10, size: 100, cost: { amount: 0.42, currency: 'USD' } }, ctx), [{ type: 'usage', used: 10, size: 100, cost: { amount: 0.42, currency: 'USD' } }]);
+        assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'usage_update', used: 10, size: 100, cost: { amount: -1, currency: 'USD' } }, ctx), [{ type: 'usage', used: 10, size: 100 }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'session_info_update', title: ' Fix bug ' }, ctx), [{ type: 'title', title: 'Fix bug' }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: 'Slow', description: 'Rate limited' }, ctx), [{ type: 'notice', id: 'n1', level: 'warning', text: 'Slow: Rate limited' }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'some_future_kind' } as never, ctx), []);
@@ -378,6 +381,13 @@ function fakeAgent(log: FakeAgentLog) {
             if (command === 'auth') {
                 throw RequestError.authRequired();
             }
+            // #523: a cumulative session cost, in the currency `arg` names after the amount ("0.25:USD").
+            if (command === 'cost') {
+                const [amount, currency] = (arg ?? '0:USD').split(':');
+                await update(sid, { sessionUpdate: 'usage_update', used: 7, size: 100, cost: { amount: Number(amount), currency: currency ?? 'USD' } });
+                await update(sid, { sessionUpdate: 'usage_update', used: 8, size: 100 });
+                return { stopReason: 'end_turn' };
+            }
             // #431: as Claude Code's ACP adapter: it lists `/remote-control`, answers it without a
             // model turn, and relays a message typed on claude.ai as a user_message_chunk.
             if (command === 'rcready') {
@@ -403,7 +413,7 @@ function fakeAgent(log: FakeAgentLog) {
         });
 }
 
-async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl'] } = {}) {
+async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost'] } = {}) {
     const root = path.join(base, name, 'project');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');
@@ -449,6 +459,7 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         terminalEnv: { PATH: process.env['PATH'] ?? '' },
         cancelGraceMs: 2000,
         ...(options.claudeRemoteControl ? { claudeRemoteControl: options.claudeRemoteControl } : {}),
+        ...(options.recordCost ? { recordCost: options.recordCost } : {}),
     });
     return { root, service, window, messages, log, written, ref: `acp:${custom.id}` };
 }
@@ -510,6 +521,28 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(projects[0]?.sessions[0]?.id, created.id);
         await service.remove(window, created.id);
         await assert.rejects(service.get(window, created.id), /no longer exists/);
+        await service.stopAll();
+    });
+
+    it('keeps the reported cost and records in the ledger only what each update adds, in US dollars (#523)', async () => {
+        const recorded: { agent: string; model: string; reportedCost: number }[] = [];
+        const { service, window, ref } = await setup('cost', { recordCost: (call) => recorded.push({ agent: call.agent, model: call.model, reportedCost: call.reportedCost }) });
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'cost 0.25:USD', []);
+        // A later update without a cost keeps the last cost reported.
+        assert.deepEqual((await service.get(window, created.id)).usage, { used: 8, size: 100, cost: { amount: 0.25, currency: 'USD' } });
+        await service.prompt(window, created.id, 'cost 0.4:USD', []);
+        // The same cumulative figure again (a replay) adds nothing.
+        await service.prompt(window, created.id, 'cost 0.4:USD', []);
+        assert.deepEqual(recorded.map((call) => Math.round(call.reportedCost * 1000) / 1000), [0.25, 0.15]);
+        assert.equal(recorded[0]?.model, 'a');
+        // Credits are shown in the chat, never added to a dollar ledger.
+        await service.prompt(window, created.id, 'cost 12:credits', []);
+        assert.equal(recorded.length, 2);
+        assert.deepEqual((await service.get(window, created.id)).usage?.cost, { amount: 12, currency: 'credits' });
+        assert.equal(service.ownsChat(window, created.id), true);
+        assert.equal(service.ownsChat({ ...window, id: 2 }, created.id), false);
+        assert.equal(service.ownsChat(window, 42), false);
         await service.stopAll();
     });
 

@@ -60,4 +60,6 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.describeInstall, (event, presetId) => service.describeInstall(portOf(event.sender), presetId));
     handle(C.install, (event, presetId) => service.installAgent(portOf(event.sender), presetId, (description) => runtime.confirmInstall(event.sender, description)));
     handle(C.uninstall, (event, presetId) => service.uninstallAgent(portOf(event.sender), presetId, (packageName, version) => runtime.confirmUninstall(event.sender, packageName, version)));
+    // #523: only while the calling window is not focused; the text is bounded there.
+    handle(C.systemNotify, (event, id, notice) => runtime.systemNotify(event.sender, id, notice));
 }

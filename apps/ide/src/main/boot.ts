@@ -127,7 +127,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);
     agentServices = startAgents({ isSmoke, commandRunner: terminalHost.commandRunner });
     // The smoke run may never start an agent: the service refuses to spawn there.
-    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis,
+    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, usage: agentServices.usage, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis,
         // #456: Claude Code chats on claude.ai, from the user's settings (the smoke run never asks).
         ...(isSmoke ? {} : {
             claudeRemoteControlSetting: {

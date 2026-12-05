@@ -6,6 +6,7 @@ import { AGENT_SESSION_EVENTS, type InstallDescription } from '../../shared/agen
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
 import { log } from '../log.ts';
 import type { AgentProfiles } from '../agents/agentProfiles.ts';
+import type { UsageLedger } from '../agents/usageLedger.ts';
 import type { TerminalHost } from '../terminal/terminalHost.ts';
 import { terminalEnvironment } from '../terminal/terminalService.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
@@ -17,6 +18,7 @@ import { safeStorageCipher } from '../agents/safeStorageCipher.ts';
 import { AgentInstaller, consentDetail } from './agentInstaller.ts';
 import { AgentSessionService, type WindowPort } from './agentSessionService.ts';
 import { SessionStore } from './sessionStore.ts';
+import { parseSystemNotice } from './systemNotices.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
 import { codexrMcpServerSpec } from './codexrMcpSpec.ts';
 import { SessionChanges } from '../checkpoints/sessionChanges.ts';
@@ -45,6 +47,8 @@ export interface AgentSessionsRuntime {
     confirmRemoteControl(contents: WebContents): Promise<boolean>;
     /** #431: the confirmation to run `claude --teleport` for a claude.ai session. */
     confirmImportFromWeb(contents: WebContents, commandLine: string): Promise<boolean>;
+    /** #523: a system notification for a chat of this window, only while the window is not focused. */
+    systemNotify(contents: WebContents, sessionId: unknown, notice: unknown): Promise<boolean>;
 }
 
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
@@ -85,6 +89,8 @@ export interface AgentSessionsRuntimeOptions {
     readonly analysisOutput?: (contents: WebContents) => string | null;
     /** AF9: the window's live analysis, measured before and after each turn. */
     readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'>;
+    /** #523: the usage ledger (Agents > Usage and budget), where ACP chats' reported costs are recorded. */
+    readonly usage?: Pick<UsageLedger, 'record'>;
     /** #456: reads and stores the user's `agents.claude.remoteControl` setting. Absent (the smoke run), chats never start with it. */
     readonly claudeRemoteControlSetting?: {
         get(): Promise<unknown>;
@@ -174,9 +180,16 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
 
     // Agent Flow (#319): every chat is a live trace source of the XR scene.
     const agentFlow = new AgentFlowFeed();
+    const usage = options.usage;
     const service: AgentSessionService = new AgentSessionService({
         review: changes,
         agentFlow,
+        // #523: what ACP agents report they spent, as reported cost beside the built-in agent's calls.
+        ...(usage ? {
+            recordCost: (call) => {
+                usage.record({ ...call, inputTokens: 0, outputTokens: 0 }).catch((error: unknown) => log.warn(`[agent] Could not record an agent's cost: ${String(error)}`));
+            },
+        } : {}),
         beforePrompt: async (sessionId, root) => {
             const checkpoint = await changes.beforePrompt(sessionId, root);
             const owner = options.analysis ? windowOf(root) : null;
@@ -285,9 +298,30 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
     // A window that opens another folder stops the agents of its previous folder's chats.
     addFolderChangeListener((contents, root) => service.folderChanged(contents.id, root));
 
+    // #523: a click on a chat's system notification (the core focused the window): the window opens the chat.
+    app.on('notification-click', (_event: unknown, win: BrowserWindow, chat: string | null) => {
+        if (chat && !win.isDestroyed() && service.ownsChat(portOf(win.webContents), chat)) {
+            portOf(win.webContents).send({ kind: 'open-chat', sessionId: chat });
+        }
+    });
+
     return {
         service,
         portOf,
+        async systemNotify(contents, sessionId, input) {
+            const win = BrowserWindow.fromWebContents(contents);
+            const notice = parseSystemNotice(input);
+            if (!win || !notice || win.isFocused() || !service.ownsChat(portOf(contents), sessionId)) {
+                return false;
+            }
+            try {
+                await win.showNotification({ ...notice, chat: sessionId as string });
+                return true;
+            } catch (error) {
+                log.warn(`[agent] Could not show a system notification: ${String(error)}`);
+                return false;
+            }
+        },
         async confirmInstall(contents, description) {
             const update = description.installedVersion !== null;
             const response = await ask(contents, {

@@ -12,6 +12,13 @@
 
 import type { TerminalCreated } from './api.ts';
 
+/** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
+export interface SessionCost {
+    readonly amount: number;
+    /** An ISO 4217 code ("USD") or another unit ("credits"). */
+    readonly currency: string;
+}
+
 // ---- Agents ----------------------------------------------------------------
 
 /** The agents the IDE knows how to launch without any configuration (AF2). */
@@ -427,8 +434,12 @@ export interface AgentSessionState extends SessionSummary {
     readonly commands: readonly SlashCommandView[];
     readonly modes: { readonly current: string; readonly available: readonly ModeView[] } | null;
     readonly configOptions: readonly ConfigOptionView[];
-    /** Context window use reported by the agent. */
-    readonly usage: { readonly used: number; readonly size: number } | null;
+    /**
+     * Context window use reported by the agent, and (#523) the session's
+     * cumulative cost when the agent reports one (absent: it reports none,
+     * e.g. a subscription; never shown as zero).
+     */
+    readonly usage: { readonly used: number; readonly size: number; readonly cost?: SessionCost } | null;
     /** The agent-side session id (ACP), kept to resume with `session/load`. */
     readonly agentSessionId: string | null;
     /**
@@ -492,7 +503,7 @@ export type SessionEvent =
     | { readonly type: 'commands'; readonly commands: readonly SlashCommandView[] }
     | { readonly type: 'modes'; readonly current: string; readonly available?: readonly ModeView[] }
     | { readonly type: 'config'; readonly options: readonly ConfigOptionView[] }
-    | { readonly type: 'usage'; readonly used: number; readonly size: number }
+    | { readonly type: 'usage'; readonly used: number; readonly size: number; readonly cost?: SessionCost }
     | { readonly type: 'notice'; readonly id: string; readonly level: 'info' | 'warning' | 'error'; readonly text: string }
     | { readonly type: 'status'; readonly status: SessionStatus }
     | { readonly type: 'turn-end'; readonly id: string; readonly stopReason: Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason']; readonly at: string }
@@ -514,7 +525,17 @@ export type AgentSessionMessage =
     | { readonly kind: 'event'; readonly sessionId: string; readonly event: SessionEvent; readonly updatedAt: string }
     | { readonly kind: 'sessions-changed' }
     | { readonly kind: 'agents-changed' }
-    | ({ readonly kind: 'install-progress' } & InstallProgress);
+    | ({ readonly kind: 'install-progress' } & InstallProgress)
+    /** #523: the person clicked this chat's system notification: open it. */
+    | { readonly kind: 'open-chat'; readonly sessionId: string };
+
+/** #523: a system notification the renderer asks for (bounded in main, shown only while the window is not focused). */
+export interface SystemNoticeRequest {
+    readonly title: string;
+    readonly body: string;
+    /** Approvals: the window also asks for the person's attention (taskbar, Dock). */
+    readonly attention: boolean;
+}
 
 // ---- Reducer ---------------------------------------------------------------
 
@@ -646,8 +667,11 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return touch({ modes: { current: event.current, available: event.available ?? state.modes?.available ?? [] } });
         case 'config':
             return touch({ configOptions: event.options });
-        case 'usage':
-            return touch({ usage: { used: event.used, size: event.size } });
+        case 'usage': {
+            // #523: the cost is cumulative; an update that leaves it out keeps the last one reported.
+            const cost = event.cost ?? state.usage?.cost;
+            return touch({ usage: { used: event.used, size: event.size, ...(cost ? { cost } : {}) } });
+        }
         case 'notice':
             return touch({ items: [...items, { kind: 'notice', id: event.id, level: event.level, text: event.text }] });
         case 'status':
@@ -782,6 +806,7 @@ export const AGENT_SESSION_CHANNELS = {
     describeInstall: 'codexr:agent-sessions:describe-install',
     install: 'codexr:agent-sessions:install',
     uninstall: 'codexr:agent-sessions:uninstall',
+    systemNotify: 'codexr:agent-sessions:system-notify',
 } as const;
 
 export const AGENT_SESSION_EVENTS = {
@@ -912,5 +937,11 @@ export interface AgentSessionsApi {
     install(presetId: string): Promise<boolean>;
     /** AF2: removes an adapter the IDE installed, after a native confirmation. */
     uninstall(presetId: string): Promise<boolean>;
+    /**
+     * #523: a system notification for this chat, shown only while this window
+     * is not focused (main checks); a click on it focuses the window and sends
+     * `open-chat`. Resolves whether it was shown.
+     */
+    systemNotify(sessionId: string, notice: SystemNoticeRequest): Promise<boolean>;
     onMessage(listener: (message: AgentSessionMessage) => void): () => void;
 }

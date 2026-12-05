@@ -2,7 +2,7 @@
 import { writeProtocolLine } from './stdio.ts';
 import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
-import { app, attachCore, coreRequest, handleInvoke, handleMenuClick, handlePermissionRequest, handleSceneMessage, handleWindowEvent, keyringProblem, safeStorage, startSecrets, TauriBrowserWindow } from './tauriHost.ts';
+import { app, attachCore, coreRequest, handleInvoke, handleMenuClick, handleNotificationClick, handlePermissionRequest, handleSceneMessage, handleWindowEvent, keyringProblem, safeStorage, startSecrets, TauriBrowserWindow } from './tauriHost.ts';
 import type { SecretsMigrationHost, SecretsNotice } from './profileMigration.ts';
 import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
 import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
@@ -63,6 +63,8 @@ function connect(): RpcPeer {
         TauriBrowserWindow.getAllWindows()[0]?.focus();
     });
     peer.onNotification('app.quit', () => app.quit());
+    // #523: a click on an agent's system notification.
+    peer.onNotification('notification.click', handleNotificationClick);
     const splitter = new LineSplitter((line) => peer.receive(line));
     process.stdin.on('data', (chunk: Buffer) => splitter.push(chunk));
     // The core is gone: so is the app.

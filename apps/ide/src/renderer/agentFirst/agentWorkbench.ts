@@ -18,7 +18,8 @@ import { ONBOARDED_KEY, progressTitle, shouldShowOnboarding } from './agentSetup
 import { errorText as setupErrorText } from './agentSetup.ts';
 import { attentionText } from './sessionsModel.ts';
 import { createSessionNoticeTracker } from './sessionNotices.ts';
-import { t } from '../../shared/i18n/i18n.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import { shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
 import './agentFirst.css';
 
 /**
@@ -61,6 +62,8 @@ export interface AgentWorkbenchOptions {
     openFolder(): void;
     /** The workspace calls the project instructions section needs (AF11). */
     readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus'>;
+    /** #523: the `agents.systemNotifications` setting (absent: on). */
+    systemNotifications?(): boolean;
     /** Optional hooks of later stories. */
     readonly chatHooks?: Pick<ChatViewDeps, 'restoreCheckpoint' | 'previewRestore' | 'openChanges' | 'decorateTurn'>;
 }
@@ -86,6 +89,8 @@ export interface AgentWorkbench {
 }
 
 const MODE_KEY = 'codexr.layout.mode';
+/** #523: the text of a system notification, by what happened. */
+const SYSTEM_NOTICE_KEYS = { approval: 'agents.notify.approval', finished: 'agents.notify.finished', failed: 'agents.notify.failed' } as const satisfies Record<AgentNoticeKind, MessageKey>;
 const GUIDE_TAB_ID = 'guide:getting-started';
 /** #509: how long a "finished" toast stays when nobody reads it. */
 const FINISHED_TOAST_MS = 10_000;
@@ -382,6 +387,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             installProgress(message);
             return;
         }
+        if (message.kind === 'open-chat') {
+            // #523: the person clicked the chat's system notification.
+            void openChat(message.sessionId);
+            return;
+        }
         for (const view of views) {
             view.handle(message);
         }
@@ -519,6 +529,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }
         const { sessionId, event } = message;
         const visible = activeChatId === sessionId && document.hasFocus();
+        notifySystem(sessionId, event);
         if (event.type === 'permission' && !visible) {
             notify(sessionId, 'warning', 'An agent is waiting for your approval.');
         } else if (event.type === 'turn-end' && !visible && event.stopReason !== 'cancelled') {
@@ -531,6 +542,21 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (event.type === 'read') {
             notices.close(sessionId);
         }
+    }
+
+    /**
+     * #523: with the window in the background, an operating-system notification
+     * too (main shows it only while the window is not focused; a click sends `open-chat`).
+     */
+    function notifySystem(sessionId: string, event: AgentNoticeEvent): void {
+        const kind = shouldNotifySystem(event, document.hasFocus(), options.systemNotifications?.() ?? true);
+        if (!kind) {
+            return;
+        }
+        api.get(sessionId).then((state) => {
+            const body = t(SYSTEM_NOTICE_KEYS[kind], { agent: state.agentName });
+            return api.systemNotify(sessionId, { title: state.title, body, attention: kind === 'approval' });
+        }).catch(() => undefined);
     }
 
     function notify(sessionId: string, severity: 'info' | 'warning' | 'error', fallback: string): void {

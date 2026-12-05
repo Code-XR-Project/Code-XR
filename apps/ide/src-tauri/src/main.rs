@@ -31,6 +31,7 @@ mod menu;
 mod message_box;
 mod migration;
 mod native;
+mod notifications;
 #[cfg(test)]
 mod parity;
 mod permissions;
@@ -256,6 +257,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        // #523: agent notifications while the window is in the background (notifications.rs).
+        .plugin(tauri_plugin_notification::init())
         .manage(sidecar.clone())
         .manage(call_order.clone())
         .manage(shell.clone())
@@ -307,6 +310,8 @@ fn main() {
             let layout = layout.clone();
             move |app| {
                 trace("setup");
+                // #523: a click on an agent notification focuses its window and opens the chat.
+                notifications::init(app.handle(), sidecar.clone());
                 // #485: the workspace and terminal channels, answered by the core (native.rs).
                 let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
                 app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, bench, smoke)));
