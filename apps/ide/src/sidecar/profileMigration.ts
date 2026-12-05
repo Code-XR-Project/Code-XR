@@ -91,8 +91,8 @@ export interface SecretsMigrationHost {
     /** The migration marker (src-tauri/src/migration.rs). */
     readMarker(): Promise<Record<string, unknown>>;
     record(step: string, value: unknown): Promise<void>;
-    /** The OS-held key OSCrypt used (`migration.electronSecretKey`); rejects with the reason. */
-    electronSecret(): Promise<Buffer>;
+    /** The OS-held key OSCrypt used (`migration.legacySecretKey`); rejects with the reason. */
+    legacySecret(): Promise<Buffer>;
     /** The Tauri build's safeStorage. */
     canSeal(): boolean;
     seal(plain: string): Buffer;
@@ -168,7 +168,7 @@ export async function migrateSecrets(userData: string, host: SecretsMigrationHos
     const needsSecret = pending.some((vault) => legacy(vault).some((id) => needsOsSecret(Buffer.from(vault.keys[id] ?? '', 'base64'), host.platform)));
     if (needsSecret) {
         try {
-            osSecret = await host.electronSecret();
+            osSecret = await host.legacySecret();
         } catch (error) {
             reason = error instanceof Error ? error.message : String(error);
             warn(`The Electron build's secret key is not available: ${reason}`);
@@ -215,5 +215,5 @@ export function secretsNoticeBox(notice: SecretsNotice): { type: 'warning'; titl
         return { type: 'warning', title: t('profileMigration.title'), message: t('profileMigration.noKeyringMessage'), detail: t('profileMigration.noKeyringDetail', { reason: notice.reason }), buttons: [t('dialog.ok')] };
     }
     const list = notice.lost.map((entry) => `- ${t(entry.label)}: ${entry.ids.join(', ')}`).join('\n');
-    return { type: 'warning', title: t('profileMigration.title'), message: t('profileMigration.unreadableMessage'), detail: t('profileMigration.unreadableDetail', { reason: notice.reason, list }), buttons: [t('dialog.ok')] };
+    return { type: 'warning', title: t('profileMigration.title'), message: t('profileMigration.unreadableMessage'), detail: t('profileMigration.unreadableDetail', { reason: notice.reason, list, suffix: BACKUP_SUFFIX }), buttons: [t('dialog.ok')] };
 }

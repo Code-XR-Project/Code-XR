@@ -19,7 +19,7 @@ import { stripJsonComments } from './settings.ts';
  * built-in keys (all of them when `key` is left out). CI14 (#406): the file
  * is VS Code's format, so a VS Code `keybindings.json` can be copied in: keys
  * are written as VS Code writes them (`ctrl+shift+s`, `cmd+k cmd+s`, a chord
- * is two strokes separated by a space), and the IDE's earlier Electron
+ * is two strokes separated by a space), and the IDE's own
  * accelerators (`CmdOrCtrl+Shift+S`) are still read. A rule's `when` is kept
  * as written but not evaluated: the key works wherever its command can run.
  * A key a rule adds is taken away from any other command that had it, so the

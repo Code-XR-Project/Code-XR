@@ -2,7 +2,7 @@
 //! docs/ide/tauri-migration.md section 15).
 //!
 //! The installers (apps/ide/scripts/tauriBundle.mjs) put the IDE in Tauri's
-//! resource folder, laid out as the Electron installers' `resources/`:
+//! resource folder, laid out as:
 //! `app/out` (renderer, sidecar, bridges, extension host...), `node/` (the
 //! pinned Node runtime), and the Code-XR resources the extension's core reads
 //! (`dist/code_analysis`, `templates`, `resources`, `test/vendor/scene-libraries`...).

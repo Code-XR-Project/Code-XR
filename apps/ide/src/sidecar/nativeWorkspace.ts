@@ -17,8 +17,7 @@ import { contentsOfLabel, coreRequest, type TauriWebContents } from './tauriHost
  *
  * The core tells this side what its services need to hear: a save
  * (`workspace.fileSaved`) and the watcher's changes (`workspace.filesChanged`),
- * so the metrics of a measured file are taken again (#173, #178), as ipc.ts
- * does on Electron.
+ * so the metrics of a measured file are taken again (#173, #178).
  */
 export function mirrorWorkspacesToCore(): void {
     addFolderChangeListener((contents, root) => {

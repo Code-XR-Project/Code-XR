@@ -34,7 +34,7 @@ function fakeCore(answer: (method: string, params: Record<string, unknown>) => u
 }
 
 describe('Message boxes on Tauri (#487)', () => {
-    it('picks the cancel button as Electron does', () => {
+    it('picks the default cancel button', () => {
         assert.equal(defaultCancelId(['Save', 'Don\'t Save', 'Cancel'], undefined), 2);
         assert.equal(defaultCancelId(['Yes', 'NO'], undefined), 1);
         assert.equal(defaultCancelId(['Open', 'Later'], 0), 1);
@@ -96,7 +96,7 @@ describe('The application menu on Tauri (#487)', () => {
         assert.deepEqual(nodes, [
             { type: 'submenu', label: 'File', enabled: true, role: null, items: [
                 { type: 'normal', id: 'js:1', label: 'Save', accelerator: 'CmdOrCtrl+S', enabled: true, checked: false },
-                // Only shown in Electron: the page keeps the key, so the native item listens for none.
+                // Only shown: the page keeps the key, so the native item listens for none.
                 { type: 'normal', id: 'js:2', label: 'Find', accelerator: null, enabled: true, checked: false },
                 { type: 'separator' },
                 { type: 'checkbox', id: 'js:3', label: 'Auto Save', accelerator: null, enabled: true, checked: true },
@@ -125,7 +125,7 @@ describe('The application menu on Tauri (#487)', () => {
         }
     });
 
-    it('sends the menu to the core and runs a click with Electron\'s arguments', async () => {
+    it('sends the menu to the core and runs a click with (item, window, event)', async () => {
         const { sent } = fakeCore(() => null);
         let clicked: { checked?: boolean } | null = null;
         tauriHost.Menu.setApplicationMenu(tauriHost.Menu.buildFromTemplate([
@@ -140,7 +140,7 @@ describe('The application menu on Tauri (#487)', () => {
         assert.deepEqual(clicked && { checked: (clicked as { checked?: boolean }).checked }, { checked: true });
     });
 
-    it('takes Electron\'s about panel options', () => {
+    it('takes the about panel options', () => {
         assert.deepEqual(aboutPanel({ applicationName: 'X', copyright: '(c) A', authors: ['A', 3] }, 'Code-XR IDE', '1.0.0'), {
             name: 'X', version: '1.0.0', copyright: '(c) A', credits: null, authors: ['A'], website: null,
         });
@@ -148,7 +148,7 @@ describe('The application menu on Tauri (#487)', () => {
 });
 
 describe('Webview permissions on Tauri (#487)', () => {
-    it('names Tauri\'s permissions as Electron does', () => {
+    it('names Tauri\'s permissions as the session handlers do', () => {
         assert.deepEqual(tauriHost.sessionPermission('camera'), { permission: 'media', mediaTypes: ['video'] });
         assert.deepEqual(tauriHost.sessionPermission('microphone'), { permission: 'media', mediaTypes: ['audio'] });
         assert.deepEqual(tauriHost.sessionPermission('other'), { permission: 'unknown' });

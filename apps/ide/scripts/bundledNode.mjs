@@ -5,8 +5,7 @@
 //   node scripts/bundledNode.mjs [--platform=linux --arch=x64]   fetch (or reuse) it, print its path
 //
 // The sidecar, the extension host, the TypeScript server, the MCP server and the
-// agents all run on this Node in an installed IDE, exactly as they ran on
-// Electron's own Node (ELECTRON_RUN_AS_NODE). CODEXR_NODE still overrides it
+// agents all run on this Node in an installed IDE. CODEXR_NODE overrides it
 // (development, CI).
 //
 // Integrity: SHASUMS256.txt of the release is downloaded and must hash to
@@ -14,8 +13,7 @@
 // to its line in that file. Nothing from the network is trusted on its own.
 //
 // Only the `node` executable and its LICENSE are kept: npm, npx, corepack, the C
-// headers, the man page and the docs are not (the IDE finds npm on PATH, as on
-// Electron, which never shipped one). On Linux the binary's debug symbols are
+// headers, the man page and the docs are not (the IDE finds npm on PATH). On Linux the binary's debug symbols are
 // stripped (127 -> 109 MB for 24.23.0; the dynamic symbols native addons link against stay); the macOS and Windows binaries are signed
 // by the Node.js project and left byte for byte as published.
 //
@@ -28,7 +26,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The Node.js release shipped (the Node 24 line Electron 45 also embeds; .nvmrc is 24). */
+/** The Node.js release shipped (the Node 24 line; .nvmrc is 24). */
 export const NODE_VERSION = '24.23.0';
 /** SHA-256 of https://nodejs.org/dist/v24.23.0/SHASUMS256.txt, taken when the version was pinned. */
 export const SHASUMS_SHA256 = 'bdaee3deee3888f38919f4cea42986c9a23310fd2c76382f7361ab79854f41b4';

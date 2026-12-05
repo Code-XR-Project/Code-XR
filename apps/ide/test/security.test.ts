@@ -2,13 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     APP_ORIGIN,
-    REQUIRED_WEB_PREFERENCES,
-    assertSecureWebPreferences,
     buildContentSecurityPolicy,
     isAllowedNavigation,
     isTrustedIpcCall,
     originOf,
-    secureWebPreferences,
     trustedOrigins,
 } from '../src/main/security.ts';
 import { ALLOWED_IPC_CHANNELS, IPC_CHANNELS } from '../src/shared/api.ts';
@@ -19,37 +16,6 @@ function parseCsp(csp: string): Map<string, string[]> {
         return [name ?? '', values];
     }));
 }
-
-describe('web preferences', () => {
-    it('satisfies every required preference', () => {
-        const prefs = secureWebPreferences('/tmp/preload.cjs');
-        assert.doesNotThrow(() => assertSecureWebPreferences(prefs as unknown as Record<string, unknown>));
-        assert.equal(prefs.preload, '/tmp/preload.cjs');
-    });
-
-    it('requires the Electron checklist baseline', () => {
-        assert.equal(REQUIRED_WEB_PREFERENCES.contextIsolation, true);
-        assert.equal(REQUIRED_WEB_PREFERENCES.sandbox, true);
-        assert.equal(REQUIRED_WEB_PREFERENCES.nodeIntegration, false);
-        assert.equal(REQUIRED_WEB_PREFERENCES.webSecurity, true);
-    });
-
-    for (const [key, expected] of Object.entries(REQUIRED_WEB_PREFERENCES)) {
-        it(`refuses a window whose ${key} is not ${String(expected)}`, () => {
-            const weakened = { ...secureWebPreferences('p'), [key]: !expected };
-            assert.throws(() => assertSecureWebPreferences(weakened), new RegExp(key));
-        });
-        it(`refuses a window that does not report ${key}`, () => {
-            const missing: Record<string, unknown> = { ...secureWebPreferences('p') };
-            delete missing[key];
-            assert.throws(() => assertSecureWebPreferences(missing), new RegExp(key));
-        });
-    }
-
-    it('refuses a window that reports no preferences', () => {
-        assert.throws(() => assertSecureWebPreferences(null), /no web preferences/);
-    });
-});
 
 describe('content security policy', () => {
     it('production allows only the app itself and never eval or inline scripts', () => {

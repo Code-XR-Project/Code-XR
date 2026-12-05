@@ -1,26 +1,26 @@
 /**
- * The Tauri bridge (#481): `window.codexr` in the Tauri build, the same
- * frozen object the Electron preload exposes (src/preload/codexrApi.ts).
+ * The bridge (#481): `window.codexr`, the frozen object built by
+ * codexrApi.ts.
  *
  * The Rust core injects this script, built as one IIFE into out/bridge/, as
  * an initialization script of the main webview: it runs before the page's
- * own scripts, like a preload. It talks to the core only through Tauri's
+ * own scripts. It talks to the core only through Tauri's
  * internal IPC (no @tauri-apps/api dependency):
  *
  * - every call is the one command `codexr_ipc { channel, args }`, which the
  *   core forwards to the Node sidecar, where the same allow-list and trusted
- *   origin check as on Electron (`isTrustedIpcCall`) decide;
+ *   origin check (`isTrustedIpcCall`) decide;
  * - events arrive on one Tauri channel registered with `codexr_events`, as
  *   `{ channel, payload }`, in order;
  * - `__codexrEvalReply(id, ok, value)` answers a script the IDE ran in this
  *   page (`webContents.executeJavaScript` in the sidecar, shared/webviewEval.ts:
  *   a Tauri webview's `eval` returns nothing). The smoke run (#489) drives the
- *   window this way, as Electron's main process does.
+ *   window this way.
  *
  * Values cross JSON through src/shared/jsonCodec.ts (bytes, `undefined`).
  */
 import type { Unsubscribe } from '../shared/api.ts';
-import { createCodexrApi, type IpcAdapter } from '../preload/codexrApi.ts';
+import { createCodexrApi, type IpcAdapter } from './codexrApi.ts';
 import { decodeValue, encodeArgs } from '../shared/jsonCodec.ts';
 import { WEBVIEW_EVAL_REPLY, WEBVIEW_EVAL_RESULT_CHANNEL, jsonSafe } from '../shared/webviewEval.ts';
 
@@ -87,7 +87,7 @@ function install(): void {
         console.error('[codexr] Could not subscribe to the IDE events.', error);
     });
 
-    // The page's errors reach the core's log, as Electron's console-message does.
+    // The page's errors reach the core's log.
     const forward = (level: 'error' | 'warn', parts: readonly unknown[]): void => {
         const message = parts.map((part) => (part instanceof Error ? `${part.message}\n${part.stack ?? ''}` : typeof part === 'string' ? part : safeJson(part))).join(' ');
         tauriInvoke('codexr_log', { level, message }).catch(() => undefined);
@@ -106,7 +106,7 @@ function install(): void {
             try {
                 result = await tauriInvoke('codexr_ipc', { channel, args: encodeArgs(args) });
             } catch (error) {
-                // The same message shape as Electron's rejections, which the renderer strips where it shows one.
+                // The IDE's rejection shape ("Error invoking remote method '<channel>': ..."), which the renderer strips where it shows one.
                 throw new Error(`Error invoking remote method '${channel}': Error: ${error instanceof Error ? error.message : String(error)}`);
             }
             return decodeValue(result);

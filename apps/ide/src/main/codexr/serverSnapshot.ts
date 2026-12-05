@@ -3,7 +3,7 @@ import { isQuickTunnelUrl } from '../analysis/sceneShare.ts';
 
 /**
  * #397 (CI5): the Servers section's view of the core's registry entries and
- * room participants. Pure (no Electron, no core singletons), so what the
+ * room participants. Pure (no host, no core singletons), so what the
  * renderer may see is unit-tested: only plain values cross, a public URL only
  * when it is a quick tunnel's, and nothing from a page.
  */

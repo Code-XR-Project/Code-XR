@@ -1,14 +1,12 @@
 /**
- * Extensions' webviews on the Tauri build (#484, R6 of epic #477): where
- * Electron answers `codexr-webview://` with `protocol.handle`
- * (src/main/extensions/webviewServer.ts), the sidecar answers in one of two
- * ways, both from the same registry (webviewRegistry.ts), so the rules (the
+ * Extensions' webviews (#484, R6 of epic #477): the sidecar answers them in
+ * one of two ways, both from the same registry (webviewRegistry.ts), so the rules (the
  * page with its bootstrap, files only inside `localResourceRoots`) do not
  * change:
  *
  * - Linux and macOS: the Rust core registers the `codexr-webview` scheme
  *   (src-tauri/src/webviews.rs) and asks `webview.resolve` here for each
- *   request. The origin is `codexr-webview://<id>`, as on Electron.
+ *   request. The origin is `codexr-webview://<id>`.
  * - Windows: WebView2 has no custom schemes; it reaches every one as a
  *   single `http://<scheme>.localhost` origin, which would put all webviews
  *   in one origin. So the sidecar serves them on a loopback port, one host

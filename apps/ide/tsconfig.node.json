@@ -1,5 +1,5 @@
 {
-  "//": "Main process, preload, shared contract and the unit tests: Node + Electron types, no DOM.",
+  "//": "Main process, sidecar, shared contract and the unit tests: Node types, no DOM.",
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023"],
@@ -10,5 +10,5 @@
       "@codexr/logging/*": ["./.core-types/platform/logging/*"]
     }
   },
-  "include": ["src/main/**/*.ts", "src/sidecar/**/*.ts", "src/preload/**/*.ts", "src/scenePreload/**/*.ts", "src/extensionHost/**/*.ts", "src/shared/**/*.ts", "src/codexrMcp/**/*.ts", "src/localAgent/**/*.ts", "test/**/*.ts"]
+  "include": ["src/main/**/*.ts", "src/sidecar/**/*.ts", "src/extensionHost/**/*.ts", "src/shared/**/*.ts", "src/codexrMcp/**/*.ts", "src/localAgent/**/*.ts", "test/**/*.ts"]
 }

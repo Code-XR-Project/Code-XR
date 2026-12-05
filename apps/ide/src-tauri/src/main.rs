@@ -13,7 +13,7 @@
 //! Extensions' webviews (#484) are served on the `codexr-webview` scheme
 //! (webviews.rs) on Linux and macOS, by the sidecar on loopback on Windows.
 
-// R12 (#490): a release build is a GUI program on Windows, as Electron's was: started from the
+// R12 (#490): a release build is a GUI program on Windows: started from the
 // Start menu it opens no console window. Its standard handles still reach a parent that passes
 // pipes (the smoke run and the benchmark read the result lines from stdout).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -65,7 +65,7 @@ pub fn trace(message: impl std::fmt::Display) {
 
 /// A `window.codexr` call: forwarded to the sidecar, which checks the channel
 /// against its allow-list and the page URL against the trusted origins
-/// (`isTrustedIpcCall`), exactly as Electron's main process does.
+/// (`isTrustedIpcCall`, src/main/security.ts).
 #[tauri::command]
 async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, channel: String, args: Vec<Value>) -> Result<Value, String> {
     let url = webview.url().map_err(|error| error.to_string())?;
@@ -100,8 +100,7 @@ async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, c
 }
 
 /// The page's uncaught errors and console errors (forwarded by the bridge), on the
-/// core's stderr: Electron's main process sees them as console-message, and
-/// without them a renderer failure on a CI runner leaves no trace. Only from the app.
+/// core's stderr: without them a renderer failure on a CI runner leaves no trace. Only from the app.
 #[tauri::command]
 fn codexr_log(webview: tauri::Webview, level: String, message: String) -> Result<(), String> {
     let url = webview.url().map_err(|error| error.to_string())?;
@@ -195,7 +194,7 @@ fn main() {
         eprintln!("[codexr-ide] The scene bridge is missing ({}): {error}", out.join("sceneBridge").display());
         String::new()
     });
-    // A benchmark or smoke run may start while an IDE is open, as on Electron.
+    // A benchmark or smoke run may start while an IDE is open.
     let bench = args.iter().any(|arg| arg == "--codexr-bench");
     let smoke = args.iter().any(|arg| arg == smoke::SMOKE_FLAG);
     let single_instance = !bench && !smoke;
@@ -280,8 +279,8 @@ fn main() {
                 // #485: the workspace and terminal channels, answered by the core (native.rs).
                 let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
                 app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, bench, smoke)));
-                // #488: what the Electron build left in the profile, moved once (before the sidecar
-                // can ask about it); never in a benchmark or smoke run, as on Electron (the smoke
+                // #488: what the earlier builds left in the profile, moved once (before the sidecar
+                // can ask about it); never in a benchmark or smoke run (the smoke
                 // run checks it, #489).
                 let migrate = !bench && !smoke;
                 app.manage(Arc::new(migration::Migration::start(&native::user_data_dir(), migrate)));

@@ -20,13 +20,12 @@ const KNOWN_COMMANDS: ReadonlySet<string> = new Set(IDE_COMMANDS);
 
 /**
  * What the API needs from the shell (#481): call a channel, hear an event.
- * Electron's preload passes `ipcRenderer`; the Tauri bridge (src/bridge)
- * passes Tauri's invoke and a channel of events. Listeners get the payload
- * only, never a shell event object (Electron's carries `sender`).
+ * The bridge (index.ts) passes Tauri's invoke and a channel of events.
+ * Listeners get the payload only, never a shell event object.
  */
 export interface IpcAdapter {
     /**
-     * Typed like `ipcRenderer.invoke` (`Promise<any>`): each member of
+     * Typed `Promise<any>`: each member of
      * CodeXRApi states its own result type, as it always did.
      */
     invoke(channel: string, ...args: unknown[]): Promise<any>;
@@ -40,11 +39,11 @@ export interface IpcAdapter {
  * It builds the frozen, typed object exposed as `window.codexr`. It never
  * exposes the shell's IPC itself, a generic `invoke(channel)` or any Node API:
  * each member maps to exactly one allow-listed channel, so the renderer cannot
- * reach a channel that is not in `IPC_CHANNELS`. The same object is built on
- * Electron (src/preload/index.ts) and on Tauri (src/bridge/index.ts).
+ * reach a channel that is not in `IPC_CHANNELS`. The bridge (index.ts) builds
+ * it in the page.
  *
  * It may import src/shared only: everything it imports is bundled into the
- * preload and into the bridge script.
+ * bridge script.
  */
 export function createCodexrApi(ipc: IpcAdapter): CodeXRApi {
     return Object.freeze({

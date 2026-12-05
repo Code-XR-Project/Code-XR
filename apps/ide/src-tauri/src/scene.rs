@@ -1,9 +1,9 @@
-//! The analysis scene beside the code (#483, R5 of epic #477): the Tauri side
-//! of Electron's `WebContentsView` scene view (src/main/analysis/sceneView.ts).
+//! The analysis scene beside the code (#483, R5 of epic #477): the core's side
+//! of the scene view (src/main/analysis/sceneView.ts).
 //!
 //! The scene is a second webview of the window (`Window::add_child`, Tauri's
 //! `unstable` multiwebview), laid over the slot the renderer reserves and
-//! moved, resized, hidden and shown as the sidecar asks. Like Electron's, it
+//! moved, resized, hidden and shown as the sidecar asks. It
 //! is a separate page, never an iframe of the app: it is served by the local
 //! Code-XR analysis server (`http://127.0.0.1:<port>/`), so it never reaches
 //! `window.codexr`, and it runs in its own ephemeral (incognito) data store.
@@ -13,11 +13,10 @@
 //! `codexr_scene`, allowed by capabilities/scene.json to webviews labelled
 //! `scene-*` on loopback pages only. The core checks the label and the
 //! page's origin again and forwards the message to the sidecar, where the
-//! same checks as on Electron decide (ipc.ts: the path must be inside the
+//! IDE's checks decide (ipc.ts: the path must be inside the
 //! open folder).
 //!
-//! Navigation stays on the scene's own server and new windows are refused,
-//! as on Electron (hardening.ts `allowSceneOrigin`).
+//! Navigation stays on the scene's own server and new windows are refused.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -174,7 +173,7 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
     let load_label = label.clone();
     let load_origin = origin.clone();
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
-        // Electron's in-memory `codexr-scene` partition: nothing the scene stores outlives it.
+        // In memory: nothing the scene stores outlives it.
         .incognito(true)
         // CodeXRHostBridge, before the page's own scripts (src/sceneBridge).
         .initialization_script(shell.scene_bridge())

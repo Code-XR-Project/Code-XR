@@ -8,13 +8,11 @@ import { terminalEnvironment } from './terminal/terminalService.ts';
  * shell between (`TerminalHost.runProgram`), and the person types into it
  * (a code, an answer). The smoke run checks that typing reaches the program
  * on every platform, both for a native program and for a JavaScript one run
- * by the IDE's own executable (`ELECTRON_RUN_AS_NODE`, how agents installed
- * by the IDE start).
+ * by the IDE's own Node (process.execPath, how agents installed by the IDE
+ * start).
  *
- * On Windows the second case is known to fail (the GUI executable gets no
- * console: nothing printed, no keyboard; seen on windows-latest), which is
- * why sign-ins never run that way there (`nativeLoginProgram`,
- * `consoleLoginProgram`). It is still run and reported, not required.
+ * On Windows the second case is reported, not required: sign-ins there run
+ * the agent's native console program when it has one (`nativeLoginProgram`).
  */
 export interface ProgramInputCase {
     readonly name: string;
@@ -71,7 +69,7 @@ export async function probeProgramInput(host: TerminalHost, contents: WebContent
     const env = terminalEnvironment(process.env);
     return [
         await runCase(host, contents, cwd, 'native', { ...nativeCase(process.platform, env), env }),
-        await runCase(host, contents, cwd, 'node-in-ide', { file: process.execPath, args: ['-e', NODE_SCRIPT], env: { ...env, ELECTRON_RUN_AS_NODE: '1' } }),
+        await runCase(host, contents, cwd, 'node-in-ide', { file: process.execPath, args: ['-e', NODE_SCRIPT], env }),
     ];
 }
 

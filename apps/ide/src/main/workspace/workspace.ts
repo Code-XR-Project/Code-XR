@@ -322,7 +322,7 @@ export class Workspace {
 
     /**
      * Moves the entry at `relativePath` to the OS trash through `trashItem`
-     * (Electron's `shell.trashItem`; injected so this class stays Node-only).
+     * (the host's `shell.trashItem`; injected so this class stays Node-only).
      * Never deletes outright, and never the root.
      */
     async trash(relativePath: unknown, trashItem: (absolute: string) => Promise<void>): Promise<void> {

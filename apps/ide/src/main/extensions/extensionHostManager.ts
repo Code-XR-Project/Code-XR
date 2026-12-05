@@ -51,13 +51,13 @@ interface HostConnection {
 
 /**
  * The extension host of each window (#259, ADR 0002): a Node child process
- * running on Electron's own Node (`ELECTRON_RUN_AS_NODE`), started once the
+ * running on the IDE's own Node (the sidecar's), started once the
  * workbench says it is ready, restarted when the folder, the installed
  * extensions or the folder's trust change, and stopped with its window.
  *
  * It only runs the extensions this window may run (`ExtensionsService.mayRun`:
  * enabled, and trusted folder or Restricted Mode support, #263). The host
- * asks the main process for what only Electron can do (clipboard, dialogs,
+ * asks the main process for what only the desktop host can do (clipboard, dialogs,
  * secrets, settings) and for what the person has to see (forwarded to the
  * renderer as `extensionsHostUi`).
  */

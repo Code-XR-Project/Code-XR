@@ -9,7 +9,7 @@
  * the IDE does not watch the folder itself. What it needs is to know when a
  * refresh finished (to tell the renderer) and to wait for the analysis to
  * catch up with the disk (to measure an agent's turn). Both read the
- * coordinator's view state, through this pure, Electron-free module.
+ * coordinator's view state, through this pure, host-free module.
  */
 
 /** The fields of the core's `AnalysisViewState` this module reads. */

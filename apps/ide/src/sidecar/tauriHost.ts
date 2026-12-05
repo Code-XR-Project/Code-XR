@@ -1,10 +1,9 @@
 /**
- * The desktop seam's Tauri implementation (#480/#482): the subset of the
- * Electron API the main-process code uses (src/main/host/desktop.ts),
- * implemented in the Node sidecar by asking the Rust core over JSON-RPC.
+ * The desktop host (#480/#482): the windows, webviews, dialogs, menu,
+ * clipboard, keyring and permissions the main-process code uses through
+ * src/main/host/desktop.ts, implemented in the Node sidecar by asking the
+ * Rust core over JSON-RPC. desktop.ts re-exports this module.
  *
- * The sidecar build (scripts/viteConfigs.mjs) resolves every import of
- * `src/main/host/desktop.ts` to this file, so the services run unchanged.
  * Each Tauri webview gets a WebContents-like object (`id`, `send`,
  * `isDestroyed`, `getURL`, its events) and each window a BrowserWindow-like
  * one; the window key of the main-process code (`webContents.id`) keeps
@@ -12,11 +11,10 @@
  *
  * The scene view (#483) is a second webview of the window in the core
  * (`WebContentsView` below, src-tauri/src/scene.rs), with its own bridge
- * (src/sceneBridge) in place of Electron's scene preload.
+ * (src/sceneBridge).
  *
- * Extensions' webviews (#484) are not served through `protocol.handle`
- * (Electron's main/index.ts calls it, the sidecar does not): webviews.ts
- * answers the core's `codexr-webview` scheme, or a loopback port on Windows.
+ * Extensions' webviews (#484): webviews.ts answers the core's
+ * `codexr-webview` scheme, or a loopback port on Windows.
  *
  * What Tauri cannot do yet degrades with one logged "not yet on Tauri (Rn)"
  * line and never throws at import or start-up.
@@ -84,7 +82,7 @@ export function notYetOnTauri(feature: string, story: string): void {
 function appPath(): string {
     return path.resolve(__dirname, '..', '..');
 }
-/** The same folder name Electron derives from package.json, so both shells share the profile until R10. */
+/** The profile folder's name (package.json's name), the one the core's user_data_dir uses too. */
 const APP_NAME = 'code-xr-ide';
 
 function appDataDir(): string {
@@ -175,7 +173,7 @@ class TauriApp extends EventEmitter {
         // The webview sandboxes its content processes itself.
     }
 
-    /** Electron's quit: `will-quit` handlers run, then the core ends the app. */
+    /** Quit: `will-quit` handlers run, then the core ends the app. */
     quit(): void {
         this.exit(0);
     }
@@ -187,14 +185,14 @@ class TauriApp extends EventEmitter {
         this.quitting = true;
         this.emit('before-quit');
         this.emit('will-quit', { preventDefault: () => {} });
-        // The services stop their children asynchronously: give them a moment, as Electron's quit does.
+        // The services stop their children asynchronously: give them a moment.
         setTimeout(() => {
             void hostRequest('app.exit', { code }).catch(() => undefined).finally(() => process.exit(code));
         }, 250).unref();
         setTimeout(() => process.exit(code), 3000).unref();
     }
 
-    /** Electron's about panel options: the About item of the macOS application menu shows them (menu.rs). */
+    /** The about panel options: the About item of the macOS application menu shows them (menu.rs). */
     setAboutPanelOptions(options: Readonly<Record<string, unknown>>): void {
         aboutPanelOptions = { ...options };
         installMenu();
@@ -221,14 +219,14 @@ export type IpcMainInvokeEvent = IpcEvent;
 /** A frame of a webview, as the IPC checks read it. */
 export interface WebFrameMain { readonly url: string }
 
-/** A Tauri webview seen as Electron's WebContents (the subset main uses). */
+/** A Tauri webview as the main-process code sees it: an id, send, its URL and its events. */
 export class TauriWebContents extends EventEmitter {
     readonly id = nextContentsId++;
     readonly label: string;
     private url = '';
     private destroyed = false;
     protected loadWaiters: Array<() => void> = [];
-    /** Electron's main frame; the scene bridge compares it with the sender frame. */
+    /** The main frame; the scene bridge compares it with the sender frame. */
     readonly mainFrame: { url: string };
 
     constructor(label: string) {
@@ -277,8 +275,7 @@ export class TauriWebContents extends EventEmitter {
 
     /**
      * #489: runs the expression `code` in this app page and answers its value,
-     * as Electron's executeJavaScript does (the smoke run drives the window
-     * with it). A Tauri webview's eval answers nothing, so the core evaluates
+     * (the smoke run drives the window with it). A Tauri webview's eval answers nothing, so the core evaluates
      * a wrapper (shared/webviewEval.ts) whose answer comes back through the
      * page's bridge (`__codexrEvalReply`) on `WEBVIEW_EVAL_RESULT_CHANNEL`.
      * `userGesture` is ignored: a script run this way is no user activation.
@@ -354,13 +351,13 @@ export interface TauriWindowOptions {
 
 let nextWindowId = 1;
 
-/** A Tauri window seen as Electron's BrowserWindow (the subset main uses). */
+/** A Tauri window as the main-process code sees it, with its page's TauriWebContents. */
 export class TauriBrowserWindow extends EventEmitter {
     readonly id = nextWindowId++;
     readonly label: string;
     readonly webContents: TauriWebContents;
     private destroyed = false;
-    /** Electron's contentView: its child views are scene views (#483), webviews of this window in the core. */
+    /** The window's content view: its child views are scene views (#483), webviews of this window in the core. */
     readonly contentView = {
         addChildView: (view: WebContentsView): void => view.attachTo(this.label),
         // The view's webview goes with webContents.close() (sceneView.ts closes it right after).
@@ -452,7 +449,7 @@ export class TauriBrowserWindow extends EventEmitter {
         return this.webContents.loadURL(url);
     }
 
-    /** Electron's close: `close` listeners may prevent it, then the window goes. */
+    /** Close: `close` listeners may prevent it, then the window goes. */
     close(): void {
         let prevented = false;
         this.emit('close', { preventDefault: () => { prevented = true; } });
@@ -574,8 +571,8 @@ export const ipcMain = {
 
 /**
  * `ipc.invoke` from the core: a call of `window.codexr` from the webview
- * `window` showing `url`. The handlers registered by ipc.ts run as on
- * Electron, including their own trusted-origin check on `url`.
+ * `window` showing `url`. The handlers registered by ipc.ts run, with their
+ * own trusted-origin check on `url`.
  */
 export async function handleInvoke(params: unknown): Promise<unknown> {
     const { window: label, url, channel, args } = (params ?? {}) as { window?: unknown; url?: unknown; channel?: unknown; args?: unknown };
@@ -610,8 +607,7 @@ export async function handleInvoke(params: unknown): Promise<unknown> {
 
 /**
  * How long a script run in an app page may take: the smoke run's probes take
- * a minute or two on a cold runner. Electron has no limit; this one only
- * keeps a page that reloaded under the script from leaking its promise.
+ * a minute or two on a cold runner. The limit only keeps a page that reloaded under the script from leaking its promise.
  */
 const PAGE_EVAL_TIMEOUT_MS = 5 * 60_000;
 
@@ -692,7 +688,7 @@ interface SaveDialogOptions {
     readonly filters?: readonly FileFilter[];
 }
 
-/** Electron's dialog calls take an optional parent window first. */
+/** The dialog calls take an optional parent window first. */
 function splitParent<T>(first: unknown, second: T | undefined): { window: string | null; options: T } {
     if (first instanceof TauriBrowserWindow) {
         return { window: first.label, options: second as T };
@@ -725,7 +721,7 @@ export const dialog = {
         });
         return typeof picked === 'string' && picked ? { canceled: false, filePath: picked } : { canceled: true, filePath: '' };
     },
-    /** #487: the OS's own message box, any number of buttons, with Electron's defaults (messageBox.ts). */
+    /** #487: the OS's own message box, any number of buttons, with the defaults of messageBox.ts. */
     async showMessageBox(first: unknown, second?: MessageBoxOptions): Promise<{ response: number; checkboxChecked: boolean }> {
         const { window, options } = splitParent(first, second);
         const request = messageBoxRequest(window, options);
@@ -742,7 +738,7 @@ export const clipboard = {
     writeText(text: string): void {
         hostRequest('clipboard.writeText', { text: String(text) }).catch((error: unknown) => console.warn(`[code-xr-ide] Clipboard write failed: ${String(error)}`));
     },
-    /** Electron's is synchronous; every caller here awaits or returns it, so a promise does. */
+    /** Every caller awaits or returns it, so it answers a promise. */
     readText(): Promise<string> {
         return hostRequest('clipboard.readText').then((text) => (typeof text === 'string' ? text : ''));
     },
@@ -804,12 +800,11 @@ export const nativeTheme = new TauriNativeTheme();
 // -- Secrets ----------------------------------------------------------------------------------------
 
 /**
- * Electron's safeStorage over the OS keyring (#482): the Rust core keeps one
+ * Secret storage over the OS keyring (#482): the Rust core keeps one
  * random 256-bit key in the keyring (keyring crate: Keychain, Credential
  * Manager, Secret Service), handed to the sidecar once at start-up; strings
- * are sealed with AES-256-GCM. Electron's own ciphertexts (Chromium OSCrypt)
- * are not readable here: they are sealed again once, at the first start
- * (profileMigration.ts, #488).
+ * are sealed with AES-256-GCM. Secrets of the earlier builds are sealed
+ * again once, at the first start (profileMigration.ts, #488).
  */
 const CIPHER_PREFIX = Buffer.from('cxr1');
 let masterKey: Buffer | null = null;
@@ -838,7 +833,7 @@ export const safeStorage = {
             throw new Error('Decryption is not available: no OS keyring.');
         }
         if (sealed.length < 32 || !sealed.subarray(0, 4).equals(CIPHER_PREFIX)) {
-            throw new Error('Not a Code-XR (Tauri) ciphertext: secrets saved by the Electron build are sealed again at the first start (#488).');
+            throw new Error('Not a Code-XR ciphertext: secrets saved by an earlier build are sealed again at the first start (#488).');
         }
         const iv = sealed.subarray(4, 16);
         const tag = sealed.subarray(16, 32);
@@ -874,43 +869,30 @@ type PermissionRequestHandler = (contents: TauriWebContents, permission: string,
 const PERMISSION_TIMEOUT_MS = 4000;
 
 /**
- * Electron's Session as the IDE uses it. The webviews ask the core for every
+ * A permission session as the IDE uses it. The webviews ask the core for every
  * permission (camera, microphone, geolocation, notifications, clipboard
  * read, XR, display capture...); the core asks here (`permission.request`)
- * and the session's handler decides, as on Electron: the scene's session
+ * and the session's handler decides: the scene's session
  * grants XR right after Enter XR (sceneXrPolicy.ts) and nothing else; the
- * app's windows have no handler and are denied everything, as Electron's
- * hardening.ts denies it.
+ * app's windows have no handler and are denied everything.
  *
  * Screen capture cannot be answered with a source picked here: a system
  * webview takes no stream from outside. The display-media handler's presence
  * says the session may capture; the core then lets the engine run its own
  * picker for a scene on its own origin (allowScreenShareRequest's rule).
  *
- * Not on Tauri: `webRequest.onBeforeRequest` (a system webview gives no hook
- * on a page's subresource requests). The scene view's equivalent is the
- * core's navigation rule (only its own server) and the local copies of the
- * libraries the scene loads (localSceneLibraries), so it needs no CDN.
+ * A system webview gives no hook on a page's subresource requests: the scene
+ * view is kept to the core's navigation rule (only its own server) and to the
+ * local copies of the libraries the scene loads (localSceneLibraries), so it
+ * needs no CDN.
  */
 export class TauriSession {
-    readonly protocol = {
-        // The scene's libraries come from its own local server on Tauri (#483, core localSceneLibraries.ts).
-        handle: (): void => {},
-        unhandle: (): void => {},
-    };
-    readonly webRequest = {
-        onBeforeRequest: (): void => {},
-        onHeadersReceived: (): void => {},
-    };
     private permissionHandler: PermissionRequestHandler | null = null;
     private displayMedia = false;
 
     setPermissionRequestHandler(handler: PermissionRequestHandler | null): void {
         this.permissionHandler = handler;
     }
-
-    /** Electron asks the check handler for a page's synchronous queries; the system webviews ask none. */
-    setPermissionCheckHandler(): void {}
 
     setDisplayMediaRequestHandler(handler: unknown): void {
         this.displayMedia = typeof handler === 'function';
@@ -961,7 +943,7 @@ export const session = {
     },
 };
 
-/** Tauri's permission names (wry's PermissionKind) as Electron's, with Electron's details. */
+/** Tauri's permission names (wry's PermissionKind) as the session's handlers name them (sceneView.ts, security.ts). */
 export function sessionPermission(kind: string): { permission: string; mediaTypes?: string[] } {
     switch (kind) {
         case 'microphone':
@@ -975,7 +957,7 @@ export function sessionPermission(kind: string): { permission: string; mediaType
         case 'file-system-access':
             return { permission: 'fileSystem' };
         case 'other':
-            // Electron's name for a request it does not list, an immersive XR session among them.
+            // A request with no name of its own, an immersive XR session among them.
             return { permission: 'unknown' };
         default:
             return { permission: kind };
@@ -1011,12 +993,6 @@ export async function handlePermissionRequest(params: unknown): Promise<boolean>
     return owner.decide(contents, permission, { requestingUrl: url, ...(mediaTypes ? { mediaTypes } : {}) });
 }
 
-export const protocol = {
-    registerSchemesAsPrivileged: (): void => {},
-    // Only Electron's entry registers protocols; extension webviews are served by webviews.ts (#484).
-    handle: (): void => {},
-};
-
 // -- The scene view (#483) ---------------------------------------------------------------------
 
 /** How long a script run in the scene may take to answer. */
@@ -1030,7 +1006,7 @@ interface SceneRect {
     readonly height: number;
 }
 
-/** A scene view's webview seen as Electron's WebContents: created in the core on its first load. */
+/** A scene view's webview: created in the core on its first load. */
 class TauriSceneContents extends TauriWebContents {
     private created = false;
     private readonly view: WebContentsView;
@@ -1043,7 +1019,7 @@ class TauriSceneContents extends TauriWebContents {
         contentsByLabel.set(label, this);
     }
 
-    /** The session it was made with (Electron's webPreferences.session): its handlers answer its permissions. */
+    /** The session it was made with (webPreferences.session): its handlers answer its permissions. */
     session(): TauriSession {
         return this.owner;
     }
@@ -1089,8 +1065,7 @@ class TauriSceneContents extends TauriWebContents {
 }
 
 /**
- * Electron's WebContentsView, as the scene view uses it (src/main/analysis/
- * sceneView.ts): a second webview of its window in the core (src-tauri/src/
+ * The scene view (src/main/analysis/sceneView.ts): a second webview of its window in the core (src-tauri/src/
  * scene.rs), placed over the renderer's slot, hidden and shown. It is made
  * on its first `loadURL`, with the bounds and visibility set before.
  */
@@ -1115,7 +1090,7 @@ export class WebContentsView {
         this.place();
     }
 
-    /** @internal Electron's addChildView. */
+    /** @internal The window's contentView.addChildView. */
     attachTo(window: string): void {
         this.parent = window;
     }
@@ -1141,7 +1116,7 @@ export class WebContentsView {
 /**
  * A message of a scene view's bridge (`scene.message`, src-tauri `codexr_scene`):
  * the core checked it comes from a scene view on its own server; what it asks
- * for is checked again here and by the listeners, as on Electron.
+ * for is checked again here and by the listeners.
  */
 export function handleSceneMessage(params: unknown): void {
     const { webview: label, url, message } = (params ?? {}) as { webview?: unknown; url?: unknown; message?: unknown };
@@ -1154,21 +1129,12 @@ export function handleSceneMessage(params: unknown): void {
         settleEvaluation(contents.label, checked.id, checked.ok, checked.value);
         return;
     }
-    // Electron's sender frame is the scene's main frame: the bridge runs in the top frame only.
+    // The sender frame is the scene's main frame: the bridge runs in the top frame only.
     const event = { sender: contents, senderFrame: contents.mainFrame };
     for (const listener of oneWayListeners.get(SCENE_OPEN_IN_EDITOR_CHANNEL) ?? []) {
         listener(event, checked.target);
     }
 }
-
-/**
- * Electron's desktopCapturer: nothing to list on Tauri. The display-media
- * handler that calls it is never called here (a capture request goes to the
- * engine's own picker, see TauriSession), so this only answers an empty list.
- */
-export const desktopCapturer = {
-    getSources: (): Promise<never[]> => Promise.resolve([]),
-};
 
 /** The system webview's name on this OS, for Help > About. */
 function webviewName(): string {
@@ -1187,7 +1153,7 @@ export async function shellVersionList(): Promise<Array<[string, string]>> {
 
 // -- The application menu (#487) -----------------------------------------------------------------
 
-/** What Electron's buildFromTemplate gives back, as the IDE uses it. */
+/** What Menu.buildFromTemplate gives back, as the IDE uses it. */
 class TauriMenu {
     readonly items: readonly MenuTemplateItem[];
     constructor(template: readonly MenuTemplateItem[]) {
@@ -1223,10 +1189,10 @@ function installMenu(): void {
 }
 
 /**
- * Electron's Menu, drawn by the core with tauri::menu (src-tauri/src/menu.rs):
+ * The application menu, drawn by the core with tauri::menu (src-tauri/src/menu.rs):
  * a menu bar on every window on Linux and Windows, the application menu on
  * macOS. Setting it again (keybindings, checkboxes, the display language)
- * replaces the whole menu, as Electron's setApplicationMenu does.
+ * replaces the whole menu.
  */
 export const Menu = {
     buildFromTemplate: (template: readonly MenuTemplateItem[]): TauriMenu => new TauriMenu(template),
@@ -1245,9 +1211,9 @@ export const Menu = {
 
 /**
  * A click in the native menu (`menu.click {id, window}`): the item's own click
- * with Electron's arguments (a checkbox already flipped, the focused window),
+ * with the arguments (item, window, event): a checkbox already flipped, the focused window,
  * or the roles the sidecar owns: Close and Quit go through the windows' close
- * handlers (unsaved editors), as Electron's roles do.
+ * handlers (unsaved editors).
  */
 export function handleMenuClick(params: unknown): void {
     const { id, window: label } = (params ?? {}) as { id?: unknown; window?: unknown };

@@ -1,7 +1,7 @@
 /**
- * #481/#482: how IPC values cross JSON between the Tauri bridge, the Rust
- * core and the Node sidecar. Electron's IPC uses the structured clone
- * algorithm, JSON does not, so two values are marked:
+ * #481/#482: how IPC values cross JSON between the bridge, the Rust core and
+ * the Node sidecar. JSON has no bytes and no `undefined`, so two values are
+ * marked:
  *
  * - bytes (Uint8Array, ArrayBuffer, Node's Buffer) become `{ "$bytes": <base64> }`;
  * - an `undefined` argument becomes `{ "$undefined": true }` (trailing ones

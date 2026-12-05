@@ -1,5 +1,5 @@
-//! Webview permissions (#487): Electron's session permission handlers on
-//! Tauri. Every webview the core opens (the app's windows, the scene views)
+//! Webview permissions (#487): the sidecar's session permission handlers.
+//! Every webview the core opens (the app's windows, the scene views)
 //! asks here for what its page requests (`on_permission_request`: WebKitGTK's
 //! `permission-request` signal, WebView2's `PermissionRequested`, WKWebView's
 //! media capture delegate), and the sidecar's session handler decides
@@ -10,7 +10,7 @@
 //! The answer is needed synchronously (the engines call on the main thread),
 //! so the request waits for the sidecar for at most `ANSWER_WITHIN`, and a
 //! missing answer, or no sidecar, denies. Autoplay is left to the engine:
-//! Electron has no permission for it either.
+//! no handler asks about it.
 //!
 //! What this cannot reach, by engine:
 //! - WKWebView reports only camera and microphone to its delegate; without a
@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn the_names_the_sidecar_maps_are_wrys() {
-        // src/sidecar/tauriHost.ts electronPermission() maps these names.
+        // src/sidecar/tauriHost.ts sessionPermission() maps these names.
         for (kind, name) in [
             (PermissionKind::Microphone, "microphone"),
             (PermissionKind::Camera, "camera"),

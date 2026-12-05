@@ -5,10 +5,10 @@
  *
  * One small RPC both ways: a request carries an id and gets one response; a
  * notification gets none. Values must survive structured cloning (the host
- * talks over Node's IPC channel, the renderer over Electron's), so no
+ * talks over Node's IPC channel) and JSON (the renderer, jsonCodec.ts), so no
  * functions, class instances or `undefined` inside arrays.
  *
- * Shared by main, the host and the renderer: no Node, Electron or DOM import.
+ * Shared by main, the host and the renderer: no Node or DOM import.
  */
 
 import type { DiagnosticsUpdate, EditorStateData, ProviderRegistration, RangeData, WorkspaceEditData } from './extensionLanguageProtocol.ts';

@@ -9,7 +9,7 @@ import { isWebviewId, SCHEME_ORIGINS, webviewIdOfUrl, webviewDocument, webviewRe
  * see `configureWebviewOrigins`). The page is the extension's HTML with the bootstrap script in
  * front (`webviewDocument`); `/file/<path>` serves a file only when it lies,
  * after resolving links, inside one of the webview's `localResourceRoots`.
- * Anything else is a 404. Pure (no Electron), so the rules are unit-tested;
+ * Anything else is a 404. Pure, so the rules are unit-tested;
  * webviewServer.ts answers the requests.
  */
 
@@ -135,10 +135,9 @@ export const webviewServer = {
 
 
 /**
- * #484: the status, headers and content of the answer to a request, for the
- * Tauri build, which answers outside Electron's `protocol.handle` (the core's
- * scheme handler, or the sidecar's loopback server). The same headers as
- * webviewServer.ts. `file` is a path the server reads itself.
+ * #484: the status, headers and content of the answer to a request, given
+ * by the core's scheme handler or the sidecar's loopback server (webviews.ts).
+ * `file` is a path the server reads itself.
  */
 export interface WebviewHttpAnswer {
     readonly status: number;

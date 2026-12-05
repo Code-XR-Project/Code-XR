@@ -1,11 +1,10 @@
 /**
  * #262 on the Tauri build (#489): the Code-XR VS Code extension, installed
  * from its .vsix through the IDE's real install path, activates and shows its
- * tree. On Electron, scripts/vsixE2e.mjs drives the window with Playwright;
- * Tauri has no Playwright and no WebDriver on macOS, so there the smoke run
- * does it from inside the page: `--codexr-smoke --codexr-smoke-vsix=<file>`
+ * tree. Tauri has no Playwright and no WebDriver on macOS, so the smoke run
+ * does it from inside the page (scripts/vsixE2e.mjs starts it): `--codexr-smoke --codexr-smoke-vsix=<file>`
  * answers the file dialog with the package and the install question with
- * yes (the same answers the Playwright script gives), runs `VSIX_PROBE` in
+ * yes, runs `VSIX_PROBE` in
  * the renderer and prints one `CODEXR_VSIX_RESULT` line.
  */
 export const VSIX_FLAG = '--codexr-smoke-vsix=';

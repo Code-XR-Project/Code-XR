@@ -3,7 +3,7 @@ import type { PythonEnvStatus, PythonPackageInfo } from '../../shared/api.ts';
 /**
  * Turns what the main process found out about the Python environment into
  * the status the renderer shows (#15). Pure, so every state and its wording
- * is unit-tested without Python or Electron.
+ * is unit-tested without Python or the app.
  */
 export interface PythonFacts {
     /** A set-up, repair or removal is running. */

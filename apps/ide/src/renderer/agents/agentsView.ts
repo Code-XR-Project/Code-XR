@@ -151,7 +151,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         }));
     }
 
-    /** Rename in place (Electron has no window.prompt): Enter saves, Escape cancels. */
+    /** Rename in place (the system webviews have no usable window.prompt): Enter saves, Escape cancels. */
     function renameInline(row: HTMLElement, session: ChatSessionSummary): void {
         const titleNode = row.querySelector('.agents-row-title');
         if (!titleNode) {

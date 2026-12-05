@@ -1,12 +1,11 @@
 import { IPC_CHANNELS } from './api.ts';
 
 /**
- * #485 (epic #477): the `window.codexr` channels the Tauri build's Rust core
- * answers itself (src-tauri/src/native.rs `NATIVE_CHANNELS`): the workspace's
- * file operations, watcher, search and recent folders, and the terminal. On Tauri the Node sidecar
- * registers no handler for them (ipc.ts); the Electron build serves every
- * channel in Node, unchanged, until Electron goes (R13). A unit test checks
- * this list and the Rust one are the same.
+ * #485 (epic #477): the `window.codexr` channels the Rust core answers itself
+ * (src-tauri/src/native.rs `NATIVE_CHANNELS`): the workspace's file
+ * operations, watcher, search and recent folders, and the terminal. The Node
+ * sidecar registers no handler for them (ipc.ts). A unit test checks this
+ * list and the Rust one are the same.
  */
 export const NATIVE_IPC_CHANNELS: ReadonlySet<string> = new Set([
     IPC_CHANNELS.workspaceListDirectory,

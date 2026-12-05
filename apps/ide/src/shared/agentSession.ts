@@ -6,7 +6,7 @@
  *
  * Pure data plus a pure reducer, shared by the main process (which keeps the
  * authoritative state and persists it) and the renderer (which applies the
- * same events to draw the chat). No Electron, no DOM, no `vscode`: the VS Code
+ * same events to draw the chat). No Node host, no DOM, no `vscode`: the VS Code
  * extension (1.3.0) can reuse it as is.
  */
 

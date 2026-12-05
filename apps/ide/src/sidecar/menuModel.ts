@@ -1,25 +1,25 @@
 /**
- * Electron's application menu as the Rust core builds it (#487,
+ * The application menu as the Rust core builds it (#487,
  * src-tauri/src/menu.rs). Pure, so it is unit-tested.
  *
  * The template `src/main/menu.ts` builds is unchanged: this turns it into
  * plain nodes the core can draw with `tauri::menu` (muda), and keeps the
  * click handlers here, by id. A click in the native menu comes back as
- * `menu.click {id}` and runs the handler with Electron's arguments.
+ * `menu.click {id}` and runs the handler with (item, window, event).
  *
  * Roles are named, not run, here: the core draws the clipboard roles as the
  * OS's own items and acts on the window for the others (zoom, full screen,
  * reload, minimize). Quit and Close come back to the sidecar, because the
  * IDE's close handlers (unsaved editors) run here.
  *
- * Accelerators follow Electron: an item built with `registerAccelerator:
- * false` only shows its key in Electron, and the page handles the key. A
+ * An item built with `registerAccelerator: false` only shows its key, and
+ * the page handles the key. A
  * native menu cannot show a key without listening for it, and on Linux GTK
  * hears a menu key before the page does, so such an item is sent without
  * one: the page keeps the key, and the item shows none.
  */
 
-/** The subset of Electron's MenuItemConstructorOptions the IDE's template uses. */
+/** A menu item of the IDE's template (menu.ts, menuTemplate.ts). */
 export interface MenuTemplateItem {
     readonly id?: string;
     readonly label?: string;
@@ -43,7 +43,7 @@ export type MenuNode =
 /** Roles that open a whole submenu of their own (macOS's application and Window menus). */
 const SUBMENU_ROLES = new Set(['appMenu', 'windowMenu', 'fileMenu', 'editMenu', 'viewMenu']);
 
-/** Electron draws `&` as a mnemonic marker; the IDE writes none, so labels are passed as they are. */
+/** Menus may read `&` as a mnemonic marker; the IDE writes none, so labels are passed as they are. */
 function labelOf(item: MenuTemplateItem): string {
     return typeof item.label === 'string' ? item.label : '';
 }
@@ -77,7 +77,7 @@ export function menuNodes(template: readonly MenuTemplateItem[], register: (item
     return nodes;
 }
 
-/** Electron's about panel options (app.setAboutPanelOptions), as the core's About item takes them. */
+/** The about panel options (app.setAboutPanelOptions), as the core's About item takes them. */
 export interface AboutPanel {
     readonly name: string | null;
     readonly version: string | null;

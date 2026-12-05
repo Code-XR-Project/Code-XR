@@ -14,7 +14,7 @@ import { ptyCommandRunner, shellInvocation, type CommandRunner } from '../agents
 import { TerminalService, type CommandHooks, type PtyProcess, type SpawnOptions } from './terminalService.ts';
 
 /**
- * Wires the terminal (#137) into Electron: node-pty, the settings file, the
+ * Wires the terminal (#137) into the IDE: the pty host, the settings file, the
  * Windows registry, native dialogs, and the lifetime of each window's ptys.
  * The logic it wires is in `shellProfiles.ts`, `profileRegistry.ts` and
  * `terminalService.ts`, which are unit-tested.

@@ -95,7 +95,7 @@ import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
  *
  * A chat belongs to the folder open in the window that created it; another
  * window can read it but only a window with that folder open can continue it.
- * No Electron here: windows are `WindowPort`s and everything the IDE provides
+ * No desktop host here: windows are `WindowPort`s and everything the IDE provides
  * (files, terminals, trust, checkpoints, MCP servers) is injected, so the
  * whole flow is unit-tested against an in-process fake agent.
  */

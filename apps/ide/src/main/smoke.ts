@@ -491,7 +491,7 @@ const RENDERER_PROBE = `(async () => {
 
 // Runs after the main process sent the `terminal.toggle` command. Typing goes
 // through xterm's own input handler (an 'input' event on its textarea, as an
-// IME or a paste would), so the bytes take the real path: xterm -> preload ->
+// IME or a paste would), so the bytes take the real path: xterm -> bridge ->
 // IPC -> pty -> shell -> IPC -> xterm.
 const TERMINAL_PROBE = `(async () => {
     const cspViolations = [];

@@ -2,7 +2,7 @@ import type { ExtensionRunState } from '../../shared/extensions.ts';
 
 /**
  * #263: whether an installed extension runs in a window, and why not. Pure,
- * so the rules are unit-tested without Electron:
+ * so the rules are unit-tested without the app:
  * - `--disable-extensions` or the person's choice (`extensions.json` in the
  *   user-data folder, never the project) turns it off;
  * - in Restricted Mode, an extension with code runs only when its manifest

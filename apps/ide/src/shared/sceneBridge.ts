@@ -1,7 +1,7 @@
 /**
  * The contract between an analysis page in the scene view and the IDE (#16):
  * the page may ask for one thing, to open a file of the analysed project in
- * the editor, optionally at a line. Shared by the scene preload, the main
+ * the editor, optionally at a line. Shared by the scene bridge, the main
  * process and the tests; pure.
  */
 import { isEvalId, replyingEvalScript } from './webviewEval.ts';
@@ -36,7 +36,7 @@ export function toSceneEditorTarget(value: unknown): SceneEditorTarget | null {
  * `codexr_scene { message }`, which the Rust core accepts from a scene view
  * on its own local server only and forwards to the sidecar:
  *
- * - `open-in-editor`: what Electron's scene preload sends on
+ * - `open-in-editor`: delivered to the listeners of
  *   `SCENE_OPEN_IN_EDITOR_CHANNEL`;
  * - `eval-result`: the answer of a script the IDE ran in the scene
  *   (`sceneEvalScript`), since a Tauri webview's `eval` returns nothing.

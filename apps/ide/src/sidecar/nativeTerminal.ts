@@ -162,7 +162,7 @@ export function createNativeTerminalHost(): TerminalHost {
             return hooked(spawned, hooks);
         },
         defaultShellPath: async () => (await defaultProfile()).path,
-        // The core kills its ptys when the app exits; the agents' commands go first, as on Electron.
+        // The core kills its ptys when the app exits; the agents' commands go first.
         killAll: () => {
             commandRunner.killAll();
             return Promise.resolve();

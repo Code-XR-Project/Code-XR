@@ -4,8 +4,8 @@
  *
  * Kept apart from api.ts, like agents.ts, so the Git work and the rest of the
  * IDE do not edit the same lists: api.ts only spreads these channels into its
- * own. Shared by main, preload and renderer, so it stays free of any Node,
- * Electron or DOM import.
+ * own. Shared by main, bridge and renderer, so it stays free of any Node,
+ * DOM import.
  *
  * Every path here is relative to the open folder, `/`-separated on every OS,
  * like the workspace API. The main process resolves each one inside the

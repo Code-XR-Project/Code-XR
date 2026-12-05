@@ -4,7 +4,6 @@ import { runSmoke, SMOKE_RESULT_PREFIX } from '../main/smoke.ts';
 import { probeProgramInput, withProgramInput, type SmokeRunResult } from '../main/smokeProgramInput.ts';
 import { answerVsixDialogs, evaluateVsix, VSIX_PROBE, VSIX_RESULT_PREFIX, vsixArgument, type VsixProbe } from '../main/vsixProbe.ts';
 import type { BootedServices } from '../main/boot.ts';
-import type { BrowserWindow, WebContents } from '../main/host/desktop.ts';
 import { log } from '../main/log.ts';
 import { installRootFor } from '../main/installRoot.ts';
 import fs from 'node:fs';
@@ -12,8 +11,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 /**
- * The smoke run on the Tauri build (R11 #489). The same probes as Electron's
- * (src/main/smoke.ts), run inside the real page: `executeJavaScript` on Tauri
+ * The smoke run (R11 #489). The probes of src/main/smoke.ts, run inside the
+ * real page: `executeJavaScript` on Tauri
  * has the core evaluate a wrapper whose answer the page's bridge sends back
  * (shared/webviewEval.ts), so nothing needs WebDriver, which macOS lacks.
  * Then what only the Rust core can tell (`host.smoke.native`): the native
@@ -54,7 +53,7 @@ export interface RuntimeProbe {
     readonly typescriptServer: boolean;
 }
 
-/** What the extension's core and the sidecar read from the install root (electron-builder's extraResources). */
+/** What the extension's core and the sidecar read from the install root (the installers' resource folder, tauriBundle.mjs). */
 export const INSTALLED_ENTRIES = ['dist/code_analysis', 'templates', 'examples', 'resources/icon.png', 'test/vendor/scene-libraries'];
 
 export function probeRuntime(): RuntimeProbe {
@@ -98,7 +97,7 @@ export function evaluateNativeProbe(probe: NativeProbe | null): string[] {
     }
     const box = probe.messageBox;
     if (box.error || JSON.stringify(box.buttons) !== JSON.stringify(NATIVE_PROBE_MESSAGE_BOX.buttons) || box.cancelId !== 3 || box.defaultId !== 0) {
-        failures.push(`the core did not read the message box as Electron would (${JSON.stringify(box)})`);
+        failures.push(`the core did not read the message box as messageBox.ts documents (${JSON.stringify(box)})`);
     }
     if (!box.nativeReady) {
         failures.push('the OS message box is not available to the core');
@@ -136,9 +135,8 @@ export async function runTauriSmoke(win: TauriBrowserWindow, services: BootedSer
         ok = result.ok;
         line = `${VSIX_RESULT_PREFIX}${JSON.stringify(result)}`;
     } else {
-        // The shared probes are typed against the seam's Electron types; tauriHost implements the subset they use.
-        const smoke = await runSmoke(win as unknown as BrowserWindow, origins);
-        const programInput = await probeProgramInput(services.terminals, win.webContents as unknown as WebContents, app.getPath('temp'));
+        const smoke = await runSmoke(win, origins);
+        const programInput = await probeProgramInput(services.terminals, win.webContents, app.getPath('temp'));
         const native = (await coreRequest('smoke.native', { messageBox: messageBoxRequest(null, NATIVE_PROBE_MESSAGE_BOX) }).catch((error: unknown) => {
             log.error('The native probe failed.', error);
             return null;

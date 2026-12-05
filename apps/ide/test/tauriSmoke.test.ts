@@ -122,7 +122,7 @@ describe('The Tauri smoke run\'s native probe (#489: R9, R10)', () => {
 
     it('asks the core to parse the request the sidecar would send for a real dialog', () => {
         const request = messageBoxRequest(null, NATIVE_PROBE_MESSAGE_BOX);
-        assert.equal(request.cancelId, 3, 'Electron\'s default: the button labelled Cancel');
+        assert.equal(request.cancelId, 3, 'the default: the button labelled Cancel');
         assert.equal(request.defaultId, 0);
         assert.equal(request.kind, 'question');
     });
@@ -138,7 +138,7 @@ const healthyVsix: VsixProbe = {
 };
 
 describe('The Code-XR extension in the Tauri build (#262 on #489)', () => {
-    it('reads its flag and checks what vsixE2e.mjs checks on Electron', () => {
+    it('reads its flag and checks what vsixE2e.mjs reports', () => {
         assert.equal(vsixArgument(['--codexr-smoke', '--codexr-smoke-vsix=/tmp/x.vsix']), '/tmp/x.vsix');
         assert.equal(vsixArgument(['--codexr-smoke', '--codexr-smoke-vsix=']), null);
         assert.equal(vsixArgument(['--codexr-smoke']), null);

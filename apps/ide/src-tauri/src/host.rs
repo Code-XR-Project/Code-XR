@@ -120,7 +120,7 @@ fn window_of(app: &AppHandle, params: &Value) -> Result<Window, String> {
     app.get_window(label).ok_or_else(|| format!("no window {label}"))
 }
 
-/// The Code-XR logo, the file the extension uses as its icon (as Electron's window.ts does).
+/// The Code-XR logo, the file the extension uses as its icon (the window's and the taskbar's icon).
 fn window_icon(shell: &Shell) -> Option<Image<'static>> {
     let file = shell.install_root.join("resources").join("icon.png");
     Image::from_path(file).ok()
@@ -179,7 +179,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(Value::Null)
         }
         "webview.focus" => {
-            // Electron's webContents.focus(): the window, then the keyboard into this webview
+            // The window, then the keyboard into this webview
             // (out of the scene view beside it, when the scene had it).
             let label = required(params, "window")?;
             let webview = app.get_webview(label).ok_or_else(|| format!("no webview {label}"))?;
@@ -245,13 +245,13 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
         }
         "secrets.masterKey" => master_key(),
-        // #488: the profile migration's marker, and the key Electron's safeStorage used.
+        // #488: the profile migration's marker, and the key the earlier builds' secret store used.
         "migration.get" => Ok(app.try_state::<Arc<Migration>>().map(|migration| migration.get()).unwrap_or(Value::Null)),
         "migration.record" => match app.try_state::<Arc<Migration>>() {
             Some(migration) => migration.record(required(params, "step")?, params.get("value").cloned().unwrap_or(Value::Null)).map(|()| Value::Null),
             None => Err("the migration has not started".to_string()),
         },
-        "migration.electronSecretKey" => migration::electron_secret_key(&crate::native::user_data_dir()),
+        "migration.legacySecretKey" => migration::legacy_secret_key(&crate::native::user_data_dir()),
         "menu.set" => crate::menu::set(app, params),
         // #489: scripts the sidecar runs in an app page (the smoke run), the result line, the smoke run's native probe.
         "webview.eval" => crate::smoke::evaluate(app, params),
@@ -339,8 +339,7 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         .title(spec.title)
         .inner_size(spec.width, spec.height)
         .min_inner_size(spec.min_width, spec.min_height)
-        // On Linux, shown once the page loaded, as Electron's window waits for ready-to-show
-        // (src/main/window.ts): it spares WebKitGTK a blocking wait, as a visible view painted
+        // On Linux, shown once the page loaded (ready to show): it spares WebKitGTK a blocking wait, as a visible view painted
         // before its web process is up stalls the UI thread for up to 500 ms
         // (DidUpdateBackingStoreState), measured in the container. Elsewhere it is shown at
         // once: WKWebView and WebView2 treat a page loading in a hidden window as in the
@@ -352,11 +351,11 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
         // localStorage (no tab session or layout of an earlier run restored over the probes) and
         // the person's own webview profile is never written.
         .incognito(crate::smoke::is_smoke_run())
-        // #487: the page's own drag and drop (tabs between groups, the explorer), as on Electron.
+        // #487: the page's own drag and drop (tabs between groups, the explorer).
         // Tauri's file-drop handler is on by default and, on Windows, takes every drag from
         // WebView2, so HTML5 drag and drop never reaches the page; the IDE uses none of its events.
         .disable_drag_drop_handler()
-        // Navigation stays inside the app; everything else is refused, as on Electron (hardening.ts).
+        // Navigation stays inside the app; everything else is refused (security.ts's rules).
         // The handler also sees the frames' navigations: extensions' webviews may load their pages (#484).
         .on_navigation(|url| {
             let allowed = assets::is_app_url(url) || webviews::is_webview_frame_url(url);
@@ -389,7 +388,7 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
                 if show && !webview.is_visible().unwrap_or(true) {
                     let _ = webview.show();
-                    // As Electron's show(): the window comes to the front and takes the focus. On
+                    // Shown, the window comes to the front and takes the focus. On
                     // macOS show() alone orders it in without activating the app, and WebKit then
                     // treats the page as in the background (its timers throttled).
                     let _ = webview.set_focus();
@@ -399,7 +398,7 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     if let Some(icon) = window_icon(shell) {
         builder = builder.icon(icon).map_err(|error| error.to_string())?;
     }
-    // #488: the Electron build's localStorage, on the main window's first page (migration.rs).
+    // #488: the earlier builds' localStorage, on the main window's first page (migration.rs).
     if let Some(script) = migration_script(app, &spec.label) {
         builder = builder.initialization_script(script);
     }
@@ -485,7 +484,7 @@ fn save_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     Ok(dialog.blocking_save_file().and_then(path_value).unwrap_or(Value::Null))
 }
 
-/// Electron's showMessageBox (#487): any number of buttons, defaultId, cancelId and the
+/// The message box (#487): any number of buttons, defaultId, cancelId and the
 /// checkbox, in the OS's own message box (message_box.rs). Answers `{ response, checkboxChecked }`.
 pub(crate) fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     let spec = MessageBox::from_params(params)?;

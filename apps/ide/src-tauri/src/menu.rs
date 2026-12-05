@@ -1,7 +1,7 @@
-//! Electron's application menu on Tauri (#487): `host.menu.set {items, about}`
+//! The application menu (#487): `host.menu.set {items, about}`
 //! from the sidecar (src/sidecar/menuModel.ts) is drawn with `tauri::menu`
-//! (muda): a menu bar on every window on Linux and Windows, as Electron's
-//! default window has one, and the application menu on macOS.
+//! (muda): a menu bar on every window on Linux and Windows, and the
+//! application menu on macOS.
 //!
 //! Items with a click run it in the sidecar: their id (`js:<n>`) goes back as
 //! `menu.click {id, window}`. Roles are acted on here, on the focused window:
@@ -14,12 +14,12 @@
 //!   first), which would take the keys from the editor's and the terminal's
 //!   own handlers. There they are plain items running the editing command;
 //! - zoom, full screen, reload, developer tools and minimize act on the
-//!   window or webview here, as Electron's roles do (zoom in steps of half a
+//!   window or webview here (zoom in steps of half a
 //!   level, a level being a factor of 1.2);
 //! - Close and Quit go back to the sidecar (`role:close`, `role:quit`), where
 //!   the windows' close handlers ask about unsaved editors.
 //!
-//! The role accelerators are Electron's defaults, except that keys a page uses
+//! The role accelerators are the usual desktop defaults, except that keys a page uses
 //! are not listened for on Linux and Windows (Minimize's Ctrl+M is Monaco's
 //! "Tab moves focus"), for the reason above.
 
@@ -32,13 +32,13 @@ use tauri::{AppHandle, Manager, Wry};
 
 use crate::sidecar::Sidecar;
 
-/// Each webview's zoom level (Electron's `zoomLevel`; the factor is 1.2^level).
+/// Each webview's zoom level (the factor is 1.2^level).
 #[derive(Default)]
 pub struct MenuState {
     zoom: Mutex<HashMap<String, f64>>,
 }
 
-/// Electron's zoom limits for the roles (its default zoom level range).
+/// The zoom level range of the roles (a factor of about 0.23 to 5.16).
 const ZOOM_MIN: f64 = -8.0;
 const ZOOM_MAX: f64 = 9.0;
 
@@ -54,17 +54,17 @@ pub fn next_zoom(level: f64, role: &str) -> f64 {
     }
 }
 
-/// An Electron accelerator as muda reads it: `Plus` is the `=` key (muda has no `Plus`),
+/// An accelerator of the IDE's keybindings (`CmdOrCtrl+Shift+P`) as muda reads it: `Plus` is the `=` key (muda has no `Plus`),
 /// `Return` is `Enter`. None when muda would refuse it (the item then shows no key).
-pub fn accelerator(electron: &str) -> Option<String> {
-    if electron.trim().is_empty() {
+pub fn accelerator(key: &str) -> Option<String> {
+    if key.trim().is_empty() {
         return None;
     }
     let mut parts: Vec<String> = Vec::new();
     // A trailing `+` key reads as an empty last part: "Ctrl++".
-    let (body, plus_key) = match electron.strip_suffix("++") {
+    let (body, plus_key) = match key.strip_suffix("++") {
         Some(body) => (body, true),
-        None => (electron, false),
+        None => (key, false),
     };
     for part in body.split('+') {
         parts.push(match part {
@@ -80,7 +80,7 @@ pub fn accelerator(electron: &str) -> Option<String> {
     text.parse::<muda::accelerator::Accelerator>().ok().map(|_| text)
 }
 
-/// Electron's default accelerator for a role on this OS, minus the keys a page uses (see above).
+/// The default accelerator for a role on this OS, minus the keys a page uses (see above).
 pub fn role_accelerator(role: &str, os: &str) -> Option<&'static str> {
     let mac = os == "macos";
     match role {
@@ -97,7 +97,7 @@ pub fn role_accelerator(role: &str, os: &str) -> Option<&'static str> {
     }
 }
 
-/// Electron's English label for a role, when the template gives none.
+/// The English label for a role, when the template gives none.
 pub fn role_label(role: &str) -> &'static str {
     match role {
         "undo" => "Undo",
@@ -235,7 +235,7 @@ fn build_submenu(app: &AppHandle, node: &Value, about: &Value) -> Result<Submenu
     let mut built = build_items(app, &children, about)?;
     let mut name = label.unwrap_or_else(|| role.map(role_label).unwrap_or("")).to_string();
     match role {
-        // Electron's macOS application menu: About, Services, Hide..., Quit (through the sidecar).
+        // The macOS application menu: About, Services, Hide..., Quit (through the sidecar).
         Some("appMenu") => {
             name = text(about, "name").unwrap_or("Code-XR").to_string();
             let sep = || PredefinedMenuItem::separator(app).map(Built::Predefined).map_err(err);
@@ -251,7 +251,7 @@ fn build_submenu(app: &AppHandle, node: &Value, about: &Value) -> Result<Submenu
                 plain(app, "role:quit", &format!("Quit {name}"), true, Some("CmdOrCtrl+Q"))?,
             ];
         }
-        // Electron's macOS Window menu: Minimize, Zoom, Bring All to Front.
+        // The macOS Window menu: Minimize, Zoom, Bring All to Front.
         Some("windowMenu") if children.is_empty() => {
             built = vec![
                 Built::Predefined(PredefinedMenuItem::minimize(app, None).map_err(err)?),
@@ -364,7 +364,7 @@ pub fn zoom_factor_of(app: &AppHandle, label: &str) -> f64 {
     zoom_factor(level)
 }
 
-/// A window's zoom is forgotten with its page (Electron keeps it per origin; one origin here).
+/// A window's zoom is forgotten with its page.
 pub fn forget(app: &AppHandle, label: &str) {
     if let Some(state) = app.try_state::<MenuState>() {
         state.zoom.lock().unwrap().remove(label);
@@ -376,7 +376,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn electron_accelerators_read_as_muda_accelerators() {
+    fn keybinding_accelerators_read_as_muda_accelerators() {
         assert_eq!(accelerator("CmdOrCtrl+Shift+P").as_deref(), Some("CmdOrCtrl+Shift+P"));
         assert_eq!(accelerator("CmdOrCtrl+Plus").as_deref(), Some("CmdOrCtrl+Equal"));
         assert_eq!(accelerator("Ctrl++").as_deref(), Some("Ctrl+Equal"));
@@ -401,14 +401,14 @@ mod tests {
                 }
             }
         }
-        // Keys a page uses are left to it off macOS; Windows has no Quit key, as in Electron.
+        // Keys a page uses are left to it off macOS; Windows has no Quit key (Alt+F4 closes).
         assert_eq!(role_accelerator("minimize", "linux"), None);
         assert_eq!(role_accelerator("quit", "windows"), None);
         assert_eq!(role_accelerator("togglefullscreen", "linux"), Some("F11"));
     }
 
     #[test]
-    fn zoom_moves_in_half_levels_within_electrons_range() {
+    fn zoom_moves_in_half_levels_within_its_range() {
         assert_eq!(next_zoom(0.0, "zoomIn"), 0.5);
         assert_eq!(next_zoom(0.5, "zoomOut"), 0.0);
         assert_eq!(next_zoom(3.0, "resetZoom"), 0.0);

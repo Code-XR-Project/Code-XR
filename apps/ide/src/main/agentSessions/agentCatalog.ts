@@ -13,8 +13,8 @@ import { API_KEY_ENV, type AuthMethodSpec } from './acpMapping.ts';
  * built-in agent's profiles (epic #189), listed for the picker only.
  *
  * A preset is found, in order, as a package the IDE installed under
- * `<userData>/agent-packages` (its bin script run by Electron's own Node,
- * `ELECTRON_RUN_AS_NODE=1`, so no system Node is needed), or as its command
+ * `<userData>/agent-packages` (its bin script run by the IDE's own Node, so
+ * no system Node is needed), or as its command
  * on PATH. Nothing is downloaded here: a missing agent says how to install it,
  * and agentInstaller.ts installs it on the person's request.
  *
@@ -167,7 +167,7 @@ export interface CatalogOptions {
     readonly store: { get<T>(key: string): T | undefined; update(key: string, value: unknown): Promise<void> };
     readonly env: Readonly<Record<string, string | undefined>>;
     readonly platform: NodeJS.Platform;
-    /** Electron's own executable, which runs JavaScript bins with `ELECTRON_RUN_AS_NODE=1`. */
+    /** The IDE's own Node (process.execPath of the sidecar), which runs JavaScript bins. */
     readonly execPath: string;
     readonly probe?: FileProbe;
     /** The built-in agent's profiles (epic #189). */
@@ -329,10 +329,9 @@ export function loginProgram(launch: AgentLaunch, spec: Pick<AuthMethodSpec, 'ar
 
 /**
  * #297: Claude Code's adapter signs in by re-running itself with `--cli`, so
- * the IDE's own executable (Electron as Node) would sit between the terminal
- * and the Claude CLI. On Windows that executable is a GUI program: under the
- * terminal's pseudo console the CLI's prompts and the person's typing do not
- * cross it. When the adapter ships its native CLI (the SDK's platform package,
+ * the IDE's own Node would sit between the terminal and the Claude CLI, and
+ * under a Windows pseudo console a program in between can keep the CLI's
+ * prompts and the person's typing from crossing it. When the adapter ships its native CLI (the SDK's platform package,
  * as the adapter itself resolves it), the login runs that console program
  * directly, with the same arguments. Anything else is returned unchanged.
  */

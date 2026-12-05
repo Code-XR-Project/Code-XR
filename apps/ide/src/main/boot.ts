@@ -30,11 +30,9 @@ import { createLspHost, type LspHost } from './lsp/lspHost.ts';
 import { stopAllDebugSessions } from './debug/debugHost.ts';
 
 /**
- * The IDE's boot sequence, shared by both desktop shells (#482): the
- * Electron main process (index.ts) and the Tauri build's Node sidecar
- * (src/sidecar/index.ts). Each shell does only what is its own around it:
- * Electron registers its protocols and hardening and opens the window
- * itself; the sidecar lets the Rust core do that.
+ * The IDE's boot sequence (#482), run by the Node sidecar
+ * (src/sidecar/index.ts); the Rust core opens the windows and applies the
+ * security baseline around it.
  */
 export interface BootOptions {
     /** out/, where the bundles sit side by side (see scripts/build.mjs). */

@@ -14,7 +14,7 @@
 //!   before the page's own scripts run.
 //! - **Secrets** sealed with Electron's safeStorage (Chromium OSCrypt). The
 //!   sidecar re-seals them (src/sidecar/profileMigration.ts); it asks the core
-//!   for the OS-held key OSCrypt used (`electron_secret_key`).
+//!   for the OS-held key OSCrypt used (`legacy_secret_key`).
 //!
 //! `tauri-migration.json` in the profile records what was done, so each step
 //! runs once. The core is its only writer; the sidecar records its steps
@@ -229,7 +229,7 @@ pub fn injection_script(entries: &[(String, String)]) -> String {
 ///   PBKDF2-SHA1, 1003 iterations. macOS asks the person whether this app may read it.
 /// - Windows: `os_crypt.encrypted_key` in the profile's `Local State`, unprotected with DPAPI:
 ///   the AES-256-GCM key itself.
-pub fn electron_secret_key(user_data: &Path) -> Result<Value, String> {
+pub fn legacy_secret_key(user_data: &Path) -> Result<Value, String> {
     let (secret, source) = os_secret(user_data)?;
     use base64::Engine;
     Ok(json!({ "secret": base64::engine::general_purpose::STANDARD.encode(secret), "source": source }))

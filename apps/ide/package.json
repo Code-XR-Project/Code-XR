@@ -17,7 +17,8 @@
     "test:unit": "node --import ./scripts/testCoreAlias.mjs --test --experimental-strip-types \"test/**/*.test.ts\"",
     "compat": "node --experimental-strip-types --no-warnings scripts/extensionCompat.mjs",
     "compat:built": "node --experimental-strip-types --no-warnings scripts/extensionCompat.mjs --built",
-    "test": "npm run typecheck && npm run lint && npm run test:unit"
+    "gate:shell": "node scripts/legacyShellGate.mjs",
+    "test": "npm run gate:shell && npm run typecheck && npm run lint && npm run test:unit"
   },
   "engines": {
     "node": ">=24"

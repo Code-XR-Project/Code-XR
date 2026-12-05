@@ -1,6 +1,6 @@
 /**
  * #487: `field-sizing: content` lets a textarea grow with its text (Chromium
- * 123+, so Electron and WebView2). WebKit (WKWebView, WebKitGTK) ignores it,
+ * 123+, so WebView2). WebKit (WKWebView, WebKitGTK) ignores it,
  * and the composer would stay three rows high with a scroll bar. Where the
  * engine lacks it, the height follows the text from script instead, within
  * the element's own CSS `min-height`/`max-height`.

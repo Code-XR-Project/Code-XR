@@ -3,7 +3,7 @@ import path from 'node:path';
 import { clip, numberArg, stringArg } from './toolTypes.ts';
 
 /**
- * Code-XR's analysis queries (A10, AF10): the pure, Electron-free half of the
+ * Code-XR's analysis queries (A10, AF10): the pure, host-free half of the
  * analysis tools, shared by the built-in agent (analysisTools.ts) and by the
  * Code-XR MCP server that external agents get (src/codexrMcp). Each query
  * reads only what an XR analysis already wrote into its static folder and

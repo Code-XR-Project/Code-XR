@@ -15,22 +15,20 @@ import { BENCH_FLAG, benchUrl } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
 import { runTauriSmoke } from './smokeRun.ts';
 import { log } from '../main/log.ts';
-import type { BrowserWindow } from '../main/host/desktop.ts';
 import { NATIVE_IPC_CHANNELS } from '../shared/nativeChannels.ts';
 import { createNativeTerminalHost, listenToCoreTerminals } from './nativeTerminal.ts';
 import { coreRecentFolders } from './nativeRecent.ts';
 import { listenToCoreWorkspaces, mirrorWorkspacesToCore } from './nativeWorkspace.ts';
 
 /**
- * The Node sidecar of the Tauri build (#482, epic #477).
+ * The Node sidecar (#482, epic #477).
  *
  * The Rust core (apps/ide/src-tauri) starts it as `node out/sidecar/index.cjs
  * <the app's arguments>` and talks to it in JSON-RPC over stdio (rpc.ts). It
- * boots the same services as Electron's main process (src/main/boot.ts),
- * with the desktop seam answered by the core (tauriHost.ts), asks the core
- * for the main window, and serves every `window.codexr` call the core
- * forwards. It runs on a real Node, so its children need no
- * ELECTRON_RUN_AS_NODE.
+ * boots the IDE's services (src/main/boot.ts), with the desktop host
+ * answered by the core (tauriHost.ts), asks the core for the main window,
+ * and serves every `window.codexr` call the core forwards. It runs on a real
+ * Node, which its Node children (extension host, MCP server, agents) reuse.
  */
 
 // out/sidecar/index.cjs, beside out/main, out/extensionHost and out/renderer.
@@ -47,7 +45,7 @@ const TAURI_IPC_ORIGINS = ['ipc:', 'http://ipc.localhost'];
 
 const argv = process.argv;
 const isBench = argv.includes(BENCH_FLAG);
-// #489: the smoke run drives the real page from inside it (smokeRun.ts), as on Electron.
+// #489: the smoke run drives the real page from inside it (smokeRun.ts).
 const isSmoke = argv.includes(SMOKE_FLAG);
 const origins = new Set([...trustedOrigins(), TAURI_APP_ORIGIN]);
 const bootOptions: BootOptions = {
@@ -109,12 +107,12 @@ const migrationHost: SecretsMigrationHost = {
     record: async (step, value) => {
         await coreRequest('migration.record', { step, value });
     },
-    electronSecret: async () => {
-        const answer = (await coreRequest('migration.electronSecretKey')) as { secret?: unknown; source?: unknown } | null;
+    legacySecret: async () => {
+        const answer = (await coreRequest('migration.legacySecretKey')) as { secret?: unknown; source?: unknown } | null;
         if (!answer || typeof answer.secret !== 'string') {
             throw new Error('the core gave no key');
         }
-        log.info(`The Electron build's secret key was read from ${String(answer.source)}.`);
+        log.info(`The earlier builds' secret key was read from ${String(answer.source)}.`);
         return Buffer.from(answer.secret, 'base64');
     },
     canSeal: () => safeStorage.isEncryptionAvailable(),
@@ -150,7 +148,7 @@ async function main(): Promise<void> {
     const webviewOrigins = await startWebviewServing(wantsLoopbackWebviews(process.platform, process.env), (message) => log.warn(message));
     const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS, frameSources: webviewFrameSources(webviewOrigins) });
     const [loadedUrl] = await Promise.all([win.attach(csp), initTauriHost()]);
-    // #488: before any vault is read (startServices), the Electron build's sealed secrets move to the
+    // #488: before any vault is read (startServices), the earlier builds' sealed secrets move to the
     // keyring once; not in a benchmark or smoke run, which the core does not migrate either.
     const secretsNotice: SecretsNotice | null = isBench || isSmoke ? null : await migrateSecrets(app.getPath('userData'), migrationHost, (message) => log.warn(message));
     app.on('will-quit', stopServices);
@@ -170,8 +168,7 @@ async function main(): Promise<void> {
         await win.loadURL(url);
     }
     log.info(`Window loaded from ${win.webContents.getURL()} (Tauri).`);
-    // The shared boot is typed against the seam's Electron types; tauriHost implements the subset it uses.
-    await afterFirstWindow(win as unknown as BrowserWindow, services, bootOptions);
+    await afterFirstWindow(win, services, bootOptions);
     if (isSmoke) {
         await runTauriSmoke(win, services, origins, argv);
         return;

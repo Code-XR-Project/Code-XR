@@ -4,6 +4,7 @@ name: IDE on Tauri
 # built and tested on the three operating systems on every pull request and every push to
 # the IDE branches:
 #
+# - the legacy-shell gate (apps/ide/scripts/legacyShellGate.mjs, R13 #491);
 # - the Rust core: cargo clippy -D warnings and cargo test (release profile, as built);
 # - the IDE's unit tests (Node's runner, as in ci.yml's gate);
 # - the smoke run (apps/ide/scripts/smoke.mjs): the probes run inside the real page through
@@ -86,6 +87,9 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Legacy-shell gate (R13 #491)
+        run: node apps/ide/scripts/legacyShellGate.mjs
 
       - name: Tauri system libraries (Linux)
         if: runner.os == 'Linux'

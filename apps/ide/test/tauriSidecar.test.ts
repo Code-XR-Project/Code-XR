@@ -47,7 +47,7 @@ describe('Tauri walking skeleton (#480-#482)', () => {
     it('is the desktop seam: the services import the Tauri host itself', async () => {
         const seam = await import('../src/main/host/desktop.ts') as Record<string, unknown>;
         const host = tauriHost as Record<string, unknown>;
-        for (const name of ['app', 'BrowserWindow', 'clipboard', 'dialog', 'ipcMain', 'Menu', 'nativeTheme', 'net', 'protocol', 'safeStorage', 'session', 'shell', 'webContents', 'WebContentsView']) {
+        for (const name of ['app', 'BrowserWindow', 'clipboard', 'dialog', 'ipcMain', 'Menu', 'nativeTheme', 'net', 'safeStorage', 'session', 'shell', 'webContents', 'WebContentsView']) {
             assert.ok(host[name] !== undefined, name);
             assert.equal(seam[name], host[name], name);
         }

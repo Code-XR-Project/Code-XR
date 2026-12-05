@@ -37,7 +37,7 @@ import path from 'node:path';
  * Restores write through `fs` (a temporary file then a rename), never through
  * `git checkout`, so only the named paths are touched and an ignored file is
  * never deleted. Every operation on one project is serialized by an in-process
- * lock keyed on the shadow repository. Pure Node, no Electron, so the VS Code
+ * lock keyed on the shadow repository. Pure Node, no host, so the VS Code
  * extension can reuse it.
  */
 

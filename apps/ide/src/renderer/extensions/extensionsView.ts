@@ -476,6 +476,6 @@ export function createExtensionsView(container: HTMLElement, api: ExtensionsApi,
 
 function errorText(error: unknown): string {
     const text = error instanceof Error ? error.message : String(error);
-    // Electron prefixes errors that cross IPC with the channel name.
+    // The bridge prefixes errors that cross IPC with the channel name.
     return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

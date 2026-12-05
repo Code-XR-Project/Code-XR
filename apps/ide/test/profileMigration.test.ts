@@ -113,7 +113,7 @@ function fakeHost(options: { secret?: Buffer | Error; canSeal?: boolean } = {}):
         record: async (step: string, value: unknown) => {
             host.marker[step] = value;
         },
-        electronSecret: async () => {
+        legacySecret: async () => {
             host.secretAsked += 1;
             const secret = options.secret ?? LIBSECRET_PASSWORD;
             if (secret instanceof Error) {

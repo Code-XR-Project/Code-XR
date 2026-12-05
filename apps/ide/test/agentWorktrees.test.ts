@@ -80,7 +80,7 @@ function fakeAgent(log: AgentLog) {
                     const result = await ctx.request(methods.client.fs.readTextFile, { sessionId: sid, path: arg ?? '' });
                     await say(sid, `READ:${result.content}`);
                 } else if (command === 'pwd') {
-                    const created = await ctx.request(methods.client.terminal.create, { sessionId: sid, command: process.execPath, args: ['-e', 'process.stdout.write(process.cwd())'], env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }] });
+                    const created = await ctx.request(methods.client.terminal.create, { sessionId: sid, command: process.execPath, args: ['-e', 'process.stdout.write(process.cwd())'], env: [] });
                     await ctx.request(methods.client.terminal.waitForExit, { sessionId: sid, terminalId: created.terminalId });
                     const output = await ctx.request(methods.client.terminal.output, { sessionId: sid, terminalId: created.terminalId });
                     await ctx.request(methods.client.terminal.release, { sessionId: sid, terminalId: created.terminalId });

@@ -11,7 +11,7 @@ import {
  * Agent worktrees (AF12, #277): a chat can run in its own `git worktree`, on
  * its own branch, so several agents work on one project in parallel without
  * writing over each other's files, and the person then merges or discards
- * each result. Pure Node, no Electron; the IPC layer wraps these functions.
+ * each result. Pure Node, no host; the IPC layer wraps these functions.
  *
  * Lifecycle:
  *   canUseWorktrees(projectRoot)      the folder is in a work tree with a commit
@@ -58,8 +58,8 @@ import {
  *   unrelated uncommitted edits, and the error says why. `merge` makes a
  *   merge commit (`--no-ff`, so the agent's work stays one visible unit);
  *   `squash` makes one ordinary commit.
- * - Environment: inherited `GIT_*` variables, `ELECTRON_RUN_AS_NODE` and
- *   `NODE_OPTIONS` are dropped (worktreeGit.ts). Paths go through `path`;
+ * - Environment: inherited `GIT_*` variables and `NODE_OPTIONS` are dropped
+ *   (worktreeGit.ts). Paths go through `path`;
  *   what git prints (forward slashes, also on Windows) is resolved before it
  *   is compared, and file paths reported to callers stay git's POSIX form.
  * - Mutating calls on one repository are serialized by an in-process lock, so

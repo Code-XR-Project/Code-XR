@@ -66,7 +66,8 @@ jobs:
         run: npm ci
 
       # Extension: typecheck + lint + compile-tests + unit suites (no webpack
-      # build). IDE: typecheck + lint + unit tests. The IDE's smoke run, the extension installed in it and its
+      # build). IDE: the legacy-shell gate (R13 #491) + typecheck + lint + unit
+      # tests. The IDE's smoke run, the extension installed in it and its
       # installers run in ide-tauri.yml (they need the Rust toolchain).
       - name: Gate
         run: npm test

@@ -37,7 +37,7 @@ afterEach(() => {
 
 describe('webview origins (#484)', () => {
     it('spells one origin per webview on the scheme and on loopback', () => {
-        assert.equal(webviewOrigin(ID), `codexr-webview://${ID}`, 'the default is Electron\'s');
+        assert.equal(webviewOrigin(ID), `codexr-webview://${ID}`, 'the default is the scheme');
         assert.equal(webviewOrigin(ID, SCHEME_ORIGINS), `codexr-webview://${ID}`);
         assert.equal(webviewOrigin(ID, LOOPBACK), `http://${ID}.localhost:4123`);
         const url = webviewResourceUrl(ID, '/home/me/my ext/a#1.js', LOOPBACK);
@@ -73,7 +73,7 @@ describe('webview origins (#484)', () => {
     });
 
     it('frames webviews where the shell serves them', () => {
-        assert.match(buildContentSecurityPolicy(), /frame-src codexr-webview:(;|$)/, 'Electron unchanged');
+        assert.match(buildContentSecurityPolicy(), /frame-src codexr-webview:(;|$)/, 'the default frame source');
         assert.match(buildContentSecurityPolicy({ frameSources: webviewFrameSources(LOOPBACK) }), /frame-src http:\/\/\*\.localhost:4123(;|$)/);
     });
 
@@ -87,7 +87,7 @@ describe('webview origins (#484)', () => {
     });
 });
 
-describe('webview answers outside Electron (#484)', () => {
+describe('webview answers (#484)', () => {
     const setUp = (): string => {
         const root = path.join(tmp, 'ext');
         fs.mkdirSync(root, { recursive: true });
@@ -98,7 +98,7 @@ describe('webview answers outside Electron (#484)', () => {
         return root;
     };
 
-    it('answers the page with its bootstrap, files inside the roots, and 404 for the rest, with Electron\'s headers', () => {
+    it('answers the page with its bootstrap, files inside the roots, and 404 for the rest, with the registry\'s headers', () => {
         const root = setUp();
         const page = webviewHttpAnswer('GET', `codexr-webview://${ID}/index.html?v=1`, WINDOWS);
         assert.equal(page.status, 200);

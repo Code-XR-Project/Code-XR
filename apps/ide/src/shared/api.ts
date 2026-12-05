@@ -6,13 +6,13 @@ import type { FileFunctionMetrics, FunctionMetricsSnapshot } from './problems.ts
 /**
  * The contract between the renderer and the rest of the IDE.
  *
- * The renderer never touches Node or Electron directly: everything it can do
- * is listed here, exposed by the preload script as `window.codexr`, and served
+ * The renderer never touches Node or the desktop host directly: everything it
+ * can do is listed here, exposed by the bridge script as `window.codexr`, and served
  * by an allow-listed IPC handler in the main process. Adding a capability means
  * adding it to all three places (this file, `IPC_CHANNELS`, the handler).
  *
- * This module is shared by main, preload and renderer, so it must stay free of
- * any Node, Electron or DOM import.
+ * This module is shared by main, bridge and renderer, so it must stay free of
+ * any Node or DOM import.
  */
 
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentsApi } from './agents.ts';
@@ -699,7 +699,7 @@ export interface SettingsReport extends SettingsSnapshot {
 }
 
 /**
- * Every IPC channel the main process answers. The preload may only invoke
+ * Every IPC channel the main process answers. The bridge may only invoke
  * these, and the main process registers a handler for exactly these.
  */
 export const IPC_CHANNELS = {

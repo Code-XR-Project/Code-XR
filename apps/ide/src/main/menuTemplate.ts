@@ -4,8 +4,8 @@ import type { MenuToggles } from '../shared/settings.ts';
 import { getLocale, t, type MessageKey } from '../shared/i18n/i18n.ts';
 
 /**
- * The application menu's template, without Electron (only its types), so it
- * is unit-tested in Node. `src/main/menu.ts` gives it the items that act
+ * The application menu's template, as plain data (only the host's types), so
+ * it is unit-tested in Node. `src/main/menu.ts` gives it the items that act
  * (`command` runs a renderer command with its accelerator; `recent` and
  * `help` act in the main process) and installs the result.
  */
@@ -23,9 +23,10 @@ export interface MenuTemplateOptions {
 type MenuRole = NonNullable<MenuItemConstructorOptions['role']>;
 
 /**
- * CI13 (#405): an item Electron draws for a role (Undo, Zoom In, Quit...). In
- * English it keeps Electron's own label; in another language it carries the
- * catalogue's, since Electron names its roles in English whatever the language.
+ * CI13 (#405): an item the native menu draws for a role (Undo, Zoom In,
+ * Quit...). In English it keeps the core's own label (menu.rs `role_label`);
+ * in another language it carries the catalogue's, since the core names its
+ * roles in English whatever the language.
  */
 function role(name: MenuRole, label: MessageKey): MenuItemConstructorOptions {
     return getLocale() === 'en' ? { role: name } : { role: name, label: t(label) };
@@ -125,7 +126,7 @@ export function menuTemplate(options: MenuTemplateOptions): MenuItemConstructorO
 }
 
 /**
- * CI10 (#402): the Edit menu. The clipboard and undo items keep Electron's
+ * CI10 (#402): the Edit menu. The clipboard and undo items keep the native
  * roles (what `{ role: 'editMenu' }` gave, on macOS too: Paste and Match
  * Style and Speech), then Find, Replace, Find in Files and the comment
  * toggles, which the renderer routes to the editor (or the terminal's find).

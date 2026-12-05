@@ -8,10 +8,9 @@
  * licences, the offline browser harnesses use): the IDE turns on the core's
  * local libraries at start-up (coreRuntime.ts), so the analysis server
  * rewrites the pinned URLs of the pages it sends to this machine and serves
- * them itself, on both shells. The Electron scene view also still answers any
- * CDN URL left from its own session and refuses every other request that
- * leaves the machine: the project rule is no network access without consent,
- * and a scene must not depend on a CDN being up.
+ * them itself. The scene view may navigate only to its own server: the
+ * project rule is no network access without consent, and a scene must not
+ * depend on a CDN being up.
  *
  * The table lives in the shared core (localSceneLibraries.ts). Packaging (#20)
  * has to ship that folder with the IDE.

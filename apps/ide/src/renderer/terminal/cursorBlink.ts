@@ -3,8 +3,8 @@
  * animation (`1s step-end infinite`). The animation looks like two changes a
  * second, but both Chromium and WebKit tick an infinite CSS animation every
  * frame while it runs, so a focused, idle terminal kept the renderer painting:
- * it was the whole idle CPU of the IDE (Electron 4.6 % -> 0.6 %, Tauri on
- * WebKitGTK 11.8 % -> 5.9 %, measured with scripts/bench.mjs).
+ * it was the whole idle CPU of the IDE (Chromium 4.6 % -> 0.6 %, WebKitGTK
+ * 11.8 % -> 5.9 %, measured with scripts/bench.mjs).
  *
  * The look is the animation's: visible for the first half second, hidden for
  * the second, restarting visible whenever the cursor's row is drawn again (a

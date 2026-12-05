@@ -707,7 +707,7 @@ export function createExplorer(
     };
 }
 
-/** The message of an IPC rejection, without Electron's "Error invoking remote method" prefix. */
+/** The message of an IPC rejection, without the bridge's "Error invoking remote method" prefix. */
 function errorText(error: unknown): string {
     return String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }

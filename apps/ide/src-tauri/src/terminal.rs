@@ -84,10 +84,7 @@ pub fn dimension(value: &Value) -> Option<u16> {
 
 /// Variables the IDE's own processes carry that a shell must not inherit.
 fn is_stripped(key: &str) -> bool {
-    matches!(
-        key.to_ascii_uppercase().as_str(),
-        "ELECTRON_RUN_AS_NODE" | "ELECTRON_NO_ATTACH_CONSOLE" | "ELECTRON_ENABLE_LOGGING" | "CODEXR_IDE_DEV_SERVER_URL" | "NODE_OPTIONS"
-    )
+    key.eq_ignore_ascii_case("NODE_OPTIONS")
 }
 
 /// The environment a shell starts with: `env` minus the IDE's own switches (and `unset`, the
@@ -126,7 +123,7 @@ const MAX_OPENING: usize = 256;
 /// terminal nobody shows is never answered: a program started for the sidecar (an
 /// agent's login, a task) hung before its first line (#489, the smoke run's
 /// program-input check on windows-latest, whose output was the question alone).
-/// node-pty, under Electron, does not ask for that flag. The core answers the opening
+/// node-pty does not ask for that flag. The core answers the opening
 /// question itself, top left (where a new pseudo console without the flag starts), and
 /// keeps it from the renderer, so it is answered exactly once whoever shows the terminal.
 /// Newer pseudo consoles send mode requests first (win32-input-mode, focus events):
@@ -466,12 +463,12 @@ mod tests {
 
     #[test]
     fn drops_the_ide_switches_and_announces_the_terminal() {
-        let env = vec![("PATH".to_string(), "/bin".to_string()), ("NODE_OPTIONS".into(), "--x".into()), ("electron_run_as_node".into(), "1".into()), ("TERM".into(), "dumb".into()), ("WEBKIT_DISABLE_DMABUF_RENDERER".into(), "1".into())];
+        let env = vec![("PATH".to_string(), "/bin".to_string()), ("NODE_OPTIONS".into(), "--x".into()), ("node_options".into(), "--y".into()), ("TERM".into(), "dumb".into()), ("WEBKIT_DISABLE_DMABUF_RENDERER".into(), "1".into())];
         let result = terminal_environment(env.into_iter(), &["WEBKIT_DISABLE_DMABUF_RENDERER"]);
         let get = |key: &str| result.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         assert_eq!(get("PATH"), Some("/bin"));
         assert_eq!(get("NODE_OPTIONS"), None);
-        assert_eq!(get("electron_run_as_node"), None);
+        assert_eq!(get("node_options"), None);
         assert_eq!(get("WEBKIT_DISABLE_DMABUF_RENDERER"), None);
         assert_eq!(get("TERM"), Some("xterm-256color"));
         assert_eq!(get("TERM_PROGRAM"), Some("codexr"));

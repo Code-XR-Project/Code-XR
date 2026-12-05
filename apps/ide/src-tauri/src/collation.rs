@@ -6,7 +6,7 @@
 //! tailoring applies (`ñ` after `n` in Spanish, `å` after `z` in Swedish).
 //!
 //! The locale is the one V8's `Intl` uses by default, which is ICU's default
-//! locale. Measured on Electron 45 under Linux, it follows `LC_ALL`, then
+//! locale. Measured with V8's ICU under Linux, it follows `LC_ALL`, then
 //! `LC_MESSAGES`, then `LANG` (not `LANGUAGE`, and not the app's display
 //! language), and `C`/`POSIX` give `en-US`; ICU reads the same variables on
 //! macOS, and asks `GetUserDefaultLocaleName` on Windows.

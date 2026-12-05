@@ -21,7 +21,7 @@ import { engineSupported, summarizeContributions } from './manifest.ts';
  *
  * It answers "does the code start, and what API does it miss at start-up",
  * not "does every feature work": a feature behind a command or a language
- * request may still reach an unimplemented API later. No Electron import:
+ * request may still reach an unimplemented API later. No host import:
  * `scripts/extensionCompat.mjs` runs it under Node.
  */
 

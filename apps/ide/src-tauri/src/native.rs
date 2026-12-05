@@ -92,7 +92,7 @@ pub struct Native {
 }
 
 /// The IDE's profile folder, as the sidecar computes it (tauriHost.ts `getPath('userData')`):
-/// `CODEXR_USER_DATA`, else the same folder as Electron's until the R10 migration.
+/// `CODEXR_USER_DATA`, else `<config dir>/code-xr-ide`.
 pub fn user_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("CODEXR_USER_DATA").filter(|dir| !dir.is_empty()) {
         return PathBuf::from(dir);
@@ -123,8 +123,8 @@ fn arg(args: &[Value], index: usize) -> &Value {
 }
 
 impl Native {
-    /// `bench`: a benchmark run records no recent folder, as on Electron. `smoke`: nor does a
-    /// smoke run, whose terminal profiles are in memory too (Electron's `memoryStore`, #489).
+    /// `bench`: a benchmark run records no recent folder. `smoke`: nor does a smoke run,
+    /// whose terminal profiles are in memory too (#489).
     pub fn new(app: AppHandle, unset: Vec<&'static str>, bench: bool, smoke: bool) -> Self {
         let events = app.clone();
         let sink = Arc::new(move |owner: Option<&str>, notify: bool, event: Event| {

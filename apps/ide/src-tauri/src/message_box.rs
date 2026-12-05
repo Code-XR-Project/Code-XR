@@ -1,30 +1,30 @@
-//! Electron's `dialog.showMessageBox` on Tauri (#487): any number of buttons,
-//! the default and cancel buttons, and the checkbox, drawn by the same native
-//! dialog Electron uses on each OS.
+//! The message box (#487, `dialog.message`): any number of buttons, the
+//! default and cancel buttons, and the checkbox, drawn by each OS's native
+//! dialog.
 //!
 //! plugin-dialog (rfd) stops at three buttons with fixed roles (Ok / Ok-Cancel
 //! / Yes-No-Cancel), reorders them by platform convention and has no checkbox,
 //! so the index it answers is not always the button's place in the list. The
 //! IDE asks for more than three (an extension's `showInformationMessage` with
 //! items, the screen picker, the extension host's crash dialog), so this is a
-//! port of Electron's own message boxes instead:
+//! drawn with the native APIs directly instead:
 //!
-//! - Linux: a `GtkMessageDialog` (Electron's message_box_gtk.cc), one button
+//! - Linux: a `GtkMessageDialog`, one button
 //!   per label in order, response id = index.
-//! - Windows: `TaskDialogIndirect` (Electron's message_box_win.cc with `noLink`),
+//! - Windows: `TaskDialogIndirect`,
 //!   push buttons in order, the checkbox as the verification text.
-//! - macOS: an `NSAlert` (Electron's message_box_mac.mm), buttons in order,
+//! - macOS: an `NSAlert`, buttons in order,
 //!   Return on the default button and Escape on the cancel button, the checkbox
 //!   as the suppression button.
 //!
 //! Every path answers `{ response, checkboxChecked }` with `response` the
 //! index in `buttons`: closing the dialog (Escape, the window's close button)
-//! answers `cancelId`, as Electron does.
+//! answers `cancelId`.
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Window};
 
-/// The icon of the dialog, Electron's `type`.
+/// The icon of the dialog (the request's `type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     None,
@@ -41,7 +41,7 @@ pub struct MessageBox {
     pub title: String,
     pub message: String,
     pub detail: Option<String>,
-    /// Never empty: an empty list is Electron's single "OK".
+    /// Never empty: an empty list is a single "OK".
     pub buttons: Vec<String>,
     /// The button Return presses, if any.
     pub default_id: Option<usize>,
@@ -69,7 +69,7 @@ fn index(params: &Value, key: &str) -> Option<usize> {
 }
 
 impl MessageBox {
-    /// Reads the request; `cancelId` and `defaultId` outside the buttons fall back as Electron's do.
+    /// Reads the request; `cancelId` and `defaultId` outside the buttons fall back as messageBox.ts documents.
     pub fn from_params(params: &Value) -> Result<Self, String> {
         let message = params.get("message").and_then(Value::as_str).ok_or("missing message")?.to_string();
         let mut buttons: Vec<String> = params.get("buttons").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
@@ -203,7 +203,7 @@ mod platform {
 
     use super::{Answer, Kind, MessageBox};
 
-    /// Button ids start here, as in Electron (IDCANCEL is 2, so no button can be read as Cancel).
+    /// Button ids start here (IDCANCEL is 2, so no button can be read as Cancel).
     const ID_START: i32 = 100;
 
     type TaskDialogIndirectFn = unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut BOOL) -> HRESULT;
@@ -246,7 +246,7 @@ mod platform {
         let buttons: Vec<TASKDIALOG_BUTTON> = labels.iter().enumerate().map(|(index, label)| TASKDIALOG_BUTTON { nButtonID: ID_START + index as i32, pszButtonText: label.as_ptr() }).collect();
         let checkbox = spec.checkbox.as_deref().map(wide);
         let mut config = TASKDIALOGCONFIG { cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32, hwndParent: owner, ..Default::default() };
-        // Electron allows Escape and the close button whenever there is a cancel button, which there always is here.
+        // Escape and the close button are allowed whenever there is a cancel button, which there always is here.
         config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
         if spec.checked {
             config.dwFlags |= TDF_VERIFICATION_FLAG_CHECKED;
@@ -313,7 +313,7 @@ mod platform {
         });
         for (index, label) in spec.buttons.iter().enumerate() {
             let button = alert.addButtonWithTitle(&NSString::from_str(label));
-            // As Electron: Return presses the default button, Escape the cancel one, and no other
+            // Return presses the default button, Escape the cancel one, and no other
             // (NSAlert gives the first button Return and a "Cancel" button Escape on its own).
             let key = if Some(index) == spec.default_id {
                 "\r"
@@ -331,7 +331,7 @@ mod platform {
                 check.setState(if spec.checked { NSControlStateValueOn } else { NSControlStateValueOff });
             }
         }
-        // App-modal (Electron uses a sheet when given a parent window; a sheet would need the
+        // App-modal (a sheet on the parent window would need the
         // answer through a completion block, while the sidecar waits on this request anyway).
         let pressed = alert.runModal() - NSAlertFirstButtonReturn;
         let checked = alert.suppressionButton().map(|check| check.state() == NSControlStateValueOn).unwrap_or(spec.checked);

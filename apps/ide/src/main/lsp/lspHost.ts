@@ -14,7 +14,7 @@ import { findPythonServer, typescriptServerCommand, type ServerCommand } from '.
 import { clientUriToWorkspacePath, mapServerUris, toClientUri, toServerUri, type WorkspaceRoots } from './lspUri.ts';
 
 /**
- * Wires the language client (#21) into Electron: one set of servers per
+ * Wires the language client (#21) into the IDE: one set of servers per
  * window, for the folder it has open, started on the first document of their
  * language and stopped when the folder changes, the page reloads, the window
  * closes or the IDE quits. The logic it wires (URI mapping, request checks,

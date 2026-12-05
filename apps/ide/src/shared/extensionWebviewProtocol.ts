@@ -11,7 +11,7 @@
  * `localResourceRoots` only. Messages go through `postMessage` between the
  * frame and the workbench, then over IPC to the host.
  *
- * Shared by main, the host and the renderer: no Node, Electron or DOM import.
+ * Shared by main, the host and the renderer: no Node or DOM import.
  */
 
 import type { ExtensionId } from './extensions.ts';
@@ -25,8 +25,8 @@ export function isWebviewId(value: unknown): value is string {
 
 /**
  * #484: how webview origins are spelt. `scheme` is `codexr-webview://<id>`
- * (Electron everywhere, Tauri on Linux and macOS, where the core answers the
- * scheme). `loopback` is `http://<id>.localhost:<port>` (Tauri on Windows:
+ * (Linux and macOS, where the core answers the scheme). `loopback` is
+ * `http://<id>.localhost:<port>` (Windows:
  * WebView2 reaches every custom scheme as one `http://<scheme>.localhost`
  * origin, so the sidecar serves webviews on a loopback port instead, one
  * host name, so one origin, per webview).

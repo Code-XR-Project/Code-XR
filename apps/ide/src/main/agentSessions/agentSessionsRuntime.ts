@@ -25,7 +25,7 @@ import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { FileMetrics } from '../agents/tools/analysisQueries.ts';
 
 /**
- * AF1: builds the agent-first chat service and wires it into Electron: the
+ * AF1: builds the agent-first chat service and wires it into the desktop host: the
  * user-data folders, the window of each call (`WindowPort`), workspace trust,
  * the integrated terminal for terminal logins, and the end of windows and of
  * the app. The smoke run keeps its data in a throwaway folder and may not
@@ -106,7 +106,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         platform: process.platform,
         execPath: process.execPath,
         builtinProfiles: () => options.profiles.list(),
-        // #312: the IDE's own local-model agent, run like the Code-XR MCP server (ELECTRON_RUN_AS_NODE).
+        // #312: the IDE's own local-model agent, run like the Code-XR MCP server (the IDE's own Node).
         localAgentScript: path.join(app.getAppPath(), 'out', 'localAgent', 'index.cjs'),
         // #313: local models' keys (most need none) in the OS secret store, beside the chats.
         localKeys: new KeyVault(path.join(dir, 'local-model-keys.json'), safeStorageCipher()),

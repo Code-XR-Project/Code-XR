@@ -451,7 +451,7 @@ impl Searches {
 
     /// Starts a search in the background; `send` delivers an event to the window.
     pub fn start(self: &Arc<Self>, window: &str, workspace: Arc<Workspace>, search_id: &Value, query: &Value, send: impl Fn(&str, Value) + Send + 'static) {
-        // As on Electron, a malformed id or query starts nothing and answers nothing.
+        // A malformed id or query starts nothing and answers nothing.
         let (Ok(search_id), Ok(query)) = (parse_search_id(search_id), parse_query(query)) else { return };
         let _ = self.cancel(window, &Value::Null);
         let compiled = match compile(&query) {

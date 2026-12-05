@@ -1,5 +1,5 @@
-//! Extensions' webviews (#484, R6 of epic #477): the Tauri side of Electron's
-//! `codexr-webview://` protocol (src/main/extensions/webviewServer.ts).
+//! Extensions' webviews (#484, R6 of epic #477): the `codexr-webview://`
+//! protocol (src/main/extensions/webviewRegistry.ts decides the answers).
 //!
 //! Each webview of a VS Code extension is a sandboxed `<iframe>` of the
 //! workbench on an origin of its own, so it never reaches `window.codexr`,
@@ -10,8 +10,8 @@
 //! requests:
 //!
 //! - Linux (WebKitGTK) and macOS (WKWebView): the core registers the scheme
-//!   `codexr-webview`; a webview's origin is `codexr-webview://<id>`, as on
-//!   Electron, and each request is forwarded to the sidecar
+//!   `codexr-webview`; a webview's origin is `codexr-webview://<id>`,
+//!   and each request is forwarded to the sidecar
 //!   (`webview.resolve`), which answers the page, or a file this core reads.
 //! - Windows (WebView2): a custom scheme is reached as the single origin
 //!   `http://codexr-webview.localhost`, so it cannot give each webview its
@@ -44,7 +44,6 @@ pub fn is_webview_id(value: &str) -> bool {
 
 /// Whether a frame of an app window may navigate to `url`: a webview page on
 /// either spelling of its origin, or the blank pages a new frame starts on.
-/// Electron allows the same for the workbench's child frames (hardening.ts).
 pub fn is_webview_frame_url(url: &Url) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return false;

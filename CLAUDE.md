@@ -43,7 +43,7 @@ Since 2026-11-25 this is an **npm-workspaces monorepo** (details: `docs/monorepo
 |---|---|
 | `npm run compile` / `npm run watch` | webpack build → `dist/` (also copies the Python backend; `templates/` and `examples/` ship from the package root, not from `dist/`) |
 | `npm run typecheck` / `npm run lint` | tsc --noEmit / ESLint over `src/`, `test/`, `scripts/`, the standalone `templates/` runtimes and the config files |
-| `npm test` | **Default gate**: typecheck + lint + compile-tests + unit tests of the extension, then typecheck + lint + unit tests of the IDE |
+| `npm test` | **Default gate**: typecheck + lint + compile-tests + unit tests of the extension, then the legacy-shell gate + typecheck + lint + unit tests of the IDE |
 | `npm run ide:dev` / `ide:smoke` | IDE rebuilt and restarted on every change / build the IDE (bundles + Rust core, needs the Rust toolchain) and launch it hidden to check the security baseline from inside the real window |
 | `npm run test:unit` | Node native runner over `test/**/*.test.cjs` (not Mocha) |
 | `npm run test:python` (= `test:backend`) / `test:analysis` / `test:all` | Python suites in `backend/tests` / per-language end-to-end metrics / everything |

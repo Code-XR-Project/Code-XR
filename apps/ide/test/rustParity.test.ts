@@ -12,9 +12,9 @@ import { listWorkspaceFiles } from '../src/main/workspace/fileIndex.ts';
 import { NATURAL_SORT_OPTIONS, Workspace } from '../src/main/workspace/workspace.ts';
 
 /**
- * #496: the Tauri build answers the workspace channels in Rust (src-tauri),
- * the Electron build in TypeScript (src/main), and both must give the same
- * answers. This test runs the TypeScript implementation on the inputs below
+ * #496: the workspace channels are answered in Rust (src-tauri), and the
+ * same rules also live in TypeScript (src/main), used by the main-process
+ * services; both must give the same answers. This test runs the TypeScript implementation on the inputs below
  * and checks the expected outputs committed in test/fixtures/rust-parity/;
  * the Rust tests (src-tauri/src/parity.rs) run the Rust implementation on the
  * same files. A change to either side, or to the inputs, fails one of the two.
@@ -24,7 +24,7 @@ import { NATURAL_SORT_OPTIONS, Workspace } from '../src/main/workspace/workspace
  * then run `cargo test` in src-tauri.
  *
  * Kept out of the fixtures on purpose: patterns whose meaning depends on the
- * V8 version (duplicate named groups and `(?i:)` modifiers, which Electron 45
+ * V8 version (duplicate named groups and `(?i:)` modifiers, which Node 24
  * accepts and older Node rejects).
  */
 

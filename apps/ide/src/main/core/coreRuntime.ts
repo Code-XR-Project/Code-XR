@@ -19,8 +19,8 @@ import { setFolderChangeListener } from '../workspace/workspaceWindows.ts';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 
 /**
- * Starts the extension's core inside the IDE (#15): registers the Electron
- * host, then the services built on the core. Everything the core reports is
+ * Starts the extension's core inside the IDE (#15): registers the IDE's
+ * host (ideHost.ts), then the services built on the core. Everything the core reports is
  * broadcast to every window; each view keeps what concerns it.
  */
 export interface CoreServices {

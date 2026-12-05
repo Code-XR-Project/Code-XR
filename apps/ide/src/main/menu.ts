@@ -116,8 +116,8 @@ function acceleratorFor(id: string): string | undefined {
  * (built-in or the user's). The menu listens for the keys of the commands it
  * owns (`isMenuOwned`); any other key is only shown, the workbench's handler
  * runs it (on macOS the page still gets it first and handles it). A checkbox
- * is drawn again from the settings after the click: Electron flips it at
- * once, but only the setting says what it is.
+ * is drawn again from the settings after the click: the native menu flips
+ * it at once, but only the setting says what it is.
  */
 function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
     const accelerator = acceleratorFor(id);

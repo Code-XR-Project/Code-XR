@@ -1,8 +1,7 @@
 /**
- * Electron's `dialog.showMessageBox` options as the Rust core's message box
- * takes them (#487, src-tauri/src/message_box.rs). Pure, so it is unit-tested.
+ * `dialog.showMessageBox` options as the Rust core's message box takes them (#487, src-tauri/src/message_box.rs). Pure, so it is unit-tested.
  *
- * The defaults are Electron's own (lib/browser/api/dialog.ts): no buttons is
+ * The defaults (the ones the IDE's callers were written against): no buttons is
  * one "OK"; without `cancelId`, the first button labelled "Cancel" or "No"
  * (any case) cancels, else button 1 when `defaultId` is 0 and there is more
  * than one, else button 0; without `defaultId`, Return presses nothing in
@@ -58,7 +57,7 @@ export function messageBoxRequest(window: string | null, options: MessageBoxOpti
     };
 }
 
-/** The core's answer as Electron's `{ response, checkboxChecked }`; anything malformed is the cancel button. */
+/** The core's answer as `{ response, checkboxChecked }`; anything malformed is the cancel button. */
 export function messageBoxResult(request: MessageBoxRequest, answer: unknown): { response: number; checkboxChecked: boolean } {
     const { response, checkboxChecked } = (answer ?? {}) as { response?: unknown; checkboxChecked?: unknown };
     const valid = typeof response === 'number' && Number.isInteger(response) && response >= 0 && response < request.buttons.length;

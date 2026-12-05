@@ -256,7 +256,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         return core.analysis.setAutoStart(mode as AutoStartMode);
     });
     // #16: the one message an analysis page may send, from the scene view's
-    // own preload. It is not a `window.codexr` channel: the sender must be a
+    // own bridge (src/sceneBridge). It is not a `window.codexr` channel: the sender must be a
     // scene view's main frame, and the main process resolves and checks the
     // path before the window's renderer opens anything.
     ipcMain.on(SCENE_OPEN_IN_EDITOR_CHANNEL, (event, value) => {

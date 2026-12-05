@@ -12,7 +12,7 @@
  * whatever names a file outside the open folder, so the renderer never sees
  * an absolute path and the host never gets one it did not ask about.
  *
- * Shared by main, the host and the renderer: no Node, Electron or DOM import.
+ * Shared by main, the host and the renderer: no Node or DOM import.
  */
 
 import type { ExtensionId } from './extensions.ts';

@@ -9,8 +9,8 @@
  *   (src/sceneBridge, shared/sceneBridge.ts).
  * - The app's windows: `__codexrEvalReply`, answered through `codexr_ipc` on
  *   `WEBVIEW_EVAL_RESULT_CHANNEL` (src/bridge), which the sidecar takes before
- *   its handlers (tauriHost.ts `handleInvoke`). It is what Electron's
- *   `webContents.executeJavaScript` does for the smoke run and any other
+ *   its handlers (tauriHost.ts `handleInvoke`). It is how
+ *   `webContents.executeJavaScript` answers the smoke run and any other
  *   main-process caller.
  *
  * Pure; shared by the bridges, the sidecar and the tests.

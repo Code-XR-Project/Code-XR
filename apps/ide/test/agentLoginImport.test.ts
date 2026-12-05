@@ -130,17 +130,17 @@ async function waitFor(check: () => boolean | Promise<boolean>, what: string): P
 
 describe('agent sign-in (#297)', () => {
     it('runs the login program itself: the terminal-auth command, or the agent with the method\'s arguments', () => {
-        const launch = { command: '/ide/electron', args: ['/pkgs/adapter/dist/index.js'], env: { ELECTRON_RUN_AS_NODE: '1' } };
-        assert.deepEqual(loginProgram(launch, { command: '/ide/electron', args: ['/pkgs/adapter/dist/index.js', '--cli', 'auth', 'login'] }), { command: '/ide/electron', args: ['/pkgs/adapter/dist/index.js', '--cli', 'auth', 'login'] });
-        assert.deepEqual(loginProgram(launch, { args: ['--login'] }), { command: '/ide/electron', args: ['/pkgs/adapter/dist/index.js', '--login'] });
-        assert.deepEqual(loginProgram(launch, {}), { command: '/ide/electron', args: ['/pkgs/adapter/dist/index.js'] });
+        const launch = { command: '/ide/node', args: ['/pkgs/adapter/dist/index.js'], env: {} };
+        assert.deepEqual(loginProgram(launch, { command: '/ide/node', args: ['/pkgs/adapter/dist/index.js', '--cli', 'auth', 'login'] }), { command: '/ide/node', args: ['/pkgs/adapter/dist/index.js', '--cli', 'auth', 'login'] });
+        assert.deepEqual(loginProgram(launch, { args: ['--login'] }), { command: '/ide/node', args: ['/pkgs/adapter/dist/index.js', '--login'] });
+        assert.deepEqual(loginProgram(launch, {}), { command: '/ide/node', args: ['/pkgs/adapter/dist/index.js'] });
         // A cmd.exe launch cannot be handed to a terminal unchanged.
         assert.throws(() => loginProgram({ command: 'cmd.exe', args: ['/d', '/s', '/c', '"agent.cmd"'], env: {}, verbatimArguments: true }, { args: ['--login'] }), /yourself in a terminal/);
     });
 
     it('runs Claude Code\'s native CLI directly instead of the adapter script (#297, Windows console)', async () => {
         const adapter = '/pk/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js';
-        const hint = { command: '/ide/electron', args: [adapter, '--cli', 'auth', 'login', '--claudeai', '--hide-claude-auth'] };
+        const hint = { command: '/ide/node', args: [adapter, '--cli', 'auth', 'login', '--claudeai', '--hide-claude-auth'] };
         const linuxCli = '/pk/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude';
         const files = (...list: string[]) => async (file: string) => list.includes(file);
         assert.deepEqual(
@@ -159,7 +159,7 @@ describe('agent sign-in (#297)', () => {
         );
         // Not found, or not an adapter --cli hint: unchanged.
         assert.deepEqual(await nativeLoginProgram(hint, { platform: 'linux', arch: 'x64', env: {}, exists: files() }), hint);
-        const other = { command: '/ide/electron', args: [adapter, '--login'] };
+        const other = { command: '/ide/node', args: [adapter, '--login'] };
         assert.deepEqual(await nativeLoginProgram(other, { platform: 'linux', arch: 'x64', env: {}, exists: files(linuxCli) }), other);
         const binary = { command: '/usr/bin/agent', args: ['--cli', 'login'] };
         assert.deepEqual(await nativeLoginProgram(binary, { platform: 'linux', arch: 'x64', env: {}, exists: files(linuxCli) }), binary);

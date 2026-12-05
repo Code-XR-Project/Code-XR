@@ -22,7 +22,7 @@ import {
  * `storageDir` (outside every project); the review base of each chat is
  * persisted in `bases`. A project whose checkpoints are off (too many files, a
  * timeout, no git) degrades to "no checkpoint": `beforePrompt` returns null and
- * `pending` reports the reason. No Electron, so it is unit-tested on temp
+ * `pending` reports the reason. No host, so it is unit-tested on temp
  * folders.
  */
 
