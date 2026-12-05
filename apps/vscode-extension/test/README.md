@@ -6,6 +6,7 @@ This folder contains the local validation suite for CodeXR.
 
 Every `*.test.cjs` below `test/` is collected by `npm run test:unit`, except under `test/runners/`, which the collector skips on purpose.
 
+- `test/agent_prompts`: the host-neutral agent prompt templates of the core (`core/agent-prompts`), shared with the Code-XR IDE (#514).
 - `test/analysis`: the largest group: browser runtimes (tables, charts, mapping UI, modes, dependency graph, historical comparison, project evolution, collaboration), parsers, export, Git services, watchers.
 - `test/baseline`: the feature baseline of the cleanup epic (#26): a snapshot of everything a user can see, invoke or rely on, and the register of the only removals the maintainer authorized. `node test/baseline/featureSurface.cjs --write` regenerates it and refuses to drop an unauthorized entry.
 - `test/collaboration`: collaborative XR sessions.

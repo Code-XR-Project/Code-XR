@@ -64,6 +64,7 @@
     "complexity.over30": 0,
     "reachability.unreachable": [
       "src/core/agent-flow/acpSessionEvents.ts",
+      "src/core/agent-prompts/hotspotPrompt.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
@@ -76,10 +77,10 @@
     }
   },
   "informational": {
-    "src.files": 363,
-    "src.lines": 60705,
-    "src.functions": 4325,
-    "src.unreachableLines": 499,
+    "src.files": 366,
+    "src.lines": 61606,
+    "src.functions": 4428,
+    "src.unreachableLines": 804,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -269,16 +270,16 @@
         "lines": 747
       },
       {
+        "file": "src/core/server/httpServer.ts",
+        "lines": 698
+      },
+      {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
         "lines": 685
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
         "lines": 679
-      },
-      {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 676
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
@@ -368,6 +369,13 @@
       "to": 3,
       "reason": "#431: core/claude-sessions is the IDE's shared core for Claude Code session continuity; the extension reaches it on v1.3.0 (claudeSessionCommands.ts), the ide branch has only the IDE consumer",
       "date": "2026-12-02"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 3,
+      "to": 4,
+      "reason": "#514: core/agent-prompts is the IDE's shared core for the Ask-agent prompt templates; the extension reaches it when its chat lands (#216), the ide branch has only the IDE consumer",
+      "date": "2026-12-05"
     }
   ]
 }

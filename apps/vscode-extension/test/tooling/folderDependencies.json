@@ -46,6 +46,9 @@
       "platform"
     ],
     "core/agent-flow": [],
+    "core/agent-prompts": [
+      "core/metrics"
+    ],
     "core/claude-sessions": [],
     "core/analysis": [
       "core/charts",
