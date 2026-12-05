@@ -396,6 +396,39 @@
 .af-worktree-confirm span { flex: 1 1 200px; }
 .af-worktree-error { margin: 0; padding: 6px 8px; border-left: 3px solid var(--crit); background: var(--editor); overflow-wrap: anywhere; }
 
+/* ---- Agent board (#530) ---------------------------------------------------- */
+.af-head-row { display: flex; gap: 6px; margin: 0 12px; }
+.af-head-row .af-mode-switch { flex: 1; margin: 0; }
+.af-board-button { flex: none; width: auto; margin: 0; }
+.af-board { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; height: 100%; overflow: auto; padding: 16px; background: var(--editor); color: var(--fg); }
+.af-board-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+.af-board-title { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
+.af-board-empty { margin: 0; }
+.af-board-empty[hidden], .af-board-grid[hidden] { display: none; }
+.af-board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.af-board-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
+.af-board-col-head { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+details.af-board-col > summary { cursor: pointer; list-style: none; }
+details.af-board-col > summary::-webkit-details-marker { display: none; }
+details.af-board-col > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.af-board-col-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-board-cards { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.af-board-none { padding: 4px 2px; }
+.af-board-card { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
+.af-board-card:hover { border-color: var(--line-strong); }
+.af-board-card:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.af-board-card[data-status='awaiting'] { border-left: 3px solid var(--warn); }
+.af-board-card[data-status='error'] { border-left: 3px solid var(--crit); }
+.af-board-card[data-status='running'] { border-left: 3px solid var(--accent); }
+.af-board-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.af-board-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-board-card.is-unread .af-board-card-title { font-weight: 600; }
+.af-board-card-sub { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-board-step { margin: 0; font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.af-board-step[data-kind='permission'] { color: var(--warn); font-family: var(--font-ui); }
+.af-board-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.af-board-card-actions .af-small-button { width: auto; margin: 0; }
+
 
 /* #298: importing an agent's earlier chats (appended block; the visual audit owns the rest). */
 .af-import-list {
