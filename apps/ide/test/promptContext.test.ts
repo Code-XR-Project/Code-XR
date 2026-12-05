@@ -13,7 +13,7 @@ import {
 import { buildPromptBlocks } from '../src/main/agentSessions/acpMapping.ts';
 import { expandLibraryCommand, gitDiff, ideContextSources, readPromptLibrary, resolveContext, type ContextSources } from '../src/main/agentSessions/promptContext.ts';
 import type { GitRunner } from '../src/main/git/gitRunner.ts';
-import { imageRejection, mergeSlashCommands, promptAttachmentsFor, thumbnailSize, type ComposerSnapshots } from '../src/renderer/agentFirst/chatModel.ts';
+import { capSnapshot, imageRejection, mergeSlashCommands, promptAttachmentsFor, thumbnailSize, type ComposerSnapshots } from '../src/renderer/agentFirst/chatModel.ts';
 import type { PromptCommandView } from '../src/shared/agentSession.ts';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-prompt-context-'));
@@ -202,6 +202,19 @@ describe('context resolvers (#522, main)', () => {
         const clean: GitRunner = () => Promise.resolve({ stdout: '', stderr: '', exitCode: 0 });
         assert.equal(await gitDiff(clean, '/p'), 'No uncommitted changes.');
     });
+
+    it('never answers the staged changes alone when diffing against HEAD fails (#537)', async () => {
+        const seen: string[][] = [];
+        const git: GitRunner = (_cwd, args) => {
+            seen.push([...args]);
+            if (args[0] === 'diff' && args.includes('HEAD')) {
+                return Promise.reject(new Error('stdout maxBuffer length exceeded'));
+            }
+            return Promise.resolve({ stdout: args[0] === 'diff' ? 'diff --git a/staged.ts b/staged.ts\n' : 'abc\n', stderr: '', exitCode: 0 });
+        };
+        await assert.rejects(gitDiff(git, '/p'), /maxBuffer/);
+        assert.equal(seen.some((args) => args.includes('--cached')), false);
+    });
 });
 
 describe('prompt library in the main process (#528)', () => {
@@ -267,6 +280,20 @@ describe('composer helpers (#522, #528, renderer)', () => {
             { kind: 'file', path: 'b.ts' },
             { kind: 'context', context: 'terminal', text: 'T' },
         ]);
+    });
+
+    it('caps a panel snapshot at the context budget, so a long Problems list does not make the message fail (#537)', () => {
+        const long = `${'e'.repeat(CONTEXT_BUDGET_CHARS)}TAIL`;
+        const big: ComposerSnapshots = { ...snapshots, problems: () => `HEAD${long}`, terminal: () => `HEAD${long}` };
+        const out = promptAttachmentsFor('@terminal @problems', [], big, prompts, []);
+        for (const item of out) {
+            assert.ok(item.kind === 'context' && (item.text?.length ?? 0) <= CONTEXT_BUDGET_CHARS);
+        }
+        assert.ok(capSnapshot('terminal', `HEAD${long}`).endsWith('TAIL'));
+        assert.ok(capSnapshot('problems', `HEAD${long}`).startsWith('HEAD'));
+        assert.equal(capSnapshot('problems', 'short'), 'short');
+        const inline = promptAttachmentsFor('/tidy', [], big, prompts, []).find((item) => item.kind === 'context');
+        assert.ok(inline?.kind === 'context' && (inline.text?.length ?? 0) <= CONTEXT_BUDGET_CHARS);
     });
 
     it('sends a library command the snapshots its placeholders need, inline', () => {

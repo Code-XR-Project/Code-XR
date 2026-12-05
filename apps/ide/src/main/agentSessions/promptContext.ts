@@ -68,10 +68,14 @@ export function ideContextSources(analysisDir: (root: string) => string | null, 
 /** `git diff HEAD` plus the names of untracked files; a repository without commits diffs the index. */
 export async function gitDiff(git: GitRunner, cwd: string): Promise<string> {
     const flags = ['--no-ext-diff', '--no-textconv', '--no-color'];
+    // #537: only a repository without commits diffs the index. A `diff HEAD` that fails for
+    // another reason (a timeout, a diff past the runner's output cap) says so, instead of
+    // quietly sending the staged changes alone, or claiming there is no repository.
+    const hasHead = await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => true, () => false);
     let diff: string;
-    try {
+    if (hasHead) {
         diff = (await git(cwd, ['diff', ...flags, 'HEAD', '--'])).stdout;
-    } catch {
+    } else {
         try {
             diff = (await git(cwd, ['diff', ...flags, '--cached', '--'])).stdout;
         } catch {
