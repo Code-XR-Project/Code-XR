@@ -19,8 +19,7 @@
  * answers the core's `codexr-webview` scheme, or a loopback port on Windows.
  *
  * What Tauri cannot do yet degrades with one logged "not yet on Tauri (Rn)"
- * line and never throws at import or start-up: menus and the About box (R9), the screen picker, webview permission
- * handlers and dialogs with more than three buttons (R9).
+ * line and never throws at import or start-up.
  *
  * Importing this module has no side effect: the entry (index.ts) connects
  * it to the core with `attachCore`.
@@ -32,6 +31,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RpcPeer } from './rpc.ts';
 import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
+import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './messageBox.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
 
 export const DESKTOP_SHELL: 'electron' | 'tauri' = 'tauri';
@@ -612,17 +612,6 @@ interface SaveDialogOptions {
     readonly filters?: readonly FileFilter[];
 }
 
-interface MessageBoxOptions {
-    readonly type?: string;
-    readonly buttons?: readonly string[];
-    readonly defaultId?: number;
-    readonly cancelId?: number;
-    readonly title?: string;
-    readonly message: string;
-    readonly detail?: string;
-    readonly checkboxLabel?: string;
-}
-
 /** Electron's dialog calls take an optional parent window first. */
 function splitParent<T>(first: unknown, second: T | undefined): { window: string | null; options: T } {
     if (first instanceof TauriBrowserWindow) {
@@ -656,28 +645,14 @@ export const dialog = {
         });
         return typeof picked === 'string' && picked ? { canceled: false, filePath: picked } : { canceled: true, filePath: '' };
     },
+    /** #487: the OS's own message box, any number of buttons, with Electron's defaults (messageBox.ts). */
     async showMessageBox(first: unknown, second?: MessageBoxOptions): Promise<{ response: number; checkboxChecked: boolean }> {
         const { window, options } = splitParent(first, second);
-        const buttons = options.buttons && options.buttons.length > 0 ? [...options.buttons] : ['OK'];
-        const cancelId = options.cancelId ?? (buttons.length > 1 ? buttons.length - 1 : 0);
-        if (buttons.length > 3) {
-            notYetOnTauri('Native dialogs with more than three buttons', 'R9');
-            console.warn(`[code-xr-ide] Answered "${buttons[cancelId] ?? ''}" to: ${options.message}`);
-            return { response: cancelId, checkboxChecked: false };
-        }
-        const response = await hostRequest('dialog.message', {
-            window,
-            kind: options.type ?? 'none',
-            title: options.title ?? 'Code-XR',
-            message: options.message,
-            detail: options.detail ?? null,
-            buttons,
-            cancelId,
-        });
-        return { response: typeof response === 'number' ? response : cancelId, checkboxChecked: false };
+        const request = messageBoxRequest(window, options);
+        return messageBoxResult(request, await hostRequest('dialog.message', request));
     },
     showErrorBox(title: string, content: string): void {
-        void hostRequest('dialog.message', { window: null, kind: 'error', title, message: title, detail: content, buttons: ['OK'], cancelId: 0 }).catch(() => undefined);
+        void hostRequest('dialog.message', messageBoxRequest(null, { type: 'error', title, message: title, detail: content })).catch(() => undefined);
     },
 };
 

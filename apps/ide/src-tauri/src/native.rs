@@ -314,9 +314,9 @@ impl Native {
             .join(" ");
         let answer = crate::host::message_dialog(
             app,
-            &json!({ "window": parent, "kind": "question", "title": "Add terminal profile", "message": "Save this terminal profile?", "detail": format!("New terminals started from it will run:\n\n{command_line}"), "buttons": ["Save Profile", "Cancel"], "cancelId": 1 }),
+            &json!({ "window": parent, "kind": "question", "title": "Add terminal profile", "message": "Save this terminal profile?", "detail": format!("New terminals started from it will run:\n\n{command_line}"), "buttons": ["Save Profile", "Cancel"], "defaultId": 0, "cancelId": 1 }),
         )?;
-        if answer.as_u64() != Some(0) {
+        if answer.get("response").and_then(Value::as_u64) != Some(0) {
             return Ok(self.profiles.list());
         }
         eprintln!("[codexr-ide] Saved terminal profile {command_line}");

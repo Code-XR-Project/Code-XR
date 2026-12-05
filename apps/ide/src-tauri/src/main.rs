@@ -19,6 +19,7 @@ mod host;
 mod ignore_rules;
 mod jsregex;
 mod locale;
+mod message_box;
 mod native;
 #[cfg(test)]
 mod parity;
@@ -141,6 +142,7 @@ fn codexr_scene(webview: tauri::Webview, shell: State<'_, Arc<host::Shell>>, sid
 const DMABUF_SWITCH: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
 /// Whether this machine has a DRM render node WebKitGTK could share buffers through.
+#[cfg(any(target_os = "linux", test))]
 fn has_render_node(dri: &std::path::Path) -> bool {
     std::fs::read_dir(dri)
         .map(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with("renderD") && std::fs::File::open(entry.path()).is_ok()))

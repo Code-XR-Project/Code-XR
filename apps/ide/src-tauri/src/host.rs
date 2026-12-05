@@ -1,6 +1,6 @@
 //! What the sidecar asks of the desktop (`host.<op>` requests, #482): the
-//! Tauri side of src/sidecar/tauriHost.ts. Windows and webviews, dialogs
-//! (plugin-dialog), clipboard (plugin-clipboard-manager), opening links and
+//! Tauri side of src/sidecar/tauriHost.ts. Windows and webviews, file dialogs
+//! (plugin-dialog), message boxes (message_box.rs), clipboard (plugin-clipboard-manager), opening links and
 //! revealing files (plugin-opener), the trash (crate `trash`), the theme and
 //! one key in the OS keyring (crate `keyring`) for the secret store.
 
@@ -15,10 +15,11 @@ use tauri::image::Image;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, Window, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::assets;
+use crate::message_box::{self, MessageBox};
 use crate::native::Native;
 use crate::scene::{self, Scenes};
 use crate::sidecar::Sidecar;
@@ -435,37 +436,11 @@ fn save_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     Ok(dialog.blocking_save_file().and_then(path_value).unwrap_or(Value::Null))
 }
 
-/// Up to three buttons (plugin-dialog's limit; more is R9). Answers the index of the button pressed.
+/// Electron's showMessageBox (#487): any number of buttons, defaultId, cancelId and the
+/// checkbox, in the OS's own message box (message_box.rs). Answers `{ response, checkboxChecked }`.
 pub(crate) fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
-    let buttons: Vec<String> = params.get("buttons").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-    let cancel = params.get("cancelId").and_then(Value::as_u64).unwrap_or(0);
-    let kind = match str_param(params, "kind") {
-        Some("error") => MessageDialogKind::Error,
-        Some("warning") | Some("question") => MessageDialogKind::Warning,
-        _ => MessageDialogKind::Info,
-    };
-    let message = match str_param(params, "detail") {
-        Some(detail) if !detail.is_empty() => format!("{}\n\n{detail}", required(params, "message")?),
-        _ => required(params, "message")?.to_string(),
-    };
-    let choices = match buttons.as_slice() {
-        [] => MessageDialogButtons::Ok,
-        [ok] => MessageDialogButtons::OkCustom(ok.clone()),
-        [ok, cancel] => MessageDialogButtons::OkCancelCustom(ok.clone(), cancel.clone()),
-        [yes, no, cancel] => MessageDialogButtons::YesNoCancelCustom(yes.clone(), no.clone(), cancel.clone()),
-        _ => return Err("Dialogs with more than three buttons are not yet on Tauri (R9).".into()),
-    };
-    let mut dialog = app.dialog().message(message).title(str_param(params, "title").unwrap_or("Code-XR")).kind(kind).buttons(choices);
-    if let Some(window) = parent_dialog(app, params) {
-        dialog = dialog.parent(&window);
-    }
-    let index = match dialog.blocking_show_with_result() {
-        MessageDialogResult::Custom(label) => buttons.iter().position(|button| *button == label).map(|i| i as u64).unwrap_or(cancel),
-        MessageDialogResult::Ok | MessageDialogResult::Yes => 0,
-        MessageDialogResult::No => 1,
-        MessageDialogResult::Cancel => cancel,
-    };
-    Ok(Value::from(index))
+    let spec = MessageBox::from_params(params)?;
+    Ok(message_box::show(app, parent_dialog(app, params), spec)?.to_json())
 }
 
 /// The secret store's key: 32 random bytes kept in the OS keyring, created on first use.
