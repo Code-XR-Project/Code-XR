@@ -13,6 +13,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use tokio::sync::oneshot;
 use crate::host;
 
 type Pending = HashMap<u64, oneshot::Sender<Result<Value, String>>>;
+type Job = Box<dyn FnOnce() + Send>;
 
 /// Events for each webview: delivered on the channel its page registered,
 /// or queued until it does (the page subscribes as it loads).
@@ -77,6 +79,8 @@ pub struct Sidecar {
     next_id: AtomicU64,
     alive: AtomicBool,
     exiting: AtomicBool,
+    /// The thread that runs the host requests of `host::runs_in_sequence`, started on first use.
+    sequence: Mutex<Option<mpsc::Sender<Job>>>,
     pub events: Events,
 }
 
@@ -89,6 +93,7 @@ impl Sidecar {
             next_id: AtomicU64::new(1),
             alive: AtomicBool::new(false),
             exiting: AtomicBool::new(false),
+            sequence: Mutex::new(None),
             events: Events::new(),
         }
     }
@@ -271,6 +276,26 @@ impl Sidecar {
         }
     }
 
+    /// Runs `job` after every job queued before it, on the sequence thread (started here the first time).
+    fn run_in_sequence(&self, job: Job) {
+        let mut sequence = self.sequence.lock().unwrap();
+        let sender = sequence.get_or_insert_with(|| {
+            let (sender, receiver) = mpsc::channel::<Job>();
+            std::thread::spawn(move || {
+                for job in receiver {
+                    job();
+                }
+            });
+            sender
+        });
+        if let Err(mpsc::SendError(job)) = sender.send(job) {
+            // The thread is gone (a job panicked): start another one for this job and the next.
+            *sequence = None;
+            drop(sequence);
+            self.run_in_sequence(job);
+        }
+    }
+
     fn receive(self: &std::sync::Arc<Self>, app: &AppHandle, message: Value) {
         if let Some(method) = message.get("method").and_then(Value::as_str) {
             let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -303,6 +328,9 @@ impl Sidecar {
             if host::runs_in_order(method) {
                 // Never blocks (it only posts to the event loop), and must keep its order.
                 run();
+            } else if host::runs_in_sequence(method) {
+                // May block, and must keep its order: queued for the one thread that runs them.
+                self.run_in_sequence(Box::new(run));
             } else {
                 // Host operations may block (dialogs, creating a webview): each runs on its own thread.
                 std::thread::spawn(run);

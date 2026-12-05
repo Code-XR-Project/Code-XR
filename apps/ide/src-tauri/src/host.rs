@@ -144,6 +144,16 @@ pub fn runs_in_order(method: &str) -> bool {
     method == "host.scene.setBounds" || method == "host.workspace.set"
 }
 
+/// The host requests that may block (they wait for the event loop) but must still
+/// apply in the order they came: one after another on one thread of their own, never
+/// beside each other. The theme: the picker previews Dark then Light in a row, and two
+/// threads racing to `set_theme` left the window on whichever ran last (#489). The menu:
+/// the Keyboard Shortcuts recorder suspends the menu's keys and restores them a moment
+/// later, and a suspended menu set last kept the keys away from the menu.
+pub fn runs_in_sequence(method: &str) -> bool {
+    method == "host.theme.set" || method == "host.menu.set"
+}
+
 pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value) -> Result<Value, String> {
     let shell = app.state::<Arc<Shell>>().inner().clone();
     match op {
