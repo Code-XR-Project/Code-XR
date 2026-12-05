@@ -21,6 +21,8 @@ import {
     type ComposerSnapshots, type SlashSuggestion,
 } from './chatModel.ts';
 import { MAX_IMAGE_THUMBNAIL_CHARS } from '@codexr/core/agent-prompts/contextMentions';
+import { canOfferFork, forkRestoreCheckpoint } from '../../shared/sessionFork.ts';
+import { openForkPanel } from './forkPanel.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -51,6 +53,8 @@ export interface ChatViewDeps {
     previewRestore?(state: AgentSessionState, checkpointId: string): Promise<readonly string[]>;
     /** AF5: opens the review of the chat's pending changes. */
     openChanges?(state: AgentSessionState): void;
+    /** #531: forks the chat from one of the person's messages and opens the new chat (no action without it). */
+    forkChat?(state: AgentSessionState, messageId: string, options: { readonly worktree: boolean; readonly restore: boolean }): Promise<void>;
     /** AF9: lets the analysis add its line under a finished turn. */
     decorateTurn?(state: AgentSessionState, turnStart: number, footer: HTMLElement): void;
     /** #527: the Problems limits, for the regression chip under a turn (no chip without them). */
@@ -78,6 +82,7 @@ const ICONS = {
     stop: 'M7 7h10v10H7z',
     changes: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6',
     restore: 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5',
+    fork: 'M7 3v6a4 4 0 0 0 4 4h2a4 4 0 0 1 4 4v4M17 3v6M7 21v-8M5 5l2-2 2 2M15 5l2-2 2 2',
     copy: 'M8 8h11v12H8zM5 16V4h11',
     chevron: 'M9 6l6 6-6 6',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 4-4 5-12 6',
@@ -231,7 +236,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         el('p', { className: 'muted', text: t('chat.empty.text') }),
         starters,
     ]);
-    transcript.append(skeleton, loadErrorBox, empty);
+    // #531: "Forked from ..." at the top of a forked chat.
+    const forkNote = el('p', { className: 'af-fork-note muted', attrs: { hidden: '', 'data-testid': 'af-fork-note' } });
+    transcript.append(skeleton, loadErrorBox, forkNote, empty);
     let stickToBottom = true;
     // #510: when the reader scrolled up, new output raises this pill instead of arriving unseen.
     const newActivity = el('button', { className: 'af-new-activity', attrs: { type: 'button', hidden: '', title: t('chat.newActivityTitle'), 'data-testid': 'af-new-activity' } }, [
@@ -360,6 +367,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const grew = drawnItems !== null && drawnItems !== state.items;
         drawnItems = state.items;
         renderItems(state);
+        renderFork(state);
         markStreaming(state);
         renderPlan(state.plan);
         renderControls(state);
@@ -368,6 +376,15 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             transcript.scrollTop = transcript.scrollHeight;
         } else if (grew) {
             newActivity.hidden = false;
+        }
+    }
+
+    /** #531: the fork note, and "Fork from here" only on the messages main lists (rendered nodes are cached). */
+    function renderFork(current: AgentSessionState): void {
+        forkNote.hidden = !current.forkedFrom;
+        forkNote.textContent = current.forkedFrom ? t('chat.forkedFrom', { title: current.forkedFrom.title }) : '';
+        for (const button of transcript.querySelectorAll<HTMLButtonElement>('button[data-fork-id]')) {
+            button.hidden = !deps.forkChat || !canOfferFork(current, button.dataset['forkId'] ?? '');
         }
     }
 
@@ -445,6 +462,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                         }
                     });
                     actions.append(restore, confirmBox);
+                }
+                if (deps.forkChat) {
+                    actions.append(...forkAction(item.id));
                 }
                 const chips = item.attachments?.length
                     ? el('div', { className: 'chat-chips is-static' }, item.attachments.map((label) => el('span', { className: 'chat-chip', attrs: { title: label } }, [el('span', { className: 'chat-chip-label', text: label })])))
@@ -616,6 +636,28 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             ...(functions.length > 0 ? [el('ul', { className: 'af-metric-delta-files af-metric-delta-functions', attrs: { 'data-testid': 'af-metric-delta-functions' } }, functions.map((line) => el('li', { text: line })))] : []),
             ...(lines.length > 0 ? [el('ul', { className: 'af-metric-delta-files' }, lines.map((line) => el('li', { text: line })))] : []),
         ]);
+    }
+
+    /** #531: "Fork from here" and its inline box; `renderFork` shows the button only where it applies. */
+    function forkAction(messageId: string): HTMLElement[] {
+        const button = el('button', { className: 'af-link-button', attrs: { type: 'button', hidden: '', title: t('chat.forkTitle'), 'data-fork-id': messageId, 'data-testid': 'af-fork' } }, [icon(ICONS.fork), el('span', { text: t('chat.fork') })]);
+        const box = el('div', { className: 'af-restore-confirm', attrs: { hidden: '', role: 'group', 'aria-label': t('chat.forkGroup'), 'data-testid': 'af-fork-confirm' } });
+        button.addEventListener('click', () => {
+            const current = state;
+            if (!current || !deps.forkChat) {
+                return;
+            }
+            button.disabled = true;
+            void openForkPanel(box, { restoreCheckpoint: current.worktree ? null : forkRestoreCheckpoint(current.items, messageId) }, {
+                worktreeAvailable: () => deps.api.worktreeAvailability().then((availability) => availability.ok),
+                ...(deps.previewRestore ? { previewRestore: (checkpoint: string) => deps.previewRestore!(current, checkpoint) } : {}),
+                fork: (options) => deps.forkChat!(current, messageId, options),
+                onError: (error) => deps.onStatus(errorText(error)),
+            }).finally(() => {
+                button.disabled = false;
+            });
+        });
+        return [button, box];
     }
 
     /** AF6: lists what a restore would write, inline under the message, and restores on confirmation. */

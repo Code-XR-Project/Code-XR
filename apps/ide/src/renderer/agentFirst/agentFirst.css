@@ -320,6 +320,11 @@
 .af-restore-confirm p { margin: 0; }
 .af-restore-files { margin: 0; padding-left: 18px; max-height: 140px; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .af-restore-actions { display: flex; gap: 8px; }
+/* #531: Fork from here. */
+.af-fork-worktree { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); cursor: pointer; }
+.af-fork-worktree input { margin: 0; }
+.af-fork-note { margin: 0 0 8px; font-size: var(--fs-sm); }
+.af-fork-note[hidden] { display: none; }
 .af-metric-delta summary { cursor: pointer; color: var(--muted); }
 .af-metric-delta-label { font-weight: 600; color: var(--fg); }
 .af-metric-delta p { margin: 4px 0; }

@@ -183,6 +183,14 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 options.onStatus(written.length === 0 ? 'Nothing to restore.' : `Restored ${written.length} file${written.length === 1 ? '' : 's'}.`);
                 refreshChanges(state.id);
             },
+            // #531: the fork opens in a tab of its own; a restore changed the source chat's pending files.
+            forkChat: async (state, messageId, forkOptions) => {
+                const fork = await api.fork(state.id, messageId, forkOptions);
+                if (forkOptions.restore) {
+                    refreshChanges(state.id);
+                }
+                await openChat(fork.id);
+            },
             runInTerminal: options.runInTerminal,
             ...(options.metricThresholds ? { metricThresholds: options.metricThresholds } : {}),
             ...options.chatHooks,

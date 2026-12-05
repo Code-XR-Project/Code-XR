@@ -110,6 +110,14 @@ export function forkRestoreCheckpoint(items: readonly TranscriptItem[], messageI
     return next?.kind === 'user' ? (next.checkpoint ?? null) : null;
 }
 
+/**
+ * Whether the chat shows "Fork from here" on `messageId`: main listed it as
+ * forkable, nothing is running or waiting, and the chat can still continue.
+ */
+export function canOfferFork(state: { readonly forkable?: readonly string[]; readonly status: string; readonly historyPending?: boolean; readonly worktree?: { readonly removed?: boolean } }, messageId: string): boolean {
+    return !!state.forkable?.includes(messageId) && state.status !== 'running' && state.status !== 'awaiting' && !state.historyPending && !state.worktree?.removed;
+}
+
 /** A stored list of forkable messages, as it is once the agent is gone: only the latest message can still be forked (cursors die with the agent). */
 export function storedForkable(items: readonly TranscriptItem[], forkable: readonly string[] | undefined): readonly string[] | undefined {
     if (!Array.isArray(forkable)) {

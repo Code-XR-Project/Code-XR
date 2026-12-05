@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agent, methods, RequestError, type AgentContext } from '@agentclientprotocol/sdk';
 import { applySessionEvent, type AgentSessionMessage, type AgentSessionState, type TranscriptItem } from '../src/shared/agentSession.ts';
-import { applyCursorUpdate, forkRestoreCheckpoint, forkTargets, forkTitle, parseCursorUpdate, storedForkable, type StoredCursor } from '../src/shared/sessionFork.ts';
+import { applyCursorUpdate, canOfferFork, forkRestoreCheckpoint, forkTargets, forkTitle, parseCursorUpdate, storedForkable, type StoredCursor } from '../src/shared/sessionFork.ts';
 import { JsonKeyValueStore } from '../src/main/core/jsonStore.ts';
 import { AcpConnection } from '../src/main/agentSessions/acpConnection.ts';
 import { AgentCatalog } from '../src/main/agentSessions/agentCatalog.ts';
@@ -56,6 +56,18 @@ describe('Fork rules (#531)', () => {
         assert.equal(forkRestoreCheckpoint(items, 'u1'), 'cp2');
         assert.equal(forkRestoreCheckpoint(items, 'u3'), null);
         assert.equal(forkRestoreCheckpoint(items, 'nope'), null);
+    });
+
+    it('shows the action only on listed messages of a chat that is idle and can continue', () => {
+        const state = { forkable: ['u3'], status: 'idle' };
+        assert.equal(canOfferFork(state, 'u3'), true);
+        assert.equal(canOfferFork(state, 'u1'), false);
+        assert.equal(canOfferFork({ status: 'idle' }, 'u3'), false, 'unknown support hides it');
+        assert.equal(canOfferFork({ ...state, status: 'running' }, 'u3'), false);
+        assert.equal(canOfferFork({ ...state, status: 'awaiting' }, 'u3'), false);
+        assert.equal(canOfferFork({ ...state, status: 'error' }, 'u3'), true);
+        assert.equal(canOfferFork({ ...state, worktree: { removed: true } }, 'u3'), false);
+        assert.equal(canOfferFork({ ...state, historyPending: true }, 'u3'), false);
     });
 
     it('titles the fork and keeps only the latest message forkable once read from disk', () => {
