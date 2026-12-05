@@ -613,4 +613,16 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'settings.note.userOnly': 'Solo la configuración de usuario puede establecerlo: se aplica a todas las ventanas.',
     'settings.note.folderWins': 'Esta carpeta establece su propio valor, que es el que se aplica aquí.',
     'settings.note.userApplies': 'Se aplica tu configuración de usuario.',
+    // #514: "Preguntar al agente" por una función medida (la petición sigue en inglés: es para el agente).
+    'category.chat': 'Chat',
+    'askAgent.intent.refactor': 'Refactorizar para reducir la complejidad',
+    'askAgent.intent.explain': 'Explicar',
+    'askAgent.intent.tests': 'Añadir pruebas',
+    'askAgent.command': 'Preguntar al agente por el punto crítico principal: {action}',
+    'askAgent.menu': 'Preguntar al agente por esta función',
+    'askAgent.lens': 'Preguntar al agente',
+    'askAgent.lensTooltip': 'Redactar en el chat una petición para refactorizar \'{name}\' (la revisas antes de enviarla)',
+    'askAgent.drafted': 'Petición sobre \'{name}\' redactada en el chat: revísala y pulsa Enviar.',
+    'askAgent.noFunction': 'Code-XR no ha medido ninguna función aquí. Analiza el proyecto para medir sus funciones.',
+    'askAgent.noHotspot': 'Aún no hay puntos críticos: analiza el proyecto para medir sus funciones.',
 };

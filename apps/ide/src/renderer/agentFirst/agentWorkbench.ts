@@ -66,6 +66,12 @@ export interface AgentWorkbench {
     readonly sessions: SessionsView;
     openChat(sessionId: string): Promise<void>;
     newChat(agentRef?: string): Promise<void>;
+    /**
+     * #514: puts `text` in the composer of the active chat (the one on screen,
+     * else the last one shown that is still open), or of a new chat when there
+     * is none, and focuses it. Never sends it. False when no chat could be opened.
+     */
+    draftInChat(text: string): Promise<boolean>;
     setMode(mode: LayoutMode): void;
     readonly mode: LayoutMode;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
@@ -84,6 +90,10 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     const { workbench, api } = options;
     const views = new Set<ChatView>();
     let activeChatId: string | null = null;
+    /** #514: the chat shown last (it stays the target of a draft while a file tab covers it). */
+    let lastChatId: string | null = null;
+    /** #514: a draft waiting for the chat that `sessions.newChat` is about to open. */
+    let pendingDraft: string | null = null;
     let mode: LayoutMode = readMode();
 
     // ---- Dock placeholder (AF8) --------------------------------------------
@@ -238,6 +248,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     element: view.element,
                     onShow: () => {
                         activeChatId = sessionId;
+                        lastChatId = sessionId;
                         sessions.setActive(sessionId);
                         api.markRead(sessionId).catch(() => undefined);
                     },
@@ -251,6 +262,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     dispose: () => {
                         view.dispose();
                         views.delete(view);
+                        if (lastChatId === sessionId) {
+                            lastChatId = null;
+                        }
                         tabClosers.delete(sessionId);
                     },
                 };
@@ -283,11 +297,42 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         await group.openCustom(chatInput(sessionId, title), { preview: false });
     }
 
+    // ---- Drafts from the analysis (#514) -------------------------------------
+    function viewOf(sessionId: string): ChatView | undefined {
+        return [...views].reverse().find((view) => view.sessionId === sessionId);
+    }
+
+    async function draftInChat(text: string): Promise<boolean> {
+        const target = activeChatId ?? lastChatId;
+        if (target && viewOf(target)) {
+            await openChat(target);
+            viewOf(target)?.insert(text);
+            return true;
+        }
+        // The sessions view opens the chat it creates synchronously before
+        // newChat resolves (openChat below takes the draft), or reports why not.
+        pendingDraft = text;
+        try {
+            await sessions.newChat();
+            return pendingDraft === null;
+        } finally {
+            pendingDraft = null;
+        }
+    }
+
     // ---- Chats view (AF7) and project instructions (AF11) ------------------
     const instructions = createInstructionsView({ ...options.instructions, openFile: (path) => options.openFile(path), hasFolder: options.hasFolder, onStatus: options.onStatus });
     const sessions = createSessionsView(workbench.chatsView, {
         api,
-        openChat: (id) => void openChat(id),
+        openChat: (id) => {
+            const draft = pendingDraft;
+            pendingDraft = null;
+            void openChat(id).then(() => {
+                if (draft !== null) {
+                    viewOf(id)?.insert(draft);
+                }
+            });
+        },
         openChatInProject: (root, id) => {
             options.openProject(root).then(() => openChat(id)).catch((error: unknown) => options.onStatus(errorText(error)));
         },
@@ -521,6 +566,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         sessions,
         openChat,
         newChat: (agentRef?: string) => sessions.newChat(agentRef),
+        draftInChat,
         setMode,
         resolveCustomEditor,
         get mode() {

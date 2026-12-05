@@ -1,4 +1,5 @@
 import { complexityBand, metricLensTitle, type FileFunctionMetrics, type FunctionMetric, type MetricThresholds } from '../../shared/problems.ts';
+import { t } from '../../shared/i18n/i18n.ts';
 import { monaco } from './monaco.ts';
 
 /**
@@ -11,6 +12,9 @@ import { monaco } from './monaco.ts';
  * disk: while a tab has unsaved changes its lenses give way to one
  * "out of date" lens, and saving measures it again. The strip is a set of
  * decorations, so it follows the lines as they are edited.
+ *
+ * #514: beside each function's lens, an "Ask agent" lens drafts a prompt
+ * about it (refactor, the default intent) in the active chat.
  */
 
 export interface MetricLens {
@@ -23,6 +27,7 @@ export interface MetricLens {
 }
 
 export const SHOW_PROBLEMS_COMMAND = 'codexr.metrics.showProblems';
+export const ASK_AGENT_COMMAND = 'codexr.metrics.askAgent';
 
 const BAND_CLASS = { high: 'metric-heat is-high', critical: 'metric-heat is-critical' } as const;
 const BAND_RULER = { high: 'editorWarning.foreground', critical: 'editorError.foreground' } as const;
@@ -31,6 +36,8 @@ export function installMetricLens(scheme: string, hooks: {
     isStale(model: monaco.editor.ITextModel): boolean;
     /** A lens over a function past a limit was clicked: list its problems. */
     showProblems(path: string, name: string): void;
+    /** #514: the "Ask agent" lens of a function was clicked (no lens without this hook). */
+    askAgent?(path: string, fn: FunctionMetric): void;
 }): MetricLens {
     let byPath = new Map<string, readonly FunctionMetric[]>();
     let thresholds: MetricThresholds = { complexity: 0, lines: 0, parameters: 0 };
@@ -44,6 +51,16 @@ export function installMetricLens(scheme: string, hooks: {
             hooks.showProblems(path, name);
         }
     });
+
+    const askAgent = hooks.askAgent;
+    if (askAgent) {
+        monaco.editor.registerCommand(ASK_AGENT_COMMAND, (_accessor, path: unknown, name: unknown, line: unknown) => {
+            const fn = typeof path === 'string' ? byPath.get(path)?.find((candidate) => candidate.name === name && candidate.lineStart === line) : undefined;
+            if (typeof path === 'string' && fn) {
+                askAgent(path, fn);
+            }
+        });
+    }
 
     const provider: monaco.languages.CodeLensProvider = {
         onDidChange: changed.event,
@@ -62,14 +79,24 @@ export function installMetricLens(scheme: string, hooks: {
                 };
             }
             const lastLine = model.getLineCount();
-            const lenses = functions.filter((fn) => fn.lineStart <= lastLine).map((fn): monaco.languages.CodeLens => {
+            const lenses = functions.filter((fn) => fn.lineStart <= lastLine).flatMap((fn): monaco.languages.CodeLens[] => {
                 const { title, over } = metricLensTitle(fn, thresholds);
-                return {
-                    range: new monaco.Range(fn.lineStart, 1, fn.lineStart, 1),
+                const range = new monaco.Range(fn.lineStart, 1, fn.lineStart, 1);
+                const metric: monaco.languages.CodeLens = {
+                    range,
                     command: over
                         ? { id: SHOW_PROBLEMS_COMMAND, title, arguments: [pathOf(model), fn.name], tooltip: `Show the problems of '${fn.name}'` }
                         : { id: '', title },
                 };
+                return askAgent ? [metric, {
+                    range,
+                    command: {
+                        id: ASK_AGENT_COMMAND,
+                        title: `$(sparkle) ${t('askAgent.lens')}`,
+                        arguments: [pathOf(model), fn.name, fn.lineStart],
+                        tooltip: t('askAgent.lensTooltip', { name: fn.name }),
+                    },
+                }] : [metric];
             });
             return { lenses, dispose(): void {} };
         },

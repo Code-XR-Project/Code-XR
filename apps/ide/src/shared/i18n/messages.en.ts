@@ -610,6 +610,18 @@ export const en = {
     'settings.note.userOnly': 'Only your user settings set this: it applies to every window.',
     'settings.note.folderWins': 'This folder sets its own value, which wins here.',
     'settings.note.userApplies': 'Your user setting applies.',
+    // #514: "Ask agent" about a measured function (the prompt itself stays in English, it is for the agent).
+    'category.chat': 'Chat',
+    'askAgent.intent.refactor': 'Refactor to Reduce Complexity',
+    'askAgent.intent.explain': 'Explain',
+    'askAgent.intent.tests': 'Add Tests',
+    'askAgent.command': 'Ask Agent about the Top Hotspot: {action}',
+    'askAgent.menu': 'Ask Agent about This Function',
+    'askAgent.lens': 'Ask agent',
+    'askAgent.lensTooltip': 'Draft a prompt in the chat to refactor \'{name}\' (you review it before sending)',
+    'askAgent.drafted': 'Drafted a prompt about \'{name}\' in the chat: review it, then press Send.',
+    'askAgent.noFunction': 'Code-XR has not measured a function here. Analyse the project to measure its functions.',
+    'askAgent.noHotspot': 'No hotspot yet: analyse the project to measure its functions.',
 };
 
 export type MessageKey = keyof typeof en;

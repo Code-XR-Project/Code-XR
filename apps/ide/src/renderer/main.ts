@@ -31,6 +31,7 @@ import { createOutputView } from './outputPanel/outputView.ts';
 import { createPanelHost } from './panel/panelHost.ts';
 import { createAgentsView } from './agents/agentsView.ts';
 import { installAgentWorkbench } from './agentFirst/agentWorkbench.ts';
+import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
 import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
@@ -216,6 +217,11 @@ function editorGroup(): Promise<EditorGroup> {
             analysis: {
                 state: () => ({ enabled: runView.canAnalyse(), lastKind: runView.lastKind() }),
                 run: (kind, path) => { runView.analyse(kind, path); },
+            },
+            // #514: "Ask agent" from a function's lens and the editor's context menu.
+            askAgent: {
+                functionAt: (path, line) => askAgent.functionAt(path, line),
+                ask: (path, fn, intent) => void askAgent.aboutFunction(path, fn, intent),
             },
             titleActions: (tabId) => editorTitleButtons(tabId),
         });
@@ -802,6 +808,8 @@ const problemsView = createProblemsView(panelHost, {
         group.quickFix();
     }),
     rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
+    // #514: a metric row's "Ask Agent about This Function".
+    askAgent: (problem, intent) => void askAgent.aboutProblem(problem, intent),
     onCounts: (counts) => workbench.setProblemCounts(counts.error, counts.warning),
 });
 workbench.onProblemsClick(() => (panelHost.isShowing('problems') ? panelHost.hide() : problemsView.show()));
@@ -1381,6 +1389,16 @@ const agentWorkbench = installAgentWorkbench({
         registry.execute('workspace.openFolder');
     },
 });
+// #514 (O12): drafts about the measured functions in the active chat, never sent.
+const askAgent = createAskAgent({
+    snapshot: () => metricSnapshot,
+    thresholds: () => metricThresholds,
+    draft: (text) => agentWorkbench.draftInChat(text),
+    onStatus: (message) => workbench.setStatus(message),
+});
+for (const command of askAgentCommands(askAgent)) {
+    registry.register(command);
+}
 function agentFolderChanged(root: string | null): void {
     agentRoot = root;
     agentWorkbench.folderChanged();
