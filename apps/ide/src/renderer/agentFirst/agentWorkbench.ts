@@ -19,6 +19,8 @@ import { ONBOARDED_KEY, progressTitle, shouldShowOnboarding } from './agentSetup
 import { errorText as setupErrorText } from './agentSetup.ts';
 import { attentionText } from './sessionsModel.ts';
 import { createSessionNoticeTracker } from './sessionNotices.ts';
+import { createBoardView, type BoardView } from './boardView.ts';
+import { BOARD_TAB_ID } from './boardModel.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
 import { shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
@@ -331,6 +333,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (id === GUIDE_TAB_ID) {
             return guideInput();
         }
+        if (id === BOARD_TAB_ID) {
+            return boardInput();
+        }
         const sessionId = chatIdOf(id);
         if (sessionId) {
             return chatInput(sessionId);
@@ -348,6 +353,45 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             // The view reports the error itself.
         }
         await group.openCustom(chatInput(sessionId, title), { preview: false });
+    }
+
+    // ---- Agent board (#530) ----------------------------------------------------
+    const boards = new Set<BoardView>();
+    function boardInput(): CustomEditorInput {
+        return {
+            id: BOARD_TAB_ID,
+            title: t('board.title'),
+            iconName: 'board.md',
+            create() {
+                const board = createBoardView({
+                    api,
+                    onStatus: options.onStatus,
+                    openChat: (card) => {
+                        if (card.current) {
+                            void openChat(card.id);
+                            return;
+                        }
+                        options.openProject(card.projectRoot).then(() => openChat(card.id)).catch((error: unknown) => options.onStatus(errorText(error)));
+                    },
+                });
+                boards.add(board);
+                return {
+                    element: board.element,
+                    onShow: () => board.show(),
+                    onHide: () => board.hide(),
+                    focus: () => board.focus(),
+                    dispose: () => {
+                        board.dispose();
+                        boards.delete(board);
+                    },
+                };
+            },
+        };
+    }
+
+    async function openBoard(): Promise<void> {
+        const group = await options.editorGroup();
+        await group.openCustom(boardInput(), { preview: false });
     }
 
     // ---- Drafts from the analysis (#514) -------------------------------------
@@ -412,6 +456,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         extraSections: [instructions.element],
         openBuiltinAgents: () => workbench.showView('agents'),
         onRemoved: (id) => tabClosers.get(id)?.(),
+        openBoard: () => void openBoard().catch((error: unknown) => options.onStatus(errorText(error))),
         onAttention: (counts) => {
             // #508: the status bar says what is going on, finished chats included; the Chats item counts the "Needs you" group.
             const text = attentionText(counts);
@@ -451,6 +496,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             refreshChanges(message.sessionId);
         }
         sessions.handle(message);
+        for (const board of boards) {
+            board.handle(message);
+        }
         notifyIfHidden(message);
         if (message.kind === 'sessions-changed') {
             refreshHasChat();
@@ -670,6 +718,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: 'Show Getting Started', run: () => {
         showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
     } });
+    options.registry.register({ id: 'chat.openBoard', category: 'Chat', title: t('board.open'), run: () => {
+        openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
+    } });
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: 'Show Chats', run: () => workbench.showView('chats') });
     // #508: walks the "Needs you" group, from the chat on screen.
     options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
@@ -711,6 +762,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 workbench.showView('chats');
             }
             sessions.refresh().catch(() => undefined);
+            for (const board of boards) {
+                board.refresh().catch(() => undefined);
+            }
             instructions.refresh().catch(() => undefined);
         },
     };

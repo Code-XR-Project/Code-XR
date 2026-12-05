@@ -43,6 +43,8 @@ export interface SessionsViewDeps {
     onRemoved?(sessionId: string): void;
     /** Sections shown under the agents list (the project instructions of AF11). */
     readonly extraSections?: readonly HTMLElement[];
+    /** #530: opens the agent board tab (a button beside the layout switch). */
+    openBoard?(): void;
 }
 
 export interface SessionsView {
@@ -233,8 +235,11 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         el('p', { className: 'muted af-agents-note', text: 'Claude Code, Codex and Gemini CLI run with their own sign-in: your subscription or API key stays with the vendor\'s tool, and Code-XR never sees its tokens. Local models run on your own machine.' }),
     ]);
 
+    // #530: the agent board, every chat of every project as a card.
+    const boardButton = el('button', { className: 'secondary-button af-small-button af-board-button', text: t('board.openButton'), attrs: { type: 'button', title: t('board.openTitle'), 'data-testid': 'af-open-board' } });
+    boardButton.addEventListener('click', () => deps.openBoard?.());
     container.replaceChildren(el('div', { className: 'af-sessions' }, [
-        modeSwitch,
+        deps.openBoard ? el('div', { className: 'af-head-row' }, [modeSwitch, boardButton]) : modeSwitch,
         el('div', { className: 'af-new-row' }, [newChatButton, agentSelect]),
         worktreeOption,
         search,
