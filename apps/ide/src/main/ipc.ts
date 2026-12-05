@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
+import { app, BrowserWindow, clipboard, ipcMain, shell, shellVersionList, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
 import { BENCH_FLAG, BENCH_RESULT_PREFIX } from './bench.ts';
@@ -63,7 +63,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         registered.add(channel);
     };
 
-    handle(IPC_CHANNELS.appGetInfo, (): AppInfo => ({
+    handle(IPC_CHANNELS.appGetInfo, async (): Promise<AppInfo> => ({
         name: 'Code-XR IDE',
         version: app.getVersion(),
         platform: process.platform,
@@ -73,6 +73,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             chrome: process.versions.chrome ?? '',
             node: process.versions.node,
         },
+        runtime: await shellVersionList(),
         isDevelopment,
     }));
 

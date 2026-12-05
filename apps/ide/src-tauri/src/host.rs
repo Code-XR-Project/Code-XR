@@ -229,6 +229,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
         }
         "secrets.masterKey" => master_key(),
+        "menu.set" => crate::menu::set(app, params),
         "app.exit" => {
             let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
             sidecar.begin_exit();

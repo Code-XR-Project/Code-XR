@@ -42,6 +42,8 @@ regress = { version = "0.12.0", features = ["utf16"] }
 # The explorer's natural sort: Intl.Collator's CLDR rules (#496).
 icu_collator = "2.4.1"
 icu_locale_core = "2.4.0"
+# The menu's accelerators are checked with the parser tauri::menu uses (muda, the version tauri pins) (#487).
+muda = { version = "0.22.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Case-only renames (file index, as Node's lstat) and the default locale (#496).

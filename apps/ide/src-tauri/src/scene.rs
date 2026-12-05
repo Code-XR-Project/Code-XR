@@ -100,8 +100,16 @@ fn scene_webview(app: &AppHandle, params: &Value) -> Result<tauri::Webview, Stri
     app.get_webview(&label).ok_or_else(|| format!("no scene view {label}"))
 }
 
+/// #487: the renderer measures the slot in CSS pixels; with the page zoomed (View > Zoom In) a
+/// CSS pixel is `factor` window pixels, so the scene view follows the zoomed slot.
+fn zoomed(rect: (f64, f64, f64, f64), factor: f64) -> (f64, f64, f64, f64) {
+    let (x, y, width, height) = rect;
+    ((x * factor).round(), (y * factor).round(), (width * factor).round(), (height * factor).round())
+}
+
 fn place(webview: &tauri::Webview, bounds: Option<&Value>) -> Result<(), String> {
-    match bounds.and_then(scene_rect) {
+    let factor = crate::menu::zoom_factor_of(webview.app_handle(), webview.window().label());
+    match bounds.and_then(scene_rect).map(|rect| zoomed(rect, factor)) {
         Some((x, y, width, height)) => {
             webview.set_position(LogicalPosition::new(x, y)).map_err(|error| error.to_string())?;
             webview.set_size(LogicalSize::new(width, height)).map_err(|error| error.to_string())?;
@@ -187,7 +195,8 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
             }
         });
     let rect = params.get("bounds").and_then(scene_rect);
-    let (x, y, width, height) = rect.unwrap_or((0.0, 0.0, 1.0, 1.0));
+    let factor = crate::menu::zoom_factor_of(app, window_label);
+    let (x, y, width, height) = rect.map(|rect| zoomed(rect, factor)).unwrap_or((0.0, 0.0, 1.0, 1.0));
     let webview = window
         .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(width, height))
         .map_err(|error| {
@@ -230,6 +239,12 @@ mod tests {
         assert!(!is_scene_page(&url("http://127.0.0.1:3001/"), origin));
         assert!(!is_scene_page(&url("https://127.0.0.1:3000/"), origin));
         assert!(!is_scene_page(&url("http://localhost:3000/"), origin));
+    }
+
+    #[test]
+    fn a_zoomed_page_moves_the_scene_with_its_slot() {
+        assert_eq!(zoomed((10.0, 20.0, 300.0, 200.0), 1.0), (10.0, 20.0, 300.0, 200.0));
+        assert_eq!(zoomed((10.0, 20.0, 300.0, 200.0), 1.2), (12.0, 24.0, 360.0, 240.0));
     }
 
     #[test]

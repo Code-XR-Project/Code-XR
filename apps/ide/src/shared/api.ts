@@ -64,6 +64,8 @@ export interface AppInfo {
         readonly chrome: string;
         readonly node: string;
     };
+    /** #487: the desktop shell and its web engine with their versions: Electron and Chromium, or Tauri and the system webview. */
+    readonly runtime: ReadonlyArray<readonly [string, string]>;
     /** True when the renderer is served by the Vite dev server. */
     readonly isDevelopment: boolean;
 }

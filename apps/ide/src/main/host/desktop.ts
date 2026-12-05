@@ -40,3 +40,8 @@ export type {
 
 /** Which shell this build runs in (the sidecar's implementation says `tauri`). */
 export const DESKTOP_SHELL: 'electron' | 'tauri' = 'electron';
+
+/** #487: the shell and its engine with their versions, for Help > About and the status bar (the sidecar's: Tauri and the system webview). */
+export function shellVersionList(): Promise<Array<[string, string]>> {
+    return Promise.resolve([['Electron', process.versions.electron ?? ''], ['Chromium', process.versions.chrome ?? '']]);
+}

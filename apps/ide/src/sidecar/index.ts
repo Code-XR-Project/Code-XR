@@ -3,7 +3,7 @@ import { writeProtocolLine } from './stdio.ts';
 import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
 import fs from 'node:fs';
-import { app, attachCore, handleInvoke, handleSceneMessage, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
+import { app, attachCore, handleInvoke, handleMenuClick, handleSceneMessage, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
 import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
 import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
 import { useRealNodeRuntime } from '../main/nodeRuntime.ts';
@@ -67,6 +67,7 @@ function connect(): RpcPeer {
     peer.onRequest('ipc.invoke', handleInvoke);
     peer.onNotification('window.event', handleWindowEvent);
     peer.onNotification('scene.message', handleSceneMessage);
+    peer.onNotification('menu.click', handleMenuClick);
     // #484: the core's codexr-webview scheme handler (Linux, macOS).
     peer.onRequest('webview.resolve', handleWebviewRequest);
     peer.onNotification('app.secondInstance', () => {

@@ -31,6 +31,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RpcPeer } from './rpc.ts';
 import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
+import { aboutPanel, menuNodes, type MenuTemplateItem } from './menuModel.ts';
 import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './messageBox.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
 
@@ -190,8 +191,10 @@ class TauriApp extends EventEmitter {
         setTimeout(() => process.exit(code), 3000).unref();
     }
 
-    setAboutPanelOptions(): void {
-        notYetOnTauri('About panel', 'R9');
+    /** Electron's about panel options: the About item of the macOS application menu shows them (menu.rs). */
+    setAboutPanelOptions(options: Readonly<Record<string, unknown>>): void {
+        aboutPanelOptions = { ...options };
+        installMenu();
     }
 }
 
@@ -984,12 +987,109 @@ export const desktopCapturer = {
     },
 };
 
+/** The system webview's name on this OS, for Help > About. */
+function webviewName(): string {
+    return process.platform === 'win32' ? 'WebView2' : process.platform === 'darwin' ? 'WKWebView (WebKit)' : 'WebKitGTK';
+}
+
+/** #487: Help > About's and the status bar's versions: Tauri and the system webview (the core's `app.info`). */
+export async function shellVersionList(): Promise<Array<[string, string]>> {
+    try {
+        const info = (await hostRequest('app.info')) as { tauri?: unknown; webview?: unknown } | null;
+        return [['Tauri', typeof info?.tauri === 'string' ? info.tauri : ''], [webviewName(), typeof info?.webview === 'string' ? info.webview : '']];
+    } catch {
+        return [['Tauri', ''], [webviewName(), '']];
+    }
+}
+
+// -- The application menu (#487) -----------------------------------------------------------------
+
+/** What Electron's buildFromTemplate gives back, as the IDE uses it. */
+class TauriMenu {
+    readonly items: readonly MenuTemplateItem[];
+    constructor(template: readonly MenuTemplateItem[]) {
+        this.items = template;
+    }
+}
+
+let applicationMenu: TauriMenu | null = null;
+let menuClicks = new Map<string, MenuTemplateItem>();
+let aboutPanelOptions: Readonly<Record<string, unknown>> = {};
+let lastMenuSent = '';
+
+function installMenu(): void {
+    if (!applicationMenu) {
+        return;
+    }
+    const clicks = new Map<string, MenuTemplateItem>();
+    const items = menuNodes(applicationMenu.items, (item) => {
+        const id = `js:${clicks.size + 1}`;
+        clicks.set(id, item);
+        return id;
+    });
+    menuClicks = clicks;
+    const params = { items, about: aboutPanel(aboutPanelOptions, 'Code-XR IDE', app.getVersion()) };
+    // The IDE sets the menu again whenever a setting it shows may have moved; an unchanged one is not redrawn.
+    const sent = JSON.stringify(params);
+    if (sent === lastMenuSent) {
+        return;
+    }
+    lastMenuSent = sent;
+    hostRequest('menu.set', params)
+        .catch((error: unknown) => console.warn(`[code-xr-ide] The application menu was not set: ${String(error)}`));
+}
+
+/**
+ * Electron's Menu, drawn by the core with tauri::menu (src-tauri/src/menu.rs):
+ * a menu bar on every window on Linux and Windows, the application menu on
+ * macOS. Setting it again (keybindings, checkboxes, the display language)
+ * replaces the whole menu, as Electron's setApplicationMenu does.
+ */
 export const Menu = {
-    buildFromTemplate: (template: readonly unknown[]): { items: readonly unknown[] } => ({ items: template }),
-    setApplicationMenu: (_menu: unknown): void => notYetOnTauri('The application menu', 'R9'),
-    getApplicationMenu: (): null => null,
+    buildFromTemplate: (template: readonly MenuTemplateItem[]): TauriMenu => new TauriMenu(template),
+    setApplicationMenu: (menu: TauriMenu | null): void => {
+        applicationMenu = menu;
+        if (menu) {
+            installMenu();
+        } else {
+            menuClicks = new Map();
+            lastMenuSent = '';
+            void hostRequest('menu.set', { items: [], about: null }).catch(() => undefined);
+        }
+    },
+    getApplicationMenu: (): TauriMenu | null => applicationMenu,
 };
 
+/**
+ * A click in the native menu (`menu.click {id, window}`): the item's own click
+ * with Electron's arguments (a checkbox already flipped, the focused window),
+ * or the roles the sidecar owns: Close and Quit go through the windows' close
+ * handlers (unsaved editors), as Electron's roles do.
+ */
+export function handleMenuClick(params: unknown): void {
+    const { id, window: label } = (params ?? {}) as { id?: unknown; window?: unknown };
+    const win = (typeof label === 'string' ? windowsByLabel.get(label) : undefined) ?? TauriBrowserWindow.getFocusedWindow() ?? TauriBrowserWindow.getAllWindows()[0] ?? null;
+    if (id === 'role:close') {
+        win?.close();
+        return;
+    }
+    if (id === 'role:quit') {
+        const open = TauriBrowserWindow.getAllWindows();
+        if (open.length === 0) {
+            app.quit();
+        }
+        for (const each of open) {
+            each.close();
+        }
+        return;
+    }
+    const item = typeof id === 'string' ? menuClicks.get(id) : undefined;
+    if (!item?.click) {
+        return;
+    }
+    const clicked = item.type === 'checkbox' ? { ...item, checked: item.checked !== true } : item;
+    item.click(clicked, win ?? undefined, {});
+}
 interface StubImage {
     readonly path: string;
     isEmpty(): boolean;

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from './host/desktop.ts';
+import { app, BrowserWindow, dialog, Menu, nativeImage, shellVersionList, type MenuItemConstructorOptions } from './host/desktop.ts';
 import { appIconPath } from './appIcon.ts';
 import { IDE_COMMANDS, IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
 import { electronAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
@@ -22,7 +22,7 @@ export function setAboutDependencies(source: AboutDependencies): void {
 }
 
 async function showAbout(win: BrowserWindow | undefined): Promise<void> {
-    const versions = `Electron ${process.versions.electron}\nChromium ${process.versions.chrome}\nNode.js ${process.versions.node}`;
+    const versions = [...(await shellVersionList()).map(([name, version]) => `${name} ${version}`), `Node.js ${process.versions.node}`].join('\n');
     let dependencies = '';
     let repairable = false;
     if (aboutDependencies) {

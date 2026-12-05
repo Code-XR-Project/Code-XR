@@ -19,6 +19,7 @@ mod host;
 mod ignore_rules;
 mod jsregex;
 mod locale;
+mod menu;
 mod message_box;
 mod native;
 #[cfg(test)]
@@ -224,6 +225,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(sidecar.clone())
         .manage(shell.clone())
+        // #487: the application menu (menu.rs); clicks run in the sidecar or act on the focused window.
+        .manage(menu::MenuState::default())
+        .on_menu_event(|app, event| menu::on_event(app, &event))
         .register_asynchronous_uri_scheme_protocol(assets::APP_SCHEME, {
             let shell = shell.clone();
             move |_ctx, request, responder| {
@@ -248,6 +252,7 @@ fn main() {
                     }
                     WindowEvent::Destroyed => {
                         sidecar.events.forget(label);
+                        menu::forget(window.app_handle(), label);
                         if let Some(native) = window.try_state::<Arc<Native>>() {
                             native.window_destroyed(label);
                         }

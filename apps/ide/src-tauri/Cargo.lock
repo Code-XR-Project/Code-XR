@@ -591,6 +591,7 @@ dependencies = [
  "icu_collator",
  "icu_locale_core",
  "keyring",
+ "muda",
  "notify",
  "objc2",
  "objc2-app-kit",

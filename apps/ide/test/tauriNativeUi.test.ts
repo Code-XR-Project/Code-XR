@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { aboutPanel, menuNodes, type MenuTemplateItem } from '../src/sidecar/menuModel.ts';
+import { menuTemplate } from '../src/main/menuTemplate.ts';
+import { menuToggles } from '../src/shared/settings.ts';
 import { electronCancelId, messageBoxRequest, messageBoxResult } from '../src/sidecar/messageBox.ts';
 import { RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
@@ -62,5 +65,79 @@ describe('Message boxes on Tauri (#487)', () => {
         assert.deepEqual(answer, { response: 3, checkboxChecked: false });
         assert.equal(sent[0]?.method, 'host.dialog.message');
         assert.equal((sent[0]?.params['buttons'] as string[]).length, 5);
+    });
+});
+
+describe('The application menu on Tauri (#487)', () => {
+    it('turns the template into nodes: commands by id, roles by name, hidden items dropped', () => {
+        const clicks: MenuTemplateItem[] = [];
+        const register = (item: MenuTemplateItem): string => {
+            clicks.push(item);
+            return `js:${clicks.length}`;
+        };
+        const nodes = menuNodes([
+            { label: 'File', submenu: [
+                { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => {} },
+                { label: 'Find', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: () => {} },
+                { type: 'separator' },
+                { label: 'Auto Save', type: 'checkbox', checked: true, click: () => {} },
+                { label: 'Hidden', visible: false },
+                { role: 'quit' },
+                { role: 'close', label: 'Cerrar ventana', accelerator: 'CmdOrCtrl+Shift+W' },
+            ] },
+            { role: 'windowMenu' },
+            { role: 'help', submenu: [{ label: 'About', click: () => {} }] },
+        ], register);
+        assert.deepEqual(nodes, [
+            { type: 'submenu', label: 'File', enabled: true, role: null, items: [
+                { type: 'normal', id: 'js:1', label: 'Save', accelerator: 'CmdOrCtrl+S', enabled: true, checked: false },
+                // Only shown in Electron: the page keeps the key, so the native item listens for none.
+                { type: 'normal', id: 'js:2', label: 'Find', accelerator: null, enabled: true, checked: false },
+                { type: 'separator' },
+                { type: 'checkbox', id: 'js:3', label: 'Auto Save', accelerator: null, enabled: true, checked: true },
+                { type: 'role', role: 'quit', label: null, accelerator: null, enabled: true },
+                { type: 'role', role: 'close', label: 'Cerrar ventana', accelerator: 'CmdOrCtrl+Shift+W', enabled: true },
+            ] },
+            { type: 'submenu', label: '', enabled: true, role: 'windowMenu', items: [] },
+            { type: 'submenu', label: '', enabled: true, role: 'help', items: [{ type: 'normal', id: 'js:4', label: 'About', accelerator: null, enabled: true, checked: false }] },
+        ]);
+    });
+
+    it('serializes the IDE\'s real template on every OS, every command with an id', () => {
+        for (const platform of ['linux', 'win32', 'darwin']) {
+            let count = 0;
+            const template = menuTemplate({
+                platform, isDevelopment: false, toggles: menuToggles({}),
+                command: (label, id) => ({ label, accelerator: 'CmdOrCtrl+S', click: () => void id }),
+                recent: [{ label: 'none', enabled: false }],
+                help: [{ label: 'About', click: () => {} }],
+            });
+            const nodes = menuNodes(template as MenuTemplateItem[], () => `js:${++count}`);
+            assert.ok(count > 30, `${platform}: ${count} commands`);
+            const json = JSON.stringify(nodes);
+            assert.ok(json.includes('"role":"copy"'));
+            assert.equal(json.includes('"role":"appMenu"'), platform === 'darwin');
+        }
+    });
+
+    it('sends the menu to the core and runs a click with Electron\'s arguments', async () => {
+        const { sent } = fakeCore(() => null);
+        let clicked: { checked?: boolean } | null = null;
+        tauriHost.Menu.setApplicationMenu(tauriHost.Menu.buildFromTemplate([
+            { label: 'View', submenu: [{ label: 'Word Wrap', type: 'checkbox', checked: false, click: (item: unknown) => { clicked = item as { checked?: boolean }; } }] },
+        ]));
+        await new Promise((resolve) => setImmediate(resolve));
+        const set = sent.find((message) => message.method === 'host.menu.set');
+        assert.ok(set, 'host.menu.set sent');
+        const about = set.params['about'] as { name: string };
+        assert.equal(about.name, 'Code-XR IDE');
+        tauriHost.handleMenuClick({ id: 'js:1', window: 'main' });
+        assert.deepEqual(clicked && { checked: (clicked as { checked?: boolean }).checked }, { checked: true });
+    });
+
+    it('takes Electron\'s about panel options', () => {
+        assert.deepEqual(aboutPanel({ applicationName: 'X', copyright: '(c) A', authors: ['A', 3] }, 'Code-XR IDE', '1.0.0'), {
+            name: 'X', version: '1.0.0', copyright: '(c) A', credits: null, authors: ['A'], website: null,
+        });
     });
 });
