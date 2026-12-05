@@ -263,6 +263,12 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
         "app.exit" => {
             let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
             sidecar.begin_exit();
+            // #506: an exit for an error (a failed start-up, src/sidecar/index.ts) says so, with the log's path.
+            let started = app.try_state::<Arc<Native>>().is_some_and(|native| native.ipc_is_open());
+            if let Some(message) = sidecar.fatal_notice(&crate::sidecar::SidecarExit::Requested(code), started) {
+                eprintln!("[codexr-ide] The Node sidecar asked to exit with code {code}.");
+                show_fatal(app, &message);
+            }
             app.exit(code);
             Ok(Value::Null)
         }

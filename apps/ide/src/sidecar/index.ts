@@ -9,7 +9,7 @@ import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
 import { BENCH_FLAG } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
-import { log } from '../main/log.ts';
+import { log, startLogFile } from '../main/log.ts';
 import { installCrashGuard } from './crashGuard.ts';
 
 /**
@@ -82,6 +82,12 @@ function connect(): RpcPeer {
 const cacheDir = process.env['CODEXR_CACHE_DIR'] ?? null;
 delete process.env['CODEXR_CACHE_DIR'];
 delete process.env['NODE_COMPILE_CACHE'];
+// #506: the app's log folder, given by the core: the log file there is what its fatal dialog points at.
+const logDir = process.env['CODEXR_LOG_DIR'];
+delete process.env['CODEXR_LOG_DIR'];
+if (logDir) {
+    startLogFile(logDir);
+}
 
 /** #488: the profile migration's secrets step, over the core and the Tauri cipher. */
 const migrationHost: SecretsMigrationHost = {

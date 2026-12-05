@@ -48,30 +48,33 @@ impl RecentFolders {
         self.list.lock().unwrap().clone()
     }
 
-    fn update(&self, next: Vec<String>) -> Result<Value, String> {
+    /// #507: changes the list under its lock, from reading it to writing the file, so two
+    /// changes at once cannot lose one; the file is replaced atomically (atomic_file.rs), and
+    /// the list in memory changes only once it is on disk.
+    fn update(&self, change: impl FnOnce(&[String]) -> Vec<String>) -> Result<Value, String> {
         let Some(file) = &self.file else { return Ok(json!([])) };
-        *self.list.lock().unwrap() = next.clone();
+        let mut list = self.list.lock().unwrap();
+        let next = change(&list);
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         let text = format!("{}\n", serde_json::to_string_pretty(&json!({ "folders": next })).map_err(|error| error.to_string())?);
-        std::fs::write(file, text).map_err(|error| error.to_string())?;
-        Ok(json!(next))
+        crate::atomic_file::write_file(file, text.as_bytes()).map_err(|error| error.to_string())?;
+        *list = next;
+        Ok(json!(*list))
     }
 
     pub fn add(&self, folder: &str) -> Result<Value, String> {
-        let next = with_recent(&self.folders(), folder, cfg!(target_os = "linux"));
-        self.update(next)
+        self.update(|list| with_recent(list, folder, cfg!(target_os = "linux")))
     }
 
     /// Drops a folder that could no longer be opened.
     pub fn remove(&self, folder: &str) -> Result<Value, String> {
-        let next = self.folders().into_iter().filter(|path| path != folder).collect();
-        self.update(next)
+        self.update(|list| list.iter().filter(|path| *path != folder).cloned().collect())
     }
 
     pub fn clear(&self) -> Result<Value, String> {
-        self.update(Vec::new())
+        self.update(|_| Vec::new())
     }
 
     /// `host.recent.*` from the sidecar; each answers the list as it is now.
@@ -134,5 +137,39 @@ mod tests {
         let off = RecentFolders::open(None);
         assert_eq!(off.handle("recent.add", &json!({ "folder": a })).unwrap(), json!([]));
         assert_eq!(off.handle("recent.list", &Value::Null).unwrap(), json!([]));
+    }
+
+    #[test]
+    fn changes_at_once_lose_none_of_them() {
+        let dir = crate::workspace::tests::Scratch::new("recent-race");
+        let file = dir.0.join("recent-folders.json");
+        let recent = std::sync::Arc::new(RecentFolders::open(Some(file.clone())));
+        let threads: Vec<_> = (0..MAX_RECENT_FOLDERS)
+            .map(|i| {
+                let recent = recent.clone();
+                let folder = dir.0.join(format!("f{i}")).to_string_lossy().into_owned();
+                std::thread::spawn(move || recent.add(&folder).unwrap())
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        assert_eq!(recent.folders().len(), MAX_RECENT_FOLDERS);
+        assert_eq!(RecentFolders::open(Some(file)).folders().len(), MAX_RECENT_FOLDERS, "the file has every one too");
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_list_as_it_was() {
+        let dir = crate::workspace::tests::Scratch::new("recent-fail");
+        let file = dir.0.join("recent-folders.json");
+        let recent = RecentFolders::open(Some(file.clone()));
+        let a = dir.0.join("a").to_string_lossy().into_owned();
+        recent.add(&a).unwrap();
+        // The file's place is taken by a folder: the write fails.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        std::fs::write(file.join("keep"), "").unwrap();
+        assert!(recent.add(&dir.0.join("b").to_string_lossy()).is_err());
+        assert_eq!(recent.folders(), vec![a]);
     }
 }

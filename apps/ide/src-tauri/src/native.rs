@@ -107,6 +107,10 @@ impl IpcGate {
         self.opened.notify_all();
     }
 
+    pub fn is_open(&self) -> bool {
+        *self.open.lock().unwrap()
+    }
+
     /// Returns once the gate is open, or after `timeout`; whether it is open.
     pub fn wait(&self, timeout: Duration) -> bool {
         let open = self.open.lock().unwrap();
@@ -137,6 +141,20 @@ pub fn user_data_dir() -> PathBuf {
 
 fn home_dir() -> PathBuf {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
+}
+
+/// #507: the folder `label` has open becomes `root` (none: no folder). The new folder is opened
+/// before the old one is let go, so one that cannot be opened keeps the window on the folder
+/// (and watcher) it had; once it changes, the window's running search, over the old folder, stops.
+fn switch_folder(folders: &Mutex<HashMap<String, Open>>, searches: &Searches, label: &str, root: Option<&str>) -> Result<(), String> {
+    let opened = root.map(|root| Workspace::open(&PathBuf::from(root))).transpose()?;
+    let _ = searches.cancel(label, &Value::Null);
+    let mut folders = folders.lock().unwrap();
+    match opened {
+        Some(workspace) => folders.insert(label.to_string(), Open { workspace: Arc::new(workspace), watcher: None }),
+        None => folders.remove(label),
+    };
+    Ok(())
 }
 
 /// Argument `index` of a call; a missing or `{"$undefined": true}` one is null (src/shared/jsonCodec.ts).
@@ -185,6 +203,11 @@ impl Native {
         self.ipc.open();
     }
 
+    /// #506: whether the sidecar got as far as opening IPC (its start-up is over).
+    pub fn ipc_is_open(&self) -> bool {
+        self.ipc.is_open()
+    }
+
     /// #499: waits (on a blocking thread) until the sidecar opened IPC. The page loads while the sidecar boots
     /// and can call before it is ready: a folder channel answered then said "No folder is open in this window"
     /// for the folder the window was opening. The sidecar's own channels wait for it the same way (tauriHost.ts).
@@ -196,17 +219,13 @@ impl Native {
 
     /// `host.workspace.set` from the sidecar: the folder a window has open now, or none.
     pub fn set_workspace(&self, label: &str, root: Option<&str>) -> Result<Value, String> {
-        let mut folders = self.folders.lock().unwrap();
-        folders.remove(label);
-        if let Some(root) = root {
-            let workspace = Workspace::open(&PathBuf::from(root))?;
-            folders.insert(label.to_string(), Open { workspace: Arc::new(workspace), watcher: None });
-        }
+        switch_folder(&self.folders, &self.searches, label, root)?;
         Ok(Value::Null)
     }
 
-    /// A window is gone: its folder and its terminals with it.
+    /// A window is gone: its folder, its search and its terminals with it.
     pub fn window_destroyed(&self, label: &str) {
+        let _ = self.searches.cancel(label, &Value::Null);
         self.folders.lock().unwrap().remove(label);
         self.terminals.kill_owned_by(label);
     }
@@ -327,9 +346,7 @@ impl Native {
         let (Some(cols), Some(rows)) = (dimension(cols), dimension(rows)) else {
             return Err("Invalid terminal size.".into());
         };
-        if self.terminals.count_of(label) >= crate::terminal::MAX_TERMINALS_PER_WINDOW {
-            return Err(format!("At most {} terminals per window.", crate::terminal::MAX_TERMINALS_PER_WINDOW));
-        }
+        // The per-window limit is checked and the place taken in one step by `Terminals::start` (#507).
         let profile = self.profiles.resolve(profile_id)?;
         self.start(Some(label), &profile, profile.args.clone(), None, cwd, cols, rows, false)
     }
@@ -416,5 +433,39 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5), "released when opened, not at the timeout");
         thread.join().unwrap();
         assert!(gate.wait(Duration::from_millis(0)), "open for good");
+    }
+
+    #[test]
+    fn a_folder_that_fails_to_open_keeps_the_previous_one_and_a_switch_stops_the_search() {
+        use crate::workspace::tests::Scratch;
+        let first = Scratch::new("native-first");
+        let second = Scratch::new("native-second");
+        first.write("a.txt", "needle\n");
+        let folders = Mutex::new(HashMap::new());
+        let searches = Arc::new(Searches::default());
+        let root = |dir: &Scratch| dir.0.to_string_lossy().into_owned();
+        let current = |folders: &Mutex<HashMap<String, Open>>| folders.lock().unwrap().get("w").map(|open| open.workspace.root.clone());
+        switch_folder(&folders, &searches, "w", Some(&root(&first))).unwrap();
+
+        let missing = first.0.join("missing").to_string_lossy().into_owned();
+        assert!(switch_folder(&folders, &searches, "w", Some(&missing)).is_err());
+        assert_eq!(current(&folders), Some(first.0.clone()), "still on the folder it had");
+
+        // The search's events wait until released, so it is still running when the folder changes.
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        let workspace = folders.lock().unwrap().get("w").unwrap().workspace.clone();
+        let query = json!({ "pattern": "needle", "isRegex": false, "matchCase": false, "wholeWord": false, "include": "", "exclude": "" });
+        searches.start("w", workspace, &json!(1), &query, move |_, _| {
+            let _ = released.lock().unwrap().recv_timeout(Duration::from_secs(10));
+        });
+        assert!(searches.is_running("w"));
+        switch_folder(&folders, &searches, "w", Some(&root(&second))).unwrap();
+        assert!(!searches.is_running("w"), "the search over the old folder is stopped");
+        assert_eq!(current(&folders), Some(second.0.clone()));
+        drop(release);
+
+        switch_folder(&folders, &searches, "w", None).unwrap();
+        assert_eq!(current(&folders), None);
     }
 }

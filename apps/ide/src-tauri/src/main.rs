@@ -19,6 +19,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod atomic_file;
 mod call_order;
 mod collation;
 mod host;
@@ -320,7 +321,21 @@ fn main() {
                 let cache_dir = app.path().app_cache_dir().ok();
                 // The switch is the webview's alone: the sidecar's children (terminals) do not inherit it.
                 let unset = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
-                sidecar.start(app.handle().clone(), &layout, &args, cache_dir.as_deref(), &unset)?;
+                // #506: the sidecar's rotating log file lives in the platform's log folder.
+                let log_dir = app.path().app_log_dir().ok();
+                if let Err(error) = sidecar.start(app.handle().clone(), &layout, &args, cache_dir.as_deref(), log_dir.as_deref(), &unset) {
+                    if bench || smoke {
+                        return Err(error.into());
+                    }
+                    // An installed IDE has no terminal: the reason is shown, then the app ends (once its loop runs).
+                    eprintln!("[codexr-ide] {error}");
+                    let app = app.handle().clone();
+                    std::thread::spawn(move || {
+                        host::show_fatal(&app, &format!("The Code-XR IDE could not start.\n\n{error}"));
+                        app.exit(1);
+                    });
+                    return Ok(());
+                }
                 let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
                 eprintln!("[codexr-ide] Opening the main window on {url}");
                 host::open_main_window(app.handle(), &shell, &sidecar, url)?;
