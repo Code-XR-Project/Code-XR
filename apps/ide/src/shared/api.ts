@@ -37,6 +37,9 @@ export interface BenchReport {
     readonly editorReadyMs: number;
     /** #517: when Monaco drew its first line (the `editor-first-view-line` mark), -1 if never: what editorReadyMs would be with no wait of its own. */
     readonly editorFirstViewLineMs?: number;
+    /** O30 (#533): how long the driver waited after the explorer before clicking the file (`--open-delay`), and click to editor drawn. */
+    readonly openDelayMs?: number;
+    readonly editorOpenMs?: number;
     /** The terminal panel ran a command and drew its output. */
     readonly terminalReadyMs: number;
     readonly failures: readonly string[];
