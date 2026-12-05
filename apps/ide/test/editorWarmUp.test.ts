@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { benchOptions, MAX_OPEN_DELAY_MS } from '../src/renderer/bench/benchOptions.ts';
+import { benchPageOptions, benchUrl } from '../src/main/bench.ts';
 import { editorWarmUpWanted } from '../src/renderer/startup/editorWarmUpPolicy.ts';
 
 describe('benchmark page options (O30, #533)', () => {
@@ -35,5 +36,15 @@ describe('editor warm-up policy (O30, #533)', () => {
         assert.equal(editorWarmUpWanted({ bench: true, warmEditor: false }, false), false);
         assert.equal(editorWarmUpWanted({ bench: true, warmEditor: true }, false), true);
         assert.equal(editorWarmUpWanted({ bench: true, warmEditor: true }, true), false);
+    });
+});
+
+describe('the benchmark URL the sidecar loads (O30, #533)', () => {
+    const argv = ['node', 'index.cjs', '--codexr-bench', '--codexr-bench-open-delay=3000', '--codexr-bench-warm-editor', '--codexr-bench-=x', '--codexr-bench-a b', '--folder=/x'];
+    it('carries the page options as the Rust core does, so the page is not loaded twice', () => {
+        assert.deepEqual(benchPageOptions(argv), [['bench-open-delay', '3000'], ['bench-warm-editor', '1']]);
+        // The same query, in the same order, as host.rs main_window_url (its unit test).
+        assert.equal(new URL(benchUrl('codexr://app/index.html?locale=en', true, argv)).search, '?locale=en&bench=1&bench-open-delay=3000&bench-warm-editor=1');
+        assert.equal(benchUrl('codexr://app/index.html?locale=en', false, argv), 'codexr://app/index.html?locale=en');
     });
 });
