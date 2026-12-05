@@ -449,6 +449,12 @@ impl Searches {
         Ok(())
     }
 
+    /// Whether a search of `window` is running (not cancelled nor done).
+    #[cfg(test)]
+    pub fn is_running(&self, window: &str) -> bool {
+        self.running.lock().unwrap().contains_key(window)
+    }
+
     /// Starts a search in the background; `send` delivers an event to the window.
     pub fn start(self: &Arc<Self>, window: &str, workspace: Arc<Workspace>, search_id: &Value, query: &Value, send: impl Fn(&str, Value) + Send + 'static) {
         // A malformed id or query starts nothing and answers nothing.

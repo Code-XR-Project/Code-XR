@@ -70,6 +70,9 @@ struct Live {
 pub struct Terminals {
     next_id: AtomicU64,
     running: Mutex<HashMap<u64, Running>>,
+    /// #507: per window, the terminals being started (counted against the limit until they run).
+    /// Locked only while `running` is, so the count and the reservation are one step.
+    starting: Mutex<HashMap<String, usize>>,
     live: Arc<Live>,
     sink: Sink,
 }
@@ -204,6 +207,41 @@ impl Utf8Stream {
     }
 }
 
+/// A place under the per-window limit, taken by `Terminals::reserve`.
+struct Reservation<'a> {
+    terminals: &'a Terminals,
+    owner: Option<String>,
+}
+
+impl Reservation<'_> {
+    /// The terminal runs: it counts as running from now on, in the same step as the place is given back.
+    fn run(mut self, id: u64, terminal: Running) {
+        let mut running = self.terminals.running.lock().unwrap();
+        running.insert(id, terminal);
+        if let Some(owner) = self.owner.take() {
+            self.terminals.release(&mut self.terminals.starting.lock().unwrap(), &owner);
+        }
+    }
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        if let Some(owner) = self.owner.take() {
+            let _running = self.terminals.running.lock().unwrap();
+            self.terminals.release(&mut self.terminals.starting.lock().unwrap(), &owner);
+        }
+    }
+}
+
+/// `result`, or its error once the child is killed and reaped.
+fn or_kill<T, E: std::fmt::Display>(result: Result<T, E>, child: &mut dyn portable_pty::Child) -> Result<T, String> {
+    result.map_err(|error| {
+        let _ = child.kill();
+        let _ = child.wait();
+        format!("Could not open a terminal: {error}")
+    })
+}
+
 enum Message {
     Data(String),
     Eof,
@@ -212,20 +250,43 @@ enum Message {
 
 impl Terminals {
     pub fn new(sink: Sink) -> Self {
-        Self { next_id: AtomicU64::new(1), running: Mutex::new(HashMap::new()), live: Arc::new(Live::default()), sink }
+        Self { next_id: AtomicU64::new(1), running: Mutex::new(HashMap::new()), starting: Mutex::new(HashMap::new()), live: Arc::new(Live::default()), sink }
     }
 
+    /// #507: checks the per-window limit and takes a place under it in one step, so two
+    /// terminals started at once cannot both pass a check made before either runs. The
+    /// place is given back when the reservation is dropped (the start failed) or turned
+    /// into a running terminal.
+    fn reserve(&self, owner: Option<&str>) -> Result<Reservation<'_>, String> {
+        let Some(owner) = owner else { return Ok(Reservation { terminals: self, owner: None }) };
+        let running = self.running.lock().unwrap();
+        let mut starting = self.starting.lock().unwrap();
+        let live = running.values().filter(|running| running.owner.as_deref() == Some(owner)).count();
+        let pending = starting.get(owner).copied().unwrap_or(0);
+        if live + pending >= MAX_TERMINALS_PER_WINDOW {
+            return Err(format!("At most {MAX_TERMINALS_PER_WINDOW} terminals per window."));
+        }
+        *starting.entry(owner.to_string()).or_default() += 1;
+        Ok(Reservation { terminals: self, owner: Some(owner.to_string()) })
+    }
+
+    fn release(&self, starting: &mut HashMap<String, usize>, owner: &str) {
+        if let Some(count) = starting.get_mut(owner) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                starting.remove(owner);
+            }
+        }
+    }
+
+    #[cfg(test)]
     pub fn count_of(&self, owner: &str) -> usize {
         self.running.lock().unwrap().values().filter(|running| running.owner.as_deref() == Some(owner)).count()
     }
 
     /// Starts a terminal; returns its id and process id. The caller checked the profile, size and folder.
     pub fn start(self: &Arc<Self>, spawn: Spawn) -> Result<(u64, Option<u32>), String> {
-        if let Some(owner) = &spawn.owner {
-            if self.count_of(owner) >= MAX_TERMINALS_PER_WINDOW {
-                return Err(format!("At most {MAX_TERMINALS_PER_WINDOW} terminals per window."));
-            }
-        }
+        let reservation = self.reserve(spawn.owner.as_deref())?;
         let pair = native_pty_system()
             .openpty(PtySize { rows: spawn.rows, cols: spawn.cols, pixel_width: 0, pixel_height: 0 })
             .map_err(|error| format!("Could not open a terminal: {error}"))?;
@@ -241,8 +302,9 @@ impl Terminals {
         drop(pair.slave);
         let pid = child.process_id();
         let killer = child.clone_killer();
-        let mut reader = pair.master.try_clone_reader().map_err(|error| error.to_string())?;
-        let mut writer = pair.master.take_writer().map_err(|error| error.to_string())?;
+        // #507: a terminal that cannot be read or written is no terminal: its shell must not outlive the error.
+        let mut reader = or_kill(pair.master.try_clone_reader(), child.as_mut())?;
+        let mut writer = or_kill(pair.master.take_writer(), child.as_mut())?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (input, inputs) = mpsc::channel::<Vec<u8>>();
         let (messages, received) = mpsc::channel::<Message>();
@@ -307,7 +369,7 @@ impl Terminals {
             let _ = messages.send(Message::Exit(code));
         });
         *self.live.count.lock().unwrap() += 1;
-        self.running.lock().unwrap().insert(id, Running { owner: spawn.owner.clone(), input, master: pair.master, killer });
+        reservation.run(id, Running { owner: spawn.owner.clone(), input, master: pair.master, killer });
         let this = self.clone();
         let (owner, notify) = (spawn.owner, spawn.notify);
         std::thread::spawn(move || this.pump(id, owner, notify, received));
@@ -486,6 +548,49 @@ mod tests {
         assert_eq!(stream.push(&[0xff, b'x']), "\u{FFFD}x");
         stream.push(&[0xe2]);
         assert_eq!(stream.finish(), "\u{FFFD}");
+    }
+
+    #[test]
+    fn the_per_window_limit_is_checked_and_taken_in_one_step() {
+        let terminals = Arc::new(Terminals::new(Arc::new(|_, _, _| {})));
+        // Starts at once from many threads: exactly the limit gets a place.
+        let tried = Arc::new(std::sync::Barrier::new(MAX_TERMINALS_PER_WINDOW * 2));
+        let threads: Vec<_> = (0..MAX_TERMINALS_PER_WINDOW * 2)
+            .map(|_| {
+                let (terminals, tried) = (terminals.clone(), tried.clone());
+                std::thread::spawn(move || {
+                    let reserved = terminals.reserve(Some("w"));
+                    let ok = reserved.is_ok();
+                    // Keep the place until every thread has tried.
+                    tried.wait();
+                    drop(reserved);
+                    ok
+                })
+            })
+            .collect();
+        let granted = threads.into_iter().map(|thread| thread.join().unwrap()).filter(|ok| *ok).count();
+        assert_eq!(granted, MAX_TERMINALS_PER_WINDOW);
+        // Every failed or abandoned start gave its place back; another window and the sidecar have their own.
+        assert!(terminals.starting.lock().unwrap().is_empty());
+        let all: Vec<_> = (0..MAX_TERMINALS_PER_WINDOW).map(|_| terminals.reserve(Some("w")).unwrap()).collect();
+        assert!(terminals.reserve(Some("w")).is_err());
+        assert!(terminals.reserve(Some("other")).is_ok());
+        assert!(terminals.reserve(None).is_ok());
+        drop(all);
+        assert!(terminals.reserve(Some("w")).is_ok());
+    }
+
+    #[test]
+    fn a_terminal_that_cannot_be_opened_kills_its_shell() {
+        let mut child = if cfg!(windows) {
+            std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap()
+        } else {
+            std::process::Command::new("sleep").arg("30").spawn().unwrap()
+        };
+        let result: Result<(), String> = or_kill(Err::<(), _>("no reader"), &mut child);
+        assert_eq!(result.unwrap_err(), "Could not open a terminal: no reader");
+        assert!(child.try_wait().unwrap().is_some(), "killed and reaped");
+        assert_eq!(or_kill(Ok::<_, String>(7), &mut child).unwrap(), 7);
     }
 
     #[cfg(unix)]

@@ -385,7 +385,7 @@ impl Workspace {
         Ok(json!({ "$bytes": base64::engine::general_purpose::STANDARD.encode(bytes) }))
     }
 
-    /// Overwrites an existing file with `text`; refuses a folder, a text over the editor limit and,
+    /// Overwrites an existing file with `text` (atomically, atomic_file.rs); refuses a folder, a text over the editor limit and,
     /// with `expected_mtime_ms`, a file whose modification time moved (`MODIFIED_ON_DISK`).
     pub fn write_file(&self, relative: &Value, text: &Value, expected_mtime_ms: &Value) -> Result<Value> {
         let text = text.as_str().ok_or("File content must be a string.")?;
@@ -407,7 +407,8 @@ impl Workspace {
                 return Err(MODIFIED_ON_DISK.into());
             }
         }
-        fs::write(&absolute, text).map_err(|error| io_error(error, "open", &absolute))?;
+        // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
+        crate::atomic_file::write_file(&absolute, text.as_bytes()).map_err(|error| io_error(error, "open", &absolute))?;
         let after = fs::metadata(&absolute).map_err(|error| io_error(error, "stat", &absolute))?;
         Ok(json!({ "mtimeMs": mtime_ms(&after) }))
     }
@@ -933,6 +934,8 @@ pub mod tests {
         let saved = ws.write_file(&s("a.txt"), &s("two"), &read["mtimeMs"]).unwrap();
         assert_eq!(dir.read("a.txt"), "two");
         assert!(saved["mtimeMs"].as_f64().is_some());
+        // #507: written through a temporary file, which is gone afterwards.
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
         assert_eq!(ws.write_file(&s("a.txt"), &s("three"), &json!(1.5)).unwrap_err(), MODIFIED_ON_DISK);
         assert!(ws.write_file(&s("a.txt"), &json!(3), &Value::Null).is_err());
         assert!(ws.write_file(&s("a.txt"), &s("x"), &s("1")).unwrap_err().contains("must be a number"));
