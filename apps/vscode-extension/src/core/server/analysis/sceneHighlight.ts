@@ -57,36 +57,38 @@ function cleanName(value: unknown): string | null {
  * names united), both lists capped. Null when no file is left.
  */
 export function buildSceneHighlightPayload(analysisRoot: string, inputs: readonly SceneHighlightInput[]): SceneHighlightPayload | null {
-    const byPath = new Map<string, Set<string> | null>();
+    const byPath = new Map<string, Set<string>>();
     for (const input of inputs) {
-        if (typeof input?.absolutePath !== 'string' || input.absolutePath.includes('\0')) {
-            continue;
-        }
-        const relative = scenePathOf(analysisRoot, input.absolutePath);
-        if (relative === null || (!byPath.has(relative) && byPath.size >= SCENE_HIGHLIGHT_MAX_FILES)) {
-            continue;
-        }
-        const names = (input.functions ?? []).map(cleanName).filter((name): name is string => name !== null);
-        const known = byPath.get(relative);
-        if (names.length === 0) {
-            if (!byPath.has(relative)) {
-                byPath.set(relative, null);
-            }
-            continue;
-        }
-        const merged = known ?? new Set<string>();
-        for (const name of names) {
-            if (merged.size < SCENE_HIGHLIGHT_MAX_FUNCTIONS) {
-                merged.add(name);
-            }
-        }
-        byPath.set(relative, merged);
+        mergeInput(byPath, analysisRoot, input);
     }
     if (byPath.size === 0) {
         return null;
     }
-    const files = [...byPath].map(([path, names]): SceneHighlightFile => (names && names.size > 0 ? { path, functions: [...names] } : { path }));
+    const files = [...byPath].map(([path, names]): SceneHighlightFile => (names.size > 0 ? { path, functions: [...names] } : { path }));
     return { action: 'set', files };
+}
+
+/** Adds one input's file and its function names to `byPath`, within the caps. */
+function mergeInput(byPath: Map<string, Set<string>>, analysisRoot: string, input: SceneHighlightInput): void {
+    const relative = relativeOf(analysisRoot, input);
+    if (relative === null || (!byPath.has(relative) && byPath.size >= SCENE_HIGHLIGHT_MAX_FILES)) {
+        return;
+    }
+    const names = byPath.get(relative) ?? new Set<string>();
+    byPath.set(relative, names);
+    for (const name of (input.functions ?? []).map(cleanName)) {
+        if (name !== null && names.size < SCENE_HIGHLIGHT_MAX_FUNCTIONS) {
+            names.add(name);
+        }
+    }
+}
+
+/** The input's path relative to the analysed folder, or null for a malformed one or one outside it. */
+function relativeOf(analysisRoot: string, input: SceneHighlightInput): string | null {
+    if (typeof input?.absolutePath !== 'string' || input.absolutePath.includes('\0')) {
+        return null;
+    }
+    return scenePathOf(analysisRoot, input.absolutePath);
 }
 
 export function clearSceneHighlightPayload(): SceneHighlightPayload {
