@@ -26,7 +26,7 @@ describe('Unused Monaco contributions (#518)', () => {
 
     for (const host of ['index.js', path.join('internal', 'common', 'workers.js')]) {
         it(`drops every listed contribution from the installed ${host} and keeps the rest`, () => {
-            const code = fs.readFileSync(path.join(MONACO_VS, host), 'utf8');
+            const code = fs.readFileSync(path.join(MONACO_VS, host), 'utf8').replace(/\r\n/g, '\n');
             const stripped = strip(code, host);
             for (const contribution of contributions) {
                 assert.ok(code.includes(contribution), `${host} imports ${contribution}`);
@@ -47,7 +47,7 @@ describe('Unused Monaco contributions (#518)', () => {
 
     it('drops nothing the IDE uses: no inline completion provider and no option turning a dropped one on', () => {
         for (const file of [...sources('src/renderer'), ...sources('src/extensionHost')]) {
-            const code = fs.readFileSync(path.join(IDE_ROOT, file), 'utf8');
+            const code = fs.readFileSync(path.join(IDE_ROOT, file), 'utf8').replace(/\r\n/g, '\n');
             assert.doesNotMatch(code, /registerInlineCompletion|inlineSuggest\s*:|experimentalGpuAcceleration|mouseMiddleClickAction|showMarkSectionHeaders|showRegionSectionHeaders/, file);
         }
     });

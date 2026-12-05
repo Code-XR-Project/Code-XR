@@ -9,7 +9,7 @@ import { needsEditorLanguages } from '../src/renderer/extensions/languageModel.t
 import { lazyGuidedTour, type LazyTour } from '../src/renderer/tour/lazyTour.ts';
 
 const IDE_ROOT = path.resolve(import.meta.dirname, '..');
-const read = (file: string): string => fs.readFileSync(path.join(IDE_ROOT, file), 'utf8');
+const read = (file: string): string => fs.readFileSync(path.join(IDE_ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 const staticImports = (file: string): string[] => [...read(file).matchAll(/^import (?!type)[^;]* from '([^']+)';$/gm)].map((match) => match[1] ?? '');
 
 const summary = { themes: [], iconThemes: [], languages: [] as string[], grammars: 0, snippets: 0, commands: [], views: [], settings: 0, keybindings: 0, localizations: [] };
