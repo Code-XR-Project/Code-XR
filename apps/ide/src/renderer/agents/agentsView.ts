@@ -35,14 +35,14 @@ export interface AgentsView {
     newChat(): Promise<void>;
 }
 
-export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
+export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; writeClipboard(text: string): Promise<void>; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
     let agents: readonly AgentProfile[] = [];
     let toolCatalog: readonly ToolInfo[] | null = null;
     let providers: readonly ProviderView[] = [];
     let open: { session: ChatSession; transcript: HTMLElement; streaming: HTMLElement | null; streamTools: HTMLElement | null; streamText: string; render(): void } | null = null;
 
     const copy = (text: string): void => {
-        navigator.clipboard.writeText(text).then(() => callbacks.onStatus('Copied to the clipboard.'), () => callbacks.onStatus('Could not copy.'));
+        callbacks.writeClipboard(text).then(() => callbacks.onStatus('Copied to the clipboard.'), () => callbacks.onStatus('Could not copy.'));
     };
     const toolActions = {
         showScene: callbacks.showScene,
@@ -151,7 +151,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         }));
     }
 
-    /** Rename in place (Electron has no window.prompt): Enter saves, Escape cancels. */
+    /** Rename in place (the system webviews have no usable window.prompt): Enter saves, Escape cancels. */
     function renameInline(row: HTMLElement, session: ChatSessionSummary): void {
         const titleNode = row.querySelector('.agents-row-title');
         if (!titleNode) {

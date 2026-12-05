@@ -1,9 +1,9 @@
-//! The analysis scene beside the code (#483, R5 of epic #477): the Tauri side
-//! of Electron's `WebContentsView` scene view (src/main/analysis/sceneView.ts).
+//! The analysis scene beside the code (#483, R5 of epic #477): the core's side
+//! of the scene view (src/main/analysis/sceneView.ts).
 //!
 //! The scene is a second webview of the window (`Window::add_child`, Tauri's
 //! `unstable` multiwebview), laid over the slot the renderer reserves and
-//! moved, resized, hidden and shown as the sidecar asks. Like Electron's, it
+//! moved, resized, hidden and shown as the sidecar asks. It
 //! is a separate page, never an iframe of the app: it is served by the local
 //! Code-XR analysis server (`http://127.0.0.1:<port>/`), so it never reaches
 //! `window.codexr`, and it runs in its own ephemeral (incognito) data store.
@@ -13,11 +13,10 @@
 //! `codexr_scene`, allowed by capabilities/scene.json to webviews labelled
 //! `scene-*` on loopback pages only. The core checks the label and the
 //! page's origin again and forwards the message to the sidecar, where the
-//! same checks as on Electron decide (ipc.ts: the path must be inside the
+//! IDE's checks decide (ipc.ts: the path must be inside the
 //! open folder).
 //!
-//! Navigation stays on the scene's own server and new windows are refused,
-//! as on Electron (hardening.ts `allowSceneOrigin`).
+//! Navigation stays on the scene's own server and new windows are refused.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -100,8 +99,16 @@ fn scene_webview(app: &AppHandle, params: &Value) -> Result<tauri::Webview, Stri
     app.get_webview(&label).ok_or_else(|| format!("no scene view {label}"))
 }
 
+/// #487: the renderer measures the slot in CSS pixels; with the page zoomed (View > Zoom In) a
+/// CSS pixel is `factor` window pixels, so the scene view follows the zoomed slot.
+fn zoomed(rect: (f64, f64, f64, f64), factor: f64) -> (f64, f64, f64, f64) {
+    let (x, y, width, height) = rect;
+    ((x * factor).round(), (y * factor).round(), (width * factor).round(), (height * factor).round())
+}
+
 fn place(webview: &tauri::Webview, bounds: Option<&Value>) -> Result<(), String> {
-    match bounds.and_then(scene_rect) {
+    let factor = crate::menu::zoom_factor_of(webview.app_handle(), webview.window().label());
+    match bounds.and_then(scene_rect).map(|rect| zoomed(rect, factor)) {
         Some((x, y, width, height)) => {
             webview.set_position(LogicalPosition::new(x, y)).map_err(|error| error.to_string())?;
             webview.set_size(LogicalSize::new(width, height)).map_err(|error| error.to_string())?;
@@ -166,7 +173,7 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
     let load_label = label.clone();
     let load_origin = origin.clone();
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
-        // Electron's in-memory `codexr-scene` partition: nothing the scene stores outlives it.
+        // In memory: nothing the scene stores outlives it.
         .incognito(true)
         // CodeXRHostBridge, before the page's own scripts (src/sceneBridge).
         .initialization_script(shell.scene_bridge())
@@ -181,19 +188,26 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
             eprintln!("[codexr-ide] Scene view: blocked a new window for {url}");
             NewWindowResponse::Deny
         })
+        // #487: XR after Enter XR, screen capture on its own server, nothing else (permissions.rs).
+        .on_permission_request(crate::permissions::decide)
         .on_page_load(move |_webview, payload| {
             if payload.event() == PageLoadEvent::Finished && is_scene_page(payload.url(), &load_origin) {
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
             }
         });
     let rect = params.get("bounds").and_then(scene_rect);
-    let (x, y, width, height) = rect.unwrap_or((0.0, 0.0, 1.0, 1.0));
+    let factor = crate::menu::zoom_factor_of(app, window_label);
+    let (x, y, width, height) = rect.map(|rect| zoomed(rect, factor)).unwrap_or((0.0, 0.0, 1.0, 1.0));
     let webview = window
         .add_child(builder, LogicalPosition::new(x, y), LogicalSize::new(width, height))
         .map_err(|error| {
             shell.scenes.remove(&label);
             error.to_string()
         })?;
+    #[cfg(target_os = "linux")]
+    crate::permissions::allow_screen_capture(&webview);
+    #[cfg(windows)]
+    crate::permissions::guard_screen_capture(&webview);
     let visible = params.get("visible").and_then(Value::as_bool).unwrap_or(true);
     if rect.is_none() || !visible {
         let _ = webview.hide();
@@ -230,6 +244,12 @@ mod tests {
         assert!(!is_scene_page(&url("http://127.0.0.1:3001/"), origin));
         assert!(!is_scene_page(&url("https://127.0.0.1:3000/"), origin));
         assert!(!is_scene_page(&url("http://localhost:3000/"), origin));
+    }
+
+    #[test]
+    fn a_zoomed_page_moves_the_scene_with_its_slot() {
+        assert_eq!(zoomed((10.0, 20.0, 300.0, 200.0), 1.0), (10.0, 20.0, 300.0, 200.0));
+        assert_eq!(zoomed((10.0, 20.0, 300.0, 200.0), 1.2), (12.0, 24.0, 360.0, 240.0));
     }
 
     #[test]

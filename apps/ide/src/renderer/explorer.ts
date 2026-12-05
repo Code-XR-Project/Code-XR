@@ -29,7 +29,8 @@ const COLLAPSE_ALL = 'M4 4h16v16H4zM8 12h8';
 const parentOf = (path: string): string => path.split('/').slice(0, -1).join('/');
 
 export interface Explorer {
-    show(workspace: WorkspaceInfo | null): Promise<void>;
+    /** Lists `workspace`; `rootListing` is its root asked for ahead (#499), used once. */
+    show(workspace: WorkspaceInfo | null, rootListing?: Promise<readonly DirEntry[]>): Promise<void>;
     /** The folder picker, after `confirmOpenFolder` agrees. */
     openFolder(): void;
     /** The root (`''`) and every expanded folder: what should follow the disk. */
@@ -149,9 +150,9 @@ export function createExplorer(
         }, (error: unknown) => callbacks.onError(`Could not open the folder: ${String(error)}`));
     }
 
-    async function loadChildren(parent: string, level: number): Promise<HTMLUListElement> {
+    async function loadChildren(parent: string, level: number, listed?: Promise<readonly DirEntry[]>): Promise<HTMLUListElement> {
         const group = el('ul', { attrs: { role: parent === '' ? 'tree' : 'group' } });
-        await fillGroup(group, parent, level);
+        await fillGroup(group, parent, level, listed);
         return group;
     }
 
@@ -160,10 +161,11 @@ export function createExplorer(
      * kind are kept as they are (with their expanded subtree and focus); rows
      * for entries that disappeared are dropped with their descendants.
      */
-    async function fillGroup(group: HTMLUListElement, parent: string, level: number): Promise<void> {
+    async function fillGroup(group: HTMLUListElement, parent: string, level: number, listed?: Promise<readonly DirEntry[]>): Promise<void> {
         let entries: readonly DirEntry[];
         try {
-            entries = await api.listDirectory(parent);
+            // #499: a listing asked for ahead (the folder's root at start-up), or asked again if it failed.
+            entries = await (listed ? listed.catch(() => api.listDirectory(parent)) : api.listDirectory(parent));
         } catch (error) {
             callbacks.onError(`Could not list ${parent || 'the folder'}: ${String(error)}`);
             return;
@@ -369,7 +371,7 @@ export function createExplorer(
         event.preventDefault();
     }
 
-    async function show(workspace: WorkspaceInfo | null): Promise<void> {
+    async function show(workspace: WorkspaceInfo | null, rootListing?: Promise<readonly DirEntry[]>): Promise<void> {
         nodes.clear();
         tree = null;
         clipboard = null;
@@ -382,7 +384,7 @@ export function createExplorer(
         }
         title.textContent = workspace.name;
         title.title = workspace.root;
-        const root = await loadChildren('', 1);
+        const root = await loadChildren('', 1, rootListing);
         root.className = 'tree';
         root.setAttribute('aria-label', t('explorer.filesOf', { name: workspace.name }));
         root.setAttribute('data-testid', 'explorer-tree');
@@ -707,7 +709,7 @@ export function createExplorer(
     };
 }
 
-/** The message of an IPC rejection, without Electron's "Error invoking remote method" prefix. */
+/** The message of an IPC rejection, without the bridge's "Error invoking remote method" prefix. */
 function errorText(error: unknown): string {
     return String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }

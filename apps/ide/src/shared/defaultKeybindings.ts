@@ -5,7 +5,7 @@
  * defaults on each OS (docs/ide/keybindings.md has the audit); where an OS
  * differs, its own list replaces the common one.
  *
- * Keys are written as Electron accelerators (`CmdOrCtrl+Shift+P`, a chord is
+ * Keys are written as accelerators (`CmdOrCtrl+Shift+P`, a chord is
  * two strokes: `CmdOrCtrl+K CmdOrCtrl+S`). The first key is the primary one:
  * the one the palette and the menus show.
  *

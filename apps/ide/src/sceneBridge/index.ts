@@ -1,7 +1,6 @@
 /**
- * The scene view's bridge in the Tauri build (#483): what Electron's scene
- * preload (src/scenePreload) gives an analysis page, plus what the IDE needs
- * to reach into the scene now that a webview's `eval` returns nothing and
+ * The scene view's bridge (#483): what an analysis page may ask of the IDE
+ * (open a file in the editor), plus what the IDE needs to reach into the scene now that a webview's `eval` returns nothing and
  * cannot count as the person's gesture.
  *
  * The Rust core injects this script, built as one IIFE into out/sceneBridge/,
@@ -10,7 +9,7 @@
  * { message }`, which capabilities/scene.json allows to scene views on
  * loopback pages only, and which the core and the sidecar check again.
  *
- * - `CodeXRHostBridge.openInEditor(target)`: as on Electron, a file of the
+ * - `CodeXRHostBridge.openInEditor(target)`: a file of the
  *   analysed project in the editor (checked here, in the core, and in ipc.ts).
  * - `__codexrSceneReply(id, ok, value)`: the answer of a script the IDE ran
  *   (`sceneEvalScript` in shared/sceneBridge.ts).
@@ -20,6 +19,7 @@
  *   to press, where the webview exposes WebXR and a headset is there.
  */
 import { SCENE_BRIDGE_INTERNALS, SCENE_EVAL_REPLY, toSceneEditorTarget, type SceneBridgeMessage } from '../shared/sceneBridge.ts';
+import { jsonSafe } from '../shared/webviewEval.ts';
 
 interface TauriInternals {
     invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -37,18 +37,6 @@ interface AScene extends HTMLElement {
 type XrOffer = 'offered' | 'unsupported' | 'no-scene';
 
 const OVERLAY_ID = 'codexr-ide-enter-xr';
-
-/** Something JSON can carry back (the answer of an IDE script). */
-function jsonSafe(value: unknown): unknown {
-    if (value === undefined) {
-        return null;
-    }
-    try {
-        return JSON.parse(JSON.stringify(value)) as unknown;
-    } catch {
-        return String(value);
-    }
-}
 
 function overlayButton(scene: AScene): HTMLElement {
     const box = document.createElement('div');

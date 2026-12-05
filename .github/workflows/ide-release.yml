@@ -1,9 +1,14 @@
 name: IDE installers
 
-# Builds the Code-XR IDE installers (#20) on the three operating systems:
+# Builds the Code-XR IDE installers (#20, R12 #490) on the three operating systems:
 #   Linux    AppImage and .deb
-#   Windows  NSIS installer (.exe)
+#   Windows  NSIS installer (.exe), with the WebView2 bootstrapper
 #   macOS    .dmg (Apple silicon; the runner's architecture)
+#
+# The Tauri bundler (apps/ide/scripts/tauriBundle.mjs) puts the Rust core, the IDE, the
+# pinned Node runtime and the Code-XR resources inside; each installer is installed into a
+# scratch folder and smoke-tested there without CODEXR_NODE, and its sizes are measured
+# (scripts/benchSizes.mjs).
 #
 # A tag `ide-vX.Y.Z` (matching apps/ide/package.json's version) builds them
 # and attaches them to a DRAFT GitHub release, which the maintainer reviews
@@ -27,8 +32,11 @@ on:
       - ide
     paths:
       - '.github/workflows/ide-release.yml'
-      - 'apps/ide/electron-builder.config.cjs'
+      - '.github/actions/ide-tauri-installers/**'
       - 'apps/ide/package.json'
+      - 'apps/ide/src-tauri/tauri.conf.json'
+      - 'apps/ide/scripts/tauriBundle.mjs'
+      - 'apps/ide/scripts/bundledNode.mjs'
   workflow_dispatch:
 
 permissions:
@@ -44,19 +52,18 @@ env:
   npm_config_fund: 'false'
   npm_config_update_notifier: 'false'
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-  # electron-builder downloads the Electron release it packages itself.
-  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-  # No signing identity is looked up on macOS (mac.identity in the config).
-  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
 jobs:
   installers:
     name: installers (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+    env:
+      CARGO_TERM_COLOR: never
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -80,10 +87,9 @@ jobs:
             exit 1
           fi
 
-      # Builds the extension's Python backend copy (dist/code_analysis), the
-      # IDE (out/), then the installers into apps/ide/release/.
-      - name: Build the installers
-        run: npm run dist --workspace=code-xr-ide
+      # Build, install into a scratch folder, smoke the installed IDE, measure.
+      - name: Installers
+        uses: ./.github/actions/ide-tauri-installers
 
       - name: Keep the installers
         uses: actions/upload-artifact@v4
@@ -96,9 +102,15 @@ jobs:
             apps/ide/release/*.exe
             apps/ide/release/*.dmg
 
+      - name: Keep the sizes
+        uses: actions/upload-artifact@v4
+        with:
+          name: sizes-${{ runner.os }}
+          path: apps/ide/release-sizes-*.json
+
   draft-release:
     name: draft release
-    needs: installers
+    needs: [installers]
     if: startsWith(github.ref, 'refs/tags/ide-v')
     runs-on: ubuntu-latest
     permissions:
@@ -108,6 +120,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: installers
+          pattern: code-xr-ide-*
           merge-multiple: true
 
       - name: Create the draft release

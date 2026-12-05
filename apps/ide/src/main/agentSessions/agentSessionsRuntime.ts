@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, net, webContents, type WebContents } from '../host/desktop.ts';
+import { app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/work
 import { AgentCatalog } from './agentCatalog.ts';
 import { AUTO_REMOTE_CONTROL_CONSENT, AUTO_REMOTE_CONTROL_QUESTION, REMOTE_CONTROL_CONSENT, TELEPORT_HINT, isAutoRemoteControlMode } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { KeyVault } from '../agents/keyVault.ts';
-import { electronCipher } from '../agents/electronCipher.ts';
+import { safeStorageCipher } from '../agents/safeStorageCipher.ts';
 import { AgentInstaller, consentDetail } from './agentInstaller.ts';
 import { AgentSessionService, type WindowPort } from './agentSessionService.ts';
 import { SessionStore } from './sessionStore.ts';
@@ -25,7 +25,7 @@ import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { FileMetrics } from '../agents/tools/analysisQueries.ts';
 
 /**
- * AF1: builds the agent-first chat service and wires it into Electron: the
+ * AF1: builds the agent-first chat service and wires it into the desktop host: the
  * user-data folders, the window of each call (`WindowPort`), workspace trust,
  * the integrated terminal for terminal logins, and the end of windows and of
  * the app. The smoke run keeps its data in a throwaway folder and may not
@@ -71,7 +71,7 @@ async function fetchRegistryJson(url: string): Promise<unknown> {
     }
 }
 
-async function ask(contents: WebContents, options: Electron.MessageBoxOptions): Promise<number> {
+async function ask(contents: WebContents, options: MessageBoxOptions): Promise<number> {
     const owner = BrowserWindow.fromWebContents(contents);
     const { response } = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
     return response;
@@ -106,12 +106,12 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         platform: process.platform,
         execPath: process.execPath,
         builtinProfiles: () => options.profiles.list(),
-        // #312: the IDE's own local-model agent, run like the Code-XR MCP server (ELECTRON_RUN_AS_NODE).
+        // #312: the IDE's own local-model agent, run like the Code-XR MCP server (the IDE's own Node).
         localAgentScript: path.join(app.getAppPath(), 'out', 'localAgent', 'index.cjs'),
         // #313: local models' keys (most need none) in the OS secret store, beside the chats.
-        localKeys: new KeyVault(path.join(dir, 'local-model-keys.json'), electronCipher()),
+        localKeys: new KeyVault(path.join(dir, 'local-model-keys.json'), safeStorageCipher()),
         // #297: API keys given to one agent, encrypted by the OS secret store like the built-in agent's keys.
-        secrets: new KeyVault(path.join(dir, 'agent-keys.json'), electronCipher()),
+        secrets: new KeyVault(path.join(dir, 'agent-keys.json'), safeStorageCipher()),
     });
 
     const ports = new Map<number, WindowPort>();
@@ -214,7 +214,6 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                         buttons: ['Yes, every chat', 'No'],
                         defaultId: 0,
                         cancelId: 1,
-                        noLink: true,
                     });
                     return response === 0;
                 },
@@ -301,7 +300,6 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 buttons: [update ? 'Update' : 'Install', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                noLink: true,
             });
             return response === 0;
         },
@@ -314,7 +312,6 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 buttons: ['Remove', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                noLink: true,
             });
             return response === 0;
         },
@@ -327,7 +324,6 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 buttons: ['Share', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                noLink: true,
             });
             return response === 0;
         },
@@ -340,13 +336,12 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 buttons: ['Import', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                noLink: true,
             });
             return response === 0;
         },
         async confirmCustomAgent(contents, commandLine) {
             const owner = BrowserWindow.fromWebContents(contents);
-            const confirm: Electron.MessageBoxOptions = {
+            const confirm: MessageBoxOptions = {
                 type: 'warning',
                 title: 'Add coding agent',
                 message: 'Save this coding agent?',
@@ -354,7 +349,6 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 buttons: ['Save Agent', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                noLink: true,
             };
             const { response } = owner ? await dialog.showMessageBox(owner, confirm) : await dialog.showMessageBox(confirm);
             return response === 0;

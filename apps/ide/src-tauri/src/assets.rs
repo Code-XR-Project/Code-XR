@@ -1,8 +1,7 @@
 //! The `codexr` scheme (#480): the built renderer (apps/ide/out/renderer),
 //! served at `codexr://app/` on Linux and macOS and at
 //! `http://codexr.localhost/` on Windows (WebView2 maps custom schemes so),
-//! with the IDE's Content-Security-Policy and `nosniff` on every response,
-//! as Electron's `serveRenderer` does (src/main/appProtocol.ts).
+//! with the IDE's Content-Security-Policy and `nosniff` on every response.
 //!
 //! Tauri's own CSP injection is off (`security.csp: null`,
 //! `dangerousDisableAssetCspModification`): it would add nonces and hashes

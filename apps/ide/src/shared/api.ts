@@ -6,13 +6,13 @@ import type { FileFunctionMetrics, FunctionMetricsSnapshot } from './problems.ts
 /**
  * The contract between the renderer and the rest of the IDE.
  *
- * The renderer never touches Node or Electron directly: everything it can do
- * is listed here, exposed by the preload script as `window.codexr`, and served
+ * The renderer never touches Node or the desktop host directly: everything it
+ * can do is listed here, exposed by the bridge script as `window.codexr`, and served
  * by an allow-listed IPC handler in the main process. Adding a capability means
  * adding it to all three places (this file, `IPC_CHANNELS`, the handler).
  *
- * This module is shared by main, preload and renderer, so it must stay free of
- * any Node, Electron or DOM import.
+ * This module is shared by main, bridge and renderer, so it must stay free of
+ * any Node or DOM import.
  */
 
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentsApi } from './agents.ts';
@@ -38,6 +38,22 @@ export interface BenchReport {
     /** The terminal panel ran a command and drew its output. */
     readonly terminalReadyMs: number;
     readonly failures: readonly string[];
+    /** `document.visibilityState` and `document.hasFocus()` when the run started and ended: an engine throttles a page it thinks hidden. */
+    readonly visibility?: string;
+    /** The slowest page resources: name, time to first byte and to the last (where an engine spends its start-up). */
+    readonly resources?: string;
+    /** A fixed loop timed in the page after the run: how fast this engine runs plain JavaScript here (a JIT-less engine is many times slower). */
+    readonly jsLoopMs?: number;
+    /** Animation frames the page got in one second after the run, and the mean delay of a zero-delay timer: an engine that throttles the page shows it here. */
+    readonly framesPerSecond?: number;
+    readonly timerDelayMs?: number;
+    /** Time those measurements took before the report was sent: the bench takes it off its spawn-to-usable time. */
+    readonly diagnosticsMs?: number;
+    /** Mean round trip of a cheap IPC call (app info) and of fetching the page's own index.html: what the shell's transports cost. */
+    readonly ipcRoundTripMs?: number;
+    readonly assetFetchMs?: number;
+    /** #499: the page's start-up timeline, `step@ms` since the navigation started (renderer/startup/startupMarks.ts). */
+    readonly startup?: string;
 }
 
 export interface AppInfo {
@@ -46,10 +62,10 @@ export interface AppInfo {
     readonly platform: string;
     readonly arch: string;
     readonly versions: {
-        readonly electron: string;
-        readonly chrome: string;
         readonly node: string;
     };
+    /** #487: the desktop shell and its web engine with their versions: Tauri and the system webview. */
+    readonly runtime: ReadonlyArray<readonly [string, string]>;
     /** True when the renderer is served by the Vite dev server. */
     readonly isDevelopment: boolean;
 }
@@ -408,6 +424,12 @@ export interface CodeXRApi {
         onProgress(listener: (progress: ProgressEvent) => void): Unsubscribe;
         /** Benchmark run only: hands the renderer's timings to the host, which prints them (scripts/bench.mjs). */
         benchReport(report: BenchReport): Promise<void>;
+        /**
+         * #487: writes text to the OS clipboard through the host, on every engine. A page's
+         * `navigator.clipboard.writeText` needs a permission or a fresh gesture that WebKit
+         * and Chromium grant differently (and is lost after an await).
+         */
+        writeClipboard(text: string): Promise<void>;
     };
     readonly python: {
         /** Checks the environment again (runs Python, never downloads). */
@@ -679,7 +701,7 @@ export interface SettingsReport extends SettingsSnapshot {
 }
 
 /**
- * Every IPC channel the main process answers. The preload may only invoke
+ * Every IPC channel the main process answers. The bridge may only invoke
  * these, and the main process registers a handler for exactly these.
  */
 export const IPC_CHANNELS = {
@@ -687,6 +709,7 @@ export const IPC_CHANNELS = {
     appReloadWindow: 'codexr:app:reload-window',
     /** Benchmark run only (`--codexr-bench`): the renderer's timings, printed by the host for scripts/bench.mjs. */
     appBenchReport: 'codexr:app:bench-report',
+    appWriteClipboard: 'codexr:app:write-clipboard',
     workspaceOpenFolder: 'codexr:workspace:open-folder',
     workspaceCurrent: 'codexr:workspace:current',
     workspaceListDirectory: 'codexr:workspace:list-directory',

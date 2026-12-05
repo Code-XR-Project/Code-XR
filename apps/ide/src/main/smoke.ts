@@ -19,6 +19,8 @@ export interface SmokeProbe {
     readonly requireType: string;
     readonly processType: string;
     readonly evalBlocked: boolean;
+    /** When eval was not blocked: the policy the page's own document was served with (#489). */
+    readonly cspHeader?: string | null;
     readonly windowOpenBlocked: boolean;
     readonly welcomeRendered: boolean;
     readonly infoName: string | null;
@@ -41,7 +43,7 @@ export interface SmokeProbe {
     readonly fileIconsBroken: readonly string[];
     /** #18: F1 from the editor opened the palette with the commands, ":3" offered line 3, Escape gave the focus back. */
     readonly palette: { readonly opened: boolean; readonly hasSave: boolean; readonly lineOffered: boolean; readonly focusReturned: boolean };
-    /** #164: quick open found src/main/index.ts by a fuzzy name, listed by the main process. */
+    /** #164: quick open found src/main/boot.ts by a fuzzy name, listed by the main process. */
     readonly quickOpenFound: boolean;
     /** #165: Ctrl/Cmd+Shift+F opened the Search view and "renderWorkbench" found src/renderer/workbench.ts. */
     readonly searchFound: boolean;
@@ -55,6 +57,10 @@ export interface SmokeProbe {
     readonly settings: { readonly listed: boolean; readonly applied: boolean; readonly reset: boolean };
     readonly theme: { readonly previewed: boolean; readonly reverted: boolean; readonly stored: boolean };
     readonly keybindings: { readonly opened: boolean; readonly recorded: boolean; readonly works: boolean; readonly reset: boolean };
+    /** What the page showed when the rebind was not seen (#489): which step stopped. */
+    readonly keybindingsDetail?: Readonly<Record<string, unknown>>;
+    /** What the theme probe saw at each step, reported when a step failed (#489). */
+    readonly themeDetail?: Readonly<Record<string, unknown>>;
     /** #174: Ctrl/Cmd+Shift+U showed the Output view with the IDE's own log lines, the channel picker switched channel, the close button hid the panel. */
     readonly output: { readonly shown: boolean; readonly hasLines: boolean; readonly switched: boolean; readonly closed: boolean };
     /** #173: Ctrl/Cmd+Shift+M showed the Problems view with its filter focused, and the status bar carries the counts. */
@@ -80,7 +86,7 @@ export interface TerminalProbe {
     /** #286: Ctrl/Cmd+F opened the find widget, it counted `codexr-smoke`, and Escape closed it. */
     readonly find: { readonly opened: boolean; readonly count: string; readonly closed: boolean };
     /**
-     * #286: hovering `src/main/index.ts:3:1` in the output showed the link hint;
+     * #286: hovering `src/main/boot.ts:3:1` in the output showed the link hint;
      * Ctrl/Cmd+click opened it at line 3; Ctrl/Cmd+F in that editor then opened
      * Monaco's find, not the terminal's.
      */
@@ -106,9 +112,24 @@ const RENDERER_PROBE = `(async () => {
     const title = document.title;
     const welcomeRendered = !!document.querySelector('[data-testid="welcome"][data-ready="true"]');
     let evalBlocked = false;
+    // Violation events are queued: wait for the eval check's own report (WebKit can deliver it
+    // well after 200 ms on a loaded machine, #489), so from here on any violation is the app's.
+    const ownReport = new Promise((r) => {
+        const seen = () => { document.removeEventListener('securitypolicyviolation', seen); r(true); };
+        document.addEventListener('securitypolicyviolation', seen);
+        setTimeout(() => { document.removeEventListener('securitypolicyviolation', seen); r(false); }, 3000);
+    });
+    // From a task of its own, as the page's code: the first synchronous part of a script the
+    // host injects can run with eval allowed (WebView2 evaluates it the way DevTools does, with
+    // CSP's eval check off, and so do the microtasks it settles), and nothing above has
+    // awaited a timer when the welcome view was ready at once (#489, windows-latest).
+    await new Promise((r) => setTimeout(r, 0));
     try { eval('1'); } catch { evalBlocked = true; }
-    // Violation events are queued: let the eval check's own report go by first,
-    // so from here on any violation is the app's.
+    if (evalBlocked) { await ownReport; }
+    let cspHeader;
+    if (!evalBlocked) {
+        try { cspHeader = (await fetch(location.href, { cache: 'no-store' })).headers.get('content-security-policy'); } catch (e) { cspHeader = 'fetch failed: ' + String(e); }
+    }
     await new Promise((r) => setTimeout(r, 200));
     const cspViolations = [];
     document.addEventListener('securitypolicyviolation', (e) => cspViolations.push(e.violatedDirective + ' ' + (e.blockedURI || 'inline') + ' at ' + (e.sourceFile || '?') + ':' + e.lineNumber));
@@ -220,11 +241,11 @@ const RENDERER_PROBE = `(async () => {
             field.value = ':3';
             field.dispatchEvent(new Event('input'));
             palette.lineOffered = labels().includes('Go to line 3');
-            field.value = 'mainindex';
+            field.value = 'mainboot';
             field.dispatchEvent(new Event('input'));
             const quickOpenUntil = Date.now() + 10000;
             const found = () => [...document.querySelectorAll('[data-testid="quick-input-list"] .quick-input-row')]
-                .some((row) => row.getAttribute('data-id') === 'src/main/index.ts');
+                .some((row) => row.getAttribute('data-id') === 'src/main/boot.ts');
             while (!found() && Date.now() < quickOpenUntil) {
                 await new Promise((r) => setTimeout(r, 50));
             }
@@ -335,10 +356,23 @@ const RENDERER_PROBE = `(async () => {
     const zenRow = () => document.querySelector('[data-testid="keybinding-row"][data-command="view.toggleZenMode"]');
     zenRow()?.querySelector('[data-testid="keybinding-change"]')?.click();
     const recorder = await waitFor(() => document.querySelector('[data-testid="keybinding-recorder"]'));
+    let keybindingsDetail;
     if (recorder) {
+        const focusedFirst = document.activeElement === recorder;
         press(recorder, 'F9', 'F9');
+        const typed = recorder.value;
         press(recorder, 'Enter', 'Enter');
+        const enteredAt = Date.now();
         keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
+        if (!keybindingsProbe.recorded) {
+            let saved;
+            try { saved = (await window.codexr.keybindings.get()).entries.filter((entry) => String(entry.command).includes('toggleZenMode')); } catch (e) { saved = 'get failed: ' + String(e); }
+            keybindingsDetail = {
+                focusedFirst, typed, recorderConnected: recorder.isConnected, stillRecording: !!document.querySelector('[data-testid="keybinding-recorder"]'),
+                keys: zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? null, modified: !!zenRow()?.classList.contains('is-modified'),
+                saved, waitedMs: Date.now() - enteredAt, notifications: [...document.querySelectorAll('[data-testid="notification"]')].map((node) => node.textContent),
+            };
+        }
         const isZen = () => !!document.querySelector('.workbench.zen');
         const before = isZen();
         press(document.body, 'F9', 'F9');
@@ -358,11 +392,15 @@ const RENDERER_PROBE = `(async () => {
         press(document.body, 'KeyT', 't', isMac ? { metaKey: true } : { ctrlKey: true });
         return waitFor(() => document.querySelector('[data-testid="quick-input-list"] [data-id="light"]'));
     };
+    const themeDetail = { systemLight };
     if (await openThemes()) {
+        themeDetail.activeFirst = document.querySelector('[data-testid="quick-input-list"] [aria-selected="true"]')?.getAttribute('data-id') ?? null;
         press(field(), 'ArrowDown', 'ArrowDown');
         const darkShown = await waitFor(() => !isLight());
         press(field(), 'ArrowDown', 'ArrowDown');
+        themeDetail.darkShown = darkShown;
         themeProbe.previewed = darkShown && await waitFor(() => isLight());
+        themeDetail.lightShown = isLight();
         press(field(), 'Escape', 'Escape');
         themeProbe.reverted = await waitFor(() => isLight() === systemLight);
     }
@@ -371,8 +409,17 @@ const RENDERER_PROBE = `(async () => {
         press(field(), 'ArrowDown', 'ArrowDown');
         press(field(), 'Enter', 'Enter');
         const monacoLight = () => { const editor = document.querySelector('.monaco-editor'); return !!editor && !editor.classList.contains('vs-dark'); };
-        themeProbe.stored = await waitFor(() => isLight() && monacoLight())
-            && (await window.codexr.settings.get()).user['workbench.colorTheme'] === 'light';
+        // The picker writes the setting over IPC, and the setting is read back over IPC too: the read can
+        // be answered before the picker's write lands (#489), so wait for the stored value as for the theme.
+        const storedTheme = async () => { try { return (await window.codexr.settings.get()).user['workbench.colorTheme']; } catch (e) { return 'get failed: ' + String(e); } };
+        const storedUntil = Date.now() + 5000;
+        let saved = await storedTheme();
+        while (!(saved === 'light' && isLight() && monacoLight()) && Date.now() < storedUntil) {
+            await new Promise((r) => setTimeout(r, 100));
+            saved = await storedTheme();
+        }
+        themeProbe.stored = saved === 'light' && isLight() && monacoLight();
+        Object.assign(themeDetail, { saved: saved ?? null, lightAfterEnter: isLight(), monacoLight: monacoLight() });
         await window.codexr.settings.update('user', 'workbench.colorTheme', null);
         await waitFor(() => isLight() === systemLight);
     }
@@ -410,6 +457,7 @@ const RENDERER_PROBE = `(async () => {
         requireType: typeof window.require,
         processType: typeof window.process,
         evalBlocked,
+        ...(cspHeader === undefined ? {} : { cspHeader }),
         windowOpenBlocked: window.open('https://example.com/') === null,
         welcomeRendered,
         infoName,
@@ -432,7 +480,9 @@ const RENDERER_PROBE = `(async () => {
         tabs: tabsProbe,
         settings: settingsProbe,
         keybindings: keybindingsProbe,
+        ...(keybindingsDetail ? { keybindingsDetail } : {}),
         theme: themeProbe,
+        ...(Object.values(themeProbe).every((ok) => ok) ? {} : { themeDetail }),
         output: outputProbe,
         problems: problemsProbe,
         cspViolations,
@@ -441,7 +491,7 @@ const RENDERER_PROBE = `(async () => {
 
 // Runs after the main process sent the `terminal.toggle` command. Typing goes
 // through xterm's own input handler (an 'input' event on its textarea, as an
-// IME or a paste would), so the bytes take the real path: xterm -> preload ->
+// IME or a paste would), so the bytes take the real path: xterm -> bridge ->
 // IPC -> pty -> shell -> IPC -> xterm.
 const TERMINAL_PROBE = `(async () => {
     const cspViolations = [];
@@ -461,7 +511,9 @@ const TERMINAL_PROBE = `(async () => {
         await wait(() => lines().some((line) => line.trim() !== ''), 15000);
         const type = (data) => textarea().dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true }));
         textarea().focus();
-        type('echo codexr-smoke');
+        // One input per key, as typing sends them: keystrokes that overtook each other on the way to the
+        // pty (#489: an Enter before its line on macOS, \`echoc odexr-smoke\` on Linux) fail here.
+        for (const key of 'echo codexr-smoke') { type(key); }
         type('\\r');
         echoed = await wait(() => lines().some((line) => line.trim() === 'codexr-smoke'), 20000);
     }
@@ -486,7 +538,7 @@ const TERMINAL_PROBE = `(async () => {
     // #286: a file link in the output, hovered then Ctrl/Cmd+clicked where xterm drew it.
     const link = { hinted: false, opened: false, editorKept: false };
     if (echoed) {
-        const target = 'src/main/index.ts:3:1';
+        const target = 'src/main/boot.ts:3:1';
         const type = (data) => textarea().dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true }));
         textarea().focus();
         type('echo ' + target);
@@ -507,7 +559,7 @@ const TERMINAL_PROBE = `(async () => {
             screen.dispatchEvent(new MouseEvent('mouseup', { ...point, ...modifier, button: 0 }));
             link.opened = await wait(() => {
                 const tab = document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]');
-                return tab?.getAttribute('data-path') === 'src/main/index.ts' && /^Ln 3,/.test(document.querySelector('[data-testid="editor-status"] .status-item')?.textContent ?? '');
+                return tab?.getAttribute('data-path') === 'src/main/boot.ts' && /^Ln 3,/.test(document.querySelector('[data-testid="editor-status"] .status-item')?.textContent ?? '');
             }, 15000);
         }
         // Ctrl/Cmd+F is the terminal's only while it has focus: in the editor it is Monaco's find.
@@ -533,7 +585,7 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
         if (!probe.apiFrozen) { failures.push('window.codexr is not frozen'); }
         if (probe.requireType !== 'undefined') { failures.push('require is reachable from the renderer'); }
         if (probe.processType !== 'undefined') { failures.push('process is reachable from the renderer'); }
-        if (!probe.evalBlocked) { failures.push('eval is not blocked by the CSP'); }
+        if (!probe.evalBlocked) { failures.push(`eval is not blocked by the CSP (the page was served with ${JSON.stringify(probe.cspHeader ?? null)})`); }
         if (!probe.windowOpenBlocked) { failures.push('window.open is not blocked'); }
         if (!probe.welcomeRendered) { failures.push('the welcome view did not render'); }
         if (probe.infoName !== 'Code-XR IDE') { failures.push(`IPC app.getInfo failed: ${probe.infoError ?? probe.infoName}`); }
@@ -554,12 +606,12 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
         if (!probe.palette.opened || !probe.palette.hasSave) { failures.push(`F1 did not open the command palette with the commands (${JSON.stringify(probe.palette)})`); }
         if (!probe.palette.lineOffered || !probe.palette.focusReturned) { failures.push(`go to line or closing the palette failed (${JSON.stringify(probe.palette)})`); }
         if (!probe.searchFound) { failures.push('the Search view did not find renderWorkbench in src/renderer/workbench.ts'); }
-        if (!probe.quickOpenFound) { failures.push('quick open did not find src/main/index.ts'); }
+        if (!probe.quickOpenFound) { failures.push('quick open did not find src/main/boot.ts'); }
         if (!/^Ln \d+, Col \d+ \| .+ \| UTF-8 \| (LF|CRLF) \| JSON$/.test(probe.editorStatus)) { failures.push(`the status bar did not show the editor's position and language (got "${probe.editorStatus}")`); }
         if (!probe.layout.zen || !probe.layout.resized || !probe.layout.saved || !probe.layout.sideBarToggled) { failures.push(`the layout did not respond (${JSON.stringify(probe.layout)})`); }
         if (Object.values(probe.settings).some((ok) => !ok)) { failures.push(`the Settings view did not change the editor (${JSON.stringify(probe.settings)})`); }
-        if (Object.values(probe.theme).some((ok) => !ok)) { failures.push(`the theme picker did not switch the theme (${JSON.stringify(probe.theme)})`); }
-        if (Object.values(probe.keybindings).some((ok) => !ok)) { failures.push(`Keyboard Shortcuts did not rebind Zen Mode (${JSON.stringify(probe.keybindings)})`); }
+        if (Object.values(probe.theme).some((ok) => !ok)) { failures.push(`the theme picker did not switch the theme (${JSON.stringify(probe.theme)}, saw ${JSON.stringify(probe.themeDetail ?? {})})`); }
+        if (Object.values(probe.keybindings).some((ok) => !ok)) { failures.push(`Keyboard Shortcuts did not rebind Zen Mode (${JSON.stringify(probe.keybindings)}, saw ${JSON.stringify(probe.keybindingsDetail ?? {})})`); }
         if (Object.values(probe.problems).some((ok) => !ok)) { failures.push(`the Problems panel did not open (${JSON.stringify(probe.problems)})`); }
         if (Object.values(probe.output).some((ok) => !ok)) { failures.push(`the Output panel did not show the logs (${JSON.stringify(probe.output)})`); }
         if (Object.values(probe.tabs).some((ok) => !ok)) { failures.push(`the editor tabs did not behave (${JSON.stringify(probe.tabs)})`); }
@@ -607,7 +659,8 @@ export async function runSmoke(win: BrowserWindow, expectedOrigins: ReadonlySet<
     }
 
     // Try to leave the app from inside the page, then check where it is.
-    await contents.executeJavaScript(`location.href = 'https://example.com/'; true`).catch(() => undefined);
+    // One expression, not statements: on Tauri the script is wrapped as an expression (shared/webviewEval.ts).
+    await contents.executeJavaScript(`(location.href = 'https://example.com/', true)`).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const origin = originOf(contents.getURL());
     const navigationBlocked = origin !== null && (expectedOrigins.has(origin) || origin === APP_ORIGIN);

@@ -38,9 +38,6 @@ env:
   npm_config_fund: 'false'
   npm_config_update_notifier: 'false'
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-  # The Electron binary (~100 MB) is only needed by the IDE smoke job, which
-  # turns this back off. Type checking and unit tests use the package's types.
-  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
 jobs:
   gate:
@@ -69,7 +66,9 @@ jobs:
         run: npm ci
 
       # Extension: typecheck + lint + compile-tests + unit suites (no webpack
-      # build). IDE: typecheck + lint + unit tests.
+      # build). IDE: the legacy-shell gate (R13 #491) + typecheck + lint + unit
+      # tests. The IDE's smoke run, the extension installed in it and its
+      # installers run in ide-tauri.yml (they need the Rust toolchain).
       - name: Gate
         run: npm test
 
@@ -135,54 +134,6 @@ jobs:
       # the venv the fixture step above built).
       - name: Core without VS Code
         run: node apps/vscode-extension/test/runners/run-core-smoke.cjs
-
-  ide-smoke:
-    name: IDE smoke (${{ matrix.os }})
-    # Builds the Code-XR IDE and launches it hidden with --codexr-smoke: the
-    # real window must open and, from inside the page, prove that the renderer
-    # is sandboxed (no require/process), the CSP blocks eval, navigation and
-    # window.open are blocked, and the preload API answers over IPC (#12).
-    # #137: it also opens the terminal panel with the default profile (Git
-    # Bash on windows-latest, $SHELL elsewhere), types `echo codexr-smoke` and
-    # reads the output back. node-pty is a native module, but an N-API one
-    # with prebuilt binaries for win32/darwin/linux x64 and arm64 in its npm
-    # package, so `npm ci` compiles nothing and the same binary loads in
-    # Electron: no @electron/rebuild step, no compiler on the runner.
-    runs-on: ${{ matrix.os }}
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '0'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor,
-      # which Chromium's sandbox needs. Re-allow them on the runner instead of
-      # launching Electron with --no-sandbox, so the smoke run keeps the real
-      # sandbox.
-      - name: Allow the Chromium sandbox (Linux)
-        if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Smoke (Linux, virtual display)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a npm run ide:smoke
-
-      - name: Smoke
-        if: runner.os != 'Linux'
-        run: npm run ide:smoke
 
   harnesses:
     name: browser harnesses (ubuntu-latest)
@@ -251,45 +202,6 @@ jobs:
             vsix-listing.txt
           retention-days: 14
           if-no-files-found: error
-
-  vsix-in-ide:
-    name: Code-XR extension in the IDE (ubuntu-latest)
-    # #262: the .vsix the package job built installs from file in the built
-    # IDE, activates, and shows its Code-XR tree (apps/ide/scripts/vsixE2e.mjs,
-    # Playwright against the real window); any vscode API it uses at start-up
-    # that the IDE's extension host lacks fails the job.
-    needs: package
-    if: github.event_name != 'push'
-    runs-on: ubuntu-latest
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '0'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install
-        run: npm ci
-
-      - name: Download the VSIX
-        uses: actions/download-artifact@v4
-        with:
-          name: code-xr-vsix
-          path: vsix
-
-      - name: Allow the Chromium sandbox
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
-      - name: Build the IDE
-        run: npm run ide:build
-
-      - name: Install and run the extension (virtual display)
-        run: xvfb-run -a node apps/ide/scripts/vsixE2e.mjs "$(ls vsix/apps/vscode-extension/artifacts/*.vsix | head -n 1)"
 
   extensions-compat:
     name: Popular extensions in the extension host (ubuntu-latest)

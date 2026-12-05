@@ -193,7 +193,7 @@ export function fileCount(count: number): string {
     return `${count} ${count === 1 ? 'file' : 'files'}`;
 }
 
-/** The reason an edit or a request was refused, without Electron's "Error invoking remote method" wrapping. */
+/** The reason an edit or a request was refused, without the bridge's "Error invoking remote method" wrapping. */
 export function refusalReason(error: unknown): string {
     const text = error instanceof Error ? error.message : String(error);
     const at = text.indexOf(LSP_EDIT_REFUSED);

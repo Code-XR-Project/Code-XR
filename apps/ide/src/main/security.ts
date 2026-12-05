@@ -1,12 +1,9 @@
 /**
- * The IDE's security baseline, as pure functions with no Electron import so
- * that `npm test` can check every rule without starting Electron.
- *
- * Follows Electron's security checklist
- * (https://www.electronjs.org/docs/latest/tutorial/security): context
- * isolation, a sandboxed renderer without Node integration, a strict
- * Content-Security-Policy, no navigation or new windows by default, and IPC
- * answered only for allow-listed channels from trusted frames.
+ * The IDE's security baseline, as pure functions with no host import so that
+ * `npm test` can check every rule without starting the app: a strict
+ * Content-Security-Policy, no navigation or new windows outside the app's own
+ * origin, and IPC answered only for allow-listed channels from trusted frames.
+ * The sidecar (src/sidecar/index.ts) hands them to the Rust core, which enforces them.
  */
 
 /** The custom scheme the packaged renderer is served from: `codexr://app/`. */
@@ -14,79 +11,19 @@ export const APP_SCHEME = 'codexr';
 export const APP_HOST = 'app';
 export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 
-/** The web preferences every IDE window is created with. */
-export interface SecureWebPreferences {
-    readonly preload: string;
-    readonly contextIsolation: true;
-    readonly sandbox: true;
-    readonly nodeIntegration: false;
-    readonly nodeIntegrationInWorker: false;
-    readonly nodeIntegrationInSubFrames: false;
-    readonly webSecurity: true;
-    readonly allowRunningInsecureContent: false;
-    readonly experimentalFeatures: false;
-    readonly webviewTag: false;
-    readonly navigateOnDragDrop: false;
-    readonly spellcheck: false;
-}
-
-export function secureWebPreferences(preloadPath: string): SecureWebPreferences {
-    return {
-        preload: preloadPath,
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
-        nodeIntegrationInWorker: false,
-        nodeIntegrationInSubFrames: false,
-        webSecurity: true,
-        allowRunningInsecureContent: false,
-        experimentalFeatures: false,
-        webviewTag: false,
-        navigateOnDragDrop: false,
-        spellcheck: false,
-    };
-}
-
-/**
- * The preferences that must hold on a live window, with the value each one
- * must have. Checked against `webContents.getLastWebPreferences()` at startup,
- * so a later change that weakens one fails loudly instead of shipping.
- */
-export const REQUIRED_WEB_PREFERENCES = {
-    contextIsolation: true,
-    sandbox: true,
-    nodeIntegration: false,
-    nodeIntegrationInWorker: false,
-    nodeIntegrationInSubFrames: false,
-    webSecurity: true,
-    allowRunningInsecureContent: false,
-    webviewTag: false,
-} as const;
-
-/** Throws if any required preference is missing or has the wrong value. */
-export function assertSecureWebPreferences(actual: Readonly<Record<string, unknown>> | null | undefined): void {
-    if (!actual) {
-        throw new Error('Security baseline: the window reported no web preferences.');
-    }
-    const violations: string[] = [];
-    for (const [key, expected] of Object.entries(REQUIRED_WEB_PREFERENCES)) {
-        if (actual[key] !== expected) {
-            violations.push(`${key} must be ${String(expected)} (got ${String(actual[key])})`);
-        }
-    }
-    if (violations.length > 0) {
-        throw new Error(`Security baseline violated: ${violations.join('; ')}.`);
-    }
-}
-
 export interface CspOptions {
     /** Origin of the Vite dev server, e.g. `http://localhost:5174`. Development only. */
     readonly devServerOrigin?: string;
     /**
      * #480: what the Tauri build adds to `connect-src`: Tauri's IPC scheme,
-     * which its `invoke` reaches with fetch. Electron passes none.
+     * which its `invoke` reaches with fetch.
      */
     readonly extraConnectSources?: readonly string[];
+    /**
+     * #484: where extensions' webviews are served (`webviewFrameSources`):
+     * `codexr-webview:` unless given (the Tauri build on Windows serves them on loopback).
+     */
+    readonly frameSources?: readonly string[];
 }
 
 /**
@@ -120,7 +57,7 @@ export function buildContentSecurityPolicy(options: CspOptions = {}): string {
         ['form-action', ["'none'"]],
         ['frame-ancestors', ["'none'"]],
         // #261: extensions' webviews only, each in a sandboxed frame on its own origin.
-        ['frame-src', ['codexr-webview:']],
+        ['frame-src', [...(options.frameSources ?? ['codexr-webview:'])]],
         ['object-src', ["'none'"]],
     ];
     return directives.map(([name, values]) => `${name} ${values.join(' ')}`).join('; ');

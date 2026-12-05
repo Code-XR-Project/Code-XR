@@ -1,7 +1,7 @@
 {
   "name": "code-xr-monorepo",
   "private": true,
-  "description": "Code-XR monorepo: the VS Code extension, the Python analysis backend and the Code-XR IDE (Electron + Monaco).",
+  "description": "Code-XR monorepo: the VS Code extension, the Python analysis backend and the Code-XR IDE (Tauri 2 + Monaco).",
   "license": "GPL-3.0-only",
   "engines": {
     "node": ">=24"

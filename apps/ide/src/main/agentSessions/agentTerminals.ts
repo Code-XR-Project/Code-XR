@@ -211,8 +211,7 @@ function killTree(child: ChildProcess): void {
 /**
  * The line a terminal login runs in the person's default shell: the agent's
  * login command with each argument quoted for that shell, preceded by the
- * variables the shell does not already have (`ELECTRON_RUN_AS_NODE` for an
- * agent the IDE runs with its own Node, a login method's own variables).
+ * variables the shell does not already have (a login method's own variables).
  */
 export function loginCommandLine(shell: 'posix' | 'cmd' | 'powershell', quoted: string, env: Readonly<Record<string, string>>, shellEnv: Readonly<Record<string, string | undefined>>): string {
     const extra = Object.entries(env).filter(([key, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && shellEnv[key] !== value);

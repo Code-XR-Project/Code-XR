@@ -1,3 +1,5 @@
+// #499: first, so its first mark is the moment the entry chunk starts to run.
+import { startupMark, startupMarkFrame } from './startup/startupMarks.ts';
 // CI13 (#405): first, so every module below and everything drawn is in the window's display language.
 import './locale.ts';
 import { renderWorkbench } from './workbench.ts';
@@ -58,6 +60,7 @@ import { parseSession, serializeSession, sessionKey } from './editor/tabsModel.t
 import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
 import { startBenchIfRequested } from './bench/benchDriver.ts';
+import { afterIdle } from './startup/idle.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
@@ -76,8 +79,11 @@ import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
-import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
+/** #499: how long the window stays quiet after its first paint before the editor's and the terminal's chunks load. */
+const WARM_UP_DELAY_MS = 200;
+import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry, WorkspaceInfo } from '../shared/api.ts';
 
+startupMark('modules-evaluated');
 const root = document.getElementById('app');
 if (!root) {
     throw new Error('Missing #app root element.');
@@ -101,11 +107,19 @@ function layoutStorage(): Storage | null {
     }
 }
 const workbench = renderWorkbench(root, layoutStorage());
+startupMark('shell-drawn');
 // #153: VS Code-style notifications, kept clear of the scene view (a native view drawn over the page).
 const notifications = createNotificationCenter(document.body);
 new ResizeObserver(() => notifications.setRightInset(workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width))
     .observe(workbench.sceneArea);
 const appInfo = api.app.getInfo();
+// #499: the window's folder and its root listing are the first calls the page makes, so their
+// answers come back first and the explorer is drawn before the answers of every other view.
+// The listing is asked for in the same round trip, ahead of knowing the folder (with none open
+// it fails, quietly; the explorer asks again if it failed while a folder is open).
+const startupWorkspace = api.workspace.current();
+const startupRootListing = api.workspace.listDirectory('');
+void startupRootListing.catch(() => undefined);
 appInfo.then(
     (info) => workbench.showInfo(info),
     (error: unknown) => workbench.showError(t('error.mainProcess', { error: String(error) })),
@@ -127,11 +141,36 @@ const outlineView = createOutlineView(workbench.outlineView, {
 });
 let outline: OutlineController | null = null;
 let outlineLanguage: string | null = null;
+/**
+ * The editor's modules (Monaco and what drives it), in their own chunks: loaded once, by the
+ * first file opened or (#499) at idle after start-up. Loading creates no editor, model or
+ * worker: those come with the editor group (`editorGroup`) and the first file.
+ */
+function loadEditorModules() {
+    // #499: each import marks when its module graph is evaluated (`loaded:<module>`): the first to
+    // finish carries Monaco, whose own evaluation starts at `monaco-eval-start` (editor/monaco.ts).
+    const loaded = <T>(name: string) => (module: T): T => {
+        startupMark(`loaded:${name}`);
+        return module;
+    };
+    const loading = Promise.all([
+        import('./editor/editorGroup.ts').then(loaded('editorGroup')), import('./lsp/languageClient.ts').then(loaded('languageClient')),
+        import('./editor/outlineController.ts').then(loaded('outlineController')), import('./viewers/fileViewers.ts').then(loaded('fileViewers')),
+        import('./settings/keybindingsJsonTab.ts').then(loaded('keybindingsJsonTab')), import('./editor/editorKeybindings.ts').then(loaded('editorKeybindings')),
+    ]);
+    void loading.then(() => startupMark('editor-modules-loaded'), () => undefined);
+    return loading;
+}
+let editorModulesLoading: ReturnType<typeof loadEditorModules> | null = null;
+function editorModules(): ReturnType<typeof loadEditorModules> {
+    editorModulesLoading ??= loadEditorModules();
+    return editorModulesLoading;
+}
 function editorGroup(): Promise<EditorGroup> {
-    editorsLoading ??= Promise.all([
-        import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
-        import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
-    ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
+    if (!editorsLoading) {
+        startupMark('editor-requested');
+    }
+    editorsLoading ??= editorModules().then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -213,6 +252,8 @@ function editorGroup(): Promise<EditorGroup> {
         if (metricThresholds) {
             editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
         }
+        startupMark('editor-created');
+        startupMarkFrame('editor-created');
         return editors;
     });
     return editorsLoading;
@@ -244,6 +285,24 @@ function updateWatched(): void {
         ];
         api.workspace.setWatched(entries).catch((error: unknown) => workbench.setStatus(`Could not watch the folder: ${String(error)}`));
     }, 100);
+}
+
+/** #499: the explorer's first listing of the window's folder is on screen (or failed): what waits for it may start. */
+let explorerWasListed = (): void => undefined;
+const explorerListed = new Promise<void>((resolve) => {
+    explorerWasListed = () => {
+        void afterNextPaint().then(resolve);
+    };
+});
+/** After the next frame is painted, or 100 ms (a window that gets no frames, hidden, still goes on). */
+function afterNextPaint(): Promise<void> {
+    return new Promise((resolve) => {
+        const fallback = setTimeout(resolve, 100);
+        requestAnimationFrame(() => setTimeout(() => {
+            clearTimeout(fallback);
+            resolve();
+        }, 0));
+    });
 }
 
 // #167: the open tabs are a session of the folder, kept in the renderer's
@@ -292,10 +351,18 @@ function switchTabsFolder(root: string | null): void {
         sessionRoot = root;
         return;
     }
-    void editorGroup().then(async (group) => {
-        await group.restore(saved);
-        sessionRoot = root;
-        saveSession();
+    // #499: the tabs come back once the explorer has listed the folder and been drawn: Monaco's
+    // chunks take hundreds of milliseconds to compile (more on JavaScriptCore), and run before the
+    // explorer's listing they held it back. A file opened meanwhile loads Monaco at once, as before.
+    void explorerListed.then(() => {
+        if (workspaceRoot !== root) {
+            return;
+        }
+        void editorGroup().then(async (group) => {
+            await group.restore(saved);
+            sessionRoot = root;
+            saveSession();
+        });
     });
 }
 function copyPath(path: string, kind: 'absolute' | 'relative'): void {
@@ -560,7 +627,7 @@ function folderOpened(root: string): void {
     runView.folderOpened(root);
 }
 
-api.workspace.onDidChange((workspace) => {
+function workspaceChanged(workspace: WorkspaceInfo | null): void {
     // CI3: the folder state first, then the agent workbench, whose Get started reads it
     // (it said "Open a project folder: Next" with a folder open).
     folderIsOpen = workspace !== null;
@@ -578,8 +645,27 @@ api.workspace.onDidChange((workspace) => {
         void workspaceTrust.refresh();
     }
     showWorkspace(workspace);
+}
+// #499: the page now subscribes before the sidecar sets the start-up folder, so that folder's own
+// change event can arrive while the first `workspace:current` is still out. It says nothing that
+// answer does not (the answer waits for the folder, native.rs IpcGate), so it is dropped instead of
+// reloading every view a second time (Quick Open's file list, Git, trust: twice the work at start-up).
+let startupWorkspaceRead = false;
+api.workspace.onDidChange((workspace) => {
+    if (startupWorkspaceRead) {
+        workspaceChanged(workspace);
+        return;
+    }
+    void startupWorkspace.then(
+        (current) => {
+            if ((current?.root ?? null) !== (workspace?.root ?? null)) {
+                workspaceChanged(workspace);
+            }
+        },
+        () => workspaceChanged(workspace),
+    );
 });
-api.workspace.current().then(
+startupWorkspace.then(
     (workspace) => {
         runView.setHasFolder(workspace !== null);
         folderIsOpen = workspace !== null;
@@ -589,10 +675,13 @@ api.workspace.current().then(
         }
         void workspaceTrust.refresh();
         switchTabsFolder(workspace?.root ?? null);
-        return explorer.show(workspace);
+        return explorer.show(workspace, startupRootListing).then(() => startupMark('explorer-shown'));
     },
     (error: unknown) => workbench.showError(`Could not read the open folder: ${String(error)}`),
-);
+).finally(() => {
+    startupWorkspaceRead = true;
+    explorerWasListed();
+});
 
 // #165: search across the workspace, in its own side-bar view.
 const searchView = createSearchView(workbench.searchView, api.workspace, {
@@ -696,6 +785,7 @@ const settingsView = createSettingsView(workbench.settingsView, api.settings, {
     onError: (message) => notifications.notify('error', message),
     openFolderFile: openFolderSettingsFile,
     openKeybindings: () => registry.execute('workbench.openKeybindings'),
+    isShown: () => !workbench.settingsView.hidden,
 });
 api.settings.onDidChange(applySettings);
 
@@ -1176,14 +1266,25 @@ void appInfo.then((info) => { platform = info.platform; }, () => undefined).fina
 function pushMenuAccelerators(suspended = false): void {
     api.keybindings.setMenuAccelerators(menuAccelerators(registry, suspended)).catch((error: unknown) => workbench.setStatus(`Could not update the menu keys: ${String(error)}`));
 }
+// Each report applied counts one; a read answers with the rules as they were when the
+// main process read them, so a read overtaken by a change (opening the view reads the file,
+// and a key recorded at once is saved before that read is answered) must not put the old
+// rules back: in the view and, worse, in the registry, where the new key stopped working (#489).
+let keybindingsApplied = 0;
 function applyKeybindings(report: KeybindingsReport): void {
+    keybindingsApplied += 1;
     registry.setUserKeybindings(report.entries);
     pushMenuAccelerators();
     applyEditorKeys?.();
     keybindingsView.show(report);
 }
 function loadKeybindings(): Promise<void> {
-    return api.keybindings.get().then(applyKeybindings, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
+    const asked = keybindingsApplied;
+    return api.keybindings.get().then((report) => {
+        if (keybindingsApplied === asked) {
+            applyKeybindings(report);
+        }
+    }, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
 }
 const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.keybindings, registry, platform, {
     onError: (message) => notifications.notify('error', message),
@@ -1194,6 +1295,15 @@ const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.key
     onRecording: (recording) => pushMenuAccelerators(recording),
     openJson: () => registry.execute('workbench.openKeybindingsFile'),
     formatKey: (key) => formatKeybinding(key, platform),
+    isShown: () => !workbench.keybindingsView.hidden,
+});
+// #499: the two panes draw when they come on screen (with the pane, before anything reads it).
+workbench.onDidChangeView((id) => {
+    if (id === 'settings') {
+        settingsView.shown();
+    } else if (id === 'keybindings') {
+        keybindingsView.shown();
+    }
 });
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();
@@ -1213,6 +1323,7 @@ const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? docu
 });
 const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     onStatus: (message) => workbench.setStatus(message),
+    writeClipboard: (text) => api.app.writeClipboard(text),
     reviewEdit,
     showScene: () => showCodeXr('scene'),
     listFiles: async () => (await api.workspace.listFiles()).files,
@@ -1253,7 +1364,7 @@ const agentWorkbench = installAgentWorkbench({
         void editorGroup().then((group) => (line === undefined ? group.open(target) : group.openAt(target, line, 1, 0)));
     },
     copy: (text) => {
-        navigator.clipboard.writeText(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
+        api.app.writeClipboard(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
     },
     onStatus: (message) => workbench.setStatus(message),
     openProject: async (folder) => {
@@ -1501,5 +1612,17 @@ function notifyPython(status: PythonEnvStatus): void {
     }
 }
 
+// #499: what the first file and the first terminal need is loaded once the explorer is on screen and
+// the page is idle, so neither waits for its chunks to be compiled (hundreds of milliseconds on
+// JavaScriptCore, which keeps no code cache across launches). Nothing is created: no editor, model,
+// worker, language client or terminal starts before it is asked for.
+void explorerListed
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => editorModules())
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => terminal.preload())
+    .catch((error: unknown) => console.warn(`[code-xr-ide] Loading the editor and the terminal ahead failed: ${String(error)}`));
+
 // scripts/bench.mjs: a benchmark run (`--codexr-bench`) times a session start from here; a normal window does nothing.
 startBenchIfRequested({ api, toggleTerminal: () => terminal.toggle() });
+startupMark('main-done');

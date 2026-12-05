@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
+import { app, BrowserWindow, clipboard, ipcMain, shell, shellVersionList, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
 import { BENCH_FLAG, BENCH_RESULT_PREFIX } from './bench.ts';
@@ -23,6 +23,7 @@ import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sce
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
 import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
+import type { Workspace } from './workspace/workspace.ts';
 import type { KeybindingsService } from './settings/keybindingsService.ts';
 import type { OutputService } from './outputPanel/outputService.ts';
 import { reinstallApplicationMenu, setMenuAccelerators, setMenuToggles } from './menu.ts';
@@ -34,6 +35,9 @@ import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
+/** #487: the largest text a page may put on the clipboard (16 MiB of UTF-16 units). */
+const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
+
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 
 /**
@@ -41,11 +45,16 @@ type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
  * through `handle`, which refuses calls from frames outside the trusted
  * origins, so a handler never has to check its caller itself.
  */
-export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService): void {
+export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, nativeChannels: ReadonlySet<string> = new Set()): void {
     const registered = new Set<string>();
     const handle = (channel: string, handler: Handler): void => {
         if (!ALLOWED_IPC_CHANNELS.has(channel)) {
             throw new Error(`IPC channel ${channel} is not in IPC_CHANNELS.`);
+        }
+        // #485: on Tauri the Rust core answers these itself (src/shared/nativeChannels.ts); no route here.
+        if (nativeChannels.has(channel)) {
+            registered.add(channel);
+            return;
         }
         ipcMain.handle(channel, (event, ...args) => {
             if (!isTrustedIpcCall(channel, event.senderFrame?.url, ALLOWED_IPC_CHANNELS, origins)) {
@@ -57,18 +66,25 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         registered.add(channel);
     };
 
-    handle(IPC_CHANNELS.appGetInfo, (): AppInfo => ({
+    handle(IPC_CHANNELS.appGetInfo, async (): Promise<AppInfo> => ({
         name: 'Code-XR IDE',
         version: app.getVersion(),
         platform: process.platform,
         arch: process.arch,
         versions: {
-            electron: process.versions.electron ?? '',
-            chrome: process.versions.chrome ?? '',
             node: process.versions.node,
         },
+        runtime: await shellVersionList(),
         isDevelopment,
     }));
+
+    // #487: the renderer's clipboard writes (copy buttons), the same on every engine.
+    handle(IPC_CHANNELS.appWriteClipboard, (_event, text: unknown) => {
+        if (typeof text !== 'string' || text.length > MAX_CLIPBOARD_TEXT) {
+            throw new Error('Clipboard text must be a string of at most 16 MiB.');
+        }
+        clipboard.writeText(text);
+    });
 
     // scripts/bench.mjs: one line on stdout, only in a benchmark run (a normal window has nothing to report).
     handle(IPC_CHANNELS.appBenchReport, (_event, report: unknown) => {
@@ -108,8 +124,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.workspaceWriteFile, async (event, path, text, expectedMtimeMs) => {
         const workspace = workspaceOf(event.sender);
         const result = await workspace.writeFile(path, text, expectedMtimeMs);
-        // #173: a saved file is measured again for the Problems panel (when an analysis measured its folder).
-        core.metrics.fileSaved(event.sender, workspace.root, String(path), workspace.displayPath(path, 'absolute'));
+        measureSavedFile(core, event.sender, workspace, path);
         return result;
     });
     handle(IPC_CHANNELS.workspaceSetWatched, (event, entries) => {
@@ -119,12 +134,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             if (!sender.isDestroyed()) {
                 sender.send(IPC_EVENTS.workspaceFilesChanged, paths);
             }
-            // #178: a measured file changed on disk (another program, a git checkout): its lenses are measured again.
-            for (const path of paths) {
-                if (core.metrics.knows(sender, workspace.root, path)) {
-                    core.metrics.fileSaved(sender, workspace.root, path, workspace.displayPath(path, 'absolute'));
-                }
-            }
+            measureChangedFiles(core, sender, workspace, paths);
         });
     });
     handle(IPC_CHANNELS.workspaceReportUnsaved, (event, count) => reportUnsaved(event.sender, count));
@@ -246,7 +256,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         return core.analysis.setAutoStart(mode as AutoStartMode);
     });
     // #16: the one message an analysis page may send, from the scene view's
-    // own preload. It is not a `window.codexr` channel: the sender must be a
+    // own bridge (src/sceneBridge). It is not a `window.codexr` channel: the sender must be a
     // scene view's main frame, and the main process resolves and checks the
     // path before the window's renderer opens anything.
     ipcMain.on(SCENE_OPEN_IN_EDITOR_CHANNEL, (event, value) => {
@@ -316,6 +326,20 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     for (const channel of ALLOWED_IPC_CHANNELS) {
         if (!registered.has(channel)) {
             throw new Error(`IPC channel ${channel} has no handler.`);
+        }
+    }
+}
+
+/** #173: a saved file is measured again for the Problems panel (when an analysis measured its folder). */
+export function measureSavedFile(core: CoreServices, contents: WebContents, workspace: Workspace, path: unknown): void {
+    core.metrics.fileSaved(contents, workspace.root, String(path), workspace.displayPath(path, 'absolute'));
+}
+
+/** #178: a measured file changed on disk (another program, a git checkout): its lenses are measured again. */
+export function measureChangedFiles(core: CoreServices, contents: WebContents, workspace: Workspace, paths: readonly string[]): void {
+    for (const path of paths) {
+        if (core.metrics.knows(contents, workspace.root, path)) {
+            core.metrics.fileSaved(contents, workspace.root, path, workspace.displayPath(path, 'absolute'));
         }
     }
 }

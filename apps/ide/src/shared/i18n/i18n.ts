@@ -13,8 +13,8 @@ import { es } from './messages.es.ts';
  * Messages are looked up by typed key in one catalogue per language
  * (`messages.<locale>.ts`). The Spanish catalogue is typed as a record of
  * every English key, so a missing key is a compile error; at run time a key
- * missing anyway falls back to English. Pure: no Node, Electron or DOM
- * import, shared by main, preload and renderer.
+ * missing anyway falls back to English. Pure: no Node or DOM
+ * import, shared by main, bridge and renderer.
  */
 
 export type { MessageKey } from './messages.en.ts';

@@ -23,12 +23,12 @@ import { PRESETS, diskProbe, findOnPath, type FileProbe } from './agentCatalog.t
  * scripts) would be a second, weaker npm, and bundling npm would add a large
  * dependency the IDE does not otherwise need. A person who runs coding agents
  * from npm has Node.js; one who does not gets a clear message pointing to
- * nodejs.org. Once installed, the adapter runs with the IDE's own Electron as
- * Node (agentCatalog.ts), so only the install needs npm. npm reads the
+ * nodejs.org. Once installed, the adapter runs with the IDE's own Node
+ * (agentCatalog.ts), so only the install needs npm. npm reads the
  * person's own configuration (`.npmrc`, proxy, registry, CA), so it works
  * behind the same proxy their terminal does.
  *
- * Electron-free: the registry is read through an injected `fetchJson`, and
+ * Host-free: the registry is read through an injected `fetchJson`, and
  * the tests use a local fake registry and a fake npm on PATH.
  */
 
@@ -592,11 +592,11 @@ export class AgentInstaller {
         }
     }
 
-    /** The environment npm runs with: the person's own (proxy, npm config, CA), without Electron's switches. */
+    /** The environment npm runs with: the person's own (proxy, npm config, CA), without NODE_OPTIONS. */
     private npmEnv(): Record<string, string> {
         const env: Record<string, string> = {};
         for (const [key, value] of Object.entries(this.options.env)) {
-            if (value !== undefined && !/^ELECTRON_/i.test(key) && key.toUpperCase() !== 'NODE_OPTIONS') {
+            if (value !== undefined && key.toUpperCase() !== 'NODE_OPTIONS') {
                 env[key] = value;
             }
         }

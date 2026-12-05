@@ -1,53 +1,59 @@
-// Development loop: Vite dev server with hot reload for the renderer, and a
-// rebuild + restart of Electron whenever the main or preload code changes.
+// Development loop: builds the IDE once (bundles and Rust core, scripts/tauri.mjs),
+// then rebuilds the bundles on every change and restarts the app after each
+// successful rebuild. The Rust core is not watched: run `npm run build` again
+// after changing src-tauri. Arguments after `--` go to the app (e.g. --folder=<dir>).
 // Usage: npm run ide:dev (from the repository root)
 import { spawn } from 'node:child_process';
-import { build, createServer } from 'vite';
-import { IDE_ROOT, nodeTargetConfig, rendererConfig } from './viteConfigs.mjs';
-import { electronBinary, launchFlags } from './electronBinary.mjs';
+import { build } from 'vite';
+import { TAURI_BINARY, buildTauri } from './tauri.mjs';
+import { bridgeConfig, nodeTargetConfig, rendererConfig, sceneBridgeConfig } from './viteConfigs.mjs';
 
-const server = await createServer(rendererConfig({ dev: true }));
-await server.listen();
-const devUrl = server.resolvedUrls?.local[0];
-if (!devUrl) {
-    throw new Error('The Vite dev server did not report a URL.');
-}
-server.printUrls();
+const separator = process.argv.indexOf('--');
+const appArgs = separator === -1 ? [] : process.argv.slice(separator + 1);
+
+await buildTauri();
 
 /** @type {import('node:child_process').ChildProcess | null} */
-let electron = null;
+let app = null;
 let quitting = false;
 
-function startElectron() {
-    electron = spawn(electronBinary(), [...launchFlags(), IDE_ROOT], {
+function startApp() {
+    app = spawn(TAURI_BINARY, appArgs, {
         stdio: 'inherit',
-        env: { ...process.env, CODEXR_IDE_DEV_SERVER_URL: devUrl },
+        env: { ...process.env, CODEXR_NODE: process.env.CODEXR_NODE || process.execPath },
     });
-    electron.on('exit', (code) => {
+    app.on('exit', (code) => {
         // Closing the window ends the dev session; a restart kills the old
-        // process first and clears `electron`, so it does not end it.
-        if (electron && !quitting) {
+        // process first and clears `app`, so it does not end it.
+        if (app && !quitting) {
             quitting = true;
-            void server.close().then(() => process.exit(code ?? 0));
+            process.exit(code ?? 0);
         }
     });
 }
 
-function restartElectron() {
-    const previous = electron;
-    electron = null;
+function restartApp() {
+    const previous = app;
+    app = null;
     if (previous && previous.exitCode === null) {
         previous.removeAllListeners('exit');
         previous.kill();
     }
-    startElectron();
+    startApp();
 }
 
-// Watch main, both preloads (the window's and the scene view's, #16), the
-// MCP server (AF10) and the extension host (#259); restart Electron after each successful rebuild.
-const pending = new Set(['main', 'preload', 'scenePreload', 'codexrMcp', 'extensionHost', 'localAgent']);
-for (const target of /** @type {const} */ (['main', 'preload', 'scenePreload', 'codexrMcp', 'extensionHost', 'localAgent'])) {
-    const config = nodeTargetConfig(target, { dev: true });
+// Every bundle in watch mode; the app restarts once all have built, then after each rebuild.
+const targets = {
+    sidecar: nodeTargetConfig('sidecar', { dev: true }),
+    codexrMcp: nodeTargetConfig('codexrMcp', { dev: true }),
+    extensionHost: nodeTargetConfig('extensionHost', { dev: true }),
+    localAgent: nodeTargetConfig('localAgent', { dev: true }),
+    bridge: bridgeConfig({ dev: true }),
+    sceneBridge: sceneBridgeConfig({ dev: true }),
+    renderer: rendererConfig({ dev: true }),
+};
+const pending = new Set(Object.keys(targets));
+for (const [target, config] of Object.entries(targets)) {
     config.build.watch = {};
     const watcher = /** @type {import('vite').Rollup.RollupWatcher} */ (await build(config));
     watcher.on('event', (event) => {
@@ -57,7 +63,7 @@ for (const target of /** @type {const} */ (['main', 'preload', 'scenePreload', '
         if (event.code === 'END') {
             pending.delete(target);
             if (pending.size === 0) {
-                restartElectron();
+                restartApp();
             }
         }
         if ('result' in event && event.result) {
@@ -68,6 +74,6 @@ for (const target of /** @type {const} */ (['main', 'preload', 'scenePreload', '
 
 process.on('SIGINT', () => {
     quitting = true;
-    electron?.kill();
-    void server.close().then(() => process.exit(0));
+    app?.kill();
+    process.exit(0);
 });

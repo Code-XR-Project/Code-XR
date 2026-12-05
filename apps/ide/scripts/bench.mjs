@@ -1,15 +1,16 @@
 // Times a session start of the IDE and measures what it costs, from outside the app,
-// so the same numbers can be taken for any desktop shell (Electron today, the next one after).
+// so the same numbers can be taken for any build of it (scripts/benchCompare.mjs runs two).
 //
 // Usage:
-//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-first] -- <command> [args...]
-// With no command it launches the built Electron IDE (npm run build first).
+//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-runs=0,1] -- <command> [args...]
+// With no command it launches the last build (npm run build first); its sidecar runs on
+// CODEXR_NODE, the Node running this script by default.
 //
 // One run: spawn the app with --codexr-bench --folder=<dir>; the renderer's driver
 // (src/renderer/bench/benchDriver.ts) waits for the explorer, opens package.json in
 // Monaco, opens the terminal and the app prints one CODEXR_BENCH_RESULT line. From
-// here we then take, for the WHOLE process tree (main, renderers, GPU, webview
-// helpers, extension host, shells...):
+// here we then take, for the WHOLE process tree (the app, its web processes, GPU, webview
+// helpers, sidecar, extension host, shells...):
 //   - readyMs       spawn -> that line (what the person waits for)
 //   - startupCpuMs  CPU time the tree burnt to get there
 //   - memory        after a settle pause: Linux PSS (shared pages split fairly) and RSS,
@@ -35,17 +36,17 @@ const options = Object.fromEntries((separator === -1 ? argv : argv.slice(0, sepa
 const runs = Number(options.runs ?? 5);
 const idleSeconds = Number(options['idle-seconds'] ?? 20);
 const folder = path.resolve(options.folder ?? path.join(IDE_ROOT, '..', '..'));
-const label = options.label ?? 'electron';
-// --trace-first: the first run's stderr, each line with its time since launch (where a slow start goes).
-const traceFirst = options['trace-first'] !== undefined;
+const label = options.label ?? 'ide';
+// --trace-runs=0,2 (or --trace-first for run 0): those runs' stderr, each line with its
+// time since launch (where a slow start goes; with CODEXR_IPC_TRACE=1 the Tauri core adds its own steps).
+const traceRuns = new Set(String(options['trace-runs'] ?? (options['trace-first'] !== undefined ? '0' : '')).split(',').filter((n) => n !== '').map(Number));
 let command = separator === -1 ? [] : argv.slice(separator + 1);
 // A relative path to the app (a CI build) is resolved here: Windows cannot spawn one with forward slashes.
 if (command.length > 0 && /[\\/]/.test(command[0]) && fs.existsSync(command[0])) {
     command[0] = path.resolve(command[0]);
 }
 if (command.length === 0) {
-    const { electronBinary, launchFlags } = await import('./electronBinary.mjs');
-    command = [electronBinary(), ...launchFlags(), IDE_ROOT];
+    command = [path.join(IDE_ROOT, 'src-tauri', 'target', 'release', process.platform === 'win32' ? 'codexr-ide.exe' : 'codexr-ide')];
 }
 
 /** Every process on the machine: pid, ppid, name, memory (bytes) and CPU time (ms). */
@@ -105,9 +106,15 @@ function treeOf(rootPid, preexisting) {
         children.set(p.ppid, [...(children.get(p.ppid) ?? []), p]);
     }
     const tree = [];
+    // Visited by pid: Windows reuses pids, so a stale parent id can close a cycle.
+    const seen = new Set();
     const queue = table.filter((p) => p.pid === rootPid);
     while (queue.length > 0) {
         const p = queue.shift();
+        if (seen.has(p.pid)) {
+            continue;
+        }
+        seen.add(p.pid);
         tree.push(p);
         queue.push(...(children.get(p.pid) ?? []));
     }
@@ -138,7 +145,7 @@ async function oneRun(index) {
     const child = spawn(command[0], [...command.slice(1), '--codexr-bench', `--folder=${folder}`], {
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
-        env: { ...process.env, CODEXR_IDE_DEV_SERVER_URL: '' },
+        env: { ...process.env, CODEXR_NODE: process.env.CODEXR_NODE || process.execPath },
     });
     let stdout = '';
     // The app's last stderr lines, printed when a run fails (a CI log is the only place they show).
@@ -158,7 +165,7 @@ async function oneRun(index) {
         child.stderr.on('data', (chunk) => {
             const lines = (stderrPartial + chunk).split(/\r?\n/);
             stderrPartial = lines.pop() ?? '';
-            if (traceFirst && index === 0) {
+            if (traceRuns.has(index)) {
                 const at = Math.round(performance.now() - started);
                 for (const line of lines) {
                     if (line.trim() !== '') {
@@ -181,7 +188,8 @@ async function oneRun(index) {
         }
         throw error;
     });
-    const readyMs = performance.now() - started;
+    // The page's own diagnostics (frame rate, timers) ran before it reported: not part of the start-up.
+    const readyMs = performance.now() - started - (report.diagnosticsMs ?? 0);
     const startupCpuMs = sum(treeOf(child.pid, preexisting), 'cpuMs');
     await sleep(SETTLE_MS);
     const settled = treeOf(child.pid, preexisting);
@@ -203,7 +211,11 @@ async function oneRun(index) {
         idleCpuPct: Math.round(idleCpuPct * 100) / 100,
         byProcess: settled.map((p) => ({ name: p.name, pssMB: mb(p.pss), rssMB: mb(p.rss), privateMB: mb(p.priv) })),
     };
-    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
+    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%, page: explorer/editor/terminal at ${Math.round(report.workbenchReadyMs)}/${Math.round(report.editorReadyMs)}/${Math.round(report.terminalReadyMs)} ms${report.visibility ? ` (${report.visibility})` : ''}${report.resources ? `, slowest: ${report.resources}` : ''}${report.jsLoopMs !== undefined ? `, JS loop ${report.jsLoopMs} ms, ${report.framesPerSecond} frames/s, timer(0) ${report.timerDelayMs} ms, IPC ${report.ipcRoundTripMs} ms, asset ${report.assetFetchMs} ms` : ''}${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
+    // #499: where the page's start-up went (src/renderer/startup/startupMarks.ts).
+    if (report.startup) {
+        console.error(`[bench] run ${index} timeline: ${report.startup}`);
+    }
     return run;
 }
 

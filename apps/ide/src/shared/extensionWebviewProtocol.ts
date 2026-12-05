@@ -11,7 +11,7 @@
  * `localResourceRoots` only. Messages go through `postMessage` between the
  * frame and the workbench, then over IPC to the host.
  *
- * Shared by main, the host and the renderer: no Node, Electron or DOM import.
+ * Shared by main, the host and the renderer: no Node or DOM import.
  */
 
 import type { ExtensionId } from './extensions.ts';
@@ -23,14 +23,56 @@ export function isWebviewId(value: unknown): value is string {
     return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
 }
 
-export function webviewOrigin(id: string): string {
-    return `${WEBVIEW_SCHEME}://${id}`;
+/**
+ * #484: how webview origins are spelt. `scheme` is `codexr-webview://<id>`
+ * (Linux and macOS, where the core answers the scheme). `loopback` is
+ * `http://<id>.localhost:<port>` (Windows:
+ * WebView2 reaches every custom scheme as one `http://<scheme>.localhost`
+ * origin, so the sidecar serves webviews on a loopback port instead, one
+ * host name, so one origin, per webview).
+ */
+export type WebviewOrigins = { readonly kind: 'scheme' } | { readonly kind: 'loopback'; readonly port: number };
+
+export const SCHEME_ORIGINS: WebviewOrigins = Object.freeze({ kind: 'scheme' });
+
+/** Checks what crosses a process boundary (the extension host's init data); null when anything is off. */
+export function parseWebviewOrigins(raw: unknown): WebviewOrigins | null {
+    if (typeof raw !== 'object' || raw === null) {
+        return null;
+    }
+    const r = raw as Record<string, unknown>;
+    if (r['kind'] === 'scheme') {
+        return SCHEME_ORIGINS;
+    }
+    const port = r['port'];
+    return r['kind'] === 'loopback' && typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536 ? { kind: 'loopback', port } : null;
+}
+
+export function webviewOrigin(id: string, origins: WebviewOrigins = SCHEME_ORIGINS): string {
+    return origins.kind === 'loopback' ? `http://${id}.localhost:${origins.port}` : `${WEBVIEW_SCHEME}://${id}`;
+}
+
+/** The workbench's `frame-src`: every webview origin, and nothing else. */
+export function webviewFrameSources(origins: WebviewOrigins = SCHEME_ORIGINS): string[] {
+    return origins.kind === 'loopback' ? [`http://*.localhost:${origins.port}`] : [`${WEBVIEW_SCHEME}:`];
+}
+
+/** The webview a request URL is for (its id), or null when the URL is no webview origin of `origins`. */
+export function webviewIdOfUrl(url: URL, origins: WebviewOrigins = SCHEME_ORIGINS): string | null {
+    if (url.username !== '' || url.password !== '') {
+        return null;
+    }
+    if (origins.kind === 'loopback') {
+        const match = /^([0-9a-f]{32})\.localhost$/.exec(url.hostname);
+        return url.protocol === 'http:' && url.port === String(origins.port) && match?.[1] ? match[1] : null;
+    }
+    return url.protocol === `${WEBVIEW_SCHEME}:` && url.port === '' && isWebviewId(url.hostname) ? url.hostname : null;
 }
 
 /** `Webview.asWebviewUri`: the URL a webview loads a local file from (its URI path, as `vscode.Uri.path` spells it). */
-export function webviewResourceUrl(id: string, uriPath: string): string {
+export function webviewResourceUrl(id: string, uriPath: string, origins: WebviewOrigins = SCHEME_ORIGINS): string {
     const encoded = uriPath.split('/').map((segment) => encodeURIComponent(segment)).join('/');
-    return `${webviewOrigin(id)}/file${encoded.startsWith('/') ? '' : '/'}${encoded}`;
+    return `${webviewOrigin(id, origins)}/file${encoded.startsWith('/') ? '' : '/'}${encoded}`;
 }
 
 /**
@@ -77,8 +119,14 @@ export type WebviewHostEvent =
     | { readonly kind: 'reveal'; readonly id: string; readonly preserveFocus: boolean }
     | { readonly kind: 'dispose'; readonly id: string };
 
-/** What the renderer gets: the HTML is replaced by its version number. */
-export type WebviewUiEvent = Exclude<WebviewHostEvent, { kind: 'html' }> | { readonly kind: 'html'; readonly id: string; readonly version: number };
+/**
+ * What the renderer gets: the HTML is replaced by its version number, and a
+ * webview is created with the origin it is served from (#484: it depends on the shell).
+ */
+export type WebviewUiEvent =
+    | Exclude<WebviewHostEvent, { kind: 'html' } | { kind: 'create' }>
+    | (Extract<WebviewHostEvent, { kind: 'create' }> & { readonly origin: string })
+    | { readonly kind: 'html'; readonly id: string; readonly version: number };
 
 /** Renderer -> main -> host. */
 export type WebviewWorkbenchEvent =

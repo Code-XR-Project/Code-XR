@@ -1,6 +1,6 @@
 name: IDE Tauri spike
 
-# Story R1 of the Electron to Tauri 2 migration (docs/ide/tauri-migration.md):
+# Story R1 of the move to Tauri 2 (docs/ide/tauri-migration.md):
 # can the IDE's web stack (Monaco and its workers, xterm, pdf.js, A-Frame scenes
 # over WebGL) run in each OS webview? apps/ide/spike/tauri-engines builds a tiny
 # Tauri 2 app that runs the probes and prints one result line; run.mjs builds it,
@@ -29,7 +29,6 @@ env:
   npm_config_fund: 'false'
   npm_config_update_notifier: 'false'
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
   CARGO_TERM_COLOR: never
 
 jobs:

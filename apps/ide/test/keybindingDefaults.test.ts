@@ -4,7 +4,7 @@ import {
     defaultKeybindingEntry, defaultKeybindings, DEFAULT_KEYBINDING_IDS, EDITOR_COMMANDS, EDITOR_INDEX_COMMANDS, isMenuOwned, keyOwner, MENU_OWNED_COMMANDS,
 } from '../src/shared/defaultKeybindings.ts';
 import {
-    canonicalKeybinding, electronAccelerator, formatKeybindingsFile, isValidKeybinding, keySource, parseKeybindingsFile, resolveKeybindings,
+    canonicalKeybinding, menuItemAccelerator, formatKeybindingsFile, isValidKeybinding, keySource, parseKeybindingsFile, resolveKeybindings,
     vscodeKeybinding, withCommandKey, withKeyAdded, withKeyRemoved,
 } from '../src/shared/keybindings.ts';
 import { IDE_COMMANDS } from '../src/shared/api.ts';
@@ -152,13 +152,13 @@ describe('VS Code\'s key syntax (CI14, #406)', () => {
         assert.equal(vscodeKeybinding('Hyper+X', 'linux'), null);
     });
 
-    it('gives the menu Electron accelerators whatever the file used', () => {
-        assert.equal(electronAccelerator('ctrl+shift+k', 'linux'), 'Ctrl+Shift+K');
-        assert.equal(electronAccelerator('cmd+alt+f', 'darwin'), 'Cmd+Alt+F');
-        assert.equal(electronAccelerator('CmdOrCtrl+S', 'win32'), 'Ctrl+S');
-        assert.equal(electronAccelerator('ctrl+pagedown', 'linux'), 'Ctrl+PageDown');
-        assert.equal(electronAccelerator('ctrl+`', 'linux'), 'Ctrl+`');
-        assert.equal(electronAccelerator('ctrl+k ctrl+s', 'linux'), null);
+    it('gives the menu native accelerators whatever the file used', () => {
+        assert.equal(menuItemAccelerator('ctrl+shift+k', 'linux'), 'Ctrl+Shift+K');
+        assert.equal(menuItemAccelerator('cmd+alt+f', 'darwin'), 'Cmd+Alt+F');
+        assert.equal(menuItemAccelerator('CmdOrCtrl+S', 'win32'), 'Ctrl+S');
+        assert.equal(menuItemAccelerator('ctrl+pagedown', 'linux'), 'Ctrl+PageDown');
+        assert.equal(menuItemAccelerator('ctrl+`', 'linux'), 'Ctrl+`');
+        assert.equal(menuItemAccelerator('ctrl+k ctrl+s', 'linux'), null);
     });
 
     it('keeps a rule\'s "when" and reads a VS Code file', () => {

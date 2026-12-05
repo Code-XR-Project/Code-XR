@@ -22,19 +22,17 @@ import { IPC_EVENTS } from '../shared/api.ts';
 import { folderArgument } from './workspace/workspacePath.ts';
 import { initRecentFolders, openRecentFolder, recentFolderList, setWorkspace } from './workspace/workspaceWindows.ts';
 import { chooseStartupFolder } from './workspace/startupFolder.ts';
+import type { RecentFolderStore } from './recentFolders.ts';
 import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
 import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
-import { setScenePreloadPath } from './analysis/sceneView.ts';
 import { createLspHost, type LspHost } from './lsp/lspHost.ts';
 import { stopAllDebugSessions } from './debug/debugHost.ts';
 
 /**
- * The IDE's boot sequence, shared by both desktop shells (#482): the
- * Electron main process (index.ts) and the Tauri build's Node sidecar
- * (src/sidecar/index.ts). Each shell does only what is its own around it:
- * Electron registers its protocols and hardening and opens the window
- * itself; the sidecar lets the Rust core do that.
+ * The IDE's boot sequence (#482), run by the Node sidecar
+ * (src/sidecar/index.ts); the Rust core opens the windows and applies the
+ * security baseline around it.
  */
 export interface BootOptions {
     /** out/, where the bundles sit side by side (see scripts/build.mjs). */
@@ -46,6 +44,12 @@ export interface BootOptions {
     readonly isBench: boolean;
     /** The extension host script, out of the asar archive when packaged. */
     readonly extensionHostPath: string;
+    /** #485: channels the shell answers itself (the Tauri core); they get no handler here. */
+    readonly nativeChannels?: ReadonlySet<string>;
+    /** #485: the terminal host, when the shell owns the ptys (the Tauri core); node-pty otherwise. */
+    readonly createTerminalHost?: (options: { readonly isSmoke: boolean }) => TerminalHost;
+    /** #485: the recent folders, when the shell keeps them (the Tauri core); a file here otherwise. */
+    readonly createRecentFolders?: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
 }
 
 export interface BootedServices {
@@ -83,10 +87,8 @@ export async function startServices(options: BootOptions): Promise<BootedService
     // #174: the Output panel collects from the first line on.
     const output = new OutputService();
     output.install();
-    const terminalHost = createTerminalHost({ isSmoke });
+    const terminalHost = (options.createTerminalHost ?? createTerminalHost)({ isSmoke });
     terminals = terminalHost;
-    /** #16: the scene view's own preload (only `CodeXRHostBridge.openInEditor`). */
-    setScenePreloadPath(path.join(options.outDir, 'scenePreload', 'index.cjs'));
     const core = startCore({ isSmoke });
     setAboutDependencies({
         async describe() {
@@ -139,7 +141,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const extensionHosts = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
     extensions.attachHost((handle) => extensionHosts.register(handle));
     app.on('will-quit', () => void extensionHosts.stopAll());
-    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions);
+    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, options.nativeChannels);
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);
@@ -148,7 +150,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
     if (!isSmoke && !isBench) {
-        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list))
+        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list), options.createRecentFolders)
             .catch((error: unknown) => log.warn(`Recent folders unavailable: ${String(error)}`));
     }
     return { core, terminals: terminalHost, languageServers: lsp, settings, locale };

@@ -33,7 +33,13 @@ export function imageMimeType(path: string): string | null {
     return dot > path.lastIndexOf('/') ? IMAGE_TYPES[path.slice(dot + 1).toLowerCase()] ?? null : null;
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/**
+ * The explorer's natural order (#14): digit runs by value, case and accents
+ * ignored, in the default locale. The Tauri build's Rust core sorts with the
+ * same options (src-tauri/src/collation.rs); test/rustParity.test.ts keeps them equal.
+ */
+export const NATURAL_SORT_OPTIONS: Intl.CollatorOptions = { numeric: true, sensitivity: 'base' };
+const collator = new Intl.Collator(undefined, NATURAL_SORT_OPTIONS);
 
 /**
  * One open project folder (#14). Every path it takes comes from the renderer
@@ -316,7 +322,7 @@ export class Workspace {
 
     /**
      * Moves the entry at `relativePath` to the OS trash through `trashItem`
-     * (Electron's `shell.trashItem`; injected so this class stays Node-only).
+     * (the host's `shell.trashItem`; injected so this class stays Node-only).
      * Never deletes outright, and never the root.
      */
     async trash(relativePath: unknown, trashItem: (absolute: string) => Promise<void>): Promise<void> {

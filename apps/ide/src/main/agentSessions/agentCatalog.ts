@@ -5,7 +5,6 @@ import { AGENT_PRESET_IDS, type AcpAgentDefinition, type AgentAvailability, type
 import { isLocalServerId, LOCAL_SERVER_PRESETS, normalizeLocalBaseUrl } from '@codexr/local-models/servers.ts';
 import type { AgentLaunch } from './acpConnection.ts';
 import { API_KEY_ENV, type AuthMethodSpec } from './acpMapping.ts';
-import { nodeModeEnv } from '../nodeRuntime.ts';
 
 /**
  * AF1/AF2: the agents a chat can use. Three presets the IDE knows how to
@@ -14,8 +13,8 @@ import { nodeModeEnv } from '../nodeRuntime.ts';
  * built-in agent's profiles (epic #189), listed for the picker only.
  *
  * A preset is found, in order, as a package the IDE installed under
- * `<userData>/agent-packages` (its bin script run by Electron's own Node,
- * `ELECTRON_RUN_AS_NODE=1`, so no system Node is needed), or as its command
+ * `<userData>/agent-packages` (its bin script run by the IDE's own Node, so
+ * no system Node is needed), or as its command
  * on PATH. Nothing is downloaded here: a missing agent says how to install it,
  * and agentInstaller.ts installs it on the person's request.
  *
@@ -168,7 +167,7 @@ export interface CatalogOptions {
     readonly store: { get<T>(key: string): T | undefined; update(key: string, value: unknown): Promise<void> };
     readonly env: Readonly<Record<string, string | undefined>>;
     readonly platform: NodeJS.Platform;
-    /** Electron's own executable, which runs JavaScript bins with `ELECTRON_RUN_AS_NODE=1`. */
+    /** The IDE's own Node (process.execPath of the sidecar), which runs JavaScript bins. */
     readonly execPath: string;
     readonly probe?: FileProbe;
     /** The built-in agent's profiles (epic #189). */
@@ -330,10 +329,9 @@ export function loginProgram(launch: AgentLaunch, spec: Pick<AuthMethodSpec, 'ar
 
 /**
  * #297: Claude Code's adapter signs in by re-running itself with `--cli`, so
- * the IDE's own executable (Electron as Node) would sit between the terminal
- * and the Claude CLI. On Windows that executable is a GUI program: under the
- * terminal's pseudo console the CLI's prompts and the person's typing do not
- * cross it. When the adapter ships its native CLI (the SDK's platform package,
+ * the IDE's own Node would sit between the terminal and the Claude CLI, and
+ * under a Windows pseudo console a program in between can keep the CLI's
+ * prompts and the person's typing from crossing it. When the adapter ships its native CLI (the SDK's platform package,
  * as the adapter itself resolves it), the login runs that console program
  * directly, with the same arguments. Anything else is returned unchanged.
  */
@@ -372,28 +370,6 @@ export async function nativeLoginProgram(
         dir = parent;
     }
     return program;
-}
-
-/**
- * #297: on Windows a console program started through the IDE's own GUI
- * executable (`ELECTRON_RUN_AS_NODE`) gets no keyboard and prints nothing in
- * a terminal (checked by the smoke run on windows-latest). A sign-in that is
- * still a JavaScript program run that way after `nativeLoginProgram` runs
- * with the system's Node.js instead, or is refused with what to do.
- */
-export async function consoleLoginProgram(
-    program: { command: string; args: string[] },
-    launch: AgentLaunch,
-    options: { readonly platform: NodeJS.Platform; readonly findNode: () => Promise<string | null> },
-): Promise<{ command: string; args: string[] }> {
-    if (options.platform !== 'win32' || launch.env['ELECTRON_RUN_AS_NODE'] !== '1' || program.command !== launch.command) {
-        return program;
-    }
-    const node = await options.findNode();
-    if (node) {
-        return { command: node, args: program.args };
-    }
-    throw new Error(`On Windows the IDE cannot show this sign-in in its terminal without Node.js. Install Node.js from nodejs.org and try again, or run it yourself in a terminal: node ${program.args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)).join(' ')}`);
 }
 
 export class AgentCatalog {
@@ -454,7 +430,7 @@ export class AgentCatalog {
         const viaNode = (script: string, via: string): Resolution => ({
             found: true,
             via,
-            launch: { command: execPath, args: [script, ...definition.args], env: agentEnv({ ...nodeModeEnv() }) },
+            launch: { command: execPath, args: [script, ...definition.args], env: agentEnv({}) },
         });
 
         if (definition.local) {
@@ -471,7 +447,6 @@ export class AgentCatalog {
                     args: [script],
                     // The key travels in the environment only, never on the command line.
                     env: agentEnvironment(env, null, {
-                        ...nodeModeEnv(),
                         CODEXR_LOCAL_AGENT_NAME: definition.name,
                         CODEXR_LOCAL_BASE_URL: definition.local.baseUrl,
                         CODEXR_LOCAL_MODEL: definition.local.model,
@@ -564,11 +539,6 @@ export class AgentCatalog {
             return {};
         }
         return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
-    }
-
-    /** The system's Node.js on PATH, for a sign-in that cannot run through the IDE's executable (#297). */
-    findSystemNode(): Promise<string | null> {
-        return findOnPath('node', this.options.env, this.options.platform, this.probe);
     }
 
     /** AF2: the version of a preset the IDE installed under its own folder, or null. */

@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { nodeModeEnv } from '../nodeRuntime.ts';
 
 /**
  * Which program serves each language (#21). The renderer never names one:
@@ -19,8 +18,8 @@ export interface ServerCommand {
     readonly initializationOptions?: Readonly<Record<string, unknown>>;
 }
 
-/** Electron's own switches and the dev server URL stay out of a server's environment, as for the terminal. */
-const STRIPPED_ENV = /^(ELECTRON_RUN_AS_NODE|ELECTRON_NO_ATTACH_CONSOLE|ELECTRON_ENABLE_LOGGING|CODEXR_IDE_DEV_SERVER_URL|NODE_OPTIONS)$/i;
+/** NODE_OPTIONS stays out of a server's environment, as for the terminal. */
+const STRIPPED_ENV = /^NODE_OPTIONS$/i;
 
 export function serverEnvironment(env: Readonly<Record<string, string | undefined>>, extra: Readonly<Record<string, string>> = {}): Record<string, string> {
     const result: Record<string, string> = {};
@@ -33,15 +32,16 @@ export function serverEnvironment(env: Readonly<Record<string, string | undefine
 }
 
 /**
- * typescript-language-server run by Electron's own Node (`ELECTRON_RUN_AS_NODE`),
- * so it needs no Node on the machine; it forks tsserver the same way.
+ * typescript-language-server run by the sidecar's own Node (the one the
+ * installers ship), so it needs no Node on the machine; it forks tsserver
+ * the same way.
  */
 export function typescriptServerCommand(paths: { readonly execPath: string; readonly cliPath: string; readonly tsserverPath: string }, env: Readonly<Record<string, string | undefined>>): ServerCommand {
     return {
         name: 'typescript-language-server',
         command: paths.execPath,
         args: [paths.cliPath, '--stdio', '--log-level', '2'],
-        env: serverEnvironment(env, { ...nodeModeEnv() }),
+        env: serverEnvironment(env),
         initializationOptions: {
             hostInfo: 'code-xr-ide',
             tsserver: { path: paths.tsserverPath },

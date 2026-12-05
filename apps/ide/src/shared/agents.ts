@@ -3,8 +3,8 @@
  *
  * Kept apart from api.ts so the agent work and the rest of the IDE do not
  * edit the same file: api.ts only spreads these channels into its own lists.
- * Like api.ts, this module is shared by main, preload and renderer and must
- * stay free of any Node, Electron or DOM import.
+ * Like api.ts, this module is shared by main, bridge and renderer and must
+ * stay free of any Node or DOM import.
  *
  * Secrets never cross this contract towards the renderer: once an API key is
  * saved, the renderer only ever learns that one is configured and its last
@@ -72,7 +72,7 @@ export interface ProviderInput {
 /** How safe key storage is on this machine, shown in the providers settings. */
 export interface SecretStoreStatus {
     readonly available: boolean;
-    /** Electron's Linux backend name (`gnome_libsecret`, `kwallet6`, `basic_text`…), or the OS store elsewhere. */
+    /** The secret store's backend (`keyring`, or `basic_text` without an OS keyring). */
     readonly backend: string;
 }
 

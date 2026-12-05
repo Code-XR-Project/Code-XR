@@ -1,20 +1,21 @@
-// The Tauri build of the IDE (#480-#482, epic #477), beside the Electron one.
+// The IDE's build (#480-#482): the JavaScript bundles (scripts/build.mjs), then the
+// Rust core (src-tauri).
 //
-//   node scripts/tauri.mjs build            web build (scripts/build.mjs) + the Node sidecar + the
-//                                           bridges into out/, then `cargo build --release` in src-tauri
-//   node scripts/tauri.mjs start [-- args]  build, then run the Tauri app (args go to the app, e.g. --folder=)
+//   node scripts/tauri.mjs build            bundles into out/, then `cargo build --release` in src-tauri
+//   node scripts/tauri.mjs start [-- args]  build, then run the IDE (args go to the app, e.g. --folder=)
 //   node scripts/tauri.mjs run [-- args]    run the last build
 //
-// The Rust core starts the sidecar on CODEXR_NODE (default: the Node running
-// this script); packaging a Node runtime as externalBin is R12.
+// Unpackaged, the Rust core starts the sidecar on CODEXR_NODE (default here: the
+// Node running this script). The installers (scripts/tauriBundle.mjs, R12 #490)
+// ship a pinned Node, which an installed IDE finds in its resource folder.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { build } from 'vite';
-import { IDE_ROOT, bridgeConfig, nodeTargetConfig, sceneBridgeConfig } from './viteConfigs.mjs';
+import { IDE_ROOT } from './viteConfigs.mjs';
+import { buildBundles } from './build.mjs';
 
 export const TAURI_DIR = path.join(IDE_ROOT, 'src-tauri');
 export const TAURI_BINARY = path.join(TAURI_DIR, 'target', 'release', process.platform === 'win32' ? 'codexr-ide.exe' : 'codexr-ide');
@@ -28,7 +29,7 @@ function cargoCommand() {
 // tauri-build wants an RGBA icon (and a .ico on Windows) for the binary; they
 // are generated here, git-ignored, so no binary is committed. The window shows
 // the real Code-XR logo, loaded at run time (src-tauri/src/host.rs). The
-// installers' icons come with packaging (R12).
+// installers' icons are made from build-resources/icon.png (scripts/tauriBundle.mjs).
 
 function crc32(buffer) {
     let crc = -1;
@@ -93,40 +94,24 @@ function writeIcons() {
 
 // -- Build and run ---------------------------------------------------------------
 
-/**
- * The sidecar must hold one copy of the Tauri host: two (the seam and a direct
- * import resolving to different ids) split its IPC handler map and its core
- * connection, and every window.codexr call fails. It happened on Windows.
- */
-function assertOneTauriHost(bundle) {
-    const copies = fs.readFileSync(bundle, 'utf8').split('No handler registered for').length - 1;
-    if (copies !== 1) {
-        throw new Error(`The sidecar bundle holds ${copies} copies of src/sidecar/tauriHost.ts, not one: check the desktop seam alias in scripts/viteConfigs.mjs.`);
-    }
-}
-
-export async function buildTauri() {
-    // The web build is the Electron one (renderer, extension host, MCP, local agent...).
-    const web = spawnSync(process.execPath, [path.join(IDE_ROOT, 'scripts', 'build.mjs')], { stdio: 'inherit' });
-    if (web.status !== 0) {
-        throw new Error(`scripts/build.mjs failed (${web.status})`);
-    }
-    await build(nodeTargetConfig('sidecar'));
-    assertOneTauriHost(path.join(IDE_ROOT, 'out', 'sidecar', 'index.cjs'));
-    await build(bridgeConfig());
-    await build(sceneBridgeConfig());
+/** `cargo: false` stops before the Rust core: the bundler compiles it (scripts/tauriBundle.mjs). */
+export async function buildTauri({ cargo: compile = true } = {}) {
+    await buildBundles();
     writeIcons();
+    if (!compile) {
+        return;
+    }
     const locked = fs.existsSync(path.join(TAURI_DIR, 'Cargo.lock')) ? ['--locked'] : [];
     const cargo = spawnSync(cargoCommand(), ['build', '--release', ...locked], { cwd: TAURI_DIR, stdio: 'inherit' });
     if (cargo.status !== 0) {
         throw new Error(`cargo build failed (${cargo.status})`);
     }
-    console.log(`[code-xr-ide] Tauri build: ${path.relative(process.cwd(), TAURI_BINARY)} (sidecar in out/sidecar, bridges in out/bridge and out/sceneBridge)`);
+    console.log(`[code-xr-ide] built: ${path.relative(process.cwd(), TAURI_BINARY)} (sidecar in out/sidecar, bridges in out/bridge and out/sceneBridge)`);
 }
 
 export function runTauri(args) {
     if (!fs.existsSync(TAURI_BINARY)) {
-        throw new Error(`No Tauri build at ${TAURI_BINARY}: run \`npm run tauri:build\` first.`);
+        throw new Error(`No build at ${TAURI_BINARY}: run \`npm run build\` first.`);
     }
     const child = spawn(TAURI_BINARY, args, {
         stdio: 'inherit',

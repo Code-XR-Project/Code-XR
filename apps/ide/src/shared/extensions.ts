@@ -6,7 +6,7 @@
  * languages, grammars, snippets: applied by the workbench itself) or with
  * code, which runs in the extension host process, never in the renderer.
  *
- * Shared by main, preload and renderer: no Node, Electron or DOM import.
+ * Shared by main, bridge and renderer: no Node or DOM import.
  */
 
 import type { HostUiEvent } from './extensionHostProtocol.ts';

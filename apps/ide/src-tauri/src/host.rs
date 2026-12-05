@@ -1,6 +1,6 @@
 //! What the sidecar asks of the desktop (`host.<op>` requests, #482): the
-//! Tauri side of src/sidecar/tauriHost.ts. Windows and webviews, dialogs
-//! (plugin-dialog), clipboard (plugin-clipboard-manager), opening links and
+//! Tauri side of src/sidecar/tauriHost.ts. Windows and webviews, file dialogs
+//! (plugin-dialog), message boxes (message_box.rs), clipboard (plugin-clipboard-manager), opening links and
 //! revealing files (plugin-opener), the trash (crate `trash`), the theme and
 //! one key in the OS keyring (crate `keyring`) for the secret store.
 
@@ -15,16 +15,22 @@ use tauri::image::Image;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, Window, WebviewWindowBuilder};
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::assets;
+use crate::message_box::{self, MessageBox};
+use crate::migration::{self, Migration};
+use crate::native::Native;
 use crate::scene::{self, Scenes};
 use crate::sidecar::Sidecar;
+use crate::webviews;
 
 /// What the shell knows beside the sidecar: where the build is, the bridge scripts, the CSP, the scenes.
 pub struct Shell {
     out: PathBuf,
+    /// The extension's package: its icon (install.rs).
+    install_root: PathBuf,
     bridge: String,
     /// The scene view's initialization script (src/sceneBridge), empty when it was not built.
     scene_bridge: String,
@@ -41,14 +47,17 @@ pub struct Shell {
 /// What is served while no policy can come any more (the sidecar died before sending it).
 const LOCKED_CSP: &str = "default-src 'none'";
 /// A window whose page has not loaded by then is shown anyway.
+/// Whether a window stays hidden until its page has loaded (see `build_window`).
+const HIDE_UNTIL_LOADED: bool = cfg!(target_os = "linux");
 const SHOW_ANYWAY_AFTER: Duration = Duration::from_secs(10);
 /// How long a request of the page waits for the sidecar's policy.
 const CSP_WAIT: Duration = Duration::from_secs(60);
 
 impl Shell {
-    pub fn new(out: PathBuf, bridge: String, scene_bridge: String) -> Self {
+    pub fn new(out: PathBuf, install_root: PathBuf, bridge: String, scene_bridge: String) -> Self {
         Self {
             out,
+            install_root,
             bridge,
             scene_bridge,
             scenes: Scenes::default(),
@@ -111,9 +120,9 @@ fn window_of(app: &AppHandle, params: &Value) -> Result<Window, String> {
     app.get_window(label).ok_or_else(|| format!("no window {label}"))
 }
 
-/// The Code-XR logo, the file the extension uses as its icon (as Electron's window.ts does).
+/// The Code-XR logo, the file the extension uses as its icon (the window's and the taskbar's icon).
 fn window_icon(shell: &Shell) -> Option<Image<'static>> {
-    let file = shell.out.join("..").join("..").join("vscode-extension").join("resources").join("icon.png");
+    let file = shell.install_root.join("resources").join("icon.png");
     Image::from_path(file).ok()
 }
 
@@ -129,8 +138,24 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
 /// The host requests answered on the reader thread, in the order they came: the
 /// scene view's place (a hide after a show must not overtake it). Each only posts
 /// to the event loop, so it never blocks the reader.
+/// `host.workspace.set` too: the core's copy of a window's folder must be in place
+/// before the sidecar's answer that tells the renderer the folder opened (native.rs).
+/// `host.terminal.input` and `host.terminal.resize`: what the sidecar types into a task or
+/// a program must reach the pty in the order it was sent; on threads of their own, a line
+/// and its Enter could swap (#489). Both only queue for the pty's writer or set its size.
+/// `host.ipc.open` (#499): after the `host.workspace.set` sent before it, so a page's folder calls find the folder.
 pub fn runs_in_order(method: &str) -> bool {
-    method == "host.scene.setBounds"
+    matches!(method, "host.scene.setBounds" | "host.workspace.set" | "host.ipc.open" | "host.terminal.input" | "host.terminal.resize")
+}
+
+/// The host requests that may block (they wait for the event loop) but must still
+/// apply in the order they came: one after another on one thread of their own, never
+/// beside each other. The theme: the picker previews Dark then Light in a row, and two
+/// threads racing to `set_theme` left the window on whichever ran last (#489). The menu:
+/// the Keyboard Shortcuts recorder suspends the menu's keys and restores them a moment
+/// later, and a suspended menu set last kept the keys away from the menu.
+pub fn runs_in_sequence(method: &str) -> bool {
+    method == "host.theme.set" || method == "host.menu.set"
 }
 
 pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value) -> Result<Value, String> {
@@ -158,7 +183,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(Value::Null)
         }
         "webview.focus" => {
-            // Electron's webContents.focus(): the window, then the keyboard into this webview
+            // The window, then the keyboard into this webview
             // (out of the scene view beside it, when the scene had it).
             let label = required(params, "window")?;
             let webview = app.get_webview(label).ok_or_else(|| format!("no webview {label}"))?;
@@ -217,11 +242,24 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
                 Some("light") => Some(Theme::Light),
                 _ => None,
             };
-            app.set_theme(theme);
-            let dark = app.get_window("main").and_then(|window| window.theme().ok()).map(|theme| theme == Theme::Dark);
-            Ok(dark.map(Value::Bool).unwrap_or(Value::Null))
+            Ok(crate::theme::set(app, theme))
         }
         "secrets.masterKey" => master_key(),
+        // #488: the profile migration's marker, and the key the earlier builds' secret store used.
+        "migration.get" => Ok(app.try_state::<Arc<Migration>>().map(|migration| migration.get()).unwrap_or(Value::Null)),
+        "migration.record" => match app.try_state::<Arc<Migration>>() {
+            Some(migration) => migration.record(required(params, "step")?, params.get("value").cloned().unwrap_or(Value::Null)).map(|()| Value::Null),
+            None => Err("the migration has not started".to_string()),
+        },
+        "migration.legacySecretKey" => {
+            crate::smoke::hold_if_keyring_hangs();
+            migration::legacy_secret_key(&crate::native::user_data_dir())
+        }
+        "menu.set" => crate::menu::set(app, params),
+        // #489: scripts the sidecar runs in an app page (the smoke run), the result line, the smoke run's native probe.
+        "webview.eval" => crate::smoke::evaluate(app, params),
+        "stdout.line" => crate::smoke::write_result_line(params),
+        "smoke.native" => crate::smoke::native_probe(app, params),
         "app.exit" => {
             let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
             sidecar.begin_exit();
@@ -229,6 +267,13 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(Value::Null)
         }
         op if op.starts_with("scene.") => scene::handle(app, &shell, sidecar, op, params),
+        "workspace.set" => app.state::<Arc<Native>>().set_workspace(required(params, "window")?, str_param(params, "root")),
+        "ipc.open" => {
+            app.state::<Arc<Native>>().open_ipc();
+            Ok(Value::Null)
+        }
+        op if op.starts_with("terminal.") => app.state::<Arc<Native>>().sidecar_terminal(op, params),
+        op if op.starts_with("recent.") => app.state::<Arc<Native>>().recent.handle(op, params),
         "app.info" => Ok(json!({
             "version": app.package_info().version.to_string(),
             "tauri": tauri::VERSION,
@@ -297,20 +342,33 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     let loads = sidecar.clone();
     let load_label = spec.label.clone();
     let show = spec.show;
+    // #499: macOS only, the first load of the page focuses its window if it is not focused (below).
+    let first_load = std::sync::atomic::AtomicBool::new(true);
     let mut builder = WebviewWindowBuilder::new(app, &spec.label, WebviewUrl::CustomProtocol(spec.url))
         .title(spec.title)
         .inner_size(spec.width, spec.height)
         .min_inner_size(spec.min_width, spec.min_height)
-        // Shown once the page loaded, as Electron's window waits for ready-to-show
-        // (src/main/window.ts). It also spares WebKitGTK a blocking wait: a visible
-        // view painted before its web process is up stalls the UI thread for up to
-        // 500 ms (DidUpdateBackingStoreState), measured in the container.
-        .visible(false)
+        // On Linux, shown once the page loaded (ready to show): it spares WebKitGTK a blocking wait, as a visible view painted
+        // before its web process is up stalls the UI thread for up to 500 ms
+        // (DidUpdateBackingStoreState), measured in the container. Elsewhere it is shown at
+        // once: WKWebView and WebView2 treat a page loading in a hidden window as in the
+        // background (timers throttled), and neither has that stall.
+        .visible(spec.show && !HIDE_UNTIL_LOADED)
         // window.codexr, before the page's own scripts (src/bridge, built to out/bridge/index.js).
         .initialization_script(shell.bridge.clone())
-        // Navigation stays inside the app; everything else is refused, as on Electron (hardening.ts).
+        // #489: a smoke run's pages keep their storage in memory, so every run starts from an empty
+        // localStorage (no tab session or layout of an earlier run restored over the probes) and
+        // the person's own webview profile is never written.
+        // On Windows a folder of the run's own instead (smoke::webview_data_dir: InPrivate kept the page on Light).
+        .incognito(crate::smoke::is_smoke_run() && !cfg!(windows))
+        // #487: the page's own drag and drop (tabs between groups, the explorer).
+        // Tauri's file-drop handler is on by default and, on Windows, takes every drag from
+        // WebView2, so HTML5 drag and drop never reaches the page; the IDE uses none of its events.
+        .disable_drag_drop_handler()
+        // Navigation stays inside the app; everything else is refused (security.ts's rules).
+        // The handler also sees the frames' navigations: extensions' webviews may load their pages (#484).
         .on_navigation(|url| {
-            let allowed = assets::is_app_url(url);
+            let allowed = assets::is_app_url(url) || webviews::is_webview_frame_url(url);
             if !allowed {
                 eprintln!("[codexr-ide] Blocked navigation to {url}");
             }
@@ -320,24 +378,64 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
             eprintln!("[codexr-ide] Blocked a new window for {url}");
             NewWindowResponse::Deny
         })
+        // #487: camera, microphone, geolocation, XR... asked of the sidecar's session handlers (permissions.rs).
+        .on_permission_request(crate::permissions::decide)
         .on_page_load(move |webview, payload| {
             if payload.event() == PageLoadEvent::Started {
                 eprintln!("[codexr-ide] Loading {} in {}", payload.url(), webview.label());
+                if assets::is_app_url(payload.url()) {
+                    if let Some(native) = webview.try_state::<Arc<Native>>() {
+                        native.page_started(webview.label());
+                    }
+                }
             }
             if payload.event() == PageLoadEvent::Finished && assets::is_app_url(payload.url()) {
+                if webview.label() == MAIN_WINDOW {
+                    if let Some(migration) = webview.try_state::<Arc<Migration>>() {
+                        migration.main_page_loaded();
+                    }
+                }
                 loads.notify("window.event", json!({ "window": load_label, "event": "loaded", "url": payload.url().as_str() }));
                 if show && !webview.is_visible().unwrap_or(true) {
                     let _ = webview.show();
+                    // Shown, the window comes to the front and takes the focus. On
+                    // macOS show() alone orders it in without activating the app, and WebKit then
+                    // treats the page as in the background (its timers throttled).
+                    let _ = webview.set_focus();
+                } else if cfg!(target_os = "macos")
+                    && show
+                    && first_load.swap(false, std::sync::atomic::Ordering::Relaxed)
+                    && !webview.is_focused().unwrap_or(true)
+                {
+                    // #499: on macOS the window is shown and focused when it is built (build_window),
+                    // but that does not always make it key: on CI the bench pages started "visible"
+                    // without the focus, and a page of an app in the background may be run and drawn
+                    // at a lower priority. Asked again once the page has loaded; once, so a later
+                    // reload never takes the focus from another app.
+                    let _ = webview.set_focus();
                 }
             }
         });
     if let Some(icon) = window_icon(shell) {
         builder = builder.icon(icon).map_err(|error| error.to_string())?;
     }
+    // #488: the earlier builds' localStorage, on the main window's first page (migration.rs).
+    if let Some(script) = migration_script(app, &spec.label) {
+        builder = builder.initialization_script(script);
+    }
+    #[cfg(windows)]
+    if crate::smoke::is_smoke_run() {
+        builder = builder.data_directory(crate::smoke::webview_data_dir());
+    }
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
     crate::trace(format_args!("built window {}", spec.label));
+    #[cfg(windows)]
+    crate::permissions::guard_screen_capture(window.as_ref());
     let _ = window.set_min_size(Some(LogicalSize::new(spec.min_width, spec.min_height)));
+    if show && !HIDE_UNTIL_LOADED {
+        let _ = window.set_focus();
+    }
     if show {
         // Never left invisible: a page that has not loaded by now is shown as it is.
         std::thread::spawn(move || {
@@ -375,7 +473,7 @@ fn path_value(path: tauri_plugin_dialog::FilePath) -> Option<Value> {
     path.into_path().ok().map(|path| Value::String(path.to_string_lossy().into_owned()))
 }
 
-fn open_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
+pub(crate) fn open_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     let mut dialog = with_filters(app.dialog().file(), params);
     if let Some(window) = parent_dialog(app, params) {
         dialog = dialog.set_parent(&window);
@@ -411,41 +509,26 @@ fn save_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
     Ok(dialog.blocking_save_file().and_then(path_value).unwrap_or(Value::Null))
 }
 
-/// Up to three buttons (plugin-dialog's limit; more is R9). Answers the index of the button pressed.
-fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
-    let buttons: Vec<String> = params.get("buttons").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
-    let cancel = params.get("cancelId").and_then(Value::as_u64).unwrap_or(0);
-    let kind = match str_param(params, "kind") {
-        Some("error") => MessageDialogKind::Error,
-        Some("warning") | Some("question") => MessageDialogKind::Warning,
-        _ => MessageDialogKind::Info,
-    };
-    let message = match str_param(params, "detail") {
-        Some(detail) if !detail.is_empty() => format!("{}\n\n{detail}", required(params, "message")?),
-        _ => required(params, "message")?.to_string(),
-    };
-    let choices = match buttons.as_slice() {
-        [] => MessageDialogButtons::Ok,
-        [ok] => MessageDialogButtons::OkCustom(ok.clone()),
-        [ok, cancel] => MessageDialogButtons::OkCancelCustom(ok.clone(), cancel.clone()),
-        [yes, no, cancel] => MessageDialogButtons::YesNoCancelCustom(yes.clone(), no.clone(), cancel.clone()),
-        _ => return Err("Dialogs with more than three buttons are not yet on Tauri (R9).".into()),
-    };
-    let mut dialog = app.dialog().message(message).title(str_param(params, "title").unwrap_or("Code-XR")).kind(kind).buttons(choices);
-    if let Some(window) = parent_dialog(app, params) {
-        dialog = dialog.parent(&window);
+/// The message box (#487): any number of buttons, defaultId, cancelId and the
+/// checkbox, in the OS's own message box (message_box.rs). Answers `{ response, checkboxChecked }`.
+pub(crate) fn message_dialog(app: &AppHandle, params: &Value) -> Result<Value, String> {
+    let spec = MessageBox::from_params(params)?;
+    Ok(message_box::show(app, parent_dialog(app, params), spec)?.to_json())
+}
+
+/// The carried-over localStorage, for the main window while that move is pending.
+fn migration_script(app: &AppHandle, label: &str) -> Option<String> {
+    if label != MAIN_WINDOW {
+        return None;
     }
-    let index = match dialog.blocking_show_with_result() {
-        MessageDialogResult::Custom(label) => buttons.iter().position(|button| *button == label).map(|i| i as u64).unwrap_or(cancel),
-        MessageDialogResult::Ok | MessageDialogResult::Yes => 0,
-        MessageDialogResult::No => 1,
-        MessageDialogResult::Cancel => cancel,
-    };
-    Ok(Value::from(index))
+    app.try_state::<Arc<Migration>>().and_then(|migration| migration.main_window_script())
 }
 
 /// The secret store's key: 32 random bytes kept in the OS keyring, created on first use.
+/// Asked by the sidecar off its start-up path (#498): a keyring that does not answer holds this
+/// request's thread only.
 fn master_key() -> Result<Value, String> {
+    crate::smoke::hold_if_keyring_hangs();
     let entry = keyring::Entry::new("Code-XR IDE", "secret-store-key").map_err(|error| error.to_string())?;
     let key = match entry.get_password() {
         Ok(key) => key,

@@ -1,3 +1,4 @@
+import { autosizeTextarea } from '../fieldSizing.ts';
 import type { ChatAttachment } from '../../shared/agents.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import {
@@ -187,6 +188,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
 
     // ---- Composer ----------------------------------------------------------
     const input = el('textarea', { className: 'af-input', attrs: { rows: '3', placeholder: 'Ask the agent to build, fix or explain something. @ to attach, / for commands.', 'aria-label': 'Message', 'data-testid': 'af-input' } });
+    // #487: grows with its text on WebKit too, which has no `field-sizing`.
+    const fitInput = autosizeTextarea(input);
     const bar = createAttachmentBar(input, deps.attachments);
     const slashPopup = el('ul', { className: 'chat-mention af-slash', attrs: { role: 'listbox', hidden: '', 'aria-label': 'Commands' } });
     let slashItems: ReturnType<typeof slashSuggestions> = [];
@@ -620,6 +623,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const text = input.value;
         const attachments = toPromptAttachments(bar.items());
         input.value = '';
+        fitInput();
         bar.clear();
         hideSlash();
         stickToBottom = true;
@@ -672,6 +676,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const command = slashItems[index];
         if (command) {
             input.value = `/${command.name} `;
+            fitInput();
             hideSlash();
             input.focus();
             updateSendButton();
@@ -766,6 +771,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         },
         insert(text: string): void {
             input.value = input.value ? `${input.value}\n${text}` : text;
+            fitInput();
             input.focus();
             updateSendButton();
         },

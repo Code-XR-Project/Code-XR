@@ -92,7 +92,7 @@ export function shareControls(view: ShareView): ShareControls {
     };
 }
 
-/** Turns a rejected IPC call into a message: Electron prefixes the main process's error. */
+/** Turns a rejected IPC call into a message: the bridge prefixes the main process's error. */
 export function ipcErrorMessage(error: unknown): string {
     const text = error instanceof Error ? error.message : String(error);
     return text.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '');

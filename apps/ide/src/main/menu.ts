@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from './host/desktop.ts';
+import { app, BrowserWindow, dialog, Menu, nativeImage, shellVersionList, type MenuItemConstructorOptions } from './host/desktop.ts';
 import { appIconPath } from './appIcon.ts';
 import { IDE_COMMANDS, IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
-import { electronAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
+import { menuItemAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
 import { defaultKeybindings, isMenuOwned } from '../shared/defaultKeybindings.ts';
 import { menuToggles, type MenuToggles } from '../shared/settings.ts';
 import { menuTemplate } from './menuTemplate.ts';
@@ -22,7 +22,7 @@ export function setAboutDependencies(source: AboutDependencies): void {
 }
 
 async function showAbout(win: BrowserWindow | undefined): Promise<void> {
-    const versions = `Electron ${process.versions.electron}\nChromium ${process.versions.chrome}\nNode.js ${process.versions.node}`;
+    const versions = [...(await shellVersionList()).map(([name, version]) => `${name} ${version}`), `Node.js ${process.versions.node}`].join('\n');
     let dependencies = '';
     let repairable = false;
     if (aboutDependencies) {
@@ -42,7 +42,6 @@ async function showAbout(win: BrowserWindow | undefined): Promise<void> {
         buttons: repairable ? [t('dialog.ok'), t('about.installMissing')] : [t('dialog.ok')],
         defaultId: 0,
         cancelId: 0,
-        noLink: true,
         icon: nativeImage.createFromPath(appIconPath()).resize({ width: 64, height: 64 }),
     };
     const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
@@ -109,7 +108,7 @@ function reinstall(): void {
 /** The key a menu item shows: the one the renderer resolved, else the command's first built-in single-stroke key. */
 function acceleratorFor(id: string): string | undefined {
     const key = Object.hasOwn(acceleratorOverrides, id) ? acceleratorOverrides[id] ?? undefined : menuAccelerator(defaultKeybindings(id, process.platform));
-    return key === undefined ? undefined : electronAccelerator(key, process.platform) ?? undefined;
+    return key === undefined ? undefined : menuItemAccelerator(key, process.platform) ?? undefined;
 }
 
 /**
@@ -117,8 +116,8 @@ function acceleratorFor(id: string): string | undefined {
  * (built-in or the user's). The menu listens for the keys of the commands it
  * owns (`isMenuOwned`); any other key is only shown, the workbench's handler
  * runs it (on macOS the page still gets it first and handles it). A checkbox
- * is drawn again from the settings after the click: Electron flips it at
- * once, but only the setting says what it is.
+ * is drawn again from the settings after the click: the native menu flips
+ * it at once, but only the setting says what it is.
  */
 function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
     const accelerator = acceleratorFor(id);

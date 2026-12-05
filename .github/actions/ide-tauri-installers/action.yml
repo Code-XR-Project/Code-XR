@@ -1,0 +1,142 @@
+name: IDE installers
+description: >-
+  Builds the Code-XR IDE's installers for the runner's OS (R12 #490,
+  docs/ide/tauri-migration.md section 15), installs them into a scratch folder,
+  runs the smoke run against the INSTALLED binary without CODEXR_NODE (so on the
+  Node it ships, with the resources it ships), and measures download and
+  installed sizes. Expects the repository checked out, Node set up and npm ci done.
+  Used by ide-release.yml (releases) and ide-tauri.yml (pushes).
+
+runs:
+  using: composite
+  steps:
+    - name: Tauri system libraries (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb
+
+    # Ubuntu 24.04 restricts unprivileged user namespaces, which WebKitGTK's bubblewrap
+    # sandbox needs (desktop Ubuntu ships an AppArmor profile for it).
+    - name: Allow the web sandbox (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+    - name: Rust toolchain
+      shell: bash
+      run: rustup toolchain install stable --profile minimal && rustup default stable
+
+    - name: Cargo registry cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+        key: cargo-registry-${{ runner.os }}-${{ hashFiles('apps/ide/src-tauri/Cargo.lock') }}
+        restore-keys: cargo-registry-${{ runner.os }}-
+
+    # The pinned Node runtime (scripts/bundledNode.mjs): checked against its pinned SHA-256
+    # whether it comes from the cache or from nodejs.org.
+    - name: Bundled Node cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/codexr-ide/node
+        key: codexr-bundled-node-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/ide/scripts/bundledNode.mjs') }}
+
+    # The extension's Python backend copy (dist/code_analysis), the IDE (out/), the stage
+    # (src-tauri/target/stage), then `tauri build` into apps/ide/release/.
+    # The AppImage tools are AppImages themselves: extracted, as the runner has no FUSE 2.
+    - name: Build the installers
+      shell: bash
+      env:
+        APPIMAGE_EXTRACT_AND_RUN: '1'
+      run: npm run tauri:bundle --workspace=code-xr-ide
+
+    - name: Install into a scratch folder (Linux, .deb extracted)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/codexr-installed"
+        rm -rf "$dir" && mkdir -p "$dir"
+        dpkg-deb --info apps/ide/release/*.deb
+        dpkg-deb -x apps/ide/release/*.deb "$dir"
+        echo "CODEXR_INSTALLED_DIR=$dir" >> "$GITHUB_ENV"
+        echo "CODEXR_INSTALLED_BIN=$dir/usr/bin/code-xr-ide" >> "$GITHUB_ENV"
+
+    # The NSIS installer, silently, per user, into a scratch folder (/D must come last).
+    - name: Install into a scratch folder (Windows, NSIS silent)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $dir = Join-Path $env:RUNNER_TEMP 'codexr-installed'
+        $setup = Get-ChildItem apps/ide/release/*.exe | Select-Object -First 1
+        $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+        if ($process.ExitCode -ne 0) { throw "The installer exited with $($process.ExitCode)" }
+        Get-ChildItem $dir
+        "CODEXR_INSTALLED_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        "CODEXR_INSTALLED_BIN=$(Join-Path $dir 'code-xr-ide.exe')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+    - name: Install into a scratch folder (macOS, .app copied from the .dmg)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/codexr-installed"
+        mount="$RUNNER_TEMP/codexr-dmg"
+        rm -rf "$dir" && mkdir -p "$dir" "$mount"
+        hdiutil attach -nobrowse -readonly -mountpoint "$mount" apps/ide/release/*.dmg
+        cp -R "$mount/Code-XR IDE.app" "$dir/"
+        hdiutil detach "$mount"
+        codesign --verify --verbose "$dir/Code-XR IDE.app" || true
+        echo "CODEXR_INSTALLED_DIR=$dir/Code-XR IDE.app" >> "$GITHUB_ENV"
+        echo "CODEXR_INSTALLED_BIN=$dir/Code-XR IDE.app/Contents/MacOS/code-xr-ide" >> "$GITHUB_ENV"
+
+    # The installed IDE, with no CODEXR_NODE: it must run on the Node it ships and find the
+    # Python backend, templates, scene libraries and TypeScript server it ships (smoke.mjs --installed).
+    - name: Smoke on the installed IDE (Linux, virtual display)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+      run: env -u CODEXR_NODE xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/smoke.mjs --installed "$CODEXR_INSTALLED_BIN"
+
+    # The AppImage as people run it: its runtime mounts (here: extracts) it and starts usr/bin
+    # with APPDIR set, which is how the core finds its resource folder in an AppImage.
+    - name: Smoke on the AppImage (Linux, virtual display)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        APPIMAGE_EXTRACT_AND_RUN: '1'
+      run: |
+        chmod +x apps/ide/release/*.AppImage
+        env -u CODEXR_NODE xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/smoke.mjs --installed "$(ls apps/ide/release/*.AppImage | head -n 1)"
+
+    - name: Smoke on the installed IDE
+      if: runner.os != 'Linux'
+      shell: bash
+      run: env -u CODEXR_NODE node apps/ide/scripts/smoke.mjs --installed "$CODEXR_INSTALLED_BIN"
+
+    # The Code-XR extension installed from its .vsix into the installed IDE: the extension host
+    # runs on the bundled Node too. The plugin is packaged here, never changed.
+    - name: Package the Code-XR extension
+      shell: bash
+      run: npm run package:vsix
+
+    - name: Code-XR extension in the installed IDE (Linux, virtual display)
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+      run: env -u CODEXR_NODE xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/vsixE2e.mjs --installed "$(ls apps/vscode-extension/artifacts/*.vsix | head -n 1)" "$CODEXR_INSTALLED_BIN"
+
+    - name: Code-XR extension in the installed IDE
+      if: runner.os != 'Linux'
+      shell: bash
+      run: env -u CODEXR_NODE node apps/ide/scripts/vsixE2e.mjs --installed "$(ls apps/vscode-extension/artifacts/*.vsix | head -n 1)" "$CODEXR_INSTALLED_BIN"
+
+    - name: Installer and installed sizes
+      shell: bash
+      run: node apps/ide/scripts/benchSizes.mjs --label=tauri --installed="$CODEXR_INSTALLED_DIR" --out="apps/ide/release-sizes-${{ runner.os }}.json"

@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, DESKTOP_SHELL, webContents, type WebContents } from '../host/desktop.ts';
+import { BrowserWindow, clipboard, webContents, type WebContents } from '../host/desktop.ts';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
@@ -580,7 +580,7 @@ export class AnalysisService {
 
     /**
      * #19: enters the window's scene in XR on a headset tethered to this
-     * computer. Without one (Chromium sees no XR runtime), says what to do
+     * computer. Without one (the webview sees no XR runtime), says what to do
      * instead rather than failing silently.
      */
     async enterXr(win: BrowserWindow): Promise<EnterXrResult> {
@@ -589,11 +589,11 @@ export class AnalysisService {
             return { ok: false, reason: 'failed', message: 'A LivePanel is a 2D page: analyse in XR to enter a scene.' };
         }
         if (!await sceneSupportsImmersiveXr(win)) {
-            return { ok: false, reason: 'unsupported', message: unsupportedXrMessage(process.platform, DESKTOP_SHELL) };
+            return { ok: false, reason: 'unsupported', message: unsupportedXrMessage(process.platform) };
         }
         try {
-            const entered = await enterSceneXr(win);
-            return entered === 'in-scene' ? { ok: true, message: ENTER_XR_IN_SCENE_MESSAGE } : { ok: true };
+            await enterSceneXr(win);
+            return { ok: true, message: ENTER_XR_IN_SCENE_MESSAGE };
         } catch (error) {
             log.error('Entering XR failed', error);
             return { ok: false, reason: 'failed', message: error instanceof Error ? error.message : String(error) };
@@ -759,7 +759,7 @@ export class AnalysisService {
             targetPath: this.ownerTarget,
             files,
             share,
-            xrUnavailable: inIdeXrUnavailable(DESKTOP_SHELL, process.platform) ?? undefined,
+            xrUnavailable: inIdeXrUnavailable(process.platform) ?? undefined,
         };
         win.webContents.send(IPC_EVENTS.analysisSceneOpened, scene);
         // #173: the Problems panel measures the functions of the folder the scene shows.

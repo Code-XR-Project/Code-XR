@@ -10,20 +10,49 @@
 //! sidecar; events come back on a Tauri channel per webview
 //! (`codexr_events`). The sidecar asks this core for the desktop: windows,
 //! dialogs, clipboard, opener, trash, theme and the keyring (host.rs).
+//! Extensions' webviews (#484) are served on the `codexr-webview` scheme
+//! (webviews.rs) on Linux and macOS, by the sidecar on loopback on Windows.
+
+// R12 (#490): a release build is a GUI program on Windows: started from the
+// Start menu it opens no console window. Its standard handles still reach a parent that passes
+// pipes (the smoke run and the benchmark read the result lines from stdout).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod call_order;
+mod collation;
 mod host;
+mod ignore_rules;
+mod install;
+mod jsregex;
 mod locale;
+mod menu;
+mod migration;
+mod message_box;
+mod native;
+#[cfg(test)]
+mod parity;
+mod permissions;
+mod profiles;
+mod recent;
 mod scene;
+mod search;
 mod sidecar;
+mod smoke;
+mod terminal;
+mod theme;
+mod watcher;
+mod webviews;
+mod workspace;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WindowEvent};
 
+use crate::call_order::CallOrder;
+use crate::native::Native;
 use crate::sidecar::Sidecar;
 
 /// When the process started, for `trace`.
@@ -37,27 +66,58 @@ pub fn trace(message: impl std::fmt::Display) {
     }
 }
 
-/// Where the IDE's build output is: `CODEXR_IDE_OUT`, or apps/ide/out next to this crate (unpackaged; R12 packages it).
-fn out_dir() -> PathBuf {
-    std::env::var_os("CODEXR_IDE_OUT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("out"))
-}
-
 /// A `window.codexr` call: forwarded to the sidecar, which checks the channel
 /// against its allow-list and the page URL against the trusted origins
-/// (`isTrustedIpcCall`), exactly as Electron's main process does.
+/// (`isTrustedIpcCall`, src/main/security.ts). `page` and `seq` are the bridge's
+/// stamp (src/bridge/ipcCalls.ts): a page's calls are handed on in the order it
+/// made them, and answered as each finishes (#497, call_order.rs).
 #[tauri::command]
-async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, channel: String, args: Vec<Value>) -> Result<Value, String> {
+async fn codexr_ipc(
+    webview: tauri::Webview,
+    sidecar: State<'_, Arc<Sidecar>>,
+    order: State<'_, Arc<CallOrder>>,
+    channel: String,
+    args: Vec<Value>,
+    page: Option<String>,
+    seq: Option<u64>,
+) -> Result<Value, String> {
+    let turn = order.turn(webview.label(), page.as_deref(), seq).await;
     let url = webview.url().map_err(|error| error.to_string())?;
     if !assets::is_app_url(&url) {
         eprintln!("[codexr-ide] Refused IPC {channel} from {url}");
         return Err("Refused.".into());
     }
     trace(format_args!("ipc {channel}"));
-    let result = sidecar
-        .request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }))
-        .await;
+    // #485: the workspace and terminal channels are answered here, off the async runtime's threads (file I/O).
+    if native::is_native(&channel) {
+        let Some(native) = webview.try_state::<Arc<Native>>().map(|state| state.inner().clone()) else {
+            return Err("The IDE is still starting.".into());
+        };
+        let app = webview.app_handle().clone();
+        let label = webview.label().to_string();
+        let traced = channel.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            // #499: not before the sidecar's services are up (the folder the window opens with is set then).
+            native.wait_for_ipc();
+            // Handed on once its handler runs: the next call of the page goes then, not when this one is answered.
+            drop(turn);
+            native.handle(&app, &label, &channel, &args)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        match &result {
+            Ok(_) => trace(format_args!("ipc {traced} answered in Rust")),
+            Err(error) => trace(format_args!("ipc {traced} failed in Rust: {error}")),
+        }
+        return result;
+    }
+    let answer = sidecar.send_request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }));
+    // Written to the sidecar's stdin: the page's next call may go.
+    drop(turn);
+    let result = match answer {
+        Ok(answer) => answer.await,
+        Err(error) => Err(error),
+    };
     match &result {
         Ok(value) => trace(format_args!("ipc {channel} answered ({} bytes)", value.to_string().len())),
         Err(error) => trace(format_args!("ipc {channel} failed: {error}")),
@@ -66,8 +126,7 @@ async fn codexr_ipc(webview: tauri::Webview, sidecar: State<'_, Arc<Sidecar>>, c
 }
 
 /// The page's uncaught errors and console errors (forwarded by the bridge), on the
-/// core's stderr: Electron's main process sees them as console-message, and
-/// without them a renderer failure on a CI runner leaves no trace. Only from the app.
+/// core's stderr: without them a renderer failure on a CI runner leaves no trace. Only from the app.
 #[tauri::command]
 fn codexr_log(webview: tauri::Webview, level: String, message: String) -> Result<(), String> {
     let url = webview.url().map_err(|error| error.to_string())?;
@@ -110,6 +169,7 @@ fn codexr_scene(webview: tauri::Webview, shell: State<'_, Arc<host::Shell>>, sid
 const DMABUF_SWITCH: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
 /// Whether this machine has a DRM render node WebKitGTK could share buffers through.
+#[cfg(any(target_os = "linux", test))]
 fn has_render_node(dri: &std::path::Path) -> bool {
     std::fs::read_dir(dri)
         .map(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with("renderD") && std::fs::File::open(entry.path()).is_ok()))
@@ -144,11 +204,14 @@ fn main() {
     let _ = STARTED.set(std::time::Instant::now());
     let set_dmabuf_switch = software_rendering_defaults();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let out = out_dir();
+    let context = tauri::generate_context!();
+    // R12 (#490): the source tree, or the resource folder of an installed IDE (install.rs).
+    let layout = install::resolve(context.package_info());
+    let out = layout.out.clone();
     let bridge = match std::fs::read_to_string(out.join("bridge").join("index.js")) {
         Ok(script) => script,
         Err(error) => {
-            eprintln!("[codexr-ide] The bridge is missing ({}): run `npm run tauri:build` first. {error}", out.join("bridge").display());
+            eprintln!("[codexr-ide] The bridge is missing ({}): run `npm run build` first. {error}", out.join("bridge").display());
             std::process::exit(1);
         }
     };
@@ -157,10 +220,13 @@ fn main() {
         eprintln!("[codexr-ide] The scene bridge is missing ({}): {error}", out.join("sceneBridge").display());
         String::new()
     });
-    // A benchmark run may start while an IDE is open, as on Electron.
-    let single_instance = !args.iter().any(|arg| arg == "--codexr-bench");
+    // A benchmark or smoke run may start while an IDE is open.
+    let bench = args.iter().any(|arg| arg == "--codexr-bench");
+    let smoke = args.iter().any(|arg| arg == smoke::SMOKE_FLAG);
+    let single_instance = !bench && !smoke;
     let sidecar = Arc::new(Sidecar::new());
-    let shell = Arc::new(host::Shell::new(out.clone(), bridge, scene_bridge));
+    let call_order = Arc::new(CallOrder::new());
+    let shell = Arc::new(host::Shell::new(out.clone(), layout.install_root.clone(), bridge, scene_bridge));
 
     trace("main");
     let mut builder = tauri::Builder::default();
@@ -175,12 +241,26 @@ fn main() {
             sidecar.notify("app.secondInstance", json!({ "argv": argv }));
         }));
     }
+    // Extensions' webviews (#484): their scheme on Linux and macOS; Windows serves them on loopback (webviews.rs).
+    #[cfg(not(windows))]
+    {
+        let sidecar = sidecar.clone();
+        builder = builder.register_asynchronous_uri_scheme_protocol(webviews::WEBVIEW_SCHEME, move |ctx, request, responder| {
+            let sidecar = sidecar.clone();
+            let label = ctx.webview_label().to_string();
+            tauri::async_runtime::spawn(async move { responder.respond(webviews::serve(sidecar, label, request).await) });
+        });
+    }
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .manage(sidecar.clone())
+        .manage(call_order.clone())
         .manage(shell.clone())
+        // #487: the application menu (menu.rs); clicks run in the sidecar or act on the focused window.
+        .manage(menu::MenuState::default())
+        .on_menu_event(|app, event| menu::on_event(app, &event))
         .register_asynchronous_uri_scheme_protocol(assets::APP_SCHEME, {
             let shell = shell.clone();
             move |_ctx, request, responder| {
@@ -193,6 +273,7 @@ fn main() {
         .on_window_event({
             let sidecar = sidecar.clone();
             let shell = shell.clone();
+            let call_order = call_order.clone();
             move |window, event| {
                 let label = window.label();
                 match event {
@@ -205,6 +286,11 @@ fn main() {
                     }
                     WindowEvent::Destroyed => {
                         sidecar.events.forget(label);
+                        call_order.forget(label);
+                        menu::forget(window.app_handle(), label);
+                        if let Some(native) = window.try_state::<Arc<Native>>() {
+                            native.window_destroyed(label);
+                        }
                         sidecar.notify("window.event", json!({ "window": label, "event": "destroyed" }));
                     }
                     WindowEvent::Focused(focused) => {
@@ -217,24 +303,31 @@ fn main() {
         .setup({
             let sidecar = sidecar.clone();
             let shell = shell.clone();
-            let out = out.clone();
+            let layout = layout.clone();
             move |app| {
                 trace("setup");
+                // #485: the workspace and terminal channels, answered by the core (native.rs).
+                let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
+                app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, bench, smoke)));
+                // #488: what the earlier builds left in the profile, moved once (before the sidecar
+                // can ask about it); never in a benchmark or smoke run (the smoke
+                // run checks it, #489).
+                let migrate = !bench && !smoke;
+                app.manage(Arc::new(migration::Migration::start(&native::user_data_dir(), migrate)));
                 // The sidecar boots while the window's web processes start and the page
                 // loads: its policy and its IPC answers are awaited, never failed (host.rs,
                 // src/sidecar/index.ts).
                 let cache_dir = app.path().app_cache_dir().ok();
                 // The switch is the webview's alone: the sidecar's children (terminals) do not inherit it.
                 let unset = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
-                sidecar.start(app.handle().clone(), &out, &args, cache_dir.as_deref(), &unset)?;
-                let bench = args.iter().any(|arg| arg == "--codexr-bench");
+                sidecar.start(app.handle().clone(), &layout, &args, cache_dir.as_deref(), &unset)?;
                 let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
                 eprintln!("[codexr-ide] Opening the main window on {url}");
                 host::open_main_window(app.handle(), &shell, &sidecar, url)?;
                 Ok(())
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the Code-XR IDE");
     trace("built");
 
@@ -253,7 +346,13 @@ fn main() {
                 });
             }
         }
-        RunEvent::Exit => sidecar.kill(),
+        RunEvent::Exit => {
+            // #137: every pty dies with the app (on Windows ConPTY gets a moment to tear the shells down).
+            if let Some(native) = app.try_state::<Arc<Native>>() {
+                native.terminals.kill_all(std::time::Duration::from_secs(3));
+            }
+            sidecar.kill();
+        }
         _ => {}
     });
 }

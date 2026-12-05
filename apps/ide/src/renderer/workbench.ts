@@ -395,8 +395,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
             const rows: Array<[string, string]> = [
                 [t('welcome.version'), info.version],
                 [t('welcome.platform'), `${info.platform} (${info.arch})`],
-                ['Electron', info.versions.electron],
-                ['Chromium', info.versions.chrome],
+                ...info.runtime.map(([name, version]): [string, string] => [name, version]),
                 ['Node.js', info.versions.node],
                 [t('welcome.mode'), info.isDevelopment ? t('welcome.development') : t('welcome.production')],
             ];
@@ -406,7 +405,8 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
             ]));
             status.textContent = t('welcome.security');
             statusLeft.textContent = `Code-XR IDE ${info.version}`;
-            statusRight.textContent = `${info.platform} · Electron ${info.versions.electron}`;
+            const [shellName, shellVersion] = info.runtime[0] ?? ['Tauri', ''];
+            statusRight.textContent = `${info.platform} · ${shellName} ${shellVersion}`;
             welcome.setAttribute('data-ready', 'true');
         },
         showError(message: string): void {

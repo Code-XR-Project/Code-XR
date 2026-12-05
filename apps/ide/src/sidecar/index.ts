@@ -2,28 +2,30 @@
 import { writeProtocolLine } from './stdio.ts';
 import path from 'node:path';
 import { LineSplitter, RpcPeer } from './rpc.ts';
-import fs from 'node:fs';
-import { app, attachCore, handleInvoke, handleSceneMessage, handleWindowEvent, initTauriHost, openIpc, TauriBrowserWindow } from './tauriHost.ts';
-import { useRealNodeRuntime } from '../main/nodeRuntime.ts';
-import { afterFirstWindow, startServices, stopServices, type BootOptions } from '../main/boot.ts';
+import { app, attachCore, coreRequest, handleInvoke, handleMenuClick, handlePermissionRequest, handleSceneMessage, handleWindowEvent, keyringProblem, safeStorage, startSecrets, TauriBrowserWindow } from './tauriHost.ts';
+import type { SecretsMigrationHost, SecretsNotice } from './profileMigration.ts';
+import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
+import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
-import { withLocale } from '../main/displayLanguage.ts';
-import { getLocale, type Locale } from '../shared/i18n/i18n.ts';
-import { BENCH_FLAG, benchUrl } from '../main/bench.ts';
+import { BENCH_FLAG } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
 import { log } from '../main/log.ts';
-import type { BrowserWindow } from '../main/host/desktop.ts';
 
 /**
- * The Node sidecar of the Tauri build (#482, epic #477).
+ * The Node sidecar (#482, epic #477).
  *
  * The Rust core (apps/ide/src-tauri) starts it as `node out/sidecar/index.cjs
  * <the app's arguments>` and talks to it in JSON-RPC over stdio (rpc.ts). It
- * boots the same services as Electron's main process (src/main/boot.ts),
- * with the desktop seam answered by the core (tauriHost.ts), asks the core
- * for the main window, and serves every `window.codexr` call the core
- * forwards. It runs on a real Node, so its children need no
- * ELECTRON_RUN_AS_NODE.
+ * boots the IDE's services (src/main/boot.ts), with the desktop host
+ * answered by the core (tauriHost.ts), asks the core for the main window,
+ * and serves every `window.codexr` call the core forwards. It runs on a real
+ * Node, which its Node children (extension host, MCP server, agents) reuse.
+ *
+ * #499: this entry holds only what the window's policy needs (the core serves
+ * no page before it has it); the services, in session.ts and its own chunk,
+ * are loaded once the policy is sent, while the core serves the page. Loaded
+ * first, they kept the page waiting for Node to compile and run them, about
+ * 100 ms on Linux.
  */
 
 // out/sidecar/index.cjs, beside out/main, out/extensionHost and out/renderer.
@@ -40,23 +42,19 @@ const TAURI_IPC_ORIGINS = ['ipc:', 'http://ipc.localhost'];
 
 const argv = process.argv;
 const isBench = argv.includes(BENCH_FLAG);
+// #489: the smoke run drives the real page from inside it (smokeRun.ts, run by session.ts).
+const isSmoke = argv.includes(SMOKE_FLAG);
 const origins = new Set([...trustedOrigins(), TAURI_APP_ORIGIN]);
-const bootOptions: BootOptions = {
-    outDir: OUT_DIR,
-    argv,
-    origins,
-    isDevelopment: false,
-    // The smoke run drives the window with executeJavaScript: it moves into the renderer in R11.
-    isSmoke: false,
-    isBench,
-    extensionHostPath: path.join(OUT_DIR, 'extensionHost', 'index.cjs'),
-};
 
 function connect(): RpcPeer {
     const peer = new RpcPeer({ write: writeProtocolLine }, (message) => log.warn(`[sidecar] ${message}`));
     peer.onRequest('ipc.invoke', handleInvoke);
     peer.onNotification('window.event', handleWindowEvent);
     peer.onNotification('scene.message', handleSceneMessage);
+    peer.onNotification('menu.click', handleMenuClick);
+    // #484: the core's codexr-webview scheme handler (Linux, macOS).
+    peer.onRequest('webview.resolve', handleWebviewRequest);
+    peer.onRequest('permission.request', handlePermissionRequest);
     peer.onNotification('app.secondInstance', () => {
         TauriBrowserWindow.getAllWindows()[0]?.focus();
     });
@@ -81,52 +79,61 @@ const cacheDir = process.env['CODEXR_CACHE_DIR'] ?? null;
 delete process.env['CODEXR_CACHE_DIR'];
 delete process.env['NODE_COMPILE_CACHE'];
 
-/** The core opens the window in the language decided last time (src-tauri/src/locale.rs): keep it current. */
-function rememberLocale(locale: Locale): void {
-    if (!cacheDir || isBench) {
-        return;
-    }
-    const file = path.join(cacheDir, 'startup-locale');
-    try {
-        if (fs.existsSync(file) && fs.readFileSync(file, 'utf8').trim() === locale) {
-            return;
+/** #488: the profile migration's secrets step, over the core and the Tauri cipher. */
+const migrationHost: SecretsMigrationHost = {
+    platform: process.platform,
+    readMarker: async () => {
+        const marker = await coreRequest('migration.get');
+        return marker && typeof marker === 'object' ? (marker as Record<string, unknown>) : {};
+    },
+    record: async (step, value) => {
+        await coreRequest('migration.record', { step, value });
+    },
+    legacySecret: async () => {
+        const answer = (await coreRequest('migration.legacySecretKey')) as { secret?: unknown; source?: unknown } | null;
+        if (!answer || typeof answer.secret !== 'string') {
+            throw new Error('the core gave no key');
         }
-        fs.mkdirSync(cacheDir, { recursive: true });
-        fs.writeFileSync(file, `${locale}\n`);
-    } catch (error) {
-        log.warn(`Could not remember the display language: ${String(error)}`);
-    }
-}
+        log.info(`The earlier builds' secret key was read from ${String(answer.source)}.`);
+        return Buffer.from(answer.secret, 'base64');
+    },
+    canSeal: () => safeStorage.isEncryptionAvailable(),
+    seal: (plain) => safeStorage.encryptString(plain),
+    keyringProblem,
+};
 
 async function main(): Promise<void> {
-    if (argv.includes(SMOKE_FLAG)) {
-        log.warn('The smoke run is not yet on Tauri (R11): starting a normal session.');
-    }
-    useRealNodeRuntime();
-    connect();
+    const peer = connect();
     // The core opened the main window at launch: its page loads while the services
     // boot, its requests wait for the policy, and its IPC calls for openIpc().
     const win = TauriBrowserWindow.adopt(MAIN_WINDOW);
-    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS });
-    const [loadedUrl] = await Promise.all([win.attach(csp), initTauriHost()]);
-    app.on('will-quit', stopServices);
-    app.on('window-all-closed', () => app.quit());
-
-    const services = await startServices(bootOptions);
-    openIpc();
-    // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
-    const url = benchUrl(withLocale(`${TAURI_APP_ORIGIN}/index.html`, getLocale()), isBench);
-    rememberLocale(getLocale());
-    if (loadedUrl && new URL(loadedUrl).href === new URL(url).href) {
-        await win.webContents.whenLoaded();
-    } else {
-        log.info(`Reloading the window in the display language (${loadedUrl || 'no page'} -> ${url}).`);
-        await win.webContents.whenLoaded();
-        await win.loadURL(url);
-    }
-    log.info(`Window loaded from ${win.webContents.getURL()} (Tauri).`);
-    // The shared boot is typed against the seam's Electron types; tauriHost implements the subset it uses.
-    await afterFirstWindow(win as unknown as BrowserWindow, services, bootOptions);
+    // #484: extensions' webviews, on the core's scheme or (Windows) a loopback port; the page's frame-src follows.
+    const webviewOrigins = await startWebviewServing(wantsLoopbackWebviews(process.platform, process.env), (message) => log.warn(message));
+    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS, frameSources: webviewFrameSources(webviewOrigins) });
+    // #498: the keyring is asked in the background, never on the way to the window's folder: a Secret
+    // Service that does not answer (25 s on D-Bus) held the sidecar back, so the folder was not set and
+    // Search, Quick Open, the tab session and terminal links failed. #488: once the key is known, the
+    // earlier builds' sealed secrets move to it, before any vault reads or writes them (KeyVault waits
+    // for the store to be ready, then reads its file again); not in a benchmark or smoke run, which the
+    // core does not migrate either. Without a keyring nothing moves and a later start tries again.
+    let secretsNotice: SecretsNotice | null = null;
+    const secretsReady = startSecrets(async () => {
+        if (!isBench && !isSmoke) {
+            const { migrateSecrets } = await import('./profileMigration.ts');
+            secretsNotice = await migrateSecrets(app.getPath('userData'), migrationHost, (message) => log.warn(message));
+        }
+    });
+    // The policy goes to the core now: from here on it serves the page.
+    const attached = win.attach(csp);
+    // Awaited by the session; a refusal meanwhile is not an unhandled rejection (it would end the process).
+    attached.catch(() => undefined);
+    // #499: the services load while it does (a turn of the event loop first, so the request is written).
+    await new Promise((resolve) => setImmediate(resolve));
+    const { runSession } = await import('./session.ts');
+    await runSession({
+        peer, win, attached, outDir: OUT_DIR, argv, origins, isBench, isSmoke, appOrigin: TAURI_APP_ORIGIN, cacheDir, secretsReady,
+        secretsNotice: () => secretsNotice,
+    });
 }
 
 main().catch((error: unknown) => {

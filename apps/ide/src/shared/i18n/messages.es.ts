@@ -79,6 +79,16 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'menu.about': 'Acerca de Code-XR IDE',
 
     // Cuadros de diálogo nativos (proceso principal).
+    // #488: el traslado único desde el perfil de las versiones anteriores (src/sidecar/profileMigration.ts).
+    'profileMigration.title': 'Claves guardadas',
+    'profileMigration.unreadableMessage': 'Algunas claves guardadas no se han podido traer de la versión anterior',
+    'profileMigration.unreadableDetail': 'Estas claves las cifró la versión anterior de Code-XR IDE y aquí no se han podido leer ({reason}). Vuelve a introducirlas donde las configuraste:\n\n{list}\n\nLos archivos anteriores se conservan junto a los nuevos, terminados en {suffix}.',
+    'profileMigration.noKeyringMessage': 'Todavía no se han podido traer tus claves guardadas',
+    'profileMigration.noKeyringDetail': 'Esta versión guarda las claves en el llavero del sistema y no hay ninguno disponible ({reason}). Las claves de la versión anterior se dejan como están y se trasladarán cuando haya un llavero; hasta entonces, las claves que introduzcas solo se guardan durante esta sesión.',
+    'profileMigration.vault.agents': 'Agentes del IDE: claves de API de los proveedores (vista Agentes)',
+    'profileMigration.vault.agentKeys': 'Agentes de programación: claves de API (inicio de sesión del agente)',
+    'profileMigration.vault.localModels': 'Modelos locales: claves de API (vista Agentes)',
+    'profileMigration.vault.extensions': 'Extensiones: secretos guardados (cada extensión los vuelve a pedir)',
     'dialog.ok': 'Aceptar',
     'dialog.cancel': 'Cancelar',
     'dialog.openFolder': 'Abrir carpeta',

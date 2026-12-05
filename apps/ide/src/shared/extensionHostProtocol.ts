@@ -5,15 +5,15 @@
  *
  * One small RPC both ways: a request carries an id and gets one response; a
  * notification gets none. Values must survive structured cloning (the host
- * talks over Node's IPC channel, the renderer over Electron's), so no
+ * talks over Node's IPC channel) and JSON (the renderer, jsonCodec.ts), so no
  * functions, class instances or `undefined` inside arrays.
  *
- * Shared by main, the host and the renderer: no Node, Electron or DOM import.
+ * Shared by main, the host and the renderer: no Node or DOM import.
  */
 
 import type { DiagnosticsUpdate, EditorStateData, ProviderRegistration, RangeData, WorkspaceEditData } from './extensionLanguageProtocol.ts';
 import type { ViewNotification } from './extensionViewsProtocol.ts';
-import type { WebviewUiEvent } from './extensionWebviewProtocol.ts';
+import type { WebviewOrigins, WebviewUiEvent } from './extensionWebviewProtocol.ts';
 import type { ExtensionActivation, ExtensionId } from './extensions.ts';
 
 export type RpcMessage =
@@ -213,6 +213,8 @@ export interface HostInitData {
     /** #260: the editor's open documents (absolute paths) and its active editor when the host starts. */
     readonly documents: readonly { readonly path: string; readonly languageId: string; readonly version: number; readonly text: string }[];
     readonly activeEditor: EditorStateData | null;
+    /** #484: how webview origins are spelt in this shell (`cspSource`, `asWebviewUri`); the scheme when absent. */
+    readonly webviewOrigins?: WebviewOrigins;
 }
 
 export const HOST_METHODS = {

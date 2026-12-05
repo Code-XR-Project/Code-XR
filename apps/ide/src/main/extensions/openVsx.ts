@@ -6,7 +6,7 @@ import { extensionIdOf, GALLERY_SORTS, type ExtensionId, type GalleryDetails, ty
  * default, or a company's own instance (setting `extensions.gallery.serviceUrl`).
  * Its REST API is public and needs no key. Every request is started by the
  * person (a search, opening a details page, an install); nothing here runs on
- * its own. `fetch` is injected: Electron's `net.fetch` in the app (it honours
+ * its own. `fetch` is injected: the host's `net.fetch` in the app (Node's fetch; it honours
  * the system proxy), a fake server in the unit tests.
  */
 

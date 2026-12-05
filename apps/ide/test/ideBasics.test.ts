@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { MenuItemConstructorOptions } from 'electron';
+import type { MenuItemConstructorOptions } from '../src/main/host/desktop.ts';
 import {
     AUTO_SAVE_SETTING, isToggleOn, menuToggles, MINIMAP_SETTING, resolveSettings, SETTINGS, settingDefinition, toggledSetting, WORD_WRAP_SETTING,
     type SettingValues,

@@ -26,7 +26,7 @@ export interface CommandDefinition {
     readonly category?: string;
     /**
      * Keys of a command that is not built in (an extension's), written as
-     * Electron accelerators. Built-in commands take theirs from the defaults
+     * accelerators (`CmdOrCtrl+Shift+P`, keybindings.ts). Built-in commands take theirs from the defaults
      * table (shared/defaultKeybindings.ts, CI14), which also says who listens.
      */
     readonly keybinding?: string;

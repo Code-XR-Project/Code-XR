@@ -1,4 +1,4 @@
-import { app, dialog, net, shell, type BrowserWindow } from '../host/desktop.ts';
+import { app, dialog, net, shell, type BrowserWindow, type MessageBoxOptions } from '../host/desktop.ts';
 import { log } from '../log.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { pickUpdate, RELEASES_API, type AvailableUpdate } from './updateRelease.ts';
@@ -28,7 +28,7 @@ async function fetchReleases(): Promise<unknown> {
     }
 }
 
-async function show(win: BrowserWindow | undefined, options: Electron.MessageBoxOptions): Promise<number> {
+async function show(win: BrowserWindow | undefined, options: MessageBoxOptions): Promise<number> {
     const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
     return response;
 }
@@ -45,14 +45,14 @@ export async function checkForUpdates(win: BrowserWindow | undefined, options: {
     } catch (error) {
         log.warn(`Update check failed: ${String(error)}`);
         if (options.manual) {
-            await show(win, { type: 'warning', title: t('update.title'), message: t('update.failed'), detail: String(error), noLink: true });
+            await show(win, { type: 'warning', title: t('update.title'), message: t('update.failed'), detail: String(error) });
         }
         return;
     }
     if (!update) {
         log.info(`Update check: ${app.getVersion()} is the latest Code-XR IDE.`);
         if (options.manual) {
-            await show(win, { type: 'info', title: t('update.title'), message: t('update.latest', { version: app.getVersion() }), noLink: true });
+            await show(win, { type: 'info', title: t('update.title'), message: t('update.latest', { version: app.getVersion() }) });
         }
         return;
     }
@@ -64,7 +64,6 @@ export async function checkForUpdates(win: BrowserWindow | undefined, options: {
         buttons: [t('update.openReleasePage'), t('update.later')],
         defaultId: 0,
         cancelId: 1,
-        noLink: true,
     });
     if (choice === 0) {
         await shell.openExternal(update.url);

@@ -12,7 +12,7 @@ import { createLocalAgent, type McpLink } from './localAgent.ts';
 /**
  * Entry of the local-model agent (#312), bundled on its own into
  * out/localAgent/index.cjs and started by the IDE per chat with its own
- * binary in Node mode (ELECTRON_RUN_AS_NODE=1). Its configuration comes in the
+ * Node. Its configuration comes in the
  * environment the IDE builds (agentCatalog.ts): the key, when there is one,
  * never appears on a command line, and it is removed from this process's
  * environment before any child (an MCP server) can inherit it.

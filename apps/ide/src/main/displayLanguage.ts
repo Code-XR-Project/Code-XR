@@ -6,11 +6,11 @@ import { log } from './log.ts';
  * CI13 (#405): the display language of the main process (menus, dialogs) and
  * of the windows it loads. Decided from the `locale` setting and the
  * operating system's languages, the way VS Code reads its `locale` from
- * argv.json and else the OS on start-up. On Linux Electron takes the OS
- * languages from the environment (LANGUAGE, LC_ALL, LC_MESSAGES, LANG).
+ * argv.json and else the OS on start-up. On Linux the OS languages come
+ * from the environment (LANGUAGE, LC_ALL, LANG; tauriHost.ts).
  */
 
-/** The operating system's languages, most preferred first, then the application locale Chromium chose. */
+/** The operating system's languages, most preferred first, then the locale of Node's Intl. */
 function systemLanguages(): string[] {
     const languages: string[] = [];
     try {

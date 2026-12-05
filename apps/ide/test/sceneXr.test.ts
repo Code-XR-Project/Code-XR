@@ -32,6 +32,7 @@ describe('allowXrPermission (#19)', () => {
         assert.match(unsupportedXrMessage('win32'), /OpenXR/);
         assert.match(unsupportedXrMessage('darwin'), /standalone headset/);
         assert.match(unsupportedXrMessage('linux'), /standalone headset/);
+        assert.equal(unsupportedXrMessage('darwin'), unsupportedXrMessage('linux'));
     });
 });
 
@@ -47,14 +48,10 @@ describe('qrDrawing (#19)', () => {
 });
 
 describe('Enter XR without dead buttons (#483)', () => {
-    it('says which paths are left where a Tauri system webview has no WebXR', () => {
-        assert.equal(inIdeXrUnavailable('electron', 'linux'), null);
-        assert.equal(inIdeXrUnavailable('electron', 'darwin'), null);
-        assert.equal(inIdeXrUnavailable('tauri', 'win32'), null, 'WebView2 exposes WebXR: the button stays');
-        assert.match(inIdeXrUnavailable('tauri', 'linux') ?? '', /Open in browser.*On a headset/);
-        assert.match(inIdeXrUnavailable('tauri', 'darwin') ?? '', /no WebXR/);
-        assert.equal(unsupportedXrMessage('win32', 'tauri'), unsupportedXrMessage('win32'));
-        assert.equal(unsupportedXrMessage('linux'), unsupportedXrMessage('linux', 'electron'));
+    it('says which paths are left where the system webview has no WebXR', () => {
+        assert.equal(inIdeXrUnavailable('win32'), null, 'WebView2 exposes WebXR: the button stays');
+        assert.match(inIdeXrUnavailable('linux') ?? '', /Open in browser.*On a headset/);
+        assert.match(inIdeXrUnavailable('darwin') ?? '', /no WebXR/);
     });
 
     it('hides the button, with the note, where it could never work', () => {
