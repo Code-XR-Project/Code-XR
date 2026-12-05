@@ -175,11 +175,22 @@ export interface StoredCursor {
     readonly fork: boolean;
 }
 
-/** Applies one update; a first update without an anchor is dropped (the RFD requires one). */
+/** Whether a new cursor can ever be a fork point (`forkTargets` uses only `user_message` / `before`). */
+function canForkAt(anchor: CursorUpdateView['anchor']): boolean {
+    return anchor?.type === 'user_message' && anchor.position === 'before';
+}
+
+/**
+ * Applies one update; a first update without an anchor is dropped (the RFD
+ * requires one). #537: so is a new cursor that can never be a fork point
+ * (tool calls, agent messages, `after`): an agent may announce one per step,
+ * and keeping them made the map, copied on every update and scanned for
+ * every message, grow with the session.
+ */
 export function applyCursorUpdate(cursors: ReadonlyMap<string, StoredCursor>, update: CursorUpdateView): Map<string, StoredCursor> {
     const next = new Map(cursors);
     const previous = cursors.get(update.cursorId);
-    if (!previous && !update.anchor) {
+    if (!previous && !canForkAt(update.anchor)) {
         return next;
     }
     const fork = update.fork === undefined ? (previous?.fork ?? false) : update.fork === true;
