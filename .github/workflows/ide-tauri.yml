@@ -1,0 +1,161 @@
+name: IDE on Tauri
+
+# Story R11 (#489) of the Electron to Tauri 2 migration (docs/ide/tauri-migration.md,
+# section 14): the Tauri build of the Code-XR IDE is built and tested on the three
+# operating systems on every pull request and every push to the IDE branches, without
+# Electron:
+#
+# - the Rust core: cargo clippy -D warnings and cargo test (release profile, as built);
+# - the IDE's unit tests (Node's runner, as in ci.yml's gate);
+# - the smoke run on the Tauri build (apps/ide/scripts/smoke.mjs --tauri): the same probes
+#   as the Electron smoke, executed inside the real page through the core (no WebDriver,
+#   which macOS lacks), plus the native menu, the message box path and the profile
+#   migration's "no trace in a smoke run";
+# - the Code-XR extension installed from its .vsix into the Tauri build (vsixE2e.mjs
+#   --tauri), and the compatibility probe on the built extension host as the sidecar runs
+#   it (extensionCompat.mjs --built).
+#
+# Electron keeps its own jobs in ci.yml (ide-smoke, vsix-in-ide) until R13 removes it.
+# The VS Code plugin is only packaged here, never changed. Until R12 bundles a Node runtime,
+# the sidecar runs on the runner's Node (CODEXR_NODE).
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - master
+      - 'v[0-9]*'
+      - ide
+    paths:
+      - '.github/workflows/ide-tauri.yml'
+      - 'apps/ide/**'
+      - 'apps/vscode-extension/src/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.nvmrc'
+  push:
+    branches:
+      - ide
+      - 'claude/**'
+    paths:
+      - '.github/workflows/ide-tauri.yml'
+      - 'apps/ide/**'
+      - 'apps/vscode-extension/src/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.nvmrc'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ide-tauri-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: '1'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+  npm_config_update_notifier: 'false'
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+  # Nothing here runs Electron.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+  CARGO_TERM_COLOR: never
+
+jobs:
+  tauri:
+    name: tauri (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Tauri system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces, which WebKitGTK's bubblewrap
+      # sandbox needs (desktop Ubuntu ships an AppArmor profile for it).
+      - name: Allow the web sandbox (Linux)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+
+      - name: Cargo registry cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-${{ runner.os }}-${{ hashFiles('apps/ide/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-registry-${{ runner.os }}-
+
+      - name: Build (web, sidecar, bridges, Rust core)
+        run: npm run tauri:build --workspace=code-xr-ide
+
+      - name: cargo clippy (-D warnings)
+        working-directory: apps/ide/src-tauri
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+
+      - name: cargo test
+        working-directory: apps/ide/src-tauri
+        run: cargo test --release --locked
+
+      - name: Unit tests
+        run: npm run test:unit --workspace=code-xr-ide
+
+      # A session bus of its own, as on a desktop: the runner's systemd user bus activates
+      # portals that cannot reach the virtual display, and GTK waits 25 s + 2 x 5 s on them
+      # at start-up (#480). No GPU render node on the runner: WebKitGTK's DMA-BUF renderer off
+      # (the core decides the same on its own; set here so the run does not depend on it).
+      - name: Smoke on Tauri (Linux, virtual display)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/smoke.mjs --tauri
+
+      - name: Smoke on Tauri
+        if: runner.os != 'Linux'
+        shell: bash
+        run: CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/smoke.mjs --tauri
+
+      # The VS Code plugin as users install it; packaged only, its sources are untouched.
+      - name: Package the Code-XR extension
+        run: npm run package:vsix
+
+      - name: Code-XR extension in the Tauri build (Linux, virtual display)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: CODEXR_NODE="$(node -p process.execPath)" xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- node apps/ide/scripts/vsixE2e.mjs --tauri "$(ls apps/vscode-extension/artifacts/*.vsix | head -n 1)"
+
+      - name: Code-XR extension in the Tauri build
+        if: runner.os != 'Linux'
+        shell: bash
+        run: CODEXR_NODE="$(node -p process.execPath)" node apps/ide/scripts/vsixE2e.mjs --tauri "$(ls apps/vscode-extension/artifacts/*.vsix | head -n 1)"
+
+      # The extension host bundle the sidecar starts, on the sidecar's Node (no ELECTRON_RUN_AS_NODE).
+      - name: Compatibility probe on the built extension host
+        shell: bash
+        run: CODEXR_NODE="$(node -p process.execPath)" node --experimental-strip-types --no-warnings apps/ide/scripts/extensionCompat.mjs --built "$(ls apps/vscode-extension/artifacts/*.vsix | head -n 1)"
