@@ -99,6 +99,23 @@ export function topHotspot(files: readonly FileFunctionMetrics[]): HotspotTarget
     return best;
 }
 
+/** The `limit` hottest measured functions, hottest first (same order as `topHotspot`). */
+export function topHotspots(files: readonly FileFunctionMetrics[], limit = 10): HotspotTarget[] {
+    const all = files.flatMap((file) => file.functions.map((fn) => hotspotTarget(file.path, fn)));
+    return all.sort(compareHotspots).slice(0, Math.max(0, limit));
+}
+
+/**
+ * A host's text for the prompt library's `{{hotspots}}` from its measured
+ * functions (a host with no backend hotspot query, like the VS Code
+ * extension): one Markdown bullet per function. Empty when nothing was measured.
+ */
+export function hotspotListText(files: readonly FileFunctionMetrics[], limit = 10): string {
+    return topHotspots(files, limit)
+        .map((target) => `- ${codeSpan(target.name)} in ${codeSpan(target.path)} (${lineRange(target)}): CCN ${target.complexity}, NLOC ${target.lineCount}, ${target.parameters} parameters`)
+        .join('\n');
+}
+
 /** Negative when `a` is the hotter of the two. */
 export function compareHotspots(a: HotspotTarget, b: HotspotTarget): number {
     return (b.complexity - a.complexity)

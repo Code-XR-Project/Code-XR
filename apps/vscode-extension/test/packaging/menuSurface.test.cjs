@@ -36,6 +36,8 @@ const MENU_SURFACE = {
     // The editor has no folder under the cursor: no directory entries.
     'editor/context': [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_PROJECT, 'visualizeDOM']),
+        // #536: "Ask agent" about the function under the cursor, once the metric checks measured something.
+        'codeXR.agents.askAboutFunction',
         ANALYZE_IN_SCENE,
         REVEAL_IN_SCENE,
         `submenu:${SUBMENU}`,

@@ -375,6 +375,18 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.agents.askAboutFunction",
+        "title": "Code-XR: Ask Agent About This Function"
+      },
+      {
+        "command": "codeXR.agents.askAboutTopHotspot",
+        "title": "Code-XR: Ask Agent About the Top Hotspot"
+      },
+      {
+        "command": "codeXR.agents.insertLibraryPrompt",
+        "title": "Code-XR: Prompt Library"
+      },
+      {
         "command": "codeXR.analysis.analyzeProjectXRDeep",
         "title": "Code-XR: Analyze Project (XR Deep)",
         "icon": "$(layers-dot)",
@@ -665,6 +677,11 @@
           "command": "codeXR.analysis.revealInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@98"
+        },
+        {
+          "command": "codeXR.agents.askAboutFunction",
+          "when": "codeXR.metrics.measured && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@96"
         },
         {
           "command": "codeXR.analysis.analyzeInScene",
