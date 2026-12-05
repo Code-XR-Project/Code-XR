@@ -7,7 +7,7 @@ name: IDE benchmark
 # It is the yardstick of the desktop-shell migration (Electron to Tauri, epic in
 # docs/ide/tauri-migration.md): the same driver and the same numbers before and
 # after. Not a gate: runners are noisy, so it only reports (job summary + JSON
-# artifact). Runs on a manual dispatch and on pull requests that touch it.
+# artifact). Runs on a manual dispatch and on pull requests to `ide` that touch it.
 #
 # R13 (#491) removed Electron from the tree. The "before" side is now the last commit
 # that had it, BASELINE_SHA below, checked out next to the working tree and built there
@@ -21,16 +21,6 @@ on:
   pull_request:
     branches:
       - ide
-    paths:
-      - '.github/workflows/ide-bench.yml'
-      - 'apps/ide/scripts/bench.mjs'
-      - 'apps/ide/scripts/benchSizes.mjs'
-      - 'apps/ide/scripts/benchCompare.mjs'
-      - 'apps/ide/scripts/tauri.mjs'
-      - 'apps/ide/src-tauri/**'
-  push:
-    branches:
-      - 'claude/project-thread-urap9o'
     paths:
       - '.github/workflows/ide-bench.yml'
       - 'apps/ide/scripts/bench.mjs'
@@ -76,19 +66,32 @@ jobs:
         with:
           ref: ${{ env.BASELINE_SHA }}
 
+      # The baseline is a pinned commit, so its sizes on one OS never change: measured once,
+      # then restored (O14 #516). After the checkout, whose clean would delete the file.
+      - name: Cached baseline sizes
+        id: sizes-cache
+        uses: actions/cache@v4
+        with:
+          path: apps/ide/bench-sizes-electron-${{ runner.os }}.json
+          key: ide-bench-electron-sizes-${{ env.BASELINE_SHA }}-${{ runner.os }}
+
       - name: Setup Node
+        if: steps.sizes-cache.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
 
       - name: Install
+        if: steps.sizes-cache.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Build the installers
+        if: steps.sizes-cache.outputs.cache-hit != 'true'
         run: npm run dist --workspace=code-xr-ide
 
       - name: Sizes
+        if: steps.sizes-cache.outputs.cache-hit != 'true'
         run: node apps/ide/scripts/benchSizes.mjs --label=electron --out=apps/ide/bench-sizes-electron-${{ runner.os }}.json
 
       - name: Summary

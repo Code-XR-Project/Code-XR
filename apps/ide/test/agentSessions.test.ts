@@ -545,7 +545,14 @@ describe('AgentSessionService with a fake ACP agent', () => {
         const created = await service.create(window, ref);
         const turn = service.prompt(window, created.id, 'perm', []);
         await waitFor(() => log.prompts.length === 1, 'the prompt');
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        // O14: wait for the permission request itself, not a 30 ms guess at when it arrives.
+        let asking = false;
+        await waitFor(() => {
+            void service.get(window, created.id).then((state) => {
+                asking = state.items.some((item) => item.kind === 'permission' && item.outcome === undefined);
+            });
+            return asking;
+        }, 'the permission request');
         await service.cancel(window, created.id);
         await turn;
         assert.deepEqual(log.permissionOutcome, { outcome: 'cancelled' });

@@ -19,9 +19,10 @@
   --line-strong: #314050;
   --hover: #1b2430;
   --active: #213041;
-  /* Text. */
+  /* Text. O13: every text role clears 4.5:1 on every surface, --hover and --active
+     included, in both themes (test/designTokens.test.ts measures it). */
   --fg: #d5dce5;
-  --muted: #8a96a5;
+  --muted: #8d99a7;
   /* Roles. */
   --accent: #2fb0ff;
   /* Filled buttons and badges: white text needs a deeper blue than the accent (4.5:1). */
@@ -29,13 +30,13 @@
   --button-hover: #0d7cbf;
   --on-accent: #ffffff;
   --ok: #3fb950;
-  --crit: #f85149;
+  --crit: #f96962;
   --warn: #d29922;
   --on-warn: #1b1300;
-  --symbol: #b180d7;
+  --symbol: #b384d8;
   --status: #0b3a5c;
   --status-fg: #e6f3fc;
-  --status-debug: #b8541b;
+  --status-debug: #b0511a;
   /* Debugger marks, the same in both themes, as in VS Code. */
   --breakpoint: #e51400;
   --debug-frame: #ffcc00;
@@ -89,13 +90,13 @@
     --active: #dbe6f1;
     --fg: #1c2632;
     --muted: #596677;
-    --accent: #0073bd;
+    --accent: #0068ac;
     --button-bg: #0073bd;
     --button-hover: #0067a8;
     --on-accent: #ffffff;
-    --ok: #1a7f37;
-    --crit: #cf222e;
-    --warn: #9a6700;
+    --ok: #187432;
+    --crit: #c4202c;
+    --warn: #895c00;
     --on-warn: #ffffff;
     --symbol: #6f42c1;
     --status: #0073bd;
@@ -124,6 +125,11 @@ html, body, #app { height: 100%; margin: 0; }
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
+
+/* O13: one keyboard focus ring for everything. Zero specificity (:where), so a component
+   that draws its own ring or signals focus another way still wins; Monaco and xterm keep
+   their own focus handling (their hidden textareas must never draw a ring). */
+:where(:focus-visible:not(.monaco-editor *, .xterm *)) { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 body {
   background: var(--editor);
@@ -345,7 +351,7 @@ body {
   font: inherit;
   cursor: pointer;
 }
-.crumb:hover, .crumb:focus-visible { color: var(--fg); background: var(--hover); outline: none; }
+.crumb:hover, .crumb:focus-visible { color: var(--fg); background: var(--hover); }
 .crumb:last-child { color: var(--fg); }
 .crumb-separator { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .explorer-body { padding: 0 0 8px; }
@@ -492,7 +498,7 @@ body {
 .editor-split-sash + .editor-group { border-left: 1px solid var(--line); }
 .editor-split-sash { flex: none; position: relative; z-index: 2; width: 6px; margin: 0 -3px; cursor: ew-resize; }
 .editor-split-sash[hidden] { display: none; }
-.editor-split-sash:hover, .editor-split-sash:active, .editor-split-sash:focus-visible { background: var(--accent); opacity: 0.5; outline: none; }
+.editor-split-sash:hover, .editor-split-sash:active, .editor-split-sash:focus-visible { background: var(--accent); opacity: 0.5; }
 /* With two groups, only the active one keeps the accent under its selected tab. */
 .editor-area.is-split .editor-group:not(.is-active-group) .editor-tab[aria-selected='true'] { box-shadow: none; color: var(--muted); }
 /* A tab dragged over the other group's strip. */
@@ -601,7 +607,7 @@ body {
   touch-action: none;
 }
 .sash[hidden] { display: none; }
-.sash:hover, .sash:active, .sash:focus-visible { background: var(--accent); opacity: 0.5; outline: none; }
+.sash:hover, .sash:active, .sash:focus-visible { background: var(--accent); opacity: 0.5; }
 .sash-side { grid-area: side; justify-self: end; width: 6px; margin-right: -3px; cursor: ew-resize; }
 /* The scene is a native view over its slot: the sash stays on the editor's side of the border. */
 .sash-scene { grid-area: scene; justify-self: start; width: 6px; margin-left: -5px; cursor: ew-resize; }
@@ -1147,7 +1153,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   cursor: pointer;
 }
 .terminal-menu-item[role='menuitemradio'] { justify-content: flex-start; }
-.terminal-menu-item:hover, .terminal-menu-item:focus-visible { background: var(--hover); outline: none; }
+.terminal-menu-item:hover, .terminal-menu-item:focus-visible { background: var(--hover); }
 .terminal-menu-check { width: 12px; color: var(--accent); font-size: var(--fs-2xs); }
 .terminal-menu-row { display: flex; align-items: center; padding-right: 8px; }
 .terminal-menu-row .terminal-menu-item { flex: 1; min-width: 0; }
@@ -1444,7 +1450,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   text-align: left;
   cursor: pointer;
 }
-.context-menu-item:hover:not(:disabled), .context-menu-item:focus-visible { background: var(--hover); outline: none; }
+.context-menu-item:hover:not(:disabled), .context-menu-item:focus-visible { background: var(--hover); }
 .context-menu-item:disabled { color: var(--muted); cursor: default; }
 .context-menu-key { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .context-menu-separator { height: 1px; margin: 4px 0; background: var(--line); }

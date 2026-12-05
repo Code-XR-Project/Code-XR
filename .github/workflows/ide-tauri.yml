@@ -4,9 +4,13 @@ name: IDE on Tauri
 # built and tested on the three operating systems on every pull request and every push to
 # the IDE branches:
 #
-# - the legacy-shell gate (apps/ide/scripts/legacyShellGate.mjs, R13 #491);
-# - the Rust core: cargo clippy -D warnings and cargo test (release profile, as built);
-# - the IDE's unit tests (Node's runner, as in ci.yml's gate);
+# - the legacy-shell gate (apps/ide/scripts/legacyShellGate.mjs, R13 #491) and the IDE's unit
+#   tests, on pushes only and BEFORE the Rust build, so a TypeScript failure costs a minute, not
+#   a build: on pull requests ci.yml's `npm test` already runs both on the same three systems
+#   (O14 #516);
+# - the Rust core: cargo clippy -D warnings and cargo test (release profile, reusing the
+#   release build's dependencies), with target/ and the registry cached by Swatinem/rust-cache;
+# - cargo fmt --check (job `rustfmt`, Linux only: formatting does not depend on the system);
 # - the smoke run (apps/ide/scripts/smoke.mjs): the probes run inside the real page through
 #   the core (no WebDriver, which macOS lacks), plus the native menu, the message box path
 #   and the profile migration's "no trace in a smoke run";
@@ -88,8 +92,15 @@ jobs:
       - name: Install
         run: npm ci
 
+      # O14 (#516): on pull requests ci.yml's `npm test` runs these two on all three systems;
+      # pushes to ide and claude/** have no ci.yml run, so they run here, before any Rust.
       - name: Legacy-shell gate (R13 #491)
+        if: github.event_name != 'pull_request'
         run: node apps/ide/scripts/legacyShellGate.mjs
+
+      - name: Unit tests
+        if: github.event_name != 'pull_request'
+        run: npm run test:unit --workspace=code-xr-ide
 
       - name: Tauri system libraries (Linux)
         if: runner.os == 'Linux'
@@ -106,15 +117,13 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
 
-      - name: Cargo registry cache
-        uses: actions/cache@v4
+      # target/ plus the registry and git checkouts, keyed on the toolchain and Cargo.lock.
+      # One key per OS, shared with the installers action (the same release profile).
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('apps/ide/src-tauri/Cargo.lock') }}
-          restore-keys: cargo-registry-${{ runner.os }}-
+          workspaces: apps/ide/src-tauri -> target
+          shared-key: ide-tauri-${{ runner.os }}
 
       - name: Build (web, sidecar, bridges, Rust core)
         run: npm run build --workspace=code-xr-ide
@@ -123,12 +132,11 @@ jobs:
         working-directory: apps/ide/src-tauri
         run: cargo clippy --release --locked --all-targets -- -D warnings
 
+      # --release on purpose: the dependencies are already compiled in that profile by the build
+      # above, so only the test harness is new; a debug `cargo test` would rebuild all of them.
       - name: cargo test
         working-directory: apps/ide/src-tauri
         run: cargo test --release --locked
-
-      - name: Unit tests
-        run: npm run test:unit --workspace=code-xr-ide
 
       # A session bus of its own, as on a desktop: the runner's systemd user bus activates
       # portals that cannot reach the virtual display, and GTK waits 25 s + 2 x 5 s on them
@@ -181,6 +189,22 @@ jobs:
       - name: Compatibility probe on the built extension host
         shell: bash
         run: CODEXR_NODE="$(node -p process.execPath)" node --experimental-strip-types --no-warnings apps/ide/scripts/extensionCompat.mjs --built "$(ls apps/vscode-extension/artifacts/*.vsix | head -n 1)"
+
+  # Formatting only (apps/ide/src-tauri/rustfmt.toml). No system libraries, no build.
+  rustfmt:
+    name: cargo fmt --check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
+
+      - name: cargo fmt --check
+        working-directory: apps/ide/src-tauri
+        run: cargo fmt --check
 
   installers:
     name: installers (${{ matrix.os }})
