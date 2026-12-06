@@ -43,6 +43,8 @@
     return { el: el, label: labelEl };
   }
 
+  function speedLabel(speed) { return speed === REAL_SPEED ? 'Real' : speed + 'x'; }
+
   function paintButton(button, color) {
     button?.el?.setAttribute('material', 'color', color);
   }
@@ -88,7 +90,7 @@
     Object.keys(refs.transport).forEach(function (key) { panel.appendChild(refs.transport[key].el); });
     panel.appendChild(text('Speed', PANEL.left + ' ' + PANEL.speedY + ' 0.02', 1.4, '#94a3b8', 'left', 16));
     refs.speeds = SPEED_PRESETS.map(function (speed, order) {
-      var button = panelButton(speed + 'x', -1.85 + order * 0.82, PANEL.speedY, 0.72, function () { state.playback?.setSpeed(speed); });
+      var button = panelButton(speedLabel(speed), -1.85 + order * 0.7, PANEL.speedY, 0.64, function () { state.playback?.setSpeed(speed); });
       button.speed = speed;
       panel.appendChild(button.el);
       return button;
@@ -241,7 +243,7 @@
   }
 
   function renderTransport() {
-    var playback = state.playback?.getState() || { playing: false, speed: 1, followLive: true, count: 0 };
+    var playback = state.playback?.getState() || { playing: false, speed: REAL_SPEED, followLive: true, count: 0 };
     var enabled = !!view && playback.count > 0;
     setText(refs.transport.play.label, playback.playing ? 'Pause' : 'Play');
     Object.keys(refs.transport).forEach(function (key) {
