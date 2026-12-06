@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { parseSettingsPatch } from '../src/shared/codexr.ts';
 import { AVATARS, nextProfile } from '../src/main/codexr/settingsRules.ts';
 import { serverActions } from '../src/renderer/codexr/serversModel.ts';
+import { AVATAR_GALLERY, avatarPreview, isAvatarPreviewUri, nextAvatarIndex } from '@codexr/core/collaboration/avatarGallery';
+import { en } from '../src/shared/i18n/messages.en.ts';
+import { es } from '../src/shared/i18n/messages.es.ts';
 
 const ANONYMOUS = { identityMode: 'anonymous', customName: '', avatarId: 'auto' } as const;
 
@@ -34,6 +37,30 @@ describe('Code-XR profile rules (#400)', () => {
         assert.equal(AVATARS[0]?.color, null);
         assert.equal(AVATARS.length, 7);
         assert.ok(AVATARS.slice(1).every((avatar) => /^#[0-9a-f]{6}$/i.test(avatar.color ?? '')));
+    });
+
+    it('has a model preview and a name in both languages for every avatar (#548)', () => {
+        const previews = new Set<string>();
+        for (const avatar of AVATARS) {
+            const preview = avatarPreview(avatar.id);
+            assert.ok(isAvatarPreviewUri(preview), `${avatar.id} has no WebP preview`);
+            previews.add(preview);
+            if (avatar.color !== null) {
+                const key = `codexr.settings.avatar.${avatar.id}`;
+                assert.ok(Object.hasOwn(en, key) && Object.hasOwn(es, key), `${key} is missing from a catalogue`);
+            }
+        }
+        assert.equal(previews.size, AVATARS.length, 'two avatars share a preview');
+        assert.deepEqual(AVATARS.map((avatar) => avatar.id), AVATAR_GALLERY.map((card) => card.id), 'the Settings list and the core gallery disagree');
+    });
+
+    it('moves the gallery focus with the arrow keys, wrapping (#548)', () => {
+        assert.equal(nextAvatarIndex(0, 'ArrowRight', 7), 1);
+        assert.equal(nextAvatarIndex(6, 'ArrowDown', 7), 0);
+        assert.equal(nextAvatarIndex(0, 'ArrowLeft', 7), 6);
+        assert.equal(nextAvatarIndex(3, 'Home', 7), 0);
+        assert.equal(nextAvatarIndex(3, 'End', 7), 6);
+        assert.equal(nextAvatarIndex(3, 'a', 7), -1);
     });
 
     it('sets a custom name as the core cleans it', () => {

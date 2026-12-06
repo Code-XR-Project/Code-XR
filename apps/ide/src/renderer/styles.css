@@ -742,9 +742,70 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .codexr-field-help { margin: 0; }
 .codexr-field .settings-input, .codexr-field .settings-select { width: 100%; min-width: 0; padding: 0 6px; }
 .codexr-field .codexr-port { width: 10ch; }
-.codexr-inline { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.codexr-swatch { width: 14px; height: 14px; }
-.codexr-swatch.is-auto { background: none; border: 1px dashed var(--line-strong); }
+/* #548: the avatar gallery: the scene's avatar model in each colour, as radio cards that wrap with the side bar. */
+.codexr-avatar-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.codexr-avatar-card {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 6px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.codexr-avatar-card:hover { background: var(--hover); border-color: var(--line-strong); }
+.codexr-avatar-card.is-selected {
+  border-color: var(--accent);
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.codexr-avatar-stage {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  /* The avatar's own colour, faint, behind the model: the room's floor light. */
+  background: radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--avatar, var(--muted)) 28%, transparent), transparent 70%), var(--editor);
+  overflow: hidden;
+}
+.codexr-avatar-card.is-auto .codexr-avatar-stage {
+  background: repeating-conic-gradient(from 0deg at 50% 78%, color-mix(in srgb, var(--muted) 7%, transparent) 0 30deg, transparent 30deg 60deg), var(--editor);
+}
+.codexr-avatar-card.is-selected .codexr-avatar-stage::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--accent) no-repeat center / 10px 10px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 5.2 4 7.6 8.6 2.6' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.codexr-avatar-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+}
+.codexr-avatar-caption { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+.codexr-avatar-dot.is-auto {
+  background: conic-gradient(var(--accent), var(--ok), var(--warn), var(--crit), var(--symbol), var(--accent));
+}
+.codexr-avatar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
+@media (prefers-reduced-motion: reduce) {
+  .codexr-avatar-card { transition: none; }
+}
 /* #399: the Scene and Active analyses sections. */
 .codexr-scene[hidden], .codexr-field[hidden], .codexr-headset[hidden], .codexr-scene .codexr-address[hidden], .codexr-scene .secondary-button[hidden], .codexr-scene .codexr-field-help[hidden] { display: none; }
 .codexr-scene-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
