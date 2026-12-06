@@ -100,8 +100,7 @@ export default {
             assert.ok(listed.includes(`claude-code:${terminalSessionId}`));
             return listed;
         }, { issues: [557] });
-        evidence.needsHuman('Launching the real `claude` CLI in the IDE terminal and seeing LIVE in the picker', 'needs a signed-in Claude Code; the check above writes the transcript Claude Code would write', { issues: [321] });
-        evidence.needsHuman('Codex rollouts as a source', 'covered by unit tests (agentFlowCore.test.cjs), not by this scenario', { issues: [321] });
+        // The rest of #321 (Codex, ordering, following, a real transcript) is in sessionSources.scenario.mjs.
         service.dispose();
         feed.dispose();
     },

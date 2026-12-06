@@ -1,0 +1,160 @@
+// Helpers for the IDE agent-chat scenarios (batch `agentchat`): a person's
+// steps in the Chats column, driven through the real IDE window with a local
+// OpenAI-compatible mock model (fixtures/mockModel.mjs) standing in for the
+// AI account the acceptance environment does not have.
+import { IdeDriver } from './ideDriver.mjs';
+import { DemoProject, scratchDir } from './project.mjs';
+import { startMockModel } from '../fixtures/mockModel.mjs';
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Clicks the first visible element matching `selector` (in the page, as a click event). */
+export async function clickEl(ide, selector, what = selector) {
+    const ok = await ide.exec((sel) => {
+        const node = [...document.querySelectorAll(sel)].find((candidate) => candidate.offsetParent !== null || candidate.getClientRects().length > 0);
+        if (!node) { return false; }
+        node.scrollIntoView({ block: 'center' });
+        node.click();
+        return true;
+    }, selector);
+    if (!ok) { throw new Error(`nothing visible to click: ${what}`); }
+}
+
+/** Sets an input/select/textarea value as typing would (input + change events). */
+export async function fill(ide, selector, value) {
+    const ok = await ide.exec((sel, text) => {
+        const node = document.querySelector(sel);
+        if (!node) { return false; }
+        node.focus();
+        node.value = text;
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    }, selector, value);
+    if (!ok) { throw new Error(`no field ${selector}`); }
+}
+
+/** Real key presses, one after the other, into the focused element (WebDriver actions). */
+export async function pressKeys(ide, ...names) {
+    const map = { Enter: '', Escape: '', Tab: '', ArrowDown: '', ArrowUp: '', Home: '', End: '', Backspace: '', Shift: '', Control: '' };
+    const actions = [];
+    for (const name of names) {
+        const value = map[name] ?? name;
+        actions.push({ type: 'keyDown', value }, { type: 'keyUp', value });
+    }
+    await ide.request('POST', ide.session('/actions'), { actions: [{ type: 'key', id: 'kbd', actions }] });
+    await ide.request('DELETE', ide.session('/actions')).catch(() => {});
+}
+
+/** Types text with real key events into the focused element. */
+export async function typeText(ide, text) {
+    await pressKeys(ide, ...[...text]);
+}
+
+/** The visible data-testids (what a scenario author lists while writing checks). */
+export function visibleTestIds(ide) {
+    return ide.exec(() => [...document.querySelectorAll('[data-testid]')].filter((node) => node.offsetParent).map((node) => node.dataset.testid));
+}
+
+/** Closes the toasts of the start-up (trust prompt, Python set-up) that cover the right of the window. */
+export async function dismissToasts(ide) {
+    await ide.exec(() => {
+        document.querySelectorAll('.notification button[aria-label*="lose" i], .notification .notification-close, [data-testid="notification"] button[title*="lose" i]').forEach((button) => button.click());
+        return true;
+    });
+}
+
+/**
+ * "Add local model" in the Agents section, filled as a person does: server
+ * "Other OpenAI-compatible server", the mock's address, "List models" to see
+ * it answer, the model, a name, "Add". Resolves once the agent is offered
+ * next to New chat. Returns the agent's ref (acp:local-xxxxxxxx).
+ */
+export async function addLocalModel(ide, mock, { name = 'Mock coder', server = 'custom' } = {}) {
+    await clickEl(ide, '[data-testid="af-add-local"]', 'Add local model');
+    await ide.waitFor(() => !!document.querySelector('[data-testid="af-local-form"]'), { what: 'the local model form' });
+    await fill(ide, '[data-testid="af-local-server"]', server);
+    await fill(ide, '[data-testid="af-local-url"]', mock.url);
+    await clickEl(ide, '[data-testid="af-local-list"]', 'List models');
+    await ide.waitFor(() => /model/.test(document.querySelector('.af-local-status')?.textContent || ''), { what: 'the model list answer' });
+    await fill(ide, '[data-testid="af-local-model"]', mock.model);
+    await fill(ide, '[data-testid="af-local-name"]', name);
+    await clickEl(ide, '[data-testid="af-local-save"]', 'Add');
+    return ide.waitFor((wanted) => {
+        const option = [...document.querySelectorAll('[data-testid="af-new-agent"] option')].find((entry) => entry.textContent.trim() === wanted);
+        return option ? option.value : null;
+    }, { args: [name], timeout: 20000, what: `"${name}" next to New chat` });
+}
+
+/** Picks the agent next to New chat and opens a new chat with it; resolves with the chat's session id once the composer shows. */
+export async function newChat(ide, agentRef) {
+    const before = await ide.exec(() => [...document.querySelectorAll('[data-testid="af-session"]')].map((node) => node.dataset.session));
+    await fill(ide, '[data-testid="af-new-agent"]', agentRef);
+    await clickEl(ide, '[data-testid="af-new-chat"]', 'New chat');
+    await ide.waitFor(() => !!document.querySelector('[data-testid="af-chat"] [data-testid="af-input"]'), { timeout: 60000, what: 'the chat composer' });
+    // The agent process starts per chat; wait until the composer can send.
+    await ide.waitFor(() => {
+        const status = document.querySelector('[data-testid="af-chat-status"]');
+        return status && !/starting|connecting/i.test(status.textContent || '');
+    }, { timeout: 60000, what: 'the agent to be ready' }).catch(() => undefined);
+    const sessionId = await ide.waitFor((known) => [...document.querySelectorAll('[data-testid="af-session"]')].map((node) => node.dataset.session).find((id) => !known.includes(id)) || null, { args: [before], timeout: 20000, what: 'the new chat in the list' });
+    return sessionId;
+}
+
+/** Types a message in the composer with real keys and sends it with Enter. */
+export async function sendPrompt(ide, text) {
+    await ide.exec(() => { document.querySelector('[data-testid="af-chat"] [data-testid="af-input"]').focus(); return true; });
+    await fill(ide, '[data-testid="af-chat"] [data-testid="af-input"]', text);
+    await pressKeys(ide, 'Enter');
+}
+
+/** The transcript as a person reads it: role + text per entry. */
+export function transcript(ide) {
+    return ide.exec(() => [...document.querySelectorAll('[data-testid="af-transcript"] [data-testid]')]
+        .filter((node) => ['af-user', 'af-assistant', 'af-tool', 'af-permission'].includes(node.dataset.testid))
+        .map((node) => ({ kind: node.dataset.testid, text: (node.innerText || node.textContent || '').trim().slice(0, 600), status: node.dataset.status || null, toolKind: node.dataset.kind || null })));
+}
+
+/** Waits until the chat's turn ended (no Stop button / status idle) and `predicate` on the transcript holds. */
+export async function waitForAssistant(ide, pattern, { timeout = 60000 } = {}) {
+    return ide.waitFor((source) => {
+        const nodes = [...document.querySelectorAll('[data-testid="af-transcript"] [data-testid="af-assistant"]')];
+        const hit = nodes.find((node) => new RegExp(source).test(node.innerText || ''));
+        return hit ? hit.innerText.trim() : null;
+    }, { args: [pattern.source], timeout, what: `an assistant reply matching ${pattern}` });
+}
+
+/** Answers the visible permission request with the option whose label matches. */
+export async function answerPermission(ide, label = /^Allow/i) {
+    const open = '[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)';
+    await ide.waitFor((sel) => !!document.querySelector(sel), { args: [open], timeout: 30000, what: 'a permission request' });
+    const clicked = await ide.exec((source, sel) => {
+        const button = [...document.querySelectorAll(sel)].find((node) => new RegExp(source, 'i').test(node.textContent.trim()));
+        if (!button) { return [...document.querySelectorAll(sel)].map((node) => node.textContent.trim()); }
+        button.click();
+        return true;
+    }, label.source, open);
+    if (clicked !== true) { throw new Error(`no permission option ${label}; offered: ${JSON.stringify(clicked)}`); }
+}
+
+/**
+ * One IDE window on a fresh demo lab with a mock model added through the UI,
+ * shared by the scenarios of a run under `key`. The mock's script starts
+ * empty: scenarios `mock.push(...)` the turns they need before each prompt.
+ */
+export function ideWithMockModel(context, { key, trusted = true, settings, name = 'Mock coder' } = {}) {
+    return context.shared(key, async () => {
+        const project = new DemoProject(scratchDir('agentchat'));
+        const mock = await startMockModel({ script: [] });
+        const ide = await IdeDriver.launch({ folder: project.root, settings });
+        try {
+            if (trusted) { await ide.trustFolder(); }
+            const agentRef = await addLocalModel(ide, mock, { name });
+            return { project, mock, ide, agentRef, close: async () => { await ide.close(); await mock.close(); } };
+        } catch (error) {
+            await ide.close();
+            await mock.close();
+            throw error;
+        }
+    });
+}

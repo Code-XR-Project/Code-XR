@@ -60,9 +60,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export class SceneDriver {
     /**
      * Opens the scene on a dataset file.
-     * @param {{ datasetFile: string, sessionLabel?: string, viewport?: { width: number, height: number } }} options
+     * @param {{ datasetFile: string, toolIds?: string[], sessionLabel?: string, sources?: object[], viewport?: { width: number, height: number } }} options
      */
-    static async open({ datasetFile, toolIds = [], sessionLabel = 'Live demo', viewport = { width: 1440, height: 900 } }) {
+    static async open({ datasetFile, toolIds = [], sessionLabel = 'Live demo', sources = null, viewport = { width: 1440, height: 900 } }) {
         buildAssembledRuntimes();
         const { chromium } = await import('playwright');
         const dataDir = path.dirname(datasetFile);
@@ -79,7 +79,8 @@ export class SceneDriver {
         const config = {
             datasetUrl: `${DATA_PREFIX}${path.basename(datasetFile)}`,
             openSourceId: dataset.session.id,
-            sources: [{ id: dataset.session.id, kind: dataset.session.source, agent: dataset.session.agent, label: sessionLabel, updatedAt: Date.now(), live: false }],
+            // The session list the host would send; by default only the opened session.
+            sources: sources ?? [{ id: dataset.session.id, kind: dataset.session.source, agent: dataset.session.agent, label: sessionLabel, updatedAt: Date.now(), live: false }],
         };
         await page.addInitScript((value) => { window.CodeXRAgentFlowHarnessConfig = value; }, config);
         await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
