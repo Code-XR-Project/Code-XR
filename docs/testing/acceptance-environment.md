@@ -170,3 +170,26 @@ The skill `.claude/skills/acceptance/SKILL.md` has the same steps.
 - In the IDE layer the scene pane is a native child webview that Xvfb captures black; the scenario opens the same scene from the IDE's server in Chromium instead (`ide-open-project-scene`).
 - Windows/macOS specifics (WebView2, installers, SmartScreen, single-instance on Windows) are not covered; the IDE layer is Linux only.
 - Animations are checked at their settled state per step (`settleView`), not frame by frame.
+
+## Agent chats without an account: the mock model
+
+There is no Claude Code or Codex account in the acceptance environment, but the IDE can chat with any local OpenAI-compatible server ("Add local model", `packages/local-models`, the IDE's local agent in `apps/ide/src/localAgent`). `acceptance/fixtures/mockModel.mjs` is such a server (Node `http`, `127.0.0.1`, a free port) whose answers are a **script**, so a scenario drives a real agent chat: the agent loop, its tools (`read_file`, `list_directory`, `find_files`, `search_text`, `write_file`, `edit_file`, `run_command`), the permission prompts, the Changes review and the transcript are all the IDE's own.
+
+```js
+import { startMockModel, lastToolResult } from '../../fixtures/mockModel.mjs';
+
+const mock = await startMockModel({ model: 'mock-coder', script: [
+    { text: 'Let me look.', toolCalls: [{ name: 'read_file', arguments: { path: 'backend/utils/dates.py' } }] },
+    { toolCalls: [{ name: 'edit_file', arguments: { path: 'backend/utils/dates.py', old_string: 'a', new_string: 'b' } }] },
+    (body) => ({ text: `The tool said: ${lastToolResult(body)?.content}` }),
+] });
+mock.url;          // http://127.0.0.1:<port>/v1, the address typed in the form
+mock.requests;     // every request received ({ method, path, body, at, aborted })
+mock.chats();      // the POST /v1/chat/completions bodies, to assert on prompts, tools and tool results
+mock.push(turn);   // more turns while the scenario runs
+await mock.close();
+```
+
+It serves `GET /v1/models` and `POST /v1/chat/completions`, streamed (SSE deltas, tool calls fragmented as real servers send them) or not. Each completion request consumes the next turn: `{ text }`, `{ toolCalls: [{ name, arguments }], text? }`, `{ error: { status, message } }`, `{ hangUntilAbort: true }` (a turn that only ends when the person stops it), or a function of the request; `delayMs` / `chunkDelayMs` slow a turn down. After the script it answers a fixed fallback text. `node acceptance/fixtures/mockModel.mjs` starts one by hand.
+
+`acceptance/lib/agentchatHelpers.mjs` has the person's steps on top of it: `ideWithMockModel(context, { key })` (an IDE window on the demo lab with the mock added through the form, shared per run), `addLocalModel`, `newChat`, `sendPrompt`, `answerPermission`, `waitForAssistant`, `transcript`. `ide-agent-chat-mock-model` is the reference scenario: it adds the model, sends a prompt and sees the scripted reply, the edit on disk and the command output.

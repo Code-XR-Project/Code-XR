@@ -11,7 +11,7 @@ import path from 'node:path';
 import { ideLayerUnavailable } from './ideSession.mjs';
 import {
     CRASH_HOOK, assertUnitTests, cargoTestResults, coreProcess, descendantsOf, isAlive, launchIsolated, requestWindowClose,
-    rustTestsIn, sidecarProcess, skipLaunchAnimation, sleep, waitAnalysisReady, windowNames, xkey, xtype,
+    rustTestsIn, sidecarProcess, skipLaunchAnimation, sleep, waitAnalysisReady, windowNames, xkey,
 } from '../../lib/overnightHelpers.mjs';
 
 const visibleNotifications = () => [...document.querySelectorAll('[data-testid="notification"]')].filter((n) => n.offsetParent).map((n) => n.innerText.trim());
@@ -120,9 +120,11 @@ export default {
                     assert.match(lines, /An unexpected error was not caught; the IDE keeps running\./);
                     assert.match(lines, /acceptance: a timer threw \(uncaught exception\)/);
                 }, { issues: [503] });
-                await ide.keys('Control', 'k');
-                await ide.keys('Control', 'h');
-                await ide.waitFor(() => Boolean(document.querySelector('[data-testid="output-lines"]')?.offsetParent), { timeout: 10000, what: 'the Output panel (Ctrl+K Ctrl+H)' });
+                // The status bar's problems item opens the panel; then its Output tab.
+                await ide.exec(() => document.querySelector('[data-testid="problems-status"]').click());
+                await ide.waitFor(() => Boolean(document.querySelector('[data-testid="panel-tab-output"]')?.offsetParent), { timeout: 10000, what: 'the panel' });
+                await ide.exec(() => document.querySelector('[data-testid="panel-tab-output"]').click());
+                await ide.waitFor(() => Boolean(document.querySelector('[data-testid="output-lines"]')?.offsetParent), { timeout: 10000, what: 'the Output panel' });
                 await ide.exec(() => {
                     document.querySelectorAll('.notification-close').forEach((button) => button.click());
                     document.querySelector('[data-testid="terminal-maximize"]')?.click();
@@ -156,10 +158,10 @@ export default {
             const saveThrough = async (rel, text) => {
                 const name = rel.split('/').pop();
                 xkey(ide, 'ctrl+p');
-                await sleep(800);
-                xtype(ide, name.replace(/\.[^.]+$/, ''));
+                await ide.waitFor(() => document.activeElement?.classList.contains('quick-input-field'), { timeout: 10000, what: 'Quick Open (Ctrl+P)' });
+                await ide.type('.quick-input-field', name.replace(/\.[^.]+$/, ''));
                 await sleep(1200);
-                xkey(ide, 'Return');
+                await ide.type('.quick-input-field', '\uE007');
                 await ide.waitFor((wanted) => document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]')?.dataset.path === wanted, { timeout: 15000, what: `the ${rel} tab`, args: [rel] })
                     .catch(async (error) => {
                         await ide.screenshot(path.join(evidence.dir, `debug-open-${name}.png`));
@@ -167,9 +169,7 @@ export default {
                         throw error;
                     });
                 await sleep(1200);
-                xkey(ide, 'ctrl+Home');
-                xtype(ide, text);
-                xkey(ide, 'Return');
+                await ide.type('textarea.inputarea', `\uE011${text}\uE007`);
                 await sleep(400);
                 xkey(ide, 'ctrl+s');
                 await sleep(1500);

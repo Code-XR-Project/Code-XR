@@ -17,7 +17,7 @@ export async function clickEl(ide, selector, what = selector) {
         node.click();
         return true;
     }, selector);
-    if (!ok) { throw new Error(`nothing visible to click: ${what}`); }
+    if (!ok) { await ide.screenshot('/tmp/claude-0/agentchat/DEBUG-click.png').catch(() => undefined); throw new Error(`nothing visible to click: ${what}`); }
 }
 
 /** Sets an input/select/textarea value as typing would (input + change events). */
@@ -36,7 +36,7 @@ export async function fill(ide, selector, value) {
 
 /** Real key presses, one after the other, into the focused element (WebDriver actions). */
 export async function pressKeys(ide, ...names) {
-    const map = { Enter: '', Escape: '', Tab: '', ArrowDown: '', ArrowUp: '', Home: '', End: '', Backspace: '', Shift: '', Control: '' };
+    const map = { Enter: '\uE007', Escape: '\uE00C', Tab: '\uE004', ArrowDown: '\uE015', ArrowUp: '\uE013', Home: '\uE011', End: '\uE010', Backspace: '\uE003', Shift: '\uE008', Control: '\uE009' };
     const actions = [];
     for (const name of names) {
         const value = map[name] ?? name;

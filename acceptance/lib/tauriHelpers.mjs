@@ -209,3 +209,28 @@ export async function checkPluginGate(evidence, issues) {
         return { run: run.url, sha: run.sha, jobs: gates.map((j) => j.name) };
     }, { issues });
 }
+
+/**
+ * WebDriver element helpers. IdeDriver.find reads the element id under
+ * 'element-6066-11e4-a52e-4f735466cecc', but the W3C key (what WebKitWebDriver
+ * answers) ends in "cecf", so IdeDriver.type/click get `undefined`. These read
+ * whichever `element-6066-...` key comes back.
+ */
+export async function findElement(ide, selector) {
+    const found = await ide.request('POST', ide.session('/element'), { using: 'css selector', value: selector });
+    const key = Object.keys(found ?? {}).find((name) => name.startsWith('element-6066-11e4-a52e-4f735466cec')) ?? 'ELEMENT';
+    if (!found?.[key]) { throw new Error(`no element ${selector}`); }
+    return found[key];
+}
+
+/** Types into an element as a person would (WebDriver Element Send Keys; "" is Enter). */
+export async function typeInto(ide, selector, text) {
+    const id = await findElement(ide, selector);
+    await ide.request('POST', ide.session(`/element/${id}/value`), { text });
+}
+
+/** Clicks an element through WebDriver (a real pointer click). */
+export async function clickElement(ide, selector) {
+    const id = await findElement(ide, selector);
+    await ide.request('POST', ide.session(`/element/${id}/click`), {});
+}
