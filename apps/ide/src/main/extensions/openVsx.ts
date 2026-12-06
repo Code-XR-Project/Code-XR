@@ -122,6 +122,29 @@ export interface DownloadedVsix {
     readonly sha256: string;
 }
 
+/**
+ * The image type of `bytes` by their signature, or null for anything that is
+ * not an icon the view can show (an HTML error page, a binary, a truncated file).
+ */
+export function sniffImageType(bytes: Buffer): string | null {
+    if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+        return 'image/png';
+    }
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+        return 'image/jpeg';
+    }
+    if (bytes.length >= 6 && /^GIF8[79]a$/.test(bytes.subarray(0, 6).toString('latin1'))) {
+        return 'image/gif';
+    }
+    if (bytes.length >= 12 && bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') {
+        return 'image/webp';
+    }
+    // SVG is text: skip a BOM, an XML declaration, a doctype and comments, then expect <svg.
+    const head = bytes.subarray(0, 4096).toString('utf8').replace(/^\uFEFF/, '');
+    const rest = head.replace(/^(\s*(<\?xml[^>]*\?>|<!DOCTYPE[^>]*>|<!--[\s\S]*?-->))*\s*/i, '');
+    return /^<svg[\s>]/i.test(rest) ? 'image/svg+xml' : null;
+}
+
 export class OpenVsxClient {
     private readonly base: string;
     private readonly fetchImpl: FetchLike;
@@ -267,18 +290,25 @@ export class OpenVsxClient {
         return { bytes, version: text(body.version), verified: body.verified === true, sha256: actual };
     }
 
-    /** An icon as a `data:` URL, so the renderer never fetches from the network itself. */
+    /**
+     * An icon as a `data:` URL, so the renderer never fetches from the network itself.
+     *
+     * The type comes from the bytes, not from the `Content-Type` header: Open VSX
+     * redirects icons to its file storage (openvsx.eclipsecontent.org), which
+     * labels every file `application/octet-stream`, so trusting the header
+     * left every logo in the Extensions view blank (#551).
+     */
     async icon(url: string): Promise<string | null> {
         if (!/^https:\/\//.test(url)) {
             return null;
         }
         try {
             const response = await this.request(url);
-            const type = ((response.headers.get('content-type') ?? '').split(';')[0] ?? '').trim().toLowerCase();
-            if (!['image/png', 'image/jpeg', 'image/svg+xml', 'image/gif', 'image/webp'].includes(type)) {
+            const bytes = Buffer.from(await response.arrayBuffer());
+            const type = sniffImageType(bytes);
+            if (!type) {
                 return null;
             }
-            const bytes = Buffer.from(await response.arrayBuffer());
             return bytes.length > MAX_ICON_BYTES ? null : `data:${type};base64,${bytes.toString('base64')}`;
         } catch {
             return null;
