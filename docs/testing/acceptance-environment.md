@@ -94,9 +94,9 @@ Each check is tied to one or more issues. Per issue:
 
 | Verdict | When | What happens to the issue |
 |---|---|---|
-| ✅ `pass` | Every check for it passed and nothing about it is listed for a person | Comment with the evidence, label `verified: automated`, **closed** |
-| 🟡 `needs-human` | The checks passed but something cannot be judged by automation (a headset, an account, motion, taste), or no check covers it | Comment with the evidence and a checklist of what to look at, label `needs: human review`, left open |
-| ❌ `fail` | A check failed | Comment with the failure, label `needs: human review`, left open; open a bug issue if it is a real defect |
+| `pass` | Every check for it passed and nothing about it is listed for a person | Comment with the evidence, label `verified: automated`, **closed** |
+| `needs-human` | The checks passed but something cannot be judged by automation (a headset, an account, motion, taste), or no check covers it | Comment with the evidence and a checklist of what to look at, label `needs: human review`, left open |
+| `fail` | A check failed | Comment with the failure, label `needs: human review`, left open; open a bug issue if it is a real defect |
 
 **The rule: close only when the evidence clearly shows the feature works.** A scenario must therefore list in `manual` (or with `evidence.needsHuman`) every part of the issue it does not prove. A scenario that checks half an issue and says nothing about the other half would close it wrongly. When in doubt, add a needs-human item.
 
