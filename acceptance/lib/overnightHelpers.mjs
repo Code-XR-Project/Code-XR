@@ -47,7 +47,8 @@ export async function skipLaunchAnimation(ide) {
 }
 
 export function waitAnalysisReady(ide, timeout = 150000) {
-    return ide.waitFor(() => /Analysis ready/.test(document.body.innerText), { timeout, what: '"Analysis ready"' });
+    // "Analysis ready" in the status bar, or the scene header's file count (the status line is overwritten by later messages).
+    return ide.waitFor(() => /Analysis ready/.test(document.body.innerText) || /\d+ files/.test(document.querySelector('[data-testid="scene-files"]')?.textContent || ''), { timeout, what: 'the analysis' });
 }
 
 function readProc(pid, file) {
@@ -236,4 +237,70 @@ export function descendantsOf(pid) {
 /** The IDE's core process (codexr-ide) of this window, or null. */
 export function coreProcess(ide) {
     return processesOf(ide).find((proc) => /codexr-ide(\s|$)/.test(proc.cmd) && !/WebKit|tauri-driver/.test(proc.cmd)) ?? null;
+}
+
+/**
+ * Gives the main web view the keyboard focus with a real click on an empty
+ * part of the status bar. After the scene pane (a native child web view) has
+ * been shown, the X key events can land in it instead of the workbench.
+ */
+export function focusWorkbench(ide) {
+    const env = { ...process.env, DISPLAY: ide.screen.display };
+    const id = ideWindowId(ide);
+    const geometry = spawnSync('xdotool', ['getwindowgeometry', id], { env, encoding: 'utf8' }).stdout || '';
+    const size = /Geometry: (\d+)x(\d+)/.exec(geometry);
+    const position = /Position: (\d+),(\d+)/.exec(geometry);
+    const [width, height] = size ? [Number(size[1]), Number(size[2])] : [1280, 800];
+    const [left, top] = position ? [Number(position[1]), Number(position[2])] : [0, 0];
+    spawnSync('xdotool', ['mousemove', '--sync', String(left + Math.round(width * 0.45)), String(top + height - 10), 'click', '1'], { env });
+}
+
+/** Kills every process started with XDG_DATA_HOME=<xdg> (a window whose driver could not be closed). */
+export function killByXdg(xdg) {
+    const marker = `XDG_DATA_HOME=${xdg}`;
+    for (const pid of allPids()) {
+        if (pid !== process.pid && readProc(pid, 'environ').split('\0').includes(marker)) {
+            try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+        }
+    }
+}
+
+/**
+ * The native dialogs on the IDE's display: visible windows smaller than the
+ * main window (whose title is "Code-XR" too). Returns [{ id, name, width, height }].
+ */
+export function dialogWindows(ide) {
+    const env = { ...process.env, DISPLAY: ide.screen.display };
+    const ids = (spawnSync('xdotool', ['search', '--onlyvisible', '--name', '.'], { env, encoding: 'utf8' }).stdout || '').split(/\s+/).filter(Boolean);
+    const windows = ids.map((id) => {
+        const geometry = spawnSync('xdotool', ['getwindowgeometry', id], { env, encoding: 'utf8' }).stdout || '';
+        const size = /Geometry: (\d+)x(\d+)/.exec(geometry);
+        return { id, name: (spawnSync('xdotool', ['getwindowname', id], { env, encoding: 'utf8' }).stdout || '').trim(), width: Number(size?.[1] ?? 0), height: Number(size?.[2] ?? 0) };
+    }).filter((window) => window.name);
+    const largest = Math.max(0, ...windows.map((window) => window.width * window.height));
+    return windows.filter((window) => window.width * window.height < largest && window.width > 100 && window.height > 50);
+}
+
+/** Raises a window above the others (no window manager does it under Xvfb). */
+export function raiseWindow(ide, id) {
+    spawnSync('xdotool', ['windowraise', id], { env: { ...process.env, DISPLAY: ide.screen.display } });
+}
+
+/** Focuses window `id` and presses `key` there (a dialog's default button: 'Return'). */
+export function keyOnWindow(ide, id, key) {
+    const env = { ...process.env, DISPLAY: ide.screen.display };
+    spawnSync('xdotool', ['windowfocus', '--sync', id], { env });
+    spawnSync('xdotool', ['key', key], { env });
+}
+
+/** A real click inside window `id`, at a fraction of its width and `fromBottom` px above its bottom edge (dialog buttons). */
+export function clickInWindow(ide, id, xFraction, fromBottom) {
+    const env = { ...process.env, DISPLAY: ide.screen.display };
+    const geometry = spawnSync('xdotool', ['getwindowgeometry', id], { env, encoding: 'utf8' }).stdout || '';
+    const size = /Geometry: (\d+)x(\d+)/.exec(geometry);
+    const position = /Position: (\d+),(\d+)/.exec(geometry);
+    if (!size || !position) { throw new Error(`no geometry for window ${id}`); }
+    const x = Number(position[1]) + Math.round(Number(size[1]) * xFraction);
+    const y = Number(position[2]) + Number(size[2]) - fromBottom;
+    spawnSync('xdotool', ['mousemove', '--sync', String(x), String(y), 'click', '1'], { env });
 }
