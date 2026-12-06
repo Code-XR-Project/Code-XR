@@ -192,7 +192,9 @@
    * cut short and a slow one does not crawl (#594). Clamped both ways.
    */
   function effectPace() {
-    var hop = typeof hopDuration === 'function' ? Number(hopDuration()) : BASE_HOP_MS;
+    // The hop of the step on show: in real-time replay it is shorter when the next step comes soon.
+    var index = state.playback?.getState?.().index;
+    var hop = typeof hopDuration === 'function' ? Number(hopDuration(Number.isInteger(index) ? index : undefined)) : BASE_HOP_MS;
     var pace = hop / BASE_HOP_MS;
     return Number.isFinite(pace) && pace > 0 ? Math.max(0.25, Math.min(2, pace)) : 1;
   }
