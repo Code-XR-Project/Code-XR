@@ -315,7 +315,7 @@
       });
     } else if (step.kind === 'write') {
       step.files.forEach(function (fileIndex) {
-        if (Number(step.removed) > 0) { droppingSlice(v, fileIndex, dur * 2); }
+        if (Number(step.removed) > 0 && !accordionOwns(v, step, fileIndex)) { droppingSlice(v, fileIndex, dur * 2); }
       });
     } else if (step.kind === 'execute') {
       flashPillar(v, step.failed, dur);

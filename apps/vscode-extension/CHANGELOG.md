@@ -40,6 +40,11 @@
     - With See-through on, the buildings in front of a pinned or hovered building fade while its card is open, so it is always in sight.
     - The label of the current step floats in the same band.
   - Steady while the session refreshes: re-analyses, live revisions and function reads never hide the UFOs, flatten the floors or stop a replay. Floors survive edits above them, files the analyzer cannot read for a moment (a file still open on Windows) and paths spelt in another case.
+  - Floor accordion: while the agent reads, edits or searches one file, its building is pulled out of the city.
+    - The floors lift above the roofs around it and spread apart, so none is hidden behind other buildings.
+    - The worked floors and their neighbours carry the function's name; the agent's UFO rises above the opened stack and beams down onto it.
+    - In a file with many functions the gaps round the worked floors open widest, and the opened stack has a height cap.
+    - When the agent moves to another file, or runs a command, the floors fold back into the building.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.

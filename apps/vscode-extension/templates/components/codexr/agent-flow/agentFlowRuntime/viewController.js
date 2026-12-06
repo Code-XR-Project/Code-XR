@@ -48,6 +48,7 @@
 
   function destroyView(v) {
     if (!v) { return; }
+    closeAccordionNow(v);
     clearEffects(v);
     destroyWorkers(v);
     destroyAirfield(v);
@@ -158,6 +159,7 @@
     var animate = !!options?.animate && state.motion && !!step;
     var workers = workersAt(v.timeline, cityState.stepIndex);
     v.workerInfo = workers;
+    syncAccordion(v, cityState, animate);
     if (animate) {
       var hopMs = hopDuration();
       state.playback?.hopStarted();
@@ -169,6 +171,7 @@
             var crew = landed === cityState ? workers : workersAt(v.timeline, landed.stepIndex);
             applyHeights(v, landed, true, hopMs * 2.4);
             applyColors(v, landed, true);
+            syncAccordion(v, landed, true);
             updateOverlays(v, landed);
             syncSite(v, landed, crew);
             updateFloatingLabel(v, landed);
@@ -296,6 +299,8 @@
     }
     // One part that throws must not stop the others: a UFO that is never
     // ticked never lands, and the transport waits on it forever (#465).
+    var accordionMoving = false;
+    guardTick(v, 'accordion', function () { accordionMoving = tickAccordion(v, dt, camera); });
     guardTick(v, 'seeThrough', function () { tickSeeThrough(v, time || 0, camera); });
     guardTick(v, 'workers', function () { tickWorkers(v, dt, time || 0, camera); });
     guardTick(v, 'airfield', function () { tickAirfield(v, dt, time || 0); });
@@ -304,7 +309,7 @@
     guardTick(v, 'tower', function () { tickTower(v, dt); });
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
-      if (followRoofs) { updateFloatingLabel(v, v.cityState); }
+      if ((followRoofs || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
     faceLegends(v, camera);
     followViewer(v);
