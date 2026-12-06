@@ -96,6 +96,49 @@ export class FunctionMetricsTracker {
         }, SAVE_DEBOUNCE_MS));
     }
 
+    /**
+     * #520: re-measures these files of `root` now (no debounce) and merges
+     * them, a file that is gone or has no functions left dropping out; at
+     * most `concurrency` runs at a time. Resolves with the new snapshot once
+     * every file was measured or failed, or null when the metrics do not
+     * describe `root` (or the folder changed meanwhile, or `signal` aborted).
+     */
+    async remeasure(root: string, files: readonly { readonly relativePath: string; readonly absolutePath: string; readonly deleted?: boolean }[], signal?: AbortSignal, concurrency = 3): Promise<FunctionMetricsSnapshot | null> {
+        if (this.root !== root) {
+            return null;
+        }
+        const generation = this.generation;
+        const fresh: FileFunctionMetrics[] = [];
+        const done: string[] = [];
+        const queue = [...files];
+        const worker = async (): Promise<void> => {
+            for (let file = queue.shift(); file && !signal?.aborted; file = queue.shift()) {
+                if (file.deleted) {
+                    done.push(file.relativePath);
+                    continue;
+                }
+                try {
+                    const payload = await this.runner(file.absolutePath, 'file', root, signal);
+                    fresh.push(...parseFunctionMetrics(payload).filter((entry) => entry.path === file.relativePath));
+                    done.push(file.relativePath);
+                } catch (error) {
+                    if (!signal?.aborted) {
+                        this.hooks.onLog?.('warn', `Could not re-measure ${file.relativePath}: ${error instanceof Error ? error.message : String(error)}`);
+                    }
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, files.length)) }, worker));
+        if (signal?.aborted || generation !== this.generation) {
+            return null;
+        }
+        if (done.length > 0) {
+            this.files = mergeFileMetrics(this.files, fresh, done);
+            this.hooks.onChange(this.snapshot);
+        }
+        return this.snapshot;
+    }
+
     /** The folder changed (or went): the metrics describe nothing any more. */
     clear(): void {
         if (this.root === null) {

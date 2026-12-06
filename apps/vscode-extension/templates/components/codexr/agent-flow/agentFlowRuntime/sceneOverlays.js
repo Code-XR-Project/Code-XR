@@ -444,11 +444,90 @@
     };
   }
 
-  /** Both cards of a legend: { building, floor|null }. */
+  /** Both cards of a legend: { building, floor|null }; a pinned one's cards carry their `editor` target. */
   function legendModel(v, fileIndex, floorIndex, pinned) {
     var fileState = v.cityState?.files[fileIndex];
     var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
-    return { building: buildingCardModel(v, fileIndex, fileState, !!pinned), floor: floorCardModel(v, fileIndex, fileState, floor) };
+    var model = { building: buildingCardModel(v, fileIndex, fileState, !!pinned), floor: floorCardModel(v, fileIndex, fileState, floor) };
+    if (pinned && canOpenInEditor()) {
+      model.building.editor = editorTargetOf(v.files[fileIndex], -1);
+      if (model.floor) { model.floor.editor = editorTargetOf(v.files[fileIndex], floor); }
+    }
+    return model;
+  }
+
+  // -- Open in editor (#526): the pinned cards' one action ----------------------
+  // Same contract as the drill-down inspector and the dependency graph (#16):
+  // the Code-XR IDE embeds the scene beside its editor and exposes
+  // CodeXRHostBridge; anywhere else a page on this machine asks the analysis
+  // server over the room, which opens the file in VS Code or the IDE. A guest
+  // through a tunnel or the LAN, or an offline export, gets no button (the
+  // server would refuse it anyway). Paths are relative to the analysed root.
+
+  function canOpenInEditor() {
+    if (typeof root.CodeXRHostBridge?.openInEditor === 'function') { return true; }
+    var host = String(root.location?.hostname || '');
+    var local = host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
+    var connection = client();
+    return local && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.();
+  }
+
+  function openInEditor(request) {
+    var hostBridge = root.CodeXRHostBridge;
+    if (typeof hostBridge?.openInEditor === 'function') { hostBridge.openInEditor(request); return; }
+    client()?.sendMessage?.('open-in-editor', request);
+  }
+
+  /**
+   * What a card opens: the file, at the function's first line for a floor
+   * card. Null for a file the session deleted (nothing left to open); a
+   * function it removed opens its file without a line, its span is gone.
+   */
+  function editorTargetOf(file, floorIndex) {
+    if (!file?.path || file.deleted) { return null; }
+    var floor = floorIndex >= 0 ? file.floors?.[floorIndex] : null;
+    return floor && floor.diedStep < 0 && floor.lineStart > 0 ? { path: file.path, line: floor.lineStart } : { path: file.path };
+  }
+
+  // Same look as the drill-down inspector's "Open in editor" (COLORS.editor there).
+  var EDITOR_BUTTON = { width: 1.3, height: 0.24, footer: 0.3, color: '#0f766e' };
+
+  /** The card's button, made on first use; clickable (raycaster class) only while it shows. */
+  function syncEditorButton(card, target) {
+    if (!target && !card.editorButton) { return; }
+    if (!card.editorButton) {
+      var el = entity('a-plane', {
+        visible: 'false', width: EDITOR_BUTTON.width, height: EDITOR_BUTTON.height,
+        material: 'color: ' + EDITOR_BUTTON.color + '; opacity: 0.97; shader: flat',
+        'data-codexr-interactive': 'true'
+      });
+      el.appendChild(text('Open in editor', '0 0 0.01', 1.5, '#ffffff', 'center', 22));
+      el.addEventListener('click', function (event) {
+        event?.stopPropagation?.();
+        if (card.editorButton.target) { openInEditor(card.editorButton.target); }
+      });
+      card.root.appendChild(el);
+      card.editorButton = { el: el, target: null };
+    }
+    var button = card.editorButton;
+    button.target = target || null;
+    if (target) {
+      // On the card's own (dynamic) bottom edge, in the footer it reserved.
+      button.el.setAttribute('position', '0 ' + (-(card.height / 2) + 0.17).toFixed(3) + ' 0.02');
+      button.el.setAttribute('class', RAYCAST_CLASS + ' codexr-agent-flow-button');
+      button.el.setAttribute('data-codexr-role', 'agent-flow legend open-in-editor');
+    } else {
+      button.el.removeAttribute('class');
+    }
+    setNodeVisible(button.el, !!target);
+  }
+
+  function withFooter(options, target) {
+    if (!target) { return options; }
+    var copy = {};
+    Object.keys(options).forEach(function (key) { copy[key] = options[key]; });
+    copy.footerReserve = EDITOR_BUTTON.footer;
+    return copy;
   }
 
   /** Kept for the harness: the floor card when a floor is pointed, else the building card. */
@@ -468,12 +547,14 @@
    */
   function fillLegend(legend, model) {
     var common = root.CodeXRCommonRuntime;
-    common.updateTooltip(legend.building, model.building, null, CARD_OPTIONS);
+    common.updateTooltip(legend.building, model.building, null, withFooter(CARD_OPTIONS, model.building.editor));
+    syncEditorButton(legend.building, model.building.editor);
     var buildingHeight = legend.building.height;
     var height = buildingHeight;
     var width = LEGEND.width;
     if (model.floor) {
-      common.updateTooltip(legend.floor, model.floor, null, FLOOR_CARD_OPTIONS);
+      common.updateTooltip(legend.floor, model.floor, null, withFooter(FLOOR_CARD_OPTIONS, model.floor.editor));
+      syncEditorButton(legend.floor, model.floor.editor);
       var floorHeight = legend.floor.height;
       var offset = (LEGEND.width + LEGEND.stackGap / LEGEND.scale) / 2;
       legend.building.root.setAttribute('position', (-offset) + ' ' + (buildingHeight / 2) + ' 0');
@@ -484,6 +565,7 @@
     } else {
       legend.building.root.setAttribute('position', '0 ' + (buildingHeight / 2) + ' 0');
       common.hideTooltip(legend.floor);
+      syncEditorButton(legend.floor, null);
       legend.color = model.building.accentColor;
     }
     legend.height = height * LEGEND.scale;
@@ -508,6 +590,9 @@
     if (!legend.station && (fileIndex < 0 || !v.files[fileIndex])) {
       legend.file = -1;
       legend.floorIndex = -1;
+      // A hidden card's buttons must not catch the pointer either.
+      syncEditorButton(legend.building, null);
+      syncEditorButton(legend.floor, null);
       setNodeVisible(legend.wrap, false);
       setLeader(legend.leader, null);
       return;
