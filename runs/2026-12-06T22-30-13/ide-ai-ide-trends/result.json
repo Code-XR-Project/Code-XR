@@ -1,0 +1,273 @@
+{
+  "scenario": {
+    "id": "ide-ai-ide-trends",
+    "title": "IDE: suggested prompts, subagents, compaction, low-context warning, turn rail and REVIEW.md from a scripted ACP agent",
+    "issues": [
+      586,
+      587,
+      588,
+      589,
+      590
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/aiIdeTrends.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T22:30:13.331Z",
+  "durationMs": 20971,
+  "error": null,
+  "verdicts": {
+    "586": "needs-human",
+    "587": "needs-human",
+    "588": "needs-human",
+    "589": "needs-human",
+    "590": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The IDE tells the agent it understands subagents, prompt suggestions and compaction (initialize)",
+      "issues": [
+        586,
+        587,
+        588
+      ],
+      "status": "pass",
+      "data": {
+        "fs": {
+          "readTextFile": true,
+          "writeTextFile": true
+        },
+        "terminal": true,
+        "auth": {
+          "terminal": true
+        },
+        "session": {
+          "notices": {},
+          "cursors": {},
+          "promptSuggestions": {},
+          "compaction": {}
+        },
+        "subagents": {}
+      }
+    },
+    {
+      "name": "#587: the subagents strip lists both children with their state in words",
+      "issues": [
+        587
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "state": "Working",
+          "text": "Explore the backend Working Stop",
+          "stop": true
+        },
+        {
+          "state": "Waiting for you",
+          "text": "Write the tests Waiting for you",
+          "stop": false
+        }
+      ]
+    },
+    {
+      "name": "#587: Stop appears only for the child that advertises cancel, and the child's own text stays out of the transcript",
+      "issues": [
+        587
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "#588: the compaction shows as a divider with its summary",
+      "issues": [
+        588
+      ],
+      "status": "pass",
+      "data": "Context compacted What the agent kept"
+    },
+    {
+      "name": "#588: the context meter warns with 15 % of the window left",
+      "issues": [
+        588
+      ],
+      "status": "pass",
+      "data": {
+        "low": true,
+        "title": "170,000 of 200,000 tokens of context used\nThe agent reports no cost (a subscription, or a provider that does not tell)\nLittle context is left: the agent may soon compact it and forget details. Start a new chat to keep them.",
+        "text": "Context 170k / 200k · 15% left"
+      }
+    },
+    {
+      "name": "#586: the agent's suggestion and a Code-XR suggestion about route_request show as chips",
+      "issues": [
+        586
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "source": "agent",
+          "text": "Write unit tests for route_request in backend/__init__.py"
+        },
+        {
+          "source": "codexr",
+          "text": "Code-XR Add tests for route_request() in __init__.py: new, with complexity 13 (limit 10)"
+        }
+      ]
+    },
+    {
+      "name": "#586: clicking a chip fills the composer and sends nothing",
+      "issues": [
+        586
+      ],
+      "status": "pass",
+      "data": "Write unit tests for route_request in backend/__init__.py"
+    },
+    {
+      "name": "#587: Stop on a child sends session/cancel for that child only",
+      "issues": [
+        587
+      ],
+      "status": "pass",
+      "data": [
+        "cancel scripted-10038-1-explore"
+      ]
+    },
+    {
+      "name": "#590: the Changes review shows backend/REVIEW.md as the guidelines for the changed file, with Open",
+      "issues": [
+        590
+      ],
+      "status": "pass",
+      "data": "Review guidelines The project's REVIEW.md files for these changes, nearest first. backend/REVIEW.md applies to 1 changed file Open"
+    },
+    {
+      "name": "#590: Open shows REVIEW.md in the editor",
+      "issues": [
+        590
+      ],
+      "status": "pass",
+      "data": "REVIEW.md"
+    },
+    {
+      "name": "#589: the rail shows one mark per turn; turn 1 (complexity up) is \"worse\", turn 2 is not, and each says so in words",
+      "issues": [
+        589
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "tone": "worse",
+          "label": "Turn 1: Add request routing to backend/__init__.py. Metrics worse: Complexity max 11 -> 13, Complexity avg 2.52 -> 3.06, LOC +26"
+        },
+        {
+          "tone": "better",
+          "label": "Turn 2: Add a small helper. Metrics better: Complexity avg 3.06 -> 2.81, LOC +2, Functions +1"
+        }
+      ]
+    },
+    {
+      "name": "#586: a new prompt withdrew the agent's earlier suggestion",
+      "issues": [
+        586
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "#589: clicking a mark brings that turn's message into view and focuses it",
+      "issues": [
+        589
+      ],
+      "status": "pass",
+      "data": "Add request routing to backend/__init__.py\n\nRestore files to"
+    },
+    {
+      "name": "Unit tests of the five stories pass",
+      "issues": [
+        586,
+        587,
+        588,
+        589,
+        590
+      ],
+      "status": "pass",
+      "data": {
+        "pass": 23,
+        "fail": 0,
+        "files": [
+          "apps/ide/test/agentSubagents.test.ts",
+          "apps/ide/test/promptSuggestions.test.ts",
+          "apps/ide/test/turnRail.test.ts"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The same with Claude Code (claude-agent-acp 0.115) and Codex on a real account, on Windows and macOS",
+      "issues": [
+        586,
+        587,
+        588,
+        589,
+        590
+      ],
+      "why": "no agent accounts here and the IDE layer runs on Linux only; the scripted agent sends the same ACP updates"
+    },
+    {
+      "name": "Whether Claude Code actually sends prompt suggestions and subagent sessions over ACP today",
+      "issues": [
+        586,
+        587
+      ],
+      "why": "depends on the adapter version and the agent; the IDE feature-detects them"
+    },
+    {
+      "name": "VS Code: \"Code-XR: Suggest Next Prompts\" and \"Code-XR: Open Review Guidelines for Changed Files\" from the palette",
+      "issues": [
+        586,
+        590
+      ],
+      "why": "the extension commands are unit-tested here, not driven in a VS Code window"
+    },
+    {
+      "name": "Taste: the chips, the strip, the divider and the rail look right in light and dark themes",
+      "issues": [
+        586,
+        587,
+        588,
+        589
+      ],
+      "why": "a judgement, not a check"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "turn1-chat",
+      "file": "01-turn1-chat.png",
+      "caption": "Turn 1: compaction divider, subagents strip (Stop only on the cancellable child), suggestion chips over the composer, context meter warning",
+      "issues": [
+        586,
+        587,
+        588
+      ]
+    },
+    {
+      "name": "changes-guidelines",
+      "file": "02-changes-guidelines.png",
+      "caption": "The Changes review with the \"Review guidelines\" section listing backend/REVIEW.md",
+      "issues": [
+        590
+      ]
+    },
+    {
+      "name": "turn-rail",
+      "file": "03-turn-rail.png",
+      "caption": "Two turns: the rail beside the transcript, turn 1 marked worse (triangle), turn 2 neutral",
+      "issues": [
+        589
+      ]
+    }
+  ],
+  "notes": [
+    "Chat after turn 1: {\"stripVisible\":true,\"rows\":[{\"state\":\"Working\",\"text\":\"Explore the backend Working Stop\",\"stop\":true},{\"state\":\"Waiting for you\",\"text\":\"Write the tests Waiting for you\",\"stop\":false}],\"compaction\":[\"Context compacted What the agent kept\"],\"childLeak\":false,\"usage\":{\"low\":true,\"title\":\"170,000 of 200,000 tokens of context used\\nThe agent reports no cost (a subscription, or a provider that does not tell)\\nLittle context is left: the agent may soon compact it and forget details. Start a new chat to keep them.\",\"text\":\"Context 170k / 200k · 15% left\"},\"compactionSummary\":\"What the agent keptKept: the routing task, backend/__init__.py, the review rules in backend/REVIEW.md.\",\"users\":1,\"chips\":[{\"source\":\"agent\",\"text\":\"Write unit tests for route_request in backend/__init__.py\"},{\"source\":\"codexr\",\"text\":\"Code-XR Add tests for route_request() in __init__.py: new, with complexity 13 (limit 10)\"}],\"suggestionsVisible\":true}",
+    "Rail: {\"marks\":[{\"tone\":\"worse\",\"label\":\"Turn 1: Add request routing to backend/__init__.py. Metrics worse: Complexity max 11 -> 13, Complexity avg 2.52 -> 3.06, LOC +26\"},{\"tone\":\"better\",\"label\":\"Turn 2: Add a small helper. Metrics better: Complexity avg 3.06 -> 2.81, LOC +2, Functions +1\"}],\"visible\":true}"
+  ]
+}
