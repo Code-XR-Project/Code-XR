@@ -80,6 +80,31 @@ export default {
             assert.equal(hangar.rows.length, 2);
             return { subtitle: hangar.subtitle, rows: hangar.rows };
         }, { issues: [453] });
+        // Pin the station cards with real mouse clicks (the page's mouse raycaster, as a controller ray would).
+        await scene.lookAtLocal({ x: -2.5, y: 0.45, z: 1.0 }, { x: 0.6, y: 0.45, z: 2.4 });
+        await scene.click(await scene.screenOfStation('hangar'));
+        let legends = await scene.legends();
+        await evidence.check('Clicking the hangar pins its card (Hangar, 2 out)', () => {
+            assert.equal(legends.pinned?.station, 'hangar', JSON.stringify(legends.pinned));
+            assert.equal(legends.pinned.shown, true);
+            assert.ok(legends.pinned.text.some((t) => /Hangar/.test(t)));
+            return legends.pinned.text;
+        }, { issues: [453] });
+        await evidence.shot(scene.page, 'hangar-pinned', 'The hangar card pinned by a mouse click', { issues: [453] });
+        await scene.click(await scene.screenOfStation('tower'));
+        legends = await scene.legends();
+        await evidence.check('Clicking the control tower pins its card instead (Monitoring 2 sub-agents on the fly)', () => {
+            assert.equal(legends.pinned?.station, 'tower', JSON.stringify(legends.pinned));
+            assert.ok(legends.pinned.text.some((t) => /Monitoring 2 sub-agents/.test(t)), legends.pinned.text.join(' | '));
+            return legends.pinned.text;
+        }, { issues: [453] });
+        await evidence.shot(scene.page, 'tower-pinned', 'The control tower card pinned by a mouse click', { issues: [453] });
+        await scene.click(await scene.screenOfStation('tower'));
+        legends = await scene.legends();
+        await evidence.check('Clicking the tower again unpins it', () => {
+            assert.ok(!legends.pinned?.shown, JSON.stringify(legends.pinned));
+        }, { issues: [453] });
+        await scene.page.mouse.move(5, 5);
         await scene.camera('overview');
         await evidence.shot(scene.page, 'monitoring-overview', 'Main UFO editing reports.py with the monitoring kit while both sub-agents work', { issues: [544, 453] });
         await scene.lookAtFile(mainEdit.files[0], { x: 1.1, y: 0.9, z: 1.5 }, 0.3);
@@ -93,6 +118,5 @@ export default {
             assert.equal(graph.workers.filter((w) => w.kind === 'main' && w.visible).length, 1, 'still one main UFO');
         }, { issues: [453, 452] });
         evidence.needsHuman('Take-off and landing animations look smooth', 'motion is judged by eye; the checks read the settled state of each step', { issues: [453] });
-        evidence.needsHuman('Pinning the hangar/tower cards with a real click in the headset', 'pointer input in a headset is not automated; the harness checks the card models', { issues: [453] });
     },
 };

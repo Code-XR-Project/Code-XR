@@ -246,6 +246,21 @@ export class SceneDriver {
         return this.screenOfLocal({ x: top.x, y: top.y - below, z: top.z });
     }
 
+    /** Screen point of an airfield station ('hangar' or 'tower'): the centre of its pickable mesh. */
+    async screenOfStation(name) {
+        return this.page.evaluate((station) => {
+            const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+            const scene = document.querySelector('a-scene');
+            let mesh = null;
+            view.rootEl.object3D.traverse((o) => { if (!mesh && o.userData?.station === station && o.visible !== false) { mesh = o; } });
+            if (!mesh) { return null; }
+            const box = new window.THREE.Box3().setFromObject(mesh);
+            const v = box.getCenter(new window.THREE.Vector3()).project(scene.camera);
+            const rect = scene.canvas.getBoundingClientRect();
+            return { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
+        }, name);
+    }
+
     /** Moves the real mouse there (the page's `cursor="rayOrigin: mouse"` raycaster), then waits for the hover poll. */
     async hover(point) {
         // settleView ticks the view on a fake clock far ahead of the scene's; the hover

@@ -122,11 +122,18 @@ export default {
                 }, { issues: [503] });
                 await ide.keys('Control', 'k');
                 await ide.keys('Control', 'h');
-                await sleep(1500);
+                await ide.waitFor(() => Boolean(document.querySelector('[data-testid="output-lines"]')?.offsetParent), { timeout: 10000, what: 'the Output panel (Ctrl+K Ctrl+H)' });
                 await ide.exec(() => {
-                    const node = [...document.querySelectorAll('.output-line, [data-testid="output-view"] *')].reverse().find((n) => /nothing handled it/.test(n.textContent || ''));
-                    node?.scrollIntoView({ block: 'center' });
+                    document.querySelectorAll('.notification-close').forEach((button) => button.click());
+                    document.querySelector('[data-testid="terminal-maximize"]')?.click();
                 });
+                await sleep(800);
+                await ide.exec(() => {
+                    const lines = document.querySelector('[data-testid="output-lines"]');
+                    const first = [...lines.querySelectorAll('.output-line')].find((n) => /nothing handled it/.test(n.textContent || ''));
+                    if (first) { lines.scrollTop = first.offsetTop - lines.offsetTop - 40; }
+                });
+                await sleep(300);
                 await evidence.shot(ide.page(), 'output-errors', 'The Output panel after the sidecar hit an unhandled rejection and an uncaught exception: both logged, the IDE still open', { issues: [503] });
             }
             await evidence.check('Crash guard unit tests (async notification path, the handler) pass', () => assertUnitTests(['sidecarCrashGuard']), { issues: [503] });
@@ -144,16 +151,16 @@ export default {
 
             // #507: saves from the editor.
             const readme = project.abs('README.md');
-            fs.symlinkSync('README.md', project.abs('README-link.md'));
-            fs.linkSync(project.abs('tools/run_tests.py'), project.abs('tools/run_tests_hardlink.py'));
+            await ide.exec(() => document.querySelector('[data-testid="terminal-close-panel"]')?.click());
             const before = fs.statSync(readme).ino;
-            const saveThrough = async (name, text) => {
+            const saveThrough = async (rel, text) => {
+                const name = rel.split('/').pop();
                 xkey(ide, 'ctrl+p');
                 await sleep(800);
-                xtype(ide, name);
+                xtype(ide, name.replace(/\.[^.]+$/, ''));
                 await sleep(1200);
                 xkey(ide, 'Return');
-                await ide.waitFor((wanted) => [...document.querySelectorAll('.tab, [role="tab"]')].some((tab) => tab.offsetParent && (tab.textContent || '').includes(wanted)), { timeout: 15000, what: `the ${name} tab`, args: [name] });
+                await ide.waitFor((wanted) => document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]')?.dataset.path === wanted, { timeout: 15000, what: `the ${rel} tab`, args: [rel] });
                 await sleep(1200);
                 xkey(ide, 'ctrl+Home');
                 xtype(ide, text);
@@ -170,12 +177,15 @@ export default {
                 assert.deepEqual(fs.readdirSync(project.root).filter((name) => /\.tmp|codexr-save/i.test(name)), [], 'no temp file left behind');
             }, { issues: [507] });
             await evidence.shot(ide.page(), 'saved-readme', 'README.md edited and saved with Ctrl+S', { issues: [507] });
+            fs.symlinkSync('README.md', project.abs('README-link.md'));
+            fs.linkSync(project.abs('tools/run_tests.py'), project.abs('tools/run_tests_hardlink.py'));
+            await sleep(1500);
             await saveThrough('README-link.md', 'Through the link');
             await evidence.check('Saving through a symlink keeps the symlink and updates its target', () => {
                 assert.ok(fs.lstatSync(project.abs('README-link.md')).isSymbolicLink(), 'the link was replaced by a file');
                 assert.ok(fs.readFileSync(readme, 'utf8').startsWith('Through the link\n'));
             }, { issues: [507] });
-            await saveThrough('run_tests_hardlink.py', '# through the hard link');
+            await saveThrough('tools/run_tests_hardlink.py', '# through the hard link');
             await evidence.check('Saving a hard-linked file keeps the link (both names see the change)', () => {
                 const other = fs.readFileSync(project.abs('tools/run_tests.py'), 'utf8');
                 assert.ok(other.startsWith('# through the hard link\n'), other.slice(0, 60));
