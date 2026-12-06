@@ -214,4 +214,28 @@ describe('Agent Flow feed of the IDE chats', () => {
             feed.dispose();
         }
     });
+
+    it('a deleted chat takes the Claude Code transcript of it out of the scene too, also after a restart', async () => {
+        const root = project('deleted');
+        const home = path.join(temp, 'home-deleted');
+        const claudeDir = path.join(home, '.claude', 'projects', root.replace(/[^a-zA-Z0-9]/g, '-'));
+        fs.mkdirSync(claudeDir, { recursive: true });
+        fs.writeFileSync(path.join(claudeDir, 'acp-77.jsonl'), `${JSON.stringify({ type: 'user', cwd: root, sessionId: 'acp-77', message: { role: 'user', content: 'Demo' } })}\n`);
+        fs.writeFileSync(path.join(claudeDir, 'acp-78.jsonl'), `${JSON.stringify({ type: 'user', cwd: root, sessionId: 'acp-78', message: { role: 'user', content: 'Other' } })}\n`);
+        const hiddenFile = path.join(temp, 'hidden', 'agent-flow-hidden-sessions.json');
+        const feed = new AgentFlowFeed(() => 1_000, { hiddenFile });
+        const info = { state: state('s77', root, [], { agentSessionId: 'acp-77' }), root, workRoot: root };
+        feed.onEvent(info, { type: 'status', status: 'idle' });
+        const ids = () => listAgentTraceSources(root, { home }).map((source) => source.id).sort();
+        assert.deepEqual(ids(), ['claude-code:acp-78', agentFlowSourceId('s77')]);
+        feed.forget('s77', 'acp-77');
+        assert.deepEqual(ids(), ['claude-code:acp-78'], 'neither the chat nor its transcript comes back');
+        feed.dispose();
+        // The write is asynchronous: wait for it, then a new feed (a restart) reads it back.
+        const deadline = Date.now() + 2_000;
+        while (!fs.existsSync(hiddenFile) && Date.now() < deadline) { await new Promise((resolve) => setTimeout(resolve, 20)); }
+        assert.deepEqual(JSON.parse(fs.readFileSync(hiddenFile, 'utf8')), ['acp-77']);
+        new AgentFlowFeed(() => 1_000, { hiddenFile }).dispose();
+        assert.deepEqual(ids(), ['claude-code:acp-78']);
+    });
 });

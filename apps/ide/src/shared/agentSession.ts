@@ -337,6 +337,22 @@ export interface ConfigOptionView {
     readonly values: readonly { readonly id: string; readonly name: string; readonly description?: string }[];
 }
 
+/**
+ * What a config option's value shows in its picker. An agent's default
+ * ("Default (recommended)") names the model it runs only in its description,
+ * so a short description that adds something is shown beside the name:
+ * "Default (recommended) - Opus 4.7". Long descriptions stay in the tooltip.
+ */
+export function configValueLabel(value: { readonly name: string; readonly description?: string }): string {
+    const text = value.description?.replace(/\s+/g, ' ').trim() ?? '';
+    // Claude Code's own wording when the adapter cannot resolve it: "Use the default model (currently Sonnet 4.5) ...".
+    const description = /\bcurrently ([^()·,;]+?)\s*(?:\)|·|,|;|$)/i.exec(text)?.[1]?.trim() ?? text;
+    if (!description || description.length > 32 || value.name.toLowerCase().includes(description.toLowerCase())) {
+        return value.name;
+    }
+    return `${value.name} - ${description}`;
+}
+
 export type SessionStatus =
     /** Waiting for the person. */
     | 'idle'

@@ -185,7 +185,7 @@ export interface AgentSessionServiceOptions {
     readonly agentFlow?: {
         onEvent(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }, event: SessionEvent): void;
         watch(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }): number;
-        forget(sessionId: string): void;
+        forget(sessionId: string, agentSessionId?: string | null): void;
     };
     /**
      * #523: the part of a chat's reported cost not recorded yet, in US dollars
@@ -1450,7 +1450,7 @@ export class AgentSessionService {
         }
         this.stopAgent(live);
         this.live.delete(live.state.id);
-        this.options.agentFlow?.forget(live.state.id);
+        this.options.agentFlow?.forget(live.state.id, live.state.agentSessionId);
         await this.options.store.remove(live.root, live.state.id);
         await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
         this.sessionsChanged();
