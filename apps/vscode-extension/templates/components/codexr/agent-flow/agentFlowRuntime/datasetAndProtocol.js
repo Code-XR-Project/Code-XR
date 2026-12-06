@@ -4,7 +4,7 @@
   //                     agent-flow-close {}
   //   server -> client: agent-flow-sources { sources, activeSourceId },
   //                     agent-flow-error { message }
-  //   entity (agent-flow/main): { status, revision, datasetUrl, sourceId, live, message? }
+  //   entity (agent-flow/main): { status, revision, datasetUrl, sourceId, live, message?, sourcesRevision? }
   // Passive mode-entity contract (COMPONENTS.md): the entity carries data,
   // never intent. It renders only while this mode is active or activating and
   // never changes the mode.
@@ -93,7 +93,8 @@
       datasetUrl: source.datasetUrl ? String(source.datasetUrl) : null,
       sourceId: source.sourceId ? String(source.sourceId) : null,
       live: source.live === true,
-      message: source.message ? String(source.message) : ''
+      message: source.message ? String(source.message) : '',
+      sourcesRevision: Number(source.sourcesRevision) || 0
     };
   }
 
@@ -115,7 +116,13 @@
 
   /** Applies the room entity; a no-op on the table unless the mode is showing. */
   function applySharedState(payload, options) {
+    var previous = state.entity;
     state.entity = normalizeEntity(payload);
+    // A chat was started or deleted: a list already shown is asked for again, quietly.
+    if (previous && state.entity && previous.sourcesRevision !== state.entity.sourcesRevision && state.sourcesRequested) {
+      var connection = client();
+      if (connection?.sendMessage && !connection.isOfflineExport?.()) { connection.sendMessage('agent-flow-sources-request', {}); }
+    }
     if (state.entity?.sourceId) { state.activeSourceId = state.entity.sourceId; }
     if (!isAgentFlowActiveOrActivating() || !state.active) {
       renderPanel();

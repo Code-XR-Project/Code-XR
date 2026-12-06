@@ -376,3 +376,27 @@ export function parseApplyPatch(patch: string): ApplyPatchFiles {
     }
     return result;
 }
+
+/**
+ * The files a search tool's text result names (#323), when no command line
+ * says how to read it (Claude Code's Grep over ACP): `grep -rn` / `rg` lines
+ * (`path:12:text`, `path-12-context`, `path:text`), `grep -l` / Claude Code's
+ * Grep tool lists (one path per line, a `Found N files` header) and count
+ * lines (`path:3`). Windows paths keep their drive letter. Only words that look
+ * like a file (a name with an extension) are kept; the caller checks them
+ * against the analysed files, so a stray match draws nothing.
+ */
+export function searchHitsFromText(output: string): string[] {
+    const hits: string[] = [];
+    for (const raw of output.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith('```') || /^(Found \d+|No (files|matches)|--$)/i.test(line)) { continue; }
+        const match = /^((?:[A-Za-z]:[\\/])?[^:*?"<>|]+?\.[A-Za-z0-9_]{1,12})(?=$|[:-]\d+[:-]|:)/.exec(line);
+        if (!match) { continue; }
+        const path = match[1].trim();
+        if (/\s{2,}/.test(path) || /^[a-z]+:\/\//i.test(path)) { continue; }
+        if (!hits.includes(path)) { hits.push(path); }
+        if (hits.length >= MAX_SEARCH_HITS) { break; }
+    }
+    return hits;
+}

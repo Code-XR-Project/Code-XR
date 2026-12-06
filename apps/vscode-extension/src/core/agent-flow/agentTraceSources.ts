@@ -81,6 +81,22 @@ export function registerLiveAgentTraceSource(root: string, source: AgentTraceSou
     };
 }
 
+/**
+ * Agent sessions a host deleted (the IDE's chat bin): Claude Code keeps its own
+ * transcript of a chat on disk, and without this it would come back into the
+ * picker as a separate session the moment the chat is gone.
+ */
+const hiddenAgentSessions = new Set<string>();
+
+/** Leaves these agent session ids (Claude Code / Codex) out of every list; the pickers refresh. */
+export function hideAgentTraceSessions(ids: Iterable<string | null | undefined>): void {
+    let changed = false;
+    for (const id of ids) {
+        if (id && !hiddenAgentSessions.has(id)) { hiddenAgentSessions.add(id); changed = true; }
+    }
+    if (changed) { listeners.forEach((listener) => listener()); }
+}
+
 /** Called when live sources come and go (the scene's picker refreshes). */
 export function onLiveAgentTraceSourcesChanged(listener: Listener): () => void {
     listeners.add(listener);
@@ -421,7 +437,7 @@ export function coveredByLive(sourceId: string, agentSessionIds: readonly string
 /** Every source for a root: live ones first, then transcripts, newest first (a transcript a live chat already shows is left out). */
 export function listAgentTraceSources(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
     const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isWithinRoot(root, entry.root)).map((entry) => entry.source);
-    const covered = live.map((source) => source.agentSessionId?.() ?? null).filter((id): id is string => !!id);
+    const covered = [...live.map((source) => source.agentSessionId?.() ?? null).filter((id): id is string => !!id), ...hiddenAgentSessions];
     const files = [...discoverClaudeCodeSessions(root, options), ...discoverCodexSessions(root, options)]
         .filter((source) => !coveredByLive(source.id, covered))
         .sort((a, b) => b.updatedAt() - a.updatedAt());
