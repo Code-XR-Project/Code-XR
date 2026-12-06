@@ -664,6 +664,7 @@
         faceYaw(worker.tag, camera);
       }
       tickSkin(worker, dt, timeMs);
+      tickMonitor(worker, dt, timeMs);
       tickBeam(v, worker, dt, timeMs);
       tickWorkerProps(v, worker, dt, timeMs, camera);
     });
@@ -1140,6 +1141,60 @@
     outfit.tick?.(timeMs);
   }
 
+  /**
+   * Monitoring on the fly: a worker that works on while its sub-agents are
+   * out keeps its action outfit and adds a watch kit on the back of the hull,
+   * a mast with a turning radar dish, and a radar ring sweeping out from
+   * under the saucer. The radio links and report packets already follow its
+   * UFO (airfield.js), so it is seen watching them wherever it works.
+   */
+  function buildMonitorKit(v, worker) {
+    var T = three();
+    var color = kindColor('delegate');
+    var kit = new T.Group();
+    kit.name = 'agentFlowMonitorKit';
+    var dark = skinMaterial(v, '#1e293b', { metalness: 0.6, roughness: 0.4 });
+    var mast = new T.Mesh(track(v, new T.CylinderGeometry(0.0009, 0.0009, 0.018, 6)), dark);
+    mast.position.set(0, 0.012, -0.022);
+    var pivot = new T.Group();
+    pivot.position.set(0, 0.022, -0.022);
+    var dish = new T.Mesh(track(v, new T.SphereGeometry(0.0068, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2.6)), skinMaterial(v, '#f8fafc', { side: T.DoubleSide, metalness: 0.4, roughness: 0.3 }));
+    dish.rotation.x = -Math.PI / 2.4;
+    var lamp = new T.Mesh(track(v, new T.SphereGeometry(0.0022, 8, 6)), track(v, new T.MeshBasicMaterial({ color: color, transparent: true })));
+    lamp.position.y = 0.004;
+    pivot.add(dish, lamp);
+    var sweepMaterial = track(v, new T.MeshBasicMaterial({ color: color, transparent: true, opacity: 0, depthWrite: false, blending: T.AdditiveBlending }));
+    var sweep = new T.Mesh(track(v, new T.TorusGeometry(0.04, 0.0012, 6, 40)), sweepMaterial);
+    sweep.rotation.x = Math.PI / 2;
+    sweep.position.y = -0.004;
+    kit.add(mast, pivot, sweep);
+    kit.visible = false;
+    worker.body.add(kit);
+    return { group: kit, pivot: pivot, lamp: lamp, sweep: sweep, phase: 0 };
+  }
+
+  function setWorkerMonitor(v, worker, monitoring) {
+    worker.monitoring = !!monitoring;
+    if (!worker.monitoring && !worker.monitor) { return; }
+    worker.monitor = worker.monitor || buildMonitorKit(v, worker);
+    worker.monitor.group.visible = worker.monitoring;
+  }
+
+  function tickMonitor(worker, dt, timeMs) {
+    var kit = worker.monitor;
+    if (!kit || !kit.group.visible) { return; }
+    kit.pivot.rotation.y = state.motion ? timeMs / 450 : 0.8;
+    kit.lamp.material.opacity = state.motion ? 0.45 + 0.55 * Math.abs(Math.sin(timeMs / 260)) : 1;
+    if (!state.motion) {
+      kit.sweep.scale.setScalar(1.25);
+      kit.sweep.material.opacity = 0.45;
+      return;
+    }
+    kit.phase = (kit.phase + dt / 1500) % 1;
+    kit.sweep.scale.setScalar(1 + kit.phase * 1.4);
+    kit.sweep.material.opacity = 0.6 * (1 - kit.phase);
+  }
+
   /** (Re)builds a worker's props when its current action changes. */
   function syncWorkerProps(v, worker, info) {
     var step = info.active ? info.step : null;
@@ -1217,7 +1272,7 @@
     });
     workers.forEach(function (info) {
       var worker = v.workers?.[info.actor];
-      if (worker) { syncWorkerProps(v, worker, info); }
+      if (worker) { syncWorkerProps(v, worker, info); setWorkerMonitor(v, worker, info.monitoring); }
     });
     syncAirfield(v, workers);
   }

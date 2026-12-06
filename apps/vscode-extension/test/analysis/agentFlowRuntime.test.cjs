@@ -241,6 +241,10 @@ test('actors: workers get lanes, spawn at their delegate step and work in parall
     assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => [worker.docked, worker.controlling])), [[false, true], [true, false], [true, false]]);
     assert.deepEqual(plain(api.workersAt(timeline, 3).map((worker) => [worker.docked, worker.controlling])), [[false, true], [false, false], [true, false]]);
     assert.equal(api.workersAt(timeline, 6)[0].controlling, false, 'working on its own again: no longer at the tower');
+    // Monitoring on the fly (Adrian, 6-dic): working on while its sub-agents are out, the main agent still watches them.
+    assert.deepEqual(plain(api.workersAt(timeline, 6).map((worker) => worker.monitoring)), [true, false, false], 'the main UFO works and monitors');
+    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => worker.monitoring)), [false, false, false], 'controlling from the tower is not monitoring on the fly');
+    assert.equal(api.workersAt(timeline, 11)[0].monitoring, false, 'nobody out: nothing to monitor');
     const field = (index) => plain(api.airfieldAt(timeline, api.workersAt(timeline, index)));
     assert.deepEqual(field(0), { doorsOpen: false, bays: [{ state: 'idle', actor: -1 }, { state: 'idle', actor: -1 }], controller: -1 });
     assert.deepEqual(field(1).bays.map((bay) => bay.state), ['ready', 'idle']);
