@@ -387,6 +387,14 @@
         "title": "Code-XR: Prompt Library"
       },
       {
+        "command": "codeXR.agents.openReviewGuidelines",
+        "title": "Code-XR: Open Review Guidelines for Changed Files"
+      },
+      {
+        "command": "codeXR.agents.suggestNextPrompts",
+        "title": "Code-XR: Suggest Next Prompts"
+      },
+      {
         "command": "codeXR.analysis.analyzeProjectXRDeep",
         "title": "Code-XR: Analyze Project (XR Deep)",
         "icon": "$(layers-dot)",

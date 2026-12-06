@@ -66,11 +66,13 @@
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
+      "src/core/agent-prompts/contextBudget.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
       "src/core/agent-transcript/transcriptSearch.ts",
+      "src/core/agent-transcript/turnNavigator.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
@@ -83,10 +85,10 @@
     }
   },
   "informational": {
-    "src.files": 376,
-    "src.lines": 63561,
-    "src.functions": 4633,
-    "src.unreachableLines": 1366,
+    "src.files": 388,
+    "src.lines": 65434,
+    "src.functions": 4795,
+    "src.unreachableLines": 2281,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -277,7 +279,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 698
+        "lines": 724
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -410,6 +412,20 @@
       "to": 13,
       "reason": "#502 overnight batch 4: core/agent-transcript (chat search matching and snippets, chat-to-Markdown export) is the IDE's shared core for chat search and export (#538); the extension reaches it when its agents view lands (#214-#216)",
       "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 10,
+      "to": 11,
+      "reason": "#589 (D5): core/agent-transcript/turnNavigator (the turn navigator rail model: one mark per turn, tone from its metric delta) is the IDE's shared core for the chat's turn rail; the extension reaches it when its agent chat lands (#216)",
+      "date": "2026-12-06"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 11,
+      "to": 12,
+      "reason": "#588, #589: core/agent-prompts/contextBudget and core/agent-transcript/turnNavigator are the IDE chat's shared core; the extension reaches them when its agent chat lands (#216)",
+      "date": "2026-12-06"
     }
   ]
 }

@@ -9,6 +9,7 @@ import { getVisualizationSettingsCommandRegistrations } from '../../features/vis
 import { getLearnMoreCommandRegistrations } from '../../features/learn-more/commands/learnMoreCommandRegistrations';
 import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/commands/agentFlowCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
+import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agents/commands/reviewGuidelinesCommand';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
@@ -55,6 +56,8 @@ export function registerAllCommands(
         ...getAgentFlowCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
+        // #590: the REVIEW.md files that apply to the Git working tree changes.
+        ...getReviewGuidelinesCommandRegistrations(),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

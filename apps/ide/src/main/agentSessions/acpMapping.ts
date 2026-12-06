@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import type {
     AuthMethod,
@@ -13,13 +13,17 @@ import type {
     ToolCallLocation,
     ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
+import { MAX_PROMPT_SUGGESTION_LENGTH, MAX_PROMPT_SUGGESTIONS } from '../../shared/agentSession.ts';
 import type {
     AuthMethodView,
+    CompactionStatusView,
     ConfigOptionView,
     ModeView,
     PlanEntryView,
+    PromptSuggestionView,
     SessionEvent,
     SlashCommandView,
+    SubagentStateView,
     ToolContentView,
     ToolKind,
     ToolStatus,
@@ -59,6 +63,73 @@ export function toolKindOf(value: unknown): ToolKind {
 
 function toolStatusOf(value: unknown): ToolStatus | undefined {
     return typeof value === 'string' && TOOL_STATUSES.has(value) ? (value as ToolStatus) : undefined;
+}
+
+/** #586: a `file:` URI under `root` as a workspace-relative path (forward slashes), else null. */
+function workspaceFile(uri: string, root: string | null): string | null {
+    if (!root || !uri.startsWith('file:')) {
+        return null;
+    }
+    let absolute: string;
+    try {
+        absolute = fileURLToPath(uri);
+    } catch {
+        return null;
+    }
+    const relative = path.relative(root, absolute);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+        return null;
+    }
+    return relative.split(path.sep).join('/');
+}
+
+/**
+ * #586 (D2): an unstable `prompt_suggestions_update` as the chat's chips, or
+ * null when it is malformed (ignored, never thrown on). Each suggestion's
+ * `text` blocks are joined; a `resource_link` to a file of the workspace
+ * (`root`) becomes a file mention and its path stands in the text, any other
+ * link stays a Markdown link. Other block types (we advertise none) and
+ * suggestions left empty are dropped. An empty list withdraws the chips.
+ */
+export function mapPromptSuggestions(update: unknown, root: string | null): PromptSuggestionView[] | null {
+    const list = update && typeof update === 'object' ? (update as { suggestions?: unknown }).suggestions : undefined;
+    if (!Array.isArray(list)) {
+        return null;
+    }
+    const out: PromptSuggestionView[] = [];
+    for (const suggestion of list) {
+        const prompt = suggestion && typeof suggestion === 'object' ? (suggestion as { prompt?: unknown }).prompt : undefined;
+        if (!Array.isArray(prompt)) {
+            continue;
+        }
+        let text = '';
+        const files: string[] = [];
+        for (const block of prompt as unknown[]) {
+            const record = block && typeof block === 'object' ? (block as Record<string, unknown>) : {};
+            if (record['type'] === 'text' && typeof record['text'] === 'string') {
+                text += record['text'];
+            } else if (record['type'] === 'resource_link' && typeof record['uri'] === 'string') {
+                const file = workspaceFile(record['uri'], root);
+                const name = typeof record['name'] === 'string' ? record['name'] : record['uri'];
+                if (file) {
+                    text += file;
+                    if (!files.includes(file)) {
+                        files.push(file);
+                    }
+                } else {
+                    text += `[${typeof record['title'] === 'string' ? record['title'] : name}](${record['uri']})`;
+                }
+            }
+        }
+        const trimmed = text.trim().slice(0, MAX_PROMPT_SUGGESTION_LENGTH);
+        if (trimmed) {
+            out.push({ text: trimmed, ...(files.length > 0 ? { files } : {}) });
+        }
+        if (out.length >= MAX_PROMPT_SUGGESTIONS) {
+            break;
+        }
+    }
+    return out;
 }
 
 /** A content block as chat text: text as is, links as Markdown links, anything else as a short placeholder. */
@@ -232,12 +303,122 @@ export function mapSessionUpdate(update: SessionUpdate, ctx: MappingContext): Se
             const text = update.description ? `${update.title}: ${update.description}` : update.title;
             return [{ type: 'notice', id: ctx.newId(), level: noticeLevel(update.severity), text }];
         }
+        case 'subagent_update': {
+            const event = subagentEvent(update);
+            return event ? [event] : [];
+        }
+        case 'compaction_update': {
+            const event = compactionEvent(update);
+            return event ? [event] : [];
+        }
+        case 'compaction_summary_chunk': {
+            const id = compactionIdOf(update.compactionId);
+            const text = update.content && typeof update.content === 'object' ? contentBlockText(update.content) : '';
+            return id && text ? [{ type: 'compaction-chunk', id, text }] : [];
+        }
         default:
             // user_message_chunk (the IDE records the person's messages itself), plan_update and
-            // subagent updates (capabilities the IDE does not advertise), compaction, and any kind
-            // a newer protocol adds.
+            // session messages (capabilities the IDE does not advertise), and any kind a newer
+            // protocol adds.
             return [];
     }
+}
+
+// ---- #587: subagents and #588: compaction -----------------------------------
+
+const MAX_LABEL = 200;
+const SUBAGENT_STATES: ReadonlySet<string> = new Set<SubagentStateView>(['running', 'requires_action', 'idle', 'unknown']);
+const COMPACTION_STATUSES: ReadonlySet<string> = new Set<CompactionStatusView>(['in_progress', 'completed', 'failed', 'cancelled']);
+
+/** A patch field: absent stays absent (unchanged), `null` or an empty string clears, text is trimmed and capped. */
+function patchText(value: unknown): string | null | undefined {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (typeof value !== 'string' || !value.trim()) {
+        return value === null || typeof value === 'string' ? null : undefined;
+    }
+    const text = value.replace(/\s+/g, ' ').trim();
+    return text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL - 3)}...` : text;
+}
+
+/**
+ * #587: a `subagent_update` as a `subagent` event, with ACP's patch
+ * semantics kept (absent: unchanged, `null`: cleared). An unrecognised state
+ * is `unknown`; the Stop button needs the child's own `capabilities.cancel`.
+ */
+export function subagentEvent(update: unknown): Extract<SessionEvent, { type: 'subagent' }> | null {
+    if (!update || typeof update !== 'object') {
+        return null;
+    }
+    const record = update as Record<string, unknown>;
+    const sessionId = record['sessionId'];
+    if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 500) {
+        return null;
+    }
+    const title = patchText(record['title']);
+    const description = patchText(record['description']);
+    let state: Extract<SessionEvent, { type: 'subagent' }>['state'];
+    const rawState = record['state'];
+    if (rawState === null) {
+        state = null;
+    } else if (rawState && typeof rawState === 'object') {
+        const work = rawState as Record<string, unknown>;
+        const name = typeof work['state'] === 'string' && SUBAGENT_STATES.has(work['state']) ? (work['state'] as SubagentStateView) : 'unknown';
+        const stopReason = name === 'idle' && typeof work['stopReason'] === 'string' && work['stopReason'] ? work['stopReason'].slice(0, 64) : undefined;
+        state = { state: name, ...(stopReason ? { stopReason } : {}) };
+    }
+    let canCancel: boolean | undefined;
+    const capabilities = record['capabilities'];
+    if (capabilities === null) {
+        canCancel = false;
+    } else if (capabilities && typeof capabilities === 'object') {
+        const cancel = (capabilities as Record<string, unknown>)['cancel'];
+        canCancel = !!cancel && typeof cancel === 'object';
+    }
+    return {
+        type: 'subagent',
+        sessionId,
+        ...(title !== undefined ? { title } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(state !== undefined ? { state } : {}),
+        ...(canCancel !== undefined ? { canCancel } : {}),
+    };
+}
+
+function compactionIdOf(value: unknown): string | null {
+    return typeof value === 'string' && value && value.length <= 500 ? value : null;
+}
+
+/** #588: a `compaction_update` as a `compaction` event (`summary` replaces, `null` or `[]` clears). */
+export function compactionEvent(update: unknown): Extract<SessionEvent, { type: 'compaction' }> | null {
+    if (!update || typeof update !== 'object') {
+        return null;
+    }
+    const record = update as Record<string, unknown>;
+    const id = compactionIdOf(record['compactionId']);
+    if (!id) {
+        return null;
+    }
+    const status = typeof record['status'] === 'string' && COMPACTION_STATUSES.has(record['status']) ? (record['status'] as CompactionStatusView) : undefined;
+    let summary: string | null | undefined;
+    if (record['summary'] === null) {
+        summary = null;
+    } else if (Array.isArray(record['summary'])) {
+        summary = record['summary']
+            .filter((block): block is ContentBlock => !!block && typeof block === 'object')
+            .map((block) => contentBlockText(block))
+            .filter(Boolean)
+            .join('\n\n');
+    }
+    const error = record['error'] === null ? null : typeof record['error'] === 'string' && record['error'] ? record['error'].slice(0, 2000) : undefined;
+    return {
+        type: 'compaction',
+        id,
+        ...(status ? { status } : {}),
+        ...(summary !== undefined ? { summary } : {}),
+        ...(error !== undefined ? { error } : {}),
+    };
 }
 
 type StopReasonView = Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason'];

@@ -123,6 +123,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             create: (agentRef: string, options?: { readonly worktree?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.create, agentRef, { worktree: options?.worktree === true }),
             prompt: (sessionId: string, text: string, attachments?: readonly PromptAttachment[]) => ipc.invoke(AGENT_SESSION_CHANNELS.prompt, sessionId, text, attachments ?? []),
             cancel: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.cancel, sessionId),
+            cancelSubagent: (sessionId: string, subagentSessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.cancelSubagent, sessionId, subagentSessionId),
             respondPermission: (sessionId: string, requestId: string, optionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.respondPermission, sessionId, requestId, optionId),
             setMode: (sessionId: string, modeId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.setMode, sessionId, modeId),
             setConfigOption: (sessionId: string, optionId: string, valueId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.setConfigOption, sessionId, optionId, valueId),

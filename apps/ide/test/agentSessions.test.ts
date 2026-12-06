@@ -993,7 +993,7 @@ describe('One Claude Code session everywhere (#431)', () => {
         await Promise.all([service.prompt(window, first.id, 'hello', []), service.prompt(window, second.id, 'hello', [])]);
         assert.equal(asked, 1, 'two chats at once: one question');
         assert.equal(mode, 'always', 'the answer is remembered');
-        assert.deepEqual((log.clientCapabilities as { session?: unknown }).session, { notices: {} });
+        assert.deepEqual((log.clientCapabilities as { session?: unknown }).session, { notices: {}, compaction: {} }, '#588: compactions are asked for too');
         assert.deepEqual(log.newSessionMeta, [
             { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } },
             { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } },

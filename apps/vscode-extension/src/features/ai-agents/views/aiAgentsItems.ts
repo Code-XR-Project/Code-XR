@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'ask-top-hotspot' | 'prompt-library';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'ask-top-hotspot' | 'prompt-library' | 'suggest-next-prompts';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -106,6 +106,20 @@ export function createPromptLibraryItem(): AiAgentsTreeItem {
         'Pick a built-in prompt or one of the project\'s .codexr/prompts/*.md, filled with the hotspots, selection, problems or diff. It opens in a new editor and is copied to the clipboard; nothing is sent.',
         'Ask agent',
         'codeXR.aiAgents.promptLibrary',
+    );
+}
+
+/** #586: suggest next prompts from the measured hotspots (the IDE's chips, as a QuickPick). */
+export function createSuggestNextPromptsItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Suggest next prompts',
+        vscode.TreeItemCollapsibleState.None,
+        'suggest-next-prompts',
+        { command: 'codeXR.agents.suggestNextPrompts', title: 'Suggest next prompts' },
+        new vscode.ThemeIcon('lightbulb'),
+        'Suggest prompts to simplify or test the most complex functions Code-XR measured, in this file first. The one you pick opens in a new editor and is copied to the clipboard; nothing is sent.',
+        'Ask agent',
+        'codeXR.aiAgents.suggestNextPrompts',
     );
 }
 
