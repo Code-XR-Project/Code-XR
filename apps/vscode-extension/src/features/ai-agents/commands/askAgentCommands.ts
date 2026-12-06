@@ -5,7 +5,7 @@ import { HOTSPOT_INTENTS, hotspotListText, type HotspotIntent } from '../../../c
 import { formatProblems, type MentionProblem } from '../../../core/agent-prompts/contextMentions';
 import { PROMPT_LIBRARY_DIR, type PromptPlaceholder, type PromptTemplate } from '../../../core/agent-prompts/promptLibrary';
 import {
-    draftForLine, draftForTopHotspot, expandLibraryPrompt, parseAskAboutFunctionArgs, promptFileNames, promptLibraryFrom,
+    draftForLine, draftForTopHotspot, expandLibraryPrompt, nextPromptDrafts, parseAskAboutFunctionArgs, promptFileNames, promptLibraryFrom,
     relativeToRoot, selectionValue, type AskAgentDraft, type MeasuredFunctions,
 } from '../services/askAgentDrafts';
 
@@ -21,6 +21,7 @@ import {
 export const ASK_ABOUT_FUNCTION_COMMAND = 'codeXR.agents.askAboutFunction';
 export const ASK_ABOUT_TOP_HOTSPOT_COMMAND = 'codeXR.agents.askAboutTopHotspot';
 export const INSERT_LIBRARY_PROMPT_COMMAND = 'codeXR.agents.insertLibraryPrompt';
+export const SUGGEST_NEXT_PROMPTS_COMMAND = 'codeXR.agents.suggestNextPrompts';
 
 /** What a host passes in: the metric checks' measured functions (metrics-in-editor owns them). */
 export type MeasuredFunctionsSource = () => MeasuredFunctions;
@@ -104,6 +105,39 @@ export async function askAboutTopHotspot(measured: MeasuredFunctionsSource, inte
     }
     const intent = parseAskAboutFunctionArgs([undefined, undefined, intentArg]).intent;
     await draftWithIntent(intent, probe.target.name, (chosen) => draftForTopHotspot(measured(), chosen));
+}
+
+/**
+ * #586 (D2): "Suggest next prompts": the shared core's Code-XR suggestions
+ * (the same the IDE shows as chips above its chat composer), from the
+ * measured hotspots of the active file and the project. The chosen one is
+ * drafted like "Ask agent"; nothing is sent.
+ */
+export async function suggestNextPrompts(measured: MeasuredFunctionsSource): Promise<void> {
+    const current = measured();
+    if (!current.snapshot) {
+        void vscode.window.showInformationMessage(NO_ANALYSIS);
+        return;
+    }
+    const uri = vscode.window.activeTextEditor?.document.uri;
+    const active = uri && uri.scheme === 'file' ? relativeToRoot(current.snapshot.root, uri.fsPath) : null;
+    const drafts = nextPromptDrafts(current, active);
+    if (drafts.length === 0) {
+        void vscode.window.showInformationMessage('Code-XR has nothing to suggest: no measured function is complex enough to be worth a prompt.');
+        return;
+    }
+    const picked = await vscode.window.showQuickPick(
+        drafts.map((draft) => ({
+            label: draft.label,
+            description: draft.inActiveFile ? 'In this file' : undefined,
+            detail: `${draft.target.path}, line ${draft.target.lineStart}`,
+            draft,
+        })),
+        { title: 'Code-XR: Suggest next prompts', placeHolder: 'Pick a prompt to draft for your agent (it opens in a new editor; nothing is sent)', matchOnDetail: true },
+    );
+    if (picked) {
+        await deliverDraft(picked.draft.text, `'${picked.draft.target.name}'`);
+    }
 }
 
 // ---- Prompt library (#528) -------------------------------------------------
@@ -251,6 +285,13 @@ export function getAskAgentCommandRegistrations(measured: MeasuredFunctionsSourc
             description: 'Pick a prompt of the prompt library (.codexr/prompts) and draft it with live values',
             handler: () => insertLibraryPrompt(measured),
             errorMessage: 'The library prompt could not be drafted',
+        },
+        {
+            id: SUGGEST_NEXT_PROMPTS_COMMAND,
+            module: 'AI_AGENTS',
+            description: 'Suggest next prompts for an agent from the measured hotspots (#586) and draft the chosen one',
+            handler: () => suggestNextPrompts(measured),
+            errorMessage: 'The next prompts could not be suggested',
         },
     ];
 }
