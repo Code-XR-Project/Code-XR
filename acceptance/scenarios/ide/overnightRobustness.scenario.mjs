@@ -38,7 +38,7 @@ export default {
     id: 'ide-overnight-robustness',
     title: 'IDE: sidecar errors, settings.json, shutdown, the log file and crash-safe saves',
     layer: 'ide',
-    issues: [503, 504, 505, 506, 507],
+    issues: [503, 504, 505, 506, 507, 579],
     manual: [
         { name: 'File > Open Recent / Clear Recently Opened failures are reported', why: 'the native menu cannot be driven here; the catch is code-reviewed (menu.ts) only', issues: [503] },
         { name: 'The fatal dialog on Windows and macOS', why: 'the run covers Linux (GTK) only', issues: [506] },
@@ -80,6 +80,11 @@ export default {
                 assert.match(shown, /not changed/i);
                 return shown.trim();
             }, { issues: [504] });
+            await evidence.check('The refusal reads as a sentence, without the IPC prefix (#579)', async () => {
+                const shown = await ide.exec(() => [...document.querySelectorAll('[data-testid="notification"]')].filter((n) => n.offsetParent).map((n) => n.innerText).find((text) => /Could not change/.test(text)) ?? '');
+                assert.doesNotMatch(shown, /Error invoking remote method|codexr:settings:update|Error: Error/);
+                return shown.trim();
+            }, { issues: [579] });
             await evidence.check('The malformed settings.json is left byte for byte as it was', () => {
                 assert.equal(fs.readFileSync(settingsFile, 'utf8'), malformed);
             }, { issues: [504] });

@@ -2,7 +2,7 @@ import type { CodeXRApi, SettingsReport } from '../../shared/api.ts';
 import { resolveSettings, type SettingDefinition, type SettingScope, type SettingValue } from '../../shared/settings.ts';
 import { el, icon } from '../dom.ts';
 import { t } from '../../shared/i18n/i18n.ts';
-import { parseControlValue, settingRows, type SettingRow } from './settingsModel.ts';
+import { parseControlValue, settingErrorReason, settingRows, type SettingRow } from './settingsModel.ts';
 import { tablistKeyTarget, tablistTabStop } from '../tablistKeyModel.ts';
 
 /**
@@ -101,7 +101,7 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
 
     function update(setting: SettingDefinition, value: SettingValue | null): void {
         api.update(scope, setting.key, value).then(show, (error: unknown) => {
-            hooks.onError(`${t('settings.couldNotChange', { setting: setting.title })} ${String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')}`);
+            hooks.onError(`${t('settings.couldNotChange', { setting: setting.title })} ${settingErrorReason(error)}`);
             render();
         });
     }
