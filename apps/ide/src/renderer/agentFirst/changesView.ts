@@ -5,6 +5,8 @@ import { formatKeybinding } from '../commands/keybindings.ts';
 import { el, fileIcon } from '../dom.ts';
 import type { ChangesDiff, CommentZone, CommentZoneHandlers } from './changesDiff.ts';
 import { changesSummary, nextSelection, statusLetter } from './changesModel.ts';
+import { createReviewGuidelinesView } from './reviewGuidelinesView.ts';
+import type { GuidelineDirEntry } from './reviewGuidelinesModel.ts';
 import { createReviewComments, hunkCommentLine, hunkLabel, isSaveKey, isStaleHunkError, reviewableHunks, type DiffSides } from './changesReview.ts';
 
 /**
@@ -27,6 +29,8 @@ export interface ChangesViewDeps {
     onStatus(message: string): void;
     /** #521: puts text in this chat's composer without sending it; false when the chat could not be opened. */
     draft?(text: string): Promise<boolean>;
+    /** #590: one folder of the project (`workspace.listDirectory`), to find the REVIEW.md files that apply. */
+    listDirectory?(path: string): Promise<readonly GuidelineDirEntry[]>;
 }
 
 export interface ChangesView {
@@ -65,6 +69,9 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
     const openButton = el('button', { className: 'af-link-button', text: t('changes.openFile'), attrs: { type: 'button', hidden: '' } });
     const diffNote = el('p', { className: 'af-changes-diff-note muted', attrs: { hidden: '' } });
     const diffHost = el('div', { className: 'af-changes-diff-host', attrs: { 'data-testid': 'af-changes-diff' } });
+    // #590: the project's REVIEW.md files that apply to these changes.
+    const listDirectory = deps.listDirectory;
+    const guidelines = listDirectory ? createReviewGuidelinesView({ listDirectory, openFile: (path) => deps.openFile(path) }) : null;
     const element = el('section', { className: 'af-changes', attrs: { 'data-testid': 'af-changes', 'data-session': sessionId } }, [
         el('header', { className: 'af-changes-header' }, [
             el('div', { className: 'af-chat-heading' }, [el('h2', { className: 'af-chat-title', text: t('chat.changes') }), summary]),
@@ -74,6 +81,7 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             undoAll,
         ]),
         notice,
+        ...(guidelines ? [guidelines.element] : []),
         el('div', { className: 'af-changes-body' }, [
             list,
             el('div', { className: 'af-changes-diff' }, [el('div', { className: 'af-changes-diff-head' }, [diffTitle, el('span', { className: 'af-spacer' }), openButton]), diffNote, hunkList, diffHost]),
@@ -155,6 +163,7 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             ? t('changes.disabled', { reason: changes.disabledReason })
             : t('changes.nothing');
         const next = nextSelection(files, selected, previousIndex);
+        void guidelines?.update(files.map((file) => file.path));
         renderList(next);
         renderButtons();
         if (next !== selected || next === null) {

@@ -27,6 +27,7 @@ import { openForkPanel } from './forkPanel.ts';
 import { turnHighlightFiles } from './turnHighlightModel.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import { SCENE_HIGHLIGHT_BLOCK_KEYS } from '../../shared/sceneHighlight.ts';
+import { createTurnRail } from './turnRail.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -280,7 +281,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             newActivity.hidden = true;
         }
     });
-    const transcriptArea = el('div', { className: 'af-transcript-area' }, [transcript, newActivity]);
+    // #589: the turn navigator rail beside the transcript.
+    const turnRail = createTurnRail({ nodeFor: (itemId) => rendered.get(`user:${itemId}`)?.node ?? null });
+    const transcriptArea = el('div', { className: 'af-transcript-area' }, [transcript, turnRail.element, newActivity]);
     // #511: speaks transitions only (finished, needs permission, error), never the stream.
     const announcer = el('div', { className: 'sr-only', attrs: { role: 'status', 'data-testid': 'af-chat-announcer' } });
 
@@ -391,6 +394,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const grew = drawnItems !== null && drawnItems !== state.items;
         drawnItems = state.items;
         renderItems(state);
+        turnRail.update(state.items);
         renderFork(state);
         markStreaming(state);
         renderPlan(state.plan);

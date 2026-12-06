@@ -266,7 +266,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     options.openFile(path);
                 };
                 // #521: "Send comments" drafts the follow-up in this chat's own composer.
-                const view = createChangesView(sessionId, { api, openFile, onStatus: options.onStatus, draft: (text) => draftInSession(sessionId, text) });
+                // #590: REVIEW.md files are looked up in the open folder; a worktree chat's files are not there.
+                const listDirectory = (path: string): Promise<readonly { readonly name: string; readonly kind: string }[]> => (worktreePath ? Promise.resolve([]) : options.instructions.listDirectory(path));
+                const view = createChangesView(sessionId, { api, openFile, onStatus: options.onStatus, draft: (text) => draftInSession(sessionId, text), listDirectory });
                 const set = changesViews.get(sessionId) ?? new Set<ChangesView>();
                 set.add(view);
                 changesViews.set(sessionId, set);

@@ -71,6 +71,7 @@
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
       "src/core/agent-transcript/transcriptSearch.ts",
+      "src/core/agent-transcript/turnNavigator.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
@@ -83,10 +84,10 @@
     }
   },
   "informational": {
-    "src.files": 376,
-    "src.lines": 63561,
-    "src.functions": 4633,
-    "src.unreachableLines": 1366,
+    "src.files": 387,
+    "src.lines": 65392,
+    "src.functions": 4792,
+    "src.unreachableLines": 2239,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -277,7 +278,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 698
+        "lines": 724
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -410,6 +411,13 @@
       "to": 13,
       "reason": "#502 overnight batch 4: core/agent-transcript (chat search matching and snippets, chat-to-Markdown export) is the IDE's shared core for chat search and export (#538); the extension reaches it when its agents view lands (#214-#216)",
       "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 10,
+      "to": 11,
+      "reason": "#589 (D5): core/agent-transcript/turnNavigator (the turn navigator rail model: one mark per turn, tone from its metric delta) is the IDE's shared core for the chat's turn rail; the extension reaches it when its agent chat lands (#216)",
+      "date": "2026-12-06"
     }
   ]
 }
