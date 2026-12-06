@@ -69,6 +69,9 @@
   - A field the analyzer does not provide leaves windows or glow off with a warning, never fails the analysis.
   - The preview and pinned cards also list windows and glow.
 - **Code-XR's own city chart.** Agent Flow draws the project with a new chart modeled on BabiaXR's boats layout, so the agents and their work are part of the chart.
+- **Avatar gallery.** **Code-XR: Choose Avatar** opens a gallery of the avatars instead of a list of colour names.
+  - Each card shows the avatar robot in its colour, rendered from the same model and tint the XR room uses, so you see how the others will see you.
+  - Automatic shows as a silhouette: each room still gives you a colour nobody else is using.
 
 #### Changed
 

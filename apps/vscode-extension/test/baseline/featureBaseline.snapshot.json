@@ -60,7 +60,7 @@
     "codeXR.claudeSessions.importFromWeb | Code-XR: Import a Claude Code Chat from claude.ai",
     "codeXR.claudeSessions.toggleAutoRemoteControl | Code-XR: Continue Claude Code Sessions on claude.ai Automatically (On/Off)",
     "codeXR.collaboration.joinRemote | Code-XR: Join Remote Session",
-    "codeXR.collaboration.selectAvatar | Code-XR: Select Avatar Color",
+    "codeXR.collaboration.selectAvatar | Code-XR: Choose Avatar",
     "codeXR.collaboration.selectIdentity | Code-XR: Select Collaboration Identity",
     "codeXR.collaboration.setName | Code-XR: Set Collaboration Name",
     "codeXR.collaboration.showAvatarModelInfo | Code-XR: Show Avatar Model Information",
