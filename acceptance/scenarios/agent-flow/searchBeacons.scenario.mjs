@@ -7,12 +7,12 @@ export default {
     id: 'agent-flow-search-beacons',
     title: 'Agent Flow: searches (shell grep and the Grep tool) mark the files they found',
     layer: 'agent-flow',
-    issues: [457, 323],
+    issues: [457, 323, 568],
     async run({ evidence, ...context }) {
         const { scene, fixture } = await demoSession(context);
         const searches = [
-            { tool: 'bash-grep', issue: 457, what: 'grep -rn "require_text" backend (Bash)', expected: fixture.expected['bash-grep'] },
-            { tool: 'grep-validation', issue: 323, what: 'Grep tool "backend.utils.validation"', expected: fixture.expected['grep-validation'] },
+            { tool: 'bash-grep', toolName: 'Bash', issue: 457, what: 'grep -rn "require_text" backend (Bash)', expected: fixture.expected['bash-grep'] },
+            { tool: 'grep-validation', toolName: 'Grep', issue: 323, what: 'Grep tool "backend.utils.validation"', expected: fixture.expected['grep-validation'] },
         ];
         for (const search of searches) {
             const issues = { issues: [search.issue] };
@@ -36,6 +36,10 @@ export default {
                 assert.equal(graph.label.shown, true);
                 return graph.label;
             }, issues);
+            await evidence.check(`${search.what}: the label names the tool the agent used ("${search.toolName}: ..."), not the ACP kind`, () => {
+                assert.match(graph.label.verb || '', new RegExp(`^${search.toolName}: `));
+                return graph.label.verb;
+            }, { issues: [568] });
             const { centroid } = await scene.buildingTops(step.files);
             await evidence.check(`${search.what}: the UFO hovers over the found buildings (their centre), not over the console tower`, () => {
                 const toHits = Math.hypot(main.x - centroid.x, main.z - centroid.z);
