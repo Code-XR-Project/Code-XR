@@ -67,7 +67,9 @@ export class IdeDriver {
         }
         const screen = await startDisplay();
         const port = await freePort();
-        const nativePort = await freePort();
+        // The kernel may hand the same free port out twice in a row: tauri-driver then spins on it.
+        let nativePort = await freePort();
+        while (nativePort === port) { nativePort = await freePort(); }
         const log = [];
         const driverEnv = {
             ...process.env, ...env, DISPLAY: screen.display,
