@@ -203,6 +203,10 @@
       slot.material.color.set(BAY_COLORS[bay.state] || BAY_COLORS.idle);
     });
     airfield.radarOn = field.controller >= 0;
+    var watcher = workers.find(function (info) { return info.monitoring && v.timeline.actors[info.actor]?.kind === 'main'; });
+    airfield.monitoring = watcher
+      ? workers.filter(function (info) { return info.parent === watcher.actor && (info.present || info.docked); }).length
+      : 0;
     airfield.controlling = field.controller >= 0
       ? workers.filter(function (info) { return info.parent === field.controller && (info.present || info.docked); }).length
       : 0;
@@ -393,14 +397,19 @@
       if (v.timeline.steps[i].kind === 'execute') { runs += 1; lastRun = v.timeline.steps[i]; }
     }
     var controlling = v.airfield?.controlling || 0;
+    var monitoring = v.airfield?.monitoring || 0;
+    var plural = function (n) { return n + (n === 1 ? ' sub-agent' : ' sub-agents'); };
+    var status = controlling ? 'Controlling ' + plural(controlling)
+      : (monitoring ? 'Monitoring ' + plural(monitoring) + ' on the fly' : 'Runs and sub-agents');
     return {
       title: 'Control tower',
-      subtitle: (pinned ? 'Pinned  ' : '') + (controlling ? 'Controlling ' + controlling + (controlling === 1 ? ' sub-agent' : ' sub-agents') : 'Runs and sub-agents'),
-      accentColor: controlling ? kindColor('delegate') : (lastRun ? (lastRun.failed ? COLORS.executeFailed : COLORS.executeOk) : ACCENT),
+      subtitle: (pinned ? 'Pinned  ' : '') + status,
+      accentColor: controlling || monitoring ? kindColor('delegate') : (lastRun ? (lastRun.failed ? COLORS.executeFailed : COLORS.executeOk) : ACCENT),
       rows: [
         { label: 'Runs', value: String(runs) },
         { label: 'Last run', value: lastRun ? (lastRun.failed ? 'failed' : 'ok') : '-' },
         { label: 'Controlling', value: String(controlling) },
+        { label: 'Monitoring', value: String(monitoring) },
         { label: 'Sub-agents', value: String(subs.filter(function (info) { return info.present || info.docked || info.finished; }).length) }
       ]
     };

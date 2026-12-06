@@ -198,7 +198,7 @@ Design: [hangar.md](hangar.md).
 3. The hangar doors slide open; each sub-agent waits in its own bay, its bay light amber, no name tag. Saucers never pile up on the main UFO.
 4. Step on: on its first step a sub-agent taxis to its pad, lifts off vertically and flies to its building; its name tag appears and its bay light turns blue.
 5. While it is out, a dashed line in its colour joins it to the tower; each of its steps sends a small ball home along the line.
-6. If the main agent works on its own meanwhile (background sub-agents), it leaves the tower and the lines follow its UFO.
+6. If the main agent works on its own meanwhile (background sub-agents), it leaves the tower and flies to its work in its action outfit, and it keeps monitoring: a mast with a turning radar dish on the back of its saucer and a radar ring sweeping out from under it; the lines and balls follow its UFO, and the tower card reads "Monitoring N sub-agents on the fly". The kit goes when the last sub-agent is back.
 7. When a sub-agent finishes it flies back, lands on its pad and rolls into its bay; a failed last step leaves the bay light red. The doors close when nobody is out.
 8. Point the hangar: its card lists each sub-agent (in bay, out with its step count, back, failed). Point the tower: runs, last run and how many sub-agents it controls. Click pins either card like a building's.
 9. Rewind and replay over the delegation: at every step the tower, the bays, the doors and the saucers are where they were, whether you jump there or play into it.

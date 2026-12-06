@@ -662,6 +662,7 @@ async function runScenario(browser, port) {
     await shot(page, '22-hangar-radio-links');
     field = await airfieldAt(9);
     assert.equal(field.workers[0].skin === 'control', false, 'working on its own again, the main UFO leaves the tower');
+    assert.equal(field.workers[0].monitoring, true, 'working on, it keeps monitoring its sub-agents on the fly');
     assert.deepEqual([field.workers[1].shown, field.airfield.bays], [false, ['idle', 'out']], 'the first sub-agent is back in its bay');
     field = await airfieldAt(11);
     assert.deepEqual([field.workers[2].shown, field.airfield.doors], [false, 0], 'all back: the doors close');

@@ -254,7 +254,7 @@
         // Where an absent worker last stood is not drawn.
         if (!worker) { return null; }
         var placed = (worker.present || worker.docked) && worker.rest;
-        return { present: !!worker.present, docked: !!worker.docked, shown: !!worker.group.visible, skin: worker.skin.kind || 'idle', rest: placed ? [round4(worker.rest.x), round4(worker.rest.z)] : null };
+        return { present: !!worker.present, docked: !!worker.docked, shown: !!worker.group.visible, skin: worker.skin.kind || 'idle', monitoring: !!(worker.monitoring && worker.group.visible), rest: placed ? [round4(worker.rest.x), round4(worker.rest.z)] : null };
       }),
       airfield: airfieldSnapshot(v)
     };
