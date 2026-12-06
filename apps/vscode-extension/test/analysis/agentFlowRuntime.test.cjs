@@ -396,6 +396,83 @@ test('playback: seeking, stepping and turn jumps never animate backwards', () =>
     assert.equal(playback.setSpeed(-3), 1, 'an invalid speed falls back to 1x');
 });
 
+test('playback: real time x1 is the default and waits the real gaps between steps', () => {
+    const clock = fakeScheduler();
+    const positions = [];
+    // Steps 0-2 in turn 0, 3-4 in turn 1 (an hour later: the user's time), 5 has no timestamp.
+    const steps = [
+        { at: 1_000_000, turn: 0 }, { at: 1_003_000, turn: 0 }, { at: 1_003_050, turn: 0 },
+        { at: 4_603_050, turn: 1 }, { at: 4_610_050, turn: 1 }, { at: 0, turn: 1 },
+    ];
+    const playback = api.createPlayback({
+        schedule: clock.schedule, cancel: clock.cancel,
+        getCount: () => steps.length, getStepTiming: (index) => steps[index],
+        onPosition: (index) => positions.push(index),
+    });
+    assert.equal(playback.getState().realTime, true, 'real time is on by default');
+    assert.equal(playback.getState().speed, 1, 'at the 1x multiplier');
+    assert.deepEqual(plain(api.SPEED_PRESETS), [0.5, 1, 2, 4]);
+    playback.reset(-1);
+    playback.play();
+    clock.fire();
+    assert.equal(positions.at(-1), 0);
+    assert.equal(clock.pending()[0].ms, 3000, 'the real 3 s gap before step 1');
+    assert.equal(playback.hopMs(0), 400, 'a long gap keeps the full hop');
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 50, 'a 50 ms burst stays a burst');
+    assert.equal(playback.hopMs(1), 120, 'the hop shrinks to fit a short gap, down to a floor');
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 2500, 'the gap between turns is capped');
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 7000, 'a 7 s pause inside a turn is real');
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 900, 'a step without a timestamp takes the fixed step');
+    clock.fire();
+    assert.deepEqual(positions, [0, 1, 2, 3, 4, 5]);
+
+    // The multiplier scales the real gaps: 2x is twice as fast as the session ran.
+    playback.seek(0);
+    playback.setSpeed(2);
+    playback.play();
+    assert.equal(playback.interval(1), 1500, 'real 3 s at 2x');
+    assert.equal(playback.interval(4), 3500, 'real 7 s at 2x');
+    assert.equal(playback.interval(5), 450, 'the fallback step scales too');
+    assert.equal(playback.hopMs(0), 200, 'the full hop scales with the multiplier');
+    playback.setSpeed(0.5);
+    assert.equal(playback.interval(1), 6000, 'real 3 s at 0.5x');
+    assert.equal(playback.hopMs(1), 120, 'a short gap still floors the hop');
+
+    // Real time off: the fixed step, ignoring the timestamps.
+    assert.equal(playback.setRealTime(false), false);
+    playback.setSpeed(2);
+    assert.equal(playback.interval(1), 450);
+    assert.equal(playback.interval(4), 450);
+    assert.equal(playback.hopMs(0), 200);
+    assert.equal(playback.setRealTime(true), true);
+    // Without timing at all (older hosts), real time falls back to the fixed step.
+    const bare = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => 3 });
+    bare.reset(0);
+    assert.equal(bare.interval(), 900);
+});
+
+test('playback: real time catches up on live steps at no more than the fixed step', () => {
+    const clock = fakeScheduler();
+    let count = 2;
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 62_000, turn: 0 }, { at: 62_100, turn: 0 }];
+    const playback = api.createPlayback({
+        schedule: clock.schedule, cancel: clock.cancel,
+        getCount: () => count, getStepTiming: (index) => steps[index],
+    });
+    playback.setLive(true);
+    playback.reset(1);
+    count = 4;
+    playback.datasetGrew(2);
+    clock.fire();
+    assert.equal(playback.getState().index, 2);
+    assert.equal(clock.pending()[0].ms, 100, 'short real gaps are kept');
+    assert.equal(playback.interval(2), 900, 'a minute already gone is not waited again');
+});
+
 test('playback: follow live waits at the end and animates appended steps', () => {
     const clock = fakeScheduler();
     const positions = [];

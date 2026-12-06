@@ -15,9 +15,8 @@
     });
   }
 
-  function hopDuration() {
-    var speed = state.playback?.getState().speed || 1;
-    return BASE_HOP_MS / speed;
+  function hopDuration(index) {
+    return state.playback?.hopMs ? state.playback.hopMs(index) : BASE_HOP_MS;
   }
 
   function createView(rootEl, dataset) {
@@ -161,7 +160,7 @@
     v.workerInfo = workers;
     syncAccordion(v, cityState, animate);
     if (animate) {
-      var hopMs = hopDuration();
+      var hopMs = hopDuration(cityState.stepIndex);
       state.playback?.hopStarted();
       animateWorkers(v, cityState.stepIndex, workers, step, hopMs, function () {
         try {

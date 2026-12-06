@@ -73,7 +73,13 @@ the session metrics.
 2. **Transport**: Play / pause, Back and Next (one step), Prev turn and Next
    turn (jump between the person's prompts). The timeline along the table edge
    has one tick per step, coloured by verb, and one band per turn.
-3. **Speed**: 0.5x to 4x.
+3. **Speed** = timing x multiplier. **Real time** (on by default) replays at
+   the pace the session ran: each step waits the real gap since the previous
+   one, so thinking pauses, permission waits and bursts of quick tool calls
+   look as they did live (the gap between two turns is the person's time,
+   capped at 2.5 s). Turned off, every step takes the same 0.9 s. The
+   multiplier **0.5x / 1x / 2x / 4x** (1x by default) scales either: 2x with
+   Real time on is twice as fast as the session ran.
 4. **Toggles**:
    - Trail: the path of the probe.
    - Heat: buildings coloured by how often the agent touched them.

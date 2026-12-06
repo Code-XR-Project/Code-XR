@@ -10,6 +10,7 @@
   - Reads scan the building, searches send a radar, edits put up scaffolding and new floors, commands light up a test tower (green or red), permission requests raise a sign.
   - Hazard marks for files edited without being read, and for the files that import an edited file and were never read.
   - Timeline with replay, step by step or by turn, and live follow while the agent works.
+  - Replay at the real pace of the session: **Real time** (on by default) makes each step wait as long as it took live (pauses between turns capped at 2.5 s). The 0.5x to 4x multiplier (1x by default) speeds it up or slows it down. With Real time off every step takes the same time.
   - See-through: the buildings that hide the one an agent works on fade to an outline, so the work stays visible from wherever you stand. It follows your point of view and can be turned off in the controller.
   - Session metrics: reads, writes, searches, runs, failures, blind writes, unverified edits, code line and complexity deltas.
   - Sources: Claude Code and Codex sessions of the workspace, read locally from their transcripts. Nothing leaves your machine.

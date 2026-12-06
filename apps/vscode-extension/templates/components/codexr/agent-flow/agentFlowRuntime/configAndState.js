@@ -39,7 +39,14 @@
   var HOP_SAMPLES = 10;
   var BASE_STEP_MS = 900;
   var BASE_HOP_MS = 400;
+  // Playback pace = timing x multiplier. With "Real time" on (the default) a
+  // step waits the real gap since the previous one (playbackMachine); off,
+  // every step takes BASE_STEP_MS. The multiplier (1x by default) divides
+  // either, so 2x is twice as fast as the session ran live.
   var SPEED_PRESETS = [0.5, 1, 2, 4];
+  var REAL_TURN_GAP_MS = 2500;
+  // The shortest hop a real-time burst may squeeze the animation into.
+  var REAL_MIN_HOP_MS = 120;
   var SOURCE_PAGE_SIZE = 4;
 
   // Visual verbs (docs/agent-flow/research.md section 3.1): cool observation,
