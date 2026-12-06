@@ -7,6 +7,7 @@ import {
 } from '../../shared/agentSession.ts';
 import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
 import { renderRegressionChip } from './regressionChip.ts';
+import { createSuggestionChips } from './suggestionChips.ts';
 import type { MetricThresholds } from '../../shared/problems.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
 import { createAttachmentBar, type AttachmentSources } from '../agents/chatAttachments.ts';
@@ -336,7 +337,12 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         el('div', { className: 'af-composer-row' }, [bar.attachButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
     ]);
 
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, plan, composer, announcer]);
+    // #586: suggested next prompts over the composer; a chip fills the composer, never sends.
+    const suggestions = createSuggestionChips((text, files) => {
+        insertText(text);
+        files.forEach((path) => bar.restore({ kind: 'file', path }));
+    });
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, plan, suggestions.element, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {
@@ -394,6 +400,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         renderFork(state);
         markStreaming(state);
         renderPlan(state.plan);
+        suggestions.update(state, deps.metricThresholds?.() ?? null);
         renderControls(state);
         updateSendButton();
         if (stickToBottom) {
@@ -1127,6 +1134,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return;
         }
         if (event.key === 'Escape' && !event.isComposing) {
+            if (suggestions.dismissOnEscape()) {
+                event.preventDefault();
+                return;
+            }
             handleEscape(event);
         }
     });
