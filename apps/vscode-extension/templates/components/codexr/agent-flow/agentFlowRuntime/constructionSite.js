@@ -688,7 +688,8 @@
     beam.level = state.motion ? approach(beam.level, target, dt / 260) : target;
     beam.group.visible = beam.level > 0.01;
     if (!beam.group.visible) { return; }
-    var floorY = ground ? (ground.file >= 0 ? v.city.getBuildingTop(ground.file).y : ground.y) : beam.floorY;
+    var opened = ground && ground.file >= 0 ? accordionTop(v, ground.file) : null;
+    var floorY = ground ? (opened ? opened.y : (ground.file >= 0 ? v.city.getBuildingTop(ground.file).y : ground.y)) : beam.floorY;
     if (ground) { beam.floorY = floorY; beam.radius = ground.radius; beam.x = ground.x; beam.z = ground.z; }
     var p = worker.group.position;
     var topY = p.y - 0.008 * worker.scale;
@@ -769,7 +770,7 @@
   function buildReadProps(v, worker, step) {
     var T = three();
     var fileIndex = step.files[0];
-    if (fileIndex === undefined) { return; }
+    if (fileIndex === undefined || accordionOwns(v, step, fileIndex)) { return; }
     var top = v.city.getBuildingTop(fileIndex);
     var base = v.city.getBuildingBase(fileIndex);
     var foot = v.city.getFootprint(fileIndex);
@@ -836,6 +837,8 @@
   function buildWriteProps(v, worker, step) {
     var T = three();
     step.files.slice(0, 3).forEach(function (fileIndex) {
+      // An opened building shows the write on its lit floor instead.
+      if (accordionOwns(v, step, fileIndex)) { return; }
       var heights = writeHeights(v, step, fileIndex);
       if (!heights || heights.after <= heights.before + 0.004) { return; }
       var base = v.city.getBuildingBase(fileIndex);

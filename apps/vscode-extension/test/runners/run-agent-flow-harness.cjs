@@ -359,7 +359,8 @@ async function runScenario(browser, port) {
     const expectedFloors = sample.files.reduce((sum, file) => sum + (file.floors?.length ?? 0), 0);
     const tooltips = 'tooltipsAndSelection.js';
     const tooltipsTop = await fileTop(tooltips);
-    await lookAtLocal({ x: tooltipsTop.x, y: tooltipsTop.y * 0.6, z: tooltipsTop.z }, { x: 0.42, y: 0.18, z: 0.62 });
+    // The worked building opens (the accordion, below): frame the lifted stack.
+    await lookAtLocal({ x: tooltipsTop.x, y: tooltipsTop.y + 0.5, z: tooltipsTop.z }, { x: 0.75, y: 0.2, z: 1.1 });
     // A read window lights the three functions it covered.
     state = await stepTo(6, 900);
     let floors = await floorsOf(tooltips);
@@ -444,7 +445,7 @@ async function runScenario(browser, port) {
     assert.equal(hover.model.building.title, 'tooltipsAndSelection.js');
     assert.ok(hover.model.building.rows.some((row) => row.label === 'Functions'), 'the building card counts its functions');
     // The real pointer: move the mouse onto that floor (the hover poll picks it up).
-    const floorOnScreen = await page.evaluate(([i, f]) => {
+    const floorScreen = () => page.evaluate(([i, f]) => {
         const runtime = window.CodeXRAgentFlowRuntime.__testing;
         const view = runtime.getView();
         const T = window.AFRAME.THREE;
@@ -452,7 +453,9 @@ async function runScenario(browser, port) {
         const top = view.city.getBuildingTop(i);
         const foot = view.city.getFootprint(i);
         const camera = document.querySelector('a-scene').camera;
-        const local = new T.Vector3(top.x, (rect.y0 + rect.y1) / 2, top.z);
+        // The worked building may be pulled out (the accordion): add the floor's lift.
+        const lift = Number(view.city.state.floorOffsets?.[i]?.[f]) || 0;
+        const local = new T.Vector3(top.x, (rect.y0 + rect.y1) / 2 + lift, top.z);
         const world = view.rootEl.object3D.localToWorld(local.clone());
         // Aim at the face toward the camera, not the hidden centre.
         const cameraLocal = view.rootEl.object3D.worldToLocal(camera.getWorldPosition(new T.Vector3()));
@@ -463,6 +466,7 @@ async function runScenario(browser, port) {
         void world;
         return { x: (aimed.x + 1) / 2 * window.innerWidth, y: (1 - aimed.y) / 2 * window.innerHeight };
     }, [hover.index, hover.floor]);
+    let floorOnScreen = await floorScreen();
     await page.mouse.move(floorOnScreen.x, floorOnScreen.y);
     await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file === i, hover.index, 10000);
     let legend = await legendState('hover');
@@ -559,6 +563,15 @@ async function runScenario(browser, port) {
     assert.notEqual(late.LOC, early.LOC, 'the lines of code follow the playhead');
     // A second click on the pinned building unpins it.
     // The cursor raycasts on its own tick: let it settle on the building before clicking.
+    // The playhead moved, so the stack may have opened higher: frame the floor again.
+    const liftedY = await page.evaluate(([i, f]) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const rect = view.city.getFloorRects(i).find((entry) => entry.floor === f);
+        return (rect.y0 + rect.y1) / 2 + (Number(view.city.state.floorOffsets?.[i]?.[f]) || 0);
+    }, [hover.index, hover.floor]);
+    await lookAtLocal({ x: tooltipsTop.x, y: liftedY, z: tooltipsTop.z }, { x: 0.42, y: 0.18, z: 0.62 });
+    await sleep(300);
+    floorOnScreen = await floorScreen();
     await page.mouse.move(floorOnScreen.x, floorOnScreen.y);
     await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile === i, hover.index, 5000);
     await sleep(300);
@@ -585,6 +598,30 @@ async function runScenario(browser, port) {
     state = await snapshot(page);
     assert.deepEqual(state.seeThrough.faded, [], 'toggle off: every building solid again');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', true));
+
+    // (f) The accordion: the worked building is pulled out above the city,
+    // its floors spread and named; a command folds it back.
+    state = await stepTo(15, 1800);
+    const opened = state.accordion;
+    assert.ok(opened, 'a write on a file with floors opens it');
+    assert.equal(opened.file, (await floorsOf(tooltips)).index);
+    assert.equal(opened.t, 1, 'fully open once settled');
+    assert.ok(opened.lift > 0, 'lifted over the neighbours');
+    assert.ok(opened.labels > 0, 'floors carry their function names');
+    assert.ok(opened.top > tooltipsTop.y + 0.2, 'the opened stack stands above the folded building');
+    const stack = await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        return { ufo: view.workers[0].group.position.y, skyExtra: view.skyExtra || 0 };
+    });
+    assert.ok(stack.ufo > opened.top, 'the UFO flies above the opened stack');
+    await lookAtLocal({ x: tooltipsTop.x, y: (opened.top + tooltipsTop.y) / 2, z: tooltipsTop.z }, { x: 1.2, y: 0.55, z: 1.7 });
+    await shot(page, '17-accordion-open');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    await sleep(600);
+    await shot(page, '18-accordion-overview');
+    state = await stepTo(20, 1200);
+    assert.equal(state.accordion, null, 'a command folds the stack back');
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().skyExtra || 0), 0, 'the sky bands come back down');
 
     // (b) The test tower: a failing run, red siren and warning tape.
     await lookAtLocal({ x: -2.78, y: 0.3, z: 1.2 }, { x: 1.0, y: 0.55, z: 1.25 });

@@ -242,3 +242,18 @@ new test to `dependencyGraphFanTooltip.test.cjs` and `git rm`s
 5. Open a second session while the first one is still loading: its
    buildings get their floors too.
 
+## Floor accordion (the worked building pulled out)
+
+Design and the exploration behind it: [accordion.md](accordion.md).
+
+1. Open the sample (or any session) and wait for the floors.
+2. Step to a **Read** or **Edit** on one file with functions: within about half a second its floors rise above the neighbouring roofs and spread apart. Four thin lines tie the stack to its plot.
+3. Check the labels: the worked floor's name is orange, its neighbours' names white. In a small file every floor is named.
+4. The agent's UFO rises above the opened stack and beams down onto its top; the legends band moves up with it, so cards never cover the stack.
+5. Step to a **command** (test tower) or a multi-file search: the stack folds back into the building.
+6. Step between two different files: the first closes at once and the second opens.
+7. Seek backwards and forwards over an edit: the stack appears already open, without animation.
+8. Reduced motion (or a slow headset): opening and folding snap.
+9. Files without functions (Markdown, JSON) never open.
+10. Code-XR IDE: the same with a chat agent ("Watch in XR").
+
