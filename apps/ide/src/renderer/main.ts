@@ -65,6 +65,7 @@ import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
 import { startBenchIfRequested } from './bench/benchDriver.ts';
 import { afterIdle } from './startup/idle.ts';
+import { startEditorWorkerEarly } from './editor/editorWorkerSlot.ts';
 import { editorWarmUpWanted } from './startup/editorWarmUpPolicy.ts';
 import { benchOptions } from './bench/benchOptions.ts';
 import { createSettingsView } from './settings/settingsView.ts';
@@ -181,6 +182,8 @@ function editorGroup(): Promise<EditorGroup> {
         editorWarmUp?.cancel();
     }
     editorsLoading ??= editorModules().then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
+        // O36 (#539): before the editor is built, not when Monaco first asks (after the model is set).
+        startEditorWorkerEarly();
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -1679,12 +1682,15 @@ function notifyPython(status: PythonEnvStatus): void {
 // #499: what the first file and the first terminal need is loaded once the explorer is on screen and
 // the page is idle, so neither waits for its chunks to be compiled (hundreds of milliseconds on
 // JavaScriptCore, which keeps no code cache across launches). Nothing is created: no editor, model,
-// worker, language client or terminal starts before it is asked for.
+// language client or terminal starts before it is asked for. O36 (#539): except Monaco's editor
+// worker, started once Monaco is loaded, so it has loaded too when the first file opens
+// (editor/editorWorkerSlot.ts; started before Monaco's chunks it competed with them on WebKit).
 // O30 (#533): then a throwaway editor is drawn once, offscreen, so the first file does not wait for
 // JavaScriptCore to compile the editor's widget and first render (startup/editorWarmUpPolicy.ts).
 void explorerListed
     .then(() => afterIdle(WARM_UP_DELAY_MS))
     .then(() => editorModules())
+    .then(() => startEditorWorkerEarly())
     .then(() => afterIdle(WARM_UP_DELAY_MS))
     .then(() => warmUpEditorIfWanted())
     .then(() => afterIdle(WARM_UP_DELAY_MS))
