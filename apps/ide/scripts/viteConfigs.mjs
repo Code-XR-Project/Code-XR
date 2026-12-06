@@ -236,6 +236,9 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/agent-board\//, replacement: `${CORE_SRC}/agent-board/` },
             // #538: chat search matching and highlights (pure, no imports).
             { find: /^@codexr\/core\/agent-transcript\//, replacement: `${CORE_SRC}/agent-transcript/` },
+            // #548: the avatar gallery (previews of the scene's avatar model) and its arrow keys, shared
+            // with the extension's picker. One module only: the rest of core/collaboration needs Node.
+            { find: /^@codexr\/core\/collaboration\/avatarGallery$/, replacement: `${CORE_SRC}/collaboration/avatarGallery.ts` },
         ] },
     };
 }

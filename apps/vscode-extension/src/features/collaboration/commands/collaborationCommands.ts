@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
-import { AUTO_AVATAR_ID, COLLABORATION_AVATARS, sanitizeCollaborationName } from '../../../core/collaboration/collaborationProfile';
+import { sanitizeCollaborationName } from '../../../core/collaboration/collaborationProfile';
 import { AVATAR_ASSET, CollaborationProfileManager } from '../../../core/collaboration/collaborationProfileManager';
 import { formatDetailSections } from '../../../platform/ui/detailDialog';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
+import { showAvatarPickerPanel } from '../views/avatarPickerPanel';
 
 interface RefreshableTreeProvider {
     refreshSection?(sectionName: string): void;
@@ -87,30 +88,9 @@ export function getCollaborationCommandRegistrations(
         {
             id: 'codeXR.collaboration.selectAvatar',
             module: 'COLLABORATION',
-            description: 'Select collaboration avatar color',
-            handler: async () => {
-                const current = manager.getConfiguration().profile;
-                const selection = await vscode.window.showQuickPick(
-                    [
-                        {
-                            label: 'Automatic',
-                            description: 'Each room picks a colour nobody else is using',
-                            avatarId: AUTO_AVATAR_ID,
-                        },
-                        ...COLLABORATION_AVATARS.map((avatar) => ({
-                            label: avatar.label,
-                            description: avatar.color,
-                            avatarId: avatar.id as string,
-                        })),
-                    ],
-                    { placeHolder: 'Avatar color' },
-                );
-                if (!selection) {
-                    return;
-                }
-                await manager.updateProfile({ ...current, avatarId: selection.avatarId });
-                refresh();
-            },
+            description: 'Choose the collaboration avatar from a gallery of previews',
+            // #548: the same gallery as the Code-XR IDE's Settings section.
+            handler: async () => showAvatarPickerPanel(manager, refresh),
         },
         {
             id: 'codeXR.collaboration.showAvatarModelInfo',
