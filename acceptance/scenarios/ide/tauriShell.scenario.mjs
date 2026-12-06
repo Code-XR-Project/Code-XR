@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ideLayerUnavailable, ideOnDemoLab } from './ideSession.mjs';
 import {
-    IDE_ROOT, TAURI_ROOT, descendants, ghAvailable, ideProcess, isAlive, latestWorkflowJobs, processesOfProfile, runIdeUnitTests, sleep,
+    IDE_ROOT, TAURI_ROOT, checkPluginGate, descendants, ghAvailable, ideProcess, isAlive, latestWorkflowJobs, processesOfProfile, runIdeUnitTests, sleep,
 } from '../../lib/tauriHelpers.mjs';
 
 /** The top-level members of CodeXRApi in src/shared/api.ts: what window.codexr must offer. */
@@ -244,5 +244,6 @@ export default {
         } else {
             evidence.needsHuman('CI on the three OS', '`gh` cannot read the repository here: check the last ide-tauri.yml run on `ide` is green on Windows, Ubuntu and macOS');
         }
+        await checkPluginGate(evidence, [480, 481]);
     },
 };

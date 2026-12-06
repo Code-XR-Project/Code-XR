@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ideLayerUnavailable, ideOnDemoLab } from './ideSession.mjs';
 import {
-    IDE_ROOT, codeXrVsix, ghAvailable, latestWorkflowJobs, runCommand, runIdeUnitTests, runSmoke, smokeResult, tail,
+    IDE_ROOT, checkPluginGate, codeXrVsix, ghAvailable, latestBenchCompare, latestWorkflowJobs, runCommand, runIdeUnitTests, runSmoke, smokeResult, tail,
 } from '../../lib/tauriHelpers.mjs';
 import { REPO_ROOT } from '../../lib/project.mjs';
 
@@ -158,5 +158,16 @@ export default {
             assert.ok(rustTests.some((name) => /webview|page|other|independ|parallel/i.test(name)), `a test for different webviews not serialised: ${rustTests.join(', ')}`);
             return { unit: `${tests.pass}/${tests.tests}`, rust: rustTests };
         }, { issues: [497] });
+        if (ghAvailable()) {
+            await evidence.check('ide-bench.yml measures both shells: its last run has an Electron-vs-Tauri table on Windows, Linux and macOS', () => {
+                const bench = latestBenchCompare();
+                for (const os of ['Windows', 'Linux', 'macOS']) {
+                    const row = bench.tables[os]?.['Spawn to usable (ms)'];
+                    assert.ok(row && row.electron > 0 && row.tauri > 0, `${os}: ${JSON.stringify(row)}`);
+                }
+                return { run: bench.run.url, spawnToUsable: Object.fromEntries(Object.entries(bench.tables).map(([os, t]) => [os, t['Spawn to usable (ms)']])) };
+            }, { issues: [489] });
+        }
+        await checkPluginGate(evidence, [489, 497, 498]);
     },
 };

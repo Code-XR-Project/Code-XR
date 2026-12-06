@@ -7,7 +7,7 @@ export default {
     id: 'agent-flow-search-beacons',
     title: 'Agent Flow: searches (shell grep and the Grep tool) mark the files they found',
     layer: 'agent-flow',
-    issues: [457, 323, 568],
+    issues: [457, 323, 568, 569],
     async run({ evidence, ...context }) {
         const { scene, fixture } = await demoSession(context);
         const searches = [
@@ -69,6 +69,12 @@ export default {
         }, issues);
         await scene.stepInto(created.seq);
         let graph = await scene.graph();
+        await evidence.check('Step captions name files relative to the project (no absolute temp-folder path)', () => {
+            const absolute = scene.dataset.steps.map((step) => step.title).filter((title) => /\/tmp\/|codexr-acceptance-/.test(title));
+            assert.deepEqual(absolute, []);
+            assert.match(graph.label.title || '', /notifications\.py/);
+            return scene.dataset.steps.slice(0, 6).map((step) => step.title);
+        }, { issues: [569] });
         await evidence.check('A created file rises from zero inside scaffolding', async () => {
             const state = await scene.state();
             assert.ok(state.scaffolds >= 1, 'scaffolding around the new building');

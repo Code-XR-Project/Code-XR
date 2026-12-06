@@ -180,3 +180,32 @@ export function codeXrVsix() {
     ].filter(Boolean);
     return candidates.find((file) => fs.existsSync(file)) ?? null;
 }
+
+/**
+ * The VS Code plugin's gate: the latest completed ci.yml run on a commit in the
+ * checked-out history, with its `npm test (<os>)` jobs (the root `npm test`:
+ * the extension's typecheck, lint and tests, then the IDE's).
+ */
+export function latestPluginGate() {
+    const runs = JSON.parse(gh(['api', 'repos/Code-XR-Project/Code-XR/actions/workflows/ci.yml/runs?status=completed&per_page=40', '--jq', '[.workflow_runs[] | {id, conclusion, sha: .head_sha, url: .html_url, branch: .head_branch}]']));
+    const run = runs.find((r) => isAncestor(r.sha));
+    if (!run) { throw new Error('no ci.yml run on a commit of this history'); }
+    const jobs = JSON.parse(gh(['api', `repos/Code-XR-Project/Code-XR/actions/runs/${run.id}/jobs`, '--jq', '[.jobs[] | {name, conclusion}]']));
+    return { run, jobs };
+}
+
+/** A check every Tauri story needs: "the VS Code plugin is untouched or keeps passing its gate". */
+export async function checkPluginGate(evidence, issues) {
+    if (!ghAvailable()) {
+        evidence.needsHuman('The VS Code plugin keeps passing its gate', '`gh` cannot read the repository here: check the last ci.yml run on `ide` (npm test on the three OS) is green', { issues });
+        return;
+    }
+    await evidence.check('The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension\'s typecheck, lint and tests)', () => {
+        const { run, jobs } = latestPluginGate();
+        const gates = jobs.filter((j) => /^npm test/.test(j.name));
+        if (gates.length === 0) { throw new Error(`no npm test job in ${run.url}`); }
+        const failed = gates.filter((j) => j.conclusion !== 'success');
+        if (run.conclusion !== 'success' || failed.length) { throw new Error(`${run.url}: ${run.conclusion}; ${failed.map((j) => j.name).join(', ')}`); }
+        return { run: run.url, sha: run.sha, jobs: gates.map((j) => j.name) };
+    }, { issues });
+}

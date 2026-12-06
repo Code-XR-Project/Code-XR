@@ -160,7 +160,12 @@ export default {
                 xtype(ide, name.replace(/\.[^.]+$/, ''));
                 await sleep(1200);
                 xkey(ide, 'Return');
-                await ide.waitFor((wanted) => document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]')?.dataset.path === wanted, { timeout: 15000, what: `the ${rel} tab`, args: [rel] });
+                await ide.waitFor((wanted) => document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]')?.dataset.path === wanted, { timeout: 15000, what: `the ${rel} tab`, args: [rel] })
+                    .catch(async (error) => {
+                        await ide.screenshot(path.join(evidence.dir, `debug-open-${name}.png`));
+                        evidence.note(`active tab: ${await ide.exec(() => document.querySelector('[data-testid="editor-tabs"]')?.outerHTML.slice(0, 400))}; focus: ${await ide.exec(() => document.activeElement?.outerHTML.slice(0, 200))}`);
+                        throw error;
+                    });
                 await sleep(1200);
                 xkey(ide, 'ctrl+Home');
                 xtype(ide, text);
