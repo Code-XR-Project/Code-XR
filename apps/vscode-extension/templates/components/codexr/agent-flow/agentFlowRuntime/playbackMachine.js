@@ -3,20 +3,51 @@
   // drive it with a fake scheduler. It never touches the scene: it reports a
   // new playhead through onPosition(index, { animate, reason }) and the view
   // decides how to draw it. Play advances one step every BASE_STEP_MS / speed
-  // and never outruns the hop animation (hopStarted / hopFinished).
+  // and never outruns the hop animation (hopStarted / hopFinished). With
+  // realTime on (the default) the wait before a step is the real gap between
+  // its timestamp and the previous step's, read through getStepTiming(index)
+  // -> { at, turn }, divided by the speed multiplier; a step without a usable
+  // timestamp takes BASE_STEP_MS / speed.
 
   function createPlayback(options) {
     var o = options || {};
     var schedule = o.schedule || function (fn, ms) { return root.setTimeout(fn, ms); };
     var cancel = o.cancel || function (handle) { root.clearTimeout(handle); };
     var p = {
-      index: -1, playing: false, speed: 1, followLive: true, live: false,
-      hopBusy: false, waitingForHop: false, timer: null, generation: 0
+      index: -1, playing: false, speed: 1, realTime: true, followLive: true, live: false,
+      hopBusy: false, waitingForHop: false, timer: null, generation: 0, catchingUp: false
     };
 
     function count() { return Math.max(0, Math.floor(Number(o.getCount?.()) || 0)); }
     function changed() { o.onChange?.(snapshot()); }
-    function interval() { return BASE_STEP_MS / p.speed; }
+    function timing(index) {
+      var t = o.getStepTiming?.(index);
+      var at = Number(t?.at);
+      return Number.isFinite(at) && at > 0 ? { at: at, turn: t.turn } : null;
+    }
+    /** The real wait before step `index` is shown, in ms at 1x. */
+    function realGap(index) {
+      if (index <= 0) { return BASE_STEP_MS; }
+      var current = timing(index);
+      var previous = timing(index - 1);
+      if (!current || !previous || current.at < previous.at) { return BASE_STEP_MS; }
+      var gap = current.at - previous.at;
+      return current.turn !== previous.turn ? Math.min(gap, REAL_TURN_GAP_MS) : gap;
+    }
+    /** The wait before step `index` (default: the next one) at the current timing and speed. */
+    function interval(index) {
+      if (!p.realTime) { return BASE_STEP_MS / p.speed; }
+      var gap = realGap(index === undefined ? p.index + 1 : index);
+      // Live steps already happened in real time: catching up on them at
+      // their real pace would only leave the playhead further behind.
+      return (p.catchingUp ? Math.min(gap, BASE_STEP_MS) : gap) / p.speed;
+    }
+    /** How long the hop to step `index` may take without falling behind the next step. */
+    function hopMs(index) {
+      var full = BASE_HOP_MS / p.speed;
+      if (!p.realTime || index + 1 >= count()) { return full; }
+      return Math.max(Math.min(REAL_MIN_HOP_MS, full), Math.min(full, interval(index + 1) * 0.85));
+    }
     function emit(index, animate, reason) {
       p.index = index;
       o.onPosition?.(index, { animate: !!animate, reason: reason });
@@ -42,6 +73,7 @@
         // A live session keeps "playing" at the end, waiting for the agent;
         // a finished replay stops.
         if (!(p.followLive && p.live)) { p.playing = false; }
+        p.catchingUp = false;
         changed();
         return;
       }
@@ -54,6 +86,7 @@
       if (!total) { return false; }
       p.playing = true;
       p.generation += 1;
+      p.catchingUp = false;
       // Play on the last step of a finished replay starts it over.
       if (p.index >= total - 1 && !(p.followLive && p.live)) { emit(-1, false, 'restart'); }
       scheduleNext(Math.min(260, interval()));
@@ -62,6 +95,7 @@
     }
     function pause() {
       p.playing = false;
+      p.catchingUp = false;
       p.generation += 1;
       p.waitingForHop = false;
       clearTimer();
@@ -103,6 +137,13 @@
       changed();
       return p.speed;
     }
+    /** Real time on: steps keep the session's own gaps; off: a fixed step. */
+    function setRealTime(enabled) {
+      p.realTime = enabled !== false;
+      if (p.playing && p.timer !== null) { scheduleNext(); }
+      changed();
+      return p.realTime;
+    }
     function setFollowLive(enabled) {
       p.followLive = !!enabled;
       changed();
@@ -128,6 +169,7 @@
       p.index = clampIndex(animateFrom - 1);
       p.playing = true;
       p.generation += 1;
+      p.catchingUp = true;
       scheduleNext(Math.min(200, interval()));
       changed();
       return true;
@@ -138,12 +180,13 @@
       p.generation += 1;
       p.waitingForHop = false;
       p.hopBusy = false;
+      p.catchingUp = false;
       clearTimer();
       p.index = clampIndex(index === undefined ? -1 : index);
     }
     function snapshot() {
       return {
-        index: p.index, playing: p.playing, speed: p.speed, followLive: p.followLive,
+        index: p.index, playing: p.playing, speed: p.speed, realTime: p.realTime, followLive: p.followLive,
         live: p.live, hopBusy: p.hopBusy, count: count()
       };
     }
@@ -153,7 +196,7 @@
       toggle: function () { return p.playing ? (pause(), false) : play(); },
       seek: seek, stepForward: stepForward, stepBack: stepBack,
       nextTurn: nextTurn, previousTurn: previousTurn,
-      setSpeed: setSpeed, setFollowLive: setFollowLive, setLive: setLive,
+      setSpeed: setSpeed, setRealTime: setRealTime, interval: interval, hopMs: hopMs, setFollowLive: setFollowLive, setLive: setLive,
       hopStarted: hopStarted, hopFinished: hopFinished,
       datasetGrew: datasetGrew, reset: reset, dispose: dispose,
       getState: snapshot
