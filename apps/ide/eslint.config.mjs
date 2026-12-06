@@ -34,8 +34,8 @@ export default [
                 patterns: [
                     { group: ['node:*'], message: 'The renderer cannot use Node. Add a member to CodeXRApi instead.' },
                     { group: ['../main/*', '../sidecar/*', '../bridge/*'], message: 'The renderer may only import src/shared.' },
-                    // core/metrics, core/xr, core/agent-prompts, core/agent-review, core/agent-board and core/agent-transcript are the exceptions: pure logic shared with the extension (#173/#178, #19, #514, #521, #530, #538).
-                    { group: ['@codexr/core/*', '!@codexr/core/metrics', '!@codexr/core/xr', '!@codexr/core/agent-prompts', '!@codexr/core/agent-review', '!@codexr/core/agent-board', '!@codexr/core/agent-transcript', '@codexr/logging/*'], message: 'The core runs in the main process only (#15), except the pure core/metrics, core/xr, core/agent-prompts, core/agent-review, core/agent-board and core/agent-transcript. Add a member to CodeXRApi instead.' },
+                    // core/metrics, core/xr, core/agent-prompts, core/agent-review, core/agent-board, core/agent-transcript and the single module core/collaboration/avatarGallery are the exceptions: pure logic shared with the extension (#173/#178, #19, #514, #521, #530, #538, #548).
+                    { group: ['@codexr/core/*', '!@codexr/core/metrics', '!@codexr/core/xr', '!@codexr/core/agent-prompts', '!@codexr/core/agent-review', '!@codexr/core/agent-board', '!@codexr/core/agent-transcript', '!@codexr/core/collaboration', '@codexr/core/collaboration/*', '!@codexr/core/collaboration/avatarGallery', '@codexr/logging/*'], message: 'The core runs in the main process only (#15), except the pure core/metrics, core/xr, core/agent-prompts, core/agent-review, core/agent-board, core/agent-transcript and core/collaboration/avatarGallery. Add a member to CodeXRApi instead.' },
                 ],
             }],
             'no-restricted-properties': ['error',

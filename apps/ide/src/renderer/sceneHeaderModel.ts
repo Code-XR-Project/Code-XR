@@ -1,5 +1,5 @@
 import { ANALYSIS_KIND_INFO, sceneKindLabel, type AnalysisKind } from '../shared/analysisKinds.ts';
-import { SCENE_LOAD_TIMEOUT_MS, type EnterXrResult, type SceneInfo, type SceneLoadState, type SceneShareState, type SceneShareStatus, type SceneUpdatedEvent } from '../shared/api.ts';
+import { SCENE_LOAD_TIMEOUT_MS, type EnterXrResult, type SceneInfo, type SceneLoadEvent, type SceneLoadState, type SceneShareState, type SceneShareStatus, type SceneUpdatedEvent } from '../shared/api.ts';
 import { t, type MessageKey } from '../shared/i18n/i18n.ts';
 
 /**
@@ -230,6 +230,18 @@ export const SCENE_PLACEHOLDER_TIMEOUT_MS = SCENE_LOAD_TIMEOUT_MS + 5_000;
 
 export function sceneLoadView(state: SceneLoadState): SceneLoadView {
     return state === 'loaded' ? { kind: 'loaded' } : { kind: 'failed', state };
+}
+
+/**
+ * The placeholder a scene starts with when the panel shows it. The main
+ * process can report the load before the panel shows the scene (the panel
+ * waits for the startup animation, and a local scene loads in well under a
+ * second), so a load already reported for the same address wins over
+ * `loading`; otherwise the panel would wait for an answer that came already
+ * and reveal the scene only at its backstop timeout (#550).
+ */
+export function initialSceneLoad(sceneUrl: string, reported: SceneLoadEvent | null): SceneLoadView {
+    return reported && reported.url === sceneUrl ? sceneLoadView(reported.state) : SCENE_LOADING;
 }
 
 /** What the placeholder says; empty once loaded. */
