@@ -32,6 +32,7 @@ import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
 import { aboutPanel, menuNodes, type MenuTemplateItem } from './menuModel.ts';
 import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './messageBox.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
+import { bundleAppDir } from '../main/installRoot.ts';
 import { SHUTDOWN_GRACE_MS, settleWithin } from '../main/shutdown.ts';
 import { WEBVIEW_EVAL_RESULT_CHANNEL, toWebviewEvalResult, webviewEvalScript } from '../shared/webviewEval.ts';
 
@@ -81,7 +82,7 @@ export function notYetOnTauri(feature: string, story: string): void {
  * `app` folder (R12 #490, the layout of scripts/tauriBundle.mjs). Read lazily: the bundle is CommonJS.
  */
 function appPath(): string {
-    return path.resolve(__dirname, '..', '..');
+    return bundleAppDir(__dirname);
 }
 /** The profile folder's name (package.json's name), the one the core's user_data_dir uses too. */
 const APP_NAME = 'code-xr-ide';

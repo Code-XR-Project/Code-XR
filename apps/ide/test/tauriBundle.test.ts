@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { installRootFor } from '../src/main/installRoot.ts';
+import { bundleAppDir, installRootFor } from '../src/main/installRoot.ts';
 import { INSTALLED_ENTRIES } from '../src/sidecar/smokeRun.ts';
 // @ts-expect-error -- a build script in plain JavaScript, no declarations
 import * as bundle from '../scripts/tauriBundle.mjs';
@@ -180,5 +180,17 @@ describe('Installers: where the sidecar finds the extension (R12 #490)', () => {
         assert.equal(installRootFor(true, undefined, moduleDir), source);
         // Not packaged: a stray CODEXR_RESOURCES is not followed.
         assert.equal(installRootFor(false, '/elsewhere', moduleDir), source);
+    });
+
+    it('finds the same folders from a code-split chunk deeper in out/ (#543)', () => {
+        const source = path.resolve(IDE_ROOT, '..', 'vscode-extension');
+        for (const moduleDir of [
+            path.join(IDE_ROOT, 'out', 'sidecar'),
+            path.join(IDE_ROOT, 'out', 'sidecar', 'assets'),
+            path.join(IDE_ROOT, 'out', 'main'),
+        ]) {
+            assert.equal(installRootFor(false, undefined, moduleDir), source, moduleDir);
+            assert.equal(bundleAppDir(moduleDir), IDE_ROOT, moduleDir);
+        }
     });
 });
