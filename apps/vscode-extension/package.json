@@ -84,7 +84,7 @@
       },
       {
         "command": "codeXR.collaboration.selectAvatar",
-        "title": "Code-XR: Select Avatar Color"
+        "title": "Code-XR: Choose Avatar"
       },
       {
         "command": "codeXR.collaboration.showAvatarModelInfo",
