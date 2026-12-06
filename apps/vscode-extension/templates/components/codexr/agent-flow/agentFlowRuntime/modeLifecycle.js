@@ -137,7 +137,7 @@
         if (Object.prototype.hasOwnProperty.call(saved.toggles, key)) { state.toggles[key] = !!saved.toggles[key]; }
       });
     }
-    state.playback?.setSpeed(saved.speed || 1);
+    state.playback?.setSpeed(saved.speed || REAL_SPEED);
     state.playback?.setFollowLive(saved.followLive !== false);
     if (state.dataset && state.dataset.revision === saved.revision) { state.playback?.reset(saved.index); }
   }
@@ -231,6 +231,7 @@
     return createPlayback({
       getCount: function () { return view ? view.timeline.count : 0; },
       getTurnStarts: function () { return view ? view.timeline.turnStarts : []; },
+      getStepTiming: function (index) { return view ? view.timeline.steps[index] || null : null; },
       onPosition: function (index, info) { renderAt(index, info); },
       onChange: function () { renderPanel(); }
     });
@@ -368,6 +369,8 @@
       sourcesPage: sourcesPage,
       formatSigned: formatSigned,
       createPlayback: createPlayback,
+      REAL_SPEED: REAL_SPEED,
+      SPEED_PRESETS: SPEED_PRESETS,
       kindColor: kindColor,
       turnColor: turnColor,
       heatCategory: heatCategory,
