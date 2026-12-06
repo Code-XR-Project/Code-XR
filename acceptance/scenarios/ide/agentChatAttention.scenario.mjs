@@ -82,7 +82,7 @@ export default {
     id: 'ide-agent-chat-attention',
     title: 'IDE: chats that need you (pinned group, badge, status bar, next-chat chord), one toast per chat, a calm keyboard-friendly list',
     layer: 'ide',
-    issues: [508, 509],
+    issues: [508, 509, 574],
     manual: [
         { name: 'Windows and macOS: the badge, status bar, chord (Cmd+K Cmd+N on macOS) and toasts behave the same', why: 'the IDE layer runs on Linux only', issues: [508, 509] },
         { name: 'Overnight feel: with several real agents the UI stays calm (no toast pile-up, no flicker in the list)', why: 'judged over a long real session with Claude Code / Codex accounts, which the environment does not have', issues: [509] },
@@ -367,7 +367,7 @@ export default {
             assert.equal(afterCancel.testid, 'af-session', JSON.stringify(afterCancel));
         }, { issues: [509] });
 
-        // ---- Not part of #508/#509: a message queued while the agent works (found while writing this scenario) ----
+        // ---- #574 (not part of #508/#509): a message queued while the agent works reaches the transcript and the model ----
         mock.push({ text: 'Answer to the first message.', delayMs: 2500 }, { text: 'Answer to the queued message.' });
         const queueChat = await newChat(ide, agentRef);
         await sendPrompt(ide, 'Queued message check');
@@ -379,12 +379,12 @@ export default {
             users: [...document.querySelectorAll('[data-testid="af-chat"] [data-testid="af-user"]')].filter((node) => node.offsetParent).map((node) => node.innerText.split('\n')[0]),
             status: document.querySelector('.status-bar, footer')?.innerText ?? document.body.innerText.slice(-300),
         }), queueChat);
-        await evidence.shot(ide.page(), 'queued-message-lost', 'A message queued while the agent answered: after the turn it is not in the transcript, the status bar says "The agent is still answering"', { issues: [] });
+        await evidence.shot(ide.page(), 'queued-message-sent', 'A message queued while the agent answered: after the turn it is in the transcript and was sent to the model (#574)', { issues: [574] });
         await evidence.check('A message queued while the agent works is sent once the turn ends', () => {
             assert.match(queuedNote ?? '', /queued/i, `composer note: ${queuedNote}`);
             assert.ok(queueOutcome.users.includes('Queued follow-up'), JSON.stringify(queueOutcome));
             assert.equal(mock.chats().filter((body) => /Queued follow-up/.test(lastUserText(body))).length, 1);
-        }, { issues: [] });
+        }, { issues: [574] });
 
         await evidence.check('Strings in English and Spanish', () => {
             const en = fs.readFileSync(path.join(REPO_ROOT, 'apps/ide/src/shared/i18n/messages.en.ts'), 'utf8');
