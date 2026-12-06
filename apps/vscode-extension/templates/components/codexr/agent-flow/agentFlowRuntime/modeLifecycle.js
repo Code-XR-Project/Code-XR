@@ -123,6 +123,7 @@
       revision: state.dataset?.revision || 0,
       index: playback.index,
       speed: playback.speed,
+      realTime: playback.realTime,
       followLive: playback.followLive,
       toggles: Object.assign({}, state.toggles)
     };
@@ -137,7 +138,8 @@
         if (Object.prototype.hasOwnProperty.call(saved.toggles, key)) { state.toggles[key] = !!saved.toggles[key]; }
       });
     }
-    state.playback?.setSpeed(saved.speed || REAL_SPEED);
+    state.playback?.setSpeed(saved.speed || 1);
+    state.playback?.setRealTime(saved.realTime !== false);
     state.playback?.setFollowLive(saved.followLive !== false);
     if (state.dataset && state.dataset.revision === saved.revision) { state.playback?.reset(saved.index); }
   }
@@ -265,6 +267,7 @@
       stepIndex: playback.index,
       playing: !!playback.playing,
       speed: playback.speed,
+      realTime: playback.realTime,
       followLive: playback.followLive,
       toggles: Object.assign({}, state.toggles),
       motion: state.motion,
@@ -318,6 +321,7 @@
     nextTurn: playbackCall('nextTurn'),
     previousTurn: playbackCall('previousTurn'),
     setSpeed: playbackCall('setSpeed'),
+    setRealTime: playbackCall('setRealTime'),
     setFollowLive: playbackCall('setFollowLive'),
     setToggle: setToggle,
     getState: debugSnapshot,
@@ -372,7 +376,6 @@
       sourcesPage: sourcesPage,
       formatSigned: formatSigned,
       createPlayback: createPlayback,
-      REAL_SPEED: REAL_SPEED,
       SPEED_PRESETS: SPEED_PRESETS,
       kindColor: kindColor,
       turnColor: turnColor,

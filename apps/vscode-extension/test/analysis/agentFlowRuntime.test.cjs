@@ -393,10 +393,10 @@ test('playback: seeking, stepping and turn jumps never animate backwards', () =>
     playback.previousTurn();
     assert.equal(playback.getState().index, -1);
     assert.equal(playback.seek(500), 32, 'clamped');
-    assert.equal(playback.setSpeed(-3), 'real', 'an invalid speed falls back to the default, real time');
+    assert.equal(playback.setSpeed(-3), 1, 'an invalid speed falls back to 1x');
 });
 
-test('playback: real speed is the default and waits the real gaps between steps', () => {
+test('playback: real time x1 is the default and waits the real gaps between steps', () => {
     const clock = fakeScheduler();
     const positions = [];
     // Steps 0-2 in turn 0, 3-4 in turn 1 (an hour later: the user's time), 5 has no timestamp.
@@ -409,8 +409,9 @@ test('playback: real speed is the default and waits the real gaps between steps'
         getCount: () => steps.length, getStepTiming: (index) => steps[index],
         onPosition: (index) => positions.push(index),
     });
-    assert.equal(playback.getState().speed, 'real', 'real time is the default speed');
-    assert.deepEqual(plain(api.SPEED_PRESETS), ['real', 0.5, 1, 2, 4]);
+    assert.equal(playback.getState().realTime, true, 'real time is on by default');
+    assert.equal(playback.getState().speed, 1, 'at the 1x multiplier');
+    assert.deepEqual(plain(api.SPEED_PRESETS), [0.5, 1, 2, 4]);
     playback.reset(-1);
     playback.play();
     clock.fire();
@@ -425,22 +426,36 @@ test('playback: real speed is the default and waits the real gaps between steps'
     clock.fire();
     assert.equal(clock.pending()[0].ms, 7000, 'a 7 s pause inside a turn is real');
     clock.fire();
-    assert.equal(clock.pending()[0].ms, 900, 'a step without a timestamp falls back to 1x');
+    assert.equal(clock.pending()[0].ms, 900, 'a step without a timestamp takes the fixed step');
     clock.fire();
     assert.deepEqual(positions, [0, 1, 2, 3, 4, 5]);
-    playback.setSpeed(2);
+
+    // The multiplier scales the real gaps: 2x is twice as fast as the session ran.
     playback.seek(0);
+    playback.setSpeed(2);
     playback.play();
-    assert.equal(playback.interval(), 450, 'the fixed presets ignore the timestamps');
+    assert.equal(playback.interval(1), 1500, 'real 3 s at 2x');
+    assert.equal(playback.interval(4), 3500, 'real 7 s at 2x');
+    assert.equal(playback.interval(5), 450, 'the fallback step scales too');
+    assert.equal(playback.hopMs(0), 200, 'the full hop scales with the multiplier');
+    playback.setSpeed(0.5);
+    assert.equal(playback.interval(1), 6000, 'real 3 s at 0.5x');
+    assert.equal(playback.hopMs(1), 120, 'a short gap still floors the hop');
+
+    // Real time off: the fixed step, ignoring the timestamps.
+    assert.equal(playback.setRealTime(false), false);
+    playback.setSpeed(2);
+    assert.equal(playback.interval(1), 450);
+    assert.equal(playback.interval(4), 450);
     assert.equal(playback.hopMs(0), 200);
-    assert.equal(playback.setSpeed('real'), 'real');
-    // Without timing at all (older hosts), real time falls back to the 1x step.
+    assert.equal(playback.setRealTime(true), true);
+    // Without timing at all (older hosts), real time falls back to the fixed step.
     const bare = api.createPlayback({ schedule: clock.schedule, cancel: clock.cancel, getCount: () => 3 });
     bare.reset(0);
     assert.equal(bare.interval(), 900);
 });
 
-test('playback: real speed catches up on live steps at no more than the 1x step', () => {
+test('playback: real time catches up on live steps at no more than the fixed step', () => {
     const clock = fakeScheduler();
     let count = 2;
     const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 62_000, turn: 0 }, { at: 62_100, turn: 0 }];
