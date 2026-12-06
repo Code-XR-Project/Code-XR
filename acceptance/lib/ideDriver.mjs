@@ -148,6 +148,26 @@ export class IdeDriver {
         await this.request('POST', this.session(`/element/${id}/click`), {});
     }
 
+    /** Clicks the first visible element matching `selector` whose text is `text` (exact, trimmed) or matches a RegExp source. */
+    async clickText(text, selector = 'button') {
+        const clicked = await this.exec((sel, wanted, isRegex) => {
+            const match = (value) => (isRegex ? new RegExp(wanted).test(value) : value === wanted);
+            const target = [...document.querySelectorAll(sel)].find((node) => node.offsetParent !== null && match((node.textContent || '').trim()));
+            if (!target) { return false; }
+            target.scrollIntoView({ block: 'center' });
+            target.click();
+            return true;
+        }, selector, text instanceof RegExp ? text.source : text, text instanceof RegExp);
+        if (!clicked) { throw new Error(`no visible ${selector} with text ${text}`); }
+    }
+
+    /** Answers the workspace trust prompt with "Trust Folder" (Git, tasks, the Python language server need it). */
+    async trustFolder() {
+        await this.waitFor(() => [...document.querySelectorAll('button')].some((b) => b.offsetParent && b.textContent.trim() === 'Trust Folder'), { timeout: 30000, what: 'the trust prompt' });
+        await this.clickText('Trust Folder');
+        await this.waitFor(() => document.querySelector('[data-testid="trust-status"]')?.dataset.state === 'trusted', { timeout: 15000, what: 'trusted status' });
+    }
+
     async type(selector, text) {
         const id = await this.find(selector);
         await this.request('POST', this.session(`/element/${id}/value`), { text });
