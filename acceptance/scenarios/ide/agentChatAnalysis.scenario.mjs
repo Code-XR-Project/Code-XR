@@ -73,7 +73,7 @@ export default {
     id: 'ide-agent-chat-analysis',
     title: 'IDE: "Ask agent" drafts from the live analysis, and per-function metric changes after an agent turn',
     layer: 'ide',
-    issues: [514, 520],
+    issues: [514, 520, 577],
     manual: [
         { name: 'Windows and macOS: the "Ask agent" lens, menus and the turn deltas behave the same', why: 'the IDE layer runs on Linux only', issues: [514, 520] },
         { name: 'The VS Code extension\'s own chat reuses the drafts and the git-HEAD diff once its chat UI lands (#214-#216)', why: 'the extension has no chat UI yet; the run checks the shared core modules and their extension unit tests only', issues: [514, 520] },
@@ -229,7 +229,7 @@ export default {
         evidence.note(`File lines of the turn summary with the scene closed: ${JSON.stringify(fileLines)}`);
         await evidence.check('The file-level part of the turn summary describes the edited file as changed, not removed', () => {
             assert.ok(!fileLines.some((line) => /\(removed\)/.test(line) && line.includes(FILE)), JSON.stringify(fileLines));
-        }, { issues: [] });
+        }, { issues: [577] });
 
         await openFile(ide, FILE, { backToChats: false });
         await closeToasts(ide);

@@ -14,6 +14,7 @@ const {
     resolveTrackedSystemPath,
     upsertLivePanelFiles,
     upsertXRFiles,
+    withRootRelativePaths,
 } = require('../../out/core/analysis/watchers/directoryReanalysisData.js');
 
 function createTempDir(prefix) {
@@ -160,4 +161,17 @@ test('recalculateLivePanelSummary updates totals, languages, and average complex
         Python: 1,
     });
     assert.equal(data.summary.previous, true);
+});
+
+test('withRootRelativePaths keys re-analysed entries by their path in the analysed folder, not their file name (#577)', () => {
+    const root = path.join(os.tmpdir(), 'codexr-project');
+    const files = [path.join(root, 'backend', 'services', 'loans.py'), path.join(root, 'backend', '__init__.py')];
+    // As the backend's file re-analysis returns them: relativePath is the bare file name.
+    const entries = files.map((file) => ({ fileName: path.basename(file), filePath: file, relativePath: path.basename(file), totalLines: 3 }));
+    const fixed = withRootRelativePaths(entries, files, root);
+    assert.deepEqual(fixed.map((entry) => entry.relativePath), ['backend/services/loans.py', 'backend/__init__.py']);
+    assert.deepEqual(fixed.map((entry) => entry.totalLines), [3, 3]);
+    assert.equal(entries[0].relativePath, 'loans.py', 'the input is not modified');
+    // A result without a matching path is left as it is.
+    assert.deepEqual(withRootRelativePaths([entries[0], entries[1]], [files[0]], root).map((entry) => entry.relativePath), ['backend/services/loans.py', '__init__.py']);
 });

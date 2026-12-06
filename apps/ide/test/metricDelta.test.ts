@@ -6,6 +6,7 @@ import path from 'node:path';
 import { readMetrics, type FileMetrics } from '../src/main/agents/tools/analysisQueries.ts';
 import { computeMetricDelta, formatMetricDelta, freshnessOfSettle, metricTotals, pendingSummary, toTurnMetricDeltaView } from '../src/main/analysis/metricDelta.ts';
 import { metricDeltaHeadline, metricDeltaPending } from '../src/renderer/agentFirst/changesModel.ts';
+import { removeDeletedFileFromXRFormat, upsertXRFiles, withRootRelativePaths, type AnalysisFileEntry } from '@codexr/core/analysis/watchers/directoryReanalysisData';
 
 /** AF9 (#274): the metric delta of an agent's turn, from two analyses' records. */
 
@@ -129,6 +130,55 @@ describe('metric delta of a turn', () => {
         };
         const report = computeMetricDelta(await readMetrics(dir('before', before)), await readMetrics(dir('after', afterTurn)), ['src/c.ts']);
         assert.deepEqual(report.files.map((file) => [file.path, file.status]), [['src/c.ts', 'added']]);
+    });
+});
+
+describe('an edited file after the incremental re-analysis (#577)', () => {
+    const root = path.join(base, 'project');
+    const loans = path.join(root, 'backend', 'services', 'loans.py');
+    const init = path.join(root, 'backend', '__init__.py');
+    const full = [
+        record('backend/services/loans.py', { totalLines: 35, codeLines: 30, functionCount: 3, maxComplexity: 4, cyclomaticComplexityNumber: 2 }, 'Python'),
+        record('backend/__init__.py', {}, 'Python'),
+        record('backend/old.py', { totalLines: 10, codeLines: 8, functionCount: 1, maxComplexity: 1, cyclomaticComplexityNumber: 1 }, 'Python'),
+    ];
+    /** What the backend's file re-analysis returns for a path: `relativePath` is only the file name. */
+    const reanalysed = (file: string, metrics: Record<string, number>): AnalysisFileEntry => ({
+        ...record(path.basename(file), metrics, 'Python'), filePath: file.split(path.sep).join('/'),
+    });
+    /** The core's incremental refresh on a copy of the full analysis, then data.json as the IDE reads it. */
+    const refreshed = async (name: string, entries: AnalysisFileEntry[], removed: readonly string[] = []): Promise<FileMetrics[]> => {
+        const data = (structuredClone(full) as AnalysisFileEntry[]).map((entry) => ({ ...entry, filePath: path.join(root, String(entry['relativePath'])).split(path.sep).join('/') }));
+        for (const file of removed) {
+            removeDeletedFileFromXRFormat(data, file);
+        }
+        upsertXRFiles(data, entries);
+        const folder = path.join(base, name);
+        fs.mkdirSync(folder);
+        fs.writeFileSync(path.join(folder, 'data.json'), JSON.stringify(data));
+        return readMetrics(folder);
+    };
+
+    it('reports an edited file as changed, and a file that was empty as changed, never as removed', async () => {
+        const files = [loans, init];
+        const entries = withRootRelativePaths([
+            reanalysed(loans, { totalLines: 41, codeLines: 36, functionCount: 4, maxComplexity: 5, cyclomaticComplexityNumber: 2 }),
+            reanalysed(init, { totalLines: 2, codeLines: 1 }),
+        ], files, root);
+        assert.deepEqual(entries.map((entry) => entry['relativePath']), ['backend/services/loans.py', 'backend/__init__.py']);
+        const report = computeMetricDelta(full, await refreshed('edited', entries), ['backend/services/loans.py', 'backend/__init__.py']);
+        assert.deepEqual(report.files.map((file) => [file.path, file.status]), [['backend/__init__.py', 'changed'], ['backend/services/loans.py', 'changed']]);
+        assert.equal(report.totals.after?.files, 3);
+    });
+
+    it('was the bare file name the backend writes that made it look removed', async () => {
+        const report = computeMetricDelta(full, await refreshed('bare-names', [reanalysed(loans, { totalLines: 41, codeLines: 36 })]), ['backend/services/loans.py']);
+        assert.deepEqual(report.files.map((file) => [file.path, file.status]), [['backend/services/loans.py', 'removed']]);
+    });
+
+    it('still reports a file the turn deleted as removed', async () => {
+        const report = computeMetricDelta(full, await refreshed('deleted', [], [path.join(root, 'backend', 'old.py')]), ['backend/old.py']);
+        assert.deepEqual(report.files.map((file) => [file.path, file.status]), [['backend/old.py', 'removed']]);
     });
 });
 

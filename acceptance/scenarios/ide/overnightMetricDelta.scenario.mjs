@@ -19,10 +19,10 @@ export default {
     id: 'ide-overnight-metric-delta',
     title: 'IDE: a chat turn\'s metric delta says "delta pending" with the reason when the data was not fresh',
     layer: 'ide',
-    issues: [513],
+    issues: [513, 577],
     manual: [
-        { name: 'The "timeout" reason in a real chat (an analysis slower than the turn\'s wait)', why: 'not reproducible on the small demo lab; covered by metricDelta.test.ts' },
-        { name: 'The same with Claude Code / Codex on Windows and macOS', why: 'no agent accounts here and the run covers Linux only; the scripted ACP agent goes through the same IDE path' },
+        { name: 'The "timeout" reason in a real chat (an analysis slower than the turn\'s wait)', why: 'not reproducible on the small demo lab; covered by metricDelta.test.ts', issues: [513] },
+        { name: 'The same with Claude Code / Codex on Windows and macOS', why: 'no agent accounts here and the run covers Linux only; the scripted ACP agent goes through the same IDE path', issues: [513] },
     ],
     async run({ evidence }) {
         const why = ideLayerUnavailable();
@@ -74,6 +74,12 @@ export default {
             const stored = await ide.exec((id) => window.codexr.agentSessions.get(id), session.id);
             const firstDelta = stored.items.find((item) => item.kind === 'turn-end')?.metricDelta;
             evidence.note(`First turn's stored delta summary: ${firstDelta?.summary} (files: ${JSON.stringify(firstDelta?.files?.map((file) => [file.path, file.status]))})`);
+            await evidence.check('The edited file (backend/__init__.py, empty before) is changed in the turn\'s delta, not removed', () => {
+                const file = firstDelta?.files?.find((entry) => entry.path === 'backend/__init__.py');
+                assert.ok(file, `no backend/__init__.py in ${JSON.stringify(firstDelta?.files)}`);
+                assert.equal(file.status, 'changed');
+                return firstDelta.files.map((entry) => [entry.path, entry.status]);
+            }, { issues: [577] });
             if (fresh) { await evidence.shot(ide.page(), 'delta-fresh', 'Turn 1, scene following changes: the turn\'s metrics with numbers'); }
 
             await ide.exec(() => window.codexr.analysis.setFollowsChanges(false));
