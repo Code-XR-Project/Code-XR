@@ -317,7 +317,7 @@ async function runScenario(browser, port) {
     await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().stepIndex >= 2, undefined, 20000);
     state = await snapshot(page);
     assert.equal(state.playing, true, 'still playing mid-session');
-    await page.evaluate(() => { window.CodeXRAgentFlowRuntime.pause(); window.CodeXRAgentFlowRuntime.setSpeed(1); });
+    await page.evaluate(() => { window.CodeXRAgentFlowRuntime.pause(); window.CodeXRAgentFlowRuntime.setSpeed('real'); });
 
     // A search: radar ripple and violet beacons on the matches.
     state = await stepTo(24, 500);
@@ -884,7 +884,7 @@ async function runScenario(browser, port) {
     health = await sceneHealth();
     assert.ok(health.workers >= 1, `refreshes during a replay keep the UFO: ${JSON.stringify(health)}`);
     assert.equal(health.flat, 0, 'refreshes during a replay keep the floors two-toned');
-    await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime; runtime.pause(); runtime.setSpeed(1); });
+    await page.evaluate(() => { const runtime = window.CodeXRAgentFlowRuntime; runtime.pause(); runtime.setSpeed('real'); });
     // Overlays drawn as InstancedMeshes must not keep the bounds of their first (empty) frame.
     const ringsCulled = await page.evaluate(() => {
         const T = window.AFRAME.THREE;
