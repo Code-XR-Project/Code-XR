@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 import { RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
@@ -122,5 +124,15 @@ describe('Tauri scene view (#483)', () => {
         tauriHost.handleSceneMessage({ webview: 'scene-999', url, message: { type: 'eval-result', id, ok: true, value: 'forged' } });
         tauriHost.handleSceneMessage({ webview: view.webContents.label, url, message: { type: 'eval-result', id, ok: true, value: 2 } });
         assert.equal(await answer, 2);
+    });
+});
+
+describe('the scene view leaves the keyboard where it is (#578)', () => {
+    it('builds the scene webview unfocused (Tauri focuses a new webview by default)', () => {
+        const rust = fs.readFileSync(path.join(import.meta.dirname, '..', 'src-tauri', 'src', 'scene.rs'), 'utf8');
+        const builder = /WebviewBuilder::new\(&label[\s\S]*?;\n/.exec(rust)?.[0] ?? '';
+        assert.ok(builder.length > 0, 'scene.rs builds the scene with WebviewBuilder::new');
+        assert.match(builder, /\.focused\(false\)/);
+        assert.doesNotMatch(rust, /\.set_focus\(\)/, 'nothing in scene.rs moves the keyboard into the scene');
     });
 });

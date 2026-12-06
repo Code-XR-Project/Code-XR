@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ideLayerUnavailable } from './ideSession.mjs';
-import { assertUnitTests, clickInWindow, dialogWindows, launchIsolated, raiseWindow, sidecarProcess, skipLaunchAnimation, sleep, waitAnalysisReady } from '../../lib/overnightHelpers.mjs';
+import { assertUnitTests, clickInWindow, focusWorkbench, dialogWindows, launchIsolated, raiseWindow, sidecarProcess, skipLaunchAnimation, sleep, waitAnalysisReady } from '../../lib/overnightHelpers.mjs';
 
 const chip = () => {
     const status = document.querySelector('[data-testid="scene-status"]');
@@ -27,7 +27,7 @@ export default {
     id: 'ide-overnight-scene-freshness',
     title: 'IDE: the scene header says how fresh the live scene is; a scene that does not load offers Reload and Run again',
     layer: 'ide',
-    issues: [512],
+    issues: [512, 578],
     manual: [
         { name: 'The chip and the placeholder in the Tauri scene view on Windows (WebView2) and macOS (WKWebView)', why: 'the run covers Linux WebKitGTK only' },
         { name: 'Turning "follow changes" off from the UI', why: 'the IDE window has no control for it (it is the core\'s auto-analysis setting); the run turns it off through the IDE API and uses the real Follow changes button to turn it back on' },
@@ -172,6 +172,8 @@ export default {
                 if (await failed('Scene stalled (2)')) {
                     process.kill(sidecar.pid, 'SIGCONT');
                     stopped = null;
+                    focusWorkbench(ide);
+                    await sleep(500);
                     await ide.exec(() => { window.__acceptanceBefore = window.__acceptanceOpened; document.querySelector('[data-testid="scene-rerun"]').click(); return true; });
                     const rerun = await evidence.check('Run again analyses the project again and opens a new scene that loads', async () => {
                         const end = Date.now() + 120000;
@@ -191,7 +193,14 @@ export default {
                         }
                         throw new Error('no new scene within 2 minutes');
                     });
-                    if (rerun) { await evidence.shot(ide.page(), 'after-run-again', 'After Run again: a new scene, loaded, no placeholder'); }
+                    if (rerun) {
+                        await evidence.shot(ide.page(), 'after-run-again', 'After Run again: a new scene, loaded, no placeholder');
+                        await sleep(2000);
+                        await evidence.check('The re-opened scene leaves the keyboard focus in the workbench (#578)', async () => {
+                            assert.equal(await ide.exec(() => document.hasFocus()), true, 'document.hasFocus() in the workbench');
+                            return true;
+                        }, { issues: [578] });
+                    }
                 }
             }
             await evidence.check('The label function and the refresh wiring are unit-tested (sceneHeaderModel, sceneRefresh, ipcCalls)', () => assertUnitTests(['sceneHeaderModel', 'sceneRefresh', 'ipcCalls']));

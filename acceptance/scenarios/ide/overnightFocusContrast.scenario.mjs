@@ -32,10 +32,11 @@ export default {
     id: 'ide-overnight-focus-contrast',
     title: 'IDE: a visible focus ring for keyboard users and 4.5:1 text tokens in both themes',
     layer: 'ide',
-    issues: [515],
+    issues: [515, 578],
     manual: [
-        { name: 'The focus ring is easy to see on a real screen (thickness, colour)', why: 'a 1 px ring\'s visibility is a judgement; the run proves it is drawn in the accent colour' },
-        { name: 'Windows / macOS rendering of the ring and colours', why: 'the run covers Linux WebKitGTK only' },
+        { name: 'The focus ring is easy to see on a real screen (thickness, colour)', why: 'a 1 px ring\'s visibility is a judgement; the run proves it is drawn in the accent colour', issues: [515] },
+        { name: 'Windows / macOS rendering of the ring and colours', why: 'the run covers Linux WebKitGTK only', issues: [515] },
+        { name: 'Windows / macOS: opening the scene keeps the keyboard in the workbench, and clicking the scene still focuses it', why: 'the run covers Linux WebKitGTK only, and a click into the native scene view cannot be driven here', issues: [578] },
     ],
     async run({ evidence }) {
         const why = ideLayerUnavailable();
@@ -46,11 +47,13 @@ export default {
             const { ide } = await launchIsolated({ settings: { 'workbench.startupAnimation': false, 'workbench.colorTheme': theme } });
             try {
                 await ide.waitFor(() => Boolean(document.querySelector('[data-testid="side-bar"]')?.offsetParent), { timeout: 60000, what: 'the workbench' });
-                // The scene pane opening moves the keyboard focus into it (a native child view): walk once it is up.
+                // The scene pane (a native child view) opens; walk once it is up.
                 await waitAnalysisReady(ide);
                 await sleep(4000);
-                // Reported separately: with the scene up, the workbench page no longer has the keyboard focus.
-                evidence.note(`${theme} theme: once the scene pane opened, document.hasFocus() was ${await ide.exec(() => document.hasFocus())} (no click had been made)`);
+                await evidence.check(`${theme} theme: the scene pane opening leaves the keyboard focus in the workbench (no click made)`, async () => {
+                    assert.equal(await ide.exec(() => document.hasFocus()), true, 'document.hasFocus() in the workbench');
+                    return true;
+                }, { issues: [578] });
                 focusWorkbench(ide);
                 await sleep(500);
                 await ide.exec(() => document.querySelectorAll('.notification-close').forEach((button) => button.click()));
