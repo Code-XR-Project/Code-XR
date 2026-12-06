@@ -87,8 +87,13 @@
     };
     Object.keys(refs.transport).forEach(function (key) { panel.appendChild(refs.transport[key].el); });
     panel.appendChild(text('Speed', PANEL.left + ' ' + PANEL.speedY + ' 0.02', 1.4, '#94a3b8', 'left', 16));
+    // Pace = timing x multiplier: the Real time switch, then the multiplier.
+    refs.realTime = panelButton('Real time', -1.76, PANEL.speedY, 0.86, function () {
+      state.playback?.setRealTime(!state.playback.getState().realTime);
+    });
+    panel.appendChild(refs.realTime.el);
     refs.speeds = SPEED_PRESETS.map(function (speed, order) {
-      var button = panelButton(speed + 'x', -1.85 + order * 0.82, PANEL.speedY, 0.72, function () { state.playback?.setSpeed(speed); });
+      var button = panelButton(speed + 'x', -0.95 + order * 0.64, PANEL.speedY, 0.58, function () { state.playback?.setSpeed(speed); });
       button.speed = speed;
       panel.appendChild(button.el);
       return button;
@@ -241,7 +246,7 @@
   }
 
   function renderTransport() {
-    var playback = state.playback?.getState() || { playing: false, speed: 1, followLive: true, count: 0 };
+    var playback = state.playback?.getState() || { playing: false, speed: 1, realTime: true, followLive: true, count: 0 };
     var enabled = !!view && playback.count > 0;
     setText(refs.transport.play.label, playback.playing ? 'Pause' : 'Play');
     Object.keys(refs.transport).forEach(function (key) {
@@ -250,6 +255,7 @@
     refs.speeds.forEach(function (button) {
       paintButton(button, button.speed === playback.speed ? BUTTON_ACTIVE : BUTTON_IDLE);
     });
+    paintButton(refs.realTime, playback.realTime ? BUTTON_ACTIVE : BUTTON_IDLE);
     paintButton(refs.follow, playback.followLive ? BUTTON_ACTIVE : BUTTON_IDLE);
     refs.toggleButtons.forEach(function (button) {
       paintButton(button, state.toggles[button.key] ? BUTTON_ACTIVE : BUTTON_IDLE);
