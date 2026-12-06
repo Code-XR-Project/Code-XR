@@ -9,6 +9,7 @@ One night of audit and implementation on the Code-XR IDE (5 December 2026), all 
 3. **Batch 2** (O18 to O26, #520 to #528): new agent features the audit left over.
 4. **Batch 3** (O27 to O32, #530 to #535): agent board, chat fork, layout safety, UI never blocking on the sidecar, macOS start-up, accessibility checks.
 5. **Batch 4** (O33 to O35, #536 to #538): VS Code parity, a bug sweep of batches 2 and 3 (the board follows session events instead of polling), chat search and Markdown export.
+6. **Batch 5** (O36 to O38, #539 to #541): Monaco's editor worker started at idle (worker answer 254 → 91 ms when a file is opened 1 s after the explorer), a UX finishing pass (Spanish, states, focus, keyboard paths) and "Show in scene" for an agent turn.
 
 Each batch was gated before pushing: IDE `npm test`, extension `test:unit`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`.
 
@@ -46,7 +47,14 @@ The extension has no agent chat, so its "Ask agent" drafts open in an untitled M
 - **Source-reading tests normalise CRLF**, because Windows checkouts use CRLF and regexes anchored on `\n` fail there.
 - **`rustfmt.toml`** (`max_width = 160`) was added and the crate formatted; `cargo fmt --check` is a CI gate.
 
+## UX pass (#540), not fixed
+
+- Older English-only text in the Chats view and worktree bar predates tonight; it needs its own localisation pass.
+- "{count} image(s)" in the Markdown export is built in the shared core.
+- The restore confirmation box loses focus the same way the fork box did before #540.
+
 ## Known follow-ups
 
-- macOS start-up is still tracked in #500.
+- macOS start-up is still tracked in #500. Splitting `editor.api` further did not measurably help (#539, see docs/ide/tauri-migration.md section 20).
+- "Show in scene" (#541) has no VS Code command yet; the scene runtime and `highlightInScene()` already handle the message.
 - Kanban card moves were not done automatically; the issues were added to the board by the `tfm` label.
