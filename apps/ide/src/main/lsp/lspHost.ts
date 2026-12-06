@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LSP_IPC_EVENTS, serverIdOf, type LspDiagnosticsEvent, type LspServerId } from '../../shared/lsp.ts';
+import { bundleAppDir } from '../installRoot.ts';
 import { channelLog } from '../log.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { addTrustChangeListener, isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
@@ -40,8 +41,8 @@ interface Session {
 
 const lspLog = channelLog('lsp');
 
-/** out/main/index.cjs -> apps/ide, whose node_modules hold the shipped server. */
-const IDE_ROOT = path.resolve(__dirname, '..', '..');
+/** The folder above out/ (apps/ide), whose node_modules hold the shipped server; the bundle may be a chunk deeper in out/ (#543). */
+const IDE_ROOT = bundleAppDir(__dirname);
 
 function isExecutableFile(file: string): Promise<boolean> {
     return fs.promises.stat(file).then(
