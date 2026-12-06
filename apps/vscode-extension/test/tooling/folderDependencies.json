@@ -39,13 +39,21 @@
       "features/collaboration",
       "features/examples",
       "features/learn-more",
+      "features/metrics-in-editor",
       "features/python-env",
       "features/servers",
       "features/visualization-settings",
       "features/visualize-data",
       "platform"
     ],
+    "core/agent-board": [],
     "core/agent-flow": [],
+    "core/agent-review": [],
+    "core/agent-transcript": [],
+    "core/agent-prompts": [
+      "core/metrics"
+    ],
+    "core/claude-sessions": [],
     "core/analysis": [
       "core/charts",
       "core/history",
@@ -117,6 +125,9 @@
     ],
     "features/ai-agents": [
       "core/agent-flow",
+      "core/claude-sessions",
+      "core/agent-prompts",
+      "core/metrics",
       "platform"
     ],
     "features/analysis": [

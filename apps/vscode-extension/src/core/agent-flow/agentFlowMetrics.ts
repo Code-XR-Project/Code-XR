@@ -71,7 +71,7 @@ function markFiles(paths: string[], indexByPath: Map<string, number>, mark: (ind
     }
 }
 
-function touchFile(state: TouchState, step: MutableStep, index: number): void {
+function touchFile(state: TouchState, step: MutableStep, index: number, removes: ReadonlySet<number>): void {
     const file = state.files[index];
     if (step.kind === 'read') {
         file.touches.reads += 1;
@@ -79,7 +79,8 @@ function touchFile(state: TouchState, step: MutableStep, index: number): void {
         state.readSoFar.add(index);
     } else if (step.kind === 'write') {
         file.touches.writes += 1;
-        if (!state.readSoFar.has(index) && !file.created) { state.writtenBeforeRead.add(index); }
+        // Creating, deleting or moving a file is not editing what it says: never blind.
+        if (!state.readSoFar.has(index) && !file.created && !removes.has(index)) { state.writtenBeforeRead.add(index); }
     } else if (step.kind === 'search') {
         file.touches.searches += 1;
     } else {
@@ -106,9 +107,11 @@ function recordHop(state: TouchState, step: MutableStep): void {
 function foldStepTouches(state: TouchState, step: MutableStep, indexByPath: Map<string, number>): void {
     markFiles(step.createdPaths, indexByPath, (index) => { state.files[index].created = true; });
     const set = state.turnFiles.get(step.turn) ?? new Set<number>();
+    const removes = new Set<number>();
+    markFiles(step.deletedPaths, indexByPath, (index) => { removes.add(index); });
     for (const index of step.files) {
         set.add(index);
-        touchFile(state, step, index);
+        touchFile(state, step, index, removes);
     }
     markFiles(step.deletedPaths, indexByPath, (index) => { state.files[index].deleted = true; });
     state.turnFiles.set(step.turn, set);

@@ -204,3 +204,85 @@ test('the service asks for every function once, then only for what the agent wro
     service.dispose();
     fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('a refresh replaces only the functions the provider answered for (#465)', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-floors-'));
+    const staticRoot = path.join(root, '.static');
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    fs.mkdirSync(staticRoot);
+    fs.writeFileSync(path.join(staticRoot, 'data.json'), JSON.stringify([{ relativePath: 'src/a.ts', codeLines: 10 }, { relativePath: 'src/b.ts', codeLines: 10 }]));
+    const service = new AgentFlowService({
+        root, staticRoot, throttleMs: 1,
+        // The whole folder once; after that, b.ts cannot be read (held open, past the cap): no answer for it.
+        functions: async (paths) => (paths
+            ? [{ path: 'src/a.ts', functions: [fn('one', 1, 4)] }]
+            : [{ path: 'src/a.ts', functions: [fn('one', 1, 4)] }, { path: 'src/b.ts', functions: [fn('beta', 1, 3), fn('gamma', 5, 8)] }]),
+    });
+    const { PushAgentTraceSource } = out('agentTraceSources.js');
+    const source = new PushAgentTraceSource('push', 'fixture', 'Test', 'L');
+    service.openSource(source);
+    await service.functionsSettled();
+    source.push([{ type: 'step', at: 5, id: 'w', kind: 'write', status: 'done', locations: [{ path: path.join(root, 'src/a.ts') }, { path: path.join(root, 'src/b.ts') }] }]);
+    service.rebuildNow();
+    service.requestRefresh();
+    await service.functionsSettled();
+    const dataset = service.rebuildNow();
+    const b = dataset.files.find((file) => file.path === 'src/b.ts');
+    assert.deepEqual(b.floors.map((floor) => floor.name), ['beta', 'gamma'], 'an unanswered file keeps its floors');
+    service.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a session opened while a functions read runs still gets its whole-folder read (#465)', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-floors-'));
+    const staticRoot = path.join(root, '.static');
+    fs.mkdirSync(staticRoot);
+    fs.writeFileSync(path.join(staticRoot, 'data.json'), JSON.stringify([{ relativePath: 'src/a.ts', codeLines: 10 }]));
+    let release;
+    const asks = [];
+    const service = new AgentFlowService({
+        root, staticRoot, throttleMs: 1,
+        functions: (paths) => {
+            asks.push(paths);
+            if (asks.length === 1) { return new Promise((resolve) => { release = () => resolve([]); }); }
+            return Promise.resolve([{ path: 'src/a.ts', functions: [fn('one', 1, 4)] }]);
+        },
+    });
+    const { PushAgentTraceSource } = out('agentTraceSources.js');
+    service.openSource(new PushAgentTraceSource('first', 'fixture', 'Test', 'L'));
+    service.openSource(new PushAgentTraceSource('second', 'fixture', 'Test', 'L'));
+    release();
+    await service.functionsSettled();
+    await service.functionsSettled();
+    assert.deepEqual(asks, [null, null], 'the second session reads the folder too');
+    const dataset = service.rebuildNow();
+    assert.deepEqual(dataset.files[0].floors.map((floor) => floor.name), ['one']);
+    service.dispose();
+    fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('floors match a path that differs only in case (#465)', () => {
+    const { buildAgentFlowDataset } = out('agentFlowBuilder.js');
+    const { dataset } = buildAgentFlowDataset({
+        root: ROOT, session: session(), events: [], revision: 1, now: 10,
+        baseMetrics: [{ path: 'src/Widget.ts', loc: 20 }],
+        functions: [{ path: 'src/widget.ts', functions: [fn('one', 1, 6), fn('two', 8, 12)] }],
+    });
+    assert.deepEqual(dataset.files[0].floors.map((floor) => floor.name), ['one', 'two']);
+});
+
+test('an analyzer error answers nothing about a file (#465)', () => {
+    const { toFloorFunctions } = require(path.join(projectRoot, 'out', 'core', 'server', 'analysis', 'agentFlowHostWiring.js'));
+    const parsed = toFloorFunctions([
+        { relativePath: 'src/a.ts', status: 'error', functions: [] },
+        { relativePath: 'src/b.ts', status: 'success', functions: [{ functionName: 'b', lineStart: 1, lineEnd: 3 }] },
+    ]);
+    assert.deepEqual(parsed.map((file) => file.path), ['src/b.ts']);
+});
+
+test('a moved file keeps its new path\'s floors even when its old path answers [] (#465)', () => {
+    const files = [file(0, 'src/old.ts'), file(1, 'src/new.ts')];
+    const functions = new Map([['src/old.ts', []], ['src/new.ts', [fn('one', 1, 4), fn('two', 6, 9)]]]);
+    buildFloors(files, [], functions, new Map(), new Map([[0, 1]]));
+    assert.deepEqual(files[0].floors.map((floor) => floor.name), ['one', 'two']);
+});

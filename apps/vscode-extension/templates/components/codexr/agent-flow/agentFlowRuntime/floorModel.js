@@ -19,7 +19,9 @@
         name: String(floor.name || 'function'),
         lineStart: start,
         lineEnd: Math.max(start, Math.floor(toNumber(floor.lineEnd, start))),
-        bornStep: Math.floor(toNumber(floor.bornStep, -1))
+        bornStep: Math.floor(toNumber(floor.bornStep, -1)),
+        // The step that removed the function (it stands before it), or -1.
+        diedStep: floor.diedStep === undefined || floor.diedStep === null ? -1 : Math.floor(toNumber(floor.diedStep, -1))
       };
     });
   }
@@ -68,8 +70,10 @@
 
   /** True when floor `floor` of `file` stands after the step with seq `seq` (-Infinity: before the session). */
   function floorStands(file, floor, seq) {
-    var born = file.floors[floor]?.bornStep;
-    return born === undefined || born < 0 || born <= seq;
+    var entry = file.floors[floor];
+    var born = entry?.bornStep;
+    var standing = born === undefined || born < 0 || born <= seq;
+    return standing && !(entry && entry.diedStep >= 0 && entry.diedStep <= seq);
   }
 
   /** The floor's colour when nothing points at it: its own touches, else the building's colour. */

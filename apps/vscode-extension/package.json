@@ -84,7 +84,7 @@
       },
       {
         "command": "codeXR.collaboration.selectAvatar",
-        "title": "Code-XR: Select Avatar Color"
+        "title": "Code-XR: Choose Avatar"
       },
       {
         "command": "codeXR.collaboration.showAvatarModelInfo",
@@ -373,6 +373,34 @@
         "command": "codeXR.agentFlow.watch",
         "title": "Code-XR: Watch an Agent in XR (Agent Flow)",
         "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
+        "command": "codeXR.claudeSessions.importFromWeb",
+        "title": "Code-XR: Import a Claude Code Chat from claude.ai"
+      },
+      {
+        "command": "codeXR.claudeSessions.continueOnClaudeAi",
+        "title": "Code-XR: Continue a Claude Code Chat on claude.ai (Remote Control)"
+      },
+      {
+        "command": "codeXR.claudeSessions.toggleAutoRemoteControl",
+        "title": "Code-XR: Continue Claude Code Sessions on claude.ai Automatically (On/Off)"
+      },
+      {
+        "command": "codeXR.claudeSessions.continueInTerminal",
+        "title": "Code-XR: Continue a Claude Code Chat in the Terminal"
+      },
+      {
+        "command": "codeXR.agents.askAboutFunction",
+        "title": "Code-XR: Ask Agent About This Function"
+      },
+      {
+        "command": "codeXR.agents.askAboutTopHotspot",
+        "title": "Code-XR: Ask Agent About the Top Hotspot"
+      },
+      {
+        "command": "codeXR.agents.insertLibraryPrompt",
+        "title": "Code-XR: Prompt Library"
       },
       {
         "command": "codeXR.analysis.analyzeProjectXRDeep",
@@ -667,6 +695,11 @@
           "group": "codexr@98"
         },
         {
+          "command": "codeXR.agents.askAboutFunction",
+          "when": "codeXR.metrics.measured && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@96"
+        },
+        {
           "command": "codeXR.analysis.analyzeInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@97"
@@ -709,6 +742,17 @@
           "command": "codeXR.activeServers.removeParticipant",
           "when": "view == codexrTree && viewItem == activeServerParticipantGuest && !codeXR.pythonEnv.uiLocked",
           "group": "activeServerParticipant@1"
+        }
+     ,
+        {
+          "command": "codeXR.claudeSessions.continueOnClaudeAi",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
+          "group": "claudeSession@1"
+        },
+        {
+          "command": "codeXR.claudeSessions.continueInTerminal",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
+          "group": "claudeSession@2"
         }
       ],
       "codeXR.analysis.contextMenu": [

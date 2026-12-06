@@ -48,9 +48,9 @@ emerald, each sub-agent in its own colour. Check each action while it plays:
 
 | What the agent did | What you should see |
 |---|---|
-| Handed a task to a sub-agent (Claude Code's Agent/Task tool) | A beam from the main worker, and a new smaller worker that pops out and works in parallel; when its work ends it flies back and dissolves |
+| Handed a task to a sub-agent (Claude Code's Agent/Task tool) | The main UFO flies to the top of the control tower (front-left corner) and puts on its control outfit (headset and radar dish) with a radar ring round the cab. The hangar beside the tower opens and the sub-agent waits in its bay. On its first step it taxis to its pad, lifts off and works in parallel, joined to the tower by a dashed radio link; when its work ends it flies back, lands and rolls into its bay, and the doors close once nobody is out. See [hangar.md](hangar.md) |
 | Read a file | The worker stands on the roof and sweeps a cyan scanning cone down the facade; the roof stays tinted cyan |
-| Searched (grep, glob, find) | A violet radar ripple on the table, and beacons popping up on the matched buildings |
+| Searched (grep, glob, find) | A violet radar ripple on the table, and beacons popping up on the matched buildings. A `grep -rn` / `rg` / `find` the agent runs in the terminal counts too: its output names the matched files (#457) |
 | Edited a file | Scaffolding and a small crane on the building, orange floors stacking up by the added lines (a red slice drops off for removed lines) |
 | Created a file | A foundation slab and the building rising from the ground inside the scaffold |
 | Deleted a file | The building leans and sinks with a dust puff |
@@ -83,6 +83,11 @@ the session metrics.
      graph of the analysis, so open it once from the dependency mode if the
      toggle shows nothing).
    - Turn rings: one ring per turn around the files it touched.
+   - See-through (on by default): the buildings that stand between you and
+     the one an agent is working on fade to a light outline, so the work stays
+     visible in the middle of the city. Walk round the table: the faded set
+     follows your point of view, and a building fades back in once it no
+     longer hides the work. Details in `see-through.md`.
 5. **Metrics**: turns, reads, writes, searches, runs, read/write ratio,
    revisit rate, blind writes (edits to a file never read first), unverified
    edits (edits with no command run after them), unread dependents, failures,
@@ -149,10 +154,93 @@ Design and data flow: [floors.md](floors.md).
 4. Step to an **Edit** inside an existing function: exactly that floor lights orange; the rest of the building keeps its soft tint.
 5. Step to an **Edit** that adds a new function: its floor is not there before the step; when the step plays it grows in green between its neighbours.
 6. Seek backwards past that step: the new floor disappears again. Seek forwards: it is back.
-7. Rest the pointer on a floor: the card title is the function name, the subtitle its file, lines, floor number and reads/writes.
+7. Rest the pointer on a floor: two cards float above the city, the building card and, beside it on the right, the floor card (function name, floor n of N, lines, reads/writes). See "Legends" below.
 8. Heat and Blast radius toggles: floors only two-tone the building's colour (no per-floor tint) while a view owns the colour.
 9. Live: let the agent add a function while you follow live. After the save is analysed, the new floor is built on the building.
 10. Code-XR IDE: the same with a chat agent ("Watch in XR"). Steps whose tool reports a line light the floor at that line.
+
+## Legends above the city (hover, click to pin)
+
+Design: [legends.md](legends.md). Story #419.
+
+1. Open a session with function floors. Rest the pointer on a building: its card appears **above the tallest building of the city**, never among the roofs, with a thin line down to the roof.
+2. Rest the pointer on a floor: a second card (the function) stands beside the building card, to its right, not on top of it, and the line goes down to that floor.
+3. Click the building (or a floor): the card stays ("Pinned" before the folder path). Move the pointer to other buildings: their cards appear as before, beside the pinned one when they are close, and the pinned card does not move.
+4. Play or seek: the pinned card stays and its numbers follow the playhead. Seek to before the agent edited the file: Writes 0, Delta none and the LOC of the file before the session; seek forward and they grow.
+5. Click the pinned building again: the pin is removed (the hover card takes over while the pointer stays on it). Clicking another building moves the pin there.
+6. The current-step label (file and verb) also floats in that band, with its own line down to the building.
+7. See-through on: hover or pin a building hidden behind others; the buildings in front fade to ghosts while its card is open, and come back when you move away or unpin.
+8. XR headset: the same with the controller ray and trigger.
+9. Code-XR IDE: the same in the scene pane.
+
+## Agents as UFOs
+
+Design: [ufo.md](ufo.md).
+
+1. Open a Claude Code session with subagents in Agent Flow and press Play.
+2. Every agent is a flying saucer in its colour, above the tallest building and below the legends. No agent is hidden behind a building from any side of the table.
+3. When an agent moves to another file it glides at its altitude (no jumps); the trail draws the path in the sky.
+4. Once it stops over a building, a beam lights down onto the roof with a halo ring; on a read the beam is cyan. During a write the building grows inside the beam.
+5. A run sends the UFO over the test tower, beaming on its deck. A rejected permission backs it off with the beam off.
+6. Subagents take off from the hangar beside the control tower, fly a little lower and land back in their bay when they finish (see "Sub-agent hangar" below).
+7. Function floors still light the floor the agent works on.
+8. With reduced motion on, saucers do not spin or bob and the beam is static.
+9. Code-XR IDE: the same with a chat agent ("Watch in XR").
+10. Skins: step through a session and check the UFO's outfit per action (cyan + glasses on a read, violet + magnifier on a search, orange hard hat on an edit and green on a new file, green beacon on a run and red if it fails, orbs while thinking, hourglass while waiting, antennas on a delegate). The rim ring changes with the action; the name tag's stripe keeps the agent's colour. Each leg of the trail has the colour of the action at its end.
+11. Smooth flight on battery: unplug the laptop (or open the scene on a slow machine) and play a session for a minute. The UFO glides between buildings and never jumps from one to the next.
+
+## Sub-agent hangar and the control tower
+
+Design: [hangar.md](hangar.md).
+
+1. Open a Claude Code session where the agent delegates to sub-agents (Agent/Task tool) and step to the delegate.
+2. The main UFO flies to the top of the control tower and wears the control outfit (headset, turning radar dish); a radar ring pulses round the cab.
+3. The hangar doors slide open; each sub-agent waits in its own bay, its bay light amber, no name tag. Saucers never pile up on the main UFO.
+4. Step on: on its first step a sub-agent taxis to its pad, lifts off vertically and flies to its building; its name tag appears and its bay light turns blue.
+5. While it is out, a dashed line in its colour joins it to the tower; each of its steps sends a small ball home along the line.
+6. If the main agent works on its own meanwhile (background sub-agents), it leaves the tower and flies to its work in its action outfit, and it keeps monitoring: a mast with a turning radar dish on the back of its saucer and a radar ring sweeping out from under it; the lines and balls follow its UFO, and the tower card reads "Monitoring N sub-agents on the fly". The kit goes when the last sub-agent is back.
+7. When a sub-agent finishes it flies back, lands on its pad and rolls into its bay; a failed last step leaves the bay light red. The doors close when nobody is out.
+8. Point the hangar: its card lists each sub-agent (in bay, out with its step count, back, failed). Point the tower: runs, last run and how many sub-agents it controls. Click pins either card like a building's.
+9. Rewind and replay over the delegation: at every step the tower, the bays, the doors and the saucers are where they were, whether you jump there or play into it.
+10. With reduced motion, saucers are placed without flying, the doors snap and no balls travel the lines.
+11. In the headset, the hangar and the tower are on the front-left corner of the table, within reach of the controller ray. Code-XR IDE: the same with a chat agent ("Watch in XR").
+
+## Timeline: the city as it was at every step
+
+Design: [timeline.md](timeline.md). The sample session's last turn tidies up:
+it removes `renderBudgetNotice` from `datasetProjection.js`, `git mv`s the
+new test to `dependencyGraphFanTooltip.test.cjs` and `git rm`s
+`livepanel/charts.js`.
+
+1. Open the sample (or a real session where the agent created, moved or
+   deleted files) and seek to the start: files the session created are not
+   there, files it deleted stand.
+2. Press Play. Each change happens in its own step:
+   - a created file rises from a foundation;
+   - a moved file comes down at its old path and rises at the new one;
+   - a deleted file crumbles;
+   - a new function's floor grows;
+   - a deleted function's floor shrinks away.
+3. Seek back to any point: the city is exactly as it was there. Press Next
+   and Previous around a change, and it comes and goes the same way.
+4. In a real Claude Code or Codex session, ask the agent to run `rm`,
+   `git mv` or `cp` on a file, and check that the building follows.
+
+## Refreshes while you watch (#465)
+
+1. Open a live session (Claude Code in the IDE, or a session that is still
+   running) and leave the playhead at its end. Let the agent edit a few
+   files: after every save the scene refreshes. The UFO must stay in the sky
+   the whole time, and the buildings keep their two-tone floors.
+2. Seek to the start and press Play while the agent keeps working: the
+   replay keeps advancing step by step, the UFO never vanishes and never
+   freezes mid-flight.
+3. Ask the agent to add a function at the top of a file that already has
+   several: only the new floor grows. The floors below it do not rebuild.
+4. Switch Rings and Heat on: the turn rings and the red/blue caps show, from
+   any angle.
+5. Open a second session while the first one is still loading: its
+   buildings get their floors too.
 
 ## Floor accordion (the worked building pulled out)
 
@@ -161,10 +249,11 @@ Design and the exploration behind it: [accordion.md](accordion.md).
 1. Open the sample (or any session) and wait for the floors.
 2. Step to a **Read** or **Edit** on one file with functions: within about half a second its floors rise above the neighbouring roofs and spread apart. Four thin lines tie the stack to its plot.
 3. Check the labels: the worked floor's name is orange, its neighbours' names white. In a small file every floor is named.
-4. The agent stands beside the worked floor, not on the roof; the file name card floats just above the stack.
+4. The agent's UFO rises above the opened stack and beams down onto its top; the legends band moves up with it, so cards never cover the stack.
 5. Step to a **command** (test tower) or a multi-file search: the stack folds back into the building.
 6. Step between two different files: the first closes at once and the second opens.
 7. Seek backwards and forwards over an edit: the stack appears already open, without animation.
 8. Reduced motion (or a slow headset): opening and folding snap.
 9. Files without functions (Markdown, JSON) never open.
 10. Code-XR IDE: the same with a chat agent ("Watch in XR").
+

@@ -571,7 +571,9 @@ function fakeExtensionContext(options = {}) {
         asAbsolutePath: (relativePath) => path.join(extensionPath, relativePath),
         cleanup() {
             if (!options.root) {
-                fs.rmSync(storageRoot, { recursive: true, force: true });
+                // A configuration save still settling can add a file while the tree is being
+                // removed (seen on macOS as ENOTEMPTY); rmSync retries that case on its own.
+                fs.rmSync(storageRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
             }
         },
     };

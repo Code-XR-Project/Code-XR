@@ -4,8 +4,8 @@
  * shell commands are classified (cat/sed -n -> read, rg/find -> search) and the
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
-import type { AgentTraceEvent, AgentTraceLocation } from './agentFlowModels';
-import { classifyShellCommand, parseApplyPatch, unwrapShell } from './shellCommandClassifier';
+import type { AgentTraceEvent } from './agentFlowModels';
+import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, unwrapShell } from './shellCommandClassifier';
 
 type Json = Record<string, unknown>;
 
@@ -93,8 +93,22 @@ function patchStep(id: string, at: number, patch: string): StepEvent {
     };
 }
 
+const CALL_KINDS = new Set<string>(['read', 'search', 'write']);
+
+/** A shell call, read as the step it really was: a read, a search, a change to the tree, or a run. */
+function shellStep(id: string, at: number, name: string, command: string): StepEvent {
+    const classified = classifyShellCommand(command);
+    const step: StepEvent = { type: 'step', at, id, kind: classified.kind, tool: name, status: 'running', title: shortTitle(command), command };
+    if (classified.paths.length > 0) { step.locations = classified.paths.map((path) => ({ path })); }
+    if (classified.created?.length) { step.created = classified.created; }
+    if (classified.deleted?.length) { step.deleted = classified.deleted; }
+    return step;
+}
+
 export class CodexRolloutParser {
     private readonly calls = new Map<string, CallKind>();
+    /** A search's command, until its output names the hits. */
+    private readonly searchCommands = new Map<string, string>();
     private turnOpen = false;
     private lastAt = 0;
     public sessionId: string | null = null;
@@ -194,13 +208,24 @@ export class CodexRolloutParser {
             return [];
         }
         this.calls.delete(id);
-        const exitCode = outputExitCode(parseJson(item.output));
+        const parsedOutput = parseJson(item.output);
+        const exitCode = outputExitCode(parsedOutput);
         const failed = exitCode !== undefined ? exitCode !== 0 : /^(error|failed)/i.test(String(item.output ?? ''));
         const step: StepEvent = {
             type: 'step', at, id, kind: stepKind, status: failed ? 'failed' : 'done',
         };
         if (exitCode !== undefined) { step.exitCode = exitCode; }
+        this.addSearchHits(step, id, parsedOutput, item.output);
         return [step];
+    }
+
+    /** A shell search's output names the files it found. */
+    private addSearchHits(step: StepEvent, id: string, parsed: Json | null, raw: unknown): void {
+        const searched = this.searchCommands.get(id);
+        if (searched === undefined) { return; }
+        this.searchCommands.delete(id);
+        const hits = searchHitsFromOutput(searched, str(parsed?.output) ?? str(raw) ?? '');
+        if (hits.length > 0) { step.locations = hits.map((path) => ({ path })); }
     }
 
     private callStep(id: string, name: string, args: Json, at: number): AgentTraceEvent {
@@ -211,15 +236,10 @@ export class CodexRolloutParser {
             return patchStep(id, at, patch);
         }
         if (command) {
-            const classified = classifyShellCommand(command);
-            const locations: AgentTraceLocation[] = classified.paths.map((path) => ({ path }));
-            this.calls.set(id, classified.kind === 'read' || classified.kind === 'search' ? classified.kind : 'execute');
-            return {
-                type: 'step', at, id, kind: classified.kind, tool: name, status: 'running',
-                title: shortTitle(command),
-                command,
-                ...(locations.length > 0 ? { locations } : {}),
-            };
+            const step = shellStep(id, at, name, command);
+            this.calls.set(id, CALL_KINDS.has(step.kind) ? step.kind as CallKind : 'execute');
+            if (step.kind === 'search') { this.searchCommands.set(id, command); }
+            return step;
         }
         this.calls.set(id, 'execute');
         return { type: 'step', at, id, kind: name.startsWith('mcp') ? 'fetch' : 'other', tool: name, status: 'running', title: name };

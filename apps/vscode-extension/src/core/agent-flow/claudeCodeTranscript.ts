@@ -9,7 +9,7 @@
  * first characters of each prompt (the turn label). Pure: no fs.
  */
 import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLineTouch, type AgentTraceLocation } from './agentFlowModels';
-import { classifyShellCommand } from './shellCommandClassifier';
+import { classifyShellCommand, grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
 import { touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
 
 const PROMPT_LABEL_MAX = 160;
@@ -17,6 +17,8 @@ const PROMPT_LABEL_MAX = 160;
 interface ToolUse {
     name: string;
     kind: AgentStepKind;
+    /** The shell command, for a Bash call (its output names a search's hits). */
+    command?: string;
 }
 
 type Json = Record<string, unknown>;
@@ -91,7 +93,9 @@ function blocksOf(message: Json, type: string): Json[] {
 
 /** A search's hits, as the result lists them (at most 200). */
 function searchHits(result: Json): AgentTraceLocation[] {
-    const hits = Array.isArray(result.filenames) ? result.filenames.filter((f): f is string => typeof f === 'string') : [];
+    let hits = Array.isArray(result.filenames) ? result.filenames.filter((f): f is string => typeof f === 'string') : [];
+    // Grep in content mode lists no filenames: its lines name them.
+    if (hits.length === 0 && result.mode === 'content' && typeof result.content === 'string') { hits = grepLinePaths(result.content); }
     return hits.slice(0, 200).map((path) => ({ path }));
 }
 
@@ -109,7 +113,10 @@ function applyExecuteResult(update: StepEvent, result: Json): void {
 /** What a tool_result adds to its step, from the entry's `toolUseResult`. */
 function applyToolResult(update: StepEvent, tool: ToolUse, result: Json): void {
     if (tool.kind === 'search') {
-        const hits = searchHits(result);
+        // Grep/Glob list their hits; a `grep -rn` or `rg` run through Bash prints them.
+        const hits = tool.command
+            ? searchHitsFromOutput(tool.command, String(result.stdout ?? '')).slice(0, 200).map((path) => ({ path }))
+            : searchHits(result);
         if (hits.length > 0) { update.locations = hits; }
     }
     if (tool.name === 'Write' && result.type === 'create' && str(result.filePath)) {
@@ -160,6 +167,8 @@ interface ToolCallShape {
     locations: AgentTraceLocation[];
     title: string;
     command?: string;
+    created?: string[];
+    deleted?: string[];
 }
 
 /** A shell command: its own label, and a read or search verb when it is one. */
@@ -169,6 +178,8 @@ function applyCommand(shape: ToolCallShape, command: string): void {
     if (classified.kind !== 'execute') {
         shape.kind = classified.kind;
         for (const path of classified.paths) { shape.locations.push({ path }); }
+        if (classified.created?.length) { shape.created = classified.created; }
+        if (classified.deleted?.length) { shape.deleted = classified.deleted; }
     }
     shape.title = command.length > 80 ? `${command.slice(0, 77)}...` : command;
 }
@@ -360,9 +371,9 @@ export class ClaudeCodeTranscriptParser {
     }
 
     private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): AgentTraceEvent {
-        const { kind, locations, title, command } = toolCallShape(name, input);
+        const { kind, locations, title, command, created, deleted } = toolCallShape(name, input);
         const { added, removed } = editLineCounts(name, input);
-        this.tools.set(id, { name, kind });
+        this.tools.set(id, { name, kind, command });
         const step: StepEvent = {
             type: 'step', at, id, kind, tool: name, title, status: 'running', subagent,
         };
@@ -372,6 +383,8 @@ export class ClaudeCodeTranscriptParser {
         }
         if (locations.length > 0) { step.locations = locations; }
         if (command) { step.command = command; }
+        if (created) { step.created = created; }
+        if (deleted) { step.deleted = deleted; }
         if (added !== undefined) { step.added = added; }
         if (removed !== undefined) { step.removed = removed; }
         return step;

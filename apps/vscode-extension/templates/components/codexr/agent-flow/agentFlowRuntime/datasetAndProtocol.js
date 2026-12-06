@@ -193,16 +193,33 @@
     state.dataset = dataset;
     playback.setLive(!!dataset.session.live);
     if (!state.active || !ensureRoot()) { return true; }
+    var crewKept = false;
     if (plan.rebuild || !view) {
       disposeCurrentView();
       view = createView(refs.root, dataset);
     } else {
-      refreshViewDataset(dataset);
+      crewKept = refreshViewDataset(dataset);
     }
     showHint(dataset.steps.length ? '' : 'Waiting for the agent', dataset.steps.length ? '' : 'The session has no steps yet: they appear here as the agent works.', false);
     if (!plan.rebuild && before.playing && plan.animateFrom === null) {
-      // A replay in progress keeps playing; only the timeline grew.
-      updateTimelineLectern(view, view.cityState || stateAt(dataset, before.index, view.timeline));
+      // A replay in progress (or a live session waiting at its end) keeps
+      // playing; only the timeline grew or the data got fresher.
+      if (!crewKept || !view.cityState) {
+        // Rebuilt workers must be placed again, or every UFO stays gone and a
+        // hop that died with its worker holds the transport forever (#465).
+        renderAt(Math.min(before.index, view.timeline.count - 1), { animate: false });
+        return true;
+      }
+      if (!state.playback.getState().hopBusy) {
+        // Nothing in flight: the fresher data (heights after a re-analysis,
+        // overlays, pinned cards) is drawn now, not at the agent's next step (#465).
+        applyHeights(view, view.cityState, false);
+        updateOverlays(view, view.cityState);
+        syncSite(view, view.cityState, view.workerInfo || workersAt(view.timeline, view.cityState.stepIndex));
+        updateFloatingLabel(view, view.cityState);
+        refreshLegends(view);
+      }
+      updateTimelineLectern(view, view.cityState);
       renderPanel();
       return true;
     }

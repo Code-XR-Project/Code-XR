@@ -23,7 +23,7 @@ in the project files, `agent-flow/accordion/` (`screenshots/` the prototype,
 | Compact floors (no accordion) | Floors stacked inside the building box | Floors are ~4 cm tall: a label per floor does not fit, the lit floor is visible but its name is not. Half the building is hidden by its neighbours. |
 | In-place accordion | Gaps open between floors, the stack grows from the building's own foot | Names fit, but the lower floors (often the ones being worked on) stay behind the neighbouring buildings. |
 | Focus-only accordion | Gaps open only around the active floor | Barely distinguishable from compact floors; still occluded. Discarded. |
-| **Extracted accordion** | The stack lifts above the neighbours' roof line, then opens | Every floor visible and named, the worker stands beside the floor it edits, and the tall stack points at "where the agent is" from the overview. |
+| **Extracted accordion** | The stack lifts above the neighbours' roof line, then opens | Every floor visible and named, the worker hovers above the stack and beams down onto it, and the tall stack points at "where the agent is" from the overview. |
 
 ## Verdict: it helps, in the extracted form
 
@@ -43,7 +43,7 @@ Costs, and how the implementation contains them:
   while the agent works on it, the four corner lines (the "bellows") keep it
   tied to its own plot, and it folds back as soon as the agent moves on.
 - A file with many functions would become a mast. The opened stack is capped
-  at 0.85 m (the building's own height plus every gap) and the lift at 0.6 m.
+  at 0.65 m (the building's own height plus every gap) and the lift at 0.3 m.
   When the floors must share that span, the gaps round the worked floors get
   six times the share of the rest, so the stack opens like a fan where the
   agent works, and only the worked floors and two neighbours each side keep
@@ -61,10 +61,12 @@ Costs, and how the implementation contains them:
   (650 ms, ease in-out). A step that opens nothing folds it (450 ms).
 - Seeking, a static redraw and reduced motion snap, no tween.
 - Lift: the bottom floor clears the highest roof within 0.6 m by 6 cm (at most
-  0.6 m of lift); no lift when nothing around is taller than the building's
+  0.3 m of lift); no lift when nothing around is taller than the building's
   foot.
-- The worker stands beside its first worked floor (current step only: past
-  steps keep their roof spots so the trail does not move).
+- The worker (the UFO) keeps cruising above the skyline: while the stack is
+  open the sky layers are pushed up by `v.skyExtra` (stack top minus skyline),
+  so the UFO lane and the legends band clear the opened stack, and the beam
+  ends on the stack's top instead of the folded roof.
 - The floating file label sits just above the opened stack.
 - The scaffold and roof tint of the folded building are hidden while its
   floors are out, and the read cone and stacked write slabs are not drawn on
@@ -80,7 +82,8 @@ Costs, and how the implementation contains them:
 - City contract used: `getFloorRects(i)` (visible floors, folded, bottom to
   top), `setFloorOffsets(i, offsets|null)` (indexed by floor index),
   `setScaffoldVisible(i, bool)`, `setRoofVisible(i, bool)`.
-- Hooks: `viewController.renderAt` / `tickView`, `constructionSite.spotForStep`
-  and its read/write props, `sceneOverlays.updateFloatingLabel`.
+- Hooks: `viewController.renderAt` / `tickView`, `constructionSite.tickBeam`
+  (`accordionTop`) and its read/write props (`accordionOwns`), `skyLayers`
+  (`v.skyExtra`), `sceneOverlays.updateFloatingLabel`.
 - Tests: `test/analysis/agentFlowRuntime.test.cjs` (target, layout, labels) and
   the harness (`test/runners/run-agent-flow-harness.cjs`, accordion shots).

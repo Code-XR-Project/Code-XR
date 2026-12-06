@@ -50,14 +50,14 @@ export class CollaborationItemFactory {
                 + 'While anonymous, each room assigns you a Star Wars alias on connect.',
             ),
             new CollaborationTreeItem(
-                'Avatar Color',
+                'Avatar',
                 'avatar',
                 avatar ? avatar.label : 'Automatic',
-                { command: 'codeXR.collaboration.selectAvatar', title: 'Change avatar color' },
+                { command: 'codeXR.collaboration.selectAvatar', title: 'Choose avatar' },
                 new vscode.ThemeIcon('symbol-color', new vscode.ThemeColor('charts.foreground')),
                 avatar
-                    ? `${avatar.label}: ${avatar.color}`
-                    : 'Each room gives you a colour nobody else there is using.',
+                    ? `${avatar.label}: ${avatar.color}. Click to see the avatars and choose another.`
+                    : 'Each room gives you a colour nobody else there is using. Click to see the avatars and choose one.',
             ),
             new CollaborationTreeItem(
                 '3D Model',

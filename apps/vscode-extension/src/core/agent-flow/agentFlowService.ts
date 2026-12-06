@@ -247,9 +247,17 @@ export class AgentFlowService {
         const provider = this.options.functions;
         this.functionsRun = provider(paths).then((entries) => {
             if (this.source !== source || this.disposed) { return; }
+            // Only what the provider answered for is replaced: a file it could not
+            // read (or left past its cap) keeps its previous floors (#465).
             if (paths === null) { this.functions = new Map(); }
-            for (const path of paths ?? []) { this.functions.delete(path); }
-            for (const entry of entries) { this.functions.set(entry.path.replace(/\\/g, '/'), entry); }
+            for (const entry of entries) {
+                const key = entry.path.replace(/\\/g, '/');
+                // One entry per file whatever the spelling: a stale [] under another case would win the lookup.
+                for (const known of [...this.functions.keys()]) {
+                    if (known !== key && known.toLowerCase() === key.toLowerCase()) { this.functions.delete(known); }
+                }
+                this.functions.set(key, entry);
+            }
             this.schedule();
         }, () => {
             // No floors is a valid scene: the buildings stay single blocks.
@@ -259,8 +267,10 @@ export class AgentFlowService {
             const queued = this.functionsQueued;
             this.functionsAll = false;
             this.functionsQueued = null;
-            if (this.source !== source || this.disposed) { return; }
-            if (all) { this.requestFunctions(null); } else if (queued?.size) { this.requestFunctions([...queued]); }
+            if (!this.source || this.disposed) { return; }
+            // A session opened while this run was in flight queued its whole-folder
+            // read: it runs now, for the session that is open (#465).
+            if (all) { this.requestFunctions(null); } else if (queued?.size && this.source === source) { this.requestFunctions([...queued]); }
         });
     }
 

@@ -8,6 +8,9 @@ import { getPythonEnvCommandRegistrations } from '../../features/python-env/comm
 import { getVisualizationSettingsCommandRegistrations } from '../../features/visualization-settings/commands/visualizationSettingsCommandRegistrations';
 import { getLearnMoreCommandRegistrations } from '../../features/learn-more/commands/learnMoreCommandRegistrations';
 import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/commands/agentFlowCommands';
+import { getClaudeSessionCommandRegistrations } from '../../features/ai-agents/commands/claudeSessionCommands';
+import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
+import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -51,6 +54,9 @@ export function registerAllCommands(
         ...getCollaborationCommandRegistrations(context, treeDataProvider),
         ...getLearnMoreCommandRegistrations(context),
         ...getAgentFlowCommandRegistrations(),
+        ...getClaudeSessionCommandRegistrations(),
+        // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
+        ...getAskAgentCommandRegistrations(currentFunctionMetrics),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

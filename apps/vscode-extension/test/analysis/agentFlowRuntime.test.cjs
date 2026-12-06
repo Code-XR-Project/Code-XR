@@ -117,10 +117,10 @@ test('normalizeDataset rejects non-datasets and drops step file indexes that poi
 });
 
 test('buildTimeline orders the steps, marks turn boundaries, failures and per-step targets', () => {
-    assert.equal(timeline.count, 29);
-    assert.equal(timeline.turns.length, 3);
-    assert.deepEqual(plain(timeline.turnStarts), [0, 14, 24]);
-    assert.deepEqual(plain(timeline.turns.map((turn) => [turn.start, turn.end, turn.label])), [[0, 13, 'T1'], [14, 23, 'T2'], [24, 28, 'T3']]);
+    assert.equal(timeline.count, 33);
+    assert.equal(timeline.turns.length, 4);
+    assert.deepEqual(plain(timeline.turnStarts), [0, 14, 24, 29]);
+    assert.deepEqual(plain(timeline.turns.map((turn) => [turn.start, turn.end, turn.label])), [[0, 13, 'T1'], [14, 23, 'T2'], [24, 28, 'T3'], [29, 32, 'T4']]);
     assert.deepEqual(
         plain(timeline.turns[1].counts),
         { read: 3, search: 0, write: 4, execute: 2, other: 1, failed: 1 },
@@ -156,8 +156,27 @@ test('stateAt is idempotent: a seek is a recomputation, not an undo log', () => 
     // The timeline is optional: stateAt builds it when absent.
     assert.deepEqual(JSON.parse(JSON.stringify(api.stateAt(clone(sample), 8))), JSON.parse(JSON.stringify(direct)));
     const clamped = api.stateAt(dataset, 999, timeline);
-    assert.equal(clamped.stepIndex, 28);
+    assert.equal(clamped.stepIndex, 32);
     assert.equal(api.stateAt(dataset, -5, timeline).stepIndex, -1);
+});
+
+test('history: lines of code and touches at the playhead, not the end state (legends)', () => {
+    const edited = dataset.files[EDITED];
+    const created = dataset.files[CREATED];
+    const before = api.stateAt(dataset, -1, timeline);
+    assert.equal(before.files[EDITED].loc, before.files[EDITED].baseLoc);
+    assert.equal(before.files[EDITED].loc, edited.loc - edited.delta.codeLines, 'the pre-session size');
+    assert.equal(before.files[EDITED].touches.writes, 0);
+    assert.equal(before.files[CREATED].loc, 0, 'a created file has no lines before it is written');
+    const end = api.stateAt(dataset, 999, timeline);
+    assert.equal(end.files[EDITED].loc, edited.loc, 'the analysed size at the end');
+    // The sample writes the created file at step 18 and again at step 30, where it is moved away:
+    // its lines grow with its writes and reach the whole delta at the last one.
+    const firstWrite = api.stateAt(dataset, 18, timeline).files[CREATED].loc;
+    assert.ok(firstWrite > 0 && firstWrite <= created.delta.codeLines, 'lines once written');
+    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, created.delta.codeLines);
+    const midway = api.stateAt(dataset, 10, timeline).files[EDITED];
+    assert.ok(midway.touches.reads <= end.files[EDITED].touches.reads && midway.touches.writes < end.files[EDITED].touches.writes, 'fewer actions earlier in the chat');
 });
 
 test('heights: created files rise from nothing, edited files grow from their pre-session size', () => {
@@ -197,7 +216,7 @@ test('heat categories and colours follow what happened so far', () => {
 test('actors: workers get lanes, spawn at their delegate step and work in parallel', () => {
     assert.equal(timeline.actors.length, 3);
     assert.deepEqual(plain(timeline.actors.map((lane) => [lane.kind, lane.spawnIndex, lane.firstIndex, lane.lastIndex])),
-        [['main', -1, 0, 28], ['subagent', 1, 3, 8], ['subagent', 2, 4, 10]]);
+        [['main', -1, 0, 32], ['subagent', 1, 3, 8], ['subagent', 2, 4, 10]]);
     assert.equal(api.actorColor(0), '#10b981');
     assert.equal(api.actorColor(1), api.ACTOR_PALETTE[0]);
     assert.equal(api.actorColor(6), api.ACTOR_PALETTE[0], 'the palette cycles');
@@ -207,11 +226,44 @@ test('actors: workers get lanes, spawn at their delegate step and work in parall
     // Mid-session three workers are busy at once.
     const mid = api.workersAt(timeline, 7);
     assert.deepEqual(plain(mid.map((worker) => [worker.present, worker.active, worker.stepIndex])), [[true, true, 6], [true, true, 5], [true, true, 7]]);
-    // Before its first step a spawned worker is present but idle; before its spawn it is absent.
-    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => [worker.present, worker.active])), [[true, true], [true, false], [true, false]]);
+    // A spawned worker appears with its first step, not with the delegate: until then only the main UFO flies.
+    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => [worker.present, worker.active])), [[true, true], [false, false], [false, false]]);
     assert.equal(api.workersAt(timeline, 0)[1].present, false);
+    // Each subagent pops out on its own first step: one at step 3, the second at step 4.
+    assert.deepEqual(plain(api.workersAt(timeline, 3).map((worker) => worker.present)), [true, true, false]);
+    assert.deepEqual(plain(api.workersAt(timeline, 4).map((worker) => worker.present)), [true, true, true]);
     // A finished subagent leaves the table.
     assert.deepEqual(plain(api.workersAt(timeline, 11).map((worker) => worker.present)), [true, false, false]);
+    // The hangar (#453): a sub-agent waits docked in its bay from its delegate to its first step,
+    // and the main agent controls them from the tower while its latest step is that delegate.
+    assert.deepEqual(plain(timeline.actors.map((lane) => lane.parentActor)), [null, 0, 0]);
+    assert.deepEqual(plain(timeline.hangar), { bays: 2, slots: { 1: { bay: 0, row: 0 }, 2: { bay: 1, row: 0 } } });
+    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => [worker.docked, worker.controlling])), [[false, true], [true, false], [true, false]]);
+    assert.deepEqual(plain(api.workersAt(timeline, 3).map((worker) => [worker.docked, worker.controlling])), [[false, true], [false, false], [true, false]]);
+    assert.equal(api.workersAt(timeline, 6)[0].controlling, false, 'working on its own again: no longer at the tower');
+    // Monitoring on the fly (Adrian, 6-dic): working on while its sub-agents are out, the main agent still watches them.
+    assert.deepEqual(plain(api.workersAt(timeline, 6).map((worker) => worker.monitoring)), [true, false, false], 'the main UFO works and monitors');
+    assert.deepEqual(plain(api.workersAt(timeline, 2).map((worker) => worker.monitoring)), [false, false, false], 'controlling from the tower is not monitoring on the fly');
+    assert.equal(api.workersAt(timeline, 11)[0].monitoring, false, 'nobody out: nothing to monitor');
+    const field = (index) => plain(api.airfieldAt(timeline, api.workersAt(timeline, index)));
+    assert.deepEqual(field(0), { doorsOpen: false, bays: [{ state: 'idle', actor: -1 }, { state: 'idle', actor: -1 }], controller: -1 });
+    assert.deepEqual(field(1).bays.map((bay) => bay.state), ['ready', 'idle']);
+    assert.deepEqual(field(3), { doorsOpen: true, bays: [{ state: 'out', actor: 1 }, { state: 'ready', actor: 2 }], controller: 0 });
+    assert.deepEqual(field(9).bays.map((bay) => bay.state), ['idle', 'out'], 'a sub-agent back in its bay');
+    assert.equal(field(11).doorsOpen, false, 'doors close when nobody is out');
+    // Bays: the most sub-agents out at once, a bay reused once free, queues past four.
+    const lanes = (spans) => spans.map(([from, to], i) => ({ index: i + 1, kind: 'subagent', spawnIndex: from, firstIndex: from, lastIndex: to }));
+    assert.deepEqual(plain(api.hangarPlan(lanes([[0, 3], [4, 6]]))), { bays: 1, slots: { 1: { bay: 0, row: 0 }, 2: { bay: 0, row: 0 } } });
+    const crowd = plain(api.hangarPlan(lanes([[0, 9], [0, 9], [0, 9], [0, 9], [0, 9]])));
+    assert.equal(crowd.bays, 4);
+    assert.deepEqual(crowd.slots[5], { bay: 0, row: 1 });
+    assert.deepEqual(plain(api.hangarPlan([{ index: 0, kind: 'main', firstIndex: 0, lastIndex: 3 }])), { bays: 0, slots: {} });
+    // A failed last step leaves its bay light red until the bay is used again.
+    const failing = clone(sample);
+    const lastOfB = failing.steps.filter((step) => step.actor === 2).at(-1);
+    lastOfB.status = 'failed';
+    const failingTimeline = api.buildTimeline(failing);
+    assert.equal(plain(api.airfieldAt(failingTimeline, api.workersAt(failingTimeline, 11))).bays[1].state, 'failed');
     // A dataset from before multi-agent tracing gets one synthesized main actor.
     const legacy = api.normalizeDataset({ session: { agent: 'Codex' }, files: [{ path: 'a.js', loc: 3 }], steps: [{ seq: 0, kind: 'read', files: [0], actor: 4 }] });
     assert.deepEqual(plain(legacy.actors.map((actor) => [actor.label, actor.kind])), [['Codex', 'main']]);
@@ -252,7 +304,7 @@ test('a deleted file turns into a ghost after its last step', () => {
 
 test('files outside the analysis are detected from the district chain', () => {
     const outside = dataset.files.filter((file) => api.isOutsideFile(file, dataset.districts)).map((file) => file.path);
-    assert.deepEqual(outside.sort(), ['CHANGELOG.md', 'test/analysis/dependencyGraphTooltip.test.cjs']);
+    assert.deepEqual(outside.sort(), ['CHANGELOG.md', 'test/analysis/dependencyGraphFanTooltip.test.cjs', 'test/analysis/dependencyGraphTooltip.test.cjs']);
 });
 
 test('colour encodings: verb hues, turn ramp, delta caps, district tones', () => {
@@ -328,7 +380,11 @@ test('playback: seeking, stepping and turn jumps never animate backwards', () =>
     playback.nextTurn();
     assert.equal(playback.getState().index, 24);
     playback.nextTurn();
-    assert.equal(playback.getState().index, 28, 'past the last turn: the end');
+    assert.equal(playback.getState().index, 29);
+    playback.nextTurn();
+    assert.equal(playback.getState().index, 32, 'past the last turn: the end');
+    playback.previousTurn();
+    assert.equal(playback.getState().index, 29);
     playback.previousTurn();
     assert.equal(playback.getState().index, 24);
     playback.previousTurn();
@@ -336,7 +392,7 @@ test('playback: seeking, stepping and turn jumps never animate backwards', () =>
     playback.seek(0);
     playback.previousTurn();
     assert.equal(playback.getState().index, -1);
-    assert.equal(playback.seek(500), 28, 'clamped');
+    assert.equal(playback.seek(500), 32, 'clamped');
     assert.equal(playback.setSpeed(-3), 1, 'an invalid speed falls back to 1x');
 });
 
@@ -364,17 +420,17 @@ test('playback: follow live waits at the end and animates appended steps', () =>
 
 test('planLiveUpdate: rebuild on a new layout, animate new steps only when following at the end', () => {
     const first = api.planLiveUpdate(null, dataset, -1, { followLive: true });
-    assert.deepEqual(plain(first), { rebuild: true, index: 28, animateFrom: null });
+    assert.deepEqual(plain(first), { rebuild: true, index: 32, animateFrom: null });
     const grown = clone(sample);
     grown.session.live = true;
-    grown.steps.push({ ...grown.steps[3], seq: 29 }, { ...grown.steps[5], seq: 30 });
+    grown.steps.push({ ...grown.steps[3], seq: 33 }, { ...grown.steps[5], seq: 34 });
     const next = api.normalizeDataset(grown);
-    assert.deepEqual(plain(api.planLiveUpdate(dataset, next, 28, { followLive: true })), { rebuild: false, index: 28, animateFrom: 29 });
+    assert.deepEqual(plain(api.planLiveUpdate(dataset, next, 32, { followLive: true })), { rebuild: false, index: 32, animateFrom: 33 });
     assert.deepEqual(plain(api.planLiveUpdate(dataset, next, 7, { followLive: true })), { rebuild: false, index: 7, animateFrom: null });
-    assert.equal(api.planLiveUpdate(dataset, next, 28, { followLive: false }).animateFrom, null);
+    assert.equal(api.planLiveUpdate(dataset, next, 32, { followLive: false }).animateFrom, null);
     const moved = clone(grown);
     moved.files.push({ ...moved.files[0], path: 'src/new.ts', index: moved.files.length });
-    assert.equal(api.planLiveUpdate(dataset, api.normalizeDataset(moved), 28, { followLive: true }).rebuild, true);
+    assert.equal(api.planLiveUpdate(dataset, api.normalizeDataset(moved), 32, { followLive: true }).rebuild, true);
     assert.equal(api.layoutSignature(dataset), api.layoutSignature(api.normalizeDataset(clone(sample))));
     const empty = api.normalizeDataset({ ...clone(sample), steps: [] });
     assert.equal(api.planLiveUpdate(null, empty, -1, {}).index, -1);
@@ -384,13 +440,13 @@ test('panel text: metric rows, step line and verbs are plain ASCII', () => {
     const rows = api.metricsModel(dataset);
     assert.equal(rows.length, 10);
     const byLabel = Object.fromEntries(rows.map((row) => [row.label, row.value]));
-    assert.equal(byLabel.Footprint, '13 files');
-    assert.equal(byLabel['Read / write / search / run'], '13 / 6 / 4 / 3');
-    assert.equal(byLabel['Read/write ratio'], '2.17');
+    assert.equal(byLabel.Footprint, '15 files');
+    assert.equal(byLabel['Read / write / search / run'], '13 / 9 / 4 / 4');
+    assert.equal(byLabel['Read/write ratio'], '1.44');
     assert.equal(byLabel['Revisit rate'], '23%');
     assert.equal(byLabel['Unread dependents'], '1');
-    assert.equal(byLabel['Delta code lines'], '+87');
-    assert.equal(byLabel['Delta complexity'], '+10');
+    assert.equal(byLabel['Delta code lines'], '-227', 'the tidy-up turn deletes livepanel/charts.js');
+    assert.equal(byLabel['Delta complexity'], '-44');
     rows.forEach((row) => assert.match(row.label + row.value, /^[\x20-\x7e]*$/));
     assert.equal(api.stepLine(timeline, 15), 'Turn 2: Edit tooltipsAndSelection.js');
     assert.equal(api.stepLine(timeline, 20), 'Turn 2: npm run test:unit -- dependencyGraphTooltip (failed)');
@@ -529,9 +585,9 @@ test('accordion: only a read/write/search on one file with two or more floors op
 test('accordion layout lifts the stack over the skyline, spreads it, and caps a long file\'s span', () => {
     const t = loadPure().__testing;
     const A = t.ACCORDION;
-    // 4 floors of a 0.30 m building standing at 0.04, neighbours up to 0.50.
-    const open = t.accordionLayout(4, 0.3, 0.04, 0.5);
-    assert.ok(Math.abs(open.lift - (0.5 + A.clearance - 0.04)) < 1e-9, 'bottom floor clears the roof line');
+    // 4 floors of a 0.30 m building standing at 0.04, neighbours up to 0.20.
+    const open = t.accordionLayout(4, 0.3, 0.04, 0.2);
+    assert.ok(Math.abs(open.lift - (0.2 + A.clearance - 0.04)) < 1e-9, 'bottom floor clears the roof line');
     assert.equal(t.accordionLayout(6, 0.53, 0.04, 2).lift, A.maxLift, 'the lift is capped');
     assert.equal(open.offsets.length, 4);
     assert.equal(open.offsets[0], open.lift);
@@ -542,8 +598,8 @@ test('accordion layout lifts the stack over the skyline, spreads it, and caps a 
     assert.equal(t.accordionLayout(4, 0.8, 0.2, 0.1).lift, 0);
     // 60 functions: the opened span stays within maxSpan, and the gaps
     // round the worked floor (rank 30) open wider than the rest.
-    const long = t.accordionLayout(60, 0.8, 0.04, 0, [30]);
-    assert.ok(0.8 + long.spread <= A.maxSpan + 1e-9);
+    const long = t.accordionLayout(60, 0.5, 0.04, 0, [30]);
+    assert.ok(0.5 + long.spread <= A.maxSpan + 1e-9);
     const gapAt = (layout, j) => layout.offsets[j + 1] - layout.offsets[j];
     assert.ok(gapAt(long, 30) > gapAt(long, 5) * (A.focusWeight - 0.01));
     // A tiny building still gets label room between its floors.
@@ -556,4 +612,52 @@ test('accordion labels: every floor when the pitch is roomy, else the worked flo
     assert.deepEqual(plain(t.accordionLabelSet(5, [2], 0.08)), [0, 1, 2, 3, 4]);
     assert.deepEqual(plain(t.accordionLabelSet(20, [10], 0.02)), [8, 9, 10, 11, 12]);
     assert.deepEqual(plain(t.accordionLabelSet(20, [], 0.02)), []);
+});
+
+test('see-through: the focus is the active workers\' files, minus broad searches, commands and deleted files', () => {
+    const { focusFilesOf } = loadPure().__testing;
+    const cityState = { files: [{}, {}, { deleted: true }, {}, {}, {}], current: { kind: 'read', files: [5] } };
+    const worker = (kind, files, active = true) => ({ active, step: { kind, files } });
+    assert.deepEqual([...focusFilesOf(cityState, [worker('write', [1]), worker('read', [3]), worker('read', [4], false)])], [1, 3]);
+    assert.deepEqual([...focusFilesOf(cityState, [worker('search', [0, 1, 3, 4])])], [5], 'a broad search reveals nothing; the current step is the fallback');
+    assert.deepEqual([...focusFilesOf(cityState, [worker('search', [0, 1])])], [0, 1], 'a narrow search does');
+    assert.deepEqual([...focusFilesOf(cityState, [worker('write', [2, 1])])], [1], 'a deleted file is no focus');
+    assert.deepEqual([...focusFilesOf({ files: [], current: { kind: 'execute', files: [] } }, [])], []);
+});
+
+test('see-through: a pinned or hovered legend\'s building joins the focus ahead of the agent\'s', () => {
+    const { legendFocusFiles, mergeFocus } = loadPure().__testing;
+    const cityState = { files: [{}, {}, { deleted: true }, {}] };
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 3, floor: -1 }, hoverFile: 1, cityState })], [3, 1]);
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 1, floor: 0 }, hoverFile: 1, cityState })], [1], 'no repeats');
+    assert.deepEqual([...legendFocusFiles({ pin: null, hoverFile: -1, cityState })], []);
+    assert.deepEqual([...legendFocusFiles({ pin: { file: 2, floor: -1 }, hoverFile: -1, cityState })], [], 'a deleted building has nothing to show');
+    assert.deepEqual([...mergeFocus([3, 1], [1, 0, 4, 5, 6, 7])], [3, 1, 0, 4, 5, 6], 'legend first, agent after, within the cap');
+});
+
+test('see-through: only the buildings on a sight line to the focus fade', () => {
+    const { occludersOf, segmentHitsBox } = loadPure().__testing;
+    const box = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 1, z: 1 } };
+    assert.equal(segmentHitsBox({ x: -3, y: 0.5, z: 0 }, { x: 3, y: 0.5, z: 0 }, box), true);
+    assert.equal(segmentHitsBox({ x: -3, y: 2, z: 0 }, { x: 3, y: 2, z: 0 }, box), false, 'passes over the roof');
+    assert.equal(segmentHitsBox({ x: -3, y: 0.5, z: 0 }, { x: -2, y: 0.5, z: 0 }, box), false, 'stops short');
+
+    const b = (x, z, h) => ({ x, z, w: 0.2, d: 0.2, y0: 0, h });
+    // A row along +z: the focus at the back (0), then a tall block (1), a low
+    // stump (2), a block off to the side (3), and one behind the focus (4).
+    const buildings = [b(0, -1, 0.5), b(0, 0, 0.6), b(0, 0.5, 0.02), b(1.2, 0, 0.6), b(0, -1.6, 0.9)];
+    const eye = { x: 0, y: 0.4, z: 2 };
+    assert.deepEqual([...occludersOf(buildings, [0], eye)], [1], 'only the block in the way fades');
+    assert.deepEqual([...occludersOf(buildings, [0], { x: 0, y: 3, z: 2 })], [], 'from above nothing hides it');
+    assert.deepEqual([...occludersOf(buildings, [], eye)], [], 'no focus, no ghosts');
+    assert.deepEqual([...occludersOf(buildings, [0], null)], [], 'no eye yet, no ghosts');
+    assert.deepEqual([...occludersOf(buildings, [0], { x: 0, y: 0.3, z: 0 })], [], 'the building the eye stands in never fades');
+    assert.deepEqual([...occludersOf(buildings, [0, 1], eye)], [], 'a focus building never fades for another');
+});
+
+test('see-through: transparent is the default look and the toggle starts on', () => {
+    const runtime = loadPure();
+    const { SEE_THROUGH_STYLES, state } = runtime.__testing;
+    assert.equal(state.toggles.seeThrough, true);
+    assert.ok(SEE_THROUGH_STYLES.transparent.alpha < SEE_THROUGH_STYLES.translucent.alpha);
 });

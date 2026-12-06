@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -63,7 +63,38 @@ export function createAgentSessionItem(session: { id: string; label: string; age
         new vscode.ThemeIcon(session.live ? 'debug-start' : 'history'),
         `${session.agent} session, ${age}${session.live ? ' (running)' : ''}. Click to watch it in XR.`,
         session.live ? `${session.agent} - live` : `${session.agent} - ${age}`,
-        'codeXR.aiAgents.agentFlow.session',
+        // #431: Claude Code rows also offer "Continue on claude.ai" and "Continue in terminal".
+        session.id.startsWith('claude-code:') ? 'codeXR.aiAgents.agentFlow.session.claude' : 'codeXR.aiAgents.agentFlow.session',
+    );
+}
+
+/** #431: brings a claude.ai/code session into the workspace (claude --teleport). */
+export function createImportFromWebItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Import a chat from claude.ai',
+        vscode.TreeItemCollapsibleState.None,
+        'claude-import',
+        { command: 'codeXR.claudeSessions.importFromWeb', title: 'Import a chat from claude.ai' },
+        new vscode.ThemeIcon('cloud-download'),
+        'Bring a Claude Code on the web session (claude.ai/code) into this folder with its branch, to continue it here and watch it in XR. Runs claude --teleport in a terminal after you confirm.',
+        'Claude Code',
+        'codeXR.aiAgents.claude.import',
+    );
+}
+
+/** #456: whether every Claude Code session continues on claude.ai on its own; a click toggles it. */
+export function createAutoRemoteControlItem(enabled: boolean): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        enabled ? 'Sessions continue on claude.ai' : 'Continue sessions on claude.ai automatically',
+        vscode.TreeItemCollapsibleState.None,
+        'claude-auto-remote',
+        { command: 'codeXR.claudeSessions.toggleAutoRemoteControl', title: 'Continue sessions on claude.ai automatically' },
+        new vscode.ThemeIcon(enabled ? 'broadcast' : 'circle-slash'),
+        enabled
+            ? 'Every Claude Code session starts with Remote Control (Claude Code\'s own remoteControlAtStartup), so you can open it from claude.ai/code or the Claude mobile app. Click to turn it off.'
+            : 'Turn on Claude Code\'s Remote Control at startup, so every Claude Code session can be opened from claude.ai/code or the Claude mobile app without any action. Asks first.',
+        enabled ? 'On' : 'Off',
+        'codeXR.aiAgents.claude.autoRemote',
     );
 }
 
@@ -78,6 +109,34 @@ export function createNoAgentSessionsItem(): AiAgentsTreeItem {
         'Run Claude Code or Codex in this folder: its sessions appear here and can be watched in XR.',
         undefined,
         'codeXR.aiAgents.agentFlow.empty',
+    );
+}
+
+/** #536: draft a prompt about the most complex measured function (#514). */
+export function createAskTopHotspotItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Ask agent about the top hotspot',
+        vscode.TreeItemCollapsibleState.None,
+        'ask-top-hotspot',
+        { command: 'codeXR.agents.askAboutTopHotspot', title: 'Ask agent about the top hotspot' },
+        new vscode.ThemeIcon('flame'),
+        'Draft a prompt asking an AI agent to refactor, explain or test the most complex function Code-XR measured. It opens in a new editor and is copied to the clipboard; nothing is sent.',
+        'Ask agent',
+        'codeXR.aiAgents.askTopHotspot',
+    );
+}
+
+/** #536: pick a prompt of the prompt library (#528). */
+export function createPromptLibraryItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Prompt library',
+        vscode.TreeItemCollapsibleState.None,
+        'prompt-library',
+        { command: 'codeXR.agents.insertLibraryPrompt', title: 'Prompt library' },
+        new vscode.ThemeIcon('library'),
+        'Pick a built-in prompt or one of the project\'s .codexr/prompts/*.md, filled with the hotspots, selection, problems or diff. It opens in a new editor and is copied to the clipboard; nothing is sent.',
+        'Ask agent',
+        'codeXR.aiAgents.promptLibrary',
     );
 }
 

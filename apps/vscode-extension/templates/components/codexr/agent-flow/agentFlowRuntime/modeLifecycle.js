@@ -65,14 +65,20 @@
     refs.hint = null;
   }
 
+  function prefersReducedMotion() {
+    try { return root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch (error) { return false; }
+  }
+
   function bindRenderBudget() {
     if (state.unsubscribeBudget) { return; }
     var budget = root.CodeXRRenderBudgetRuntime;
     if (!budget?.subscribe) { return; }
     // 'static' is both the low-frame-rate verdict and how prefers-reduced-motion
-    // arrives: no hops, no pulses, the probe jumps (the logo's rule).
+    // arrives. Only reduced motion stops the hops: a UFO that jumps from file
+    // to file because a few frames ran slow loses the story it tells (#420),
+    // and a hop costs one transform per frame.
     state.unsubscribeBudget = budget.subscribe(function (snapshot) {
-      var motion = !snapshot || snapshot.quality !== 'static';
+      var motion = !(snapshot && snapshot.quality === 'static' && prefersReducedMotion());
       if (motion === state.motion) { return; }
       state.motion = motion;
       if (!motion && view?.cityState) {
@@ -125,7 +131,12 @@
   function restoreState(activation) {
     var saved = activation?.savedState;
     if (!saved || typeof saved !== 'object') { return; }
-    if (saved.toggles) { Object.keys(state.toggles).forEach(function (key) { state.toggles[key] = !!saved.toggles[key]; }); }
+    if (saved.toggles) {
+      Object.keys(state.toggles).forEach(function (key) {
+        // A toggle newer than the saved state keeps its default.
+        if (Object.prototype.hasOwnProperty.call(saved.toggles, key)) { state.toggles[key] = !!saved.toggles[key]; }
+      });
+    }
     state.playback?.setSpeed(saved.speed || 1);
     state.playback?.setFollowLive(saved.followLive !== false);
     if (state.dataset && state.dataset.revision === saved.revision) { state.playback?.reset(saved.index); }
@@ -262,6 +273,11 @@
         return { actor: worker.actor, label: worker.lane.label, active: !!info?.active, kind: info?.active ? info.step.kind : null, stepIndex: info ? info.stepIndex : -1 };
       }) : [],
       moving: view ? (view.workers || []).some(function (worker) { return !!worker?.hop; }) || view.city.isAnimating() : false,
+      seeThrough: view ? {
+        style: view.city.getSeeThroughStyle(),
+        focus: (view.seeThrough?.focus || []).slice(),
+        faded: view.city.fadedIndexes()
+      } : null,
       scaffolds: view ? view.city.scaffoldIndexes().length : 0,
       hazards: view ? { blind: view.city.hazardIndexes('blind').length, unread: view.city.hazardIndexes('unread').length, warning: view.city.hazardIndexes('warning').length } : null,
       tower: view?.tower ? view.tower.mode : 'idle',
@@ -305,6 +321,8 @@
     setToggle: setToggle,
     getState: debugSnapshot,
     __testing: {
+      settleView: settleView,
+      sceneSnapshot: sceneSnapshot,
       MODE: MODE,
       COLORS: COLORS,
       ROOT_POSITION: ROOT_POSITION,
@@ -313,6 +331,18 @@
       normalizeDataset: normalizeDataset,
       buildTimeline: buildTimeline,
       workersAt: workersAt,
+      hangarPlan: hangarPlan,
+      airfieldAt: airfieldAt,
+      baySpot: baySpot,
+      padSpot: padSpot,
+      towerDock: towerDock,
+      airfieldSnapshot: function () { return airfieldSnapshot(view); },
+      stationCardModel: stationCardModel,
+      pickFromIntersection: pickFromIntersection,
+      HANGAR: HANGAR,
+      skinFor: skinFor,
+      setWorkerSkin: setWorkerSkin,
+      SKIN_KINDS: SKIN_KINDS,
       actorColor: actorColor,
       ACTOR_PALETTE: ACTOR_PALETTE,
       plateHeightOf: plateHeightOf,
@@ -320,6 +350,12 @@
       accordionTargetAt: accordionTargetAt,
       accordionLayout: accordionLayout,
       accordionLabelSet: accordionLabelSet,
+      focusFilesOf: focusFilesOf,
+      legendFocusFiles: legendFocusFiles,
+      mergeFocus: mergeFocus,
+      occludersOf: occludersOf,
+      segmentHitsBox: segmentHitsBox,
+      SEE_THROUGH_STYLES: SEE_THROUGH_STYLES,
       stateAt: stateAt,
       heightForLoc: heightForLoc,
       isOutsideFile: isOutsideFile,
@@ -350,6 +386,14 @@
       floorStands: floorStands,
       showTooltip: showTooltip,
       tooltipModel: tooltipModel,
+      legendModel: legendModel,
+      editorTargetOf: editorTargetOf,
+      togglePin: togglePin,
+      layoutLegends: layoutLegends,
+      skylineY: skylineY,
+      ufoAltitude: ufoAltitude,
+      legendAltitude: legendAltitude,
+      SKY: SKY,
       getView: function () { return view; }
     },
     destroy: function () {

@@ -4,12 +4,18 @@
 
 #### Added
 
+- **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
+  - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
+  - Right-click a Claude Code session of the workspace: **Continue on claude.ai** (Remote Control, after you confirm) or **Continue in the terminal**.
+  - Remote Control needs a claude.ai sign-in, not an API key. Nothing is shared until you confirm.
+  - **Continue sessions on claude.ai automatically** in the AI Agents section: one switch, after one confirmation, turns on Claude Code's own `remoteControlAtStartup`, so every Claude Code session (VS Code, terminal, Claude Desktop, Code-XR IDE) is reachable from claude.ai/code and the mobile app without any extra step. Off by default.
 - **Agent Flow, the fifth analysis type.** Watch an AI coding agent work on the XR analysis table.
   - The project is a city: folders are plates, files are buildings.
   - Every agent is a worker. Sub-agents get their own worker and work in parallel.
   - Reads scan the building, searches send a radar, edits put up scaffolding and new floors, commands light up a test tower (green or red), permission requests raise a sign.
   - Hazard marks for files edited without being read, and for the files that import an edited file and were never read.
   - Timeline with replay, step by step or by turn, and live follow while the agent works.
+  - See-through: the buildings that hide the one an agent works on fade to an outline, so the work stays visible from wherever you stand. It follows your point of view and can be turned off in the controller.
   - Session metrics: reads, writes, searches, runs, failures, blind writes, unverified edits, code line and complexity deltas.
   - Sources: Claude Code and Codex sessions of the workspace, read locally from their transcripts. Nothing leaves your machine.
   - Open it from the AI Agents section of the sidebar or with **Code-XR: Watch an Agent in XR (Agent Flow)**.
@@ -19,9 +25,30 @@
     - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
+  - Sub-agent hangar: when the agent delegates, its UFO docks on the control tower and coordinates; each sub-agent waits in a hangar beside it, takes off on its first step, stays linked to the tower by a radio line and lands back in its bay when done. The hangar and the tower have their own pinnable cards. In the IDE, Claude Code chats draw their sub-agents too (the Agent call and the tools each sub-agent runs are read from the chat itself). When the main agent keeps working while its sub-agents are out, it flies to its work and monitors them on the fly: a turning radar dish and a radar ring on its UFO, with the radio links following it.
+  - The timeline is time travel: at any step the city shows the project as it was then, and playing forward builds each change.
+    - Files created, deleted, moved or renamed appear and disappear in their step, whatever tool did it: shell commands (`rm`, `git rm`, `mv`, `git mv`, `cp`, `touch`, `> file`, `tee`, `sed -i` and their PowerShell and cmd forms), Codex patches (including moves) and the IDE's agents.
+    - A function the agent deletes keeps its floor until that step, then the floor comes down.
+    - Growth, fades and floors animate when a step plays; before, they finished on the next frame, so a replayed step showed its result already built.
+    - Deleting or moving a file no longer counts as a blind edit.
+  - Legends above the city: the building card, and the function card beside it when you point at a floor, float above the tallest building with a line down to what they describe, so they no longer hide the buildings around them.
+    - Click a building to pin its card; it stays while you look at others and follows the playhead. Click it again to remove it.
+    - The numbers on the cards are those of the moment on the timeline (lines of code, change, reads, writes), not the end of the session.
+    - With See-through on, the buildings in front of a pinned or hovered building fade while its card is open, so it is always in sight.
+    - The label of the current step floats in the same band.
+  - Agents fly UFOs: each agent is a flying saucer in its colour, cruising above the tallest building and below the legends, so it is always in sight.
+    - Buildings are at most 0.55 m tall, so the UFOs fly at the height of a standing viewer's eyes.
+    - It glides from file to file at its altitude; the trail draws the flight path in the sky.
+    - Over the building it works on it lights a tractor beam and a halo on the roof (read colour on a read), following the building while it grows.
+    - Subagents fly a little lower than the main agent, so several UFOs never overlap; they are born from the main UFO and fly back to it when done.
+    - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim ring and its lights change with it; the name tag keeps the agent's colour.
+    - Each leg of the flight path is drawn in the colour of the action the UFO flew there to do.
+    - A search the agent runs in the terminal (`grep -rn`, `rg`, `git grep`, `find`) lights the beacons on the files it found, as the Grep tool does; the pattern is no longer taken for a file (#457).
+    - The UFO keeps flying smoothly when the scene drops to low-performance mode (for example a laptop on battery); only the system's reduced-motion setting turns the flight off. Legends and rings follow a growing building a few times a second instead of every frame.
+  - Steady while the session refreshes: re-analyses, live revisions and function reads never hide the UFOs, flatten the floors or stop a replay. Floors survive edits above them, files the analyzer cannot read for a moment (a file still open on Windows) and paths spelt in another case.
   - Floor accordion: while the agent reads, edits or searches one file, its building is pulled out of the city.
     - The floors lift above the roofs around it and spread apart, so none is hidden behind other buildings.
-    - The worked floors and their neighbours carry the function's name; the agent stands beside the floor it works on.
+    - The worked floors and their neighbours carry the function's name; the agent's UFO rises above the opened stack and beams down onto it.
     - In a file with many functions the gaps round the worked floors open widest, and the opened stack has a height cap.
     - When the agent moves to another file, or runs a command, the floors fold back into the building.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
@@ -47,6 +74,9 @@
   - A field the analyzer does not provide leaves windows or glow off with a warning, never fails the analysis.
   - The preview and pinned cards also list windows and glow.
 - **Code-XR's own city chart.** Agent Flow draws the project with a new chart modeled on BabiaXR's boats layout, so the agents and their work are part of the chart.
+- **Avatar gallery.** **Code-XR: Choose Avatar** opens a gallery of the avatars instead of a list of colour names.
+  - Each card shows the avatar robot in its colour, rendered from the same model and tint the XR room uses, so you see how the others will see you.
+  - Automatic shows as a silhouette: each room still gives you a colour nobody else is using.
 
 #### Changed
 

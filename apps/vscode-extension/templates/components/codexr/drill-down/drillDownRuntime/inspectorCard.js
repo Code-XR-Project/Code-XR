@@ -463,6 +463,33 @@
     return match ? Number(match[1]) : (data ? undefined : null);
   }
 
+  // A click on a building pins Babia's own legend too (its click handler runs
+  // before ours, in the capture phase), and only Babia's X-less second click
+  // unpins it. With legend_scale at 0 that pin is invisible, so closing our
+  // card left it behind unseen; the next time the scale came back (opening
+  // the analysis selector, any other analysis) it floated over the empty
+  // table, a chart-less "trainer.py" box nobody could close. In the cards'
+  // views the card IS the pin: Babia's are dropped as they happen, and
+  // before the scale is ever given back.
+
+  /** Unpins every building and district Babia pinned on `chart`; returns how many. */
+  function dropBabiaPins(chart) {
+    var boats = chart?.components?.['babia-boats'];
+    var interactions = boats?.interactions;
+    if (!boats?.boxes?.forEach || typeof interactions?.drop !== 'function') { return 0; }
+    var pinned = [];
+    boats.boxes.forEach(function (element) { if (element?.alreadyActive) { pinned.push(element); } });
+    pinned.forEach(function (element) { interactions.drop(element); });
+    if (pinned.length && typeof interactions.update === 'function') { interactions.update(); }
+    return pinned.length;
+  }
+
+  function dropAllBabiaPins() {
+    return PICKABLE_CHART_IDS.reduce(function (count, id) {
+      return count + dropBabiaPins(doc()?.getElementById?.(id));
+    }, 0);
+  }
+
   /** Mutes (navigable views) or restores Babia's legends on our charts; returns how many changed. */
   function syncBabiaLegends() {
     var mute = isNavigableMode();
@@ -471,6 +498,8 @@
       var chart = doc()?.getElementById?.(id);
       var scale = boatsLegendScale(chart);
       if (scale === null) { return; }
+      // Pins made while muted were never seen: none may surface either way.
+      if (mute || scale === MUTED_LEGEND_SCALE) { dropBabiaPins(chart); }
       if (mute && scale !== MUTED_LEGEND_SCALE) {
         chart.__codexrLegendScale = scale === undefined ? 1 : scale;
         chart.setAttribute('babia-boats', 'legend_scale', MUTED_LEGEND_SCALE);
@@ -546,6 +575,8 @@
   }
 
   function handleSceneClick(event) {
+    // Babia has already pinned its own (muted) legend for this click.
+    if (isNavigableMode()) { dropAllBabiaPins(); }
     var pick = pickFromEvent(event);
     if (!pick) { return; }
     cancelHover();

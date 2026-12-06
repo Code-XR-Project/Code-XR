@@ -18,6 +18,9 @@
   var FLOOR_BUILD_MS = 900;
   var FLOOR_LIT_CAP = 16;
   var FLOOR_OUTLINE_PAD = 0.006;
+  // Below this summed weight no floor is drawn and the block stands instead: one
+  // threshold for both, or the two draw the same box and fight for a few frames.
+  var FLOOR_TOTAL_EPS = 0.0005;
 
   function floorCountOf(file) { return file?.floors?.length || 0; }
 
@@ -25,8 +28,24 @@
     return !!c.floorStart && floorCountOf(c.files[index]) > 0;
   }
 
-  /** Keys that survive a dataset refresh: a floor is the same floor when path and name match. */
-  function floorKey(file, floor) { return file.path + '#' + floor.name + '#' + floor.lineStart; }
+  /**
+   * True when the floors draw the building: it has floors and at least one
+   * of them has some height. With none standing the block stays, or a
+   * building with height would be drawn by nothing at all (#465).
+   */
+  function drawnByFloors(c, index) {
+    if (!hasFloors(c, index)) { return false; }
+    return floorWeightTotal(c, c.floorStart[index], floorCountOf(c.files[index])) > FLOOR_TOTAL_EPS;
+  }
+
+  /**
+   * Keys that survive a dataset refresh: a floor is the same floor when path,
+   * name and its rank among the file's functions of that name match. Not its
+   * line: an edit above a function moves it down, and a floor keyed on its
+   * line came back as "new" after every re-analysis, rebuilt from nothing
+   * (#465).
+   */
+  function floorKey(file, floor, rank) { return file.path + '#' + floor.name + '#' + (rank || 0); }
 
   function buildFloors(c, previous) {
     var T = three();
@@ -45,17 +64,24 @@
     c.floorRects = {};
     c.floorKeys = {};
     c.files.forEach(function (file, index) {
+      var ranks = {};
       (file.floors || []).forEach(function (floor, k) {
         var slot = c.floorStart[index] + k;
         c.floorOwner[slot] = index;
         c.floorIndex[slot] = k;
-        var key = floorKey(file, floor);
+        var rank = ranks[floor.name] || 0;
+        ranks[floor.name] = rank + 1;
+        var key = floorKey(file, floor, rank);
         c.floorKeys[key] = slot;
-        // A refresh keeps what stood; a floor that is new to this revision starts unbuilt.
-        var kept = previous && previous[key];
-        c.floorWeights[slot] = kept ? kept.weight : (previous ? 0 : 1);
-        c.floorTargets[slot] = kept ? kept.target : (previous ? 0 : 1);
-        if (previous && !kept) { c.floorFresh[slot] = true; }
+        // A refresh keeps what stood (a build cut short lands where it was going); a floor
+        // that is new to a file that already had floors starts unbuilt. A file whose floors
+        // arrive for the first time (the functions are read after the session opens) gets
+        // them standing: they are not new code, the city just learnt about them (#465).
+        var kept = previous && previous.keys[key];
+        var known = !!previous && !!previous.paths[file.path];
+        c.floorWeights[slot] = kept ? kept.target : (known ? 0 : 1);
+        c.floorTargets[slot] = kept ? kept.target : (known ? 0 : 1);
+        if (known && !kept) { c.floorFresh[slot] = true; }
       });
     });
     var geometry = track(c, new T.BoxGeometry(1, 1, 1));
@@ -78,16 +104,18 @@
 
   /** Swaps in a refreshed dataset's floors (same layout), keeping what already stood. */
   function rebuildFloors(c, files) {
-    var previous = {};
+    var previous = { keys: {}, paths: {} };
     if (c.floorStart) {
       Object.keys(c.floorKeys).forEach(function (key) {
         var slot = c.floorKeys[key];
-        previous[key] = { weight: c.floorWeights[slot], target: c.floorTargets[slot] };
+        previous.keys[key] = { weight: c.floorWeights[slot], target: c.floorTargets[slot] };
+        previous.paths[c.files[c.floorOwner[slot]].path] = true;
       });
     }
     if (c.floors) {
       c.buildingsEl.removeObject3D?.('floors');
       c.floors.dispose?.();
+      releaseObject(c, c.floors);
     }
     c.files = files;
     buildFloors(c, previous);
@@ -108,13 +136,14 @@
     if (!count || !c.floors) { return; }
     var start = c.floorStart[index];
     var height = c.heights[index];
-    var hidden = height <= 0.0005 || !!c.demolitions[index];
+    // A ghosted building (see-through) drops its floors: the ghost layer shows its volume.
+    var hidden = height <= 0.0005 || !!c.demolitions[index] || (c.fade && c.fade[index] < FADE_OPAQUE);
     var total = floorWeightTotal(c, start, count);
     var offsets = c.floorOffsets[index] || [];
     var layout = { y: c.baseY[index], w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL, rects: [] };
     for (var f = 0; f < count; f += 1) {
       var weight = Math.max(0, c.floorWeights[start + f]);
-      var floorHeight = !hidden && total > 0 ? height * weight / total : 0;
+      var floorHeight = !hidden && total > FLOOR_TOTAL_EPS ? height * weight / total : 0;
       writeFloor(c, file, start + f, f, floorHeight, Number(offsets[f]) || 0, weight, layout);
     }
     c.floorRects[index] = layout.rects;
@@ -131,6 +160,16 @@
     c.floors.setMatrixAt(slot, c.matrix);
     if (weight >= 0.999) { layout.rects.push({ floor: floor, y0: layout.y, y1: layout.y + floorHeight }); }
     layout.y += floorHeight;
+  }
+
+  /** Writes every building whose floors stood up or came down since the last flush. */
+  function writeDirtyFloorFiles(c) {
+    var files = Object.keys(c.floorDirtyFiles || {});
+    if (!files.length) { return false; }
+    c.floorDirtyFiles = {};
+    files.forEach(function (index) { writeBuildingMatrix(c, Number(index)); });
+    c.buildingsMoved = true;
+    return true;
   }
 
   function markFloorsDirty(c) {
@@ -150,13 +189,17 @@
     var target = standing ? 1 : 0;
     if (c.floorTargets[slot] === target && !c.floorAnims[slot]) { return false; }
     c.floorTargets[slot] = target;
-    if (animate && state.motion && target === 1) {
-      c.floorAnims[slot] = { from: c.floorWeights[slot], to: 1, t: 0, dur: FLOOR_BUILD_MS, file: index };
+    if (animate && state.motion) {
+      // Built: grows from nothing. Removed: shrinks away.
+      c.floorAnims[slot] = { from: c.floorWeights[slot], to: target, t: 0, dur: FLOOR_BUILD_MS, file: index, ease: target === 1 ? easeOutBack : easeOutCubic };
       return true;
     }
     delete c.floorAnims[slot];
     c.floorWeights[slot] = target;
-    writeFloors(c, index);
+    // The block shows or hides with the first and last standing floor; written
+    // once per building at the flush, not once per floor (a seek can flip hundreds).
+    c.floorDirtyFiles = c.floorDirtyFiles || {};
+    c.floorDirtyFiles[index] = true;
     return true;
   }
 
@@ -214,16 +257,18 @@
 
   /** Per-frame: floors being built grow; lit outlines breathe. Returns true while a floor moves. */
   function tickFloors(c, dt, timeMs) {
+    writeDirtyFloorFiles(c);
     var moved = {};
     Object.keys(c.floorAnims || {}).forEach(function (key) {
       var anim = c.floorAnims[key];
       anim.t = Math.min(1, anim.t + dt / anim.dur);
-      c.floorWeights[key] = anim.from + (anim.to - anim.from) * easeOutBack(anim.t);
+      c.floorWeights[key] = Math.max(0, anim.from + (anim.to - anim.from) * (anim.ease || easeOutBack)(anim.t));
       moved[anim.file] = true;
       if (anim.t >= 1) { c.floorWeights[key] = anim.to; delete c.floorAnims[key]; }
     });
     var files = Object.keys(moved);
-    files.forEach(function (index) { writeFloors(c, Number(index)); });
+    files.forEach(function (index) { writeBuildingMatrix(c, Number(index)); });
+    if (files.length || c.buildingsMoved) { c.buildingsMoved = false; markBuildingsDirty(c); }
     if (c.floorsDirty || c.floorColorsDirty) { markFloorsDirty(c); }
     if (c.floorOutlines?.length) {
       positionOutlines(c);
@@ -283,7 +328,8 @@
       if (!v.city.hasFloors(index)) { return; }
       file.floors.forEach(function (floor, k) {
         var stands = floorStands(file, k, seq);
-        var builds = animate && current && current.kind === 'write' && floor.bornStep === current.seq;
+        // A step that builds or removes the function plays it; any other change (a seek) is instant.
+        var builds = animate && current && current.kind === 'write' && (floor.bornStep === current.seq || floor.diedStep === current.seq);
         if (stands && v.city.consumeFresh(index, k)) { builds = true; }
         v.city.setFloorStanding(index, k, stands, builds);
       });
