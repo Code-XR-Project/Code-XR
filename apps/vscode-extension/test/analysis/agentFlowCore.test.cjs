@@ -283,6 +283,18 @@ test('an ACP step carries the agent\'s own tool name, as the transcript does; th
     assert.equal(steps[3].tool, 'edit', 'an agent that names no tool keeps the ACP kind');
 });
 
+test('step titles name files relative to the analysed folder, not by the absolute paths ACP titles carry (#569)', () => {
+    const events = [
+        { type: 'turn-start', at: 1, prompt: 'Edit it' },
+        { type: 'step', at: 2, id: 'w1', kind: 'write', tool: 'Write', title: `Write ${ROOT}/backend/notifications.py`, status: 'running', locations: [{ path: `${ROOT}/backend/notifications.py` }] },
+        { type: 'step', at: 3, id: 'e1', kind: 'write', tool: 'Edit', title: 'Edit', status: 'running', locations: [{ path: `${ROOT}/backend/a.py` }] },
+        { type: 'step', at: 4, id: 'e1', title: `Edit \`${ROOT}/backend/a.py\``, status: 'done' },
+        { type: 'step', at: 5, id: 'r1', kind: 'read', tool: 'Read', title: 'Read /etc/hosts', status: 'done' },
+    ];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session: session(), events, baseMetrics: [{ path: 'backend/a.py', loc: 40 }], revision: 1 });
+    assert.deepEqual(dataset.steps.map((step) => step.title), ['Write backend/notifications.py', 'Edit `backend/a.py`', 'Read /etc/hosts']);
+});
+
 test('a deleted chat leaves the picker with the transcript Claude Code keeps of it, and the scene is told', () => {
     let notified = 0;
     const stop = onLiveAgentTraceSourcesChanged(() => { notified += 1; });
