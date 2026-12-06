@@ -1,12 +1,12 @@
 // #499: evaluated just before Monaco, so the timeline splits Monaco's download and parse from its evaluation.
 import './monacoEvalStart.ts';
 import * as monaco from 'monaco-editor';
-import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import CssWorker from 'monaco-editor/language/css/css.worker?worker';
 import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 import { startupMark, startupMarkOnce } from '../startup/startupMarks.ts';
+import { editorWorkerSlot } from './editorWorkerSlot.ts';
 
 startupMark('monaco-evaluated');
 
@@ -30,7 +30,10 @@ globalThis.MonacoEnvironment = {
             case 'css': case 'scss': case 'less': return timedWorker('css', new CssWorker());
             case 'html': case 'handlebars': case 'razor': return timedWorker('html', new HtmlWorker());
             case 'typescript': case 'javascript': return timedWorker('ts', new TsWorker());
-            default: return timedWorker('editor', new EditorWorker());
+            // O36 (#539): the one started ahead when there is one (editor/editorWorkerSlot.ts).
+            default:
+                startupMarkOnce('worker-requested:editor');
+                return editorWorkerSlot.take();
         }
     },
 };

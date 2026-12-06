@@ -825,3 +825,32 @@ How the start-up moved during the work: b8cae77e (Electron removed) +10 % / +43 
 - #500: macOS editor start-up.
 - The manual test guide (`docs/ide/tauri-test-guide.md`), after which the stories R2-R14 can close.
 - The pull request of `claude/project-thread-urap9o` into `ide`.
+
+## 20. Monaco's editor worker early, and `editor.api` (O36 #539)
+
+State on 6 Dec 2026, after #533 (editor warmed up offscreen at idle, `--open-delay` / `--warm-editor` in the bench). #500's macOS timeline had ~1.4 s between `editor-model-set` and `worker-created:editor`: Monaco creates its editor worker lazily, on the first request of a feature that needs it (links, Unicode highlights, word-based suggestions), shortly after the first model is set, and the worker then fetches and compiles its ~300 KB module graph before it answers.
+
+**What changed.** `editor/earlyWorker.ts` (pure, tested in `test/earlyWorker.test.ts`) holds one worker created ahead; `editor/editorWorkerSlot.ts` wires it to Monaco's `editor.worker` (only Vite's few-line `?worker` constructor, so the entry chunk can import it: +0.8 KB), and `MonacoEnvironment.getWorker` (`editor/monaco.ts`) hands that worker to Monaco on its first request, then creates new ones as before. The worker waits for its first message before it initialises and posts nothing until then, so one created ahead loses nothing. `main.ts` starts it at idle once Monaco's chunks are loaded (before the #533 throwaway editor), and, when a file is opened first, just before the editor group is built. One never handed over is terminated after 5 minutes, Monaco's own idle time for its worker. The CSP is unchanged: the worker is the same bundled file from the app's own origin (`worker-src 'self'`). New marks: `worker-requested:editor` (Monaco asked), beside the existing `worker-created:editor` and `worker-first-message:editor`.
+
+**Measured here** (Linux x64 container, 4 cores, Xvfb, software GL, WebKitGTK 2.52; base = efd17bf3, after = this change; the same release binary with the two `out/` folders through `CODEXR_IDE_OUT`; `scripts/bench.mjs --runs=1 --idle-seconds=1`, a fresh `HOME`, `XDG_*` and `CODEXR_USER_DATA` per run so no profile restores a tab; the builds interleaved, round 0 dropped, medians). "Request to answer" is `worker-requested:editor` (base: `worker-created:editor`, which is the same moment there) to `worker-first-message:editor`.
+
+| | base | after |
+|---|---|---|
+| File clicked as the explorer appears (7 + 7 runs): worker request to answer | 193 ms | 170 ms |
+| same: editor ready (`editorReadyMs`) | 832 ms | 834 ms |
+| same: `readyMs` | 1,262 ms | 1,293 ms |
+| File clicked 1 s after the explorer (`--open-delay=1000`, 6 + 6): worker request to answer | 254 ms (the 1 run of 6 where it answered before the report) | 91 ms |
+| same: click to editor drawn (`editorOpenMs`) | 224 ms | 235 ms |
+| File clicked 3 s after the explorer (`--open-delay=3000`, 6 + 6): worker request to answer | not answered before the report (> ~250 ms) in any run | 46 ms |
+| same: click to editor drawn | 196 ms | 200 ms |
+
+Reading them: the bench's editor step waits for the first drawn line, which never needed the worker, so `editorReadyMs`, `editorOpenMs` and `readyMs` do not move (their differences are inside the ±150 ms run-to-run spread). What moves is when the worker-backed features answer: for a file opened once the page has been idle a moment, the worker is ready and answers in ~50-90 ms instead of the ~200 ms its load took, and on macOS, where that load was the 1.4 s gap, it should go entirely; for a file clicked the instant the explorer appears the gain is small (193 -> 170 ms, bimodal: some runs ~50 ms, others unchanged).
+
+**What did not help, and was reverted.**
+
+- *Starting the worker before Monaco's chunks* (at `editor-requested`, or at idle before `editorModules()`): created ~690 ms ahead, the worker still answered 174 ms after the request (median of 7) and `editor-requested -> editor-modules-loaded` went 343 -> 420 ms. On WebKit the worker's script loads compete with Monaco's chunks on the web process (custom-scheme loads are dispatched through it), so it only overlaps where the page's thread has room: hence after the chunks.
+- *Splitting `editor.api` by leaving out code the standalone editor cannot run*: the WebGPU renderer (`editor/browser/gpu/**` and its view parts, created by `view.js` only when `experimentalGpuAcceleration` is `'on'`) and tree-sitter tokenization (`editor/common/model/tokens/treeSitter/**`, used only for a language the standalone tree-sitter service supports, and it supports none), each import replaced by a throwing stand-in in a `pre` plugin like #518's. The chunk went 2,699 -> 2,601 KB (-3.6 %), but `editor-requested -> editor-modules-loaded` stayed 414 -> 418 ms (7 + 7 runs), below the spread; reverted rather than carry a patch of Monaco's internals for no measured gain. The rest of `editor.api` is the editor itself (options, text model, view parts, cursor, the diff editor the IDE uses in four places, the quick input, list/tree widgets), statically imported by `standaloneEditor.js`; and every contribution still in the `monaco` chunk is reachable from a setting or a key (sticky scroll, folding, colour picker, links, code lens, inlay hints...). What is left to try belongs to macOS CI: whether JavaScriptCore's time is in the parse (bytes) or in evaluating the modules' top levels.
+
+**What CI must show** (`ide-bench.yml` on macOS, best with `--open-delay`): the `worker-created:editor` mark long before `editor-model-set`, and `worker-first-message:editor` shortly after `worker-requested:editor` instead of ~1.4 s after the model is set.
+
+**Verified here.** `npm test` in `apps/ide` passes. One normal smoke run passes on the final build (the `Unhandled rejection: Canceled` page errors it logs are Monaco's cancelled requests and appear the same with the base build).
