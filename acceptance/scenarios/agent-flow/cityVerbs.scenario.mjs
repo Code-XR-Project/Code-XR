@@ -144,6 +144,14 @@ export default {
             assert.ok(after.geometries < before.geometries, `geometries ${before.geometries} -> ${after.geometries}`);
             return { before, after };
         }, issues);
+        // The scene is shared with the other demo scenarios: bring Agent Flow back as it was.
+        await page.evaluate(async (n) => {
+            await window.CodeXRAgentFlowHarness.activate();
+            const until = Date.now() + 20000;
+            while (Date.now() < until && window.CodeXRAgentFlowRuntime.getState().steps !== n) { await new Promise((r) => setTimeout(r, 100)); }
+            window.CodeXRAgentFlowHarness.camera('overview');
+        }, scene.dataset.steps.length);
+        await scene.seek(-1);
 
         const ext = path.join(REPO_ROOT, 'apps/vscode-extension');
         const build = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'compile-tests'], { cwd: ext, encoding: 'utf8' });
