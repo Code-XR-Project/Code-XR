@@ -82,7 +82,11 @@
     (function installAgentFlowHarnessStubs(win) {
       'use strict';
       var NOW = Date.now();
-      var SOURCES = [
+      // The acceptance environment (acceptance/lib/scenePage.mjs) hands its own
+      // session list and dataset in through this object, set before the page loads.
+      var CONFIG = win.CodeXRAgentFlowHarnessConfig || {};
+      var DATASET_URL = CONFIG.datasetUrl || 'agent-flow/sample-dataset.json';
+      var SOURCES = CONFIG.sources || [
         { id: 'sample', kind: 'fixture', agent: 'Claude Code', label: 'Fan-in/fan-out tooltip (sample)', updatedAt: NOW - 4 * 60000, live: false },
         { id: 'ide-live', kind: 'ide-acp', agent: 'Claude Code (IDE)', label: 'Add CSV export to the LivePanel', updatedAt: NOW - 20000, live: true },
         { id: 'codex-1', kind: 'codex', agent: 'Codex', label: 'Refactor the evolution player', updatedAt: NOW - 3 * 3600000, live: false },
@@ -110,7 +114,7 @@
               revision += 1;
               publishEntity({ status: 'loading', revision: revision, datasetUrl: null, sourceId: payload.sourceId, live: false });
               setTimeout(function () {
-                publishEntity({ status: 'ready', revision: revision, datasetUrl: 'agent-flow/sample-dataset.json', sourceId: payload.sourceId, live: false });
+                publishEntity({ status: 'ready', revision: revision, datasetUrl: DATASET_URL, sourceId: payload.sourceId, live: false });
               }, 60);
             } else if (type === 'agent-flow-close') {
               publishEntity({ status: 'idle', revision: revision, datasetUrl: null, sourceId: null, live: false });
@@ -252,7 +256,8 @@
           return win.CodeXRAnalysisModeRuntime.changeAnalysis('agent-flow');
         },
         openSample: function () {
-          return win.CodeXRAgentFlowRuntime.openSource('sample');
+          var config = win.CodeXRAgentFlowHarnessConfig || {};
+          return win.CodeXRAgentFlowRuntime.openSource(config.openSourceId || 'sample');
         },
         /** A newer revision of a LIVE session with three more steps (follow live). */
         liveAppend: function () {

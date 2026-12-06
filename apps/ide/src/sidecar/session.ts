@@ -13,6 +13,7 @@ import { NATIVE_IPC_CHANNELS } from '../shared/nativeChannels.ts';
 import { createNativeTerminalHost, listenToCoreTerminals } from './nativeTerminal.ts';
 import { coreRecentFolders } from './nativeRecent.ts';
 import { listenToCoreWorkspaces, mirrorWorkspacesToCore } from './nativeWorkspace.ts';
+import { guardWindowClose } from '../main/unsavedGuard.ts';
 
 /**
  * The sidecar's session (#482), loaded by index.ts once the window's policy
@@ -59,6 +60,9 @@ function rememberLocale(start: SessionStart, locale: Locale): void {
 
 export async function runSession(start: SessionStart): Promise<void> {
     const { peer, win, isSmoke } = start;
+    // #14 / #534: closing with unsaved editors asks first. Its only caller went with the
+    // old desktop shell (#491), so the Tauri IDE closed at once and lost the edits (#575).
+    guardWindowClose(win);
     // #485: the terminals this side asked the core for (tasks, programs, agents' commands).
     listenToCoreTerminals(peer);
     // #485: the core keeps a copy of each window's folder for the channels it answers.

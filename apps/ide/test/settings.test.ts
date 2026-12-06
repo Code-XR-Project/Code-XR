@@ -8,7 +8,7 @@ import {
 } from '../src/shared/settings.ts';
 import { FOLDER_SETTINGS_PATH, memoryStorage, SettingsService } from '../src/main/settings/settingsService.ts';
 import { Workspace } from '../src/main/workspace/workspace.ts';
-import { matchesFilter, parseControlValue, settingRows, themeChoices } from '../src/renderer/settings/settingsModel.ts';
+import { matchesFilter, parseControlValue, settingErrorReason, settingRows, themeChoices } from '../src/renderer/settings/settingsModel.ts';
 
 describe('settings schema (#18)', () => {
     it('has unique keys and defaults its own validator accepts', () => {
@@ -172,5 +172,16 @@ describe('the colour theme setting (#171)', () => {
         const userRow = settingRows(snapshot, 'user', 'theme').flatMap((group) => group.rows)[0];
         assert.deepEqual([userRow?.value, userRow?.modified, userRow?.readOnly, userRow?.note], ['light', true, false, null]);
         assert.deepEqual(themeChoices('dark').map((choice) => [choice.id, choice.description ?? '']), [['system', ''], ['dark', 'current'], ['light', '']]);
+    });
+});
+
+describe('a refused setting change (#579)', () => {
+    it('shows only the reason, whatever shape the IPC rejection has', () => {
+        const reason = 'editor.fontSize must be a number between 6 and 100';
+        const ipc = new Error(`Error invoking remote method 'codexr:settings:update': Error: ${reason}`);
+        assert.equal(settingErrorReason(ipc), reason);
+        assert.equal(settingErrorReason(String(ipc)), reason);
+        assert.equal(settingErrorReason(new Error(reason)), reason);
+        assert.equal(settingErrorReason(reason), reason);
     });
 });

@@ -244,6 +244,22 @@ export function initialSceneLoad(sceneUrl: string, reported: SceneLoadEvent | nu
     return reported && reported.url === sceneUrl ? sceneLoadView(reported.state) : SCENE_LOADING;
 }
 
+/**
+ * #576: the freshness a scene starts with when the panel shows it. Like its
+ * load (#550), the main process reports the scene's refresh state as soon as
+ * the scene is registered, which with the startup animation on is before the
+ * panel shows it: a status already reported for the same address is kept, or
+ * the chip stayed missing until the first change on disk.
+ */
+export function initialSceneStatus<T extends { readonly url: string }>(sceneUrl: string, reported: T | null): T | null {
+    return reported && reported.url === sceneUrl ? reported : null;
+}
+
+/** #576: the chip is about a scene that is shown; a scene that failed to load says so in its slot and has no "Updated … ago". */
+export function sceneStatusVisible(status: SceneUpdatedEvent | null, load: SceneLoadView): status is SceneUpdatedEvent {
+    return status !== null && load.kind !== 'failed';
+}
+
 /** What the placeholder says; empty once loaded. */
 export function scenePlaceholderText(view: SceneLoadView): string {
     switch (view.kind) {

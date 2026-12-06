@@ -175,6 +175,9 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
     let builder = WebviewBuilder::new(&label, WebviewUrl::External(url))
         // In memory: nothing the scene stores outlives it.
         .incognito(true)
+        // #578: the scene opens beside the workbench, it never takes the keyboard
+        // (Tauri focuses a new webview by default). A click on it still focuses it.
+        .focused(false)
         // CodeXRHostBridge, before the page's own scripts (src/sceneBridge).
         .initialization_script(shell.scene_bridge())
         .on_navigation(move |url| {

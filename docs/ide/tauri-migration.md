@@ -43,8 +43,8 @@ apps/ide/
 
 - **One contract**: `src/shared/api.ts` stays the single source of truth. A contract test checks every channel is served by Rust or routed to the sidecar.
 - **Strangler-fig migration**: first every channel the Rust core does not own yet is forwarded as-is to the sidecar (JSON-RPC over stdio), so the app reaches parity early; then subsystems move to Rust one by one, each with its tests, without the UI noticing.
-- **Node runtime**: the official Node binary per OS ships as a Tauri `externalBin` and replaces `ELECTRON_RUN_AS_NODE` everywhere.
-- **Streams** (terminal output, search results, agent deltas) use `tauri::ipc::Channel`; PDF bytes use `ipc::Response`.
+- **Node runtime**: the official Node binary per OS is checked against its pinned SHA-256, staged as `node/` and shipped as a Tauri resource (not an `externalBin`, see the sidecar section); it replaces `ELECTRON_RUN_AS_NODE` everywhere.
+- **Streams** (terminal output, search results, agent deltas) use `tauri::ipc::Channel`. Binary payloads such as PDF bytes (`workspace.rs` `read_document`) travel as `{"$bytes": base64}` in the JSON answer, not as `ipc::Response`.
 
 ## 5. Known trade-offs (to accept in ADR 0003)
 
