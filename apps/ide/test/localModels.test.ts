@@ -301,4 +301,40 @@ describe('a chat with a local model through the IDE\'s ACP host (#312)', () => {
         assert.equal((await service.get(window, created.id)).configOptions.find((option) => option.id === 'model')?.current, 'llama3.1:8b');
         await service.stopAll();
     });
+
+    it('shows why a local model failed, not "Internal error" (#573)', async () => {
+        const root = path.join(base, 'chat-error', 'project');
+        fs.mkdirSync(root, { recursive: true });
+        const client: ModelClient = {
+            async *stream() {
+                throw new Error('Cannot reach http://127.0.0.1:11434/v1: connection refused.');
+            },
+        };
+        const catalog = new AgentCatalog({ packagesDir: path.join(base, 'chat-error', 'packages'), store: new JsonKeyValueStore(path.join(base, 'chat-error', 'agents.json')), env: { PATH: '' }, platform: process.platform, execPath: process.execPath, builtinProfiles: () => Promise.resolve([]), localAgentScript: path.join(base, 'localAgent.cjs') });
+        const local = await catalog.saveLocal({ name: 'Local Qwen', server: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5-coder:7b' });
+        const window: WindowPort = { id: 1, send: () => undefined, isDestroyed: () => false };
+        const service = new AgentSessionService({
+            catalog,
+            store: new SessionStore(path.join(base, 'chat-error', 'sessions'), { debounceMs: 5 }),
+            decisions: new JsonKeyValueStore(path.join(base, 'chat-error', 'decisions.json')),
+            rootOf: () => root,
+            isTrusted: () => true,
+            readText: (file) => fs.promises.readFile(file, 'utf8'),
+            writeText: (file, content) => fs.promises.writeFile(file, content),
+            openTerminal: () => Promise.reject(new Error('no terminal in tests')),
+            connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(createLocalAgent({ name: 'Local Qwen', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen2.5-coder:7b' }, { client, listModels: async () => ['qwen2.5-coder:7b'] }), handlers),
+            beforePrompt: () => Promise.resolve({ checkpointId: 'cp-1' }),
+            spawnAllowed: true,
+            probeDir: path.join(base, 'chat-error', 'probe'),
+            homeDir: os.homedir(),
+            terminalEnv: { PATH: process.env['PATH'] ?? '' },
+            cancelGraceMs: 2000,
+        });
+        const created = await service.create(window, `acp:${local.id}`);
+        await service.prompt(window, created.id, 'Hello', []).catch(() => undefined);
+        const shown = JSON.stringify(await service.get(window, created.id));
+        assert.match(shown, /connection refused/);
+        assert.doesNotMatch(shown, /Internal error/);
+        await service.stopAll();
+    });
 });

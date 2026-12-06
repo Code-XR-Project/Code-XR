@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { agent, methods, type AgentApp, type AgentContext, type ContentBlock, type McpServer, type SessionConfigOption, type SessionUpdate, type ToolCallContent, type ToolKind } from '@agentclientprotocol/sdk';
+import { agent, methods, RequestError, type AgentApp, type AgentContext, type ContentBlock, type McpServer, type SessionConfigOption, type SessionUpdate, type ToolCallContent, type ToolKind } from '@agentclientprotocol/sdk';
 import { buildSystemPrompt, applyEdit, globToRegExp, intArg, isWorkspaceTool, numberLines, SKIPPED_DIRECTORIES, stringArg, WORKSPACE_TOOL_KINDS, WORKSPACE_TOOLS } from '@codexr/local-models/tools.ts';
 import { runAgentTurn, type ChatMessage, type ModelClient, type ToolCall, type ToolDefinition, type ToolHost, type ToolResult } from '@codexr/local-models/agentLoop.ts';
 import type { LocalServerId } from '@codexr/local-models/servers.ts';
@@ -189,6 +189,19 @@ function modelOption(session: Session): SessionConfigOption {
         currentValue: session.model,
         options: values.map((value) => ({ value, name: value })),
     };
+}
+
+/**
+ * The IDE shows why a request failed ("connection refused", "unknown model"),
+ * not the SDK's generic "Internal error" for a thrown `Error` (#573).
+ */
+async function answer<T>(run: () => T | Promise<T>): Promise<T> {
+    try {
+        return await run();
+    } catch (error) {
+        if (error instanceof RequestError) { throw error; }
+        throw new RequestError(-32603, error instanceof Error ? error.message : String(error));
+    }
 }
 
 /** Builds the ACP agent app. `index.ts` connects it to stdio; tests connect it in process. */
@@ -483,7 +496,7 @@ export function createLocalAgent(config: LocalAgentConfig, deps: LocalAgentDeps)
         .onNotification(methods.agent.session.cancel, ({ params }) => {
             sessions.get(params.sessionId)?.abort?.abort();
         })
-        .onRequest(methods.agent.session.prompt, async ({ params, client: ctx }) => {
+        .onRequest(methods.agent.session.prompt, ({ params, client: ctx }) => answer(async () => {
             const session = requireSession(params.sessionId);
             session.abort?.abort();
             const controller = new AbortController();
@@ -519,5 +532,5 @@ export function createLocalAgent(config: LocalAgentConfig, deps: LocalAgentDeps)
                     session.abort = null;
                 }
             }
-        });
+        }));
 }
