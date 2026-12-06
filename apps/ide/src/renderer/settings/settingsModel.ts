@@ -85,3 +85,14 @@ export function themeChoices(current: ColorTheme): { readonly id: ColorTheme; re
     const labels: Record<ColorTheme, string> = { system: t('theme.system'), dark: t('theme.dark'), light: t('theme.light') };
     return COLOR_THEMES.map((theme) => ({ id: theme, label: labels[theme], ...(theme === current ? { description: t('picker.current') } : {}) }));
 }
+
+/**
+ * #579: the reason a change was refused, as a sentence. An IPC rejection is an
+ * Error whose message is "Error invoking remote method '<channel>': Error:
+ * <reason>"; `String(error)` adds another "Error: " in front, which the strip
+ * used to miss, so the whole plumbing reached the person.
+ */
+export function settingErrorReason(error: unknown): string {
+    const text = error instanceof Error ? error.message : String(error);
+    return text.replace(/^(Error: )?Error invoking remote method '[^']*': (Error: )?/, '');
+}

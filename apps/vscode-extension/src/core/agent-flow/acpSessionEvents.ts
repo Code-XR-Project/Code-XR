@@ -311,7 +311,9 @@ export class AcpSessionEventMapper {
         if (event.toolName) { this.toolNames.set(event.id, event.toolName); }
         if (event.parentToolUseId) { this.owners.set(event.id, event.parentToolUseId); }
         const toolName = this.toolNames.get(event.id);
-        const step = this.toolBody(event, at);
+        // The agent's own tool name (`Bash`, `Grep`, `Edit`) when it gives one, as the
+        // transcript source does; the ACP kind (`execute`, `search`) only as a fallback (#568).
+        const step = this.toolBody(event, at, toolName ?? event.toolKind);
         if (toolName && DELEGATE_TOOLS.has(toolName)) {
             // Claude Code reports its Agent/Task call as a `think` tool: it launches a sub-agent.
             step.kind = 'delegate';
@@ -324,7 +326,7 @@ export class AcpSessionEventMapper {
         return step;
     }
 
-    private toolBody(event: AcpEventOf<'tool'>, at: number): StepEvent {
+    private toolBody(event: AcpEventOf<'tool'>, at: number, stepTool: string | undefined): StepEvent {
         const initialKind = event.toolKind ? acpKindToStep(event.toolKind) : (this.kinds.get(event.id) ?? 'other');
         const locations: AgentTraceLocation[] = (event.locations ?? []).map((loc) => (loc.line ? { path: loc.path, line: loc.line } : { path: loc.path }));
         const content = this.readContent(event, initialKind, locations);
@@ -340,7 +342,7 @@ export class AcpSessionEventMapper {
         const step = toolStep(event.id, kind, at, {
             status: acpStatus(event.status),
             title: event.title,
-            tool: event.toolKind,
+            tool: stepTool,
             locations,
             created: content.created,
             deleted,

@@ -20,7 +20,8 @@ import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
-import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind } from '../../shared/analysisKinds.ts';
+import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind, type OrchestratorArgs } from '../../shared/analysisKinds.ts';
+import { finishedAnalysesOf } from './finishedAnalyses.ts';
 import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneLoadEvent, type SceneLoadState, type SceneShareEvent, type SceneShareState, type SceneUpdatedEvent } from '../../shared/api.ts';
 import type { SceneHighlightResult } from '../../shared/sceneHighlight.ts';
 import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type SceneModeEvent, type SceneModeResult, type SceneModes, type StopAllResult } from '../../shared/codexr.ts';
@@ -395,7 +396,24 @@ export class AnalysisService {
             return { ok: true };
         }
         const args = orchestratorArgs(kind, target.absolute);
-        return this.launch(win, folder, kind, target.absolute, (context) => AnalysisOrchestrator.orchestrateAnalysis(args.targetPath, args.mode, args.targetType, context, args.deep));
+        return this.launch(win, folder, kind, target.absolute, async (context) => {
+            await this.closeFinishedAnalyses(args);
+            await AnalysisOrchestrator.orchestrateAnalysis(args.targetPath, args.mode, args.targetType, context, args.deep);
+        });
+    }
+
+    /**
+     * #576: a finished analysis of the same target makes the core refuse a new
+     * run ("Analysis already complete"), so Run again and "Analyse this
+     * project" with the old server still up never analysed. Asked for a fresh
+     * analysis, the IDE closes the finished one first, as Active analyses does.
+     */
+    private async closeFinishedAnalyses(args: OrchestratorArgs): Promise<void> {
+        for (const sessionId of finishedAnalysesOf(UnifiedSessionRegistry.getInstance(this.context).getAllSessions(), args)) {
+            if (!await this.closeAnalysis(sessionId)) {
+                log.warn(`Could not close the finished analysis ${sessionId} before running it again.`);
+            }
+        }
     }
 
     /** Why an analysis cannot start, or null: nothing is queued and nothing is downloaded from here. */

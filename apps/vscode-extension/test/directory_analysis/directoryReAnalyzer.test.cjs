@@ -84,7 +84,8 @@ test('XR: remove, update and add in one change set, in that order', async () => 
     assert.deepEqual(outcome.written, [
         entry('c.py'),
         entry('b.py', { totalLines: 99 }),
-        entry('d.py', { fresh: true }),
+        // #577: an analysed file is keyed by its path in the analysed folder, not the backend's bare file name
+        entry('d.py', { fresh: true, relativePath: 'd.py' }),
     ]);
     assert.deepEqual(outcome.calls, [
         ['untrack', 'a.py'],

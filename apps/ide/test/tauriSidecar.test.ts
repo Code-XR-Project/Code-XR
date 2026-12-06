@@ -4,6 +4,8 @@ import { decodeValue, encodeArgs, encodeValue } from '../src/shared/jsonCodec.ts
 import { LineSplitter, RpcPeer } from '../src/sidecar/rpc.ts';
 import * as tauriHost from '../src/sidecar/tauriHost.ts';
 import { buildContentSecurityPolicy } from '../src/main/security.ts';
+import { guardWindowClose, reportUnsaved } from '../src/main/unsavedGuard.ts';
+import fs from 'node:fs';
 
 describe('Tauri walking skeleton (#480-#482)', () => {
     it('carries bytes and undefined across JSON both ways', () => {
@@ -59,5 +61,20 @@ describe('Tauri walking skeleton (#480-#482)', () => {
         const tauri = buildContentSecurityPolicy({ extraConnectSources: ['ipc:', 'http://ipc.localhost'] });
         assert.match(tauri, /connect-src 'self' ipc: http:\/\/ipc\.localhost;/);
         assert.equal(tauri.replace(" ipc: http://ipc.localhost", ''), base);
+    });
+
+    it('a Tauri window with unsaved editors is not destroyed on close, and the session installs the guard (#575)', () => {
+        const win = tauriHost.TauriBrowserWindow.adopt('close-guard-test');
+        const destroyed: string[] = [];
+        win.destroy = () => { destroyed.push(win.label); };
+        guardWindowClose(win as never);
+        reportUnsaved(win.webContents as never, 2);
+        win.close();
+        assert.deepEqual(destroyed, [], 'two unsaved editors: the close waits for the prompt');
+        reportUnsaved(win.webContents as never, 0);
+        win.close();
+        assert.deepEqual(destroyed, ['close-guard-test'], 'nothing unsaved: it closes');
+        const session = fs.readFileSync(new URL('../src/sidecar/session.ts', import.meta.url), 'utf8');
+        assert.match(session, /guardWindowClose\(win\)/, 'the sidecar session guards the main window');
     });
 });

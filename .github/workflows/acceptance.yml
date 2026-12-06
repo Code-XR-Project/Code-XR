@@ -1,0 +1,142 @@
+name: Acceptance
+
+# The automated acceptance environment (docs/testing/acceptance-environment.md,
+# epic #561): scenarios that use Code-XR as a person does and keep the
+# evidence (screenshots, checks, a report per issue) as an artifact.
+#
+# - agent-flow layer: on pull requests that touch Agent Flow, the IDE's chat
+#   feed or acceptance/, and on demand. Real demo project, real Python
+#   analysis, the IDE's ACP mapping and core's Agent Flow builder, the shipped
+#   scene runtime in headless Chromium.
+# - ide layer: on demand only (workflow_dispatch, layer=all): builds the Tauri
+#   IDE and drives its window through tauri-driver + WebKitWebDriver.
+#
+# CI never comments on or closes issues; publishing (acceptance/publish.mjs)
+# is a deliberate step taken by a person or an agent after reading the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      layer:
+        description: 'agent-flow, ide or all'
+        required: false
+        default: agent-flow
+  pull_request:
+    branches:
+      - 'v[0-9]*'
+      - ide
+    paths:
+      - '.github/workflows/acceptance.yml'
+      - 'acceptance/**'
+      - 'apps/vscode-extension/src/core/agent-flow/**'
+      - 'apps/vscode-extension/templates/components/codexr/agent-flow/**'
+      - 'apps/vscode-extension/test/manual/agent-flow-harness.html'
+      - 'apps/ide/src/main/agentSessions/agentFlowFeed.ts'
+      - 'apps/ide/src/main/agentSessions/acpMapping.ts'
+      - 'backend/src/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: '1'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+
+jobs:
+  agent-flow:
+    name: agent-flow layer (ubuntu-latest)
+    if: github.event_name == 'pull_request' || inputs.layer == 'agent-flow' || inputs.layer == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Scenarios
+        run: node acceptance/run.mjs --layer agent-flow --out output/acceptance/run
+
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-agent-flow
+          path: output/acceptance/run
+          retention-days: 30
+
+  ide:
+    name: ide layer (ubuntu-latest)
+    if: github.event_name == 'workflow_dispatch' && (inputs.layer == 'ide' || inputs.layer == 'all')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            webkit2gtk-driver xvfb dbus-x11 imagemagick
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/ide/src-tauri
+
+      - name: tauri-driver
+        run: cargo install tauri-driver --locked
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build the IDE
+        run: npm run compile && npm run ide:build
+
+      - name: Scenarios
+        env:
+          CODEXR_ACCEPTANCE_XVFB: '1'
+        run: node acceptance/run.mjs --layer ide --out output/acceptance/run
+
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-ide
+          path: output/acceptance/run
+          retention-days: 30
