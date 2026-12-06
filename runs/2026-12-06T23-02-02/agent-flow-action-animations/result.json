@@ -1,0 +1,127 @@
+{
+  "scenario": {
+    "id": "agent-flow-action-animations",
+    "title": "Agent Flow: a delete crumbles in red without scaffold, a read scans the building, end states match a seek (#594)",
+    "issues": [
+      594
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/actionAnimations.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T23:02:02.408Z",
+  "durationMs": 11791,
+  "error": null,
+  "verdicts": {
+    "594": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The git rm step deletes legacy/isbn.c",
+      "issues": [
+        594
+      ],
+      "status": "pass",
+      "data": {
+        "step": 20,
+        "kind": "write"
+      }
+    },
+    {
+      "name": "While it comes down: no scaffold or crane on it, it takes the removed red and breaks into slabs",
+      "issues": [
+        594
+      ],
+      "status": "pass",
+      "data": {
+        "scaffold": false,
+        "colour": "#f87171",
+        "slabs": 7,
+        "falling": 1
+      }
+    },
+    {
+      "name": "Once it has played nothing is left on the lot, and the city equals a seek straight to the step",
+      "issues": [
+        594
+      ],
+      "status": "pass",
+      "data": {
+        "rubble": [],
+        "height": 0
+      }
+    },
+    {
+      "name": "A read on the opened stack draws a scan band with a wake, and the band moves",
+      "issues": [
+        594
+      ],
+      "status": "pass",
+      "data": {
+        "first": {
+          "y": 0.6639752998646985,
+          "wake": 0.001,
+          "open": true
+        },
+        "later": {
+          "y": 0.14930560086426736,
+          "wake": 0.5286944,
+          "open": true
+        }
+      }
+    },
+    {
+      "name": "Reduced motion: no rubble, the lot is empty at once",
+      "issues": [
+        594
+      ],
+      "status": "pass",
+      "data": {
+        "rubble": [],
+        "height": 0
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The demolition, the scaffold growing and folding and the floors lowered from above look good and read at a glance in the headset",
+      "issues": [
+        594
+      ],
+      "why": "motion and taste: the check proves what is drawn and when, not how it feels"
+    },
+    {
+      "name": "At 4x and 0.5x the animations keep their order and finish within the step",
+      "issues": [
+        594
+      ],
+      "why": "software GL in the container runs at a few frames a second, so speeds can only be judged on a real GPU"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "delete-crumbling",
+      "file": "01-delete-crumbling.png",
+      "caption": "git rm legacy/isbn.c: the building comes down in red slabs with dust, no scaffold",
+      "issues": [
+        594
+      ]
+    },
+    {
+      "name": "delete-after",
+      "file": "02-delete-after.png",
+      "caption": "After the delete: an empty lot with the outline of the old building",
+      "issues": [
+        594
+      ]
+    },
+    {
+      "name": "read-scan",
+      "file": "03-read-scan.png",
+      "caption": "Read of reports.py on the opened stack: the scan band and its cyan wake",
+      "issues": [
+        594
+      ]
+    }
+  ],
+  "notes": []
+}
