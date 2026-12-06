@@ -65,14 +65,20 @@
     refs.hint = null;
   }
 
+  function prefersReducedMotion() {
+    try { return root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch (error) { return false; }
+  }
+
   function bindRenderBudget() {
     if (state.unsubscribeBudget) { return; }
     var budget = root.CodeXRRenderBudgetRuntime;
     if (!budget?.subscribe) { return; }
     // 'static' is both the low-frame-rate verdict and how prefers-reduced-motion
-    // arrives: no hops, no pulses, the probe jumps (the logo's rule).
+    // arrives. Only reduced motion stops the hops: a UFO that jumps from file
+    // to file because a few frames ran slow loses the story it tells (#420),
+    // and a hop costs one transform per frame.
     state.unsubscribeBudget = budget.subscribe(function (snapshot) {
-      var motion = !snapshot || snapshot.quality !== 'static';
+      var motion = !(snapshot && snapshot.quality === 'static' && prefersReducedMotion());
       if (motion === state.motion) { return; }
       state.motion = motion;
       if (!motion && view?.cityState) {
@@ -314,7 +320,12 @@
     setFollowLive: playbackCall('setFollowLive'),
     setToggle: setToggle,
     getState: debugSnapshot,
+    // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
+    highlightEntities: function () { return highlightEntitiesOf(view); },
+    highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },
     __testing: {
+      settleView: settleView,
+      sceneSnapshot: sceneSnapshot,
       MODE: MODE,
       COLORS: COLORS,
       ROOT_POSITION: ROOT_POSITION,
@@ -323,6 +334,18 @@
       normalizeDataset: normalizeDataset,
       buildTimeline: buildTimeline,
       workersAt: workersAt,
+      hangarPlan: hangarPlan,
+      airfieldAt: airfieldAt,
+      baySpot: baySpot,
+      padSpot: padSpot,
+      towerDock: towerDock,
+      airfieldSnapshot: function () { return airfieldSnapshot(view); },
+      stationCardModel: stationCardModel,
+      pickFromIntersection: pickFromIntersection,
+      HANGAR: HANGAR,
+      skinFor: skinFor,
+      setWorkerSkin: setWorkerSkin,
+      SKIN_KINDS: SKIN_KINDS,
       actorColor: actorColor,
       ACTOR_PALETTE: ACTOR_PALETTE,
       plateHeightOf: plateHeightOf,
@@ -331,6 +354,8 @@
       accordionLayout: accordionLayout,
       accordionLabelSet: accordionLabelSet,
       focusFilesOf: focusFilesOf,
+      legendFocusFiles: legendFocusFiles,
+      mergeFocus: mergeFocus,
       occludersOf: occludersOf,
       segmentHitsBox: segmentHitsBox,
       SEE_THROUGH_STYLES: SEE_THROUGH_STYLES,
@@ -364,6 +389,14 @@
       floorStands: floorStands,
       showTooltip: showTooltip,
       tooltipModel: tooltipModel,
+      legendModel: legendModel,
+      editorTargetOf: editorTargetOf,
+      togglePin: togglePin,
+      layoutLegends: layoutLegends,
+      skylineY: skylineY,
+      ufoAltitude: ufoAltitude,
+      legendAltitude: legendAltitude,
+      SKY: SKY,
       getView: function () { return view; }
     },
     destroy: function () {

@@ -83,8 +83,7 @@ export const BASE_ARGS: readonly string[] = [
 /** The environment git runs with: no prompt can block it, and status takes no optional locks. */
 export function gitEnvironment(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...base };
-    // Electron's own switches must not reach a child process.
-    delete env['ELECTRON_RUN_AS_NODE'];
+    // The sidecar's Node options must not reach a child process.
     delete env['NODE_OPTIONS'];
     env['GIT_TERMINAL_PROMPT'] = '0';
     env['GIT_OPTIONAL_LOCKS'] = '0';

@@ -19,7 +19,9 @@
   var ROOT_ID = 'codexrAgentFlowRoot';
   var ROOT_POSITION = { x: 0, y: 0.935, z: -18 };
   // The city box (AGENT_FLOW_TABLE in agentFlowModels.ts) and the visible table.
-  var CITY = { width: 4.7, depth: 2.35, maxHeight: 0.9, minHeight: 0.04 };
+  // maxHeight keeps the skyline under a standing viewer's eye line (the table
+  // top is 0.935 m up), so the UFO lane above it is at eye height.
+  var CITY = { width: 4.7, depth: 2.35, maxHeight: 0.55, minHeight: 0.04 };
   var SURFACE = { width: 6.514, depth: 4.118 };
   // The timeline is a lectern along the front edge (the side facing the
   // viewer, +z), tilted toward the user: flat on the table it would be read at
@@ -27,6 +29,12 @@
   var TIMELINE = { width: 4.4, height: 0.5, x: 0, y: 0.13, z: 1.66, tilt: -58 };
   // Front-left corner: commands are about the whole project, not one file.
   var CONSOLE_PILLAR = { x: -2.78, z: 1.2, height: 0.36, radius: 0.07 };
+  // The sub-agents' hangar, beside the tower (the tower doubles as the control
+  // tower the main agent coordinates them from): a vaulted shed along x with
+  // its mouth to the city (+x) and launch pads on the apron in front. Its
+  // width grows with the bays (one per sub-agent out at the same time, 1-4);
+  // its front edge (+z) stays clear of the tower.
+  var HANGAR = { x: -2.86, frontZ: 0.98, length: 0.4, height: 0.15, bayWidth: 0.13, margin: 0.06, apron: 0.28, maxBays: 4 };
   var TRAIL_HOPS = 24;
   var HOP_SAMPLES = 10;
   var BASE_STEP_MS = 900;

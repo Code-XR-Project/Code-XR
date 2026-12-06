@@ -1,0 +1,3 @@
+# Compared byte for byte with what test/rustParity.test.ts writes, and read by the Rust tests:
+# kept LF on every OS (a Windows checkout would otherwise turn them CRLF).
+*.json text eol=lf

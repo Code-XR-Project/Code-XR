@@ -1,7 +1,14 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import type { DebugBreakpoint, DebugScope, DebugStackFrame, DebugVariable, LaunchConfiguration } from '../../shared/debug.ts';
 import { el, icon } from '../dom.ts';
+import { installTreeKeyboard, type TreeKeyboard } from '../treeKeyboard.ts';
 import './debug.css';
+
+/** A tree of the view (Variables, Watch): its redraw count and its keyboard (#525). */
+interface DebugTree {
+    generation: number;
+    readonly keyboard: TreeKeyboard;
+}
 
 /**
  * #180: the Run and Debug view of the side bar, VS Code's sections kept:
@@ -135,11 +142,14 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
 
     // ---- variables tree: what is open stays open across stops (keys are name paths).
     const expanded = new Set<string>();
+    /** #525: how each expandable row opens and closes, for Left/Right. */
+    const toggles = new WeakMap<HTMLElement, (open: boolean) => void>();
+    const treeKeys = { setExpanded: (row: HTMLElement, open: boolean) => toggles.get(row)?.(open) };
     /** Bumped when a tree is redrawn, so children loaded for the old one are dropped. */
-    const variablesTree = { generation: 0 };
-    const watchTree = { generation: 0 };
+    const variablesTree: DebugTree = { generation: 0, keyboard: installTreeKeyboard(variables.body, treeKeys) };
+    const watchTree: DebugTree = { generation: 0, keyboard: installTreeKeyboard(watchList, treeKeys) };
 
-    function variableRow(tree: { generation: number }, key: string, name: string, value: string | null, type: string | null, reference: number, depth: number, failed = false, extra: HTMLElement[] = []): HTMLLIElement {
+    function variableRow(tree: DebugTree, key: string, name: string, value: string | null, type: string | null, reference: number, depth: number, failed = false, extra: HTMLElement[] = []): HTMLLIElement {
         const twisty = el('span', { className: reference > 0 ? 'debug-twisty' : 'debug-twisty is-leaf', attrs: { 'aria-hidden': 'true' } });
         const label = el('span', { className: 'debug-var-name', text: name });
         const row = el('div', { className: 'debug-row', attrs: { title: type ? `${name}: ${type}` : name } }, [
@@ -149,7 +159,10 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
             ...extra,
         ]);
         row.style.paddingLeft = `${8 + depth * 12}px`;
-        const item = el('li', { className: 'debug-node', attrs: { role: 'treeitem', 'data-key': key } }, [row]);
+        const item = el('li', {
+            className: 'debug-node',
+            attrs: { role: 'treeitem', tabindex: '-1', 'aria-level': String(depth + 1), 'aria-selected': 'false', 'data-key': key, 'data-tree-key': key },
+        }, [row]);
         if (reference > 0) {
             item.setAttribute('aria-expanded', 'false');
             const children = el('ul', { className: 'debug-tree', attrs: { role: 'group' } });
@@ -169,17 +182,27 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
                     children.replaceChildren(...(list.length === 0
                         ? [el('li', { className: 'debug-empty muted', text: 'No items' })]
                         : list.map((child) => variableRow(tree, `${key}/${child.name}`, child.name, child.value, child.type, child.variablesReference, depth + 1))));
+                    tree.keyboard.sync();
                 }, (error: unknown) => {
                     children.replaceChildren(el('li', { className: 'debug-empty muted', text: error instanceof Error ? error.message : String(error) }));
                 });
             };
+            const close = (): void => {
+                item.setAttribute('aria-expanded', 'false');
+                expanded.delete(key);
+                children.replaceChildren();
+            };
             row.addEventListener('click', () => {
                 if (item.getAttribute('aria-expanded') === 'true') {
-                    item.setAttribute('aria-expanded', 'false');
-                    expanded.delete(key);
-                    children.replaceChildren();
+                    close();
                 } else {
                     open(true);
+                }
+            });
+            // The keys go through the row's click, so a scope remembers it was closed by hand.
+            toggles.set(item, (next) => {
+                if ((item.getAttribute('aria-expanded') === 'true') !== next) {
+                    row.click();
                 }
             });
             if (expanded.has(key)) {
@@ -213,17 +236,17 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
             });
             list.append(item);
         }
-        variables.body.replaceChildren(list);
+        variablesTree.keyboard.render(() => variables.body.replaceChildren(list));
     }
 
     function setWatches(rows: readonly WatchRow[]): void {
         watchTree.generation += 1;
-        watchList.replaceChildren(...rows.map((row, index) => {
+        watchTree.keyboard.render(() => watchList.replaceChildren(...rows.map((row, index) => {
             const remove = iconButton('Remove Expression', DEBUG_ICONS.remove, 'debug-watch-remove', () => hooks.removeWatch(index));
             remove.classList.add('debug-row-action');
             const value = row.value === null ? 'not available' : row.value.text;
             return variableRow(watchTree, `watch:${index}:${row.expression}`, row.expression, value, null, row.value?.reference ?? 0, 0, row.value?.failed ?? false, [remove]);
-        }));
+        })));
         if (rows.length === 0) {
             watchList.replaceChildren(el('li', { className: 'debug-empty muted', text: 'No expressions. Add one with +.' }));
         }

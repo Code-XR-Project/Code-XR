@@ -1,7 +1,12 @@
-import type { CodeXRApi, SceneAddress, SceneInfo } from '../shared/api.ts';
+import type { CodeXRApi, SceneAddress, SceneInfo, SceneLoadEvent, SceneLoadState, SceneUpdatedEvent } from '../shared/api.ts';
+import { t } from '../shared/i18n/i18n.ts';
 import { closeIcon, el, icon } from './dom.ts';
 import { createSceneXrControls } from './sceneXrControls.ts';
-import { analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, shareControls, type ShareAction, type ShareView } from './sceneHeaderModel.ts';
+import {
+    analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, initialSceneLoad, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
+    SCENE_STATUS_TICK_MS, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, shareControls,
+    type SceneLoadView, type ShareAction, type ShareView,
+} from './sceneHeaderModel.ts';
 
 /**
  * The analysis scene beside the code (#16). The scene itself is drawn by the
@@ -22,6 +27,8 @@ export interface ScenePanel {
 
 const COPY_ICON = 'M9 9h11v11H9z M5 15H4V4h11v1';
 const COPIED_MS = 1500;
+/** O10 (#512): how long the chip stays highlighted after a refresh (no highlight under reduced motion: styles.css). */
+const UPDATED_HIGHLIGHT_MS = 1200;
 
 function copyButton(label: string, testId: string): HTMLButtonElement {
     return el('button', { className: 'icon-button scene-copy', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(COPY_ICON)]);
@@ -36,6 +43,9 @@ export function createScenePanel(
     const title = el('span', { className: 'scene-title', attrs: { 'data-testid': 'scene-title' } });
     const files = el('span', { className: 'scene-files', attrs: { 'data-testid': 'scene-files' } });
     const close = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Close the scene', 'aria-label': 'Close the scene' } }, [closeIcon()]);
+    // O10 (#512): where the scene's analysis stands against the disk.
+    const status = el('span', { className: 'scene-status', attrs: { 'data-testid': 'scene-status' } });
+    const follow = el('button', { className: 'secondary-button scene-follow', text: t('scene.status.follow'), attrs: { type: 'button', title: t('scene.status.followTitle'), 'data-testid': 'scene-follow' } });
 
     const localAddress = el('span', { className: 'scene-address', attrs: { 'data-testid': 'scene-local-address' } });
     const copyLocal = copyButton('Copy the local address', 'scene-copy-local');
@@ -52,7 +62,7 @@ export function createScenePanel(
     // `report` is declared below; the controls only call it after a click or a scene change.
     const xr = createSceneXrControls(api, { onError: (message) => callbacks.onError(message), relayout: () => report() });
     const header = el('header', { className: 'scene-header', attrs: { 'data-testid': 'scene-header' } }, [
-        el('div', { className: 'scene-header-row' }, [kind, title, files, close]),
+        el('div', { className: 'scene-header-row' }, [kind, title, files, status, follow, close]),
         // CI1: one row for where the scene is served and what to do with it (two before, plus an XR row).
         el('div', { className: 'scene-header-row scene-actions-row' }, [
             localAddress, copyLocal, xr.row, el('span', { className: 'scene-header-spacer' }), share, stop,
@@ -62,7 +72,13 @@ export function createScenePanel(
         xr.note,
         xr.headset,
     ]);
-    const slot = el('div', { className: 'scene-slot', attrs: { 'data-testid': 'scene-slot' } });
+    // O10 (#512): shown in the slot until the page loaded, and after it failed, under the (hidden) native view.
+    const placeholderText = el('p', { className: 'scene-placeholder-text', attrs: { role: 'status' } });
+    const reload = el('button', { className: 'secondary-button', text: t('scene.placeholder.reload'), attrs: { type: 'button', title: t('scene.placeholder.reloadTitle'), 'data-testid': 'scene-reload' } });
+    const rerun = el('button', { className: 'secondary-button', text: t('scene.placeholder.rerun'), attrs: { type: 'button', title: t('scene.placeholder.rerunTitle'), 'data-testid': 'scene-rerun' } });
+    const placeholderActions = el('div', { className: 'scene-placeholder-actions' }, [reload, rerun]);
+    const placeholder = el('div', { className: 'scene-placeholder', attrs: { 'data-testid': 'scene-placeholder' } }, [placeholderText, placeholderActions]);
+    const slot = el('div', { className: 'scene-slot', attrs: { 'data-testid': 'scene-slot' } }, [placeholder]);
     area.replaceChildren(header, slot);
 
     let open = false;
@@ -70,11 +86,22 @@ export function createScenePanel(
     let current: SceneInfo | null = null;
     let shareView: ShareView = INITIAL_SHARE_VIEW;
     let frame = 0;
+    let load: SceneLoadView = SCENE_LOADING;
+    /** The last load the main process reported, kept for a scene the panel does not show yet (#550). */
+    let reportedLoad: SceneLoadEvent | null = null;
+    let loadTimer: ReturnType<typeof setTimeout> | undefined;
+    let sceneStatus: SceneUpdatedEvent | null = null;
+    let updatedAt = Date.now();
+    let highlightTimer: ReturnType<typeof setTimeout> | undefined;
     const report = (): void => {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(() => {
             const rect = slot.getBoundingClientRect();
-            const visible = open && !suspended && rect.width > 0 && rect.height > 0;
+            // O10: the native view stays hidden until its page loaded, so the placeholder shows.
+            // A timeout reveals it anyway: the page may have loaded without the engine saying so,
+            // and a working scene must never stay hidden behind the placeholder.
+            const revealed = load.kind === 'loaded' || (load.kind === 'failed' && load.state === 'timeout');
+            const visible = open && !suspended && revealed && rect.width > 0 && rect.height > 0;
             api.setSceneBounds(visible ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null)
                 .catch((reason: unknown) => callbacks.onError(`Could not place the scene: ${String(reason)}`));
         });
@@ -155,9 +182,122 @@ export function createScenePanel(
         }
     });
 
+    function renderStatus(): void {
+        if (!sceneStatus) {
+            status.hidden = true;
+            follow.hidden = true;
+            return;
+        }
+        const freshness = sceneFreshness(sceneStatus, updatedAt, Date.now());
+        status.hidden = false;
+        status.textContent = sceneStatusLabel(freshness);
+        status.title = sceneStatusTitle(freshness);
+        status.dataset['state'] = freshness.kind;
+        follow.hidden = freshness.kind !== 'not-following';
+    }
+    renderStatus();
+    // "Updated 12 s ago" moves on while nothing happens.
+    setInterval(() => {
+        if (open && sceneStatus) {
+            renderStatus();
+        }
+    }, SCENE_STATUS_TICK_MS);
+
+    function highlightUpdate(): void {
+        clearTimeout(highlightTimer);
+        status.classList.remove('is-updated');
+        // Restarts the highlight when refreshes come close together.
+        void status.offsetWidth;
+        status.classList.add('is-updated');
+        highlightTimer = setTimeout(() => status.classList.remove('is-updated'), UPDATED_HIGHLIGHT_MS);
+    }
+
+    api.onDidUpdateScene((event) => {
+        if (!current || event.url !== current.url) {
+            return;
+        }
+        const refreshed = sceneStatus !== null && event.revision > sceneStatus.revision;
+        if (refreshed) {
+            updatedAt = Date.now();
+            highlightUpdate();
+        }
+        sceneStatus = event;
+        if (event.files !== undefined) {
+            files.textContent = analysedFilesLabel(event.files);
+            files.hidden = files.textContent === '';
+        }
+        renderStatus();
+    });
+    follow.addEventListener('click', () => {
+        follow.disabled = true;
+        api.setFollowsChanges(true)
+            .catch((reason: unknown) => callbacks.onError(ipcErrorMessage(reason)))
+            .finally(() => { follow.disabled = false; });
+    });
+
+    function setLoad(next: SceneLoadView): void {
+        load = next;
+        clearTimeout(loadTimer);
+        if (next.kind === 'loading') {
+            const scene = current;
+            loadTimer = setTimeout(() => {
+                if (scene === current && load.kind === 'loading') {
+                    setLoad(sceneLoadView('timeout'));
+                }
+            }, SCENE_PLACEHOLDER_TIMEOUT_MS);
+        }
+        placeholder.hidden = next.kind === 'loaded';
+        if (next.kind === 'failed' && next.state === 'timeout') {
+            callbacks.onError(t('scene.placeholder.timeoutRevealed'));
+        }
+        placeholderText.textContent = scenePlaceholderText(next);
+        placeholderActions.hidden = next.kind !== 'failed';
+        reload.disabled = false;
+        rerun.disabled = false;
+        report();
+    }
+    api.onDidLoadScene((event) => {
+        reportedLoad = event;
+        if (current && event.url === current.url) {
+            setLoad(sceneLoadView(event.state));
+        }
+    });
+    reload.addEventListener('click', () => {
+        const scene = current;
+        setLoad(SCENE_LOADING);
+        api.reloadScene().then(
+            (state: SceneLoadState) => {
+                if (scene === current) { setLoad(sceneLoadView(state)); }
+            },
+            (reason: unknown) => {
+                if (scene === current) {
+                    setLoad(sceneLoadView('failed'));
+                    callbacks.onError(ipcErrorMessage(reason));
+                }
+            },
+        );
+    });
+    rerun.addEventListener('click', () => {
+        reload.disabled = true;
+        rerun.disabled = true;
+        // A new scene opens through onDidOpenScene when the analysis is done.
+        api.rerunScene().then(
+            (result) => {
+                if (!result.ok) {
+                    callbacks.onError(result.message);
+                }
+            },
+            (reason: unknown) => callbacks.onError(ipcErrorMessage(reason)),
+        ).finally(() => {
+            reload.disabled = false;
+            rerun.disabled = false;
+        });
+    });
+
     function hide(): void {
         open = false;
         current = null;
+        clearTimeout(loadTimer);
         callbacks.setVisible(false);
         report();
     }
@@ -175,6 +315,10 @@ export function createScenePanel(
             title.title = scene.targetPath;
             files.textContent = analysedFilesLabel(scene.files);
             files.hidden = files.textContent === '';
+            sceneStatus = null;
+            updatedAt = Date.now();
+            renderStatus();
+            setLoad(initialSceneLoad(scene.url, reportedLoad));
             const address = displayAddress(scene.url);
             localAddress.textContent = address;
             localAddress.title = address;

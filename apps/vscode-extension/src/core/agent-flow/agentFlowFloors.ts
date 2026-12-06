@@ -12,7 +12,10 @@
  *
  * A function is new (its floor is built during the playback) when its
  * signature line was added by a write step whose removed lines did not
- * mention its name; the earliest such step builds it. Pure: no fs.
+ * mention its name; the earliest such step builds it. A function a write
+ * removed (its definition among the removed lines) that the file no longer
+ * has gets a floor that stands until that step and comes down in it, so the
+ * timeline shows the file as it was at every step. Pure: no fs.
  */
 import type {
     AgentFlowFile,
@@ -190,6 +193,7 @@ function addedNow(touch: AgentTraceLineTouch, seq: number, edits: ReadonlyArray<
 
 /** True when a write at `seq` added the floor's signature line without removing its name. */
 function writeBuilds(floor: AgentFlowFloor, seq: number, added: LineRange[], removed: Set<string>): boolean {
+    if (floor.diedStep !== undefined) { return false; }
     if (floor.bornStep >= 0 && floor.bornStep <= seq) { return false; }
     const signatureAdded = added.some((range) => range.start <= floor.lineStart && range.end >= floor.lineStart);
     return signatureAdded && !removed.has(functionIdentifier(floor.name));
@@ -209,6 +213,54 @@ function markBorn(floors: AgentFlowFloor[], touches: ReadonlyArray<FileTouch>, e
             if (writeBuilds(floor, seq, added, removed)) { floor.bornStep = seq; }
         }
     }
+}
+
+/**
+ * Floors for the functions the session removed: a write whose removed lines
+ * defined a function the file no longer has. The floor stands from when the
+ * function was written (a write that defined it, the file's creation, or
+ * before the session) until the step that removed it, at the point where it
+ * was. A name defined again later is a rewrite, not a removal.
+ */
+function removedFloors(
+    spans: ReadonlyArray<AgentFlowFunctionSpan>,
+    touches: ReadonlyArray<FileTouch>,
+    edits: ReadonlyArray<FileEdit>,
+    createdBy: number,
+): AgentFlowFloor[] {
+    const alive = new Set(spans.map((fn) => functionIdentifier(fn.name)));
+    const definedAt = new Map<string, number>();
+    const out: AgentFlowFloor[] = [];
+    for (const { seq, kind, touch } of touches) {
+        if (kind !== 'write') { continue; }
+        const { readded, removals } = definitionChanges(touch, alive);
+        for (const [name, at] of removals) {
+            if (out.some((floor) => floor.name === name && floor.diedStep === seq)) { continue; }
+            out.push(dyingFloor(name, at, seq, edits, definedAt.get(name) ?? bornWithFile(createdBy, seq)));
+            definedAt.delete(name);
+        }
+        for (const name of readded) { if (!definedAt.has(name)) { definedAt.set(name, seq); } }
+    }
+    return out;
+}
+
+/** The functions a write re-adds, and the ones it removes for good (gone at the end, not re-added). */
+function definitionChanges(touch: AgentTraceLineTouch, alive: ReadonlySet<string>): { readded: Set<string>; removals: Array<[string, number]> } {
+    const hunks = touch.hunks ?? [];
+    const readded = new Set(hunks.flatMap((hunk) => (hunk.addedDefs ?? []).map(([name]) => name)));
+    const removals = hunks.flatMap((hunk) => hunk.removedDefs ?? []).filter(([name]) => !alive.has(name) && !readded.has(name));
+    return { readded, removals };
+}
+
+/** A function with no recorded definition was born with its file, when the file was created earlier. */
+function bornWithFile(createdBy: number, seq: number): number {
+    return createdBy >= 0 && createdBy < seq ? createdBy : -1;
+}
+
+/** The floor of a function removed at `seq`, at its removal point in today's numbering. */
+function dyingFloor(name: string, at: number, seq: number, edits: ReadonlyArray<FileEdit>, born: number): AgentFlowFloor {
+    const point = forward({ start: at, end: at }, seq, edits).start;
+    return { name, lineStart: point, lineEnd: point, bornStep: born, diedStep: seq };
 }
 
 /** Records that step `seq` touched `floors` of `file` (merging touches of the same file). */
@@ -233,6 +285,38 @@ function fileTouches(steps: ReadonlyArray<FloorStepInput>, fileIndex: number, pa
 }
 
 /**
+ * Functions by path, exact first. The agent's spelling of a path and the
+ * disk's can differ in case (Windows, macOS): an exact miss falls back to a
+ * case-insensitive match, or that building never gets its floors (#465).
+ */
+function functionLookup(
+    functionsByPath: ReadonlyMap<string, ReadonlyArray<AgentFlowFunctionSpan>>,
+): (filePath: string | undefined) => ReadonlyArray<AgentFlowFunctionSpan> | undefined {
+    const folded = new Map<string, ReadonlyArray<AgentFlowFunctionSpan>>();
+    for (const [key, value] of functionsByPath) {
+        if (!folded.has(key.toLowerCase())) { folded.set(key.toLowerCase(), value); }
+    }
+    return (filePath) => (filePath === undefined ? undefined : functionsByPath.get(filePath) ?? folded.get(filePath.toLowerCase()));
+}
+
+/**
+ * A file's functions now. A file moved away keeps, until the move, the
+ * functions its new path has; a path gone from disk answers [] (#465), which
+ * means "nothing here", so the new path's functions still win.
+ */
+function functionsOfFile(
+    lookup: (filePath: string | undefined) => ReadonlyArray<AgentFlowFunctionSpan> | undefined,
+    file: AgentFlowFile,
+    files: AgentFlowFile[],
+    movedTo: ReadonlyMap<number, number>,
+): ReadonlyArray<AgentFlowFunctionSpan> | undefined {
+    const own = lookup(file.path);
+    const moved = movedTo.get(file.index);
+    if (own?.length || moved === undefined) { return own; }
+    return lookup(files[moved]?.path) ?? own;
+}
+
+/**
  * Gives every file with known functions its floors (in place) and returns
  * which floors each step touched. `createdBy` maps a file index to the seq of
  * the step that created the file.
@@ -242,13 +326,15 @@ export function buildFloors(
     steps: ReadonlyArray<FloorStepInput>,
     functionsByPath: ReadonlyMap<string, ReadonlyArray<AgentFlowFunctionSpan>>,
     createdBy: ReadonlyMap<number, number> = new Map(),
+    movedTo: ReadonlyMap<number, number> = new Map(),
 ): FloorsResult {
     const stepFloors = new Map<number, AgentFlowStepFloors[]>();
     let floorCount = 0;
     let tooMany = 0;
+    const lookup = functionLookup(functionsByPath);
     for (const file of files) {
-        const functions = functionsByPath.get(file.path);
-        const spans = functions && !file.deleted ? floorFunctions(functions) : [];
+        const functions = functionsOfFile(lookup, file, files, movedTo);
+        const spans = functions ? floorFunctions(functions) : [];
         if (spans.length === 0) { continue; }
         if (spans.length > MAX_FLOORS_PER_FILE || floorCount + spans.length > MAX_FLOORS_TOTAL) { tooMany += 1; continue; }
         file.floors = fileFloors(file, spans, steps, createdBy.get(file.index) ?? -1, stepFloors);
@@ -265,16 +351,18 @@ function fileFloors(
     createdBy: number,
     stepFloors: Map<number, AgentFlowStepFloors[]>,
 ): AgentFlowFloor[] {
-    const floors: AgentFlowFloor[] = spans.map((fn) => ({ name: fn.name, lineStart: fn.lineStart, lineEnd: fn.lineEnd, bornStep: -1 }));
     const touches = fileTouches(steps, file.index, file.path);
     const edits: FileEdit[] = touches
         .filter((entry) => entry.kind === 'write' && entry.touch.hunks?.length)
         .map((entry) => ({ seq: entry.seq, hunks: sortedHunks(entry.touch.hunks ?? []) }));
+    const floors: AgentFlowFloor[] = spans.map((fn) => ({ name: fn.name, lineStart: fn.lineStart, lineEnd: fn.lineEnd, bornStep: -1 }));
     markBorn(floors, touches, edits, createdBy);
+    floors.push(...removedFloors(spans, touches, edits, createdBy));
+    floors.sort((a, b) => a.lineStart - b.lineStart || (a.diedStep ?? Infinity) - (b.diedStep ?? Infinity));
     for (const { seq, touch } of touches) {
         const ranges = touchRanges(touch).map((range) => forward(range, seq, edits));
         if (ranges.length === 0) { continue; }
-        const hit = overlapping(floors, ranges);
+        const hit = overlapping(floors, ranges).filter((index) => !(floors[index].diedStep !== undefined && (floors[index].diedStep as number) <= seq));
         // The floors this step built are part of what it wrote.
         floors.forEach((floor, index) => { if (floor.bornStep === seq && !hit.includes(index)) { hit.push(index); } });
         addStepFloors(stepFloors, seq, file.index, hit);

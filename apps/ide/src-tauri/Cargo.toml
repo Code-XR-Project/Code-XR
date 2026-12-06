@@ -1,0 +1,88 @@
+[package]
+name = "codexr-ide"
+version = "0.1.0"
+description = "Code-XR IDE: the Tauri 2 desktop shell (Rust core) of the IDE, with the Node sidecar"
+edition = "2021"
+rust-version = "1.92"
+license = "GPL-3.0-only"
+publish = false
+
+# Its own workspace root: the IDE's Rust core is not part of any Cargo workspace.
+[workspace]
+
+[[bin]]
+name = "codexr-ide"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+# "unstable" turns on multiwebview (Window::add_child): the scene view beside the code (#483).
+tauri = { version = "2.13", features = ["image-png", "unstable"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+# #523: system notifications when an agent finishes or needs approval while the window is in the background.
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+getrandom = "0.3"
+trash = "5"
+tokio = { version = "1", features = ["sync", "time"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+portable-pty = "0.9.0"
+notify = "9.0.0"
+grep-searcher = "0.1.18"
+grep-regex = "0.1.15"
+grep-matcher = "0.1.10"
+regex = "1.13.2"
+# JavaScript regular expressions (look-around, backreferences, Annex B) on UTF-16 units (#496).
+regress = { version = "0.12.0", features = ["utf16"] }
+# The explorer's natural sort: Intl.Collator's CLDR rules (#496).
+icu_collator = "2.4.1"
+icu_locale_core = "2.4.0"
+# The menu's accelerators are checked with the parser tauri::menu uses (muda, the version tauri pins) (#487).
+muda = { version = "0.22.1", default-features = false }
+# R10 (#488): the earlier builds' localStorage (Chromium's LevelDB), read from a copy in memory.
+rusty-leveldb = { version = "4.0.2", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# Case-only renames (file index, as Node's lstat) and the default locale (#496).
+# Message boxes with any number of buttons: TaskDialogIndirect, looked up at run time (#487).
+# R10 (#488): the earlier builds' secret key, unprotected with DPAPI.
+# O22 (#524): agents' commands in a kill-on-close Job Object (JobObjects, Threading for OpenProcess).
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
+
+# Screen capture is checked through ScreenCaptureStarting (#487), the versions wry uses.
+webview2-com = "0.39.1"
+windows-core = "0.62.2"
+
+[target.'cfg(unix)'.dependencies]
+# O22 (#524): agents' commands are killed by process group (killpg) when the sidecar dies.
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Message boxes (#487): GtkMessageDialog, the GTK the window already runs on (same version as tauri's).
+gtk = "0.19.0"
+# The scene view's media stream setting, for getDisplayMedia (#487), the version wry uses.
+webkit2gtk = "3.1.0"
+# R10 (#488): the earlier builds' secret key in the Secret Service or KWallet (the versions keyring uses).
+dbus = "0.9.12"
+dbus-secret-service = { version = "4.2.0", features = ["crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Message boxes (#487): NSAlert, with the objc2 versions tauri already uses.
+objc2 = "0.6.3"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSCell", "NSControl", "NSResponder", "NSView"] }
+
+[profile.release]
+# The size profile Tauri recommends (the R1 spike measured with it).
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -1,4 +1,5 @@
 import { el } from '../dom.ts';
+import { trapTab } from '../focusTrap.ts';
 import type { ViewId } from '../workbench.ts';
 import {
     currentStep, placePopover, reduceTour, spotlightRect, stepPosition, TOUR_CLOSED, tourKeyAction,
@@ -275,17 +276,10 @@ export function createGuidedTour(deps: GuidedTourDeps): GuidedTour {
         if (event.key === 'Tab') {
             // The focus stays in the card while the tour is open.
             const list = focusables();
-            const first = list[0];
-            const last = list[list.length - 1];
-            if (!first || !last) {
+            if (list.length === 0) {
                 return;
             }
-            const active = document.activeElement;
-            const inside = active instanceof HTMLElement && card.contains(active);
-            if (!inside || (event.shiftKey && active === first) || (!event.shiftKey && active === last)) {
-                event.preventDefault();
-                (event.shiftKey ? last : first).focus();
-            }
+            trapTab(event, card, list);
             event.stopPropagation();
             return;
         }

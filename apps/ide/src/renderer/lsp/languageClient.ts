@@ -56,15 +56,16 @@ interface TrackedModel {
 
 let installed = false;
 /** #172: the server's document symbols of a model, for the Outline view; set once the client is installed. */
-let symbolsOf: ((model: monaco.editor.ITextModel) => Promise<monaco.languages.DocumentSymbol[]>) | null = null;
+let symbolsOf: ((model: monaco.editor.ITextModel) => Promise<monaco.languages.DocumentSymbol[] | null>) | null = null;
 
 /**
  * #172: what the language server says the model's symbols are, for the
- * Outline view and the breadcrumbs: empty when the model's language has no
- * server running (none installed for Python) or the server found none.
+ * Outline view and the breadcrumbs: empty when the server found none, null
+ * when no server answered (the model's language has none running: none
+ * installed for Python), so the outline falls back to Monaco's worker only then (#519).
  */
-export function languageServerSymbols(model: monaco.editor.ITextModel): Promise<monaco.languages.DocumentSymbol[]> {
-    return symbolsOf ? symbolsOf(model) : Promise.resolve([]);
+export function languageServerSymbols(model: monaco.editor.ITextModel): Promise<monaco.languages.DocumentSymbol[] | null> {
+    return symbolsOf ? symbolsOf(model) : Promise.resolve(null);
 }
 
 let reopenAll: (() => void) | null = null;
@@ -89,6 +90,12 @@ export function installLanguageClient(api: LspApi, host: LanguageClientHost): vo
             completionItems: false, hovers: false, definitions: false, documentSymbols: false, diagnostics: false,
             // #287: the server's answers cover the files that are not open.
             references: false, rename: false, signatureHelp: false, documentHighlights: false, codeActions: false,
+            // #519: Monaco asks its worker for inlay hints as soon as a TypeScript or JavaScript file is
+            // shown, which loads ts.worker (6.9 MB to parse) for hints that are all off by default
+            // (`inlayHintsOptions` is never set): the language server serves the file instead.
+            // Formatting stays, as the fallback formatter: the server's client has none, and the
+            // worker starts only when a file is formatted.
+            inlayHints: false,
         });
     }
 
@@ -255,18 +262,19 @@ export function installLanguageClient(api: LspApi, host: LanguageClientHost): vo
         },
     });
 
-    async function documentSymbols(model: monaco.editor.ITextModel): Promise<monaco.languages.DocumentSymbol[]> {
+    /** Null when no server answered (none runs for the file, or it failed). */
+    async function documentSymbols(model: monaco.editor.ITextModel): Promise<monaco.languages.DocumentSymbol[] | null> {
         const uri = synced(model);
         if (!uri) {
-            return [];
+            return null;
         }
         const result = await request<(Lsp.DocumentSymbol | Lsp.SymbolInformation)[]>('textDocument/documentSymbol', { textDocument: { uri } });
-        return toSymbols(result, uri) as monaco.languages.DocumentSymbol[];
+        return Array.isArray(result) ? toSymbols(result, uri) as monaco.languages.DocumentSymbol[] : null;
     }
     symbolsOf = documentSymbols;
     monaco.languages.registerDocumentSymbolProvider(all, {
         displayName: 'Language server',
-        provideDocumentSymbols: (model) => documentSymbols(model),
+        provideDocumentSymbols: async (model) => (await documentSymbols(model)) ?? [],
     });
 
     // #287: references, highlights and signature help.

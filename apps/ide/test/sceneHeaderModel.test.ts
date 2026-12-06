@@ -1,6 +1,11 @@
-import { describe, it } from 'node:test';
+import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, shareControls, type ShareAction, type ShareView } from '../src/renderer/sceneHeaderModel.ts';
+import {
+    analysedFilesLabel, analysisKindLabel, displayAddress, elapsedLabel, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
+    initialSceneLoad, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, shareControls, type ShareAction, type ShareView,
+} from '../src/renderer/sceneHeaderModel.ts';
+import { SCENE_LOAD_TIMEOUT_MS, type SceneUpdatedEvent } from '../src/shared/api.ts';
+import { setLocale } from '../src/shared/i18n/i18n.ts';
 
 const PUBLIC = 'https://calm-river-42.trycloudflare.com';
 
@@ -101,3 +106,61 @@ describe('analysedFilesLabel (#203)', () => {
     });
 });
 
+
+describe('scene freshness chip (O10, #512)', () => {
+    afterEach(() => setLocale('en'));
+    const status = (overrides: Partial<Pick<SceneUpdatedEvent, 'refresh' | 'mode' | 'following'>> = {}): Pick<SceneUpdatedEvent, 'refresh' | 'mode' | 'following'> => ({ refresh: 'settled', mode: 'single', following: true, ...overrides });
+
+    it('says how fresh the scene is, most important first', () => {
+        assert.equal(sceneStatusLabel(sceneFreshness(status({ refresh: 'pending' }), 0, 0)), 'Updating…');
+        assert.equal(sceneStatusLabel(sceneFreshness(status(), 1_000, 13_500)), 'Updated 12 s ago');
+        assert.equal(sceneStatusLabel(sceneFreshness(status(), 0, 180_000)), 'Updated 3 min ago');
+        assert.equal(sceneStatusLabel(sceneFreshness(status({ refresh: 'paused', mode: 'dependency-graph' }), 0, 0)), 'Paused: dependency graph shown');
+        assert.equal(sceneStatusLabel(sceneFreshness(status({ refresh: 'paused', mode: 'something-new' }), 0, 0)), 'Paused: another analysis shown');
+        // Not following wins over everything: nothing will refresh.
+        assert.equal(sceneStatusLabel(sceneFreshness(status({ refresh: 'pending', following: false }), 0, 0)), 'Not following changes');
+        assert.deepEqual(sceneFreshness(status(), 5_000, 1_000), { kind: 'updated', seconds: 0 });
+    });
+
+    it('counts elapsed time in seconds, minutes, hours and days', () => {
+        assert.equal(elapsedLabel(59), '59 s');
+        assert.equal(elapsedLabel(60), '1 min');
+        assert.equal(elapsedLabel(7_200), '2 h');
+        assert.equal(elapsedLabel(3 * 86_400 + 5), '3 d');
+    });
+
+    it('speaks Spanish too', () => {
+        setLocale('es');
+        assert.equal(sceneStatusLabel(sceneFreshness(status({ refresh: 'paused', mode: 'dependency-graph' }), 0, 0)), 'En pausa: se muestra el grafo de dependencias');
+        assert.equal(sceneStatusLabel(sceneFreshness(status(), 0, 12_000)), 'Actualizada hace 12 s');
+    });
+
+    it('has a tooltip for every state', () => {
+        const states = [status({ following: false }), status({ refresh: 'paused' }), status({ refresh: 'pending' }), status()];
+        for (const state of states) {
+            assert.notEqual(sceneStatusTitle(sceneFreshness(state, 0, 0)), '');
+        }
+    });
+});
+
+describe('scene placeholder (O10, #512)', () => {
+    it('loads, then shows nothing, or says the scene did not load', () => {
+        assert.equal(scenePlaceholderText(SCENE_LOADING), 'Loading the scene…');
+        assert.deepEqual(sceneLoadView('loaded'), { kind: 'loaded' });
+        assert.equal(scenePlaceholderText(sceneLoadView('loaded')), '');
+        assert.equal(scenePlaceholderText(sceneLoadView('failed')), 'Scene did not load.');
+        assert.equal(scenePlaceholderText(sceneLoadView('timeout')), 'Scene did not load: it took too long.');
+        // The renderer's backstop never fires before the main process's own timeout (a cold WebKitGTK takes up to 35 s).
+        assert.ok(SCENE_PLACEHOLDER_TIMEOUT_MS > SCENE_LOAD_TIMEOUT_MS);
+        assert.ok(SCENE_LOAD_TIMEOUT_MS >= 40_000);
+    });
+
+    it('starts from a load reported before the panel showed the scene (#550)', () => {
+        const url = 'http://localhost:3000';
+        assert.deepEqual(initialSceneLoad(url, null), SCENE_LOADING);
+        assert.deepEqual(initialSceneLoad(url, { url, state: 'loaded' }), { kind: 'loaded' });
+        assert.deepEqual(initialSceneLoad(url, { url, state: 'timeout' }), { kind: 'failed', state: 'timeout' });
+        // A load of another scene (the one this replaces) says nothing about this one.
+        assert.deepEqual(initialSceneLoad(url, { url: 'http://localhost:3001', state: 'loaded' }), SCENE_LOADING);
+    });
+});

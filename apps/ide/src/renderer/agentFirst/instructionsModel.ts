@@ -68,6 +68,47 @@ export function otherRuleFiles(files: readonly string[], limit = 20): string[] {
         .slice(0, limit);
 }
 
+/** A folder entry, as `workspace.listDirectory` gives it. */
+export interface InstructionDirEntry {
+    readonly name: string;
+    readonly kind: 'file' | 'directory';
+}
+
+/** The folders where rule files live besides the root, each read only when its parent lists it. */
+const RULE_FOLDERS: readonly string[] = ['.github', '.github/instructions', '.cursor', '.cursor/rules'];
+
+/**
+ * #519: the instruction and rule files of the project, found by reading the
+ * few folders they live in (the root, `.github`, `.github/instructions`,
+ * `.cursor/rules`) rather than walking the whole folder (`listFiles`, up to
+ * 50,000 files) to look for a handful of names at every folder change. A
+ * folder its parent does not list is never read, so a project with none of
+ * them costs one listing, of the root. Nested AGENTS.md files below other
+ * folders are no longer listed (the agents find those themselves). The paths
+ * feed `instructionEntries` and `otherRuleFiles` unchanged.
+ */
+export async function findInstructionFiles(listDirectory: (path: string) => Promise<readonly InstructionDirEntry[]>): Promise<string[]> {
+    const read = (path: string): Promise<readonly InstructionDirEntry[]> => listDirectory(path).catch(() => []);
+    const found: string[] = [];
+    const folders = new Map<string, readonly InstructionDirEntry[]>([['', await read('')]]);
+    for (const folder of RULE_FOLDERS) {
+        const slash = folder.lastIndexOf('/');
+        const parent = slash < 0 ? '' : folder.slice(0, slash);
+        const name = folder.slice(slash + 1);
+        if (folders.get(parent)?.some((entry) => entry.kind === 'directory' && entry.name === name)) {
+            folders.set(folder, await read(folder));
+        }
+    }
+    for (const [folder, entries] of folders) {
+        for (const entry of entries) {
+            if (entry.kind === 'file') {
+                found.push(folder ? `${folder}/${entry.name}` : entry.name);
+            }
+        }
+    }
+    return found;
+}
+
 /** The parent folder and name of a workspace path, for `createEntry`. */
 export function splitWorkspacePath(path: string): { readonly parent: string; readonly name: string } {
     const index = path.lastIndexOf('/');

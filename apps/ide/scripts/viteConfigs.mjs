@@ -1,13 +1,14 @@
-// Vite configurations for the three Electron targets, shared by build.mjs
-// and dev.mjs so development and production bundle the same way.
+// Vite configurations of the IDE's bundles, shared by build.mjs and dev.mjs so
+// development and production bundle the same way.
 //
-//   out/main/index.cjs      main process   (Node, CommonJS)
-//   out/preload/index.cjs   preload        (sandboxed: may only require 'electron')
-//   out/renderer/           renderer       (browser, served from codexr://app/)
-//   out/codexrMcp/index.cjs the Code-XR MCP server for external agents (AF10;
-//                           a separate process run with ELECTRON_RUN_AS_NODE)
-//   out/extensionHost/index.cjs  extension host (#259: a Node child process on Electron's own Node)
-//   out/localAgent/index.cjs     the local-model ACP agent (#312: a child process per chat, ELECTRON_RUN_AS_NODE)
+//   out/sidecar/index.cjs        the Node sidecar (#482): the IDE's services on the Node the
+//                                installers ship, talking to the Rust core (src-tauri) over stdio
+//   out/renderer/                renderer (browser, served by the core from codexr://app/)
+//   out/bridge/index.js          window.codexr for the main webview (an IIFE the Rust core injects)
+//   out/sceneBridge/index.js     CodeXRHostBridge for the scene view (an IIFE the Rust core injects)
+//   out/codexrMcp/index.cjs      the Code-XR MCP server for external agents (AF10; a Node child process)
+//   out/extensionHost/index.cjs  extension host (#259: a Node child process of the sidecar)
+//   out/localAgent/index.cjs     the local-model ACP agent (#312: a Node child process per chat)
 import { builtinModules } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 export const IDE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT_DIR = path.join(IDE_ROOT, 'out');
 /**
- * The extension's vscode-free core (#13), bundled into the main process from
+ * The extension's vscode-free core (#13), bundled into the sidecar from
  * source. Type-checked through declarations: see scripts/coreTypes.mjs.
  */
 export const CORE_SRC = path.resolve(IDE_ROOT, '..', 'vscode-extension', 'src', 'core');
@@ -24,16 +25,16 @@ export const LOGGING_SRC = path.resolve(IDE_ROOT, '..', 'vscode-extension', 'src
 /** #311: local models (presets, discovery, agent loop), shared with the VS Code extension. Pure TypeScript, bundled from source. */
 export const LOCAL_MODELS_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'local-models', 'src');
 
-const NODE_EXTERNALS = ['electron', /^electron\//, ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
+const BUILTIN_EXTERNALS = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 /**
  * Native modules cannot be bundled: they load their compiled `.node` file
- * from their own package folder at run time. node-pty (#137, the terminal)
- * stays a plain `require('node-pty')` of the main process, resolved from
- * node_modules; it uses N-API, so the same binary loads in Node and Electron.
+ * from their own package folder at run time. node-pty (#137) stays a plain
+ * `require('node-pty')`, loaded only by the terminal fallback of
+ * src/main/terminal/terminalHost.ts; the sidecar's terminals are the core's.
  */
-const MAIN_NATIVE_EXTERNALS = ['node-pty'];
+const NATIVE_EXTERNALS = ['node-pty'];
 
-/** @param {'main' | 'preload' | 'scenePreload' | 'codexrMcp' | 'extensionHost' | 'localAgent'} target @param {{ dev?: boolean }} [opts] */
+/** @param {'codexrMcp' | 'extensionHost' | 'localAgent' | 'sidecar'} target @param {{ dev?: boolean }} [opts] */
 export function nodeTargetConfig(target, opts = {}) {
     return {
         configFile: false,
@@ -48,15 +49,157 @@ export function nodeTargetConfig(target, opts = {}) {
             sourcemap: opts.dev ? 'inline' : false,
             ssr: path.join(IDE_ROOT, 'src', target, 'index.ts'),
             rolldownOptions: {
-                // A sandboxed preload cannot load local files: everything but
-                // electron itself must be bundled in. The main process follows
-                // the same rule so out/ is self-contained, native modules aside.
-                external: target === 'main' ? [...NODE_EXTERNALS, ...MAIN_NATIVE_EXTERNALS] : NODE_EXTERNALS,
+                // Everything but Node's own modules is bundled in, so out/ is
+                // self-contained, native modules aside.
+                external: target === 'sidecar' ? [...BUILTIN_EXTERNALS, ...NATIVE_EXTERNALS] : BUILTIN_EXTERNALS,
                 output: { format: 'cjs', entryFileNames: 'index.cjs' },
             },
         },
         ssr: { noExternal: true },
         resolve: { alias: [{ find: /^@codexr\/core\//, replacement: `${CORE_SRC}/` }, { find: /^@codexr\/logging\//, replacement: `${LOGGING_SRC}/` }, { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` }] },
+    };
+}
+
+/**
+ * #481: the Tauri bridge, one IIFE with no exports, injected by the Rust core
+ * before the page's scripts. WebKit (macOS, Linux) runs it too: ES2022.
+ * @param {{ dev?: boolean }} [opts]
+ */
+export function bridgeConfig(opts = {}) {
+    return {
+        configFile: false,
+        root: IDE_ROOT,
+        logLevel: 'warn',
+        mode: opts.dev ? 'development' : 'production',
+        build: {
+            outDir: path.join(OUT_DIR, 'bridge'),
+            emptyOutDir: true,
+            target: 'es2022',
+            minify: false,
+            sourcemap: false,
+            lib: { entry: path.join(IDE_ROOT, 'src', 'bridge', 'index.ts'), formats: ['iife'], name: 'codexrBridge', fileName: () => 'index.js' },
+        },
+    };
+}
+
+/**
+ * #483: the scene view's bridge in the Tauri build, one IIFE with no exports,
+ * injected by the Rust core into the scene webview before the analysis page's
+ * scripts. The three engines run it: ES2022.
+ * @param {{ dev?: boolean }} [opts]
+ */
+export function sceneBridgeConfig(opts = {}) {
+    const config = bridgeConfig(opts);
+    return {
+        ...config,
+        build: {
+            ...config.build,
+            outDir: path.join(OUT_DIR, 'sceneBridge'),
+            lib: { entry: path.join(IDE_ROOT, 'src', 'sceneBridge', 'index.ts'), formats: ['iife'], name: 'codexrSceneBridge', fileName: () => 'index.js' },
+        },
+    };
+}
+
+/**
+ * #487: the engines the renderer runs on. WebView2's evergreen runtime is
+ * Chromium 140 or newer; WKWebView and WebKitGTK are WebKit, so the syntax is
+ * lowered and the CSS prefixed (`-webkit-user-select`, `-webkit-backdrop-filter`...)
+ * for Safari 16's WebKit: the floor is macOS 12, whose system WebKit is
+ * Safari 16 or newer once updated (WebKitGTK 2.40 and later are newer still).
+ */
+export const RENDERER_TARGETS = ['chrome140', 'safari16'];
+
+/**
+ * #499: Monaco's main entry (`monaco-editor`, editor.main.js) brings `monaco.lsp`,
+ * a bundled LSP client of 125 KB that the IDE never uses (its language
+ * features go through lsp/languageClient.ts and the sidecar). It is
+ * evaluated with the rest of the editor's chunks on every first file open,
+ * on JavaScriptCore with no code cache across launches: it is left out, and
+ * `monaco.lsp` is an empty namespace.
+ */
+export const MONACO_LSP_CLIENT = /monaco-editor[\\/]esm[\\/]external[\\/]monaco-lsp-client[\\/]out[\\/]index\.js$/;
+const EMPTY_LSP_CLIENT = '\0codexr-empty-monaco-lsp-client';
+
+function withoutMonacoLspClient() {
+    return {
+        name: 'codexr-without-monaco-lsp-client',
+        enforce: 'pre',
+        async resolveId(source, importer, options) {
+            if (!source.includes('monaco-lsp-client')) {
+                return null;
+            }
+            const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+            return resolved && MONACO_LSP_CLIENT.test(resolved.id) ? EMPTY_LSP_CLIENT : null;
+        },
+        load(id) {
+            return id === EMPTY_LSP_CLIENT ? 'export {};' : null;
+        },
+    };
+}
+
+/**
+ * #518: Monaco's entry (`monaco-editor` → esm/vs/index.js) imports every editor
+ * contribution for its side effect, and so does esm/vs/internal/common/workers.js,
+ * which the CSS, HTML, JSON and TypeScript modes load: both are stripped (strip
+ * only the entry and the modes bring all of it back in a chunk of their own).
+ * These the IDE never uses: no inline
+ * completion provider is registered anywhere (renderer or extension host), the
+ * GPU renderer, middle-click scrolling, placeholder text, section headers and the
+ * floating menu are off by default and never turned on, and the standalone
+ * actions (Inspect Tokens, the high-contrast toggle, the iPad keyboard button,
+ * in-place replace, the long-lines and line-terminator prompts, the inline
+ * progress bar) are not reachable from the IDE. JavaScriptCore parses the whole
+ * chunk on every launch with no code cache, so they are dropped from the entry.
+ * A module another contribution imports still comes in through that import (part
+ * of the inline-completion model does, through suggest and hover): only the
+ * side-effect line goes. The colour picker stays (CSS files use it).
+ */
+export const MONACO_CONTRIBUTION_HOSTS = /monaco-editor[\\/]esm[\\/]vs[\\/](?:index|internal[\\/]common[\\/]workers)\.js$/;
+/** Paths under monaco-editor/esm/vs/. */
+export const MONACO_UNUSED_CONTRIBUTIONS = [
+    'editor/contrib/floatingMenu/browser/floatingMenu.contribution.js',
+    'editor/contrib/gpu/browser/gpuActions.js',
+    'editor/contrib/inlineCompletions/browser/inlineCompletions.contribution.js',
+    'editor/contrib/inlineProgress/browser/inlineProgress.js',
+    'editor/contrib/inPlaceReplace/browser/inPlaceReplace.js',
+    'editor/standalone/browser/inspectTokens/inspectTokens.js',
+    'editor/standalone/browser/iPadShowKeyboard/iPadShowKeyboard.js',
+    'editor/contrib/longLinesHelper/browser/longLinesHelper.js',
+    'editor/contrib/middleScroll/browser/middleScroll.contribution.js',
+    'editor/contrib/placeholderText/browser/placeholderText.contribution.js',
+    'editor/contrib/sectionHeaders/browser/sectionHeaders.js',
+    'editor/standalone/browser/toggleHighContrast/toggleHighContrast.js',
+    'editor/contrib/unusualLineTerminators/browser/unusualLineTerminators.js',
+];
+
+/**
+ * Drops the side-effect imports of MONACO_UNUSED_CONTRIBUTIONS from one of the
+ * MONACO_CONTRIBUTION_HOSTS (`import './editor/…';` in index.js,
+ * `import '../../editor/…';` in internal/common/workers.js). Throws when one is
+ * missing, so a Monaco upgrade that renames a contribution fails the build
+ * instead of quietly shipping it again.
+ * @param {string} code @param {string} [file] named in the error
+ */
+export function stripUnusedMonacoContributions(code, file = 'monaco-editor') {
+    let stripped = code;
+    for (const contribution of MONACO_UNUSED_CONTRIBUTIONS) {
+        const line = [`import './${contribution}';`, `import '../../${contribution}';`].find((candidate) => stripped.includes(candidate));
+        if (!line) {
+            throw new Error(`${file} no longer imports ${contribution}: update MONACO_UNUSED_CONTRIBUTIONS (scripts/viteConfigs.mjs).`);
+        }
+        stripped = stripped.replace(line, '');
+    }
+    return stripped;
+}
+
+function withoutUnusedMonacoContributions() {
+    return {
+        name: 'codexr-without-unused-monaco-contributions',
+        enforce: 'pre',
+        transform(code, id) {
+            const file = id.split('?')[0];
+            return MONACO_CONTRIBUTION_HOSTS.test(file) ? { code: stripUnusedMonacoContributions(code, file), map: null } : null;
+        },
     };
 }
 
@@ -71,12 +214,12 @@ export function rendererConfig(opts = {}) {
         build: {
             outDir: path.join(OUT_DIR, 'renderer'),
             emptyOutDir: true,
-            target: 'chrome140',
+            target: RENDERER_TARGETS,
             sourcemap: false,
         },
-        server: { host: '127.0.0.1', port: 5174, strictPort: false },
+        plugins: [withoutMonacoLspClient(), withoutUnusedMonacoContributions()],
         // #173/#178: the pure, dependency-free metric logic of the core is
-        // shared with the VS Code extension; the rest of the core stays in main.
+        // shared with the VS Code extension; the rest of the core stays in the sidecar.
         resolve: { alias: [
             // #311: the local-model presets and endpoint rules, for the add-local-model form.
             { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` },
@@ -85,6 +228,17 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/xr\//, replacement: `${CORE_SRC}/xr/` },
             // #398: the analysable file extensions (a dependency-free table), for the analysis menus.
             { find: /^@codexr\/core\/analysis\/languages\//, replacement: `${CORE_SRC}/analysis/languages/` },
+            // #514: the "Ask agent" prompt templates (pure, type-only imports of core/metrics).
+            { find: /^@codexr\/core\/agent-prompts\//, replacement: `${CORE_SRC}/agent-prompts/` },
+            // #521: per-hunk review and the review-comment prompt (pure, no imports).
+            { find: /^@codexr\/core\/agent-review\//, replacement: `${CORE_SRC}/agent-review/` },
+            // #530: the agent board's columns, card order, latest step and arrow keys (pure, no imports).
+            { find: /^@codexr\/core\/agent-board\//, replacement: `${CORE_SRC}/agent-board/` },
+            // #538: chat search matching and highlights (pure, no imports).
+            { find: /^@codexr\/core\/agent-transcript\//, replacement: `${CORE_SRC}/agent-transcript/` },
+            // #548: the avatar gallery (previews of the scene's avatar model) and its arrow keys, shared
+            // with the extension's picker. One module only: the rest of core/collaboration needs Node.
+            { find: /^@codexr\/core\/collaboration\/avatarGallery$/, replacement: `${CORE_SRC}/collaboration/avatarGallery.ts` },
         ] },
     };
 }

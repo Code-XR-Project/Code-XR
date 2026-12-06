@@ -6,26 +6,30 @@ import path from 'node:path';
  * the agent (Claude Code, Codex, Gemini CLI) starts the server itself.
  *
  * The server is the IDE's own bundle out/codexrMcp/index.cjs, run by the
- * IDE's own binary in Node mode (ELECTRON_RUN_AS_NODE=1): no system Node is
- * needed, and ACP wants an absolute command, which `execPath` is.
+ * IDE's own Node (the sidecar's `execPath`): no system Node is needed, and
+ * ACP wants an absolute command, which `execPath` is.
  *
- * Packaged, `appPath` (app.getAppPath()) is resources/app.asar and the bundle
- * stays inside the archive: Electron's patched fs loads a script from an asar
- * in Node mode too (checked by running the built bundle from a packed
- * app.asar), so it needs no asarUnpack entry and both layouts resolve the
- * same way. `isPackaged` is accepted so a caller passes the whole picture
- * and a future layout difference has a place to go.
+ * `appPath` (app.getAppPath()) is the folder that holds out/, in the source
+ * tree and in the installed resources alike, so both layouts resolve the same
+ * way. `isPackaged` is accepted so a caller passes the whole picture and a
+ * future layout difference has a place to go.
  */
 
 export interface CodexrMcpSpecOptions {
-    /** process.execPath of the IDE: Electron itself, or the packaged executable. */
+    /** process.execPath of the sidecar: the Node it runs on (CODEXR_NODE, or the bundled one). */
     readonly execPath: string;
-    /** app.getAppPath(): the folder (or app.asar) that holds out/. */
+    /** app.getAppPath(): the folder that holds out/. */
     readonly appPath: string;
     /** The project open in the window (absolute). */
     readonly root: string;
     /** The window's analysis output folder, or null when no analysis has run. */
     readonly analysisDir: string | null;
+    /**
+     * O22 (#524): the project's live state file, rewritten by the IDE as the
+     * scene opens, refreshes and closes; the server reads it on every call.
+     * `--analysis` stays as the fallback until the file is first written.
+     */
+    readonly stateFile?: string | null;
     readonly isPackaged: boolean;
 }
 
@@ -48,7 +52,10 @@ export function codexrMcpServerSpec(options: CodexrMcpSpecOptions): CodexrMcpSer
     return {
         name: CODEXR_MCP_SERVER_NAME,
         command: options.execPath,
-        args: [codexrMcpEntry(options.appPath), '--root', options.root, '--analysis', options.analysisDir ?? ''],
-        env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }],
+        args: [
+            codexrMcpEntry(options.appPath), '--root', options.root, '--analysis', options.analysisDir ?? '',
+            ...(options.stateFile ? ['--state', options.stateFile] : []),
+        ],
+        env: [],
     };
 }

@@ -9,7 +9,7 @@ import { extractVsix, isSymlinkEntry, readVsixManifest, vsixEntryPath, VsixError
 import { ExtensionStore, manifestFromText, resolveInExtension } from '../src/main/extensions/extensionStore.ts';
 import { ContributionIndex, parseSnippets, readTmTheme } from '../src/main/extensions/contributions.ts';
 import { parsePlist } from '../src/main/extensions/plist.ts';
-import { GalleryError, normalizeGalleryUrl, OpenVsxClient, splitExtensionId, targetPlatform, type FetchLike } from '../src/main/extensions/openVsx.ts';
+import { GalleryError, normalizeGalleryUrl, OpenVsxClient, sniffImageType, splitExtensionId, targetPlatform, type FetchLike } from '../src/main/extensions/openVsx.ts';
 import { extensionIdOf, isExtensionId } from '../src/shared/extensions.ts';
 import { vsix, zip } from './helpers/zip.ts';
 
@@ -329,10 +329,38 @@ describe('Open VSX client (#254)', () => {
     });
 
     it('turns icons into data URLs and refuses other content', async () => {
-        const { fetch } = fakeRegistry({ 'https://cdn.test/icon.png': Buffer.from([0x89, 0x50]) });
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+        const { fetch } = fakeRegistry({ 'https://cdn.test/icon.png': png, 'https://cdn.test/page.png': Buffer.from('<html>not found</html>') });
         const client = new OpenVsxClient(R, fetch, 'universal');
-        assert.equal(await client.icon('https://cdn.test/icon.png'), 'data:image/png;base64,iVA=');
+        assert.equal(await client.icon('https://cdn.test/icon.png'), `data:image/png;base64,${png.toString('base64')}`);
+        assert.equal(await client.icon('https://cdn.test/page.png'), null);
         assert.equal(await client.icon('http://cdn.test/icon.png'), null);
         assert.equal(await client.icon('https://cdn.test/missing.png'), null);
+    });
+
+    it('shows icons that the file storage labels application/octet-stream (#551)', async () => {
+        // Open VSX redirects icons to openvsx.eclipsecontent.org, which sends every file as octet-stream.
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+        const fetch: FetchLike = async () => ({
+            ok: true,
+            status: 200,
+            headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'application/octet-stream' : null) },
+            json: async () => ({}),
+            text: async () => '',
+            arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.length) as ArrayBuffer,
+        });
+        const client = new OpenVsxClient(R, fetch, 'universal');
+        assert.equal(await client.icon('https://open-vsx.org/api/meta/pyrefly/1.0.0/file/icon.png'), `data:image/png;base64,${png.toString('base64')}`);
+    });
+
+    it('recognises each icon format by its bytes', () => {
+        assert.equal(sniffImageType(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])), 'image/png');
+        assert.equal(sniffImageType(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
+        assert.equal(sniffImageType(Buffer.from('GIF89a....')), 'image/gif');
+        assert.equal(sniffImageType(Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 ')])), 'image/webp');
+        assert.equal(sniffImageType(Buffer.from('\uFEFF<?xml version="1.0"?>\n<!-- logo -->\n<svg xmlns="http://www.w3.org/2000/svg"/>')), 'image/svg+xml');
+        assert.equal(sniffImageType(Buffer.from('<html><svg/></html>')), null);
+        assert.equal(sniffImageType(Buffer.from([0x89, 0x50])), null);
+        assert.equal(sniffImageType(Buffer.alloc(0)), null);
     });
 });

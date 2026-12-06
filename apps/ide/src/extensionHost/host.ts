@@ -59,7 +59,7 @@ interface RegisteredCommand {
 
 type ModuleWithLoad = typeof Module & { _load(request: string, parent: { filename?: string } | null | undefined, isMain: boolean): unknown };
 
-/** `module.registerHooks` (Node 22.15+, Electron's Node 24): synchronous, in-thread module hooks. Not in this @types/node yet. */
+/** `module.registerHooks` (Node 22.15+; the IDE ships Node 24): synchronous, in-thread module hooks. Not in this @types/node yet. */
 interface SyncModuleHooks {
     resolve(specifier: string, context: { parentURL?: string | undefined }, next: (specifier: string, context: unknown) => unknown): unknown;
     load(url: string, context: unknown, next: (url: string, context: unknown) => unknown): unknown;

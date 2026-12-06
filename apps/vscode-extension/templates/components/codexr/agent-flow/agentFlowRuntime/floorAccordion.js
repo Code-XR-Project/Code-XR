@@ -19,11 +19,11 @@
     gapRatio: 1.35,
     // ...but never below what keeps two labels apart, nor a span past this.
     minGap: 0.032,
-    maxSpan: 0.85,
+    maxSpan: 0.65,
     // Clearance over the neighbours' roof line, and how far round to look.
     clearance: 0.06,
     radius: 0.6,
-    maxLift: 0.6,
+    maxLift: 0.3,
     // Labels: every floor when the pitch is roomy, else the worked ones
     // and their neighbours.
     labelPitch: 0.03,
@@ -153,32 +153,6 @@
     return layout;
   }
 
-  /**
-   * Where the worker stands for a step on an opened building: beside its
-   * first worked floor, on the side facing the viewer. Null when the step
-   * opens nothing (the caller keeps its own spot).
-   */
-  function accordionSpot(v, step) {
-    if (!hasFloorApi(v)) { return null; }
-    var target = accordionTargetAt(v.files, step);
-    if (!target || !target.active.length) { return null; }
-    var layout = targetLayout(v, target);
-    if (!layout.rects.length) { return null; }
-    var rect = layout.rects.find(function (r) { return target.active.indexOf(r.floor) >= 0; });
-    var y;
-    if (rect) {
-      y = rect.y0 + layout.byFloor[rect.floor];
-    } else {
-      // A function this step creates is not standing yet: stand where it
-      // will grow, on the floor just below it in source order.
-      var below = layout.rects.filter(function (r) { return r.floor < target.active[0]; }).pop() || layout.rects[0];
-      y = below.y1 + layout.byFloor[below.floor];
-    }
-    var file = v.files[target.file];
-    var foot = v.city.getFootprint(target.file);
-    return { x: file.x - foot.w / 2 - 0.035, y: y, z: file.z + foot.d / 2 };
-  }
-
   /** True when the accordion opens `fileIndex` for this step (props drawn on the folded building skip it). */
   function accordionOwns(v, step, fileIndex) {
     if (!hasFloorApi(v)) { return false; }
@@ -186,12 +160,13 @@
     return !!target && target.file === fileIndex;
   }
 
-  /** Top of the opened stack for anchors (the floating file label), or null. */
+  /** Top of the opened stack as it stands now (the UFO's beam ends there), or null. */
   function accordionTop(v, fileIndex) {
     var open = v.accordion;
-    if (!open || open.file !== fileIndex || open.target <= 0 || !open.layout) { return null; }
+    if (!open || open.file !== fileIndex || !open.layout || open.t <= 0) { return null; }
     var file = v.files[fileIndex];
-    return { x: file.x, y: open.layout.top, z: file.z };
+    var eased = easeInOutCubic(Math.max(0, Math.min(1, open.t)));
+    return { x: file.x, y: open.layout.top - (open.layout.lift + open.layout.spread) * (1 - eased), z: file.z };
   }
 
   // -- Scene side --------------------------------------------------------------
@@ -289,6 +264,10 @@
     var eased = easeInOutCubic(Math.max(0, Math.min(1, open.t)));
     v.city.setFloorOffsets(open.file, eased > 0.0005 ? open.layout.byFloor.map(function (o) { return o * eased; }) : null);
     writeSpine(v, open, eased);
+    // The sky bands (UFO lane, legends) stand above the opened stack.
+    v.skyExtra = 0;
+    var stackTop = open.layout.top - (open.layout.lift + open.layout.spread) * (1 - eased);
+    v.skyExtra = Math.max(0, stackTop - skylineY(v));
     // The scaffold wraps the folded building: hidden while the floors are out.
     v.city.setScaffoldVisible?.(open.file, eased < 0.05);
     v.city.setRoofVisible?.(open.file, eased < 0.05);
@@ -302,6 +281,7 @@
     v.city.setRoofVisible?.(open.file, true);
     clearAccordionLabels(open);
     removeSpine(v, open);
+    v.skyExtra = 0;
     v.accordion = null;
   }
 

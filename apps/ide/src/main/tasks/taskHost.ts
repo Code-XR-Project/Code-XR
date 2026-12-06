@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, WebContents } from 'electron';
+import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { settingOf } from '../../shared/settings.ts';

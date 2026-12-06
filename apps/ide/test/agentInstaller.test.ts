@@ -94,7 +94,7 @@ function makeInstaller(name: string, extraEnv: Record<string, string> = {}, with
             }
             return response.json() as Promise<unknown>;
         },
-        env: { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, npm_config_registry: registry, FAKE_NPM_LOG: log, ELECTRON_RUN_AS_NODE: '1', ...extraEnv },
+        env: { PATH: `${bin}${path.delimiter}${path.dirname(process.execPath)}`, npm_config_registry: registry, FAKE_NPM_LOG: log, ...extraEnv },
         platform: 'linux',
         arch: 'x64',
         timeoutMs: 30_000,

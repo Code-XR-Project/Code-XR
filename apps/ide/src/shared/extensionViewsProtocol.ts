@@ -11,7 +11,7 @@
  * like every other path (workspace paths in the renderer, absolute in the
  * host).
  *
- * Shared by main, the host and the renderer: no Node, Electron or DOM import.
+ * Shared by main, the host and the renderer: no Node or DOM import.
  */
 
 import type { ExtensionId } from './extensions.ts';

@@ -6,6 +6,7 @@ import {
     ndJsonStream,
     RequestError,
     type AgentApp,
+    type AnyMessage,
     type ClientConnection,
     type ContentBlock,
     type CreateTerminalRequest,
@@ -56,6 +57,45 @@ export interface AcpClientHandlers {
     waitForTerminalExit(params: WaitForTerminalExitRequest, signal: AbortSignal): Promise<WaitForTerminalExitResponse>;
     killTerminal(params: KillTerminalRequest): void;
     releaseTerminal(params: ReleaseTerminalRequest): void;
+    /** #531: an unstable `cursor_update` (session cursors RFD), raw: the stable schema does not know it. */
+    onCursorUpdate?(sessionId: string, update: unknown): void;
+}
+
+/** #531: what `session/fork` answered, checked. */
+export interface ForkSessionResult {
+    readonly sessionId: string;
+    readonly modes?: LoadSessionResponse['modes'];
+    readonly configOptions?: LoadSessionResponse['configOptions'];
+}
+
+type Stream = { readonly readable: ReadableStream<AnyMessage>; readonly writable: WritableStream<AnyMessage> };
+
+/**
+ * #531: `cursor_update` is an unstable `session/update` kind the stable
+ * client rejects as invalid params, dropping the notification. The IDE asks
+ * for cursors, so it takes them out of the incoming stream (in order) and
+ * hands them to `onCursorUpdate`; everything else reaches the SDK untouched
+ * and is validated as before.
+ */
+function withCursorUpdates(stream: Stream, handlers: AcpClientHandlers): Stream {
+    const filter = new TransformStream<AnyMessage, AnyMessage>({
+        transform(message, controller) {
+            const record = message as { method?: unknown; id?: unknown; params?: { sessionId?: unknown; update?: { sessionUpdate?: unknown } } };
+            if (record.method === 'session/update' && record.id === undefined && record.params?.update?.sessionUpdate === 'cursor_update') {
+                if (typeof record.params.sessionId === 'string') {
+                    try {
+                        handlers.onCursorUpdate?.(record.params.sessionId, record.params.update);
+                    } catch {
+                        // A cursor is a hint for "Fork from here", never a reason to break the connection.
+                    }
+                }
+                return;
+            }
+            controller.enqueue(message);
+        },
+    });
+    void stream.readable.pipeTo(filter.writable).catch(() => undefined);
+    return { readable: filter.readable, writable: stream.writable };
 }
 
 /** How to start an agent: an executable (never through a shell), its arguments and its whole environment. */
@@ -170,7 +210,7 @@ export class AcpConnection {
             throw new Error('The agent process has no standard input or output.');
         }
         const stream = ndJsonStream(Writable.toWeb(stdin) as WritableStream<Uint8Array>, Readable.toWeb(stdout) as ReadableStream<Uint8Array>);
-        const connection = new AcpConnection(clientApp(handlers).connect(stream), child);
+        const connection = new AcpConnection(clientApp(handlers).connect(withCursorUpdates(stream, handlers)), child);
         child.stderr?.setEncoding('utf8');
         child.stderr?.on('data', (chunk: string) => {
             connection.stderr = (connection.stderr + chunk).slice(-STDERR_TAIL);
@@ -194,7 +234,11 @@ export class AcpConnection {
 
     /** Connects to an agent app in this process (tests). */
     static inProcess(agent: AgentApp, handlers: AcpClientHandlers): AcpConnection {
-        return new AcpConnection(clientApp(handlers).connect(agent), null);
+        // The same stream filter as a real process (#531), over an in-memory pair.
+        const toAgent = new TransformStream<AnyMessage, AnyMessage>();
+        const toClient = new TransformStream<AnyMessage, AnyMessage>();
+        agent.connect({ readable: toAgent.readable, writable: toClient.writable });
+        return new AcpConnection(clientApp(handlers).connect(withCursorUpdates({ readable: toClient.readable, writable: toAgent.writable }, handlers)), null);
     }
 
     get isClosed(): boolean {
@@ -222,6 +266,9 @@ export class AcpConnection {
                 fs: { readTextFile: true, writeTextFile: true },
                 terminal: true,
                 auth: { terminal: true },
+                // #456: the agent's notices (such as Claude Code's "Remote Control connected") arrive as notices, not as reply text.
+                // #531: session cursors (unstable), so a chat can be forked from an earlier message.
+                session: { notices: {}, cursors: {} } as { notices: Record<string, never> },
             },
         }));
     }
@@ -248,8 +295,9 @@ export class AcpConnection {
         return this.explain(this.connection.agent.request(methods.agent.authenticate, { methodId }));
     }
 
-    newSession(cwd: string, mcpServers: readonly McpServer[]): Promise<NewSessionResponse> {
-        return this.explain(this.connection.agent.request(methods.agent.session.new, { cwd, mcpServers: [...mcpServers] }));
+    /** `meta` is the request's `_meta` (#456: Claude Code's per-session settings). */
+    newSession(cwd: string, mcpServers: readonly McpServer[], meta?: Record<string, unknown> | null): Promise<NewSessionResponse> {
+        return this.explain(this.connection.agent.request(methods.agent.session.new, { cwd, mcpServers: [...mcpServers], ...(meta ? { _meta: meta } : {}) }));
     }
 
     /** #298: one page of the agent's own history for `cwd` (ACP `session/list`). */
@@ -257,8 +305,38 @@ export class AcpConnection {
         return this.explain(this.connection.agent.request(methods.agent.session.list, { cwd, ...(cursor ? { cursor } : {}) }));
     }
 
-    loadSession(sessionId: string, cwd: string, mcpServers: readonly McpServer[]): Promise<LoadSessionResponse> {
-        return this.explain(this.connection.agent.request(methods.agent.session.load, { sessionId, cwd, mcpServers: [...mcpServers] }));
+    loadSession(sessionId: string, cwd: string, mcpServers: readonly McpServer[], meta?: Record<string, unknown> | null): Promise<LoadSessionResponse> {
+        return this.explain(this.connection.agent.request(methods.agent.session.load, { sessionId, cwd, mcpServers: [...mcpServers], ...(meta ? { _meta: meta } : {}) }));
+    }
+
+    /**
+     * #531: unstable `session/fork` (advertised as `sessionCapabilities.fork`).
+     * Without `cursorId` the whole session is forked; with one, its history
+     * before that cursor. Sent raw: the stable entry point does not have it.
+     */
+    async forkSession(sessionId: string, cwd: string, mcpServers: readonly McpServer[], cursorId: string | null, meta?: Record<string, unknown> | null): Promise<ForkSessionResult> {
+        const response = await this.explain(this.connection.agent.request<unknown>('session/fork', {
+            sessionId,
+            cwd,
+            mcpServers: [...mcpServers],
+            ...(cursorId ? { cursorId } : {}),
+            ...(meta ? { _meta: meta } : {}),
+        }));
+        const record = response && typeof response === 'object' ? (response as Record<string, unknown>) : {};
+        const forked = record['sessionId'];
+        if (typeof forked !== 'string' || !forked || forked.length > 512 || forked === sessionId) {
+            throw new Error('The agent did not return the forked session.');
+        }
+        return {
+            sessionId: forked,
+            ...(record['modes'] && typeof record['modes'] === 'object' ? { modes: record['modes'] as ForkSessionResult['modes'] } : {}),
+            ...(Array.isArray(record['configOptions']) ? { configOptions: record['configOptions'] as ForkSessionResult['configOptions'] } : {}),
+        };
+    }
+
+    /** `session/close`: frees a session the agent holds (only when it advertises `sessionCapabilities.close`). */
+    async closeSession(sessionId: string): Promise<void> {
+        await this.explain(this.connection.agent.request(methods.agent.session.close, { sessionId }));
     }
 
     prompt(sessionId: string, prompt: readonly ContentBlock[]): Promise<PromptResponse> {

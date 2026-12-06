@@ -8,6 +8,7 @@ import { createMcpSection } from './mcpSection.ts';
 import { budgetNote, createUsageSection } from './usageSection.ts';
 import { addUsage, formatUsage } from '../../shared/usageFormat.ts';
 import { createProvidersSection } from './providersSection.ts';
+import { askConfirm } from '../confirmDialog.ts';
 
 /**
  * The Agents view of the side bar (epic #189). Two faces in one pane:
@@ -35,14 +36,14 @@ export interface AgentsView {
     newChat(): Promise<void>;
 }
 
-export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
+export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; writeClipboard(text: string): Promise<void>; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
     let agents: readonly AgentProfile[] = [];
     let toolCatalog: readonly ToolInfo[] | null = null;
     let providers: readonly ProviderView[] = [];
     let open: { session: ChatSession; transcript: HTMLElement; streaming: HTMLElement | null; streamTools: HTMLElement | null; streamText: string; render(): void } | null = null;
 
     const copy = (text: string): void => {
-        navigator.clipboard.writeText(text).then(() => callbacks.onStatus('Copied to the clipboard.'), () => callbacks.onStatus('Could not copy.'));
+        callbacks.writeClipboard(text).then(() => callbacks.onStatus('Copied to the clipboard.'), () => callbacks.onStatus('Could not copy.'));
     };
     const toolActions = {
         showScene: callbacks.showScene,
@@ -133,9 +134,11 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                 el('span', { className: 'agents-row-actions' }, [
                     iconButton('Rename chat', ICONS.edit, () => renameInline(row, session)),
                     iconButton('Delete chat', ICONS.trash, () => {
-                        if (window.confirm(`Delete the chat "${session.title}"?`)) {
-                            api.deleteSession(session.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
-                        }
+                        void askConfirm(`Delete the chat "${session.title}"?`).then((yes) => {
+                            if (yes) {
+                                api.deleteSession(session.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
+                            }
+                        });
                     }),
                 ]),
             ]);
@@ -151,7 +154,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         }));
     }
 
-    /** Rename in place (Electron has no window.prompt): Enter saves, Escape cancels. */
+    /** Rename in place (the system webviews have no usable window.prompt): Enter saves, Escape cancels. */
     function renameInline(row: HTMLElement, session: ChatSessionSummary): void {
         const titleNode = row.querySelector('.agents-row-title');
         if (!titleNode) {
@@ -198,9 +201,11 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                     api.saveAgent({ ...rest, name: `${agent.name} copy`.slice(0, 60) }).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
                 }),
                 iconButton(`Delete ${agent.name}`, ICONS.trash, () => {
-                    if (window.confirm(`Delete the agent "${agent.name}"? Its chats stay, but cannot continue.`)) {
-                        api.removeAgent(agent.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
-                    }
+                    void askConfirm(`Delete the agent "${agent.name}"? Its chats stay, but cannot continue.`).then((yes) => {
+                        if (yes) {
+                            api.removeAgent(agent.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
+                        }
+                    });
                 }),
             ]),
         ])));

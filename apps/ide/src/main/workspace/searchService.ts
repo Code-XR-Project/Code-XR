@@ -1,4 +1,4 @@
-import type { WebContents } from 'electron';
+import type { WebContents } from '../host/desktop.ts';
 import { IPC_EVENTS, type ReplaceResult, type SearchDoneEvent, type SearchFileEvent, type SearchQuery } from '../../shared/api.ts';
 import { compileQuery } from '../../shared/searchText.ts';
 import type { Workspace } from './workspace.ts';

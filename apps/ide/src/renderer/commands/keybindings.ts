@@ -1,5 +1,5 @@
 /**
- * Keybindings (#18), written as Electron accelerators so the same string can
+ * Keybindings (#18), written as accelerators so the same string can
  * go to the application menu or to the workbench's own key handler:
  * modifiers `CmdOrCtrl`, `Ctrl`, `Cmd`, `Alt`, `Shift`, then one key
  * (`P`, `F1`, `` ` ``, `\`, `Tab`, `PageUp`…). `CmdOrCtrl` is Cmd on macOS
@@ -61,7 +61,7 @@ export function parseKeybinding(binding: string, platform: KeyPlatform): ParsedK
     return { ctrl, meta, alt, shift, key: KEY_ALIASES[upper] ?? upper };
 }
 
-/** Other names Electron accepts for the same key (#18, part 3: user keybindings may use either). */
+/** Other names accepted for the same key (#18, part 3: user keybindings may use either). */
 const KEY_ALIASES: Record<string, string> = { ESC: 'ESCAPE', RETURN: 'ENTER', PLUS: '+' };
 
 /** The key a KeyboardEvent stands for, independent of Shift and the layout's shifted symbol. */

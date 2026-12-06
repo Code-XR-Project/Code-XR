@@ -19,6 +19,7 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Run: 'Ejecutar',
     Extensions: 'Extensiones',
     Terminal: 'Terminal',
+    Agents: 'Agentes',
 };
 
 export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
@@ -71,6 +72,11 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     'editor.bracketPairColorization.enabled': { title: 'Coloración de pares de corchetes', description: 'Colorea los corchetes que se corresponden según su profundidad.' },
     'editor.cursorBlinking': { title: 'Parpadeo del cursor', description: 'Cómo parpadea el cursor.' },
     'editor.smoothScrolling': { title: 'Desplazamiento suave', description: 'Anima el desplazamiento en el editor.' },
+    'editor.accessibilitySupport': {
+        title: 'Compatibilidad con la accesibilidad',
+        description: 'Optimiza el editor y el terminal para lectores de pantalla. Automático deja que el editor detecte un lector de pantalla; el terminal solo activa su modo de lector de pantalla con Activada.',
+        optionLabels: ['Automático (detectar un lector de pantalla)', 'Activada', 'Desactivada'],
+    },
     'editor.formatOnSave': {
         title: 'Dar formato al guardar',
         description: 'Da formato al archivo al guardarlo, con el formateador de su lenguaje. Guardar nunca espera a un formateador que falla o se bloquea.',
@@ -111,6 +117,15 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     'update.checkOnStartup': {
         title: 'Buscar actualizaciones al iniciar',
         description: 'Al iniciar, el IDE pregunta a GitHub si se ha publicado una versión más reciente de Code-XR IDE y ofrece su página. Desactivado de forma predeterminada: es una llamada de red. Ayuda > Buscar actualizaciones... pregunta una vez, diga lo que diga este ajuste.',
+    },
+    'agents.claude.remoteControl': {
+        title: 'Continuar los chats de Claude Code en claude.ai',
+        description: 'Inicia cada chat de Claude Code con Remote Control, para seguirlo desde claude.ai/code o la app móvil de Claude sin pulsar nada. Preguntar (lo predeterminado) pregunta una vez, en el primer chat de Claude Code. El código sigue ejecutándose en este equipo; los mensajes pasan por los servidores de Anthropic. Necesita iniciar sesión con claude.ai. Dejar de compartir en un chat lo termina para ese chat.',
+        optionLabels: ['Preguntar una vez', 'Siempre', 'Nunca'],
+    },
+    'agents.systemNotifications': {
+        title: 'Notificaciones del sistema',
+        description: 'Cuando un agente termina, falla o necesita tu aprobación mientras la ventana del IDE está en segundo plano, muestra una notificación del sistema operativo (al hacer clic se abre el chat). Las aprobaciones además hacen parpadear la barra de tareas o rebotar el Dock. La notificación dentro del IDE se muestra igualmente.',
     },
     'git.blame.inline': {
         title: 'Blame en línea',

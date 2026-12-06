@@ -6,6 +6,8 @@ import {
     createAgentSessionItem,
     createComingSoonItem,
     createNoAgentSessionsItem,
+    createAskTopHotspotItem,
+    createPromptLibraryItem,
     createWatchAgentFlowItem,
 } from './aiAgentsItems';
 import { describeAge, listWorkspaceAgentSessions } from '../commands/agentFlowCommands';
@@ -48,6 +50,8 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
             ...(sessions.length > 0
                 ? sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now)))
                 : [createNoAgentSessionsItem()]),
+            createAskTopHotspotItem(),
+            createPromptLibraryItem(),
             createComingSoonItem(),
         ];
     }

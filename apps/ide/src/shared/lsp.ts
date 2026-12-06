@@ -9,7 +9,7 @@
  * `LSP_REQUEST_METHODS`, and hear diagnostics. It never names an executable,
  * a server or a command line.
  *
- * Shared by main, preload and renderer: no imports.
+ * Shared by main, bridge and renderer: no imports.
  */
 
 /** The Monaco URI scheme of a workspace file (renderer/editor/editorGroup.ts). */

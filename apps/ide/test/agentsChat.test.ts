@@ -174,7 +174,7 @@ describe('AgentChat', () => {
         assert.deepEqual(stored.messages[1]?.usage, { inputTokens: 9, outputTokens: 2 });
         assert.equal(body['model'], 'gpt-test');
         assert.deepEqual((body['messages'] as unknown[])[0], { role: 'system', content: agent.instructions });
-        assert.deepEqual((body['tools'] as Array<{ function: { name: string } }>).map((tool) => tool.function.name), ['list_directory', 'read_file', 'find_files', 'search_text', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution']);
+        assert.deepEqual((body['tools'] as Array<{ function: { name: string } }>).map((tool) => tool.function.name), ['list_directory', 'read_file', 'find_files', 'search_text', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions']);
         assert.equal((await sessions.list('/w'))[0]?.messageCount, 2);
     });
 
@@ -487,6 +487,11 @@ describe('Code-XR analysis tools (A10)', () => {
         await assert.rejects(tool('get_metrics').run({}, context(null)), /No Code-XR analysis is open/);
         fs.writeFileSync(path.join(root, 'dependency-graph.json'), JSON.stringify(graph));
         assert.match(await tool('get_dependencies').run({ path: 'src/b.ts' }, context(root)), /Used by \(1\):\n- src\/a\.ts/);
+        // O22 (#524): get_functions reads the window's per-function metrics (the Problems panel's).
+        await assert.rejects(tool('get_functions').run({}, context(root)), /not measured yet/);
+        const functions = { root, files: [{ path: 'src/a.ts', functions: [{ name: 'parse', lineStart: 3, lineEnd: 20, lineCount: 15, complexity: 7, parameters: 2 }] }] };
+        assert.equal(await tool('get_functions').run({ path: 'src/a.ts' }, { ...context(root), functionMetrics: () => functions }), 'src/a.ts: 1 functions\n- parse (lines 3-20): CCN=7, NLOC=15, params=2');
+        await assert.rejects(tool('get_functions').run({}, { ...context(null), functionMetrics: () => functions }), /No Code-XR analysis is open/);
     });
 });
 
@@ -513,6 +518,10 @@ describe('sub-agents (A11)', () => {
     it('runs two sub-agents in parallel with clean contexts and returns their answers to the supervisor', async () => {
         let active = 0;
         let peak = 0;
+        // O14: a barrier instead of a 30 ms sleep. Each sub-agent holds its reply until both are
+        // in flight; run one after the other, the first would wait out the guard and peak stay 1.
+        let bothIn: () => void = () => undefined;
+        const bothInFlight = new Promise<void>((resolve) => { bothIn = resolve; });
         const bodies: Array<Record<string, unknown>> = [];
         const { chat, agent, profiles, provider } = await setup(async (_url, init) => {
             const body = JSON.parse(String(init.body)) as { messages: Array<{ role: string; content: string }> };
@@ -526,7 +535,12 @@ describe('sub-agents (A11)', () => {
             }
             active += 1;
             peak = Math.max(peak, active);
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            if (active === 2) {
+                bothIn();
+            }
+            let guard: ReturnType<typeof setTimeout> | undefined;
+            await Promise.race([bothInFlight, new Promise((resolve) => { guard = setTimeout(resolve, 5_000); })]);
+            clearTimeout(guard);
             active -= 1;
             return answer(last?.content === 'review a.ts' ? 'Looks fine.' : 'Three layers.', 10);
         }, [delegateTaskTool]);

@@ -1,5 +1,9 @@
-import type { AgentSessionState, PromptAttachment, SlashCommandView, TranscriptItem } from '../../shared/agentSession.ts';
+import type { AgentSessionState, PromptAttachment, PromptCommandView, SlashCommandView, TranscriptItem } from '../../shared/agentSession.ts';
+import type { ChatAttachment } from '../../shared/agents.ts';
+import { CONTEXT_BUDGET_CHARS, contextMentionLabel, findContextMentions, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGES, PROMPT_IMAGE_TYPES } from '@codexr/core/agent-prompts/contextMentions';
+import { matchPromptCommand, type PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
 import { diffLines, splitLines } from '../../shared/lineDiff.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 
 /**
  * Pure helpers of the agent-first chat (AF3): what the composer suggests,
@@ -23,13 +27,13 @@ export function slashSuggestions(text: string, commands: readonly SlashCommandVi
 export function toolStatusLabel(status: Extract<TranscriptItem, { kind: 'tool' }>['status']): string {
     switch (status) {
         case 'pending':
-            return 'Waiting';
+            return t('chat.tool.pending');
         case 'in_progress':
-            return 'Running';
+            return t('chat.tool.inProgress');
         case 'completed':
-            return 'Done';
+            return t('chat.tool.completed');
         case 'failed':
-            return 'Failed';
+            return t('chat.tool.failed');
     }
 }
 
@@ -166,11 +170,221 @@ export function lastUserIndex(items: readonly TranscriptItem[]): number {
 
 /** The label of an attachment chip. */
 export function attachmentLabel(item: PromptAttachment): string {
-    return item.kind === 'selection' && item.startLine !== undefined ? `${item.path}:${item.startLine}-${item.endLine ?? item.startLine}` : item.path;
+    switch (item.kind) {
+        case 'selection':
+            return item.startLine !== undefined ? `${item.path}:${item.startLine}-${item.endLine ?? item.startLine}` : item.path;
+        case 'context':
+            return contextMentionLabel(item.context === 'metrics' ? { kind: 'metrics', argument: item.path ?? '' } : { kind: item.context });
+        case 'image':
+            return item.name ?? 'image';
+        default:
+            return item.path;
+    }
 }
 
 /** "12k / 200k" for the context meter. */
 export function formatTokens(used: number, size: number): string {
     const short = (value: number): string => (value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : value >= 1000 ? `${Math.round(value / 1000)}k` : String(value));
     return `${short(used)} / ${short(size)}`;
+}
+
+// ---- #510 (O8) / #511 (O9): states, starters, Esc, announcements -------------
+
+/** What the chat's transcript area shows: a skeleton, the empty prompt, the conversation, or the load error. */
+export type ChatPhase = 'loading' | 'empty' | 'ready' | 'error';
+
+/**
+ * #510: the transcript's phase. Until the first load resolves there is no
+ * state, so a restored chat shows a skeleton instead of flashing the empty
+ * prompt. A load error only takes over when nothing was ever loaded: a failed
+ * retry of a chat already on screen keeps its transcript.
+ */
+export function chatPhase(state: Pick<AgentSessionState, 'items'> | null, error: string | null): ChatPhase {
+    if (!state) {
+        return error ? 'error' : 'loading';
+    }
+    return state.items.length === 0 ? 'empty' : 'ready';
+}
+
+/** #510: the starter prompts of an empty chat, as message keys: each chip puts its text in the composer. */
+export function starterPrompts(): readonly MessageKey[] {
+    return ['chat.starter.architecture', 'chat.starter.complexity', 'chat.starter.tests', 'chat.starter.review'];
+}
+
+/** #510: how long the first Esc stays armed, in milliseconds. */
+export const ESCAPE_STOP_WINDOW_MS = 1500;
+
+/**
+ * #510: what Esc in the composer does. Nothing when no turn runs; the first
+ * press arms ("Press Esc again to stop") and a second one within
+ * `ESCAPE_STOP_WINDOW_MS` stops the turn, so one stray key never ends a long
+ * turn. `armedAt` is the time of the arming press, or null.
+ */
+export function escapeIntent(status: AgentSessionState['status'], armedAt: number | null, now: number): 'arm' | 'stop' | 'none' {
+    if (status !== 'running' && status !== 'awaiting') {
+        return 'none';
+    }
+    return armedAt !== null && now >= armedAt && now - armedAt <= ESCAPE_STOP_WINDOW_MS ? 'stop' : 'arm';
+}
+
+type AnnouncedState = Pick<AgentSessionState, 'status' | 'items'>;
+
+/** The newest permission request still waiting for an answer, if any. */
+function pendingPermission(state: AnnouncedState): Extract<TranscriptItem, { kind: 'permission' }> | undefined {
+    for (let index = state.items.length - 1; index >= 0; index -= 1) {
+        const item = state.items[index];
+        if (item?.kind === 'permission' && item.outcome === undefined) {
+            return item;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * #511: what the chat's screen-reader status region says when the state goes
+ * from `prev` to `next`, or null. Only transitions speak: the turn finished
+ * (or was stopped), a permission is requested, the turn failed. Streaming
+ * deltas, and the first load (`prev` null), say nothing.
+ */
+export function chatAnnouncement(prev: AnnouncedState | null, next: AnnouncedState): string | null {
+    if (!prev) {
+        return null;
+    }
+    const permission = pendingPermission(next);
+    if (next.status === 'awaiting' && permission && pendingPermission(prev)?.id !== permission.id) {
+        return t('chat.announce.permission', { title: permission.title });
+    }
+    if (next.status === prev.status) {
+        return null;
+    }
+    if (next.status === 'error') {
+        return t('chat.announce.error');
+    }
+    if (next.status === 'idle' && (prev.status === 'running' || prev.status === 'awaiting')) {
+        const last = next.items.at(-1);
+        return last?.kind === 'turn-end' && last.stopReason === 'cancelled' ? t('chat.announce.stopped') : t('chat.announce.finished');
+    }
+    return null;
+}
+
+// ---- #522 (O20) / #528 (O26): context mentions, images, the prompt library -----
+
+/** A slash suggestion: the agent's own command, or (#528) a prompt of the library. */
+export interface SlashSuggestion extends SlashCommandView {
+    readonly library?: 'builtin' | 'project';
+}
+
+/**
+ * #528: the agent's commands, then the library's prompts whose names the
+ * agent does not already use (its own commands are never shadowed).
+ */
+export function mergeSlashCommands(agent: readonly SlashCommandView[], prompts: readonly PromptCommandView[]): SlashSuggestion[] {
+    const taken = new Set(agent.map((command) => command.name.toLowerCase()));
+    return [
+        ...agent,
+        ...prompts.filter((prompt) => !taken.has(prompt.name.toLowerCase())).map((prompt): SlashSuggestion => ({ name: prompt.name, description: prompt.description, library: prompt.source })),
+    ];
+}
+
+/** What the window can snapshot for a message: the editor and the panels (#522, #528). */
+export interface ComposerSnapshots {
+    selection(): Extract<ChatAttachment, { kind: 'selection' }> | null;
+    /** The active editor's file (workspace path), or null. */
+    activeFile(): string | null;
+    /** The Problems panel, formatted (`formatProblems`). */
+    problems(): string;
+    /** The active terminal's recent text. */
+    terminal(): string;
+}
+
+/**
+ * The composer's chips as the `prompt` call's attachments, plus what the text
+ * needs: `@problems` / `@terminal` (chips or typed) carry the window's
+ * snapshot, and a library command (#528) gets the snapshots its placeholders
+ * use as inline attachments (they fill the prompt and are not sent on their own).
+ */
+export function promptAttachmentsFor(text: string, items: readonly ChatAttachment[], snapshots: ComposerSnapshots, prompts: readonly PromptCommandView[], agentCommands: readonly SlashCommandView[]): PromptAttachment[] {
+    const out: PromptAttachment[] = [];
+    const snapshotOf = (context: 'problems' | 'terminal'): string => capSnapshot(context, context === 'problems' ? snapshots.problems() : snapshots.terminal());
+    const hasContext = (context: string, path?: string): boolean => out.some((item) => item.kind === 'context' && !item.inline && item.context === context && (item.path ?? '') === (path ?? ''));
+    for (const item of items) {
+        switch (item.kind) {
+            case 'file':
+                out.push({ kind: 'file', path: item.path });
+                break;
+            case 'selection':
+                out.push({ kind: 'selection', path: item.path, startLine: item.startLine, endLine: item.endLine, text: item.text });
+                break;
+            case 'context':
+                if (!hasContext(item.context, item.path)) {
+                    out.push(item.context === 'problems' || item.context === 'terminal'
+                        ? { kind: 'context', context: item.context, text: snapshotOf(item.context) }
+                        : { kind: 'context', context: item.context, ...(item.path ? { path: item.path } : {}) });
+                }
+                break;
+            case 'image':
+                out.push({ kind: 'image', mimeType: item.mimeType, data: item.data, name: item.name, thumbnail: item.thumbnail });
+                break;
+        }
+    }
+    for (const mention of findContextMentions(text)) {
+        if ((mention.kind === 'problems' || mention.kind === 'terminal') && !hasContext(mention.kind)) {
+            out.push({ kind: 'context', context: mention.kind, text: snapshotOf(mention.kind) });
+        }
+    }
+    const command = matchPromptCommand(text, prompts.map((prompt) => ({ ...prompt, body: '' })), agentCommands.map((entry) => entry.name));
+    for (const placeholder of command?.prompt.placeholders ?? []) {
+        out.push(...placeholderAttachments(placeholder, snapshots));
+    }
+    return out;
+}
+
+/**
+ * #537: a panel snapshot no larger than one message's whole context budget.
+ * The main process refuses a longer one (and with it the message), while
+ * the Problems panel of a big project, whose compiler messages can run to
+ * kilobytes each, easily passes that. The terminal keeps its latest text,
+ * the Problems list its first (errors come first).
+ */
+export function capSnapshot(context: 'problems' | 'terminal', text: string): string {
+    if (text.length <= CONTEXT_BUDGET_CHARS) {
+        return text;
+    }
+    return context === 'terminal' ? text.slice(text.length - CONTEXT_BUDGET_CHARS) : text.slice(0, CONTEXT_BUDGET_CHARS);
+}
+
+function placeholderAttachments(placeholder: PromptPlaceholder, snapshots: ComposerSnapshots): PromptAttachment[] {
+    if (placeholder === 'selection') {
+        const selection = snapshots.selection();
+        return selection ? [{ kind: 'selection', path: selection.path, startLine: selection.startLine, endLine: selection.endLine, text: selection.text, inline: true }] : [];
+    }
+    if (placeholder === 'file') {
+        const file = snapshots.activeFile();
+        return file ? [{ kind: 'file', path: file, inline: true }] : [];
+    }
+    if (placeholder === 'problems') {
+        return [{ kind: 'context', context: 'problems', text: capSnapshot('problems', snapshots.problems()), inline: true }];
+    }
+    // hotspots and diff are resolved by the main process.
+    return [];
+}
+
+/** #522: why a pasted or dropped file cannot be attached as an image, as a message key, or null. */
+export function imageRejection(type: string, size: number, imagesSoFar: number, agentAcceptsImages: boolean | undefined): MessageKey | null {
+    if (agentAcceptsImages !== true) {
+        return 'chat.image.unsupported';
+    }
+    if (!PROMPT_IMAGE_TYPES.includes(type)) {
+        return 'chat.image.type';
+    }
+    if (size > MAX_PROMPT_IMAGE_BYTES) {
+        return 'chat.image.size';
+    }
+    return imagesSoFar >= MAX_PROMPT_IMAGES ? 'chat.image.tooMany' : null;
+}
+
+/** #522: a thumbnail's size that keeps the image's proportions within `max` pixels on its longer side (never enlarged). */
+export function thumbnailSize(width: number, height: number, max = 96): { readonly width: number; readonly height: number } {
+    const scale = Math.min(1, max / Math.max(width, height, 1));
+    return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }

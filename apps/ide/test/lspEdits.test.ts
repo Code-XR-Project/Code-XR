@@ -229,7 +229,9 @@ describe('Quick open workspace symbols (#287)', () => {
         assert.ok(paletteView('', base).entries.some((entry) => entry.fill === '#'), 'a hint row for "#"');
     });
 
-    it('asks the servers after a pause and keeps only the latest answer', async () => {
+    it('asks the servers after a pause and keeps only the latest answer', async (t) => {
+        // O14: mocked timers, so "after the pause" is a tick of the clock, not a 30 ms sleep.
+        t.mock.timers.enable({ apis: ['setTimeout'] });
         const asked: string[] = [];
         const answers = new Map<string, (items: { name: string; container: string; path: string; line: number; column: number }[]) => void>();
         let loaded = 0;
@@ -240,7 +242,9 @@ describe('Quick open workspace symbols (#287)', () => {
         assert.deepEqual(search.state(''), { query: '', items: [] });
         assert.equal(search.state('g').items, null);
         assert.equal(search.state('gr').items, null);
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        t.mock.timers.tick(4);
+        assert.deepEqual(asked, [], 'nothing is asked before the pause');
+        t.mock.timers.tick(1);
         assert.deepEqual(asked, ['gr'], 'typing quickly asks once');
         answers.get('gr')?.([{ name: 'greet', container: '', path: 'a.ts', line: 1, column: 1 }]);
         await Promise.resolve();
@@ -248,7 +252,7 @@ describe('Quick open workspace symbols (#287)', () => {
         assert.equal(search.state('gr').items?.length, 1);
         search.state('gre');
         search.reset();
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        t.mock.timers.tick(30);
         assert.deepEqual(asked, ['gr'], 'a reset cancels the pending question');
     });
 });

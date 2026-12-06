@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent } from 'electron';
+import type { IpcMainInvokeEvent } from '../host/desktop.ts';
 import { AGENT_SESSION_CHANNELS } from '../../shared/agentSession.ts';
 import type { AgentSessionsRuntime } from './agentSessionsRuntime.ts';
 
@@ -37,13 +37,21 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.rename, (event, id, title) => service.rename(portOf(event.sender), id, title));
     handle(C.remove, (event, id, options) => service.remove(portOf(event.sender), id, options));
     handle(C.markRead, (event, id) => service.markRead(portOf(event.sender), id));
+    handle(C.listPrompts, (event, id) => service.listPrompts(portOf(event.sender), id));
+    // #538: the query is bounded and the chats read in main; the export's text and path never come from the page.
+    handle(C.searchChats, (event, query) => service.searchChats(portOf(event.sender), query));
+    handle(C.exportMarkdown, (event, id) => runtime.exportMarkdown(event.sender, id));
     handle(C.watchInXr, (event, id) => service.watchInXr(portOf(event.sender), id));
     handle(C.changes, (event, id) => service.changes(portOf(event.sender), id));
     handle(C.changeDiff, (event, id, filePath) => service.changeDiff(portOf(event.sender), id, filePath));
     handle(C.keepChanges, (event, id, paths) => service.keepChanges(portOf(event.sender), id, paths));
     handle(C.undoChanges, (event, id, paths) => service.undoChanges(portOf(event.sender), id, paths));
+    handle(C.keepHunks, (event, id, filePath, hunkIds) => service.keepHunks(portOf(event.sender), id, filePath, hunkIds));
+    handle(C.undoHunks, (event, id, filePath, hunkIds) => service.undoHunks(portOf(event.sender), id, filePath, hunkIds));
     handle(C.previewRestore, (event, id, checkpointId) => service.previewRestore(portOf(event.sender), id, checkpointId));
     handle(C.restoreCheckpoint, (event, id, checkpointId) => service.restoreCheckpoint(portOf(event.sender), id, checkpointId));
+    // #531: the message, the worktree choice and the restore consent are checked in main.
+    handle(C.fork, (event, id, messageId, options) => service.fork(portOf(event.sender), id, messageId, options));
     // AF12: the worktree is looked up from the chat id in main; no path from the page is used.
     handle(C.worktreeAvailability, (event) => service.worktreeAvailability(portOf(event.sender)));
     handle(C.worktreeStatus, (event, id) => service.worktreeStatus(portOf(event.sender), id));
@@ -52,8 +60,14 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.worktreeDiscard, (event, id) => service.worktreeDiscard(portOf(event.sender), id));
     handle(C.listImportable, (event, ref) => service.listImportable(portOf(event.sender), ref));
     handle(C.importSessions, (event, ref, sessions) => service.importSessions(portOf(event.sender), ref, sessions));
+    // #431: sharing a chat with claude.ai and bringing one in each ask natively first.
+    handle(C.setRemoteControl, (event, id, on) => service.setRemoteControl(portOf(event.sender), id, on, () => runtime.confirmRemoteControl(event.sender)));
+    handle(C.importFromWeb, (event, ref, link, cols, rows) => service.importFromWeb(portOf(event.sender), ref, link, cols, rows, (line) => runtime.confirmImportFromWeb(event.sender, line)));
+    handle(C.continueInTerminal, (event, id, cols, rows) => service.continueInTerminal(portOf(event.sender), id, cols, rows));
     // AF2: the registry is read only on request; installing and removing ask natively first.
     handle(C.describeInstall, (event, presetId) => service.describeInstall(portOf(event.sender), presetId));
     handle(C.install, (event, presetId) => service.installAgent(portOf(event.sender), presetId, (description) => runtime.confirmInstall(event.sender, description)));
     handle(C.uninstall, (event, presetId) => service.uninstallAgent(portOf(event.sender), presetId, (packageName, version) => runtime.confirmUninstall(event.sender, packageName, version)));
+    // #523: only while the calling window is not focused; the text is bounded there.
+    handle(C.systemNotify, (event, id, notice) => runtime.systemNotify(event.sender, id, notice));
 }

@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi, SearchDoneEvent, SearchFileEvent, SearchMatch, SearchQuery } from '../../shared/api.ts';
 import { compileQuery, replaceInText } from '../../shared/searchText.ts';
 import { el, fileIcon, icon } from '../dom.ts';
+import { installTreeKeyboard } from '../treeKeyboard.ts';
 import { searchSummary } from './searchModel.ts';
 
 /**
@@ -23,7 +24,7 @@ export interface SearchViewHooks {
     openMatch(path: string, match: SearchMatch): void;
     /** Open editors: replace there and report the paths handled. */
     replaceInOpenFiles(paths: readonly string[], replace: (text: string) => { text: string; count: number }): { handled: string[]; replacements: number };
-    confirm(message: string): boolean;
+    confirm(message: string): Promise<boolean>;
     onStatus(message: string): void;
 }
 
@@ -73,6 +74,16 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
 
     const summary = el('p', { className: 'search-summary muted', attrs: { 'aria-live': 'polite', 'data-testid': 'search-summary' } });
     const results = el('div', { className: 'search-results', attrs: { role: 'tree', 'aria-label': t('search.results'), 'data-testid': 'search-results' } });
+    // #525: arrows move between files and matches; Left/Right close and open a file's matches.
+    const keyboard = installTreeKeyboard(results, {
+        setExpanded: (row, expanded) => {
+            const file = files.get(row.dataset['path'] ?? '');
+            if (file && file.collapsed === expanded) {
+                file.collapsed = !expanded;
+                renderResults();
+            }
+        },
+    });
     const header = el('div', { className: 'side-bar-header' }, [
         el('h2', { className: 'side-bar-title', text: t('view.search') }),
         el('div', { className: 'side-bar-actions' }, [
@@ -215,7 +226,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
                 }
             }
         }
-        results.replaceChildren(...rows);
+        keyboard.render(() => results.replaceChildren(...rows));
     }
 
     function fileRow(file: FileState): HTMLElement {
@@ -223,7 +234,10 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
         const row = el('div', {
             className: file.collapsed ? 'search-file is-collapsed' : 'search-file',
-            attrs: { role: 'treeitem', 'aria-expanded': String(!file.collapsed), tabindex: '0', title: file.path, 'data-path': file.path },
+            attrs: {
+                role: 'treeitem', 'aria-level': '1', 'aria-expanded': String(!file.collapsed), 'aria-selected': 'false', tabindex: '-1',
+                title: file.path, 'data-path': file.path, 'data-tree-key': `file:${file.path}`,
+            },
         }, [
             icon(ICONS.chevron, 'search-chevron'),
             fileIcon(name, 'file'),
@@ -253,7 +267,10 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         parts.push(document.createTextNode(after));
         const row = el('div', {
             className: 'search-match',
-            attrs: { role: 'treeitem', tabindex: '0', title: `Line ${match.line}, column ${match.column}`, 'data-line': String(match.line) },
+            attrs: {
+                role: 'treeitem', 'aria-level': '2', 'aria-selected': 'false', tabindex: '-1', title: `Line ${match.line}, column ${match.column}`,
+                'data-line': String(match.line), 'data-tree-key': `match:${path}:${match.line}:${match.column}`,
+            },
         }, [el('span', { className: 'search-line-number muted', text: String(match.line) }), el('span', { className: 'search-preview' }, parts)]);
         const open = (): void => hooks.openMatch(path, match);
         row.addEventListener('click', open);
@@ -279,7 +296,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         const count = matchCount();
         const paths = [...files.keys()];
         const noun = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
-        if (!hooks.confirm(`Replace ${noun(count, 'occurrence')} across ${noun(paths.length, 'file')} with "${replacement}"?\n\nOpen files are changed in their editors (save them afterwards); the others are written to disk.`)) {
+        if (!await hooks.confirm(`Replace ${noun(count, 'occurrence')} across ${noun(paths.length, 'file')} with "${replacement}"?\n\nOpen files are changed in their editors (save them afterwards); the others are written to disk.`)) {
             return;
         }
         const compiled = compileQuery(current);

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, type WebContents } from '../host/desktop.ts';
 import type * as NodePty from 'node-pty';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ import { ptyCommandRunner, shellInvocation, type CommandRunner } from '../agents
 import { TerminalService, type CommandHooks, type PtyProcess, type SpawnOptions } from './terminalService.ts';
 
 /**
- * Wires the terminal (#137) into Electron: node-pty, the settings file, the
+ * Wires the terminal (#137) into the IDE: the pty host, the settings file, the
  * Windows registry, native dialogs, and the lifetime of each window's ptys.
  * The logic it wires is in `shellProfiles.ts`, `profileRegistry.ts` and
  * `terminalService.ts`, which are unit-tested.
@@ -145,7 +145,6 @@ export function createTerminalHost(options: { readonly isSmoke: boolean }): Term
                 buttons: ['Save Profile', 'Cancel'],
                 defaultId: 0,
                 cancelId: 1,
-                noLink: true,
             };
             const { response } = owner ? await dialog.showMessageBox(owner, confirm) : await dialog.showMessageBox(confirm);
             if (response !== 0) {

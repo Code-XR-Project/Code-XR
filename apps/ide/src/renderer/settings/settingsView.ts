@@ -3,6 +3,7 @@ import { resolveSettings, type SettingDefinition, type SettingScope, type Settin
 import { el, icon } from '../dom.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { parseControlValue, settingRows, type SettingRow } from './settingsModel.ts';
+import { tablistKeyTarget, tablistTabStop } from '../tablistKeyModel.ts';
 
 /**
  * The Settings view (#18, part 2), a side-bar pane like VS Code's settings
@@ -18,6 +19,8 @@ export interface SettingsView {
     /** Shows a new snapshot (from the main process). */
     show(report: SettingsReport): void;
     focus(): void;
+    /** #499: the pane came on screen; it draws now if a snapshot arrived while it was hidden. */
+    shown(): void;
 }
 
 export interface SettingsViewHooks {
@@ -26,6 +29,12 @@ export interface SettingsViewHooks {
     openFolderFile(): void;
     /** Opens the Keyboard Shortcuts view (#18, part 3). */
     openKeybindings(): void;
+    /**
+     * #499: whether the pane is on screen. A hidden pane is drawn when it is shown
+     * (`shown`), not for every snapshot: its rows were built at start-up, before the
+     * explorer, and again for each of the settings reads of the start. Absent: always drawn.
+     */
+    isShown?(): boolean;
 }
 
 export function createSettingsView(container: HTMLElement, api: CodeXRApi['settings'], hooks: SettingsViewHooks): SettingsView {
@@ -38,7 +47,7 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
         attrs: { type: 'search', placeholder: t('settings.search'), 'aria-label': t('settings.search'), 'data-testid': 'settings-filter', spellcheck: 'false' },
     });
     const scopeButton = (id: SettingScope, label: string): HTMLButtonElement => {
-        const button = el('button', { className: 'settings-scope', text: label, attrs: { type: 'button', role: 'tab', 'data-scope': id, 'data-testid': `settings-scope-${id}` } });
+        const button = el('button', { className: 'settings-scope', text: label, attrs: { type: 'button', role: 'tab', tabindex: '-1', 'data-scope': id, 'data-testid': `settings-scope-${id}` } });
         button.addEventListener('click', () => {
             scope = id;
             render();
@@ -47,6 +56,24 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
     };
     const userTab = scopeButton('user', t('settings.scope.user'));
     const folderTab = scopeButton('folder', t('settings.scope.folder'));
+    const scopeTabs = [userTab, folderTab];
+    const scopeList = el('div', { className: 'settings-scopes', attrs: { role: 'tablist', 'aria-label': t('settings.scope') } }, scopeTabs);
+    // #535 (O32): one Tab stop in the scope tabs (roving tabindex); Left/Right/Home/End select and focus.
+    scopeList.addEventListener('keydown', (event) => {
+        const index = scopeTabs.findIndex((tab) => tab === event.target);
+        if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) {
+            return;
+        }
+        const target = tablistKeyTarget(event.key, scopeTabs.length, index, scopeTabs.map((tab) => tab.disabled));
+        const tab = target === null ? undefined : scopeTabs[target];
+        if (!tab) {
+            return;
+        }
+        event.preventDefault();
+        scope = tab.dataset['scope'] === 'folder' ? 'folder' : 'user';
+        render();
+        tab.focus();
+    });
     const openFile = el('button', { className: 'link-button settings-open-file', text: t('settings.editFolderFile'), attrs: { type: 'button', 'data-testid': 'settings-open-file' } });
     openFile.addEventListener('click', () => hooks.openFolderFile());
     const keybindings = el('button', { className: 'link-button', text: t('view.keyboardShortcuts'), attrs: { type: 'button', 'data-testid': 'settings-open-keybindings' } });
@@ -59,7 +86,7 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
         el('h2', { className: 'side-bar-title', text: t('view.settings') }),
         el('div', { className: 'settings-head' }, [
             search,
-            el('div', { className: 'settings-scopes', attrs: { role: 'tablist', 'aria-label': t('settings.scope') } }, [userTab, folderTab]),
+            scopeList,
             scopeNote,
             openFile,
             keybindings,
@@ -157,18 +184,26 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
         ]);
     }
 
+    let stale = false;
     function render(): void {
+        if (hooks.isShown && !hooks.isShown()) {
+            stale = true;
+            return;
+        }
+        stale = false;
         const hasFolder = report.folder !== null;
         if (!hasFolder && scope === 'folder') {
             scope = 'user';
         }
         folderTab.disabled = !hasFolder;
         folderTab.title = hasFolder ? t('settings.scope.folderTitle') : t('settings.scope.folderNone');
-        for (const tab of [userTab, folderTab]) {
+        const stop = tablistTabStop(scopeTabs.length, scopeTabs.findIndex((tab) => tab.dataset['scope'] === scope), scopeTabs.map((tab) => tab.disabled));
+        scopeTabs.forEach((tab, index) => {
             const selected = tab.dataset['scope'] === scope;
             tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = index === stop ? 0 : -1;
             tab.classList.toggle('is-active', selected);
-        }
+        });
         scopeNote.textContent = scope === 'user'
             ? t('settings.scope.userNote')
             : t('settings.scope.folderNote');
@@ -196,5 +231,10 @@ export function createSettingsView(container: HTMLElement, api: CodeXRApi['setti
     return {
         show,
         focus: () => search.focus(),
+        shown: () => {
+            if (stale) {
+                render();
+            }
+        },
     };
 }

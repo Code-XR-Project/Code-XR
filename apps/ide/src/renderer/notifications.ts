@@ -2,6 +2,7 @@ import { t, type MessageKey } from '../shared/i18n/i18n.ts';
 import { closeIcon, el } from './dom.ts';
 import { clampPercent } from './progressPercent.ts';
 import { stackLayout } from './notificationStack.ts';
+import { createToastTimer, type ToastTimer } from './toastTimer.ts';
 
 /**
  * VS Code-style notifications (#153): toasts stacked in the window's
@@ -9,7 +10,8 @@ import { stackLayout } from './notificationStack.ts';
  * close button, and progress notifications whose bar and message update in
  * place until the task ends.
  *
- * Info toasts fade on their own; warnings and errors stay until dismissed.
+ * Info toasts fade on their own (paused while hovered or focused, #509);
+ * warnings and errors stay until dismissed.
  * A polite live region announces each new notification once, so a progress
  * bar moving does not flood a screen reader.
  */
@@ -54,6 +56,12 @@ export interface NotificationCenter {
      * be hidden.
      */
     setRightInset(px: number): void;
+    /**
+     * #535 (O32): moves the keyboard focus to the newest notification on screen
+     * (Notifications: Focus Latest); Escape there gives the focus back. False,
+     * with "No notifications" announced, when there is none.
+     */
+    focusLatest(): boolean;
     /** How many notifications are on screen (tests, smoke). */
     readonly count: number;
 }
@@ -86,6 +94,32 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
     });
     stack.append(more);
 
+    let toastIds = 0;
+    /** #535: where the focus was before Focus Latest, given back on Escape. */
+    let focusBefore: HTMLElement | null = null;
+    stack.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !focusBefore) {
+            return;
+        }
+        const back = focusBefore;
+        focusBefore = null;
+        if (back.isConnected) {
+            event.preventDefault();
+            event.stopPropagation();
+            back.focus();
+        }
+    });
+    stack.addEventListener('focusout', (event) => {
+        if (!(event.relatedTarget instanceof Node && stack.contains(event.relatedTarget))) {
+            // The focus left the stack another way (a click, Tab, the toast closed): nothing to give back later.
+            queueMicrotask(() => {
+                if (!stack.contains(document.activeElement)) {
+                    focusBefore = null;
+                }
+            });
+        }
+    });
+
     const toasts = (): HTMLElement[] => [...stack.children].filter((child): child is HTMLElement => child !== more && child instanceof HTMLElement);
 
     function relayout(): void {
@@ -113,18 +147,32 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
     /** Removes a toast and lets the folded ones move up. */
     function drop(root: HTMLElement): void {
+        const hadFocus = root.contains(document.activeElement);
         root.remove();
+        if (hadFocus && focusBefore?.isConnected) {
+            // #535: the toast the keyboard was on closed: back to where Focus Latest came from.
+            focusBefore.focus();
+        }
+        if (hadFocus) {
+            focusBefore = null;
+        }
         relayout();
     }
 
     function shell(kind: NotificationSeverity | 'progress', body: Node[], onClose: () => void, pinned = false): HTMLElement {
         const close = el('button', { className: 'notification-close', attrs: { type: 'button', title: t('contextMenu.close'), 'aria-label': t('notification.close') } }, [closeIcon()]);
         close.addEventListener('click', onClose);
-        const root = el('div', { className: `notification is-${kind}`, attrs: { role: kind === 'error' ? 'alert' : 'group', 'data-testid': 'notification' } }, [
+        // #535: focusable from the code (Focus Latest), named by its message, so a screen reader reads it on arrival.
+        const root = el('div', { className: `notification is-${kind}`, attrs: { role: kind === 'error' ? 'alert' : 'group', tabindex: '-1', 'data-testid': 'notification' } }, [
             el('span', { className: 'notification-icon', attrs: { 'aria-hidden': 'true' } }),
             el('div', { className: 'notification-body' }, body),
             close,
         ]);
+        const message = body.find((node): node is HTMLElement => node instanceof HTMLElement && node.classList.contains('notification-message'));
+        if (message) {
+            message.id = `notification-message-${++toastIds}`;
+            root.setAttribute('aria-labelledby', message.id);
+        }
         root.dataset['pinned'] = String(pinned);
         stack.append(root);
         trim();
@@ -133,14 +181,14 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
     return {
         notify(severity, message, options = {}): NotificationHandle {
-            let timer: ReturnType<typeof setTimeout> | undefined;
+            let timer: ToastTimer | undefined;
             const body: Node[] = [el('p', { className: 'notification-message', text: message })];
             if (options.detail) {
                 body.push(el('p', { className: 'notification-detail', text: options.detail }));
             }
             const handle: NotificationHandle = {
                 close(): void {
-                    clearTimeout(timer);
+                    timer?.cancel();
                     drop(root);
                 },
             };
@@ -158,15 +206,27 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 handle.close();
                 options.onDismiss?.();
             };
-            const root = shell(severity, body, dismiss, severity === 'error' || Boolean(options.actions?.length));
-            root.dataset['severity'] = severity;
             const timeout = options.timeoutMs ?? (severity === 'info' && !options.actions?.length ? INFO_TIMEOUT_MS : 0);
+            // #509: a toast that closes on its own is not pinned, actions or not; one that waits for an answer is.
+            const root = shell(severity, body, dismiss, severity === 'error' || (Boolean(options.actions?.length) && timeout <= 0));
+            root.dataset['severity'] = severity;
             if (timeout > 0) {
-                timer = setTimeout(dismiss, timeout);
-                // Reading a toast keeps it.
-                root.addEventListener('mouseenter', () => clearTimeout(timer));
+                const running = createToastTimer(timeout, dismiss);
+                timer = running;
+                // #509: reading a toast, with the pointer or the keyboard, keeps it until the reader leaves.
+                root.addEventListener('mouseenter', () => running.hold('hover'));
+                root.addEventListener('mouseleave', () => running.release('hover'));
+                root.addEventListener('focusin', () => running.hold('focus'));
+                root.addEventListener('focusout', (event) => {
+                    if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) {
+                        running.release('focus');
+                    }
+                });
             }
-            announce(`${t(SEVERITY_LABEL[severity])}: ${message}`);
+            // #509: an error toast is role=alert, which a screen reader reads on its own; announcing it too read it twice.
+            if (severity !== 'error') {
+                announce(`${t(SEVERITY_LABEL[severity])}: ${message}`);
+            }
             return handle;
         },
 
@@ -223,6 +283,20 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
         setRightInset(px: number): void {
             stack.style.right = `${Math.max(0, Math.round(px)) + 12}px`;
+        },
+
+        focusLatest(): boolean {
+            const latest = toasts().filter((toast) => !toast.hidden).at(-1);
+            if (!latest) {
+                announce(t('notification.none'));
+                return false;
+            }
+            const current = document.activeElement;
+            if (current instanceof HTMLElement && !stack.contains(current) && current !== document.body) {
+                focusBefore = current;
+            }
+            latest.focus();
+            return true;
         },
 
         get count(): number {

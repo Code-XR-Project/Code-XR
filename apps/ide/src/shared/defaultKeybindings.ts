@@ -5,7 +5,7 @@
  * defaults on each OS (docs/ide/keybindings.md has the audit); where an OS
  * differs, its own list replaces the common one.
  *
- * Keys are written as Electron accelerators (`CmdOrCtrl+Shift+P`, a chord is
+ * Keys are written as accelerators (`CmdOrCtrl+Shift+P`, a chord is
  * two strokes: `CmdOrCtrl+K CmdOrCtrl+S`). The first key is the primary one:
  * the one the palette and the menus show.
  *
@@ -157,6 +157,8 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     'view.toggleSideBar': { keys: ['CmdOrCtrl+B'], owner: 'menu' },
     'view.togglePanel': { keys: ['CmdOrCtrl+J'], owner: 'menu' },
     'view.toggleZenMode': { keys: ['CmdOrCtrl+K Z'] },
+    // #535 (O32): a chord free on every OS, in Monaco and in VS Code's defaults (Ctrl/Cmd+K Ctrl/Cmd+N is the next chat needing attention).
+    'notifications.focusLatest': { keys: ['CmdOrCtrl+K CmdOrCtrl+Shift+N'] },
     // The terminal.
     'terminal.toggle': { keys: ['Ctrl+`'], owner: 'menu' },
     'terminal.new': { keys: ['Ctrl+Shift+`'], owner: 'menu' },
@@ -180,6 +182,10 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     // The editor keeps Ctrl/Cmd+Shift+L (Select All Occurrences) while it has the focus.
     'chat.new': { keys: ['CmdOrCtrl+Shift+L'], when: '!editorTextFocus' },
     'layout.toggleAgentMode': { keys: ['CmdOrCtrl+Alt+M'] },
+    // #508: a chord, free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+N unbound too).
+    'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+K CmdOrCtrl+N'] },
+    // #532: VS Code's Toggle Secondary Side Bar key (the live analysis column is the agent layout's right-hand bar); free on every OS and in Monaco.
+    'layout.toggleLiveAnalysis': { keys: ['CmdOrCtrl+Alt+B'] },
     ...Object.fromEntries(EDITOR_ACTIONS.map((action) => [action.id, {
         keys: action.keys,
         ...(action.mac ? { mac: action.mac } : {}),

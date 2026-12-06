@@ -4,6 +4,7 @@
   // component on the mounted root.
 
   var view = null;
+  var OVERLAY_FOLLOW_MS = 90;
 
   function registerComponent() {
     registerCityComponent();
@@ -34,8 +35,10 @@
     buildDeltaCaps(v);
     buildGhosts(v);
     buildTestTower(v);
+    buildAirfield(v);
     buildTrail(v);
     buildFloatingLabel(v);
+    bindLegendClicks(v);
     buildTimelineLectern(v);
     buildTimelineGraphics(v);
     return v;
@@ -48,12 +51,16 @@
     closeAccordionNow(v);
     clearEffects(v);
     destroyWorkers(v);
+    destroyAirfield(v);
     replaceArcTubes(v, 'blastLines', [], 0);
     replaceArcLines(v, 'pathLines', []);
     updateUnreadHalos(v, []);
     clearTimelineGraphics(v);
+    v.unbindLegendClicks?.();
+    v.pin = null;
+    var legendParts = legendNodes(v);
     v.city?.dispose();
-    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel, v.tooltip?.root, v.tooltip?.connectorRoot].forEach(removeNode);
+    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts).forEach(removeNode);
     v.rootEl.removeObject3D?.('agentFlowCity');
     disposeTracked(v);
   }
@@ -63,18 +70,51 @@
     view = null;
   }
 
-  /** Same dataset, more steps (a live append on an unchanged layout). */
+  /** True when two timelines have the same crew (same lanes, same looks): their workers carry over. */
+  function sameCrew(before, after) {
+    var a = before?.actors || [];
+    var b = after?.actors || [];
+    if (a.length !== b.length) { return false; }
+    return a.every(function (lane, i) {
+      return lane.kind === b[i].kind && lane.color === b[i].color && lane.label === b[i].label && lane.parentActor === b[i].parentActor;
+    });
+  }
+
+  /**
+   * Same dataset, more steps or fresher data (a live append, a re-analysis,
+   * new functions) on an unchanged layout. Returns true when the workers
+   * carried over; false when they were rebuilt and the caller must place
+   * them again (renderAt) before anything can see them (#465).
+   */
   function refreshViewDataset(dataset) {
+    var previousTimeline = view.timeline;
     view.dataset = dataset;
     view.files = dataset.files;
     view.timeline = buildTimeline(dataset);
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
     // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
     view.city.rebuildFloors(dataset.files);
-    // New actors may have joined: their workers are created on demand.
-    destroyWorkers(view);
+    var kept = sameCrew(previousTimeline, view.timeline);
+    if (kept) {
+      // The UFOs keep flying (a hop in flight still lands and releases the transport).
+      (view.workers || []).forEach(function (worker, actor) { if (worker) { worker.lane = view.timeline.actors[actor]; } });
+    } else {
+      // New actors joined: their workers are created on demand, and the hangar is rebuilt for its bays.
+      destroyWorkers(view);
+      destroyAirfield(view);
+      buildAirfield(view);
+    }
     replaceArcLines(view, 'pathLines', []);
     buildTimelineGraphics(view);
+    // The swapped-in floors start in one neutral tone: paint them now, not at the
+    // next step, from the playhead's state in the NEW data (its floor order may differ).
+    if (view.cityState) {
+      var index = Math.min(view.cityState.stepIndex, view.timeline.count - 1);
+      view.cityState = stateAt(dataset, index, view.timeline);
+      view.workerInfo = workersAt(view.timeline, view.cityState.stepIndex);
+      applyColors(view, view.cityState);
+    }
+    return kept;
   }
 
   function updateOverlays(v, cityState) {
@@ -106,6 +146,7 @@
     updateOverlays(view, view.cityState);
     syncSite(view, view.cityState, workersAt(view.timeline, view.cityState.stepIndex));
     refreshTrail(view);
+    refreshLegends(view);
   }
 
   /** Draws the city at the playhead; a forward single step animates. */
@@ -124,13 +165,16 @@
       state.playback?.hopStarted();
       animateWorkers(v, cityState.stepIndex, workers, step, hopMs, function () {
         try {
-          if (view === v && v.cityState === cityState) {
-            applyHeights(v, cityState, true, hopMs * 2.4);
-            applyColors(v, cityState, true);
-            syncAccordion(v, cityState, true);
-            updateOverlays(v, cityState);
-            syncSite(v, cityState, workers);
-            updateFloatingLabel(v, cityState);
+          // Same playhead: a refresh that landed mid-hop swapped in a state for the newer data; draw that one.
+          var landed = view === v ? v.cityState : null;
+          if (landed && landed.stepIndex === cityState.stepIndex) {
+            var crew = landed === cityState ? workers : workersAt(v.timeline, landed.stepIndex);
+            applyHeights(v, landed, true, hopMs * 2.4);
+            applyColors(v, landed, true);
+            syncAccordion(v, landed, true);
+            updateOverlays(v, landed);
+            syncSite(v, landed, crew);
+            updateFloatingLabel(v, landed);
           }
         } finally {
           // Never leave the transport waiting on a hop that will not finish.
@@ -145,11 +189,91 @@
       updateOverlays(v, cityState);
       syncSite(v, cityState, workers);
       updateFloatingLabel(v, cityState);
-      state.playback?.hopFinished();
     }
+    refreshLegends(v);
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
+    // Last: releasing the transport can advance it (renderAt of the next step),
+    // which must not be overwritten by the rest of this one (#465).
+    if (!animate) { state.playback?.hopFinished(); }
+  }
+
+  /**
+   * Test hook: runs frames (64 ms each) until nothing moves, so a played step
+   * can be compared with a seek to the same step without waiting on the GPU.
+   */
+  function settleView(maxFrames) {
+    var v = view;
+    if (!v) { return 0; }
+    var frames = 0;
+    var clock = 1e6;
+    var moving = function () {
+      return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating()
+        || Object.keys(v.city.state.fadeTargets).length > 0;
+    };
+    // A few frames at least: the see-through pass runs on its own interval.
+    while (frames < (maxFrames || 2000) && (frames < 12 || moving())) {
+      clock += 64;
+      tickView(clock, 64);
+      frames += 1;
+    }
+    return frames;
+  }
+
+  function round4(value) { return Math.round(Number(value) * 1e4) / 1e4; }
+
+  /**
+   * Test hook: everything the city shows that depends on the playhead, as
+   * plain data. Any position reached by seeking, playing or stepping back must
+   * give the same snapshot (the timeline invariant, see
+   * docs/agent-flow/timeline.md). Transient effects (dust, ripples) and the
+   * worker trail, which keeps the last hops walked, are left out.
+   */
+  function sceneSnapshot() {
+    var v = view;
+    if (!v) { return null; }
+    var c = v.city.state;
+    var floors = {};
+    v.files.forEach(function (file, index) {
+      if (!v.city.hasFloors(index)) { return; }
+      floors[index] = v.city.floorInstances(index).map(function (slot) {
+        // A floor not standing shows no colour.
+        return [round4(c.floorWeights[slot]), c.floorTargets[slot], c.floorWeights[slot] > 0 ? c.floorColorKeys[slot] : ''];
+      });
+    });
+    return {
+      step: v.cityState?.stepIndex,
+      heights: Array.prototype.map.call(c.heights, round4),
+      colors: c.colorKeys.slice(),
+      demolished: Object.keys(c.demolitions).sort(),
+      fade: Array.prototype.map.call(c.fade, round4),
+      floors: floors,
+      foundations: Object.keys(c.foundations).filter(function (key) { return !!c.foundations[key]; }).sort(),
+      hazards: Object.keys(c.hazards).filter(function (key) { return !!c.hazards[key]; }).sort(),
+      scaffolds: Object.keys(c.scaffolds).filter(function (key) { return !!c.scaffolds[key]; }).sort(),
+      ghosts: Object.keys(v.ghosts || {}).filter(function (key) { return v.ghosts[key].visible; }).sort(),
+      workers: (v.workers || []).map(function (worker) {
+        // Where an absent worker last stood is not drawn.
+        if (!worker) { return null; }
+        var placed = (worker.present || worker.docked) && worker.rest;
+        return { present: !!worker.present, docked: !!worker.docked, shown: !!worker.group.visible, skin: worker.skin.kind || 'idle', monitoring: !!(worker.monitoring && worker.group.visible), rest: placed ? [round4(worker.rest.x), round4(worker.rest.z)] : null };
+      }),
+      airfield: airfieldSnapshot(v)
+    };
+  }
+
+  /** Runs one part of the frame; an exception is reported once per part, not every frame. */
+  function guardTick(v, part, run) {
+    try {
+      run();
+    } catch (error) {
+      v.tickErrors = v.tickErrors || {};
+      if (!v.tickErrors[part]) {
+        v.tickErrors[part] = true;
+        root.console?.error?.('[CodeXR][AgentFlow] ' + part + ' tick failed', error);
+      }
+    }
   }
 
   function tickView(time, delta) {
@@ -159,20 +283,35 @@
     var dt = Math.min(64, Math.max(0, Number(delta) || 16));
     var camera = v.rootEl.sceneEl?.camera;
     var heightsMoving = v.city.tick(dt, time || 0);
-    if (heightsMoving && v.cityState) {
+    // What rides on the roofs (turn rings, delta caps, legend leaders, the
+    // step label) follows a growing city at OVERLAY_FOLLOW_MS, plus one last
+    // pass when it stops: every frame was enough work to drop the frame rate.
+    if (heightsMoving) { v.overlaysDirty = true; }
+    var followRoofs = !!v.overlaysDirty && !!v.cityState
+      && (!heightsMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
+    if (followRoofs) {
+      v.overlaysDirty = heightsMoving;
+      v.overlaysAt = time || 0;
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);
+      // Leaders follow a roof that grows; the band itself only rises with the skyline.
+      layoutLegends(v);
     }
-    var accordionMoving = tickAccordion(v, dt, camera);
-    tickSeeThrough(v, time || 0, camera);
-    tickWorkers(v, dt, time || 0, camera);
-    tickEffects(v, dt);
-    tickPillar(v, dt);
-    tickTower(v, dt);
+    // One part that throws must not stop the others: a UFO that is never
+    // ticked never lands, and the transport waits on it forever (#465).
+    var accordionMoving = false;
+    guardTick(v, 'accordion', function () { accordionMoving = tickAccordion(v, dt, camera); });
+    guardTick(v, 'seeThrough', function () { tickSeeThrough(v, time || 0, camera); });
+    guardTick(v, 'workers', function () { tickWorkers(v, dt, time || 0, camera); });
+    guardTick(v, 'airfield', function () { tickAirfield(v, dt, time || 0); });
+    guardTick(v, 'effects', function () { tickEffects(v, dt); });
+    guardTick(v, 'pillar', function () { tickPillar(v, dt); });
+    guardTick(v, 'tower', function () { tickTower(v, dt); });
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
-      if ((heightsMoving || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
+      if ((followRoofs || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
-    if (v.tooltip?.root?.object3D?.visible) { faceYaw(v.tooltip.root, camera); }
+    faceLegends(v, camera);
+    followViewer(v);
     pollHover(v, time || 0);
   }

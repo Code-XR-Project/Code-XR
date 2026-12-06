@@ -23,6 +23,8 @@ export interface GettingStartedDeps {
     startChat(agentRef: string): Promise<void>;
     /** Skip: the guide does not open on its own again. */
     skip(): void;
+    /** #532: "Don't show again": as Skip, and the guided tour does not start on its own either. */
+    dismiss?(): void;
 }
 
 export interface GettingStartedView {
@@ -38,13 +40,16 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
     const steps = el('ol', { className: 'af-guide-steps' });
     const skip = el('button', { className: 'af-link-button af-guide-skip', text: t('guide.skip'), attrs: { type: 'button', title: t('guide.skipTitle'), 'data-testid': 'af-guide-skip' } });
     skip.addEventListener('click', () => deps.skip());
+    const dismiss = el('button', { className: 'af-link-button af-guide-skip', text: t('guide.dontShow'), attrs: { type: 'button', title: t('guide.dontShowTitle'), 'data-testid': 'af-guide-dont-show' } });
+    dismiss.addEventListener('click', () => deps.dismiss?.());
+    dismiss.hidden = deps.dismiss === undefined;
     const element = el('section', { className: 'af-guide', attrs: { 'data-testid': 'af-guide', 'aria-labelledby': 'af-guide-title' } }, [
         el('header', { className: 'af-guide-head' }, [
             el('div', {}, [
                 el('h2', { className: 'af-guide-title', text: t('guide.title'), attrs: { id: 'af-guide-title' } }),
                 el('p', { className: 'muted af-guide-lead', text: t('guide.lead') }),
             ]),
-            skip,
+            el('div', { className: 'af-guide-head-actions' }, [skip, dismiss]),
         ]),
         steps,
     ]);

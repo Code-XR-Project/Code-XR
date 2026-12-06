@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, shell, type IpcMainInvokeEvent, type MessageBoxOptions, type WebContents } from 'electron';
+import { BrowserWindow, dialog, shell, type IpcMainInvokeEvent, type MessageBoxOptions, type WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { emptyGitStatus, GIT_IPC_CHANNELS, GIT_IPC_EVENTS, isGitRemoteOperation, type GitCommitResult, type GitDeleteBranchResult, type GitRemoteResult, type GitStatus } from '../../shared/git.ts';
@@ -201,7 +201,6 @@ export function registerGitHandlers(handle: Handle): void {
                 buttons: ['Move to Trash', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                noLink: true,
             }
             : {
                 type: 'warning',
@@ -211,7 +210,6 @@ export function registerGitHandlers(handle: Handle): void {
                 buttons: ['Discard Changes', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                noLink: true,
             });
         if (response === 0) {
             if (plan.kind === 'trash') {
@@ -240,7 +238,6 @@ export function registerGitHandlers(handle: Handle): void {
                 buttons: ['Stage All and Commit', 'Cancel'],
                 defaultId: 0,
                 cancelId: 1,
-                noLink: true,
             });
             if (response !== 0) {
                 return { commit: null };
@@ -282,7 +279,6 @@ export function registerGitHandlers(handle: Handle): void {
                     buttons: [...shown, 'Cancel'],
                     defaultId: 0,
                     cancelId: shown.length,
-                    noLink: true,
                 });
                 return shown[response] ?? null;
             },

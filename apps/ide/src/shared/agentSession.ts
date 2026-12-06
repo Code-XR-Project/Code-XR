@@ -6,11 +6,21 @@
  *
  * Pure data plus a pure reducer, shared by the main process (which keeps the
  * authoritative state and persists it) and the renderer (which applies the
- * same events to draw the chat). No Electron, no DOM, no `vscode`: the VS Code
+ * same events to draw the chat). No Node host, no DOM, no `vscode`: the VS Code
  * extension (1.3.0) can reuse it as is.
  */
 
+import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import type { TerminalCreated } from './api.ts';
+import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
+import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
+
+/** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
+export interface SessionCost {
+    readonly amount: number;
+    /** An ISO 4217 code ("USD") or another unit ("credits"). */
+    readonly currency: string;
+}
 
 // ---- Agents ----------------------------------------------------------------
 
@@ -188,6 +198,10 @@ export type TranscriptItem =
           readonly attachments?: readonly string[];
           /** The checkpoint taken just before this message (AF6), if any. */
           readonly checkpoint?: string;
+          /** #431: typed on claude.ai or the Claude mobile app, over Remote Control. */
+          readonly remote?: boolean;
+          /** #522: the images the message carried. */
+          readonly images?: readonly MessageImageView[];
       }
     | { readonly kind: 'assistant'; readonly id: string; readonly text: string }
     | { readonly kind: 'thought'; readonly id: string; readonly text: string }
@@ -202,6 +216,10 @@ export type TranscriptItem =
           readonly content: readonly ToolContentView[];
           /** The raw input as compact JSON, for the expanded card. */
           readonly rawInput?: string;
+          /** Claude Code's own tool name (`Agent`, `Read`...), from the update's `_meta`. */
+          readonly toolName?: string;
+          /** The Agent/Task call a sub-agent's tool belongs to, from the update's `_meta`. */
+          readonly parentToolUseId?: string;
       }
     | {
           readonly kind: 'permission';
@@ -255,6 +273,17 @@ export interface MetricChangeView {
     readonly after: number | null;
 }
 
+/**
+ * O11 (#513): whether a turn's delta was measured on data that caught up
+ * with the disk.
+ * - `fresh`: the analysis refreshed after the turn's changes;
+ * - `paused`: the scene shows another analysis (dependency graph, history...),
+ *   so the classic view's data was not refreshed;
+ * - `timeout`: the refresh did not finish in time;
+ * - `not-following`: the scene does not follow changes on disk.
+ */
+export type MetricDeltaFreshness = 'fresh' | 'paused' | 'timeout' | 'not-following';
+
 /** A compact, serialisable metric delta of one turn (AF9), kept on its turn-end item. */
 export interface TurnMetricDeltaView {
     /** One line, from the analysis ("2 files (2 changed): code lines -6 ..."). */
@@ -265,6 +294,19 @@ export interface TurnMetricDeltaView {
     readonly files: readonly { readonly path: string; readonly status: string; readonly changes: readonly MetricChangeView[] }[];
     /** Files left out of `files` by the cap. */
     readonly moreFiles: number;
+    /**
+     * O11 (#513): absent or `fresh` when measured on refreshed data; any other
+     * value means the delta is pending (no totals or files are kept then).
+     */
+    readonly freshness?: MetricDeltaFreshness;
+    /**
+     * #520 (O18): the functions the turn added, removed or changed (complexity,
+     * parameters, or notably its NLOC), worst first, capped. Measured on the
+     * window's function metrics, so present even without a scene.
+     */
+    readonly functions?: readonly FunctionDelta[];
+    /** Functions left out of `functions` by the cap. */
+    readonly moreFunctions?: number;
 }
 
 export interface PlanEntryView {
@@ -382,14 +424,35 @@ export interface WorktreeMergeView {
     readonly nothingToMerge: boolean;
 }
 
+/**
+ * #431: Remote Control of a Claude Code chat, which makes it reachable from
+ * claude.ai/code and the Claude mobile app. Main fills it from the agent's
+ * slash commands and answers (shared rules in `@codexr/core/claude-sessions`);
+ * the renderer only shows it.
+ */
+export interface RemoteControlView {
+    /** The agent offers `/remote-control` (Claude Code's ACP adapter 0.110 or later). */
+    readonly available: boolean;
+    /** The chat is connected now. Always false when the IDE starts: the connection ends with the agent. */
+    readonly active: boolean;
+    /** The session's claude.ai link, while active. */
+    readonly url: string | null;
+    /** Why the last attempt failed, if it did. */
+    readonly error?: string;
+}
+
 export interface AgentSessionState extends SessionSummary {
     readonly items: readonly TranscriptItem[];
     readonly plan: readonly PlanEntryView[];
     readonly commands: readonly SlashCommandView[];
     readonly modes: { readonly current: string; readonly available: readonly ModeView[] } | null;
     readonly configOptions: readonly ConfigOptionView[];
-    /** Context window use reported by the agent. */
-    readonly usage: { readonly used: number; readonly size: number } | null;
+    /**
+     * Context window use reported by the agent, and (#523) the session's
+     * cumulative cost when the agent reports one (absent: it reports none,
+     * e.g. a subscription; never shown as zero).
+     */
+    readonly usage: { readonly used: number; readonly size: number; readonly cost?: SessionCost } | null;
     /** The agent-side session id (ACP), kept to resume with `session/load`. */
     readonly agentSessionId: string | null;
     /**
@@ -397,6 +460,41 @@ export interface AgentSessionState extends SessionSummary {
      * `session/load` fills the transcript from the agent's replay.
      */
     readonly historyPending?: boolean;
+    /** #431: absent until the agent listed its commands. */
+    readonly remoteControl?: RemoteControlView;
+    /** #522: the agent accepts images in a prompt (`promptCapabilities.image`); absent until it started. */
+    readonly promptImages?: boolean;
+    /** #531: the person's messages this chat can be forked from (see `shared/sessionFork.ts`); absent until the agent started. */
+    readonly forkable?: readonly string[];
+    /** #531: the chat this one was forked from, for the note at the top of its transcript. */
+    readonly forkedFrom?: { readonly sessionId: string; readonly title: string };
+}
+
+/** #538: the most chats one search returns. */
+export const MAX_CHAT_SEARCH_HITS = 200;
+
+/** #538: a chat that matched a search; ranges index the title / the snippet's text. */
+export interface ChatSearchHitView {
+    readonly sessionId: string;
+    readonly titleMatches: readonly { readonly start: number; readonly end: number }[];
+    /** Where the transcript matched, as one line, or null when only the title did. */
+    readonly snippet: { readonly text: string; readonly match: { readonly start: number; readonly end: number } } | null;
+}
+
+export interface ChatSearchResult {
+    /** The query as it was sent. */
+    readonly query: string;
+    readonly hits: readonly ChatSearchHitView[];
+    /** A newer search of the same window started first: `hits` is empty and means nothing. */
+    readonly cancelled: boolean;
+    /** More chats matched than `MAX_CHAT_SEARCH_HITS`. */
+    readonly truncated: boolean;
+}
+
+/** #538: where a chat export was written. */
+export interface ChatExportResult {
+    /** The file, as the person chose it in the save dialog. */
+    readonly path: string;
 }
 
 /** #298: a chat the agent keeps in its own history (ACP `session/list`), offered for import. */
@@ -425,7 +523,11 @@ export interface ProjectSessions {
  * receives the same events and applies the same function.
  */
 export type SessionEvent =
-    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string }
+    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string; readonly remote?: boolean; readonly images?: readonly MessageImageView[] }
+    /** #522: what the agent accepts in a prompt (its `promptCapabilities`), learned when it starts. */
+    | { readonly type: 'prompt-capabilities'; readonly image: boolean }
+    /** #531: the messages the chat can be forked from changed. */
+    | { readonly type: 'fork-support'; readonly messages: readonly string[] }
     | { readonly type: 'assistant-chunk'; readonly text: string }
     | { readonly type: 'thought-chunk'; readonly text: string }
     | {
@@ -438,6 +540,10 @@ export type SessionEvent =
           /** Replaces the card's content when present (ACP semantics). */
           readonly content?: readonly ToolContentView[];
           readonly rawInput?: string;
+          /** Claude Code's own tool name (`_meta.claudeCode.toolName`). */
+          readonly toolName?: string;
+          /** The sub-agent's launching Agent/Task call (`_meta.claudeCode.parentToolUseId`). */
+          readonly parentToolUseId?: string;
       }
     /** Appends output to one terminal shown in a tool card (the IDE runs the terminal itself). */
     | { readonly type: 'terminal-output'; readonly terminalId: string; readonly output: string; readonly exitCode?: number | null; readonly truncated?: boolean }
@@ -447,7 +553,7 @@ export type SessionEvent =
     | { readonly type: 'commands'; readonly commands: readonly SlashCommandView[] }
     | { readonly type: 'modes'; readonly current: string; readonly available?: readonly ModeView[] }
     | { readonly type: 'config'; readonly options: readonly ConfigOptionView[] }
-    | { readonly type: 'usage'; readonly used: number; readonly size: number }
+    | { readonly type: 'usage'; readonly used: number; readonly size: number; readonly cost?: SessionCost }
     | { readonly type: 'notice'; readonly id: string; readonly level: 'info' | 'warning' | 'error'; readonly text: string }
     | { readonly type: 'status'; readonly status: SessionStatus }
     | { readonly type: 'turn-end'; readonly id: string; readonly stopReason: Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason']; readonly at: string }
@@ -460,14 +566,38 @@ export type SessionEvent =
     | { readonly type: 'metric-delta'; readonly turnId: string; readonly delta: TurnMetricDeltaView }
     /** AF12: the chat's worktree was created or discarded. */
     | { readonly type: 'worktree'; readonly worktree: SessionWorktree }
+    /** #431: Remote Control became available, connected, disconnected or failed. */
+    | { readonly type: 'remote-control'; readonly remote: RemoteControlView }
     | { readonly type: 'read' };
 
 /** Main -> renderer: an event for one session, or a session list change. */
 export type AgentSessionMessage =
     | { readonly kind: 'event'; readonly sessionId: string; readonly event: SessionEvent; readonly updatedAt: string }
     | { readonly kind: 'sessions-changed' }
+    /**
+     * #537: chats owned by another window streamed events that change what an
+     * agent does now (a tool, the plan, its answer). Sent, batched, to every
+     * window but the owner (which gets the events themselves), so the agent
+     * board can read those chats again instead of polling them.
+     */
+    | { readonly kind: 'sessions-activity'; readonly sessionIds: readonly string[] }
     | { readonly kind: 'agents-changed' }
-    | ({ readonly kind: 'install-progress' } & InstallProgress);
+    | ({ readonly kind: 'install-progress' } & InstallProgress)
+    /** #523: the person clicked this chat's system notification: open it. */
+    | { readonly kind: 'open-chat'; readonly sessionId: string };
+
+/** #537: whether an event changes the step a board card shows (so the other windows hear of it). */
+export function changesAgentStep(type: SessionEvent['type']): boolean {
+    return type === 'tool' || type === 'plan' || type === 'assistant-chunk';
+}
+
+/** #523: a system notification the renderer asks for (bounded in main, shown only while the window is not focused). */
+export interface SystemNoticeRequest {
+    readonly title: string;
+    readonly body: string;
+    /** Approvals: the window also asks for the person's attention (taskbar, Dock). */
+    readonly attention: boolean;
+}
 
 // ---- Reducer ---------------------------------------------------------------
 
@@ -507,8 +637,9 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
     switch (event.type) {
         case 'user':
             return touch({
-                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}) }],
-                status: 'running',
+                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}), ...(event.remote ? { remote: true } : {}), ...(event.images?.length ? { images: event.images } : {}) }],
+                // #431: a message from claude.ai starts a turn the IDE did not send, so no turn-end follows it here.
+                status: event.remote ? state.status : 'running',
                 // A new prompt starts a new plan only when the agent sends one.
             });
         case 'assistant-chunk':
@@ -533,6 +664,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
                     locations: event.locations ?? [],
                     content: event.content ?? [],
                     ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
+                    ...(event.toolName !== undefined ? { toolName: event.toolName } : {}),
+                    ...(event.parentToolUseId !== undefined ? { parentToolUseId: event.parentToolUseId } : {}),
                 };
                 return touch({ items: [...items, card] });
             }
@@ -545,6 +678,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
                 ...(event.locations !== undefined ? { locations: event.locations } : {}),
                 ...(event.content !== undefined ? { content: mergeTerminalOutput(old.content, event.content) } : {}),
                 ...(event.rawInput !== undefined ? { rawInput: event.rawInput } : {}),
+                ...(event.toolName !== undefined ? { toolName: event.toolName } : {}),
+                ...(event.parentToolUseId !== undefined ? { parentToolUseId: event.parentToolUseId } : {}),
             };
             const copy = items.slice();
             copy[index] = updated;
@@ -590,12 +725,19 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return touch({ plan: event.entries });
         case 'commands':
             return touch({ commands: event.commands });
+        case 'prompt-capabilities':
+            return state.promptImages === event.image ? state : touch({ promptImages: event.image });
+        case 'fork-support':
+            return { ...state, forkable: event.messages };
         case 'modes':
             return touch({ modes: { current: event.current, available: event.available ?? state.modes?.available ?? [] } });
         case 'config':
             return touch({ configOptions: event.options });
-        case 'usage':
-            return touch({ usage: { used: event.used, size: event.size } });
+        case 'usage': {
+            // #523: the cost is cumulative; an update that leaves it out keeps the last one reported.
+            const cost = event.cost ?? state.usage?.cost;
+            return touch({ usage: { used: event.used, size: event.size, ...(cost ? { cost } : {}) } });
+        }
         case 'notice':
             return touch({ items: [...items, { kind: 'notice', id: event.id, level: event.level, text: event.text }] });
         case 'status':
@@ -631,6 +773,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
         }
         case 'worktree':
             return touch({ worktree: event.worktree });
+        case 'remote-control':
+            return { ...state, remoteControl: event.remote };
         case 'read':
             return state.unread ? { ...state, unread: false } : state;
     }
@@ -675,14 +819,45 @@ export function titleFromPrompt(text: string): string {
 
 // ---- IPC -------------------------------------------------------------------
 
-export interface PromptAttachment {
-    readonly kind: 'file' | 'selection';
-    /** Workspace-relative path. */
-    readonly path: string;
-    readonly startLine?: number;
-    readonly endLine?: number;
-    /** The selected text (selection only); files are read by the main process. */
-    readonly text?: string;
+/**
+ * What a message carries besides its text. `path` is workspace-relative.
+ * `inline` (#528): only there to fill a prompt library placeholder
+ * (`{{selection}}`, `{{file}}`, `{{problems}}`); not sent as a block of its own.
+ */
+export type PromptAttachment =
+    | { readonly kind: 'file'; readonly path: string; readonly inline?: boolean }
+    | {
+          readonly kind: 'selection';
+          readonly path: string;
+          readonly startLine?: number;
+          readonly endLine?: number;
+          /** The selected text; files are read by the main process. */
+          readonly text?: string;
+          readonly inline?: boolean;
+      }
+    /**
+     * #522: an analysis-aware mention, resolved in the main process (`hotspots`,
+     * `diff`, `metrics` of `path`). `problems` and `terminal` live in the
+     * window's UI, which sends their `text` as a snapshot; the main process
+     * cleans, caps and formats it.
+     */
+    | { readonly kind: 'context'; readonly context: ContextMentionKind; readonly path?: string; readonly text?: string; readonly inline?: boolean }
+    /** #522: a pasted or dropped image (base64), sent only to agents that accept images; `thumbnail` is a small data URL kept on the message. */
+    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name?: string; readonly thumbnail?: string };
+
+/** #528: a prompt of the library, offered as a slash command beside the agent's own. */
+export interface PromptCommandView {
+    readonly name: string;
+    readonly description: string;
+    readonly source: 'builtin' | 'project';
+    /** The placeholders its text uses: the window sends the snapshots these need. */
+    readonly placeholders: readonly PromptPlaceholder[];
+}
+
+/** #522: an image of the person's message, as the transcript shows it. */
+export interface MessageImageView {
+    readonly name: string;
+    readonly thumbnail?: string;
 }
 
 export const AGENT_SESSION_CHANNELS = {
@@ -713,8 +888,11 @@ export const AGENT_SESSION_CHANNELS = {
     changeDiff: 'codexr:agent-sessions:change-diff',
     keepChanges: 'codexr:agent-sessions:keep-changes',
     undoChanges: 'codexr:agent-sessions:undo-changes',
+    keepHunks: 'codexr:agent-sessions:keep-hunks',
+    undoHunks: 'codexr:agent-sessions:undo-hunks',
     previewRestore: 'codexr:agent-sessions:preview-restore',
     restoreCheckpoint: 'codexr:agent-sessions:restore-checkpoint',
+    fork: 'codexr:agent-sessions:fork',
     worktreeAvailability: 'codexr:agent-sessions:worktree-availability',
     worktreeStatus: 'codexr:agent-sessions:worktree-status',
     worktreeCommit: 'codexr:agent-sessions:worktree-commit',
@@ -722,9 +900,16 @@ export const AGENT_SESSION_CHANNELS = {
     worktreeDiscard: 'codexr:agent-sessions:worktree-discard',
     listImportable: 'codexr:agent-sessions:list-importable',
     importSessions: 'codexr:agent-sessions:import-sessions',
+    setRemoteControl: 'codexr:agent-sessions:set-remote-control',
+    importFromWeb: 'codexr:agent-sessions:import-from-web',
+    continueInTerminal: 'codexr:agent-sessions:continue-in-terminal',
     describeInstall: 'codexr:agent-sessions:describe-install',
     install: 'codexr:agent-sessions:install',
     uninstall: 'codexr:agent-sessions:uninstall',
+    systemNotify: 'codexr:agent-sessions:system-notify',
+    listPrompts: 'codexr:agent-sessions:list-prompts',
+    searchChats: 'codexr:agent-sessions:search-chats',
+    exportMarkdown: 'codexr:agent-sessions:export-markdown',
 } as const;
 
 export const AGENT_SESSION_EVENTS = {
@@ -803,10 +988,22 @@ export interface AgentSessionsApi {
     keepChanges(sessionId: string, paths: readonly string[] | 'all'): Promise<ChatChanges>;
     /** AF5: puts these files (or all) back as they were at their review base. */
     undoChanges(sessionId: string, paths: readonly string[] | 'all'): Promise<ChatChanges>;
+    /** #521: accepts these hunks of one file (ids of core/agent-review `splitHunks`): its review base takes them, the disk is untouched. */
+    keepHunks(sessionId: string, path: string, hunkIds: readonly string[]): Promise<ChatChanges>;
+    /** #521: puts these hunks of one file back as they were at its review base, on disk; the other hunks stay. */
+    undoHunks(sessionId: string, path: string, hunkIds: readonly string[]): Promise<ChatChanges>;
     /** AF6: the files `restoreCheckpoint` would write, without writing anything. */
     previewRestore(sessionId: string, checkpointId: string): Promise<readonly string[]>;
     /** AF6: puts every file back as it was before the message with this checkpoint; returns the paths written. */
     restoreCheckpoint(sessionId: string, checkpointId: string): Promise<readonly string[]>;
+    /**
+     * #531: a new chat of the same project that continues this one from the end of
+     * `messageId`'s turn, titled "<title> (fork)". With `worktree`, in a worktree of
+     * its own (AF12). Without one, the project's files go back to that point, which
+     * main refuses unless `restore` says the person confirmed it (see
+     * `forkRestoreCheckpoint`). Refused for a message not in `forkable`.
+     */
+    fork(sessionId: string, messageId: string, options?: { readonly worktree?: boolean; readonly restore?: boolean }): Promise<AgentSessionState>;
     /** AF12: whether a new chat of this window's folder can have its own worktree. */
     worktreeAvailability(): Promise<WorktreeAvailabilityView>;
     /** AF12: what the chat's agent changed on its branch, ahead/behind the project's branch. */
@@ -826,6 +1023,23 @@ export interface AgentSessionsApi {
     /** #298: adds those chats to the list; each one's messages are read from the agent when it is first opened. Resolves with how many were added. */
     importSessions(ref: string, sessions: readonly ImportableSession[]): Promise<number>;
     /**
+     * #431: shares the chat with claude.ai/code and the Claude mobile app (Remote
+     * Control) or stops sharing it. Turning it on asks first, in a native dialog.
+     * Resolves with the chat's new Remote Control state; false when the person declined.
+     */
+    setRemoteControl(sessionId: string, on: boolean): Promise<RemoteControlView | false>;
+    /**
+     * #431: brings a claude.ai/code session (its link or `session_...` id) into
+     * the folder with `claude --teleport`, run by the agent's own Claude CLI in a
+     * new integrated terminal, after a native confirmation. Null when declined.
+     */
+    importFromWeb(ref: string, link: string, cols?: number, rows?: number): Promise<LoginTerminal | null>;
+    /**
+     * #431: continues the chat with the Claude CLI in a new integrated terminal
+     * (`claude --resume`). The IDE lets go of the chat first, so one process writes it.
+     */
+    continueInTerminal(sessionId: string, cols?: number, rows?: number): Promise<LoginTerminal>;
+    /**
      * AF2: reads from the npm registry what installing a preset's adapter
      * would download (the only network call, made because the person asked).
      */
@@ -838,5 +1052,25 @@ export interface AgentSessionsApi {
     install(presetId: string): Promise<boolean>;
     /** AF2: removes an adapter the IDE installed, after a native confirmation. */
     uninstall(presetId: string): Promise<boolean>;
+    /**
+     * #523: a system notification for this chat, shown only while this window
+     * is not focused (main checks); a click on it focuses the window and sends
+     * `open-chat`. Resolves whether it was shown.
+     */
+    systemNotify(sessionId: string, notice: SystemNoticeRequest): Promise<boolean>;
+    /** #528: the prompt library of the chat's project (`.codexr/prompts/*.md`) and the built-in prompts, read now. */
+    listPrompts(sessionId: string): Promise<readonly PromptCommandView[]>;
+    /**
+     * #538: the chats of the listed projects whose title or transcript holds
+     * `query` (case- and accent-insensitive, `core/agent-transcript`), read in
+     * main from the stored chats, at most `MAX_CHAT_SEARCH_HITS`. A newer search
+     * from the same window cancels this one: it then resolves `cancelled`.
+     */
+    searchChats(query: string): Promise<ChatSearchResult>;
+    /**
+     * #538: writes the chat as Markdown (`core/agent-transcript`) where the
+     * person chooses in the system's save dialog. Null when cancelled.
+     */
+    exportMarkdown(sessionId: string): Promise<ChatExportResult | null>;
     onMessage(listener: (message: AgentSessionMessage) => void): () => void;
 }

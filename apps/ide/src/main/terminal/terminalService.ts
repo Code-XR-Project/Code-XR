@@ -68,9 +68,9 @@ interface Running {
 }
 
 /** Variables the IDE's own process carries that a shell must not inherit. */
-const STRIPPED_ENV = /^(ELECTRON_RUN_AS_NODE|ELECTRON_NO_ATTACH_CONSOLE|ELECTRON_ENABLE_LOGGING|CODEXR_IDE_DEV_SERVER_URL|NODE_OPTIONS)$/i;
+const STRIPPED_ENV = /^NODE_OPTIONS$/i;
 
-/** The environment a shell starts with: the IDE's, minus Electron's own switches, plus terminal capabilities. */
+/** The environment a shell starts with: the IDE's, minus NODE_OPTIONS, plus terminal capabilities. */
 export function terminalEnvironment(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
     const result: Record<string, string> = {};
     for (const [key, value] of Object.entries(env)) {

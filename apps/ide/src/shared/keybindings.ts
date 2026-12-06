@@ -19,7 +19,7 @@ import { stripJsonComments } from './settings.ts';
  * built-in keys (all of them when `key` is left out). CI14 (#406): the file
  * is VS Code's format, so a VS Code `keybindings.json` can be copied in: keys
  * are written as VS Code writes them (`ctrl+shift+s`, `cmd+k cmd+s`, a chord
- * is two strokes separated by a space), and the IDE's earlier Electron
+ * is two strokes separated by a space), and the IDE's own
  * accelerators (`CmdOrCtrl+Shift+S`) are still read. A rule's `when` is kept
  * as written but not evaluated: the key works wherever its command can run.
  * A key a rule adds is taken away from any other command that had it, so the
@@ -312,24 +312,24 @@ export function vscodeKeybinding(binding: string, platform: string): string | nu
     }).join(' ');
 }
 
-const ELECTRON_KEY_NAMES: Readonly<Record<string, string>> = {
+const ACCELERATOR_KEY_NAMES: Readonly<Record<string, string>> = {
     TAB: 'Tab', ENTER: 'Enter', SPACE: 'Space', ESCAPE: 'Escape', BACKSPACE: 'Backspace', DELETE: 'Delete', INSERT: 'Insert',
     HOME: 'Home', END: 'End', PAGEUP: 'PageUp', PAGEDOWN: 'PageDown', UP: 'Up', DOWN: 'Down', LEFT: 'Left', RIGHT: 'Right', '+': 'Plus',
 };
 
 /**
- * CI14 (#406): a single-stroke key as an Electron menu accelerator
- * (`Ctrl+Shift+K`), whatever syntax the file used; null for a chord or an
- * invalid key.
+ * CI14 (#406): a single-stroke key as a native menu accelerator
+ * (`Ctrl+Shift+K`, the syntax src-tauri/src/menu.rs reads), whatever syntax
+ * the file used; null for a chord or an invalid key.
  */
-export function electronAccelerator(binding: string, platform: string): string | null {
+export function menuItemAccelerator(binding: string, platform: string): string | null {
     const canonical = canonicalKeybinding(binding, platform);
     if (canonical === null || canonical.includes(' ')) {
         return null;
     }
     const parts = strokeParts(canonical);
     const names: Readonly<Record<string, string>> = { ctrl: 'Ctrl', cmd: platform === 'darwin' ? 'Cmd' : 'Super', alt: 'Alt', shift: 'Shift' };
-    return [...parts.modifiers.map((modifier) => names[modifier] ?? modifier), ELECTRON_KEY_NAMES[parts.key] ?? parts.key].join('+');
+    return [...parts.modifiers.map((modifier) => names[modifier] ?? modifier), ACCELERATOR_KEY_NAMES[parts.key] ?? parts.key].join('+');
 }
 
 /** A canonical stroke's modifiers and key ("ctrl+shift++" is ctrl, shift and "+"). */

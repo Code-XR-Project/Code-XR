@@ -1,9 +1,21 @@
+// #499: evaluated just before Monaco, so the timeline splits Monaco's download and parse from its evaluation.
+import './monacoEvalStart.ts';
 import * as monaco from 'monaco-editor';
-import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import CssWorker from 'monaco-editor/language/css/css.worker?worker';
 import HtmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
+import { startupMark, startupMarkOnce } from '../startup/startupMarks.ts';
+import { editorWorkerSlot } from './editorWorkerSlot.ts';
+
+startupMark('monaco-evaluated');
+
+/** #499: a worker's creation and its first message, the first time each kind starts. */
+function timedWorker(label: string, worker: Worker): Worker {
+    startupMarkOnce(`worker-created:${label}`);
+    worker.addEventListener('message', () => startupMarkOnce(`worker-first-message:${label}`), { once: true });
+    return worker;
+}
 
 /**
  * Monaco for the IDE (#14). The workers are bundled by Vite and served from
@@ -14,11 +26,14 @@ import TsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 globalThis.MonacoEnvironment = {
     getWorker(_workerId: string, label: string): Worker {
         switch (label) {
-            case 'json': return new JsonWorker();
-            case 'css': case 'scss': case 'less': return new CssWorker();
-            case 'html': case 'handlebars': case 'razor': return new HtmlWorker();
-            case 'typescript': case 'javascript': return new TsWorker();
-            default: return new EditorWorker();
+            case 'json': return timedWorker('json', new JsonWorker());
+            case 'css': case 'scss': case 'less': return timedWorker('css', new CssWorker());
+            case 'html': case 'handlebars': case 'razor': return timedWorker('html', new HtmlWorker());
+            case 'typescript': case 'javascript': return timedWorker('ts', new TsWorker());
+            // O36 (#539): the one started ahead when there is one (editor/editorWorkerSlot.ts).
+            default:
+                startupMarkOnce('worker-requested:editor');
+                return editorWorkerSlot.take();
         }
     },
 };

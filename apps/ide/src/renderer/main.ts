@@ -1,17 +1,22 @@
+// #499: first, so its first mark is the moment the entry chunk starts to run.
+import { startupMark, startupMarkFrame } from './startup/startupMarks.ts';
 // CI13 (#405): first, so every module below and everything drawn is in the window's display language.
 import './locale.ts';
 import { renderWorkbench } from './workbench.ts';
 import { isSchemeId } from './editor/customEditorRegistry.ts';
 import { createExplorer } from './explorer.ts';
+import { createChatFootprintFeed } from './chatFootprintFeed.ts';
 import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
 import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
 import type { AnalysisSubject } from '../shared/analysisKinds.ts';
 import { createStartupAnimation } from './startup/launchController.ts';
-import { createGuidedTour } from './tour/tourView.ts';
+import { lazyGuidedTour } from './tour/lazyTour.ts';
 import { shouldAutoStartTour, TOUR_DONE_KEY, TOUR_SETTING, TOUR_SETTLE_MS } from './tour/tourModel.ts';
+import { createFirstRunGate } from './tour/firstRunGate.ts';
 import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
+import { createSceneHighlightStore } from './sceneHighlightStore.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createServersSection } from './codexr/serversSection.ts';
@@ -29,10 +34,12 @@ import { createOutputView } from './outputPanel/outputView.ts';
 import { createPanelHost } from './panel/panelHost.ts';
 import { createAgentsView } from './agents/agentsView.ts';
 import { installAgentWorkbench } from './agentFirst/agentWorkbench.ts';
+import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
 import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
 import { createProblemsView } from './problems/problemsView.ts';
+import { formatProblems } from '@codexr/core/agent-prompts/contextMentions';
 import { metricProblems, type FunctionMetricsSnapshot, type MetricThresholds, type Problem } from '../shared/problems.ts';
 import type { EditorGroup } from './editor/editorGroup.ts';
 import type { CustomEditorInput } from './editor/customEditor.ts';
@@ -57,11 +64,16 @@ import { eolChoices, indentationChoices, languageChoices, type Choice } from './
 import { parseSession, serializeSession, sessionKey } from './editor/tabsModel.ts';
 import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
+import { startBenchIfRequested } from './bench/benchDriver.ts';
+import { afterIdle } from './startup/idle.ts';
+import { startEditorWorkerEarly } from './editor/editorWorkerSlot.ts';
+import { editorWarmUpWanted } from './startup/editorWarmUpPolicy.ts';
+import { benchOptions } from './bench/benchOptions.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
-    AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, toggledSetting, WORD_WRAP_SETTING,
+    ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
 } from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
@@ -75,8 +87,12 @@ import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
-import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry } from '../shared/api.ts';
+/** #499: how long the window stays quiet after its first paint before the editor's and the terminal's chunks load. */
+const WARM_UP_DELAY_MS = 200;
+import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry, WorkspaceInfo } from '../shared/api.ts';
+import { askConfirm } from './confirmDialog.ts';
 
+startupMark('modules-evaluated');
 const root = document.getElementById('app');
 if (!root) {
     throw new Error('Missing #app root element.');
@@ -100,11 +116,19 @@ function layoutStorage(): Storage | null {
     }
 }
 const workbench = renderWorkbench(root, layoutStorage());
+startupMark('shell-drawn');
 // #153: VS Code-style notifications, kept clear of the scene view (a native view drawn over the page).
 const notifications = createNotificationCenter(document.body);
 new ResizeObserver(() => notifications.setRightInset(workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width))
     .observe(workbench.sceneArea);
 const appInfo = api.app.getInfo();
+// #499: the window's folder and its root listing are the first calls the page makes, so their
+// answers come back first and the explorer is drawn before the answers of every other view.
+// The listing is asked for in the same round trip, ahead of knowing the folder (with none open
+// it fails, quietly; the explorer asks again if it failed while a folder is open).
+const startupWorkspace = api.workspace.current();
+const startupRootListing = api.workspace.listDirectory('');
+void startupRootListing.catch(() => undefined);
 appInfo.then(
     (info) => workbench.showInfo(info),
     (error: unknown) => workbench.showError(t('error.mainProcess', { error: String(error) })),
@@ -126,11 +150,42 @@ const outlineView = createOutlineView(workbench.outlineView, {
 });
 let outline: OutlineController | null = null;
 let outlineLanguage: string | null = null;
+/**
+ * The editor's modules (Monaco and what drives it), in their own chunks: loaded once, by the
+ * first file opened or (#499) at idle after start-up. Loading creates no editor, model or
+ * worker: those come with the editor group (`editorGroup`) and the first file.
+ */
+function loadEditorModules() {
+    // #499: each import marks when its module graph is evaluated (`loaded:<module>`): the first to
+    // finish carries Monaco, whose own evaluation starts at `monaco-eval-start` (editor/monaco.ts).
+    const loaded = <T>(name: string) => (module: T): T => {
+        startupMark(`loaded:${name}`);
+        return module;
+    };
+    const loading = Promise.all([
+        import('./editor/editorGroup.ts').then(loaded('editorGroup')), import('./lsp/languageClient.ts').then(loaded('languageClient')),
+        import('./editor/outlineController.ts').then(loaded('outlineController')), import('./viewers/fileViewers.ts').then(loaded('fileViewers')),
+        import('./settings/keybindingsJsonTab.ts').then(loaded('keybindingsJsonTab')), import('./editor/editorKeybindings.ts').then(loaded('editorKeybindings')),
+    ]);
+    void loading.then(() => startupMark('editor-modules-loaded'), () => undefined);
+    return loading;
+}
+let editorModulesLoading: ReturnType<typeof loadEditorModules> | null = null;
+function editorModules(): ReturnType<typeof loadEditorModules> {
+    editorModulesLoading ??= loadEditorModules();
+    return editorModulesLoading;
+}
+/** O30 (#533): the start-up editor warm-up while it runs (editor/editorWarmUp.ts). */
+let editorWarmUp: { cancel(): void } | null = null;
 function editorGroup(): Promise<EditorGroup> {
-    editorsLoading ??= Promise.all([
-        import('./editor/editorGroup.ts'), import('./lsp/languageClient.ts'), import('./editor/outlineController.ts'), import('./viewers/fileViewers.ts'),
-        import('./settings/keybindingsJsonTab.ts'), import('./editor/editorKeybindings.ts'),
-    ]).then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
+    if (!editorsLoading) {
+        startupMark('editor-requested');
+        // Gone before the real editor exists: nothing can find the throwaway one instead.
+        editorWarmUp?.cancel();
+    }
+    editorsLoading ??= editorModules().then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
+        // O36 (#539): before the editor is built, not when Monaco first asks (after the model is set).
+        startEditorWorkerEarly();
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -177,6 +232,11 @@ function editorGroup(): Promise<EditorGroup> {
                 state: () => ({ enabled: runView.canAnalyse(), lastKind: runView.lastKind() }),
                 run: (kind, path) => { runView.analyse(kind, path); },
             },
+            // #514: "Ask agent" from a function's lens and the editor's context menu.
+            askAgent: {
+                functionAt: (path, line) => askAgent.functionAt(path, line),
+                ask: (path, fn, intent) => void askAgent.aboutFunction(path, fn, intent),
+            },
             titleActions: (tabId) => editorTitleButtons(tabId),
         });
         editors.setSceneShown(!workbench.sceneArea.hidden);
@@ -210,21 +270,23 @@ function editorGroup(): Promise<EditorGroup> {
         }
         editors.setMetricProblems(currentMetricProblems);
         if (metricThresholds) {
-            editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
+            editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor, metricSnapshot?.turnDeltas);
         }
+        startupMark('editor-created');
+        startupMarkFrame('editor-created');
         return editors;
     });
     return editorsLoading;
 }
 
 /** True when nothing unsaved would be lost, or the person agreed to lose it. */
-function confirmDiscard(action: string): boolean {
+function confirmDiscard(action: string): Promise<boolean> {
     const dirty = editors?.dirtyPaths() ?? [];
     if (dirty.length === 0) {
-        return true;
+        return Promise.resolve(true);
     }
     const list = dirty.slice(0, 5).join('\n') + (dirty.length > 5 ? `\n${t('confirm.discardMore', { count: dirty.length - 5 })}` : '');
-    return window.confirm(t('confirm.discard', { action, list }));
+    return askConfirm(t('confirm.discard', { action, list }));
 }
 
 // What the main process watches: the expanded folders (their listings) and
@@ -243,6 +305,24 @@ function updateWatched(): void {
         ];
         api.workspace.setWatched(entries).catch((error: unknown) => workbench.setStatus(`Could not watch the folder: ${String(error)}`));
     }, 100);
+}
+
+/** #499: the explorer's first listing of the window's folder is on screen (or failed): what waits for it may start. */
+let explorerWasListed = (): void => undefined;
+const explorerListed = new Promise<void>((resolve) => {
+    explorerWasListed = () => {
+        void afterNextPaint().then(resolve);
+    };
+});
+/** After the next frame is painted, or 100 ms (a window that gets no frames, hidden, still goes on). */
+function afterNextPaint(): Promise<void> {
+    return new Promise((resolve) => {
+        const fallback = setTimeout(resolve, 100);
+        requestAnimationFrame(() => setTimeout(() => {
+            clearTimeout(fallback);
+            resolve();
+        }, 0));
+    });
 }
 
 // #167: the open tabs are a session of the folder, kept in the renderer's
@@ -291,10 +371,18 @@ function switchTabsFolder(root: string | null): void {
         sessionRoot = root;
         return;
     }
-    void editorGroup().then(async (group) => {
-        await group.restore(saved);
-        sessionRoot = root;
-        saveSession();
+    // #499: the tabs come back once the explorer has listed the folder and been drawn: Monaco's
+    // chunks take hundreds of milliseconds to compile (more on JavaScriptCore), and run before the
+    // explorer's listing they held it back. A file opened meanwhile loads Monaco at once, as before.
+    void explorerListed.then(() => {
+        if (workspaceRoot !== root) {
+            return;
+        }
+        void editorGroup().then(async (group) => {
+            await group.restore(saved);
+            sessionRoot = root;
+            saveSession();
+        });
     });
 }
 function copyPath(path: string, kind: 'absolute' | 'relative'): void {
@@ -559,7 +647,7 @@ function folderOpened(root: string): void {
     runView.folderOpened(root);
 }
 
-api.workspace.onDidChange((workspace) => {
+function workspaceChanged(workspace: WorkspaceInfo | null): void {
     // CI3: the folder state first, then the agent workbench, whose Get started reads it
     // (it said "Open a project folder: Next" with a folder open).
     folderIsOpen = workspace !== null;
@@ -577,8 +665,27 @@ api.workspace.onDidChange((workspace) => {
         void workspaceTrust.refresh();
     }
     showWorkspace(workspace);
+}
+// #499: the page now subscribes before the sidecar sets the start-up folder, so that folder's own
+// change event can arrive while the first `workspace:current` is still out. It says nothing that
+// answer does not (the answer waits for the folder, native.rs IpcGate), so it is dropped instead of
+// reloading every view a second time (Quick Open's file list, Git, trust: twice the work at start-up).
+let startupWorkspaceRead = false;
+api.workspace.onDidChange((workspace) => {
+    if (startupWorkspaceRead) {
+        workspaceChanged(workspace);
+        return;
+    }
+    void startupWorkspace.then(
+        (current) => {
+            if ((current?.root ?? null) !== (workspace?.root ?? null)) {
+                workspaceChanged(workspace);
+            }
+        },
+        () => workspaceChanged(workspace),
+    );
 });
-api.workspace.current().then(
+startupWorkspace.then(
     (workspace) => {
         runView.setHasFolder(workspace !== null);
         folderIsOpen = workspace !== null;
@@ -588,16 +695,19 @@ api.workspace.current().then(
         }
         void workspaceTrust.refresh();
         switchTabsFolder(workspace?.root ?? null);
-        return explorer.show(workspace);
+        return explorer.show(workspace, startupRootListing).then(() => startupMark('explorer-shown'));
     },
     (error: unknown) => workbench.showError(`Could not read the open folder: ${String(error)}`),
-);
+).finally(() => {
+    startupWorkspaceRead = true;
+    explorerWasListed();
+});
 
 // #165: search across the workspace, in its own side-bar view.
 const searchView = createSearchView(workbench.searchView, api.workspace, {
     openMatch: (path, match) => void editorGroup().then((group) => group.openAt(path, match.line, match.column, match.length)),
     replaceInOpenFiles: (paths, replace) => editors?.replaceInOpenFiles(paths, replace) ?? { handled: [], replacements: 0 },
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
     onStatus: (message) => {
         workbench.setStatus(message);
         notifications.notify('info', message);
@@ -621,7 +731,7 @@ const scmView = createScmView(workbench.scmView, api.git, {
     // #284: a push, pull or fetch runs under a progress notification whose Cancel stops it.
     showProgress: (title, cancel) => notifications.progress('git-remote', { title, onCancel: cancel }),
     hideProgress: () => notifications.endProgress('git-remote'),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
     onDidChangeFiles: (listener) => void api.workspace.onDidChangeFiles(listener),
     // #175: the explorer's colours and letters follow each status.
     onStatus: (status) => explorer.setGitDecorations(explorerDecorations(status)),
@@ -641,6 +751,7 @@ function applySettings(report: SettingsReport): void {
     showAutoSave(report);
     offerLanguageReload(report);
     terminal.setFontSize(settingOf<number>(report, 'terminal.integrated.fontSize'));
+    terminal.setScreenReaderMode(accessibilityModes(settingOf<string>(report, ACCESSIBILITY_SUPPORT_SETTING)).terminalScreenReader);
     metricThresholds = {
         complexity: settingOf<number>(report, 'problems.metrics.maxComplexity'),
         lines: settingOf<number>(report, 'problems.metrics.maxFunctionLines'),
@@ -695,6 +806,7 @@ const settingsView = createSettingsView(workbench.settingsView, api.settings, {
     onError: (message) => notifications.notify('error', message),
     openFolderFile: openFolderSettingsFile,
     openKeybindings: () => registry.execute('workbench.openKeybindings'),
+    isShown: () => !workbench.settingsView.hidden,
 });
 api.settings.onDidChange(applySettings);
 
@@ -711,6 +823,8 @@ const problemsView = createProblemsView(panelHost, {
         group.quickFix();
     }),
     rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
+    // #514: a metric row's "Ask Agent about This Function".
+    askAgent: (problem, intent) => void askAgent.aboutProblem(problem, intent),
     onCounts: (counts) => workbench.setProblemCounts(counts.error, counts.warning),
 });
 workbench.onProblemsClick(() => (panelHost.isShowing('problems') ? panelHost.hide() : problemsView.show()));
@@ -724,7 +838,7 @@ function refreshMetricProblems(): void {
     problemsView.setMetricProblems(currentMetricProblems, metricSnapshot !== null);
     editors?.setMetricProblems(currentMetricProblems);
     if (metricThresholds) {
-        editors?.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
+        editors?.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor, metricSnapshot?.turnDeltas);
     }
 }
 function receiveMetrics(snapshot: FunctionMetricsSnapshot | null): void {
@@ -874,8 +988,8 @@ function offerLanguageReload(report: SettingsReport): void {
     notifications.notify('info', t('language.reloadMessage', { language }), {
         actions: [{
             label: t('language.reload'),
-            run: () => {
-                if (confirmDiscard(t('confirm.reloading'))) {
+            run: async () => {
+                if (await confirmDiscard(t('confirm.reloading'))) {
                     api.app.reloadWindow().catch((error: unknown) => notifications.notify('error', t('error.reload', { error: String(error) })));
                 }
             },
@@ -1069,14 +1183,18 @@ registerWorkbenchCommands(registry, {
     saveAs: () => void editors?.saveAs(),
     revertFile: () => void editors?.revert(),
     reopenClosedEditor: () => void editorGroup().then((group) => group.reopenClosed()),
-    closeFolder: () => {
-        if (confirmDiscard(t('confirm.closingFolder'))) {
+    closeFolder: async () => {
+        if (await confirmDiscard(t('confirm.closingFolder'))) {
             api.workspace.closeFolder().catch((error: unknown) => notifications.notify('error', t('error.closeFolder', { error: String(error) })));
         }
     },
     toggleWordWrap: () => flipSetting(WORD_WRAP_SETTING),
     toggleMinimap: () => flipSetting(MINIMAP_SETTING),
     find: () => {
+        // #538: in the Chats view, Ctrl/Cmd+F searches the chats.
+        if (agentWorkbench.findInChats()) {
+            return;
+        }
         if (terminal.hasFocus()) {
             terminal.find();
         } else {
@@ -1090,6 +1208,7 @@ registerWorkbenchCommands(registry, {
     closeTerminalPanel: () => terminal.hide(),
     findInTerminal: () => terminal.find(),
     terminalHasFocus: () => terminal.hasFocus(),
+    chatsHaveFocus: () => agentWorkbench.sessions.hasFocus(),
     showOutput: () => output.show(),
     showProblems: () => problemsView.focusFilter(),
     showView: (view) => workbench.showView(view),
@@ -1125,6 +1244,7 @@ registerWorkbenchCommands(registry, {
     hasPanel: () => panelHost.visible,
     toggleZenMode: () => workbench.layout.toggleZen(),
     resetLayout: () => workbench.layout.reset(),
+    focusLatestNotification: () => { notifications.focusLatest(); },
     openSettings: () => {
         workbench.showView('settings');
         settingsView.focus();
@@ -1175,14 +1295,25 @@ void appInfo.then((info) => { platform = info.platform; }, () => undefined).fina
 function pushMenuAccelerators(suspended = false): void {
     api.keybindings.setMenuAccelerators(menuAccelerators(registry, suspended)).catch((error: unknown) => workbench.setStatus(`Could not update the menu keys: ${String(error)}`));
 }
+// Each report applied counts one; a read answers with the rules as they were when the
+// main process read them, so a read overtaken by a change (opening the view reads the file,
+// and a key recorded at once is saved before that read is answered) must not put the old
+// rules back: in the view and, worse, in the registry, where the new key stopped working (#489).
+let keybindingsApplied = 0;
 function applyKeybindings(report: KeybindingsReport): void {
+    keybindingsApplied += 1;
     registry.setUserKeybindings(report.entries);
     pushMenuAccelerators();
     applyEditorKeys?.();
     keybindingsView.show(report);
 }
 function loadKeybindings(): Promise<void> {
-    return api.keybindings.get().then(applyKeybindings, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
+    const asked = keybindingsApplied;
+    return api.keybindings.get().then((report) => {
+        if (keybindingsApplied === asked) {
+            applyKeybindings(report);
+        }
+    }, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
 }
 const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.keybindings, registry, platform, {
     onError: (message) => notifications.notify('error', message),
@@ -1193,6 +1324,15 @@ const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.key
     onRecording: (recording) => pushMenuAccelerators(recording),
     openJson: () => registry.execute('workbench.openKeybindingsFile'),
     formatKey: (key) => formatKeybinding(key, platform),
+    isShown: () => !workbench.keybindingsView.hidden,
+});
+// #499: the two panes draw when they come on screen (with the pane, before anything reads it).
+workbench.onDidChangeView((id) => {
+    if (id === 'settings') {
+        settingsView.shown();
+    } else if (id === 'keybindings') {
+        keybindingsView.shown();
+    }
 });
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();
@@ -1212,6 +1352,7 @@ const reviewEdit = createEditReviewer(workbench.editorArea.parentElement ?? docu
 });
 const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     onStatus: (message) => workbench.setStatus(message),
+    writeClipboard: (text) => api.app.writeClipboard(text),
     reviewEdit,
     showScene: () => showCodeXr('scene'),
     listFiles: async () => (await api.workspace.listFiles()).files,
@@ -1228,11 +1369,38 @@ let agentRoot: string | null = null;
 function workspacePathOf(path: string): string {
     return displayPath(path, agentRoot);
 }
+// #525: the explorer marks the files the chat last shown read and edited.
+const chatFootprints = createChatFootprintFeed(api.agentSessions, (footprint) => explorer.setChatFootprint(footprint));
+// #540: the explorer's "Files touched by this chat" filter, from the palette too (it shows the explorer first).
+registry.register({ id: 'explorer.toggleChatFilter', category: t('category.view'), title: t('command.explorer.toggleChatFilter'), run: () => {
+    workbench.showView('explorer');
+    explorer.toggleChatFilter();
+} });
+// #532: the guided tour waits for the first-run guide; "Don't show again" there skips the tour too.
+const firstRunGate = createFirstRunGate({
+    onDismissed: () => {
+        try {
+            localStorage.setItem(TOUR_DONE_KEY, 'skipped');
+        } catch {
+            // Without storage the welcome may show again; nothing else depends on it.
+        }
+    },
+});
+// #541 (O38): an agent turn's files outlined in this window's scene.
+const sceneHighlight = createSceneHighlightStore(api, (message) => workbench.setStatus(message));
 const agentWorkbench = installAgentWorkbench({
+    platform: () => platform,
+    keyLabel: (id) => {
+        const binding = registry.keybindings(id)[0];
+        return binding ? formatKeybinding(binding, platform) : '';
+    },
+    onFirstRunGuide: (phase) => firstRunGate.guide(phase),
     workbench,
     api: api.agentSessions,
     registry,
     notifications,
+    // #523: operating-system notifications while the window is in the background.
+    systemNotifications: () => settingsReport === null || settingOf<boolean>(settingsReport, SYSTEM_NOTIFICATIONS_SETTING),
     attachments: {
         listFiles: async () => (await api.workspace.listFiles()).files,
         activeSelection: () => {
@@ -1240,9 +1408,13 @@ const agentWorkbench = installAgentWorkbench({
             return selection ? { kind: 'selection', ...selection } : null;
         },
         onStatus: (message) => workbench.setStatus(message),
+        // #522/#528: what @problems, @terminal and the prompt library's {{file}} / {{problems}} send.
+        activeFile: () => editors?.activeModel()?.path ?? null,
+        problems: () => formatProblems(problemsView.all()),
+        terminalOutput: () => terminal.recentOutput(),
     },
     instructions: {
-        listFiles: async () => (await api.workspace.listFiles()).files,
+        listDirectory: (path) => api.workspace.listDirectory(path),
         createEntry: (parent, name, kind) => api.workspace.createEntry(parent, name, kind),
         writeFile: (path, text) => api.workspace.writeFile(path, text),
     },
@@ -1252,13 +1424,15 @@ const agentWorkbench = installAgentWorkbench({
         void editorGroup().then((group) => (line === undefined ? group.open(target) : group.openAt(target, line, 1, 0)));
     },
     copy: (text) => {
-        navigator.clipboard.writeText(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
+        api.app.writeClipboard(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
     },
     onStatus: (message) => workbench.setStatus(message),
     openProject: async (folder) => {
         await api.workspace.openRecent(folder);
     },
     runInTerminal: (label, start) => terminal.runTask(label, start),
+    // #527: the regression chip under a turn quotes the Problems limits in force.
+    metricThresholds: () => metricThresholds,
     analyseProject: () => {
         if (!runView.analyse('project-xr-deep')) {
             showCodeXr('analyse');
@@ -1268,7 +1442,20 @@ const agentWorkbench = installAgentWorkbench({
     openFolder: () => {
         registry.execute('workspace.openFolder');
     },
+    onChatShown: (sessionId) => chatFootprints.chatShown(sessionId),
+    onChatClosed: (sessionId) => chatFootprints.chatClosed(sessionId),
+    sceneHighlight,
 });
+// #514 (O12): drafts about the measured functions in the active chat, never sent.
+const askAgent = createAskAgent({
+    snapshot: () => metricSnapshot,
+    thresholds: () => metricThresholds,
+    draft: (text) => agentWorkbench.draftInChat(text),
+    onStatus: (message) => workbench.setStatus(message),
+});
+for (const command of askAgentCommands(askAgent)) {
+    registry.register(command);
+}
 function agentFolderChanged(root: string | null): void {
     agentRoot = root;
     agentWorkbench.folderChanged();
@@ -1288,7 +1475,7 @@ workbench.onPythonStatusClick(() => showCodeXr('python'));
 const serversSection = createServersSection(codexrView.section('servers'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
     onError: (message) => notifications.notify('error', message),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
     rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
 });
 // #399 (CI7): the scene this window shows, its analysis and controls; and every running analysis.
@@ -1311,13 +1498,13 @@ const sceneSection = createSceneSection(codexrView.section('scene'), api, {
 createAnalysesSection(codexrView.section('analyses'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
     onError: (message) => notifications.notify('error', message),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
 });
 // #400 (CI8): display name, avatar, default port, cross-network connections.
 createSettingsSection(codexrView.section('settings'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
     onError: (message) => notifications.notify('error', message),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
 });
 
 const pythonView = createPythonView(codexrView.section('python').body, api.python, {
@@ -1337,7 +1524,7 @@ const startupAnimation = createStartupAnimation({
 // CI12 (#404): the welcome card and the guided tour. On the first launch it
 // opens once the window has settled, after the launch animation if one plays;
 // an animation that starts while it is open puts it aside until it ends.
-const guidedTour = createGuidedTour({
+const guidedTour = lazyGuidedTour({
     platform: () => platform,
     logoUrl: codeXrLogoUrl,
     currentView: () => workbench.currentView,
@@ -1352,7 +1539,7 @@ const guidedTour = createGuidedTour({
             // Without storage the welcome may show again; nothing else depends on it.
         }
     },
-});
+}, () => import('./tour/tourView.ts')); // #518: loaded when it first opens
 startupAnimation.onDidStart(() => {
     guidedTour.hold();
     startupAnimation.afterAnimation(() => guidedTour.release());
@@ -1369,11 +1556,13 @@ api.settings.get().then((report) => {
         return;
     }
     // The folder opened at launch starts its analysis (and the animation) in the first moments.
-    setTimeout(() => startupAnimation.afterAnimation(() => {
+    // #532: then the first-run guide, if it opened, has to close first; the animation is waited for again
+    // in case it started meanwhile.
+    setTimeout(() => firstRunGate.whenTourMayStart(() => startupAnimation.afterAnimation(() => {
         if (!guidedTour.isOpen && readTourDone() === null) {
             guidedTour.start();
         }
-    }), TOUR_SETTLE_MS);
+    })), TOUR_SETTLE_MS);
 }, () => undefined);
 // #16: analyses of the open folder, and their scene beside the code.
 /** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
@@ -1407,6 +1596,7 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
             // Closed from its header, the Scene section, a stopped server or a new folder: the section follows.
             openScene = null;
             sceneSection.close();
+            sceneHighlight.sceneClosed();
         }
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
@@ -1418,6 +1608,7 @@ api.analysis.onDidOpenScene((scene) => {
     openScene = scene;
     startupAnimation.afterAnimation(() => scenePanel.show(scene));
     sceneSection.show(scene);
+    sceneHighlight.sceneOpened(scene);
 });
 // #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
 api.codexr.onDidCloseScene((event) => {
@@ -1499,3 +1690,46 @@ function notifyPython(status: PythonEnvStatus): void {
         notifications.notify('warning', status.message, { detail: status.detail });
     }
 }
+
+// #499: what the first file and the first terminal need is loaded once the explorer is on screen and
+// the page is idle, so neither waits for its chunks to be compiled (hundreds of milliseconds on
+// JavaScriptCore, which keeps no code cache across launches). Nothing is created: no editor, model,
+// language client or terminal starts before it is asked for. O36 (#539): except Monaco's editor
+// worker, started once Monaco is loaded, so it has loaded too when the first file opens
+// (editor/editorWorkerSlot.ts; started before Monaco's chunks it competed with them on WebKit).
+// O30 (#533): then a throwaway editor is drawn once, offscreen, so the first file does not wait for
+// JavaScriptCore to compile the editor's widget and first render (startup/editorWarmUpPolicy.ts).
+void explorerListed
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => editorModules())
+    .then(() => startEditorWorkerEarly())
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => warmUpEditorIfWanted())
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => terminal.preload())
+    .catch((error: unknown) => console.warn(`[code-xr-ide] Loading the editor and the terminal ahead failed: ${String(error)}`));
+
+async function warmUpEditorIfWanted(): Promise<void> {
+    if (!editorWarmUpWanted(benchOptions(window.location.search), editorsLoading !== null)) {
+        return;
+    }
+    const { warmUpEditor } = await import('./editor/editorWarmUp.ts');
+    // Checked again: a file may have been opened while the module loaded.
+    if (editorsLoading !== null) {
+        return;
+    }
+    try {
+        const warmUp = warmUpEditor();
+        editorWarmUp = warmUp;
+        await warmUp.done;
+    } catch (error: unknown) {
+        // Only an optimisation: the terminal is still loaded ahead after it.
+        console.warn(`[code-xr-ide] Warming the editor up failed: ${String(error)}`);
+    } finally {
+        editorWarmUp = null;
+    }
+}
+
+// scripts/bench.mjs: a benchmark run (`--codexr-bench`) times a session start from here; a normal window does nothing.
+startBenchIfRequested({ api, toggleTerminal: () => terminal.toggle() });
+startupMark('main-done');

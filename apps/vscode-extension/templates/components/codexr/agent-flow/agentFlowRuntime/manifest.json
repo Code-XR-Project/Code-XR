@@ -8,8 +8,10 @@
     "playbackMachine.js",
     "cityScene.js",
     "cityFloors.js",
+    "skyLayers.js",
     "agentEffects.js",
     "constructionSite.js",
+    "airfield.js",
     "sceneOverlays.js",
     "seeThrough.js",
     "floorAccordion.js",
@@ -17,6 +19,7 @@
     "viewController.js",
     "controllerPanel.js",
     "datasetAndProtocol.js",
+    "highlightBoxes.js",
     "modeLifecycle.js"
   ]
 }

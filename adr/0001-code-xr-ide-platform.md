@@ -1,6 +1,6 @@
 # ADR 0001: Build the Code-XR IDE on Electron + Monaco
 
-- **Status:** Accepted
+- **Status:** Accepted; the choice of Electron as the shell is superseded by [ADR 0003](0003-tauri-desktop-shell.md) (2026-12-04)
 - **Date:** 2026-11-24
 - **Deciders:** Adrián Montes Linares (@aMonteSl)
 - **Context issues:** epic #7 "Choose the platform for the Code-XR IDE", evaluations #8 (Code-OSS fork), #9 (Eclipse Theia), #10 (Electron + Monaco)

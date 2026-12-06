@@ -1,13 +1,14 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, shellVersionList, type MenuItemConstructorOptions } from './host/desktop.ts';
 import { appIconPath } from './appIcon.ts';
 import { IDE_COMMANDS, IPC_EVENTS, type IdeCommand } from '../shared/api.ts';
-import { electronAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
+import { menuItemAccelerator, isChord, isValidKeybinding, menuAccelerator } from '../shared/keybindings.ts';
 import { defaultKeybindings, isMenuOwned } from '../shared/defaultKeybindings.ts';
 import { menuToggles, type MenuToggles } from '../shared/settings.ts';
 import { menuTemplate } from './menuTemplate.ts';
 import { t } from '../shared/i18n/i18n.ts';
 import { clearRecentFolders, openRecentFromMenu } from './workspace/workspaceWindows.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
+import { log } from './log.ts';
 
 /** What Help > About shows of the IDE's dependencies (#161), set once the core runs. */
 export interface AboutDependencies {
@@ -22,7 +23,7 @@ export function setAboutDependencies(source: AboutDependencies): void {
 }
 
 async function showAbout(win: BrowserWindow | undefined): Promise<void> {
-    const versions = `Electron ${process.versions.electron}\nChromium ${process.versions.chrome}\nNode.js ${process.versions.node}`;
+    const versions = [...(await shellVersionList()).map(([name, version]) => `${name} ${version}`), `Node.js ${process.versions.node}`].join('\n');
     let dependencies = '';
     let repairable = false;
     if (aboutDependencies) {
@@ -42,7 +43,6 @@ async function showAbout(win: BrowserWindow | undefined): Promise<void> {
         buttons: repairable ? [t('dialog.ok'), t('about.installMissing')] : [t('dialog.ok')],
         defaultId: 0,
         cancelId: 0,
-        noLink: true,
         icon: nativeImage.createFromPath(appIconPath()).resize({ width: 64, height: 64 }),
     };
     const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
@@ -109,7 +109,7 @@ function reinstall(): void {
 /** The key a menu item shows: the one the renderer resolved, else the command's first built-in single-stroke key. */
 function acceleratorFor(id: string): string | undefined {
     const key = Object.hasOwn(acceleratorOverrides, id) ? acceleratorOverrides[id] ?? undefined : menuAccelerator(defaultKeybindings(id, process.platform));
-    return key === undefined ? undefined : electronAccelerator(key, process.platform) ?? undefined;
+    return key === undefined ? undefined : menuItemAccelerator(key, process.platform) ?? undefined;
 }
 
 /**
@@ -117,8 +117,8 @@ function acceleratorFor(id: string): string | undefined {
  * (built-in or the user's). The menu listens for the keys of the commands it
  * owns (`isMenuOwned`); any other key is only shown, the workbench's handler
  * runs it (on macOS the page still gets it first and handles it). A checkbox
- * is drawn again from the settings after the click: Electron flips it at
- * once, but only the setting says what it is.
+ * is drawn again from the settings after the click: the native menu flips
+ * it at once, but only the setting says what it is.
  */
 function command(label: string, id: IdeCommand): MenuItemConstructorOptions {
     const accelerator = acceleratorFor(id);
@@ -173,12 +173,21 @@ function recentSubmenu(folders: readonly string[]): MenuItemConstructorOptions[]
             label: folder,
             click: (_item, win) => {
                 const target = win instanceof BrowserWindow ? win : BrowserWindow.getFocusedWindow();
-                if (target) { void openRecentFromMenu(target, folder); }
+                if (target) { openRecentFromMenu(target, folder).catch(reportMenuFailure(t('menu.openRecent'), target)); }
             },
         })),
         { type: 'separator' },
-        { label: t('menu.clearRecent'), click: () => void clearRecentFolders() },
+        { label: t('menu.clearRecent'), click: (_item, win) => void clearRecentFolders().catch(reportMenuFailure(t('menu.clearRecent'), win instanceof BrowserWindow ? win : undefined)) },
     ];
+}
+
+/** O1 (#503): a menu action that fails says so (log, Output panel, a dialog) instead of becoming an unhandled rejection. */
+function reportMenuFailure(action: string, win: BrowserWindow | undefined): (error: unknown) => void {
+    return (error) => {
+        log.error(`${action} failed.`, error);
+        const options = { type: 'error' as const, title: action, message: error instanceof Error ? error.message : String(error) };
+        (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).catch(() => undefined);
+    };
 }
 
 /** Menu commands the renderer runs (it owns the editors and their unsaved state). */

@@ -118,12 +118,11 @@ describe('worktree model', () => {
         ]);
     });
 
-    it('drops inherited GIT_* variables and Electron switches from the environment', () => {
-        const env = worktreeGitEnvironment({ PATH: '/bin', GIT_DIR: '/elsewhere', git_work_tree: '/x', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--inspect' });
+    it('drops inherited GIT_* variables and NODE_OPTIONS from the environment', () => {
+        const env = worktreeGitEnvironment({ PATH: '/bin', GIT_DIR: '/elsewhere', git_work_tree: '/x', NODE_OPTIONS: '--inspect' });
         assert.equal(env['PATH'], '/bin');
         assert.equal(env['GIT_DIR'], undefined);
         assert.equal(env['git_work_tree'], undefined);
-        assert.equal(env['ELECTRON_RUN_AS_NODE'], undefined);
         assert.equal(env['NODE_OPTIONS'], undefined);
         assert.equal(env['GIT_TERMINAL_PROMPT'], '0');
     });

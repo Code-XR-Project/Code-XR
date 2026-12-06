@@ -198,7 +198,6 @@ describe('local models in the catalogue and the form (#313)', () => {
         assert.deepEqual(resolution.launch.args, [script]);
         assert.equal(resolution.launch.env['CODEXR_LOCAL_API_KEY'], 'sk-local');
         assert.equal(resolution.launch.env['CODEXR_LOCAL_MODEL'], 'qwen2.5-coder:7b');
-        assert.equal(resolution.launch.env['ELECTRON_RUN_AS_NODE'], '1');
         assert.equal(resolution.launch.env['SECRET_TOKEN'], undefined);
         const view = (await catalog.list()).find((agent) => agent.ref === `acp:${saved.id}`);
         assert.equal(view?.local?.hasKey, true);

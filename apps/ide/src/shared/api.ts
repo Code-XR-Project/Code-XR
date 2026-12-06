@@ -3,16 +3,17 @@ import type { UserKeybinding } from './keybindings.ts';
 import type { AnalysisKind } from './analysisKinds.ts';
 import type { OutputChannelId } from './output.ts';
 import type { FileFunctionMetrics, FunctionMetricsSnapshot } from './problems.ts';
+import type { SceneHighlightRequest, SceneHighlightResult } from './sceneHighlight.ts';
 /**
  * The contract between the renderer and the rest of the IDE.
  *
- * The renderer never touches Node or Electron directly: everything it can do
- * is listed here, exposed by the preload script as `window.codexr`, and served
+ * The renderer never touches Node or the desktop host directly: everything it
+ * can do is listed here, exposed by the bridge script as `window.codexr`, and served
  * by an allow-listed IPC handler in the main process. Adding a capability means
  * adding it to all three places (this file, `IPC_CHANNELS`, the handler).
  *
- * This module is shared by main, preload and renderer, so it must stay free of
- * any Node, Electron or DOM import.
+ * This module is shared by main, bridge and renderer, so it must stay free of
+ * any Node or DOM import.
  */
 
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentsApi } from './agents.ts';
@@ -25,16 +26,52 @@ import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts'
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
 
 /** Facts about the running IDE, shown on the welcome screen and in About. */
+/**
+ * What the renderer measured in a benchmark run (`--codexr-bench`), in ms from
+ * the page's time origin. The same driver runs whatever the desktop shell is,
+ * so the numbers compare shells, not drivers.
+ */
+export interface BenchReport {
+    /** The explorer listed the opened folder: the window is usable. */
+    readonly workbenchReadyMs: number;
+    /** A file clicked in the explorer is drawn in a Monaco tab. */
+    readonly editorReadyMs: number;
+    /** #517: when Monaco drew its first line (the `editor-first-view-line` mark), -1 if never: what editorReadyMs would be with no wait of its own. */
+    readonly editorFirstViewLineMs?: number;
+    /** O30 (#533): how long the driver waited after the explorer before clicking the file (`--open-delay`), and click to editor drawn. */
+    readonly openDelayMs?: number;
+    readonly editorOpenMs?: number;
+    /** The terminal panel ran a command and drew its output. */
+    readonly terminalReadyMs: number;
+    readonly failures: readonly string[];
+    /** `document.visibilityState` and `document.hasFocus()` when the run started and ended: an engine throttles a page it thinks hidden. */
+    readonly visibility?: string;
+    /** The slowest page resources: name, time to first byte and to the last (where an engine spends its start-up). */
+    readonly resources?: string;
+    /** A fixed loop timed in the page after the run: how fast this engine runs plain JavaScript here (a JIT-less engine is many times slower). */
+    readonly jsLoopMs?: number;
+    /** Animation frames the page got in one second after the run, and the mean delay of a zero-delay timer: an engine that throttles the page shows it here. */
+    readonly framesPerSecond?: number;
+    readonly timerDelayMs?: number;
+    /** Time those measurements took before the report was sent: the bench takes it off its spawn-to-usable time. */
+    readonly diagnosticsMs?: number;
+    /** Mean round trip of a cheap IPC call (app info) and of fetching the page's own index.html: what the shell's transports cost. */
+    readonly ipcRoundTripMs?: number;
+    readonly assetFetchMs?: number;
+    /** #499: the page's start-up timeline, `step@ms` since the navigation started (renderer/startup/startupMarks.ts). */
+    readonly startup?: string;
+}
+
 export interface AppInfo {
     readonly name: string;
     readonly version: string;
     readonly platform: string;
     readonly arch: string;
     readonly versions: {
-        readonly electron: string;
-        readonly chrome: string;
         readonly node: string;
     };
+    /** #487: the desktop shell and its web engine with their versions: Tauri and the system webview. */
+    readonly runtime: ReadonlyArray<readonly [string, string]>;
     /** True when the renderer is served by the Vite dev server. */
     readonly isDevelopment: boolean;
 }
@@ -274,14 +311,22 @@ export interface SceneInfo {
     /** #203: how many files the analysis took (its own records), when known. */
     readonly files?: number | undefined;
     readonly share: SceneShareState;
+    /**
+     * #483: why this IDE cannot enter a scene in XR at all (a system webview
+     * without WebXR), when it cannot: the header then offers only Open in
+     * browser and On a headset, with this note. Absent where it can try.
+     */
+    readonly xrUnavailable?: string | undefined;
 }
 
 /**
  * #19: entering the scene in XR from the IDE. `unsupported` means no headset
- * reached Electron's Chromium here; `message` says what to do instead.
+ * reached the IDE's web engine here; `message` says what to do instead.
+ * #483: an `ok` result may carry what the person still has to do (on Tauri,
+ * press the Enter XR button the scene shows).
  */
 export type EnterXrResult =
-    | { readonly ok: true }
+    | { readonly ok: true; readonly message?: string | undefined }
     | { readonly ok: false; readonly reason: 'unsupported' | 'failed'; readonly message: string };
 
 /** A change of the sharing state of the calling window's scene (#155). `url` names the scene it belongs to. */
@@ -295,6 +340,49 @@ export interface SceneFilesEvent {
     readonly url: string;
     readonly files: number;
 }
+
+/**
+ * AF8, O10 (#512): where the scene's analysis stands against the disk.
+ * - `settled`: `data.json` reflects every change the core has seen;
+ * - `pending`: a refresh is running or queued;
+ * - `paused`: the scene shows another analysis (`mode`), where the core
+ *   leaves `data.json` alone until the classic view comes back.
+ */
+export type SceneRefreshState = 'settled' | 'pending' | 'paused';
+
+/**
+ * AF8, O10 (#512): the refresh state of the scene `url` changed: a refresh
+ * started or finished (`revision` moved), it switched analysis, or following
+ * changes on disk was turned on or off.
+ */
+export interface SceneUpdatedEvent {
+    /** The scene's local URL, like the other scene events, to drop a stale one. */
+    readonly url: string;
+    /** The refresh count of the classic view: moves by at least 1 per finished refresh. */
+    readonly revision: number;
+    /** How many files the analysis holds now, when known. */
+    readonly files?: number | undefined;
+    readonly refresh: SceneRefreshState;
+    /** The analysis the scene shows (the core's view mode: `single`, `dependency-graph`...). */
+    readonly mode: string;
+    /** Whether the scene follows changes on disk (the core's auto-analysis setting). */
+    readonly following: boolean;
+}
+
+/**
+ * O10 (#512): how loading the scene's page ended. `timeout` (no load within
+ * `SCENE_LOAD_TIMEOUT_MS`; a cold WebKitGTK can take 35 s) and `failed` both
+ * leave the renderer's placeholder with Reload and Run again.
+ */
+export type SceneLoadState = 'loaded' | 'failed' | 'timeout';
+
+export interface SceneLoadEvent {
+    readonly url: string;
+    readonly state: SceneLoadState;
+}
+
+/** O10 (#512): how long the scene's page may take to load before it counts as failed. */
+export const SCENE_LOAD_TIMEOUT_MS = 45_000;
 
 /** #16: the scene asked to open a file of the open folder in the editor. */
 export interface SceneOpenInEditorEvent {
@@ -383,6 +471,20 @@ export interface CodeXRApi {
         onNotification(listener: (notification: HostNotification) => void): Unsubscribe;
         /** Progress of long tasks (#153): the Python set-up steps, the language parsers... */
         onProgress(listener: (progress: ProgressEvent) => void): Unsubscribe;
+        /** Benchmark run only: hands the renderer's timings to the host, which prints them (scripts/bench.mjs). */
+        benchReport(report: BenchReport): Promise<void>;
+        /**
+         * #487: writes text to the OS clipboard through the host, on every engine. A page's
+         * `navigator.clipboard.writeText` needs a permission or a fresh gesture that WebKit
+         * and Chromium grant differently (and is lost after an await).
+         */
+        writeClipboard(text: string): Promise<void>;
+        /**
+         * #554: asks the person `message` with OK and Cancel in a native dialog; true for OK.
+         * The renderer must use this, never `window.confirm`: in the Tauri shell that call
+         * returns a Promise (always truthy) instead of the answer, so nothing was asked.
+         */
+        confirm(message: string): Promise<boolean>;
     };
     readonly python: {
         /** Checks the environment again (runs Python, never downloads). */
@@ -418,6 +520,16 @@ export interface CodeXRApi {
         onDidOpenScene(listener: (scene: SceneInfo) => void): Unsubscribe;
         /** #16: the scene's analysis re-ran (a save) and its file count changed. */
         onDidChangeSceneFiles(listener: (event: SceneFilesEvent) => void): Unsubscribe;
+        /** O10 (#512): the scene's refresh state changed (refreshing, refreshed, paused, following or not). */
+        onDidUpdateScene(listener: (event: SceneUpdatedEvent) => void): Unsubscribe;
+        /** O10 (#512): the scene's page loaded, failed or timed out. */
+        onDidLoadScene(listener: (event: SceneLoadEvent) => void): Unsubscribe;
+        /** O10 (#512): loads this window's scene again (a new sign-in link); resolves with how it ended. */
+        reloadScene(): Promise<SceneLoadState>;
+        /** O10 (#512): runs this window's scene's analysis again, same kind and target. */
+        rerunScene(): Promise<AnalysisStartResult>;
+        /** O10 (#512): whether open scenes follow changes on disk (the core's auto-analysis setting). */
+        setFollowsChanges(enabled: boolean): Promise<boolean>;
         /**
          * #178: marks a file of the open folder (a workspace path) in this
          * window's scene. Resolves false when no scene shows it.
@@ -429,6 +541,13 @@ export interface CodeXRApi {
          * #333). Resolves false when the scene cannot reach it.
          */
         analyzeInScene(path: string): Promise<boolean>;
+        /**
+         * #541 (O38): outlines an agent turn's files (workspace paths) and,
+         * where named, functions in this window's scene, replacing any outline.
+         */
+        highlightInScene(request: SceneHighlightRequest): Promise<SceneHighlightResult>;
+        /** #541: takes the outlines of `highlightInScene` away (nothing happens without a scene). */
+        clearSceneHighlight(): Promise<void>;
         /** #16: the scene asked to open a file ("Open in editor", a LivePanel row). */
         onDidRequestOpenInEditor(listener: (event: SceneOpenInEditorEvent) => void): Unsubscribe;
         /**
@@ -654,12 +773,16 @@ export interface SettingsReport extends SettingsSnapshot {
 }
 
 /**
- * Every IPC channel the main process answers. The preload may only invoke
+ * Every IPC channel the main process answers. The bridge may only invoke
  * these, and the main process registers a handler for exactly these.
  */
 export const IPC_CHANNELS = {
     appGetInfo: 'codexr:app:get-info',
     appReloadWindow: 'codexr:app:reload-window',
+    /** Benchmark run only (`--codexr-bench`): the renderer's timings, printed by the host for scripts/bench.mjs. */
+    appBenchReport: 'codexr:app:bench-report',
+    appWriteClipboard: 'codexr:app:write-clipboard',
+    appConfirm: 'codexr:app:confirm',
     workspaceOpenFolder: 'codexr:workspace:open-folder',
     workspaceCurrent: 'codexr:workspace:current',
     workspaceListDirectory: 'codexr:workspace:list-directory',
@@ -713,9 +836,14 @@ export const IPC_CHANNELS = {
     analysisCopySceneAddress: 'codexr:analysis:copy-scene-address',
     analysisRevealInScene: 'codexr:analysis:reveal-in-scene',
     analysisAnalyzeInScene: 'codexr:analysis:analyze-in-scene',
+    analysisHighlightInScene: 'codexr:analysis:highlight-in-scene',
+    analysisClearSceneHighlight: 'codexr:analysis:clear-scene-highlight',
     analysisEnterXr: 'codexr:analysis:enter-xr',
     analysisOpenSceneInBrowser: 'codexr:analysis:open-scene-in-browser',
     analysisHeadsetLink: 'codexr:analysis:headset-link',
+    analysisReloadScene: 'codexr:analysis:reload-scene',
+    analysisRerunScene: 'codexr:analysis:rerun-scene',
+    analysisSetFollowsChanges: 'codexr:analysis:set-follows-changes',
     terminalProfiles: 'codexr:terminal:profiles',
     terminalSetDefaultProfile: 'codexr:terminal:set-default-profile',
     terminalAddCustomProfile: 'codexr:terminal:add-custom-profile',
@@ -759,6 +887,8 @@ export const IPC_EVENTS = {
     analysisSceneOpened: 'codexr:analysis:scene-opened',
     analysisSceneShareChanged: 'codexr:analysis:scene-share-changed',
     analysisSceneFilesChanged: 'codexr:analysis:scene-files-changed',
+    analysisSceneUpdated: 'codexr:analysis:scene-updated',
+    analysisSceneLoad: 'codexr:analysis:scene-load',
     analysisOpenInEditor: 'codexr:analysis:open-in-editor',
     terminalData: 'codexr:terminal:data',
     terminalExit: 'codexr:terminal:exit',

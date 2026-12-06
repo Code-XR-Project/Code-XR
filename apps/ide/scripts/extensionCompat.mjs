@@ -9,21 +9,24 @@
 //   --json <file>    also write the full results as JSON
 //   --markdown       print the Markdown table of docs/ide/extensions-compatibility.md
 //   --open-vsx ...   download these extensions from Open VSX first (the same client and SHA-256 check as the IDE)
+//   --built          run the built host (out/extensionHost/index.cjs, after `npm run build`) on
+//                    CODEXR_NODE, else this Node: exactly how the sidecar starts it (#489)
 // A folder stands for every .vsix directly inside it. Exit code 1 when an extension failed to install, activate or answer.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const IDE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { probeVsix, probeTable } = await import(path.join(IDE_ROOT, 'src/main/extensions/compatProbe.ts'));
-const { OpenVsxClient } = await import(path.join(IDE_ROOT, 'src/main/extensions/openVsx.ts'));
+const { probeVsix, probeTable } = await import(pathToFileURL(path.join(IDE_ROOT, 'src/main/extensions/compatProbe.ts')).href);
+const { OpenVsxClient } = await import(pathToFileURL(path.join(IDE_ROOT, 'src/main/extensions/openVsx.ts')).href);
 
 const args = process.argv.slice(2);
 const files = [];
 const fromOpenVsx = [];
 let jsonOut = null;
 let markdown = false;
+let built = false;
 let mode = 'files';
 for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -31,6 +34,8 @@ for (let index = 0; index < args.length; index++) {
         jsonOut = path.resolve(args[++index] ?? 'compat.json');
     } else if (arg === '--markdown') {
         markdown = true;
+    } else if (arg === '--built') {
+        built = true;
     } else if (arg === '--open-vsx') {
         mode = 'open-vsx';
     } else if (mode === 'open-vsx') {
@@ -40,6 +45,15 @@ for (let index = 0; index < args.length; index++) {
     } else {
         files.push(path.resolve(arg));
     }
+}
+
+const builtHost = path.join(IDE_ROOT, 'out', 'extensionHost', 'index.cjs');
+if (built && !fs.existsSync(builtHost)) {
+    console.error(`[compat] no built extension host at ${builtHost}: run \`npm run build\` first.`);
+    process.exit(2);
+}
+if (built) {
+    console.error(`[compat] the built host on ${process.env.CODEXR_NODE || process.execPath} (as the Tauri sidecar runs it)`);
 }
 
 const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-compat-downloads-'));
@@ -64,10 +78,9 @@ try {
         process.exit(2);
     }
     for (const file of files) {
-        const result = await probeVsix(file, {
-            hostEntry: path.join(IDE_ROOT, 'src/extensionHost/index.ts'),
-            execArgv: ['--experimental-strip-types', '--no-warnings'],
-        });
+        const result = await probeVsix(file, built
+            ? { hostEntry: builtHost, execPath: process.env.CODEXR_NODE || process.execPath }
+            : { hostEntry: path.join(IDE_ROOT, 'src/extensionHost/index.ts'), execArgv: ['--experimental-strip-types', '--no-warnings'] });
         results.push(result);
         const missing = result.missingApi.length > 0 ? `; missing: ${result.missingApi.join(', ')}` : '';
         console.error(`[compat] ${result.id ?? path.basename(file)} ${result.version ?? ''}: ${result.outcome}${missing}${result.detail ? ` (${result.detail})` : ''}`);

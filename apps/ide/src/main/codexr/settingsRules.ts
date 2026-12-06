@@ -6,8 +6,13 @@ import { MAX_DISPLAY_NAME, type AvatarChoice, type CodeXrSettingsPatch } from '.
  * change from the Settings section. Pure, so they are unit-tested.
  */
 
+/**
+ * Automatic, then the core's palette: the order of the core's AVATAR_GALLERY,
+ * whose previews the renderer reads itself (#548), so the sidecar does not
+ * carry them.
+ */
 export const AVATARS: readonly AvatarChoice[] = [
-    { id: AUTO_AVATAR_ID, label: 'Automatic (a free colour)', color: null },
+    { id: AUTO_AVATAR_ID, label: 'Automatic', color: null },
     ...COLLABORATION_AVATARS.map((avatar) => ({ id: avatar.id, label: avatar.label, color: avatar.color })),
 ];
 

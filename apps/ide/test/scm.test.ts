@@ -219,9 +219,8 @@ describe('validateBranchName and validateCommitMessage', () => {
 });
 
 describe('gitEnvironment', () => {
-    it('keeps Electron switches away from git and disables prompts', () => {
-        const env = gitEnvironment({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--inspect' });
-        assert.equal(env['ELECTRON_RUN_AS_NODE'], undefined);
+    it('keeps the sidecar\'s Node options away from git and disables prompts', () => {
+        const env = gitEnvironment({ PATH: '/bin', NODE_OPTIONS: '--inspect' });
         assert.equal(env['NODE_OPTIONS'], undefined);
         assert.equal(env['GIT_TERMINAL_PROMPT'], '0');
         assert.equal(env['PATH'], '/bin');

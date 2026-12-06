@@ -58,13 +58,21 @@
       "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
     ],
     "functions.over80Lines": 31,
-    "complexity.over10": 49,
+    "complexity.over10": 50,
     "complexity.over15": 8,
     "complexity.over20": 0,
     "complexity.over30": 0,
     "reachability.unreachable": [
+      "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
-      "src/core/analysis/session/activeAnalyses.ts"
+      "src/core/agent-prompts/agentActivity.ts",
+      "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-review/hunkReview.ts",
+      "src/core/agent-review/reviewComments.ts",
+      "src/core/agent-transcript/transcriptMarkdown.ts",
+      "src/core/agent-transcript/transcriptSearch.ts",
+      "src/core/analysis/session/activeAnalyses.ts",
+      "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
     "templates.consoleLog": 31,
     "eslint.maxWarnings": 151,
@@ -75,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 360,
-    "src.lines": 59907,
-    "src.functions": 4251,
-    "src.unreachableLines": 347,
+    "src.files": 376,
+    "src.lines": 63561,
+    "src.functions": 4633,
+    "src.unreachableLines": 1366,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -268,16 +276,16 @@
         "lines": 747
       },
       {
+        "file": "src/core/server/httpServer.ts",
+        "lines": 698
+      },
+      {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
         "lines": 685
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
         "lines": 679
-      },
-      {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 676
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
@@ -360,6 +368,48 @@
       "to": 2,
       "reason": "Active analyses (#399): activeAnalyses.ts is shared core imported only by the Code-XR IDE (apps/ide analysesService.ts and analysisService.ts), so it is unreachable from extension.ts by design until the extension's Active Analyses view adopts it",
       "date": "2026-11-30"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 2,
+      "to": 3,
+      "reason": "#431: core/claude-sessions is the IDE's shared core for Claude Code session continuity; the extension reaches it on v1.3.0 (claudeSessionCommands.ts), the ide branch has only the IDE consumer",
+      "date": "2026-12-02"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 3,
+      "to": 4,
+      "reason": "#514: core/agent-prompts is the IDE's shared core for the Ask-agent prompt templates; the extension reaches it when its chat lands (#216), the ide branch has only the IDE consumer",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "complexity.over10",
+      "from": 49,
+      "to": 50,
+      "reason": "#502 overnight batch 2: core/agent-prompts (context mentions, prompt library, regression prompt, activity helpers) and core/agent-review are the IDE's shared core; the extension reaches them when its chat lands (#214-#216), the ide branch has only the IDE consumer",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 4,
+      "to": 10,
+      "reason": "#502 overnight batch 2: core/agent-prompts (context mentions, prompt library, regression prompt, activity helpers) and core/agent-review are the IDE's shared core; the extension reaches them when its chat lands (#214-#216), the ide branch has only the IDE consumer",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 10,
+      "to": 11,
+      "reason": "#502 overnight batch 3: core/agent-board (board columns, card order, latest step, arrow keys) is the IDE's shared core for the agent board (#530); the extension reaches it when its chat lands (#214-#216)",
+      "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 11,
+      "to": 13,
+      "reason": "#502 overnight batch 4: core/agent-transcript (chat search matching and snippets, chat-to-Markdown export) is the IDE's shared core for chat search and export (#538); the extension reaches it when its agents view lands (#214-#216)",
+      "date": "2026-12-05"
     }
   ]
 }

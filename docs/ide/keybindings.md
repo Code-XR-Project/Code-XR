@@ -143,6 +143,7 @@ command the registry knows runs from a key.
 | Toggle Side Bar (`view.toggleSideBar`) | `Ctrl+B` / `Cmd+B` | same | same |
 | Toggle Panel (`view.togglePanel`) | `Ctrl+J` / `Cmd+J` | same | same |
 | Toggle Zen Mode (`view.toggleZenMode`) | `Ctrl+K Z` / `Cmd+K Z` | same | same |
+| Notifications: Focus Latest (`notifications.focusLatest`) | none (VS Code's Focus Notification Toast is unbound) | none | **`Ctrl+K Ctrl+Shift+N` / `Cmd+K Shift+Cmd+N`** (#535); Escape gives the focus back |
 | Toggle Maximized Panel, Reset Layout, Show Analysis, Show XR Scene | none | none | none (bindable) |
 | Zoom In / Out / Reset | `Ctrl+=` / `Ctrl+-` / `Ctrl+Numpad0` | Electron menu roles (`Ctrl++`, `Ctrl+-`, `Ctrl+0`) | unchanged: menu roles, not commands, so not rebindable |
 | Toggle Full Screen | W/L `F11`; mac `Ctrl+Cmd+F` | Electron menu role | unchanged. While a debug session is paused `F11` is Step Into, as in VS Code: the workbench takes the key first, so the menu does not also go full screen |
@@ -188,6 +189,23 @@ command the registry knows runs from a key.
 | Agents: New Chat (`agents.newChat`) | VS Code's chat: W/L `Ctrl+Alt+I`; mac `Ctrl+Cmd+I` | `Ctrl+Alt+I` / `Option+Cmd+I` | W/L same; mac **`Ctrl+Cmd+I`** |
 | Chat: New Chat (`chat.new`, agent layout) | none | `Ctrl+Shift+L` / `Shift+Cmd+L` | same, but while an editor has the focus the key stays Monaco's Select All Occurrences (VS Code's) |
 | Toggle Agent / Classic Layout (`layout.toggleAgentMode`) | n/a | `Ctrl+Alt+M` / `Option+Cmd+M` | same |
+| Toggle Live Analysis Column (`layout.toggleLiveAnalysis`, agent layout) | Toggle Secondary Side Bar: `Ctrl+Alt+B` / `Option+Cmd+B` | none | **`Ctrl+Alt+B` / `Option+Cmd+B`** (#532) |
+| Chat: Next Chat Needing Attention (`chat.nextNeedingAttention`) | n/a | none | `Ctrl+K Ctrl+N` / `Cmd+K Cmd+N` (#508) |
+| Chat: Open Agent Board (`chat.openBoard`) | n/a | none | none (bindable); also the Board button of the Chats view |
+| Chat: Search Chats (`chat.searchChats`) | n/a | none | none (bindable); `Ctrl+F` / `Cmd+F` with the focus in the Chats view, Escape clears the box, Down moves into the list (#538) |
+| Chat: Export Chat as Markdown (`chat.exportMarkdown`) | n/a | none | none (bindable); also the chat header's More actions menu (#538) |
+| Chat: Ask Agent about the Top Hotspot (`chat.askAboutHotspot`, `.explain`, `.tests`) | n/a | none | none (bindable); in an editor, the context menu's Ask Agent about This Function (`Shift+F10` or the Menu key) (#514) |
+| View: Toggle Files Touched by the Active Chat in Explorer (`explorer.toggleChatFilter`) | n/a | did not exist | **new command** (#540), none (bindable); shows the explorer, same as its filter button |
+
+Keys inside the agent surfaces (not commands, so not rebindable):
+
+| Where | Keys |
+|---|---|
+| Agent board tab (#530) | Arrow keys move between cards, `Home`/`End` to the column's first or last card (`Ctrl`/`Cmd`+`Home`/`End`: the board's), `Enter` opens the chat, `Tab` reaches the focused card's buttons (approval options, Open). Answering an approval keeps the focus on its card (#540) |
+| Fork from here (#531) | `Enter`/`Space` on the button opens the box with the focus on Fork; `Escape` or Cancel closes it and gives the focus back to the button; pressing the button again also closes it (#540) |
+| Changes tab, per-hunk review (#521) | `Tab` through each part's label (jumps the diff to it), Comment, Keep and Undo; after Keep or Undo the focus moves to the next part's label (#540) |
+| Changes tab, line comments (#521) | Comment on This Line from the diff's context menu (`Shift+F10` or the Menu key); in the box `Ctrl+Enter` / `Cmd+Enter` saves and `Escape` cancels, and the focus goes back to that line of the diff (#540) |
+| Chat composer (#522, #528) | `@` lists files and the context mentions (`@hotspots`, `@problems`, `@diff`, `@terminal`, `@metrics:`), `/` the agent's commands and the prompt library; `Up`/`Down` pick, `Enter` or `Tab` takes, `Escape` closes; pasting an image attaches it |
 
 ## VS Code keys the IDE does not have (no command yet)
 

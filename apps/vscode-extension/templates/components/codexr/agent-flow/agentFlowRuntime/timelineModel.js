@@ -35,6 +35,8 @@
       turns: Array.isArray(file?.turns) ? file.turns.map(Number) : [],
       created: file?.created === true,
       deleted: file?.deleted === true,
+      // Did it exist before the session? Older datasets only know "created".
+      existed: typeof file?.existed === 'boolean' ? file.existed : file?.created !== true,
       delta: file?.delta && typeof file.delta === 'object'
         ? { codeLines: toNumber(file.delta.codeLines, 0), complexity: toNumber(file.delta.complexity, 0) }
         : null,
@@ -44,18 +46,42 @@
   }
 
   /**
-   * Files a step removes, as indexes. `step.deleted` may list indexes or
-   * paths; without it a file flagged deleted is removed by its last step
-   * (resolved in stateAt, which knows the file's lastStep).
+   * A dataset built with taller buildings than the city allows (an older
+   * server, or a saved export) is scaled down to CITY.maxHeight, keeping
+   * the proportions between buildings, so the city always stays below the
+   * UFO lane and the viewer's eye line.
    */
-  function deletedFilesOf(step, files, validFile) {
-    if (!Array.isArray(step.deleted)) { return []; }
-    return step.deleted.map(function (entry) {
+  function fitHeights(files) {
+    var tallest = files.reduce(function (top, file) { return Math.max(top, file.h); }, 0);
+    if (!(tallest > CITY.maxHeight)) { return; }
+    var k = (CITY.maxHeight - CITY.minHeight) / Math.max(1e-6, tallest - CITY.minHeight);
+    files.forEach(function (file) { file.h = CITY.minHeight + (file.h - CITY.minHeight) * k; });
+  }
+
+  /** Resolves a step's list of files (indexes or paths) to valid indexes. */
+  function fileIndexesOf(list, files, validFile) {
+    return list.map(function (entry) {
       if (typeof entry === 'number') { return entry; }
       var path = String(entry || '');
       var found = files.find(function (file) { return file.path === path || (path && path.endsWith('/' + file.path)); });
       return found ? found.index : -1;
     }).filter(validFile);
+  }
+
+  /**
+   * The lifecycle of the files a step changes: which it brings into being and
+   * which it removes. Datasets carry them per step (`created`, `deleted`);
+   * older ones only flag the file, so a created file appears at its first
+   * step and a deleted one goes at its last.
+   */
+  function createdFilesOf(step, seq, files, validFile) {
+    if (Array.isArray(step.created)) { return fileIndexesOf(step.created, files, validFile); }
+    return files.filter(function (file) { return file.created && file.firstStep === seq; }).map(function (file) { return file.index; });
+  }
+
+  function deletedFilesOf(step, seq, files, validFile) {
+    if (Array.isArray(step.deleted)) { return fileIndexesOf(step.deleted, files, validFile); }
+    return files.filter(function (file) { return file.deleted && file.lastStep === seq; }).map(function (file) { return file.index; });
   }
 
   /**
@@ -86,13 +112,15 @@
   function normalizeDataset(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.files)) { return null; }
     var files = raw.files.map(normalizeFile);
+    fitHeights(files);
     var fileCount = files.length;
     var validFile = function (index) { return Number.isInteger(index) && index >= 0 && index < fileCount; };
     var steps = (Array.isArray(raw.steps) ? raw.steps : [])
       .filter(function (step) { return step && typeof step === 'object'; })
       .map(function (step, order) {
+        var seq = toNumber(step.seq, order);
         return Object.assign({}, step, {
-          seq: toNumber(step.seq, order),
+          seq: seq,
           turn: Math.max(0, toNumber(step.turn, 0)),
           kind: String(step.kind || 'other'),
           status: String(step.status || 'done'),
@@ -101,7 +129,8 @@
           files: (Array.isArray(step.files) ? step.files : []).map(Number).filter(validFile),
           actor: Math.max(0, Math.floor(toNumber(step.actor, 0))),
           spawns: step.spawns === undefined || step.spawns === null ? null : Math.floor(toNumber(step.spawns, -1)),
-          deletes: deletedFilesOf(step, files, validFile),
+          creates: createdFilesOf(step, seq, files, validFile),
+          deletes: deletedFilesOf(step, seq, files, validFile),
           floors: normalizeStepFloors(step.floors, files)
         });
       })
@@ -232,7 +261,8 @@
       turnStarts: turns.filter(function (turn) { return turn.start >= 0; }).map(function (turn) { return turn.start; }),
       count: steps.length,
       writePlan: buildWritePlan(steps, data.files),
-      actors: actors
+      actors: actors,
+      hangar: hangarPlan(actors)
     };
   }
 
@@ -267,8 +297,8 @@
       if (step.kind === 'write') {
         step.files.forEach(function (fileIndex) {
           var file = data.files[fileIndex];
-          var creates = file?.created && file.firstStep === step.seq;
-          if (!readFiles[fileIndex] && !creates) { step.blind.push(fileIndex); }
+          var creates = step.creates.indexOf(fileIndex) >= 0 || (file && !file.existed && file.firstStep === step.seq);
+          if (!readFiles[fileIndex] && !creates && step.deletes.indexOf(fileIndex) < 0) { step.blind.push(fileIndex); }
         });
       }
       if (step.kind === 'read' || step.kind === 'write') {
@@ -281,39 +311,127 @@
       if (lane.spawnIndex < 0 && spawnSeq !== null && spawnSeq !== undefined) {
         lane.spawnIndex = steps.findIndex(function (step) { return step.seq === spawnSeq; });
       }
+      // Who it reports to: the actor of the step that spawned it (the main agent when unknown).
+      lane.parentActor = lane.kind === 'main' ? null : (lane.spawnIndex >= 0 ? steps[lane.spawnIndex].actor : 0);
     });
     return actors;
   }
 
   /**
-   * Where every worker is at the playhead. A worker is present from its spawn
-   * (main: always) until its last step is over; its current action is its
-   * latest step at or before the playhead, and that action is ongoing until
-   * the same worker's next step starts (or, for its final step, while the
-   * playhead is on it or the step is still running).
+   * Hangar bays: each sub-agent gets the lowest bay free from its spawn (or
+   * first step) to its last step, so two sub-agents out at the same time
+   * never share one. Bays = most sub-agents out at once, 1 to HANGAR.maxBays;
+   * past that they queue behind one another (row 1, 2...) in the same bays.
+   * { bays, slots: { actor: { bay, row } } }; no sub-agents, no bays.
+   */
+  function hangarPlan(actors) {
+    var lanes = (actors || []).filter(function (lane) { return lane.kind !== 'main' && lane.firstIndex >= 0; })
+      .map(function (lane) {
+        var from = lane.spawnIndex >= 0 ? Math.min(lane.spawnIndex, lane.firstIndex) : lane.firstIndex;
+        return { actor: lane.index, from: from, to: lane.lastIndex };
+      })
+      .sort(function (a, b) { return a.from - b.from || a.actor - b.actor; });
+    var busyUntil = [];
+    var slots = {};
+    lanes.forEach(function (lane) {
+      var bay = 0;
+      while (bay < busyUntil.length && busyUntil[bay] >= lane.from) { bay += 1; }
+      busyUntil[bay] = lane.to;
+      slots[lane.actor] = { bay: bay % HANGAR.maxBays, row: Math.floor(bay / HANGAR.maxBays) };
+    });
+    return { bays: lanes.length ? Math.max(1, Math.min(HANGAR.maxBays, busyUntil.length)) : 0, slots: slots };
+  }
+
+  /**
+   * Where every worker is at the playhead. A worker is present (out flying)
+   * from its first step (main: always) until its last step is over. Between
+   * the delegate that spawns a sub-agent and its first step it is `docked`:
+   * waiting in its hangar bay, never stacked on the main UFO (Adrián, demo
+   * video). Its current action is its latest step at or before the playhead,
+   * and that action is ongoing until the same worker's next step starts (or,
+   * for its final step, while the playhead is on it or the step is still
+   * running). A worker whose current step is a delegate and that has a
+   * sub-agent docked or out is `controlling` them (the main agent does it
+   * from the control tower). A worker that works on (reads, edits, runs)
+   * while sub-agents it sent are still docked or out is `monitoring` them:
+   * it flies to its own work and keeps watching them (Adrian, 6-dic).
    */
   function workersAt(timeline, index) {
     var at = Math.floor(toNumber(index, -1));
-    return (timeline?.actors || []).map(function (lane) {
+    var lanes = timeline?.actors || [];
+    var infos = lanes.map(function (lane) {
       var current = -1;
       for (var i = lane.steps.length - 1; i >= 0; i -= 1) {
         if (lane.steps[i] <= at) { current = lane.steps[i]; break; }
       }
       var step = current >= 0 ? timeline.steps[current] : null;
-      var start = lane.kind === 'main' ? -Infinity : (lane.spawnIndex >= 0 ? lane.spawnIndex : lane.firstIndex);
+      var start = lane.kind === 'main' ? -Infinity : lane.firstIndex;
       var ended = lane.kind !== 'main' && lane.lastIndex >= 0 && at > lane.lastIndex
         && timeline.steps[lane.lastIndex].status !== 'running';
       var present = timeline.count > 0 && (lane.kind === 'main' || (start >= 0 && at >= start && !ended));
+      var docked = lane.kind !== 'main' && lane.spawnIndex >= 0 && lane.firstIndex >= 0 && at >= lane.spawnIndex && at < lane.firstIndex;
       var ongoing = !!step && (step.actorNext !== null ? at < step.actorNext : (at === current || step.status === 'running'));
       return {
         actor: lane.index,
+        parent: lane.parentActor === undefined ? null : lane.parentActor,
         present: present,
+        docked: docked,
         stepIndex: current,
         step: step,
         active: present && ongoing,
-        finished: ended
+        finished: ended,
+        controlling: false,
+        monitoring: false
       };
     });
+    infos.forEach(function (info) {
+      if (!info.present || info.step?.kind !== 'delegate') { return; }
+      info.controlling = infos.some(function (other) { return other.parent === info.actor && (other.present || other.docked); });
+    });
+    infos.forEach(function (info) {
+      if (!info.present || info.controlling || info.stepIndex < 0) { return; }
+      info.monitoring = infos.some(function (other) { return other.parent === info.actor && (other.present || other.docked); });
+    });
+    return infos;
+  }
+
+  /**
+   * The airfield at the playhead (from workersAt): the hangar doors are open
+   * while any sub-agent is docked or out; each bay is 'idle', 'ready' (a
+   * sub-agent docked in it), 'out' (its sub-agent is away) or 'failed' (its
+   * last sub-agent came back from a failed final step, until the bay is used
+   * again); `controller` is the actor coordinating from the tower (the main
+   * agent), or -1.
+   */
+  function airfieldAt(timeline, workers) {
+    var plan = timeline?.hangar || { bays: 0, slots: {} };
+    var bays = [];
+    for (var b = 0; b < plan.bays; b += 1) { bays.push({ state: 'idle', actor: -1 }); }
+    var open = false;
+    var lanes = timeline?.actors || [];
+    workers.forEach(function (info) {
+      var slot = plan.slots[info.actor];
+      if (!slot || !bays[slot.bay]) { return; }
+      var bay = bays[slot.bay];
+      var lane = lanes[info.actor];
+      if (info.docked || info.present) {
+        open = true;
+        bay.state = info.docked ? 'ready' : 'out';
+        bay.actor = info.actor;
+      } else if (info.finished && bay.state !== 'ready' && bay.state !== 'out') {
+        var last = lane ? timeline.steps[lane.lastIndex] : null;
+        // The latest sub-agent to come back to the bay decides its light.
+        if (bay.actor < 0 || (lanes[bay.actor]?.lastIndex ?? -1) <= lane.lastIndex) {
+          bay.state = last?.failed ? 'failed' : 'idle';
+          bay.actor = info.actor;
+        }
+      }
+    });
+    var controller = -1;
+    workers.forEach(function (info) {
+      if (controller < 0 && info.controlling && lanes[info.actor]?.kind === 'main') { controller = info.actor; }
+    });
+    return { doorsOpen: open, bays: bays, controller: controller };
   }
 
   /** Building height for a line count, on the builder's sqrt(loc) scale anchored at the file's final height. */
@@ -331,10 +449,14 @@
       floors: initialFloorStates(file),
       touches: { reads: 0, writes: 0, searches: 0, executes: 0 },
       turns: [],
-      created: file.created,
+      // Lifecycle at the playhead: brought into being by a step of the session, removed by one.
+      created: false,
       deleted: false,
-      visible: !file.created,
-      height: file.created ? 0 : (entry ? heightForLoc(file, entry.baseLoc) : file.h),
+      visible: file.existed,
+      height: !file.existed ? 0 : (entry ? heightForLoc(file, entry.baseLoc) : file.h),
+      // Lines of code at the playhead (the legend shows the history, not the end state).
+      loc: !file.existed ? 0 : (entry ? entry.baseLoc : toNumber(file.loc, 0)),
+      baseLoc: !file.existed ? 0 : (entry ? entry.baseLoc : toNumber(file.loc, 0)),
       lastIndex: -1,
       lastKind: null,
       blind: false
@@ -353,13 +475,28 @@
       var entry = plan[file.index];
       var share = entry ? toNumber(entry.shares[step.index], 1) : 1;
       fileState.height = entry ? heightForLoc(file, entry.baseLoc + entry.totalDelta * share) : file.h;
+      fileState.loc = entry ? Math.max(0, Math.round(entry.baseLoc + entry.totalDelta * share)) : toNumber(file.loc, 0);
+      // Something written to exists: a write after a delete brings the file back.
       fileState.visible = true;
-    }
-    if ((file.deleted && step.seq === file.lastStep && !step.deletes.length) || step.deletes.indexOf(file.index) >= 0) {
-      fileState.deleted = true;
+      fileState.deleted = false;
     }
     if (step.blind && step.blind.indexOf(file.index) >= 0) { fileState.blind = true; }
     applyStepToFloors(fileState, step);
+  }
+
+  /**
+   * Creations and removals, after the step's touches: `mv a b` writes both,
+   * then `a` is gone and `b` is new. Every change to which files exist goes
+   * through here, so any position of the timeline shows the tree as it was.
+   */
+  function applyLifecycle(files, step) {
+    step.creates.forEach(function (index) {
+      var fileState = files[index];
+      fileState.created = true;
+      fileState.visible = true;
+      fileState.deleted = false;
+    });
+    step.deletes.forEach(function (index) { files[index].deleted = true; });
   }
 
   /**
@@ -380,9 +517,7 @@
       for (var f = 0; f < step.files.length; f += 1) {
         applyStepToFile(files[step.files[f]], data.files[step.files[f]], step, line.writePlan);
       }
-      for (var d = 0; d < step.deletes.length; d += 1) {
-        if (step.files.indexOf(step.deletes[d]) < 0) { files[step.deletes[d]].deleted = true; }
-      }
+      applyLifecycle(files, step);
     }
     files.forEach(function (fileState) { fileState.heat = heatCategory(fileState); });
     return {

@@ -7,6 +7,7 @@ import { childPath, isInside, parentPath, parseWorkspacePath, resolveInWorkspace
 import { foldersToWatch, WorkspaceWatcher } from './watcher.ts';
 import { listWorkspaceFiles, type FileIndex } from './fileIndex.ts';
 import { searchWorkspace, type SearchStats } from './textSearch.ts';
+import { writeFileAtomic } from './atomicWrite.ts';
 import { replaceInText, type CompiledQuery } from '../../shared/searchText.ts';
 
 /** Files above this are not sent to the editor (Monaco slows down well before). */
@@ -33,7 +34,13 @@ export function imageMimeType(path: string): string | null {
     return dot > path.lastIndexOf('/') ? IMAGE_TYPES[path.slice(dot + 1).toLowerCase()] ?? null : null;
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/**
+ * The explorer's natural order (#14): digit runs by value, case and accents
+ * ignored, in the default locale. The Tauri build's Rust core sorts with the
+ * same options (src-tauri/src/collation.rs); test/rustParity.test.ts keeps them equal.
+ */
+export const NATURAL_SORT_OPTIONS: Intl.CollatorOptions = { numeric: true, sensitivity: 'base' };
+const collator = new Intl.Collator(undefined, NATURAL_SORT_OPTIONS);
 
 /**
  * One open project folder (#14). Every path it takes comes from the renderer
@@ -223,7 +230,8 @@ export class Workspace {
         if (expectedMtimeMs !== undefined && before.mtimeMs !== expectedMtimeMs) {
             throw new Error(MODIFIED_ON_DISK);
         }
-        await fs.writeFile(absolute, text, 'utf8');
+        // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
+        await writeFileAtomic(absolute, text);
         return { mtimeMs: (await fs.stat(absolute)).mtimeMs };
     }
 
@@ -316,7 +324,7 @@ export class Workspace {
 
     /**
      * Moves the entry at `relativePath` to the OS trash through `trashItem`
-     * (Electron's `shell.trashItem`; injected so this class stays Node-only).
+     * (the host's `shell.trashItem`; injected so this class stays Node-only).
      * Never deletes outright, and never the root.
      */
     async trash(relativePath: unknown, trashItem: (absolute: string) => Promise<void>): Promise<void> {

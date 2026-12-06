@@ -56,6 +56,28 @@ describe('Agent Flow feed of the IDE chats', () => {
         feed.dispose();
     });
 
+    it('hides the Claude Code transcript of a chat: the scene lists the chat once (#326)', () => {
+        const root = project('once');
+        const home = path.join(temp, 'home-once');
+        const claudeDir = path.join(home, '.claude', 'projects', root.replace(/[^a-zA-Z0-9]/g, '-'));
+        fs.mkdirSync(claudeDir, { recursive: true });
+        fs.writeFileSync(path.join(claudeDir, 'acp-42.jsonl'), `${JSON.stringify({ type: 'user', cwd: root, sessionId: 'acp-42', message: { role: 'user', content: 'Run the tests' } })}\n`);
+        const feed = new AgentFlowFeed(() => 1_000);
+        const info = { state: state('s9', root), root, workRoot: root };
+        feed.onEvent(info, { type: 'status', status: 'running' });
+        const ids = () => listAgentTraceSources(root, { home }).map((source) => source.id).sort();
+        assert.deepEqual(ids(), ['claude-code:acp-42', agentFlowSourceId('s9')]);
+        feed.onEvent(info, { type: 'agent-session', agentSessionId: 'acp-42' });
+        assert.deepEqual(ids(), [agentFlowSourceId('s9')]);
+        // A chat first seen after its agent session exists starts with the id.
+        const restored = { state: state('s10', root, [], { agentSessionId: 'acp-42' }), root, workRoot: root };
+        feed.onEvent(restored, { type: 'status', status: 'idle' });
+        feed.forget('s9');
+        assert.deepEqual(ids(), [agentFlowSourceId('s10')]);
+        feed.dispose();
+        assert.deepEqual(ids(), ['claude-code:acp-42']);
+    });
+
     it('maps later events as they come, and keeps the title and liveness of the chat', () => {
         const root = project('live');
         const feed = new AgentFlowFeed(() => 1_000);
@@ -84,6 +106,39 @@ describe('Agent Flow feed of the IDE chats', () => {
         assert.equal(source?.isLive(), false);
         feed.forget('s2');
         assert.equal(listAgentTraceSources(root, { home: temp }).some((candidate) => candidate.id === agentFlowSourceId('s2')), false);
+    });
+
+    it('draws the sub-agents of a Claude Code chat, live and when seeded from its transcript (hangar fix)', () => {
+        const root = project('subagents');
+        const parser = path.join(root, 'src/parser.ts');
+        const events: SessionEvent[] = [
+            { type: 'user', id: 'u1', text: 'Map the parser', at: '2026-11-28T09:00:02.000Z' },
+            { type: 'tool', id: 'agent-1', title: 'Map the parser', toolKind: 'think', status: 'in_progress', toolName: 'Agent', rawInput: '{"description":"Map the parser"}' },
+            { type: 'tool', id: 'r1', title: 'Read parser.ts', toolKind: 'read', status: 'completed', toolName: 'Read', parentToolUseId: 'agent-1', locations: [{ path: parser }] },
+            { type: 'tool', id: 'agent-1', status: 'completed' },
+            { type: 'turn-end', id: 'e1', stopReason: 'end_turn', at: '2026-11-28T09:00:09.000Z' },
+        ];
+        const check = (followed: AgentTraceEvent[]) => {
+            const steps = followed.filter((event): event is Extract<AgentTraceEvent, { type: 'step' }> => event.type === 'step');
+            const delegate = steps.find((step) => step.id === 'agent-1');
+            assert.equal(delegate?.kind, 'delegate');
+            assert.deepEqual(delegate?.spawns, { id: 'agent-1', label: 'Map the parser' });
+            assert.equal(steps.find((step) => step.id === 'r1')?.actor, 'agent-1');
+        };
+        const feed = new AgentFlowFeed(() => 1_000);
+        const live = { state: state('s-live', root), root, workRoot: root };
+        for (const event of events) {
+            feed.onEvent(live, event);
+        }
+        check(follow(agentFlowSourceId('s-live'), root));
+        const items: TranscriptItem[] = [
+            { kind: 'user', id: 'u1', text: 'Map the parser', at: '2026-11-28T09:00:02.000Z' },
+            { kind: 'tool', id: 'agent-1', title: 'Map the parser', toolKind: 'think', status: 'completed', locations: [], content: [], rawInput: '{"description":"Map the parser"}', toolName: 'Agent' },
+            { kind: 'tool', id: 'r1', title: 'Read parser.ts', toolKind: 'read', status: 'completed', locations: [{ path: parser }], content: [], toolName: 'Read', parentToolUseId: 'agent-1' },
+        ];
+        const seeded = transcriptAsEvents(items).map((entry) => entry.event);
+        assert.deepEqual(seeded.filter((event) => event.type === 'tool').map((event) => [(event as { toolName?: string }).toolName, (event as { parentToolUseId?: string }).parentToolUseId]), [['Agent', undefined], ['Read', 'agent-1']]);
+        feed.forget('s-live');
     });
 
     it('moves the paths of a chat that works in a worktree onto the project folder', () => {

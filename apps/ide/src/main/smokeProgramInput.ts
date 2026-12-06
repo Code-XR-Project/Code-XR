@@ -1,5 +1,6 @@
-import type { WebContents } from 'electron';
+import type { WebContents } from './host/desktop.ts';
 import type { TerminalHost } from './terminal/terminalHost.ts';
+import type { SmokeResult } from './smoke.ts';
 import { terminalEnvironment } from './terminal/terminalService.ts';
 
 /**
@@ -7,13 +8,11 @@ import { terminalEnvironment } from './terminal/terminalService.ts';
  * shell between (`TerminalHost.runProgram`), and the person types into it
  * (a code, an answer). The smoke run checks that typing reaches the program
  * on every platform, both for a native program and for a JavaScript one run
- * by the IDE's own executable (`ELECTRON_RUN_AS_NODE`, how agents installed
- * by the IDE start).
+ * by the IDE's own Node (process.execPath, how agents installed by the IDE
+ * start).
  *
- * On Windows the second case is known to fail (the GUI executable gets no
- * console: nothing printed, no keyboard; seen on windows-latest), which is
- * why sign-ins never run that way there (`nativeLoginProgram`,
- * `consoleLoginProgram`). It is still run and reported, not required.
+ * On Windows the second case is reported, not required: sign-ins there run
+ * the agent's native console program when it has one (`nativeLoginProgram`).
  */
 export interface ProgramInputCase {
     readonly name: string;
@@ -70,6 +69,22 @@ export async function probeProgramInput(host: TerminalHost, contents: WebContent
     const env = terminalEnvironment(process.env);
     return [
         await runCase(host, contents, cwd, 'native', { ...nativeCase(process.platform, env), env }),
-        await runCase(host, contents, cwd, 'node-in-ide', { file: process.execPath, args: ['-e', NODE_SCRIPT], env: { ...env, ELECTRON_RUN_AS_NODE: '1' } }),
+        await runCase(host, contents, cwd, 'node-in-ide', { file: process.execPath, args: ['-e', NODE_SCRIPT], env }),
     ];
+}
+
+export interface SmokeRunResult extends SmokeResult {
+    readonly programInput: readonly ProgramInputCase[];
+}
+
+/**
+ * The smoke verdict with the program-input cases added (both shells, #489):
+ * every case must answer, except the IDE's own executable as Node on Windows
+ * (known, see above).
+ */
+export function withProgramInput(smoke: SmokeResult, programInput: readonly ProgramInputCase[], platform: NodeJS.Platform = process.platform): SmokeRunResult {
+    const inputFailures = programInput
+        .filter((run) => !run.answered && !(run.name === 'node-in-ide' && platform === 'win32'))
+        .map((run) => `typing did not reach a program run in a terminal (${run.name}): ${JSON.stringify(run)}`);
+    return { ...smoke, ok: smoke.ok && inputFailures.length === 0, failures: [...smoke.failures, ...inputFailures], programInput };
 }

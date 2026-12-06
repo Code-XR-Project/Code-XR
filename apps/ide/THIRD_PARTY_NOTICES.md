@@ -1,6 +1,32 @@
 # THIRD-PARTY NOTICES
 
-The Code-XR IDE (GPL-3.0-only) bundles the third-party material listed here. Each entry says what is used, where it lives in this package and under which licence. Runtime dependencies that are installed rather than copied (Electron, Monaco) carry their own licence files in their packages.
+The Code-XR IDE (GPL-3.0-only) bundles the third-party material listed here. Each entry says what is used, where it lives in this package and under which licence. Runtime dependencies that are installed rather than copied (Monaco, the Rust crates) carry their own licence files in their packages.
+
+## Tauri, wry, tao and muda (the desktop shell)
+
+- Project: Tauri 2 (`tauri` 2.13 and its plugins `tauri-plugin-dialog`, `-clipboard-manager`, `-opener`, `-single-instance`), with `wry` (webviews), `tao` (windows) and `muda` (menus), by the Tauri Programme within The Commons Conservancy
+- Source: https://github.com/tauri-apps/tauri, https://github.com/tauri-apps/wry, https://github.com/tauri-apps/tao, https://github.com/tauri-apps/muda
+- License: Apache-2.0 OR MIT (used here under MIT)
+
+Usage in this package:
+
+- Compiled into the Rust core (`src-tauri/`, the `code-xr-ide` executable of every installer, R12 #490). The other crates the core links (`serde`, `tokio`, `keyring`, `portable-pty`, `notify`, the `grep-*` crates, `regex`, `regress`, the `icu_*` crates, `rusty-leveldb`, `trash`, `base64`, `getrandom`, and on each OS `windows-sys`/`webview2-com`, `gtk`/`webkit2gtk`/`dbus`/`dbus-secret-service` or `objc2`) are MIT, Apache-2.0, Unicode-3.0 or BSD licensed; `src-tauri/Cargo.lock` pins every one, and each carries its licence in its crate.
+
+## The system webview (WebKitGTK, WebView2, WKWebView)
+
+- WebKitGTK 4.1 (Linux): LGPL-2.1-or-later and BSD-2-Clause, https://webkitgtk.org. The `.deb` depends on the distribution's package and ships none of it. The AppImage carries a copy of WebKitGTK and its libraries, unmodified, as the distribution built them; their licences and sources are the distribution's (for example `/usr/share/doc/libwebkit2gtk-4.1-0/copyright` on Debian and Ubuntu).
+- Microsoft Edge WebView2 Runtime (Windows): part of Windows 10 and 11, not shipped. The NSIS installer runs Microsoft's WebView2 bootstrapper only when the machine lacks it, which downloads the Runtime from Microsoft under Microsoft's own licence terms.
+- WKWebView (macOS): part of the operating system, not shipped.
+
+## Node.js (the bundled runtime)
+
+- Project: Node.js 24.23.0 (the official nodejs.org build), by the OpenJS Foundation and Node.js contributors
+- Source: https://github.com/nodejs/node
+- License: MIT, with the licences of the third-party components it embeds (V8, libuv, OpenSSL, ICU...) listed in its LICENSE file
+
+Usage in this package:
+
+- Every installer ships the `node` executable and its `LICENSE`, unchanged (on Linux with its debug symbols stripped), in the resource folder's `node/` (`scripts/bundledNode.mjs`, checked against a pinned SHA-256). The sidecar, the extension host, the TypeScript server, the MCP server and the agents run on it.
 
 ## Material Icon Theme (file and folder icons)
 
@@ -34,9 +60,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 Usage in this package:
 
-- Bundled into the main process (`out/main/index.cjs`) by Vite: the JSON-RPC connection over stdio to the language servers (#21, `src/main/lsp/languageServer.ts`).
+- Bundled into the sidecar (`out/sidecar/index.cjs`) by Vite: the JSON-RPC connection over stdio to the language servers (#21, `src/main/lsp/languageServer.ts`).
 - `vscode-languageserver-types` (3.18.4, same project, same licence) is used for its TypeScript types only (`import type`); none of its code is bundled.
-- `typescript-language-server` (6.1.0, Apache-2.0, https://github.com/typescript-language-server/typescript-language-server) is not bundled: it is installed as a dependency and run from `node_modules` as a separate process, and carries its own licence file there, like Electron and Monaco.
+- `typescript-language-server` (6.1.0, Apache-2.0, https://github.com/typescript-language-server/typescript-language-server) is not bundled: it is installed as a dependency and run from `node_modules` as a separate process, and carries its own licence file there, like Monaco.
 
 Licence text:
 
@@ -154,7 +180,7 @@ SUCH DAMAGE.
 
 Usage in this package:
 
-- Bundled into the main process by Vite: reads the `.vsix` (zip) files of extensions before they are unpacked (#254, `src/main/extensions/vsix.ts`).
+- Bundled into the sidecar by Vite: reads the `.vsix` (zip) files of extensions before they are unpacked (#254, `src/main/extensions/vsix.ts`).
 
 ## jsonc-parser (JSON with comments)
 
@@ -164,7 +190,7 @@ Usage in this package:
 
 Usage in this package:
 
-- Bundled into the main process by Vite: reads extension manifests, colour themes, language configurations and snippets, which VS Code allows to contain comments (#254).
+- Bundled into the sidecar by Vite: reads extension manifests, colour themes, language configurations and snippets, which VS Code allows to contain comments (#254).
 
 ## PDF.js (PDF viewer)
 
@@ -187,7 +213,7 @@ Usage in this package:
 
 Usage in this package:
 
-- Bundled by Vite into the main process: speaks the Agent Client Protocol with the coding agents a chat runs (Claude Code, Codex, Gemini CLI; AF1, `src/main/agentSessions/acpConnection.ts`). The agents themselves are separate programs installed by the person and are not part of this package.
+- Bundled by Vite into the sidecar: speaks the Agent Client Protocol with the coding agents a chat runs (Claude Code, Codex, Gemini CLI; AF1, `src/main/agentSessions/acpConnection.ts`). The agents themselves are separate programs installed by the person and are not part of this package.
 
 ## xterm.js search and web-links addons (terminal find and links)
 

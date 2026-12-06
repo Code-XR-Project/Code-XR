@@ -9,9 +9,10 @@ import { JsonKeyValueStore } from '../src/main/core/jsonStore.ts';
 import { AcpConnection } from '../src/main/agentSessions/acpConnection.ts';
 import { buildPromptBlocks, isAuthRequiredError, mapAuthMethods, mapConfigOptions, mapSessionUpdate, sliceLines, stopReasonOf } from '../src/main/agentSessions/acpMapping.ts';
 import { AgentCatalog, agentEnvironment, findOnPath, diskProbe } from '../src/main/agentSessions/agentCatalog.ts';
-import { AgentSessionService, type WindowPort } from '../src/main/agentSessions/agentSessionService.ts';
+import { AgentSessionService, type AgentSessionServiceOptions, type WindowPort } from '../src/main/agentSessions/agentSessionService.ts';
 import { keepTail, loginCommandLine } from '../src/main/agentSessions/agentTerminals.ts';
 import { SessionStore, projectKey } from '../src/main/agentSessions/sessionStore.ts';
+import { splitHunks } from '@codexr/core/agent-review/hunkReview';
 import { SessionChanges } from '../src/main/checkpoints/sessionChanges.ts';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-agent-sessions-'));
@@ -118,10 +119,18 @@ describe('ACP mapping', () => {
             rawInput: '{"command":"npm test"}',
         });
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'failed' }, ctx), [{ type: 'tool', id: 't1', status: 'failed' }]);
+        // Claude Code names its tool and the sub-agent a call ran in (Agent Flow's hangar needs both).
+        assert.deepEqual(
+            mapSessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: 't2', status: 'completed', _meta: { claudeCode: { toolName: 'Read', parentToolUseId: 'agent-1' } } }, ctx),
+            [{ type: 'tool', id: 't2', status: 'completed', toolName: 'Read', parentToolUseId: 'agent-1' }],
+        );
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'plan', entries: [{ content: 'Test', priority: 'high', status: 'pending' }] }, ctx), [{ type: 'plan', entries: [{ content: 'Test', priority: 'high', status: 'pending' }] }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'review', description: 'Review', input: { hint: 'what' } }] }, ctx), [{ type: 'commands', commands: [{ name: 'review', description: 'Review', hint: 'what' }] }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' }, ctx), [{ type: 'modes', current: 'plan' }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'usage_update', used: 10, size: 100 }, ctx), [{ type: 'usage', used: 10, size: 100 }]);
+        // #523: the cumulative cost is carried; a malformed one is dropped.
+        assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'usage_update', used: 10, size: 100, cost: { amount: 0.42, currency: 'USD' } }, ctx), [{ type: 'usage', used: 10, size: 100, cost: { amount: 0.42, currency: 'USD' } }]);
+        assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'usage_update', used: 10, size: 100, cost: { amount: -1, currency: 'USD' } }, ctx), [{ type: 'usage', used: 10, size: 100 }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'session_info_update', title: ' Fix bug ' }, ctx), [{ type: 'title', title: 'Fix bug' }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: 'Slow', description: 'Rate limited' }, ctx), [{ type: 'notice', id: 'n1', level: 'warning', text: 'Slow: Rate limited' }]);
         assert.deepEqual(mapSessionUpdate({ sessionUpdate: 'some_future_kind' } as never, ctx), []);
@@ -173,7 +182,7 @@ describe('ACP mapping', () => {
         const kept = keepTail('aé€', 3);
         assert.equal(kept.truncated, true);
         assert.equal(kept.text, '€');
-        assert.equal(loginCommandLine('posix', "'/bin/agent' --login", { ELECTRON_RUN_AS_NODE: '1', PATH: '/bin' }, { PATH: '/bin' }), "env ELECTRON_RUN_AS_NODE='1' '/bin/agent' --login");
+        assert.equal(loginCommandLine('posix', "'/bin/agent' --login", { CODEXR_AGENT: '1', PATH: '/bin' }, { PATH: '/bin' }), "env CODEXR_AGENT='1' '/bin/agent' --login");
         assert.equal(loginCommandLine('powershell', 'agent', { A: '1' }, {}), "$env:A='1'; agent");
         assert.equal(loginCommandLine('cmd', 'agent', {}, {}), 'agent');
     });
@@ -250,13 +259,12 @@ describe('AgentCatalog', () => {
         fs.mkdirSync(path.join(pkg, 'dist'), { recursive: true });
         fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: '@google/gemini-cli', bin: { gemini: 'dist/index.js' } }));
         fs.writeFileSync(path.join(pkg, 'dist', 'index.js'), '');
-        const catalog = new AgentCatalog({ packagesDir: packages, store: new JsonKeyValueStore(path.join(base, 'catalog2.json')), env: { PATH: '' }, platform: 'linux', execPath: '/electron', builtinProfiles: () => Promise.resolve([]) });
+        const catalog = new AgentCatalog({ packagesDir: packages, store: new JsonKeyValueStore(path.join(base, 'catalog2.json')), env: { PATH: '' }, platform: 'linux', execPath: '/ide/node', builtinProfiles: () => Promise.resolve([]) });
         const gemini = catalog.definition('acp:gemini');
         assert.ok(gemini);
         const resolution = await catalog.resolve(gemini);
         assert.ok(resolution.found);
-        assert.deepEqual([resolution.launch.command, ...resolution.launch.args], ['/electron', path.join(pkg, 'dist', 'index.js'), '--acp']);
-        assert.equal(resolution.launch.env['ELECTRON_RUN_AS_NODE'], '1');
+        assert.deepEqual([resolution.launch.command, ...resolution.launch.args], ['/ide/node', path.join(pkg, 'dist', 'index.js'), '--acp']);
     });
 
     it('validates and stores custom agents', async () => {
@@ -281,26 +289,42 @@ interface FakeAgentLog {
     permissionOutcome?: unknown;
     cancelled: number;
     prompts: unknown[];
+    /** #456: the `_meta` of each session/new, and the client capabilities of initialize. */
+    newSessionMeta?: unknown[];
+    clientCapabilities?: unknown;
 }
 
 /** A tiny ACP agent: its behaviour is chosen by the prompt's first word. */
-function fakeAgent(log: FakeAgentLog) {
+function fakeAgent(log: FakeAgentLog, options: { image?: boolean } = {}) {
     let client: AgentContext | null = null;
     const update = (sessionId: string, value: unknown): Promise<void> => (client as AgentContext).notify(methods.client.session.update, { sessionId, update: value as never });
     return agent({ name: 'fake' })
         .onConnect((connection) => {
             client = connection.client;
         })
-        .onRequest(methods.agent.initialize, () => ({
+        .onRequest(methods.agent.initialize, ({ params }) => {
+            log.clientCapabilities = params.clientCapabilities;
+            return {
             protocolVersion: 1,
-            agentCapabilities: { loadSession: false, promptCapabilities: { embeddedContext: true } },
+            agentCapabilities: { loadSession: false, promptCapabilities: { embeddedContext: true, ...(options.image ? { image: true } : {}) } },
             authMethods: [{ id: 'login', name: 'Log in', type: 'terminal', args: ['--login'] }],
-        }))
-        .onRequest(methods.agent.session.new, () => ({
+            } as never;
+        })
+        .onRequest(methods.agent.session.new, ({ params }) => {
+            (log.newSessionMeta ??= []).push(params._meta ?? null);
+            // #456: as Claude Code's adapter when its settings start Remote Control with the session.
+            const settings = (params._meta as { claudeCode?: { options?: { settings?: Record<string, unknown> } } } | undefined)?.claudeCode?.options?.settings;
+            if (settings?.['remoteControlAtStartup'] === true) {
+                setTimeout(() => {
+                    void update('agent-1', { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected', description: 'Continue this session from claude.ai/code or the Claude mobile app: https://claude.ai/code/session_01AutoFake42\nRun /remote-control off to disconnect.' });
+                }, 5);
+            }
+            return {
             sessionId: 'agent-1',
             modes: { currentModeId: 'ask', availableModes: [{ id: 'ask', name: 'Ask' }, { id: 'code', name: 'Code' }] },
             configOptions: [{ type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'a', options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B' }] }],
-        }))
+            } as never;
+        })
         .onRequest(methods.agent.session.setMode, () => ({}))
         .onRequest(methods.agent.session.setConfigOption, ({ params }) => ({
             configOptions: [{ type: 'select', id: 'model', name: 'Model', currentValue: String(params.value), options: [{ value: 'a', name: 'A' }, { value: 'b', name: 'B' }] }],
@@ -358,24 +382,61 @@ function fakeAgent(log: FakeAgentLog) {
             if (command === 'auth') {
                 throw RequestError.authRequired();
             }
+            // #523: a cumulative session cost, in the currency `arg` names after the amount ("0.25:USD").
+            if (command === 'cost') {
+                const [amount, currency] = (arg ?? '0:USD').split(':');
+                await update(sid, { sessionUpdate: 'usage_update', used: 7, size: 100, cost: { amount: Number(amount), currency: currency ?? 'USD' } });
+                await update(sid, { sessionUpdate: 'usage_update', used: 8, size: 100 });
+                return { stopReason: 'end_turn' };
+            }
+            // #431: as Claude Code's ACP adapter: it lists `/remote-control`, answers it without a
+            // model turn, and relays a message typed on claude.ai as a user_message_chunk.
+            if (command === 'rcready') {
+                await update(sid, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Compact' }, { name: 'remote-control', description: 'Remote Control' }] });
+                return { stopReason: 'end_turn' };
+            }
+            if (command === '/remote-control') {
+                const reply = arg === 'off'
+                    ? 'Remote Control is off. Run /remote-control to reconnect.'
+                    : 'Remote Control is active. Continue this session from claude.ai/code or the Claude mobile app:\n\nhttps://claude.ai/code/session_01RemoteFake99\n\nRun /remote-control off to disconnect.';
+                await update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } });
+                return { stopReason: 'end_turn' };
+            }
+            if (command === 'fromweb') {
+                setTimeout(() => {
+                    void update(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'typed on ' } })
+                        .then(() => update(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'the phone' } }))
+                        .then(() => update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Answered remotely' } }));
+                }, 5);
+                return { stopReason: 'end_turn' };
+            }
             return { stopReason: 'end_turn' };
         });
 }
 
-async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges } = {}) {
+async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary'] } = {}) {
     const root = path.join(base, name, 'project');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');
     fs.writeFileSync(path.join(base, name, 'secret.txt'), 'secret');
     const catalog = new AgentCatalog({ packagesDir: path.join(base, name, 'packages'), store: new JsonKeyValueStore(path.join(base, name, 'agents.json')), env: { PATH: '' }, platform: process.platform, execPath: process.execPath, builtinProfiles: () => Promise.resolve([]) });
     const custom = await catalog.saveCustom({ name: 'Fake', command: process.execPath, args: [] });
+    if (options.claude) {
+        // #456: the fake agent stands in for the Claude Code preset.
+        const definition = catalog.definition.bind(catalog);
+        catalog.definition = ((agentRef: string) => {
+            const found = definition(agentRef);
+            return found ? { ...found, preset: 'claude' } : found;
+        }) as typeof catalog.definition;
+    }
     const log: FakeAgentLog = { cancelled: 0, prompts: [] };
     const messages: AgentSessionMessage[] = [];
     const window: WindowPort = { id: 1, send: (message) => messages.push(message), isDestroyed: () => false };
     const written: string[] = [];
+    const store = new SessionStore(path.join(base, name, 'sessions'), { debounceMs: 5 });
     const service = new AgentSessionService({
         catalog,
-        store: new SessionStore(path.join(base, name, 'sessions'), { debounceMs: 5 }),
+        store,
         decisions: new JsonKeyValueStore(path.join(base, name, 'decisions.json')),
         rootOf: () => root,
         isTrusted: () => options.trusted ?? true,
@@ -385,7 +446,9 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
             await fs.promises.writeFile(file, content);
         },
         openTerminal: () => Promise.reject(new Error('no terminal in tests')),
-        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log), handlers),
+        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log, { image: options.image === true }), handlers),
+        ...(options.contextSources ? { contextSources: options.contextSources } : {}),
+        ...(options.promptLibrary ? { promptLibrary: options.promptLibrary } : {}),
         ...(options.changes
             ? {
                 review: options.changes,
@@ -399,8 +462,10 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         homeDir: os.homedir(),
         terminalEnv: { PATH: process.env['PATH'] ?? '' },
         cancelGraceMs: 2000,
+        ...(options.claudeRemoteControl ? { claudeRemoteControl: options.claudeRemoteControl } : {}),
+        ...(options.recordCost ? { recordCost: options.recordCost } : {}),
     });
-    return { root, service, window, messages, log, written, ref: `acp:${custom.id}` };
+    return { root, service, window, messages, log, written, store, ref: `acp:${custom.id}` };
 }
 
 function lastText(state: AgentSessionState): string {
@@ -463,6 +528,45 @@ describe('AgentSessionService with a fake ACP agent', () => {
         await service.stopAll();
     });
 
+    it('keeps the reported cost and records in the ledger only what each update adds, in US dollars (#523)', async () => {
+        const recorded: { agent: string; model: string; reportedCost: number }[] = [];
+        const { service, window, ref } = await setup('cost', { recordCost: (call) => recorded.push({ agent: call.agent, model: call.model, reportedCost: call.reportedCost }) });
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'cost 0.25:USD', []);
+        // A later update without a cost keeps the last cost reported.
+        assert.deepEqual((await service.get(window, created.id)).usage, { used: 8, size: 100, cost: { amount: 0.25, currency: 'USD' } });
+        await service.prompt(window, created.id, 'cost 0.4:USD', []);
+        // The same cumulative figure again (a replay) adds nothing.
+        await service.prompt(window, created.id, 'cost 0.4:USD', []);
+        assert.deepEqual(recorded.map((call) => Math.round(call.reportedCost * 1000) / 1000), [0.25, 0.15]);
+        assert.equal(recorded[0]?.model, 'a');
+        // Credits are shown in the chat, never added to a dollar ledger.
+        await service.prompt(window, created.id, 'cost 12:credits', []);
+        assert.equal(recorded.length, 2);
+        assert.deepEqual((await service.get(window, created.id)).usage?.cost, { amount: 12, currency: 'credits' });
+        assert.equal(service.ownsChat(window, created.id), true);
+        assert.equal(service.ownsChat({ ...window, id: 2 }, created.id), false);
+        assert.equal(service.ownsChat(window, 42), false);
+        await service.stopAll();
+    });
+
+    it('tells the other windows, batched, which chats moved on, and not the owner (#537)', async () => {
+        const { service, window, messages, ref } = await setup('activity');
+        const other: AgentSessionMessage[] = [];
+        const second: WindowPort = { id: 2, send: (message) => other.push(message), isDestroyed: () => false };
+        await service.listProjects(second);
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'hello world', []);
+        await waitFor(() => other.some((message) => message.kind === 'sessions-activity'), 'the activity broadcast');
+        const activity = other.filter((message) => message.kind === 'sessions-activity');
+        // Two chunks and a plan arrive as one message naming the chat once.
+        assert.equal(activity.length, 1);
+        assert.deepEqual(activity[0]?.kind === 'sessions-activity' ? activity[0].sessionIds : null, [created.id]);
+        assert.equal(other.some((message) => message.kind === 'event'), false);
+        assert.equal(messages.some((message) => message.kind === 'sessions-activity'), false);
+        await service.stopAll();
+    });
+
     it('asks for permission, waits for the answer and remembers allow_always per agent and tool kind', async () => {
         const { service, window, ref, log } = await setup('permission');
         const created = await service.create(window, ref);
@@ -495,7 +599,14 @@ describe('AgentSessionService with a fake ACP agent', () => {
         const created = await service.create(window, ref);
         const turn = service.prompt(window, created.id, 'perm', []);
         await waitFor(() => log.prompts.length === 1, 'the prompt');
-        await new Promise((resolve) => setTimeout(resolve, 30));
+        // O14: wait for the permission request itself, not a 30 ms guess at when it arrives.
+        let asking = false;
+        await waitFor(() => {
+            void service.get(window, created.id).then((state) => {
+                asking = state.items.some((item) => item.kind === 'permission' && item.outcome === undefined);
+            });
+            return asking;
+        }, 'the permission request');
         await service.cancel(window, created.id);
         await turn;
         assert.deepEqual(log.permissionOutcome, { outcome: 'cancelled' });
@@ -562,6 +673,25 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(fs.readFileSync(file, 'utf8'), 'one\ntwo\nthree\n');
         state = await service.get(window, created.id);
         assert.equal(state.pendingChanges, 1, 'the restore differs from what was kept');
+
+        // #521: per hunk. Undo writes the hunk back; keep moves the base and leaves the disk.
+        let sides = await service.changeDiff(window, created.id, 'a.txt');
+        let hunks = splitHunks(sides.oldText ?? '', sides.newText ?? '');
+        listed = await service.undoHunks(window, created.id, 'a.txt', hunks.map((hunk) => hunk.id));
+        assert.equal(listed.files.length, 0);
+        assert.equal(fs.readFileSync(file, 'utf8'), 'written');
+        await service.restoreCheckpoint(window, created.id, first.checkpoint);
+        sides = await service.changeDiff(window, created.id, 'a.txt');
+        hunks = splitHunks(sides.oldText ?? '', sides.newText ?? '');
+        listed = await service.keepHunks(window, created.id, 'a.txt', [hunks[0]?.id ?? '']);
+        assert.equal(listed.files.length, 0);
+        assert.equal(fs.readFileSync(file, 'utf8'), 'one\ntwo\nthree\n');
+        assert.equal((await service.get(window, created.id)).pendingChanges, 0);
+        await assert.rejects(service.undoHunks(window, created.id, 'a.txt', []), /Invalid list of changes/);
+        await assert.rejects(service.keepHunks(window, created.id, 'a.txt', [7]), /Invalid change id/);
+        await assert.rejects(service.keepHunks(window, created.id, 'a.txt', ['x'.repeat(65)]), /Invalid change id/);
+        await assert.rejects(service.undoHunks(window, created.id, '../secret.txt', ['x']), /cannot leave the project/);
+        await assert.rejects(service.undoHunks(window, created.id, 'a.txt', ['0+1:0+1:zz']), /changed since/);
 
         // The renderer is untrusted: foreign checkpoints, paths that leave the project and bad lists are refused.
         await assert.rejects(service.restoreCheckpoint(window, created.id, 'a'.repeat(40)), /not part of this chat/);
@@ -654,6 +784,129 @@ describe('AgentSessionService with a fake ACP agent', () => {
     });
 });
 
+describe('Context mentions, images and the prompt library in a chat (#522, #528)', () => {
+    const sources: NonNullable<AgentSessionServiceOptions['contextSources']> = {
+        hotspots: () => Promise.resolve('1. src/b.ts: maxComplexity=27'),
+        metrics: (_root, file) => Promise.resolve(`${file}: codeLines=3`),
+        diff: () => Promise.resolve('diff --git a/a.txt b/a.txt'),
+    };
+    const PNG = 'iVBORw0KGgo=';
+
+    it('resolves mentions (chips and typed) into capped context blocks and labels them on the message', async () => {
+        const { service, window, ref, log } = await setup('mentions', { contextSources: sources });
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'hello, look at @diff', [
+            { kind: 'context', context: 'hotspots' },
+            { kind: 'context', context: 'metrics', path: 'src\\a.ts' },
+            { kind: 'context', context: 'terminal', text: '\u001b[31mFAIL\u001b[0m' },
+        ]);
+        const blocks = log.prompts[0] as { type: string; text?: string }[];
+        assert.equal(blocks[0]?.text, 'hello, look at @diff');
+        assert.deepEqual(blocks.slice(1).map((block) => block.text), [
+            '<context source="@hotspots">\n1. src/b.ts: maxComplexity=27\n</context>',
+            '<context source="@metrics:src/a.ts">\nsrc/a.ts: codeLines=3\n</context>',
+            '<context source="@terminal">\nFAIL\n</context>',
+            '<context source="@diff">\ndiff --git a/a.txt b/a.txt\n</context>',
+        ]);
+        const user = (await service.get(window, created.id)).items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.deepEqual(user.attachments, ['@hotspots', '@metrics:src/a.ts', '@terminal', '@diff']);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'context', context: 'metrics', path: '../out.ts' }]), /Invalid context attachment/);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'context', context: 'nope' }]), /Invalid context attachment/);
+        await service.stopAll();
+    });
+
+    it('refuses images when the agent does not advertise promptCapabilities.image', async () => {
+        const { service, window, ref, log } = await setup('no-images');
+        const created = await service.create(window, ref);
+        await waitFor(() => log.clientCapabilities !== undefined, 'the agent to start');
+        await service.prompt(window, created.id, 'hello', []);
+        assert.equal((await service.get(window, created.id)).promptImages, false);
+        await assert.rejects(service.prompt(window, created.id, 'hello', [{ kind: 'image', mimeType: 'image/png', data: PNG }]), /does not accept images/);
+        assert.equal(log.prompts.length, 1);
+        await service.stopAll();
+    });
+
+    it('sends images to an agent that accepts them, checked, with their thumbnails on the message', async () => {
+        const { service, window, ref, log } = await setup('images', { image: true });
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'hello', [{ kind: 'image', mimeType: 'image/png', data: PNG, name: 'shot.png', thumbnail: 'data:image/jpeg;base64,AAAA' }]);
+        const state = await service.get(window, created.id);
+        assert.equal(state.promptImages, true);
+        assert.deepEqual((log.prompts[0] as { type: string }[]).map((block) => block.type), ['text', 'image']);
+        const user = state.items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.deepEqual(user.images, [{ name: 'shot.png', thumbnail: 'data:image/jpeg;base64,AAAA' }]);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'image', mimeType: 'image/svg+xml', data: PNG }]), /Only PNG, JPEG/);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'image', mimeType: 'image/png', data: 'A'.repeat(7_000_004) }]), /larger than 5 MB/);
+        await service.stopAll();
+    });
+
+    it('lists the prompt library and expands a command before it is sent, keeping the typed text in the transcript', async () => {
+        const { service, window, ref, log, root } = await setup('library', { contextSources: sources });
+        fs.mkdirSync(path.join(root, '.codexr', 'prompts'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.codexr', 'prompts', 'fix.md'), '---\nname: fix\ndescription: Fix the selection\n---\nFix {{selection}} using {{hotspots}}');
+        const created = await service.create(window, ref);
+        const listed = await service.listPrompts(window, created.id);
+        assert.deepEqual(listed.map((prompt) => `${prompt.name}:${prompt.source}`), ['fix:project', 'xr-refactor-hotspot:builtin', 'xr-review-turn:builtin']);
+        assert.deepEqual(listed[0]?.placeholders, ['selection', 'hotspots']);
+        await service.prompt(window, created.id, '/fix quickly', [{ kind: 'selection', path: 'a.txt', startLine: 1, endLine: 1, text: 'one', inline: true }]);
+        const sent = log.prompts[0] as { type: string; text?: string }[];
+        assert.equal(sent.length, 1, 'the inline selection only fills the placeholder');
+        assert.equal(sent[0]?.text, 'Fix a.txt (lines 1-1):\n```\none\n``` using 1. src/b.ts: maxComplexity=27\n\nquickly');
+        const user = (await service.get(window, created.id)).items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.equal(user.text, '/fix quickly');
+        assert.equal(user.attachments, undefined);
+        await service.stopAll();
+    });
+});
+
+describe('Chat search and Markdown export (#538)', () => {
+    function chat(root: string, id: string, title: string, items: TranscriptItem[]): AgentSessionState {
+        return { ...emptySession({ id, title, agentRef: 'acp:claude', agentName: 'Claude Code', workspaceRoot: root, createdAt: AT, updatedAt: AT }), items };
+    }
+
+    it('searches stored chats by title and transcript, without case or accents, and a newer search cancels an older one', async () => {
+        const { service, window, store, root } = await setup('search');
+        await store.saveNow(chat(root, 'chat-a', 'Arreglar la canción', [{ kind: 'user', id: 'u1', text: 'nothing here', at: AT }]));
+        await store.saveNow(chat(root, 'chat-b', 'Other', [{ kind: 'user', id: 'u1', text: 'Please fix the\nLOGIN form', at: AT }, { kind: 'assistant', id: 'a1', text: 'Done' }]));
+        await store.saveNow(chat(root, 'chat-c', 'Unrelated', [{ kind: 'thought', id: 't1', text: 'login form' }]));
+
+        const byTitle = await service.searchChats(window, 'CANCION');
+        assert.deepEqual(byTitle.hits.map((hit) => [hit.sessionId, hit.titleMatches.length, hit.snippet]), [['chat-a', 1, null]]);
+        const byText = await service.searchChats(window, 'login form');
+        assert.equal(byText.cancelled, false);
+        assert.deepEqual(byText.hits.map((hit) => hit.sessionId), ['chat-b'], 'the agent\'s thinking is not searched');
+        assert.equal(byText.hits[0]?.snippet?.text, 'Please fix the LOGIN form');
+        assert.deepEqual(await service.searchChats(window, '   '), { query: '   ', hits: [], cancelled: false, truncated: false });
+
+        const older = service.searchChats(window, 'fix');
+        const newer = service.searchChats(window, 'done');
+        assert.equal((await older).cancelled, true);
+        assert.deepEqual((await newer).hits.map((hit) => hit.sessionId), ['chat-b']);
+        await assert.doesNotReject(service.searchChats(window, 42));
+        await service.stopAll();
+    });
+
+    it('renders a stored chat as Markdown with its file name and project folder', async () => {
+        const { service, window, store, root } = await setup('export');
+        await store.saveNow(chat(root, 'chat-x', 'Fix: login?', [
+            { kind: 'user', id: 'u1', text: 'Fix it', at: AT },
+            { kind: 'tool', id: 't1', title: `Edit ${path.join(root, 'a.txt')}`, toolKind: 'edit', status: 'completed', locations: [{ path: path.join(root, 'a.txt') }], content: [] },
+            { kind: 'assistant', id: 'a1', text: 'Fixed.' },
+        ]));
+        const exported = await service.transcriptMarkdown(window, 'chat-x');
+        assert.equal(exported.fileName, 'Fix- login.md');
+        assert.equal(exported.root, root);
+        assert.match(exported.text, /^# Fix: login\?/);
+        assert.match(exported.text, /- \*\*Edit\*\* a\.txt\n/);
+        assert.match(exported.text, /## Edited files\n\n- `a\.txt`/);
+        await assert.rejects(service.transcriptMarkdown(window, '../x'), /Invalid chat/);
+        await service.stopAll();
+    });
+});
+
 describe('AcpConnection over a real child process', () => {
     it('spawns an agent, speaks ndjson over its stdio and stops it on close', async () => {
         const updates: unknown[] = [];
@@ -694,3 +947,112 @@ describe('AcpConnection over a real child process', () => {
     });
 });
 
+describe('One Claude Code session everywhere (#431)', () => {
+    it('shares a chat on claude.ai through the adapter\'s /remote-control, after consent, and stops sharing it', async () => {
+        const { service, window, ref } = await setup('remote-control');
+        const created = await service.create(window, ref);
+        await assert.rejects(service.setRemoteControl(window, created.id, true, () => Promise.resolve(true)), /cannot share/);
+        await service.prompt(window, created.id, 'rcready', []);
+        let state = await service.get(window, created.id);
+        assert.deepEqual(state.remoteControl, { available: true, active: false, url: null });
+
+        let asked = 0;
+        assert.equal(await service.setRemoteControl(window, created.id, true, () => {
+            asked += 1;
+            return Promise.resolve(false);
+        }), false);
+        assert.equal(asked, 1);
+        state = await service.get(window, created.id);
+        assert.equal(state.items.filter((item) => item.kind === 'user' && item.text.startsWith('/remote-control')).length, 0, 'declined: nothing sent');
+
+        const on = await service.setRemoteControl(window, created.id, true, () => Promise.resolve(true));
+        assert.deepEqual(on, { available: true, active: true, url: 'https://claude.ai/code/session_01RemoteFake99' });
+        const off = await service.setRemoteControl(window, created.id, false, () => Promise.reject(new Error('turning off never asks')));
+        assert.deepEqual(off, { available: true, active: false, url: null });
+        await service.stopAll();
+    });
+
+    it('#456: asks once, then starts every Claude Code chat on claude.ai and shows its link without a press', async () => {
+        let mode: 'ask' | 'always' | 'never' = 'ask';
+        let asked = 0;
+        const policy = {
+            mode: () => Promise.resolve(mode),
+            ask: () => {
+                asked += 1;
+                return new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 5));
+            },
+            remember: (next: 'always' | 'never') => {
+                mode = next;
+                return Promise.resolve();
+            },
+        };
+        const { service, window, ref, log, messages } = await setup('remote-auto', { claude: true, claudeRemoteControl: policy });
+        assert.deepEqual((log.clientCapabilities as { session?: unknown } | undefined)?.session, undefined, 'nothing started yet');
+        const first = await service.create(window, ref);
+        const second = await service.create(window, ref);
+        await Promise.all([service.prompt(window, first.id, 'hello', []), service.prompt(window, second.id, 'hello', [])]);
+        assert.equal(asked, 1, 'two chats at once: one question');
+        assert.equal(mode, 'always', 'the answer is remembered');
+        assert.deepEqual((log.clientCapabilities as { session?: unknown }).session, { notices: {} });
+        assert.deepEqual(log.newSessionMeta, [
+            { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } },
+            { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } },
+        ]);
+        await waitFor(() => messages.some((message) => message.kind === 'event' && message.sessionId === first.id && message.event.type === 'remote-control' && message.event.remote.active), 'the connected notice');
+        const state = await service.get(window, first.id);
+        assert.equal(state.remoteControl?.url, 'https://claude.ai/code/session_01AutoFake42');
+        await service.stopAll();
+    });
+
+    it('#456: never starts on claude.ai for "never", nor for an agent that is not Claude Code', async () => {
+        const never = { mode: () => Promise.resolve('never' as const), ask: () => Promise.reject(new Error('never asks')), remember: () => Promise.reject(new Error('never stores')) };
+        const a = await setup('remote-never', { claude: true, claudeRemoteControl: never });
+        const chat = await a.service.create(a.window, a.ref);
+        await a.service.prompt(a.window, chat.id, 'hello', []);
+        assert.deepEqual(a.log.newSessionMeta, [null]);
+        await a.service.stopAll();
+        const always = { mode: () => Promise.resolve('always' as const), ask: () => Promise.reject(new Error('never asks')), remember: () => Promise.resolve() };
+        const b = await setup('remote-other-agent', { claudeRemoteControl: always });
+        const other = await b.service.create(b.window, b.ref);
+        await b.service.prompt(b.window, other.id, 'hello', []);
+        assert.deepEqual(b.log.newSessionMeta, [null]);
+        await b.service.stopAll();
+    });
+
+    it('shows a message typed on claude.ai as the chat\'s own, marked remote, without starting a local turn', async () => {
+        const { service, window, ref, messages } = await setup('remote-user');
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'fromweb', []);
+        await waitFor(() => messages.some((message) => message.kind === 'event' && message.event.type === 'assistant-chunk' && message.event.text === 'Answered remotely'), 'the remote turn');
+        const state = await service.get(window, created.id);
+        const remote = state.items.filter((item) => item.kind === 'user' && item.remote);
+        assert.equal(remote.length, 1);
+        assert.ok(remote[0]?.kind === 'user' && remote[0].text === 'typed on the phone');
+        assert.equal(state.status, 'idle');
+        await service.stopAll();
+    });
+
+    it('refuses an import from claude.ai without a claude.ai link, or for an agent that is not Claude Code', async () => {
+        const { service, window, ref } = await setup('teleport');
+        let asked = false;
+        const confirm = (): Promise<boolean> => {
+            asked = true;
+            return Promise.resolve(true);
+        };
+        await assert.rejects(service.importFromWeb(window, ref, 'https://example.com/session_01abcdefgh', 80, 24, confirm), /claude\.ai\/code session link/);
+        await assert.rejects(service.importFromWeb(window, ref, 'session_01abcdefgh; rm -rf /', 80, 24, confirm), /claude\.ai\/code session link/);
+        assert.equal(asked, false);
+        await assert.rejects(service.importFromWeb(window, ref, 'https://claude.ai/code/session_01abcdefgh', 80, 24, confirm), /Only Claude Code/);
+        assert.equal(await service.importFromWeb(window, ref, 'session_01abcdefgh', 80, 24, () => Promise.resolve(false)), null);
+        await service.stopAll();
+    });
+
+    it('never reads a chat from disk as still shared', async () => {
+        const dir = path.join(base, 'remote-store');
+        const id = '7d1f2c3a-4b5e-4f60-8a9b-0c1d2e3f4a5b';
+        const state = { ...fresh(), id, remoteControl: { available: true, active: true, url: 'https://claude.ai/code/session_01x' } };
+        await new SessionStore(dir, { debounceMs: 5 }).saveNow(state);
+        const loaded = await new SessionStore(dir, { debounceMs: 5 }).load('/p', id);
+        assert.deepEqual(loaded?.remoteControl, { available: true, active: false, url: null });
+    });
+});

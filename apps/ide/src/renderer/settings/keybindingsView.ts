@@ -39,6 +39,8 @@ export interface KeybindingsView {
     /** Redraws from the registry (a command came or went, or the rules changed). */
     refresh(): void;
     focus(): void;
+    /** #499: the pane came on screen; it draws now if something changed while it was hidden. */
+    shown(): void;
 }
 
 export interface KeybindingsViewHooks {
@@ -50,6 +52,12 @@ export interface KeybindingsViewHooks {
     /** CI14: keybindings.json in an editor tab. */
     openJson(): void;
     formatKey(key: string): string;
+    /**
+     * #499: whether the pane is on screen. A hidden pane is drawn when it is shown
+     * (`shown`): one row per command took 20-60 ms of the start-up, before the
+     * explorer, for a view nobody had opened. Absent: always drawn.
+     */
+    isShown?(): boolean;
 }
 
 type Recording = { readonly id: string; readonly mode: 'change' | 'add' };
@@ -311,7 +319,13 @@ export function createKeybindingsView(
         ]);
     }
 
+    let stale = false;
     function render(): void {
+        if (hooks.isShown && !hooks.isShown()) {
+            stale = true;
+            return;
+        }
+        stale = false;
         fileNote.textContent = report.file
             ? t('keybindings.fileNote')
             : t('keybindings.fileNoteMemory');
@@ -338,5 +352,10 @@ export function createKeybindingsView(
         show,
         refresh: render,
         focus: () => search.focus(),
+        shown: () => {
+            if (stale) {
+                render();
+            }
+        },
     };
 }

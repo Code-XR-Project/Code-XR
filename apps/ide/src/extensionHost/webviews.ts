@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { MAIN_METHODS } from '../shared/extensionHostProtocol.ts';
-import { webviewOrigin, webviewResourceUrl, type WebviewHostEvent, type WebviewOptionsData, type WebviewWorkbenchEvent } from '../shared/extensionWebviewProtocol.ts';
+import { parseWebviewOrigins, SCHEME_ORIGINS, webviewOrigin, webviewResourceUrl, type WebviewHostEvent, type WebviewOptionsData, type WebviewOrigins, type WebviewWorkbenchEvent } from '../shared/extensionWebviewProtocol.ts';
 import type { ExtensionId } from '../shared/extensions.ts';
 import type { ExtensionHost } from './host.ts';
 import { CancellationTokenNone, Disposable, EventEmitter, Uri, ViewColumn } from './types.ts';
@@ -11,7 +11,8 @@ import { fromWire, toWire } from './wire.ts';
  * #261: extensions' webviews. `window.createWebviewPanel` opens an editor tab,
  * `registerWebviewViewProvider` fills a contributed view of `type: "webview"`.
  * The extension's objects live here; the HTML goes to the main process, which
- * serves it on the webview's own origin (`codexr-webview://<id>/`), and the
+ * serves it on the webview's own origin (`codexr-webview://<id>/`, or
+ * `http://<id>.localhost:<port>/` on Tauri for Windows, #484), and the
  * workbench shows it in a sandboxed frame. Messages travel both ways as
  * structured clones (`Uri`s as tagged objects, like command arguments).
  */
@@ -41,7 +42,7 @@ class WebviewImpl {
         this.id = id;
         this.extensionLocation = extensionLocation;
         this.optionsValue = options;
-        this.cspSource = webviewOrigin(id);
+        this.cspSource = webviewOrigin(id, owner.origins());
     }
 
     get html(): string {
@@ -106,7 +107,7 @@ class WebviewImpl {
         if (!(resource instanceof Uri) || resource.scheme !== 'file') {
             return resource;
         }
-        return Uri.parse(webviewResourceUrl(this.id, resource.path));
+        return Uri.parse(webviewResourceUrl(this.id, resource.path, this.owner.origins()));
     }
 }
 
@@ -233,6 +234,11 @@ export class Webviews {
 
     workspaceFolder(): string | null {
         return this.host.data?.workspaceFolder ?? null;
+    }
+
+    /** How the shell spells webview origins (#484), given at init. */
+    origins(): WebviewOrigins {
+        return parseWebviewOrigins(this.host.data?.webviewOrigins) ?? SCHEME_ORIGINS;
     }
 
     private location(extensionId: ExtensionId): string {

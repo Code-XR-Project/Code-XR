@@ -7,7 +7,7 @@ import { BASE_ARGS, DEFAULT_GIT_TIMEOUT_MS, GitCommandError, GitNotFoundError, g
  * It reuses the Source Control runner's conventions (src/main/git/gitRunner.ts):
  * `execFile`, never a shell; the same hardening options (`BASE_ARGS`: no
  * fsmonitor, literal pathspecs, no pager); the same error classes; and the same
- * environment (`gitEnvironment`: no prompt, no Electron switches). On top of
+ * environment (`gitEnvironment`: no prompt, no NODE_OPTIONS). On top of
  * that it drops every inherited `GIT_*` variable before `gitEnvironment` adds
  * its own: an inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` (set
  * when the IDE itself is launched from a git hook, for example) would point

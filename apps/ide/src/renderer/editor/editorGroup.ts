@@ -1,14 +1,18 @@
 import { MODIFIED_ON_DISK, type CodeXRApi, type FileContent } from '../../shared/api.ts';
 import { el, fileIcon, icon } from '../dom.ts';
 import { followSystemTheme, monaco } from './monaco.ts';
+import { EDITOR_FONT_FAMILY, EDITOR_FONT_SIZE } from './editorFont.ts';
+import { startupMarkFrame, startupMarkOnce } from '../startup/startupMarks.ts';
 import { languageName, type EditorStatusState, type EndOfLine, type Indentation, type LanguageInfo } from './editorStatusModel.ts';
-import { settingOf, type SettingValues } from '../../shared/settings.ts';
-import type { FileFunctionMetrics, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
+import { ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, settingOf, type SettingValues } from '../../shared/settings.ts';
+import type { FileFunctionMetrics, FunctionDelta, FunctionMetric, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
+import type { HotspotIntent } from '../agentFirst/askAgent.ts';
 import { installMetricLens } from './metricLens.ts';
 import { installGitDecorations, type GitDecorationsHooks } from './gitDecorations.ts';
 import { installDebugDecorations, type DebugDecorationsHooks } from './debugDecorations.ts';
 import { installAnalysisEditorMenu, type AnalysisEditorMenuHooks } from './analysisEditorMenu.ts';
-import { createMarkdownPreview, type MarkdownPreview } from './markdownPreview.ts';
+import { lazyMarkdownPreview } from './lazyMarkdownPreview.ts';
+import type { MarkdownPreview } from './markdownPreview.ts';
 import { isMarkdownPath } from './markdownPath.ts';
 import { applyTextEdits, type FileTextEdits, type WorkspaceEditOutcome } from '../lsp/lspEdits.ts';
 import type { CustomEditorContext, CustomEditorInput, CustomEditorResolver, CustomEditorView } from './customEditor.ts';
@@ -21,6 +25,7 @@ import {
 import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEditorConfig, type EditorConfigFile, type EditorConfigProperties } from './editorConfig.ts';
 import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
 import { createClosedEditors } from './closedEditors.ts';
+import { askConfirm } from '../confirmDialog.ts';
 
 /**
  * The editor area (#14): one model per open file, and one or two editor
@@ -269,8 +274,8 @@ export interface EditorGroup {
     editorProblems(): Problem[];
     /** #173: the Code-XR metric problems, drawn as squiggles in the open files and in the ones opened later. */
     setMetricProblems(problems: readonly Problem[]): void;
-    /** #178: the measured functions as lenses and a complexity strip; `enabled` is the setting. */
-    setFunctionMetrics(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void;
+    /** #178: the measured functions as lenses and a complexity strip; `enabled` is the setting; `turn` the last agent turn's function deltas (#520). */
+    setFunctionMetrics(files: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean, turn?: readonly FunctionDelta[]): void;
     /** #178: a scene is shown beside the code; the editor's context menu offers "Reveal in XR Scene" only then. */
     setSceneShown(shown: boolean): void;
     /** #398: an analysis started or ended, or could start now: the editor's context menu follows. */
@@ -318,6 +323,11 @@ export function createEditorGroup(
         analyzeInScene?(path: string): void;
         /** #398: the analyses of the editor's context menu ("Run Last", the "Code-XR: Analysis" submenu). */
         analysis?: Pick<AnalysisEditorMenuHooks, 'state' | 'run'>;
+        /** #514: "Ask agent" about a measured function, from its lens and the editor's context menu. */
+        askAgent?: {
+            functionAt(path: string, line: number): FunctionMetric | null;
+            ask(path: string, fn: FunctionMetric, intent?: HotspotIntent): void;
+        };
         /** #175: the files' text at HEAD and their blame, from the main process (null when Git has nothing to say). */
         git?: GitDecorationsHooks;
         /** #180: the breakpoints in the glyph margin, owned by the debugger. */
@@ -350,8 +360,8 @@ export function createEditorGroup(
     /** The options every editor gets; settings and the scene flag update them in every group. */
     let editorOptions: monaco.editor.IEditorOptions = {
         automaticLayout: true,
-        fontFamily: "ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace",
-        fontSize: 13,
+        fontFamily: EDITOR_FONT_FAMILY,
+        fontSize: EDITOR_FONT_SIZE,
         minimap: { enabled: true },
         scrollBeyondLastLine: false,
         renderWhitespace: 'selection',
@@ -452,14 +462,25 @@ export function createEditorGroup(
     const metricLens = installMetricLens(FILE_SCHEME, {
         isStale: (model) => [...docs.values()].some((doc) => doc.model === model && isDirty(doc)),
         showProblems: (path, name) => callbacks.showFunctionProblems?.(path, name),
+        ...(callbacks.askAgent ? { askAgent: callbacks.askAgent.ask } : {}),
     });
     // #175: change markers against HEAD and the cursor line's blame.
     const gitDecorations = callbacks.git ? installGitDecorations(callbacks.git) : null;
     // #180: breakpoints and the paused line.
     const debugDecorations = callbacks.debug ? installDebugDecorations(callbacks.debug) : null;
     // #398: the analyses of the editor's context menu, on the file of the folder it shows.
+    const askAgent = callbacks.askAgent;
     const analysisMenu = callbacks.analysis ? installAnalysisEditorMenu({
         ...callbacks.analysis,
+        ...(askAgent ? {
+            askAgent: {
+                hasFunction: (path: string, line: number) => askAgent.functionAt(path, line) !== null,
+                ask: (path: string, line: number, intent: HotspotIntent) => {
+                    const fn = askAgent.functionAt(path, line);
+                    if (fn) { askAgent.ask(path, fn, intent); }
+                },
+            },
+        } : {}),
         pathOf: (uri) => {
             const key = uri.toString();
             return uri.scheme === FILE_SCHEME ? [...docs.values()].find((doc) => doc.model.uri.toString() === key)?.path ?? null : null;
@@ -628,6 +649,8 @@ export function createEditorGroup(
             }
         } else if (group.editor.getModel() !== tab.doc.model) {
             group.editor.setModel(tab.doc.model);
+            startupMarkOnce('editor-model-set');
+            startupMarkFrame('editor-model-set');
             if (tab.viewState) {
                 group.editor.restoreViewState(tab.viewState);
             }
@@ -663,6 +686,7 @@ export function createEditorGroup(
     function createDoc(content: Extract<FileContent, { kind: 'text' }>): Doc {
         const uri = monaco.Uri.from({ scheme: FILE_SCHEME, path: `/${content.path}` });
         const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(content.text, undefined, uri);
+        startupMarkOnce('editor-model-created');
         const doc: Doc = {
             path: content.path, model, savedVersion: model.getAlternativeVersionId(), mtimeMs: content.mtimeMs,
             diskState: 'same', bom: content.text.startsWith(BOM), config: {}, autoSaveTimer: undefined, saving: false, lensStale: false,
@@ -853,9 +877,11 @@ export function createEditorGroup(
      * Closes `targets` (tabs of `group`) after one question about the unsaved
      * files that no other group still shows; false if the person said no. A
      * document goes when its last tab does; an emptied second group goes too,
-     * unless `collapse` is false (a rename reopens its tabs).
+     * unless `collapse` is false (a rename reopens its tabs). The question is
+     * asked natively and answered later (#554): then this returns false and the
+     * tabs close on a Yes, `answered` marking that second call.
      */
-    function closeTabs(group: Group, targets: readonly Tab[], ask = true, collapse = true): boolean {
+    function closeTabs(group: Group, targets: readonly Tab[], ask = true, collapse = true, answered = false): boolean {
         if (targets.length === 0) {
             return true;
         }
@@ -865,8 +891,14 @@ export function createEditorGroup(
         if (ask && targets.some((tab) => tab.view?.canClose?.() === false)) {
             return false;
         }
-        const question = ask ? discardQuestion(targets.map((tab) => tab.doc.path), new Set(leaving.filter((tab) => isDirty(tab.doc)).map((tab) => tab.doc.path))) : null;
-        if (question !== null && !window.confirm(question)) {
+        const question = ask && !answered ? discardQuestion(targets.map((tab) => tab.doc.path), new Set(leaving.filter((tab) => isDirty(tab.doc)).map((tab) => tab.doc.path))) : null;
+        if (question !== null) {
+            // #554: the answer comes later; the tabs close then, if they are all still open.
+            void askConfirm(question).then((yes) => {
+                if (yes && targets.every((tab) => group.tabs.get(tab.doc.path) === tab)) {
+                    closeTabs(group, targets, true, collapse, true);
+                }
+            });
             return false;
         }
         const order = ordered(group);
@@ -1024,7 +1056,7 @@ export function createEditorGroup(
                     callbacks.onStatus(`${doc.path} changed on disk, so it was not auto-saved. Save it to choose.`);
                     return false;
                 }
-                if (!window.confirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
+                if (!await askConfirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
                     callbacks.onStatus(`${doc.path} was not saved: it changed on disk.`);
                     return false;
                 }
@@ -1139,7 +1171,15 @@ export function createEditorGroup(
         const customHost = el('div', { className: 'editor-custom-host', attrs: { 'data-testid': 'editor-custom-host', hidden: '' } });
         const titleActions = el('div', { className: 'editor-title-actions', attrs: { 'data-testid': 'editor-title-actions', hidden: '' } });
         const root = el('div', { className: 'editor-group', attrs: { 'data-testid': 'editor-group' } }, [strip, titleActions, host, customHost, placeholder]);
+        startupMarkOnce('editor-widget-create');
         const editor = monaco.editor.create(host, { ...editorOptions, model: null });
+        startupMarkOnce('editor-widget-created');
+        // #499: the first layout and the first line drawn, against the marks around them.
+        const firstLayout = editor.onDidLayoutChange(() => {
+            startupMarkOnce('editor-first-layout');
+            firstLayout.dispose();
+        });
+        watchFirstViewLine(host);
         const sceneShown = editor.createContextKey<boolean>('codexrSceneShown', sceneIsShown);
         const group: Group = { root, strip, host, placeholder, customHost, titleActions, editor, sceneShown, tabs: new Map(), active: null, disposables: [] };
         const ifCurrent = (listener: () => void) => () => { if (current === group) { listener(); } };
@@ -1432,7 +1472,7 @@ export function createEditorGroup(
 
     /** #253: the view of a Markdown preview tab: the open file's live text, else the file on disk. */
     function markdownPreviewTab(path: string, context: CustomEditorContext): CustomEditorView {
-        const view = createMarkdownPreview({
+        const view = lazyMarkdownPreview({
             readImage: (image) => api.readImage(image),
             openExternalLink: (url) => api.openExternalLink(url),
             openFile: (target) => void openIn(current, target),
@@ -1465,7 +1505,10 @@ export function createEditorGroup(
         };
         void follow();
         return {
-            element: view.element,
+            // #518: a getter, the preview's module loads on first use (lazyMarkdownPreview.ts).
+            get element() {
+                return view.element;
+            },
             onShow: () => void follow(),
             fileChanged: () => { if (!subscription) { void follow(); } },
             dispose: () => {
@@ -1482,7 +1525,7 @@ export function createEditorGroup(
             return false;
         }
         if (!preview) {
-            preview = createMarkdownPreview({
+            preview = lazyMarkdownPreview({
                 readImage: (path) => api.readImage(path),
                 openExternalLink: (url) => api.openExternalLink(url),
                 openFile: (path) => void openIn(current, path),
@@ -1863,6 +1906,8 @@ export function createEditorGroup(
                 bracketPairColorization: { enabled: settingOf<boolean>(snapshot, 'editor.bracketPairColorization.enabled') },
                 cursorBlinking: settingOf<'blink' | 'smooth' | 'phase' | 'expand' | 'solid'>(snapshot, 'editor.cursorBlinking'),
                 smoothScrolling: settingOf<boolean>(snapshot, 'editor.smoothScrolling'),
+                // #535 (O32): editor.accessibilitySupport.
+                accessibilitySupport: accessibilityModes(settingOf<string>(snapshot, ACCESSIBILITY_SUPPORT_SETTING)).monaco,
             } as monaco.editor.IEditorOptions;
             editorOptions = { ...editorOptions, ...options };
             for (const group of groups) {
@@ -1928,8 +1973,10 @@ export function createEditorGroup(
         setExecutionPoint(point): void {
             debugDecorations?.setExecutionPoint(point);
         },
-        setFunctionMetrics(metricFiles: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean): void {
-            metricLens.update(metricFiles, thresholds, enabled);
+        setFunctionMetrics(metricFiles: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean, turn?: readonly FunctionDelta[]): void {
+            metricLens.update(metricFiles, thresholds, enabled, turn);
+            // #514: the "Ask agent" entry of the context menu follows the measured functions.
+            analysisMenu?.refresh();
         },
         setMetricProblems(problems: readonly Problem[]): void {
             const next = new Map<string, Problem[]>();
@@ -2146,4 +2193,20 @@ export function createEditorGroup(
             await Promise.all([...docs.values()].filter((doc) => watchedPaths(doc).some((path) => changed.has(path))).map(followDisk));
         },
     };
+}
+
+/** #499: marks the first line Monaco draws (`editor-first-view-line`): what the benchmark's editor step waits for. */
+let viewLineWatched = false;
+function watchFirstViewLine(host: HTMLElement): void {
+    if (viewLineWatched || typeof MutationObserver === 'undefined') {
+        return;
+    }
+    viewLineWatched = true;
+    const observer = new MutationObserver(() => {
+        if (host.querySelector('.view-line')) {
+            startupMarkOnce('editor-first-view-line');
+            observer.disconnect();
+        }
+    });
+    observer.observe(host, { childList: true, subtree: true });
 }

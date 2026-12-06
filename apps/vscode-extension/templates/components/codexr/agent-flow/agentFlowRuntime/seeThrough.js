@@ -42,6 +42,29 @@
     return result;
   }
 
+  /**
+   * The buildings whose legend is open (pinned first, then the hovered one):
+   * they stay in sight like the agent's work (docs/agent-flow/legends.md).
+   */
+  function legendFocusFiles(v) {
+    var result = [];
+    [v.pin ? v.pin.file : -1, v.hoverFile].forEach(function (fileIndex) {
+      if (!Number.isInteger(fileIndex) || fileIndex < 0 || result.indexOf(fileIndex) >= 0) { return; }
+      if (v.cityState?.files?.[fileIndex]?.deleted) { return; }
+      result.push(fileIndex);
+    });
+    return result;
+  }
+
+  /** Legend buildings first, then the agent's, without repeats, within the cap. */
+  function mergeFocus(first, rest) {
+    var result = first.slice(0, SEE_THROUGH.focusCap);
+    rest.forEach(function (fileIndex) {
+      if (result.length < SEE_THROUGH.focusCap && result.indexOf(fileIndex) < 0) { result.push(fileIndex); }
+    });
+    return result;
+  }
+
   /** Slab test: does the segment a -> b cross the axis-aligned box? */
   function segmentHitsBox(a, b, box) {
     var t0 = 0;
@@ -132,12 +155,17 @@
   function tickSeeThrough(v, timeMs, camera) {
     var st = v.seeThrough || (v.seeThrough = { at: -Infinity, eye: null, key: '', faded: {} });
     var enabled = !!state.toggles.seeThrough;
-    var focus = enabled && v.cityState ? focusFilesOf(v.cityState, v.workerInfo) : [];
+    var focus = enabled && v.cityState ? mergeFocus(legendFocusFiles(v), focusFilesOf(v.cityState, v.workerInfo)) : [];
     var key = focusKey(focus);
     var eye = focus.length ? eyeInCity(v, camera) : null;
     var moved = !!eye && (!st.eye || Math.hypot(eye.x - st.eye.x, eye.y - st.eye.y, eye.z - st.eye.z) > SEE_THROUGH.eyeEpsilon);
     var due = timeMs - st.at >= SEE_THROUGH.intervalMs;
-    if (key === st.key && !(due && (moved || v.city.isAnimating()))) { return; }
+    var animating = v.city.isAnimating();
+    // Heights that just stopped moving get one last pass, so what is faded
+    // matches the final city and not a frame of its growth.
+    var settled = !!st.animating && !animating;
+    st.animating = animating;
+    if (key === st.key && !settled && !(due && (moved || animating))) { return; }
     st.at = timeMs;
     st.key = key;
     st.eye = eye;

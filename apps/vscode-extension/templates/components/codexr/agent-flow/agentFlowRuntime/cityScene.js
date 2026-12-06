@@ -30,6 +30,25 @@
     return resource;
   }
 
+  /**
+   * Disposes what an object owns (geometries and materials not marked shared)
+   * and drops them from its owner's tracked list: an object rebuilt on every
+   * refresh (workers, hangar, floors, timeline) must not leak a copy each time (#465).
+   */
+  function releaseObject(owner, object) {
+    if (!object) { return; }
+    var gone = new Set();
+    object.traverse?.(function (node) {
+      (Array.isArray(node.material) ? node.material : [node.material]).forEach(function (material) {
+        if (material && !material.userData?.shared) { gone.add(material); }
+      });
+      // A Sprite shares one geometry with every other sprite in three: never dispose it.
+      if (node.geometry && !node.isSprite && !node.geometry.userData?.shared) { gone.add(node.geometry); }
+    });
+    gone.forEach(function (resource) { try { resource.dispose?.(); } catch { /* already gone */ } });
+    if (owner?.disposables) { owner.disposables = owner.disposables.filter(function (resource) { return !gone.has(resource); }); }
+  }
+
   function disposeTracked(owner) {
     (owner?.disposables || []).forEach(function (resource) {
       try { resource.dispose?.(); } catch { /* already gone */ }
@@ -124,13 +143,18 @@
         c.baseY[index] = (c.outside[index] ? 1 : containingDepth(file, c.districts)) * PLATE_STEP;
       }
     });
+    c.zero = new T.Matrix4().makeScale(0.00001, 0.00001, 0.00001);
+    // An InstancedMesh starts every instance at the identity matrix: a 1 m box at
+    // the city's origin. A file with no height at the opened step (deleted by the
+    // session, or not created yet) is never written by setBuildingHeight, so it
+    // would stand there as a huge block. Every building starts hidden instead.
+    for (var b = 0; b < count; b += 1) { mesh.setMatrixAt(b, c.zero); }
     if (!c.files.length) { mesh.count = 0; }
     c.buildings = mesh;
     // Roof tints: a thin cap per building, hidden (zero scale) until tinted.
     var roofs = new T.InstancedMesh(track(c, new T.BoxGeometry(1, 1, 1)), track(c, new T.MeshBasicMaterial({ color: '#ffffff' })), count);
     roofs.name = 'agentFlowRoofs';
     roofs.instanceMatrix.setUsage?.(T.DynamicDrawUsage);
-    c.zero = new T.Matrix4().makeScale(0.00001, 0.00001, 0.00001);
     for (var i = 0; i < count; i += 1) { roofs.setMatrixAt(i, c.zero); roofs.setColorAt(i, c.color.set('#ffffff')); }
     c.group.add(roofs);
     c.roofs = roofs;
@@ -161,9 +185,10 @@
       c.matrix.scale(c.scratch.set(w * k, height, d * k));
       c.matrix.setPosition(file.x + Math.sin(sink.t * 60) * 0.004 * (1 - sink.t), c.baseY[index], file.z);
     } else {
-      // A building with function floors is drawn by its floors (cityFloors.js); its own block hides,
-      // unless it is faded: then the see-through ghost shows its whole volume.
-      var solid = shown && (!hasFloors(c, index) || c.fade[index] < FADE_OPAQUE);
+      // A building with function floors is drawn by its floors (cityFloors.js); its own block hides.
+      // A ghosted one is drawn whole by the ghost layer, floors or not.
+      var ghosted = c.fade[index] < FADE_OPAQUE;
+      var solid = shown && (ghosted || !drawnByFloors(c, index));
       c.matrix.makeScale(solid ? w : 0.00001, solid ? height : 0.00001, solid ? d : 0.00001);
       c.matrix.setPosition(file.x, c.baseY[index], file.z);
     }
@@ -756,6 +781,8 @@
     },
     /** Pushes pending colour and matrix writes to the GPU. */
     flush: function (c) {
+      writeDirtyFloorFiles(c);
+      c.buildingsMoved = false;
       markBuildingsDirty(c);
       if (c.colorsDirty && c.buildings.instanceColor) { c.buildings.instanceColor.needsUpdate = true; }
       if (c.colorsDirty && c.ghosts.instanceColor) { c.ghosts.instanceColor.needsUpdate = true; }
@@ -780,6 +807,8 @@
     return bound;
   }
 
+  var AFRAME_LIFECYCLE = ['init', 'update', 'remove', 'tick', 'tock', 'play', 'pause'];
+
   function registerCityComponent() {
     var aframe = root.AFRAME;
     if (!aframe?.registerComponent || aframe.components?.[CITY_COMPONENT]) { return; }
@@ -789,7 +818,13 @@
         if (!c) { return; }
         var api = c.api || (c.api = bindCityApi(c));
         var component = this;
-        Object.keys(api).forEach(function (name) { component[name] = api[name]; });
+        // A-Frame calls a component's tick(time, delta) every frame: copying the
+        // city's tick(dt, time) there fed it the clock as dt, finishing every
+        // tween (heights, fades, floors) on the next frame. The view drives the
+        // city's tick, so lifecycle names stay A-Frame's.
+        Object.keys(api).forEach(function (name) {
+          if (AFRAME_LIFECYCLE.indexOf(name) === -1) { component[name] = api[name]; }
+        });
       },
       remove: function () {
         if (this.el.codexrCity && !this.el.codexrCity.external) { cityApi.dispose(this.el.codexrCity); }

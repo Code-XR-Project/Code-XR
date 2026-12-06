@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 import { copyText } from '../dom.ts';
 import { FIND_HIGHLIGHT_LIMIT, type TerminalFindOptions } from './terminalFind.ts';
 import { findFileLinks, readLogicalLine, type TerminalLinkContext } from './terminalLinks.ts';
+import { createCursorBlinker } from './cursorBlink.ts';
 
 /**
  * One xterm.js terminal (#137), loaded with the panel in its own chunk. It
@@ -25,8 +26,12 @@ export interface XtermView {
     focus(): void;
     /** #18: the terminal.integrated.fontSize setting. */
     setFontSize(size: number): void;
+    /** #535 (O32): xterm's screen-reader mode (editor.accessibilitySupport "on"). */
+    setScreenReaderMode(on: boolean): void;
     /** The selected text, or '' (#286: the find widget starts from it). */
     selection(): string;
+    /** #522: the last `maxLines` lines of the scrollback as text (for `@terminal`). */
+    recentText(maxLines: number): string;
     /**
      * #286: finds `term` in the scrollback and selects the next (or previous)
      * match; `incremental` keeps the current match while it still matches
@@ -52,6 +57,8 @@ export interface XtermLinkHooks {
 export interface XtermOptions {
     readonly platform: string;
     readonly fontSize?: number;
+    /** #535 (O32): start in xterm's screen-reader mode. */
+    readonly screenReaderMode?: boolean;
     onInput(data: string): void;
     /** #286: the find widget's "n of m"; `index` is -1 when no match is selected. */
     onFindResults?(index: number, count: number): void;
@@ -103,6 +110,7 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
         theme: theme(),
         fontFamily: "Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace",
         fontSize: options.fontSize ?? 13,
+        screenReaderMode: options.screenReaderMode ?? false,
         cursorBlink: true,
         scrollback: 5000,
         // #286: the search addon counts matches through decorations, a "proposed" (not yet
@@ -209,8 +217,40 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
     });
     term.onData((data) => options.onInput(data));
 
+    // The cursor blink, from a timer rather than xterm's CSS animation (cursorBlink.ts).
+    const cursorColor = (): void => { container.style.setProperty('--terminal-cursor', term.options.theme?.cursor ?? ''); };
+    cursorColor();
+    const blinker = createCursorBlinker((visible) => {
+        if (visible) {
+            delete container.dataset['cursorPhase'];
+        } else {
+            container.dataset['cursorPhase'] = 'off';
+        }
+    }, { setInterval: (callback, ms) => window.setInterval(callback, ms), clearInterval: (handle) => window.clearInterval(handle as number) });
+    const focused = (): boolean => !document.hidden && term.textarea !== undefined && document.activeElement === term.textarea;
+    const syncBlink = (): void => {
+        if (focused()) {
+            blinker.restart();
+        } else {
+            blinker.stop();
+        }
+    };
+    term.textarea?.addEventListener('focus', syncBlink);
+    term.textarea?.addEventListener('blur', syncBlink);
+    document.addEventListener('visibilitychange', syncBlink);
+    // A redrawn cursor row is a new cursor element: the CSS animation restarted visible there.
+    term.onRender(({ start, end }) => {
+        const row = term.buffer.active.cursorY;
+        if (blinker.running && row >= start && row <= end) {
+            blinker.restart();
+        }
+    });
+
     const scheme = window.matchMedia('(prefers-color-scheme: light)');
-    const onScheme = (): void => { term.options.theme = theme(); };
+    const onScheme = (): void => {
+        term.options.theme = theme();
+        cursorColor();
+    };
     scheme.addEventListener('change', onScheme);
     let disposed = false;
 
@@ -219,8 +259,30 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
         setFontSize(size: number): void {
             term.options.fontSize = size;
         },
+        setScreenReaderMode(on: boolean): void {
+            if (term.options.screenReaderMode !== on) {
+                term.options.screenReaderMode = on;
+            }
+        },
         get rows() { return term.rows; },
         selection: () => term.getSelection(),
+        recentText(maxLines: number): string {
+            const buffer = term.buffer.active;
+            const lines: string[] = [];
+            for (let row = Math.max(0, buffer.length - maxLines); row < buffer.length; row += 1) {
+                const line = buffer.getLine(row);
+                if (!line) {
+                    continue;
+                }
+                const text = line.translateToString(true);
+                if (line.isWrapped && lines.length > 0) {
+                    lines[lines.length - 1] += text;
+                } else {
+                    lines.push(text);
+                }
+            }
+            return lines.join('\n');
+        },
         find(text, findOptions, direction, incremental = false): void {
             if (disposed) {
                 return;
@@ -252,6 +314,8 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
         dispose(): void {
             disposed = true;
             scheme.removeEventListener('change', onScheme);
+            blinker.stop();
+            document.removeEventListener('visibilitychange', syncBlink);
             term.dispose();
         },
     };

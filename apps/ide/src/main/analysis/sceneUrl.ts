@@ -2,7 +2,7 @@ import type { SceneBounds } from '../../shared/api.ts';
 
 /**
  * Pure checks for the analysis scene view (#16): which URLs it may show and
- * which bounds the renderer may ask for. Kept free of Electron so they are
+ * which bounds the renderer may ask for. Kept free of the host so they are
  * unit-tested.
  */
 

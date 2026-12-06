@@ -12,10 +12,28 @@ import type { TerminalSnapshot } from './acpMapping.ts';
  * and listeners for the chat. The command line comes from the agent, so it
  * runs through a shell; the folder is the project unless the agent names a
  * folder inside it.
+ *
+ * O22 (#524): on Unix each command is its own process group; stopping one
+ * sends the group SIGTERM, then SIGKILL after `KILL_GRACE_MS`. Every command
+ * is also reported to the Rust core (`AgentProcessRegistry`), which kills
+ * what is still running if this Node process dies or the app exits (on
+ * Windows the core puts the command in a kill-on-close Job Object).
  */
 
 export const DEFAULT_OUTPUT_LIMIT = 1_000_000;
 export const MAX_TERMINALS_PER_SESSION = 32;
+/** How long a stopped command's process group has to end on SIGTERM before it gets SIGKILL. */
+export const KILL_GRACE_MS = 2000;
+
+/**
+ * O22 (#524): where agent commands are reported, so they die with the app
+ * even when this process cannot stop them (a crash). `pid` is the shell's,
+ * which on Unix is also the process group's id.
+ */
+export interface AgentProcessRegistry {
+    track(pid: number): void;
+    untrack(pid: number): void;
+}
 
 export interface TerminalEvents {
     /** New output (already appended to the terminal's buffer), or the exit with an empty chunk. */
@@ -28,6 +46,8 @@ interface Running {
     truncated: boolean;
     readonly limit: number;
     exit: { exitCode: number | null; signal: string | null } | null;
+    /** O22 (#524): whether the core still holds its pid (reported once each way). */
+    tracked: boolean;
     readonly exited: Promise<void>;
 }
 
@@ -64,13 +84,21 @@ export class AgentTerminals {
     private readonly env: Readonly<Record<string, string>>;
     private readonly events: TerminalEvents;
     private readonly isInside: (root: string, candidate: string) => boolean;
+    private readonly processes: AgentProcessRegistry | undefined;
     private nextId = 1;
 
-    constructor(options: { readonly root: string; readonly env: Readonly<Record<string, string>>; readonly events: TerminalEvents; readonly isInside: (root: string, candidate: string) => boolean }) {
+    constructor(options: {
+        readonly root: string;
+        readonly env: Readonly<Record<string, string>>;
+        readonly events: TerminalEvents;
+        readonly isInside: (root: string, candidate: string) => boolean;
+        readonly processes?: AgentProcessRegistry;
+    }) {
         this.root = options.root;
         this.env = options.env;
         this.events = options.events;
         this.isInside = options.isInside;
+        this.processes = options.processes;
     }
 
     create(params: CreateTerminalRequest): string {
@@ -99,11 +127,15 @@ export class AgentTerminals {
             detached: process.platform !== 'win32',
         });
         const id = `term-${this.nextId++}`;
+        const pid = child.pid;
+        if (pid !== undefined) {
+            this.processes?.track(pid);
+        }
         let markExited: () => void = () => undefined;
         const exited = new Promise<void>((resolve) => {
             markExited = resolve;
         });
-        const running: Running = { child, output: '', truncated: false, limit, exit: null, exited };
+        const running: Running = { child, output: '', truncated: false, limit, exit: null, exited, tracked: pid !== undefined };
         this.terminals.set(id, running);
         const append = (chunk: string): void => {
             const kept = keepTail(running.output + chunk, running.limit);
@@ -120,6 +152,10 @@ export class AgentTerminals {
                 return;
             }
             running.exit = { exitCode, signal };
+            // The shell ended; what it put in the background (same group) stays tracked until it is stopped.
+            if (pid !== undefined && (process.platform === 'win32' || !groupAlive(pid))) {
+                this.untrack(running);
+            }
             this.events.onOutput(id, '', exitCode ?? (signal ? 1 : null), running.truncated);
             markExited();
         };
@@ -161,26 +197,57 @@ export class AgentTerminals {
     }
 
     kill(terminalId: string): void {
-        const running = this.get(terminalId);
-        if (!running.exit) {
-            killTree(running.child);
-        }
+        void this.stop(this.get(terminalId));
     }
 
-    release(terminalId: string): void {
+    /** Stops the command (and its process group) and forgets the terminal; resolves once the group is gone. */
+    release(terminalId: string): Promise<void> {
         const running = this.terminals.get(terminalId);
         if (!running) {
-            return;
-        }
-        if (!running.exit) {
-            killTree(running.child);
+            return Promise.resolve();
         }
         this.terminals.delete(terminalId);
+        return this.stop(running);
     }
 
-    disposeAll(): void {
-        for (const id of [...this.terminals.keys()]) {
-            this.release(id);
+    /** Releases every terminal; resolves once their process groups are gone (within about `KILL_GRACE_MS`). */
+    async disposeAll(): Promise<void> {
+        await Promise.all([...this.terminals.keys()].map((id) => this.release(id)));
+    }
+
+    /** SIGTERM to the group, SIGKILL to what is left after the grace period (Unix); `taskkill /t /f` on Windows. */
+    private async stop(running: Running): Promise<void> {
+        const pid = running.child.pid;
+        if (process.platform === 'win32' || pid === undefined) {
+            if (!running.exit) {
+                killTree(running.child);
+            }
+            this.untrack(running);
+            return;
+        }
+        if (running.exit && !running.tracked) {
+            // Ended with nothing left in its group: never signal a group id the system may have reused.
+            return;
+        }
+        // The shell may be gone while its group lives on (a command it put in the background).
+        signalGroup(pid, 'SIGTERM');
+        const deadline = Date.now() + KILL_GRACE_MS;
+        while (groupAlive(pid) && Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (groupAlive(pid)) {
+            signalGroup(pid, 'SIGKILL');
+            // A killed shell lingers as a zombie (still in its group) until Node reaps it.
+            await Promise.race([running.exited, new Promise((resolve) => setTimeout(resolve, 1000))]);
+        }
+        this.untrack(running);
+    }
+
+    private untrack(running: Running): void {
+        const pid = running.child.pid;
+        if (running.tracked && pid !== undefined) {
+            running.tracked = false;
+            this.processes?.untrack(pid);
         }
     }
 
@@ -190,6 +257,25 @@ export class AgentTerminals {
             throw new Error(`Unknown terminal ${terminalId}.`);
         }
         return running;
+    }
+}
+
+/** Whether a process of the group `pgid` still runs (Unix). */
+function groupAlive(pgid: number): boolean {
+    try {
+        process.kill(-pgid, 0);
+        return true;
+    } catch (error) {
+        // EPERM: the group exists but may not be signalled: it is alive.
+        return (error as NodeJS.ErrnoException).code === 'EPERM';
+    }
+}
+
+function signalGroup(pgid: number, signal: NodeJS.Signals): void {
+    try {
+        process.kill(-pgid, signal);
+    } catch {
+        // Already gone.
     }
 }
 
@@ -211,8 +297,7 @@ function killTree(child: ChildProcess): void {
 /**
  * The line a terminal login runs in the person's default shell: the agent's
  * login command with each argument quoted for that shell, preceded by the
- * variables the shell does not already have (`ELECTRON_RUN_AS_NODE` for an
- * agent the IDE runs with its own Node, a login method's own variables).
+ * variables the shell does not already have (a login method's own variables).
  */
 export function loginCommandLine(shell: 'posix' | 'cmd' | 'powershell', quoted: string, env: Readonly<Record<string, string>>, shellEnv: Readonly<Record<string, string | undefined>>): string {
     const extra = Object.entries(env).filter(([key, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && shellEnv[key] !== value);

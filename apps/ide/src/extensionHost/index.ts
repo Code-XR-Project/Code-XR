@@ -6,7 +6,7 @@ import { ExtensionHost } from './host.ts';
 
 /**
  * Entry point of the extension host process (#259). The main process forks
- * it with Electron's own Node (`ELECTRON_RUN_AS_NODE`) and talks to it over
+ * it with the IDE's own Node (the sidecar's) and talks to it over
  * the IPC channel Node sets up for a forked child. Without that channel (run
  * by hand) there is nothing to do.
  */

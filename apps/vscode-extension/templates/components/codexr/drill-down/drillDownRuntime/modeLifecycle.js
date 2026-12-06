@@ -219,6 +219,7 @@
       namespaceNodes: namespaceNodes,
       chartMetrics: chartMetrics,
       syncBabiaLegends: syncBabiaLegends,
+      dropBabiaPins: dropBabiaPins,
       handleSceneHover: handleSceneHover,
       handleSceneLeave: handleSceneLeave,
       cardLayout: cardLayout,

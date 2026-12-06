@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow } from '../host/desktop.ts';
 import { listActiveAnalyses } from '@codexr/core/analysis/session/activeAnalyses';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';

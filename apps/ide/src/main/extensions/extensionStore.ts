@@ -12,7 +12,7 @@ import { extractVsix, readVsixManifest } from './vsix.ts';
  * That file lives in the IDE's user-data folder, never in a project, so a
  * folder cannot enable an extension by itself (#263).
  *
- * No Electron import: unit-tested in Node against a temporary folder.
+ * No host import: unit-tested in Node against a temporary folder.
  */
 
 export interface InstalledRecord {

@@ -58,6 +58,22 @@ export function clampSideBar(width: number, viewport: Viewport): number {
     return clamp(width, LIMITS.sideBarMin, viewport.width * LIMITS.sideBarMaxRatio);
 }
 
+/** styles.css hides the side bar in windows this narrow or narrower (`@media (max-width: 720px)`). */
+export const NARROW_WINDOW_MAX_WIDTH = 720;
+
+/**
+ * O30 (#533): the width the side bar takes on screen, from the layout's own state rather than a
+ * measurement (a `getBoundingClientRect` while the workbench is built forces its first layout
+ * there and then, which on macOS's JavaScriptCore start-up is time the shell waits): hidden,
+ * zen mode or a narrow window (styles.css) take none.
+ */
+export function sideBarShownWidth(layout: SavedLayout, state: { readonly zen: boolean; readonly hidden: boolean }, viewport: Viewport): number {
+    if (!layout.sideBarVisible || state.zen || state.hidden || viewport.width <= NARROW_WINDOW_MAX_WIDTH) {
+        return 0;
+    }
+    return clampSideBar(layout.sideBarWidth, viewport);
+}
+
 /** The panel's height in this window: it leaves room for the editor row and the status bar. */
 export function clampPanel(height: number, viewport: Viewport): number {
     const max = Math.min(viewport.height * LIMITS.panelMaxRatio, viewport.height - STATUS_BAR_HEIGHT - LIMITS.editorMinHeight);

@@ -1,7 +1,6 @@
 import type { CodeXRApi, SceneInfo } from '../shared/api.ts';
 import { el } from './dom.ts';
-import { ipcErrorMessage } from './sceneHeaderModel.ts';
-import { qrDrawing } from '@codexr/core/xr/headsetQr';
+import { enterXrNote, enterXrState, ipcErrorMessage } from './sceneHeaderModel.ts';
 
 /**
  * #19: the scene header's XR row. *Enter XR* starts an immersive session on
@@ -23,29 +22,6 @@ export interface SceneXrControls {
     show(scene: SceneInfo): void;
     /** The scene's sharing state changed: an open headset panel re-reads its address. */
     shareChanged(): void;
-}
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-/** The QR code of `text`, black on white whatever the theme (a camera reads it). #399: the Scene section draws one too. */
-export function qrSvg(text: string, testId = 'scene-headset-qr'): SVGSVGElement {
-    const drawing = qrDrawing(text);
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${drawing.size} ${drawing.size}`);
-    svg.setAttribute('class', 'scene-qr');
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `QR code of ${text}`);
-    svg.setAttribute('data-testid', testId);
-    svg.setAttribute('shape-rendering', 'crispEdges');
-    const background = document.createElementNS(SVG_NS, 'rect');
-    background.setAttribute('width', String(drawing.size));
-    background.setAttribute('height', String(drawing.size));
-    background.setAttribute('fill', '#fff');
-    const modules = document.createElementNS(SVG_NS, 'path');
-    modules.setAttribute('d', drawing.path);
-    modules.setAttribute('fill', '#000');
-    svg.append(background, modules);
-    return svg;
 }
 
 export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { onError(message: string): void; relayout(): void }): SceneXrControls {
@@ -76,7 +52,8 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
             return;
         }
         const asked = ++generation;
-        api.headsetLink().then((link) => {
+        // #518: the QR encoder loads with the first headset panel, not with the page.
+        Promise.all([api.headsetLink(), import('./sceneQr.ts')]).then(([link, { qrSvg }]) => {
             if (asked !== generation) {
                 return;
             }
@@ -97,7 +74,7 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
         say('');
         enter.disabled = true;
         api.enterXr().then((result) => {
-            say(result.ok ? '' : result.message);
+            say(enterXrNote(result));
         }, (reason: unknown) => say(ipcErrorMessage(reason))).finally(() => {
             enter.disabled = false;
         });
@@ -120,9 +97,10 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
             const sceneChanged = scene?.url !== next.url;
             scene = next;
             // A LivePanel is a 2D page: nothing to enter, but it opens in a browser or on a headset all the same.
-            enter.hidden = next.kind.startsWith('livepanel');
+            const xr = enterXrState(next);
+            enter.hidden = !xr.visible;
             if (sceneChanged) {
-                say('');
+                say(xr.note);
                 drawHeadset();
             }
         },

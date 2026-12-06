@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { followRefreshes, refreshState, waitUntilSettled, type RefreshPort, type RefreshView } from '../src/main/analysis/sceneRefresh.ts';
+import { followRefreshes, followRefreshStatus, loadWithin, refreshState, refreshStatus, waitUntilSettled, type RefreshPort, type RefreshView } from '../src/main/analysis/sceneRefresh.ts';
 
 /** AF8/AF9: reading the core's refresh coordinator for an open scene. */
 
@@ -70,5 +70,31 @@ describe('scene refresh state', () => {
         stop();
         port.set(view({ modeRevision: { single: 7 } }));
         assert.deepEqual(seen, [4, 6]);
+    });
+});
+
+describe('scene refresh status for the header (O10, #512)', () => {
+    it('reports the opening status, then only changes of revision, state or mode', () => {
+        const port = fakePort(view());
+        const seen: string[] = [];
+        const stop = followRefreshStatus(port, (status, previous) => {
+            seen.push(`${previous ? 'change' : 'open'} ${status.revision} ${status.refresh} ${status.mode}`);
+        });
+        port.set(view({ sourceRevision: 1, status: 'updating' }));
+        port.set(view({ sourceRevision: 1, status: 'updating' }));
+        port.set(view({ sourceRevision: 1, appliedRevision: { single: 1 }, modeRevision: { single: 1 } }));
+        port.set(view({ mode: 'dependency-graph', sourceRevision: 1, appliedRevision: { single: 1 }, modeRevision: { single: 1 } }));
+        stop();
+        port.set(view({ sourceRevision: 5, status: 'updating' }));
+        assert.deepEqual(seen, ['open 0 settled single', 'change 0 pending single', 'change 1 settled single', 'change 1 paused dependency-graph']);
+        assert.equal(refreshStatus(view({ modeRevision: { single: 3 } })).revision, 3);
+    });
+});
+
+describe('scene load with a timeout (O10, #512)', () => {
+    it('says loaded, failed, or timeout when the load never finishes', async () => {
+        assert.equal(await loadWithin(Promise.resolve(), 1_000), 'loaded');
+        assert.equal(await loadWithin(Promise.reject(new Error('refused')), 1_000), 'failed');
+        assert.equal(await loadWithin(new Promise(() => undefined), 20), 'timeout');
     });
 });

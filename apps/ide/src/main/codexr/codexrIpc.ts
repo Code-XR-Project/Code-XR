@@ -1,4 +1,4 @@
-import { shell, type IpcMainInvokeEvent } from 'electron';
+import { shell, type IpcMainInvokeEvent } from '../host/desktop.ts';
 import { CODEXR_IPC_CHANNELS, parseAnalysisAction, parseParticipantRef, parseSceneMode, parseServerAction, parseSettingsPatch } from '../../shared/codexr.ts';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { AnalysesService } from './analysesService.ts';

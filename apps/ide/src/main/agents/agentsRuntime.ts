@@ -1,11 +1,11 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, type MessageBoxOptions } from '../host/desktop.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
 import { AgentChat } from './agentChat.ts';
 import { AgentProfiles } from './agentProfiles.ts';
 import { ChatSessions } from './chatSessions.ts';
-import { electronCipher } from './electronCipher.ts';
+import { safeStorageCipher } from './safeStorageCipher.ts';
 import { KeyVault } from './keyVault.ts';
 import { McpRegistry } from './mcp/mcpRegistry.ts';
 import { terminalEnvironment } from '../terminal/terminalService.ts';
@@ -34,7 +34,7 @@ export function startAgents(options: { readonly isSmoke: boolean; readonly comma
         ? path.join(os.tmpdir(), `codexr-ide-smoke-agents-${process.pid}`)
         : path.join(app.getPath('userData'), 'agents');
     const store = new JsonKeyValueStore(path.join(dir, 'providers.json'));
-    const vault = new KeyVault(path.join(dir, 'keys.json'), electronCipher());
+    const vault = new KeyVault(path.join(dir, 'keys.json'), safeStorageCipher());
     const providers = new ProviderRegistry(store, vault);
     const profiles = new AgentProfiles(new JsonKeyValueStore(path.join(dir, 'agents.json')));
     const sessions = new ChatSessions(path.join(dir, 'sessions'));
@@ -53,12 +53,11 @@ export function startAgents(options: { readonly isSmoke: boolean; readonly comma
 
 /** A native dialog, outside the renderer's reach: a local MCP server runs with the person's permissions. */
 async function confirmCommand(server: { readonly name: string; readonly commandLine: string }): Promise<boolean> {
-    const options: Electron.MessageBoxOptions = {
+    const options: MessageBoxOptions = {
         type: 'warning',
         buttons: ['Allow this command', 'Cancel'],
         defaultId: 1,
         cancelId: 1,
-        noLink: true,
         title: 'Add MCP server',
         message: `Run the MCP server "${server.name}"?`,
         detail: `Code-XR IDE will start this command on your computer, with your permissions, when an agent uses one of its tools (each call still asks first):\n\n${server.commandLine}\n\nOnly add servers you trust.`,

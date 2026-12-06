@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard } from 'electron';
+import { BrowserWindow, clipboard } from '../host/desktop.ts';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { COLLABORATION_AVATARS } from '@codexr/core/collaboration/collaborationProfile';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';

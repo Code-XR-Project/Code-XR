@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { MenuItemConstructorOptions } from 'electron';
+import type { MenuItemConstructorOptions } from '../src/main/host/desktop.ts';
 import {
     formatMessage, getLocale, isLocaleSetting, localeFromQuery, LOCALES, MESSAGE_CATALOGUES, placeholdersOf, resolveLocale, setLocale, supportedLocaleOf, t, translate, type MessageKey,
 } from '../src/shared/i18n/i18n.ts';
@@ -132,14 +132,14 @@ describe('Spanish surfaces', () => {
         for (const label of ['Abrir carpeta...', 'Guardar como...', 'Guardado automático', 'Revertir archivo', 'Cerrar carpeta', 'Configuración', 'Idioma de visualización', 'Paleta de comandos...', 'Buscar en archivos', 'Salir', 'Deshacer', 'Acercar', 'Minimizar']) {
             assert.ok(all.some((item) => item.label === label), label);
         }
-        // Every role item carries a Spanish label: Electron would draw it in English.
+        // Every role item carries a Spanish label: the core would draw it in English.
         assert.deepEqual(all.filter((item) => item.role && !item.label).map((item) => item.role), []);
         assert.ok(all.some((item) => item.id === 'workbench.configureDisplayLanguage'));
         const mac = items(build('darwin'));
         assert.ok(mac.some((item) => item.label === 'Voz'));
     });
 
-    it('leave the roles to Electron in English', () => {
+    it('leave the roles to the core in English', () => {
         const all = items(build('linux'));
         assert.equal(all.find((item) => item.role === 'undo')?.label, undefined);
         assert.ok(all.some((item) => item.label === 'Display Language'));

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainInvokeEvent, type WebContents } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import {
 import { isProviderKind, type DiagnosticsUpdate, type ProvideRequest, type ProviderRegistration, type WorkspaceEditData } from '../../shared/extensionLanguageProtocol.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, isWorkbenchActivationEvent, type ExtensionActivation, type ExtensionId } from '../../shared/extensions.ts';
 import { KeyVault } from '../agents/keyVault.ts';
-import { electronCipher } from '../agents/electronCipher.ts';
+import { safeStorageCipher } from '../agents/safeStorageCipher.ts';
 import { channelLog } from '../log.ts';
 import { serverEnvironment } from '../lsp/lspServers.ts';
 import { isOpenableExternalLink } from '../security.ts';
@@ -20,8 +20,8 @@ import { addFolderChangeListener, workspaceOrNull } from '../workspace/workspace
 import { matchGlob } from '../../extensionHost/glob.ts';
 import { parseViewRequest } from '../../shared/extensionViewsProtocol.ts';
 import { DocumentMirror, FolderPaths } from './documentMirror.ts';
-import { commandUriAllowed, parseWebviewHostEvent, parseWebviewWorkbenchEvent } from '../../shared/extensionWebviewProtocol.ts';
-import { webviewServer } from './webviewRegistry.ts';
+import { commandUriAllowed, parseWebviewHostEvent, parseWebviewWorkbenchEvent, webviewOrigin, type WebviewUiEvent } from '../../shared/extensionWebviewProtocol.ts';
+import { webviewOrigins, webviewServer } from './webviewRegistry.ts';
 import { inlineTreeIcons } from './viewIcons.ts';
 import { ExtensionSettingsStore } from './extensionSettings.ts';
 import type { ActivationSource, ExtensionsService } from './extensionsService.ts';
@@ -51,13 +51,13 @@ interface HostConnection {
 
 /**
  * The extension host of each window (#259, ADR 0002): a Node child process
- * running on Electron's own Node (`ELECTRON_RUN_AS_NODE`), started once the
+ * running on the IDE's own Node (the sidecar's), started once the
  * workbench says it is ready, restarted when the folder, the installed
  * extensions or the folder's trust change, and stopped with its window.
  *
  * It only runs the extensions this window may run (`ExtensionsService.mayRun`:
  * enabled, and trusted folder or Restricted Mode support, #263). The host
- * asks the main process for what only Electron can do (clipboard, dialogs,
+ * asks the main process for what only the desktop host can do (clipboard, dialogs,
  * secrets, settings) and for what the person has to see (forwarded to the
  * renderer as `extensionsHostUi`).
  */
@@ -85,7 +85,7 @@ export class ExtensionHostManager implements ActivationSource {
         this.isDevelopment = options.isDevelopment;
         const root = this.service.store.root;
         this.settingsStore = new ExtensionSettingsStore(path.join(root, 'settings.json'));
-        this.secrets = new KeyVault(path.join(root, 'secrets.json'), electronCipher());
+        this.secrets = new KeyVault(path.join(root, 'secrets.json'), safeStorageCipher());
         this.machineId = readOrCreateMachineId(path.join(root, 'machine-id'));
         this.service.setActivationSource(this);
         this.service.onDidChange(() => this.restartAll('the installed extensions changed'));
@@ -143,7 +143,7 @@ export class ExtensionHostManager implements ActivationSource {
         const child = fork(this.hostScript, [], {
             execPath: process.execPath,
             cwd: folder ?? app.getPath('home'),
-            env: serverEnvironment(process.env, { ELECTRON_RUN_AS_NODE: '1', CODEXR_EXTENSION_HOST: '1' }),
+            env: serverEnvironment(process.env, { CODEXR_EXTENSION_HOST: '1' }),
             stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
             serialization: 'advanced',
             ...(this.isDevelopment ? { execArgv: ['--enable-source-maps'] } : {}),
@@ -229,6 +229,7 @@ export class ExtensionHostManager implements ActivationSource {
                 version: app.getVersion(),
             },
             isDevelopment: this.isDevelopment,
+            webviewOrigins: webviewOrigins(),
             ...(folder ? this.mirror(contents).snapshot(new FolderPaths(folder)) : { documents: [], activeEditor: null }),
         };
     }
@@ -470,7 +471,7 @@ export class ExtensionHostManager implements ActivationSource {
                 // A modal message is a native dialog, as in VS Code: it must be answered before anything else.
                 const win = ownerWindow();
                 const buttons = [...request.items, 'Cancel'];
-                const options = { type: request.severity === 'info' ? 'info' as const : request.severity, message: request.message, ...(request.detail ? { detail: request.detail } : {}), buttons, cancelId: buttons.length - 1, defaultId: 0, noLink: true, title: request.extensionId };
+                const options = { type: request.severity === 'info' ? 'info' as const : request.severity, message: request.message, ...(request.detail ? { detail: request.detail } : {}), buttons, cancelId: buttons.length - 1, defaultId: 0, title: request.extensionId };
                 const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
                 return response < request.items.length ? response : null;
             }
@@ -523,7 +524,9 @@ export class ExtensionHostManager implements ActivationSource {
             } else if (webviewServer.options(owner, event.id) === null) {
                 return;
             }
-            this.sendUi(contents, { type: 'notify', notification: { kind: 'webview', event } });
+            // #484: the frame's origin depends on the shell (webviewRegistry.ts configureWebviewOrigins).
+            const uiEvent: WebviewUiEvent = event.kind === 'create' ? { ...event, origin: webviewOrigin(event.id, webviewOrigins()) } : event;
+            this.sendUi(contents, { type: 'notify', notification: { kind: 'webview', event: uiEvent } });
         });
         rpc.handle(MAIN_METHODS.uiNotify, (notification) => this.sendUi(contents, { type: 'notify', notification: notification as UiNotification }));
         rpc.handle(MAIN_METHODS.diagnostics, (raw) => {

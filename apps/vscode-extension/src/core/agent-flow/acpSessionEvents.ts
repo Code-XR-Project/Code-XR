@@ -31,6 +31,10 @@ export type AcpSessionEventLike =
         readonly locations?: readonly { readonly path: string; readonly line?: number }[];
         readonly content?: readonly AcpToolContent[];
         readonly rawInput?: string;
+        /** The agent's own tool name (Claude Code's `_meta.claudeCode.toolName`: `Agent`, `Task`, `Read`...). */
+        readonly toolName?: string;
+        /** The Agent/Task call a sub-agent's tool belongs to (Claude Code's `_meta.claudeCode.parentToolUseId`). */
+        readonly parentToolUseId?: string;
     }
     | { readonly type: 'terminal-output'; readonly terminalId: string; readonly exitCode?: number | null }
     /** The agent asks the person before a tool runs; resolved by `permission-resolved`. */
@@ -96,6 +100,25 @@ function change(changes: readonly { metric: string; before: number | null; after
 }
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
+
+/** Claude Code's tools that launch a sub-agent. */
+const DELEGATE_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
+
+/** The name a delegate step gives its sub-agent: the task's description, else its type, else the card title. */
+function spawnLabel(rawInput: string | undefined, title: string | undefined): string | undefined {
+    if (rawInput) {
+        try {
+            const parsed = JSON.parse(rawInput) as Record<string, unknown>;
+            for (const key of ['description', 'subagent_type']) {
+                const value = parsed[key];
+                if (typeof value === 'string' && value.trim()) { return value.trim(); }
+            }
+        } catch {
+            // A capped or partial input: fall back to the title.
+        }
+    }
+    return title?.trim() ? title.trim() : undefined;
+}
 type AcpEventOf<T extends string> = Extract<AcpSessionEventLike, { type: T }>;
 
 function metricDeltaEvent(event: AcpEventOf<'metric-delta'>, at: number): AgentTraceEvent {
@@ -153,6 +176,16 @@ function withLineTouches(step: StepEvent, locations: AgentTraceLocation[], creat
     return step;
 }
 
+/** A terminal command read as the step it really was (a read, a search, a change to the tree). */
+function applyShellCommand(command: string, kind: AgentStepKind, locations: AgentTraceLocation[], created: string[], deleted: string[]): AgentStepKind {
+    const classified = classifyShellCommand(command);
+    if (classified.kind === 'execute') { return kind; }
+    for (const path of classified.paths) { locations.push({ path }); }
+    created.push(...(classified.created ?? []));
+    deleted.push(...(classified.deleted ?? []));
+    return classified.kind;
+}
+
 /** A created diff's lines (every line new), when it has any. */
 function createdTouch(path: string, newText: string, into: AgentTraceLineTouch[]): void {
     const touch = touchFromCreatedContent(path, newText);
@@ -182,6 +215,10 @@ export class AcpSessionEventMapper {
     private readonly terminals = new Map<string, string>();
     /** Where each tool works, so a permission asked for it waits at the same building. */
     private readonly locations = new Map<string, AgentTraceLocation[]>();
+    /** Claude Code's tool name per tool, kept from the call for updates that omit it. */
+    private readonly toolNames = new Map<string, string>();
+    /** The sub-agent (its Agent/Task call id) each tool ran in. */
+    private readonly owners = new Map<string, string>();
     private turnOpen = false;
 
     public map(event: AcpSessionEventLike, at: number): AgentTraceEvent[] {
@@ -220,6 +257,8 @@ export class AcpSessionEventMapper {
         };
         const locations = ask.toolCallId ? this.locations.get(ask.toolCallId) : undefined;
         if (locations && locations.length > 0) { step.locations = locations; }
+        const owner = ask.toolCallId ? this.owners.get(ask.toolCallId) : undefined;
+        if (owner) { step.actor = owner; step.subagent = true; }
         return step;
     }
 
@@ -249,19 +288,30 @@ export class AcpSessionEventMapper {
     }
 
     private tool(event: AcpEventOf<'tool'>, at: number): AgentTraceEvent {
+        if (event.toolName) { this.toolNames.set(event.id, event.toolName); }
+        if (event.parentToolUseId) { this.owners.set(event.id, event.parentToolUseId); }
+        const toolName = this.toolNames.get(event.id);
+        const step = this.toolBody(event, at);
+        if (toolName && DELEGATE_TOOLS.has(toolName)) {
+            // Claude Code reports its Agent/Task call as a `think` tool: it launches a sub-agent.
+            step.kind = 'delegate';
+            this.kinds.set(event.id, 'delegate');
+            const label = spawnLabel(event.rawInput, event.title);
+            step.spawns = label ? { id: event.id, label } : { id: event.id };
+        }
+        const owner = this.owners.get(event.id);
+        if (owner) { step.actor = owner; step.subagent = true; }
+        return step;
+    }
+
+    private toolBody(event: AcpEventOf<'tool'>, at: number): StepEvent {
         const initialKind = event.toolKind ? acpKindToStep(event.toolKind) : (this.kinds.get(event.id) ?? 'other');
         const locations: AgentTraceLocation[] = (event.locations ?? []).map((loc) => (loc.line ? { path: loc.path, line: loc.line } : { path: loc.path }));
         const content = this.readContent(event, initialKind, locations);
         let kind = content.kind;
         const deleted: string[] = event.toolKind === 'delete' ? locations.map((loc) => loc.path) : [];
         const command = kind === 'execute' ? parseRawCommand(event.rawInput) : undefined;
-        if (command) {
-            const classified = classifyShellCommand(command);
-            if (classified.kind !== 'execute') {
-                kind = classified.kind;
-                for (const path of classified.paths) { locations.push({ path }); }
-            }
-        }
+        if (command) { kind = applyShellCommand(command, kind, locations, content.created, deleted); }
         this.kinds.set(event.id, kind);
         if (locations.length > 0) { this.locations.set(event.id, locations); }
         return withLineTouches(toolStep(event.id, kind, at, {

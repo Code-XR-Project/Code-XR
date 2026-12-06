@@ -1,5 +1,8 @@
-import type { MetricChangeView, TurnMetricDeltaView } from '../../shared/agentSession.ts';
+import type { MetricChangeView, MetricDeltaFreshness, TurnMetricDeltaView } from '../../shared/agentSession.ts';
+
+export type { MetricDeltaFreshness } from '../../shared/agentSession.ts';
 import { normalize, type FileMetrics } from '../agents/tools/analysisQueries.ts';
+import { functionDeltaSummary, type FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 
 /**
  * What one agent turn did to the project's measurements (AF9, #274): the
@@ -73,6 +76,42 @@ export interface MetricDeltaReport {
     };
     /** One line for a chat or a header: what moved, or that nothing did. */
     readonly summary: string;
+    /**
+     * O11 (#513): whether `after` caught up with the disk. When not `fresh`,
+     * the comparison may be against the analysis from before the turn, so a
+     * "No metric changes." would be a guess: the summary says it is pending.
+     */
+    readonly freshness: MetricDeltaFreshness;
+}
+
+/**
+ * O11 (#513): how a turn's wait for the scene ended (`SceneSettleResult` of
+ * analysisService.ts), as a delta's freshness. `no-scene` is `fresh`: without
+ * a scene there is no analysis after the turn, and no delta to qualify.
+ */
+export function freshnessOfSettle(settle: string): MetricDeltaFreshness {
+    switch (settle) {
+        case 'paused':
+            return 'paused';
+        case 'not-following':
+            return 'not-following';
+        case 'timeout':
+        case 'pending':
+            return 'timeout';
+        default:
+            return 'fresh';
+    }
+}
+
+const PENDING_REASONS: Readonly<Record<Exclude<MetricDeltaFreshness, 'fresh'>, string>> = {
+    paused: 'the scene shows another analysis, so its data was not refreshed',
+    timeout: 'the analysis did not catch up with the changes in time',
+    'not-following': 'the scene is not following changes on disk',
+};
+
+/** "Delta pending: <reason>." for an agent or a log; null when fresh. */
+export function pendingSummary(freshness: MetricDeltaFreshness): string | null {
+    return freshness === 'fresh' ? null : `Delta pending: ${PENDING_REASONS[freshness]}.`;
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100;
@@ -188,13 +227,14 @@ export function computeMetricDelta(
     before: readonly FileMetrics[] | null | undefined,
     after: readonly FileMetrics[] | null | undefined,
     changedPaths?: readonly string[] | null,
+    freshness: MetricDeltaFreshness = 'fresh',
 ): MetricDeltaReport {
     if (!after) {
-        return { status: 'no-analysis', files: [], totals: { before: before ? metricTotals(before) : null, after: null, delta: {} }, summary: 'No analysis to measure the change with.' };
+        return { status: 'no-analysis', files: [], totals: { before: before ? metricTotals(before) : null, after: null, delta: {} }, summary: 'No analysis to measure the change with.', freshness };
     }
     const afterTotals = metricTotals(after);
     if (!before) {
-        return { status: 'no-baseline', files: [], totals: { before: null, after: afterTotals, delta: {} }, summary: `No analysis before the turn; the project now has ${afterTotals.files} analysed files.` };
+        return { status: 'no-baseline', files: [], totals: { before: null, after: afterTotals, delta: {} }, summary: `No analysis before the turn; the project now has ${afterTotals.files} analysed files.`, freshness };
     }
     const was = byPath(before);
     const now = byPath(after);
@@ -225,7 +265,8 @@ export function computeMetricDelta(
     }
     const beforeTotals = metricTotals(before);
     const delta = totalsDelta(beforeTotals, afterTotals);
-    return { status: 'ok', files, totals: { before: beforeTotals, after: afterTotals, delta }, summary: describe(files, beforeTotals, afterTotals, delta) };
+    const summary = pendingSummary(freshness) ?? describe(files, beforeTotals, afterTotals, delta);
+    return { status: 'ok', files, totals: { before: beforeTotals, after: afterTotals, delta }, summary, freshness };
 }
 
 /** The report as text for an agent or a log: the summary, then one line per file. */
@@ -247,12 +288,16 @@ const VIEW_TOTALS: readonly (keyof MetricTotals)[] = [
  * AF9: the report as the chat keeps it on a turn: serialisable, only what
  * moved, at most `maxFiles` files. Null when there is nothing to show (no
  * analysis on either side, or no metric moved), so a chat without a scene
- * stays quiet.
+ * stays quiet. O11 (#513): a delta not measured on fresh data is kept as
+ * pending, with no numbers, so "nothing moved" is only said when it is true.
  */
 export function toTurnMetricDeltaView(report: MetricDeltaReport, maxFiles = 30): TurnMetricDeltaView | null {
     const { before, after } = report.totals;
     if (report.status !== 'ok' || !before || !after) {
         return null;
+    }
+    if (report.freshness !== 'fresh') {
+        return { summary: report.summary, totals: [], files: [], moreFiles: 0, freshness: report.freshness };
     }
     const totals: MetricChangeView[] = VIEW_TOTALS.filter((key) => before[key] !== after[key]).map((key) => ({ metric: key, before: before[key], after: after[key] }));
     const moved = report.files.filter((file) => file.status === 'added' || file.status === 'removed' || file.status === 'changed');
@@ -265,4 +310,20 @@ export function toTurnMetricDeltaView(report: MetricDeltaReport, maxFiles = 30):
         changes: Object.entries(file.metrics).map(([metric, change]) => ({ metric, before: change.before, after: change.after })),
     }));
     return { summary: report.summary, totals, files, moreFiles: moved.length - files.length };
+}
+
+/**
+ * #520 (O18): adds a turn's function deltas to its view (at most `max`, worst
+ * first). A turn the scene did not measure (no scene, or nothing moved in it)
+ * still gets a view when a function moved, its summary then about functions.
+ */
+export function withFunctionDeltas(view: TurnMetricDeltaView | null, deltas: readonly FunctionDelta[] | null, max = 20): TurnMetricDeltaView | null {
+    if (!deltas || deltas.length === 0) {
+        return view;
+    }
+    const functions = deltas.slice(0, max);
+    const extra = { functions, moreFunctions: deltas.length - functions.length };
+    return view
+        ? { ...view, ...extra }
+        : { summary: functionDeltaSummary(deltas), totals: [], files: [], moreFiles: 0, ...extra };
 }

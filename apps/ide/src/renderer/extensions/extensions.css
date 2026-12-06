@@ -31,7 +31,6 @@
 .extension-busy, .extension-installed-mark { font-size: var(--fs-sm); }
 
 .extension-details { grid-area: editor; z-index: 39; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--editor); overflow: auto; }
-.extension-details:focus { outline: none; }
 .extension-details-loading { margin: 24px; }
 .extension-details-head { display: flex; gap: 20px; align-items: flex-start; padding: 20px 24px 16px; border-bottom: 1px solid var(--line); }
 .extension-details-title { flex: 1; min-width: 0; }

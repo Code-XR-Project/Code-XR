@@ -4,6 +4,7 @@ import { emptyGitStatus, type GitChange, type GitRemoteOperation, type GitStatus
 import type { QuickInputProvider } from '../commands/quickInput.ts';
 import { showContextMenu, type ContextMenuItem } from '../contextMenu.ts';
 import { el, fileIcon, icon } from '../dom.ts';
+import { installTreeKeyboard } from '../treeKeyboard.ts';
 import { gitCommandEntries, type GitActions } from './gitCommands.ts';
 import {
     branchLabel, branchPickerView, changeCount, deleteBranchPickerView, letterTitle, parseBranchAction, parseStashPick,
@@ -60,7 +61,7 @@ export interface ScmViewHooks {
     showProgress(title: string, cancel: () => void): void;
     hideProgress(): void;
     /** #284: asks a yes/no question (deleting an unmerged branch, dropping a stash). */
-    confirm(message: string): boolean;
+    confirm(message: string): Promise<boolean>;
     /** Files of the folder changed on disk (the workspace watcher's events). */
     onDidChangeFiles(listener: () => void): void;
     /** #175: every new status, for the explorer's decorations. */
@@ -94,6 +95,8 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
     let remoteRunning: GitRemoteOperation | null = null;
     /** What the list shows now, so an unchanged status (the poll, a focus) does not rebuild it. */
     let rendered = '';
+    /** #525: the groups closed with Left (or a click on their header). */
+    const collapsed = new Set<string>();
 
     const iconButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
         const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
@@ -126,6 +129,23 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
     const commitBox = el('div', { className: 'scm-commit-box' }, [message, commitButton]);
     const empty = el('div', { className: 'scm-empty', attrs: { 'data-testid': 'scm-empty' } });
     const list = el('div', { className: 'scm-groups', attrs: { role: 'tree', 'aria-label': t('scm.changes'), 'data-testid': 'scm-groups' } });
+    // #525: arrows move between the group headers and the files; Left/Right close and open a group.
+    const keyboard = installTreeKeyboard(list, {
+        setExpanded: (row, expanded) => {
+            const group = row.dataset['group'];
+            if (group) {
+                setCollapsed(group, !expanded);
+            }
+        },
+    });
+    function setCollapsed(group: string, closed: boolean): void {
+        if (closed) {
+            collapsed.add(group);
+        } else {
+            collapsed.delete(group);
+        }
+        render();
+    }
     const header = el('div', { className: 'side-bar-header' }, [
         el('h2', { className: 'side-bar-title', text: t('view.scm') }),
         el('div', { className: 'side-bar-actions' }, [
@@ -160,7 +180,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
     commitButton.addEventListener('click', () => void commit());
 
     function render(): void {
-        const key = JSON.stringify([status, busy, remoteRunning]);
+        const key = JSON.stringify([status, busy, remoteRunning, [...collapsed]]);
         if (key === rendered) {
             return;
         }
@@ -178,10 +198,12 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         const target = status.branch ?? 'HEAD';
         message.placeholder = `Message (${navigator.userAgent.includes('Macintosh') ? 'Cmd' : 'Ctrl'}+Enter to commit on "${target}")`;
         commitButton.disabled = busy;
-        list.replaceChildren(...(ok ? scmGroups(status).map(renderGroup) : []));
-        if (ok && changeCount(status) === 0) {
-            list.append(el('p', { className: 'muted side-note small', attrs: { 'data-testid': 'scm-clean' }, text: 'No changes in the working tree.' }));
-        }
+        keyboard.render(() => {
+            list.replaceChildren(...(ok ? scmGroups(status).map(renderGroup) : []));
+            if (ok && changeCount(status) === 0) {
+                list.append(el('p', { className: 'muted side-note small', attrs: { 'data-testid': 'scm-clean' }, text: 'No changes in the working tree.' }));
+            }
+        });
 
         const count = ok ? changeCount(status) : 0;
         badge.hidden = count === 0;
@@ -211,12 +233,27 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         const actions = group.id === 'staged'
             ? [iconButton('Unstage All Changes', ICONS.unstage, `scm-unstage-all`, () => void run(() => api.unstage(paths)))]
             : [iconButton(group.id === 'untracked' ? 'Stage All Untracked' : 'Stage All Changes', ICONS.stage, `scm-stage-all-${group.id}`, () => void run(() => api.stage(paths)))];
-        const head = el('div', { className: 'scm-group-header', attrs: { role: 'treeitem', 'aria-expanded': 'true', 'data-group': group.id } }, [
+        const open = !collapsed.has(group.id);
+        const head = el('div', {
+            className: 'scm-group-header',
+            attrs: {
+                role: 'treeitem', tabindex: '-1', 'aria-level': '1', 'aria-expanded': String(open), 'aria-selected': 'false',
+                'data-group': group.id, 'data-tree-key': `group:${group.id}`,
+            },
+        }, [
             el('span', { className: 'scm-group-label', text: group.label }),
             el('span', { className: 'scm-row-actions' }, actions),
             el('span', { className: 'scm-count', text: String(group.changes.length) }),
         ]);
-        return el('div', { className: 'scm-group', attrs: { role: 'group', 'data-testid': `scm-group-${group.id}` } }, [head, ...group.changes.map((change) => renderChange(group, change))]);
+        head.addEventListener('click', () => setCollapsed(group.id, open));
+        head.addEventListener('keydown', (event) => {
+            if (event.target === head && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
+                setCollapsed(group.id, open);
+            }
+        });
+        const changes = el('div', { attrs: { role: 'group', ...(open ? {} : { hidden: '' }) } }, group.changes.map((change) => renderChange(group, change)));
+        return el('div', { className: 'scm-group', attrs: { role: 'none', 'data-testid': `scm-group-${group.id}` } }, [head, changes]);
     }
 
     function renderChange(group: ScmGroup, change: GitChange): HTMLElement {
@@ -237,7 +274,10 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         const title = `${change.origPath ? `${change.origPath} -> ` : ''}${change.path} - ${letterTitle(change.letter)}`;
         const row = el('div', {
             className: `scm-change${deleted ? ' is-deleted' : ''}`,
-            attrs: { role: 'treeitem', tabindex: '0', title, 'data-path': change.path, 'data-letter': change.letter, 'data-testid': 'scm-change' },
+            attrs: {
+                role: 'treeitem', tabindex: '-1', 'aria-level': '2', 'aria-selected': 'false', title,
+                'data-path': change.path, 'data-letter': change.letter, 'data-testid': 'scm-change', 'data-tree-key': `${group.id}:${change.path}`,
+            },
         }, [
             fileIcon(name, 'file'),
             el('span', { className: 'scm-name', text: name }),
@@ -254,7 +294,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         };
         row.addEventListener('click', open);
         row.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter') {
+            if (event.key === 'Enter' && event.target === row) {
                 event.preventDefault();
                 open();
             }
@@ -393,13 +433,13 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
             hooks.openQuickInput({
                 label: `Pick a stash to ${action}`,
                 view: (value) => stashPickerView(stashes, value),
-                accept: (picked) => {
+                accept: async (picked) => {
                     const index = picked.kind === 'pick' ? parseStashPick(picked.id) : null;
                     const entry = stashes.find((candidate) => candidate.index === index);
                     if (index === null || !entry) {
                         return;
                     }
-                    if (action === 'drop' && !hooks.confirm(`Drop the stash "${entry.label}"? This cannot be undone.`)) {
+                    if (action === 'drop' && !await hooks.confirm(`Drop the stash "${entry.label}"? This cannot be undone.`)) {
                         return;
                     }
                     void run(() => (action === 'apply' ? api.stashApply(index) : action === 'pop' ? api.stashPop(index) : api.stashDrop(index)));
@@ -428,7 +468,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         try {
             let result = await api.deleteBranch(name, false);
             if (result.notMerged) {
-                if (!hooks.confirm(`The branch "${name}" is not fully merged. Its commits may be lost.\n\nDelete it anyway?`)) {
+                if (!await hooks.confirm(`The branch "${name}" is not fully merged. Its commits may be lost.\n\nDelete it anyway?`)) {
                     return;
                 }
                 result = await api.deleteBranch(name, true);
