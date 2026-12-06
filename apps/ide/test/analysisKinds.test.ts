@@ -9,6 +9,7 @@ import {
 import { analysisMenuItems, paletteTarget, parentPath, pathForKind } from '../src/renderer/analysisMenu.ts';
 import { menuKeyAction, menuPosition, submenuPosition } from '../src/renderer/contextMenuModel.ts';
 import { resolveAnalysisTarget } from '../src/main/analysis/analysisTarget.ts';
+import { finishedAnalysesOf, type SessionSummary } from '../src/main/analysis/finishedAnalyses.ts';
 import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
 import type { ContextMenuItem } from '../src/renderer/contextMenuModel.ts';
 
@@ -220,5 +221,31 @@ describe('the main process\'s check of an analysis target (#398)', () => {
             const result = await resolveAnalysisTarget(root, 'directory-xr', 'out-link');
             assert.equal(result.ok, false);
         }
+    });
+});
+
+describe('Run again closes the finished analysis it repeats (#576)', () => {
+    const project = '/work/demo-lab';
+    const args = orchestratorArgs('project-xr', project);
+    const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
+        id, targetPath: project, analysisMode: args.mode, targetType: args.targetType, isDeep: args.deep, status: 'monitoring', ...over,
+    });
+
+    it('finds the finished session the core would refuse a new run for', () => {
+        assert.deepEqual(finishedAnalysesOf([session('a'), session('b', { targetPath: `${project}/` })], args, 'linux'), ['a', 'b']);
+        assert.deepEqual(finishedAnalysesOf([session('c', { targetPath: 'C:\\Work\\Demo' })], orchestratorArgs('project-xr', 'c:\\work\\demo'), 'win32'), ['c']);
+    });
+
+    it('leaves other targets, kinds, depths, running and closed sessions alone', () => {
+        assert.deepEqual(finishedAnalysesOf([
+            session('other-target', { targetPath: '/work/other' }),
+            session('other-mode', { analysisMode: 'LivePanel' }),
+            session('other-type', { targetType: 'file' }),
+            session('other-depth', { isDeep: !args.deep }),
+            session('in-progress', { status: 'analyzing' }),
+            session('creating', { status: 'creating' }),
+            session('closed', { status: 'closed' }),
+            session('error', { status: 'error' }),
+        ], args, 'linux'), []);
     });
 });

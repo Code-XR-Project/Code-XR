@@ -27,7 +27,7 @@ export default {
     id: 'ide-overnight-scene-freshness',
     title: 'IDE: the scene header says how fresh the live scene is; a scene that does not load offers Reload and Run again',
     layer: 'ide',
-    issues: [512, 578],
+    issues: [512, 576, 578],
     manual: [
         { name: 'The chip and the placeholder in the Tauri scene view on Windows (WebView2) and macOS (WKWebView)', why: 'the run covers Linux WebKitGTK only' },
         { name: 'Turning "follow changes" off from the UI', why: 'the IDE window has no control for it (it is the core\'s auto-analysis setting); the run turns it off through the IDE API and uses the real Follow changes button to turn it back on' },
@@ -53,7 +53,7 @@ export default {
                     await sleep(500);
                 }
                 throw new Error(`no chip 15 s after the scene was shown: ${JSON.stringify(last)}`);
-            });
+            }, { issues: [512, 576] });
             await evidence.shot(ide.page(), 'chip-after-open', 'The scene header right after the scene opened');
 
             // A file changes on disk: "Updating…", then "Updated 0 s ago" with the new file count.
@@ -128,10 +128,9 @@ export default {
                     document.querySelector('[data-testid="scene-header"] button[aria-label="Close the scene"]').click();
                     return true;
                 });
-                // The person closes the scene, stops its server (Servers: Stop all) and opens it again with
-                // "Analyse this project" (with the server still up the core answers "Analysis already complete").
+                // The person closes the scene and opens it again with "Analyse this project", its server
+                // still up (#576: that used to open the core's "Analysis already complete" dialog instead).
                 await ide.waitFor(() => Boolean(document.querySelector('[data-testid="af-dock-analyse"]')?.offsetParent), { timeout: 20000, what: '"Analyse this project"' });
-                await ide.exec(() => window.codexr.codexr.stopAllServers());
                 await sleep(1500);
                 await ide.exec(() => document.querySelector('[data-testid="af-dock-analyse"]').click());
                 // The new scene shows "Loading the scene…" until its load is reported; the sidecar is paused then, so it never is.
@@ -145,6 +144,14 @@ export default {
                         stopped = sidecar.pid;
                         return now;
                     }
+                    if (i % 100 === 99 && dialogWindows(ide)[0]) {
+                        const dialog = dialogWindows(ide)[0];
+                        raiseWindow(ide, dialog.id);
+                        await sleep(500);
+                        await evidence.shot(ide.screenTarget(), 'analyse-dialog', '"Analyse this project" with the server still up: a dialog instead of a new analysis');
+                        clickInWindow(ide, dialog.id, 0.75, 16);
+                        throw new Error(`"Analyse this project" did not analyse: a "${dialog.name}" dialog opened instead (#576)`);
+                    }
                     await sleep(10);
                 }
                 throw new Error('the new scene never showed its loading placeholder');
@@ -154,13 +161,18 @@ export default {
                 assert.ok(now.reload && now.rerun, `buttons: ${JSON.stringify(now)}`);
                 return now;
             });
-            const loading = await evidence.check('A scene that has not loaded yet shows "Loading the scene…" in its slot', async () => {
+            const loading = await evidence.check('"Analyse this project" with the scene\'s server still up analyses again; the new scene shows "Loading the scene…" until it loads', async () => {
                 const now = await stallNewScene();
                 assert.equal(now.placeholder, 'Loading the scene…');
                 return now;
-            });
+            }, { issues: [512, 576] });
             if (loading) {
                 if (await failed('Scene stalled (1)')) {
+                    await evidence.check('A scene that did not load shows no "Updated … ago" in its header', async () => {
+                        const now = await read();
+                        assert.doesNotMatch(now.text ?? '', /Updated/, `header chip: ${JSON.stringify(now)}`);
+                        return now;
+                    }, { issues: [576] });
                     await evidence.shot(ide.page(), 'placeholder-timeout', 'The scene slot after the load timed out: "Scene did not load: it took too long." with Reload and Run again (the native scene view, revealed on top in the real window, is not part of this capture)');
                     process.kill(sidecar.pid, 'SIGCONT');
                     stopped = null;
@@ -175,7 +187,7 @@ export default {
                     focusWorkbench(ide);
                     await sleep(500);
                     await ide.exec(() => { window.__acceptanceBefore = window.__acceptanceOpened; document.querySelector('[data-testid="scene-rerun"]').click(); return true; });
-                    const rerun = await evidence.check('Run again analyses the project again and opens a new scene that loads', async () => {
+                    const rerun = await evidence.check('Run again analyses the project again and opens a new scene that loads (no core dialog)', async () => {
                         const end = Date.now() + 120000;
                         while (Date.now() < end) {
                             const dialog = dialogWindows(ide)[0];
@@ -192,7 +204,7 @@ export default {
                             await sleep(500);
                         }
                         throw new Error('no new scene within 2 minutes');
-                    });
+                    }, { issues: [512, 576] });
                     if (rerun) {
                         await evidence.shot(ide.page(), 'after-run-again', 'After Run again: a new scene, loaded, no placeholder');
                         await sleep(2000);

@@ -2,7 +2,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     analysedFilesLabel, analysisKindLabel, displayAddress, elapsedLabel, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
-    initialSceneLoad, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, shareControls, type ShareAction, type ShareView,
+    initialSceneLoad, initialSceneStatus, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls, type ShareAction, type ShareView,
 } from '../src/renderer/sceneHeaderModel.ts';
 import { SCENE_LOAD_TIMEOUT_MS, type SceneUpdatedEvent } from '../src/shared/api.ts';
 import { setLocale } from '../src/shared/i18n/i18n.ts';
@@ -162,5 +162,22 @@ describe('scene placeholder (O10, #512)', () => {
         assert.deepEqual(initialSceneLoad(url, { url, state: 'timeout' }), { kind: 'failed', state: 'timeout' });
         // A load of another scene (the one this replaces) says nothing about this one.
         assert.deepEqual(initialSceneLoad(url, { url: 'http://localhost:3001', state: 'loaded' }), SCENE_LOADING);
+    });
+
+    it('starts from a refresh state reported before the panel showed the scene, so the chip is there at once (#576)', () => {
+        const url = 'http://localhost:3000';
+        const status: SceneUpdatedEvent = { url, revision: 0, files: 12, refresh: 'settled', mode: 'single', following: true };
+        assert.equal(initialSceneStatus(url, null), null);
+        assert.equal(initialSceneStatus(url, status), status);
+        assert.equal(initialSceneStatus('http://localhost:3001', status), null, 'the status of the scene this replaces');
+    });
+
+    it('shows no freshness chip on a scene that did not load (#576)', () => {
+        const status: SceneUpdatedEvent = { url: 'http://localhost:3000', revision: 2, refresh: 'settled', mode: 'single', following: true };
+        assert.equal(sceneStatusVisible(status, sceneLoadView('loaded')), true);
+        assert.equal(sceneStatusVisible(status, SCENE_LOADING), true);
+        assert.equal(sceneStatusVisible(status, sceneLoadView('timeout')), false);
+        assert.equal(sceneStatusVisible(status, sceneLoadView('failed')), false);
+        assert.equal(sceneStatusVisible(null, sceneLoadView('loaded')), false);
     });
 });
