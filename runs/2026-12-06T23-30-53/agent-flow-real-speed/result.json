@@ -1,0 +1,85 @@
+{
+  "scenario": {
+    "id": "agent-flow-real-speed",
+    "title": "Agent Flow: replay runs at the real pace of the session (Real time x multiplier)",
+    "issues": [
+      581
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/realSpeed.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T23:30:53.440Z",
+  "durationMs": 30273,
+  "error": null,
+  "verdicts": {
+    "581": "pass"
+  },
+  "checks": [
+    {
+      "name": "A new replay starts with Real time on at the 1x multiplier",
+      "issues": [
+        581
+      ],
+      "status": "pass",
+      "data": {
+        "realTime": true,
+        "speed": 1
+      }
+    },
+    {
+      "name": "Real time x1 waits the recorded gaps between steps (3000, 4500, 4500 ms)",
+      "issues": [
+        581
+      ],
+      "status": "pass",
+      "data": [
+        3019,
+        4518,
+        4525
+      ]
+    },
+    {
+      "name": "Real time x2 is twice as fast as the session ran (1500, 2250, 2250 ms)",
+      "issues": [
+        581
+      ],
+      "status": "pass",
+      "data": [
+        1532,
+        2233,
+        2269
+      ]
+    },
+    {
+      "name": "Real time off, 1x: every step takes the fixed 0.9 s, whatever the recorded gaps",
+      "issues": [
+        581
+      ],
+      "status": "pass",
+      "data": [
+        868,
+        1076,
+        881
+      ]
+    },
+    {
+      "name": "The scene reports Real time on at 1x, and no page error happened",
+      "issues": [
+        581
+      ],
+      "status": "pass"
+    }
+  ],
+  "needsHuman": [],
+  "screenshots": [
+    {
+      "name": "speed-row",
+      "file": "01-speed-row.png",
+      "caption": "Controller panel: Real time on (green) and the 1x multiplier selected",
+      "issues": [
+        581
+      ]
+    }
+  ],
+  "notes": []
+}
