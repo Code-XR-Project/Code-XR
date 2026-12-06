@@ -267,6 +267,22 @@ test('ACP searches draw the files they found: a terminal grep and a Grep tool bo
     assert.equal(dataset.files.length, 2, 'a hit never adds a building');
 });
 
+test('an ACP step carries the agent\'s own tool name, as the transcript does; the ACP kind only when there is none (#568)', () => {
+    const mapper = new AcpSessionEventMapper();
+    const all = [];
+    const push = (event, at) => all.push(...mapper.map(event, at));
+    push({ type: 'user', text: 'Find it' }, 1);
+    push({ type: 'tool', id: 'b1', title: 'grep', toolKind: 'execute', status: 'in_progress', toolName: 'Bash', rawInput: JSON.stringify({ command: 'grep -rln "x" backend' }) }, 2);
+    push({ type: 'tool', id: 'b1', status: 'completed' }, 3);
+    push({ type: 'tool', id: 'g1', title: 'grep "x"', toolKind: 'search', status: 'pending', toolName: 'Grep' }, 4);
+    push({ type: 'tool', id: 'e1', title: 'Edit a.py', toolKind: 'edit', status: 'pending', locations: [{ path: `${ROOT}/backend/a.py` }] }, 5);
+    const steps = all.filter((event) => event.type === 'step');
+    assert.equal(steps[0].tool, 'Bash');
+    assert.equal(steps[1].tool, 'Bash', 'an update without the name keeps it');
+    assert.equal(steps[2].tool, 'Grep');
+    assert.equal(steps[3].tool, 'edit', 'an agent that names no tool keeps the ACP kind');
+});
+
 test('a deleted chat leaves the picker with the transcript Claude Code keeps of it, and the scene is told', () => {
     let notified = 0;
     const stop = onLiveAgentTraceSourcesChanged(() => { notified += 1; });
