@@ -85,7 +85,8 @@ export async function startMockModel({ script = [], model = 'mock-coder', models
         const body = req.method === 'POST' ? await readBody(req) : null;
         const record = { method: req.method, path: url.pathname, body, at: Date.now(), aborted: false };
         requests.push(record);
-        req.on('close', () => { if (!res.writableEnded) { record.aborted = true; } });
+        // The client hung up before the answer ended (Stop / Esc Esc aborts the model request).
+        res.on('close', () => { if (!res.writableEnded) { record.aborted = true; } });
 
         if (req.method === 'GET' && /\/models$/.test(url.pathname)) {
             res.writeHead(200, { 'content-type': 'application/json' });

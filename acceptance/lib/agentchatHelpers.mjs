@@ -106,6 +106,10 @@ export async function sendPrompt(ide, text) {
     await ide.exec(() => { document.querySelector('[data-testid="af-chat"] [data-testid="af-input"]').focus(); return true; });
     await fill(ide, '[data-testid="af-chat"] [data-testid="af-input"]', text);
     await pressKeys(ide, 'Enter');
+    await sleep(700);
+    // The native scene webview can take the keyboard focus when it appears; then the Send button does it.
+    const left = await ide.exec(() => document.querySelector('[data-testid="af-chat"] [data-testid="af-input"]').value);
+    if (left === text) { await clickEl(ide, '[data-testid="af-chat"] [data-testid="af-send"]', 'Send'); }
 }
 
 /** The transcript as a person reads it: role + text per entry. */
@@ -157,4 +161,39 @@ export function ideWithMockModel(context, { key, trusted = true, settings, name 
             throw error;
         }
     });
+}
+
+/** Starts recording every text the chat's screen-reader status region speaks (window.__announced). */
+export function recordAnnouncer(ide) {
+    return ide.exec(() => {
+        const region = document.querySelector('[data-testid="af-chat"] [data-testid="af-chat-announcer"]');
+        window.__announced = [];
+        window.__announcerObserver?.disconnect();
+        window.__announcerObserver = new MutationObserver(() => {
+            const text = region.textContent.trim();
+            if (text) { window.__announced.push(text); }
+        });
+        window.__announcerObserver.observe(region, { childList: true, characterData: true, subtree: true });
+        return !!region;
+    });
+}
+
+export function announced(ide) {
+    return ide.exec(() => window.__announced ?? []);
+}
+
+/** The open chat's status (idle, running, awaiting, error) as its header pill says. */
+export function chatStatus(ide) {
+    return ide.exec(() => document.querySelector('[data-testid="af-chat"] [data-testid="af-chat-status"]')?.dataset.status ?? null);
+}
+
+export function waitForStatus(ide, status, timeout = 30000) {
+    return ide.waitFor((wanted) => document.querySelector('[data-testid="af-chat"] [data-testid="af-chat-status"]')?.dataset.status === wanted, { args: [status], timeout, what: `chat status ${status}` });
+}
+
+/** Resizes the IDE window (WebDriver window rect). */
+export async function setWindowSize(ide, width, height) {
+    await ide.request('POST', ide.session('/window/rect'), { width, height });
+    await sleep(600);
+    return ide.exec(() => ({ width: window.innerWidth, height: window.innerHeight }));
 }

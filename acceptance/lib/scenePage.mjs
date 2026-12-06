@@ -222,6 +222,62 @@ export class SceneDriver {
         await sleep(500);
     }
 
+    /**
+     * Where a city-local point (table coordinates, as getBuildingTop returns
+     * them) lands on the page, in CSS pixels; null when behind the camera.
+     */
+    async screenOfLocal(point) {
+        return this.page.evaluate((p) => {
+            const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+            const scene = document.querySelector('a-scene');
+            const v = new window.THREE.Vector3(p.x, p.y, p.z);
+            view.rootEl.object3D.updateMatrixWorld(true);
+            view.rootEl.object3D.localToWorld(v);
+            v.project(scene.camera);
+            if (v.z > 1) { return null; }
+            const rect = scene.canvas.getBoundingClientRect();
+            return { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
+        }, point);
+    }
+
+    /** Screen point of a building's body, `below` metres under its roof (so the ray hits its side, not a neighbour). */
+    async screenOfFile(index, below = 0.02) {
+        const top = await this.page.evaluate((i) => window.CodeXRAgentFlowRuntime.__testing.getView().city.getBuildingTop(i), index);
+        return this.screenOfLocal({ x: top.x, y: top.y - below, z: top.z });
+    }
+
+    /** Moves the real mouse there (the page's `cursor="rayOrigin: mouse"` raycaster), then waits for the hover poll. */
+    async hover(point) {
+        // settleView ticks the view on a fake clock far ahead of the scene's; the hover
+        // poll (every 90 ms of tick time) would wait for the real clock to catch up.
+        await this.page.evaluate(() => { const view = window.CodeXRAgentFlowRuntime.__testing.getView(); if (view) { view.lastHoverPoll = 0; } });
+        await this.page.mouse.move(point.x, point.y, { steps: 4 });
+        await sleep(450);
+    }
+
+    /** A real mouse click there. */
+    async click(point) {
+        await this.hover(point);
+        await this.page.mouse.click(point.x, point.y);
+        await sleep(450);
+    }
+
+    /** The hover and pinned legends: which building (or station) each shows and the text on its cards. */
+    async legends() {
+        return this.page.evaluate(() => {
+            const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+            const texts = (el) => el ? [...el.querySelectorAll('[text]')].filter((t) => t.object3D?.visible !== false)
+                .map((t) => t.getAttribute('text')?.value).filter(Boolean) : [];
+            const describe = (legend) => legend ? {
+                file: legend.file, floor: legend.floorIndex, station: legend.station,
+                shown: legend.wrap?.object3D?.visible === true,
+                path: legend.file >= 0 ? view.files[legend.file]?.path ?? null : null,
+                text: legend.wrap?.object3D?.visible ? texts(legend.wrap) : [],
+            } : null;
+            return { hover: describe(view.legends?.hover), pinned: describe(view.legends?.pinned) };
+        });
+    }
+
     /** Replaces the dataset with a newer revision while the scene is playing (a live re-analysis). */
     applyDataset(dataset) {
         return this.page.evaluate((d) => window.CodeXRAgentFlowRuntime.applyDataset(d), dataset);
