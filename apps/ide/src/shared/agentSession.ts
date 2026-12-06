@@ -239,7 +239,46 @@ export type TranscriptItem =
           readonly at: string;
           /** What the turn did to the live analysis' metrics (AF9), when a scene was open and something moved. */
           readonly metricDelta?: TurnMetricDeltaView;
+      }
+    | {
+          /** #588: the agent compacted its context (ACP `compaction_update`), shown as a divider. */
+          readonly kind: 'compaction';
+          /** The agent's `compactionId`. */
+          readonly id: string;
+          readonly status: CompactionStatusView;
+          /** The summary the agent kept, as text (empty until it sends one). */
+          readonly summary: string;
+          readonly error?: string;
       };
+
+/** #588: a compaction's lifecycle (ACP `CompactionStatus`; an unknown value keeps the last known one). */
+export type CompactionStatusView = 'in_progress' | 'completed' | 'failed' | 'cancelled';
+
+/** #588: the longest compaction summary a transcript keeps. */
+export const MAX_COMPACTION_SUMMARY = 64_000;
+
+/**
+ * #587: a subagent's foreground-work state, as ACP `subagent_update.state`
+ * reports it. An unrecognised state is shown as `unknown`.
+ */
+export type SubagentStateView = 'running' | 'requires_action' | 'idle' | 'unknown';
+
+/** #587: a child session the agent created and owns (ACP subagents). */
+export interface SubagentView {
+    /** The child's ACP session id. */
+    readonly sessionId: string;
+    readonly title?: string;
+    readonly description?: string;
+    /** Absent while the agent reports no current activity. */
+    readonly state?: SubagentStateView;
+    /** Why an idle child stopped (`end_turn`, `cancelled`, `error`...), when the agent says. */
+    readonly stopReason?: string;
+    /** The child advertises `capabilities.cancel`: the IDE may stop its work without stopping the main agent. */
+    readonly canCancel: boolean;
+}
+
+/** #587: the most subagents a chat lists. */
+export const MAX_SUBAGENTS = 50;
 
 // ---- Review of changes (AF5, AF6) and metric deltas (AF9) ------------------
 
@@ -484,6 +523,8 @@ export interface AgentSessionState extends SessionSummary {
     readonly forkable?: readonly string[];
     /** #531: the chat this one was forked from, for the note at the top of its transcript. */
     readonly forkedFrom?: { readonly sessionId: string; readonly title: string };
+    /** #587: the subagents of the running agent (they end with its process, so they are never stored). */
+    readonly subagents?: readonly SubagentView[];
 }
 
 /** #538: the most chats one search returns. */
@@ -584,7 +625,25 @@ export type SessionEvent =
     | { readonly type: 'worktree'; readonly worktree: SessionWorktree }
     /** #431: Remote Control became available, connected, disconnected or failed. */
     | { readonly type: 'remote-control'; readonly remote: RemoteControlView }
-    | { readonly type: 'read' };
+    | { readonly type: 'read' }
+    /**
+     * #587: a subagent announced or patched (ACP `subagent_update`). An absent
+     * field is unchanged, `null` clears it.
+     */
+    | {
+          readonly type: 'subagent';
+          readonly sessionId: string;
+          readonly title?: string | null;
+          readonly description?: string | null;
+          readonly state?: { readonly state: SubagentStateView; readonly stopReason?: string } | null;
+          readonly canCancel?: boolean;
+      }
+    /** #587: the agent's process ended, and its subagents with it. */
+    | { readonly type: 'subagents-reset' }
+    /** #588: a compaction created or patched (ACP `compaction_update`); `summary` replaces, `null` clears. */
+    | { readonly type: 'compaction'; readonly id: string; readonly status?: CompactionStatusView; readonly summary?: string | null; readonly error?: string | null }
+    /** #588: text appended to a compaction's summary (ACP `compaction_summary_chunk`). */
+    | { readonly type: 'compaction-chunk'; readonly id: string; readonly text: string };
 
 /** Main -> renderer: an event for one session, or a session list change. */
 export type AgentSessionMessage =
@@ -793,7 +852,80 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return { ...state, remoteControl: event.remote };
         case 'read':
             return state.unread ? { ...state, unread: false } : state;
+        case 'subagent':
+            return applySubagent(state, event);
+        case 'subagents-reset': {
+            if (!state.subagents) {
+                return state;
+            }
+            const { subagents: _dropped, ...rest } = state;
+            return rest;
+        }
+        case 'compaction':
+        case 'compaction-chunk':
+            return applyCompaction(state, event, touch);
     }
+}
+
+/** #587: a subagent row created or patched with ACP's patch semantics. */
+function applySubagent(state: AgentSessionState, event: Extract<SessionEvent, { type: 'subagent' }>): AgentSessionState {
+    const list = state.subagents ?? [];
+    const index = list.findIndex((child) => child.sessionId === event.sessionId);
+    if (index < 0 && list.length >= MAX_SUBAGENTS) {
+        return state;
+    }
+    const base: SubagentView = index < 0 ? { sessionId: event.sessionId, canCancel: false } : list[index]!;
+    const { title: oldTitle, description: oldDescription, state: oldState, stopReason: oldStopReason, ...rest } = base;
+    const title = event.title === undefined ? oldTitle : event.title ?? undefined;
+    const description = event.description === undefined ? oldDescription : event.description ?? undefined;
+    const work = event.state === undefined ? (oldState ? { state: oldState, stopReason: oldStopReason } : undefined) : event.state ?? undefined;
+    const next: SubagentView = {
+        ...rest,
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
+        ...(work ? { state: work.state } : {}),
+        ...(work?.state === 'idle' && work.stopReason ? { stopReason: work.stopReason } : {}),
+        canCancel: event.canCancel ?? base.canCancel,
+    };
+    const copy = list.slice();
+    if (index < 0) {
+        copy.push(next);
+    } else {
+        copy[index] = next;
+    }
+    return { ...state, subagents: copy };
+}
+
+/** #588: a compaction divider created (at the end of the transcript) or patched in place. */
+function applyCompaction(
+    state: AgentSessionState,
+    event: Extract<SessionEvent, { type: 'compaction' | 'compaction-chunk' }>,
+    touch: (next: Partial<AgentSessionState>) => AgentSessionState,
+): AgentSessionState {
+    const items = state.items;
+    const index = items.findIndex((item) => item.kind === 'compaction' && item.id === event.id);
+    const old: Extract<TranscriptItem, { kind: 'compaction' }> = index >= 0
+        ? (items[index] as Extract<TranscriptItem, { kind: 'compaction' }>)
+        : { kind: 'compaction', id: event.id, status: 'in_progress', summary: '' };
+    let next: Extract<TranscriptItem, { kind: 'compaction' }>;
+    if (event.type === 'compaction-chunk') {
+        next = { ...old, summary: (old.summary + event.text).slice(0, MAX_COMPACTION_SUMMARY) };
+    } else {
+        const { error: oldError, ...rest } = old;
+        const error = event.error === undefined ? oldError : event.error ?? undefined;
+        next = {
+            ...rest,
+            ...(event.status ? { status: event.status } : {}),
+            ...(event.summary !== undefined ? { summary: (event.summary ?? '').slice(0, MAX_COMPACTION_SUMMARY) } : {}),
+            ...(error ? { error } : {}),
+        };
+    }
+    if (index < 0) {
+        return touch({ items: [...items, next] });
+    }
+    const copy = items.slice();
+    copy[index] = next;
+    return touch({ items: copy });
 }
 
 /** ACP replaces a tool card's content; keep the output the IDE already streamed into its terminals. */
@@ -893,6 +1025,7 @@ export const AGENT_SESSION_CHANNELS = {
     create: 'codexr:agent-sessions:create',
     prompt: 'codexr:agent-sessions:prompt',
     cancel: 'codexr:agent-sessions:cancel',
+    cancelSubagent: 'codexr:agent-sessions:cancel-subagent',
     respondPermission: 'codexr:agent-sessions:respond-permission',
     setMode: 'codexr:agent-sessions:set-mode',
     setConfigOption: 'codexr:agent-sessions:set-config-option',
@@ -987,6 +1120,8 @@ export interface AgentSessionsApi {
     /** Sends a message; events stream through `onMessage`. Resolves when the turn ends. */
     prompt(sessionId: string, text: string, attachments?: readonly PromptAttachment[]): Promise<void>;
     cancel(sessionId: string): Promise<void>;
+    /** #587: stops one subagent's work (refused unless the child advertised `cancel`); the main agent keeps going. */
+    cancelSubagent(sessionId: string, subagentSessionId: string): Promise<void>;
     respondPermission(sessionId: string, requestId: string, optionId: string): Promise<void>;
     setMode(sessionId: string, modeId: string): Promise<void>;
     setConfigOption(sessionId: string, optionId: string, valueId: string): Promise<void>;

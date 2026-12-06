@@ -25,13 +25,13 @@ const posix = process.platform !== 'win32';
 const DOCS: Record<string, unknown> = {
     '/@agentclientprotocol%2Fcodex-acp/latest': {
         name: '@agentclientprotocol/codex-acp',
-        version: '2.12.1',
+        version: '2.13.0',
         license: 'Apache-2.0',
         repository: { type: 'git', url: 'git+https://github.com/agentclientprotocol/codex-acp.git' },
         dependencies: { '@openai/codex': '^0.172.0', zod: '4.0.0' },
         dist: { unpackedSize: 2_000_000 },
     },
-    '/@agentclientprotocol%2Fcodex-acp': { time: { '2.12.1': '2026-11-20T10:00:00.000Z' } },
+    '/@agentclientprotocol%2Fcodex-acp': { time: { '2.13.0': '2026-11-20T10:00:00.000Z' } },
     '/@openai%2Fcodex/latest': {
         name: '@openai/codex',
         version: '0.172.3',
@@ -124,7 +124,7 @@ describe('agent installer: describing (AF2)', () => {
         assert.equal(requests.length, 0);
         const description = await installer.describe('codex');
         assert.equal(description.packageName, '@agentclientprotocol/codex-acp');
-        assert.equal(description.version, '2.12.1');
+        assert.equal(description.version, '2.13.0');
         assert.equal(description.license, 'Apache-2.0');
         assert.equal(description.unpackedSize, 2_000_000);
         assert.equal(description.repository, 'https://github.com/agentclientprotocol/codex-acp');
@@ -134,11 +134,11 @@ describe('agent installer: describing (AF2)', () => {
         assert.equal(description.dependenciesSize, 10_000 + 1_000 + 400_000_000);
         assert.deepEqual(description.installScripts, ['zod']);
         assert.equal(description.targetDir, packagesDir);
-        assert.match(description.command, /^npm install --prefix .+ --omit=dev .*@agentclientprotocol\/codex-acp@2\.12\.1$/);
+        assert.match(description.command, /^npm install --prefix .+ --omit=dev .*@agentclientprotocol\/codex-acp@2\.13\.0$/);
         assert.equal(description.installedVersion, null);
         assert.ok(requests.includes('/@openai%2Fcodex/0.172.3-linux-x64'));
         const detail = consentDetail(description);
-        for (const part of ['@agentclientprotocol/codex-acp@2.12.1', 'Apache-2.0', '1.9 MB', 'https://github.com/agentclientprotocol/codex-acp', 'codex-linux-x64 (381 MB)', 'Install scripts will run for: zod', 'nothing is installed globally']) {
+        for (const part of ['@agentclientprotocol/codex-acp@2.13.0', 'Apache-2.0', '1.9 MB', 'https://github.com/agentclientprotocol/codex-acp', 'codex-linux-x64 (381 MB)', 'Install scripts will run for: zod', 'nothing is installed globally']) {
             assert.ok(detail.includes(part), `consent text lacks ${part}:\n${detail}`);
         }
     });
@@ -164,7 +164,7 @@ describe('agent installer: installing and removing (AF2)', { skip: !posix && 'th
             return false;
         }, () => undefined);
         assert.equal(done, false);
-        assert.equal((shown as InstallDescription | null)?.version, '2.12.1');
+        assert.equal((shown as InstallDescription | null)?.version, '2.13.0');
         assert.equal(fs.existsSync(log), false, 'npm must not run');
     });
 
@@ -172,25 +172,25 @@ describe('agent installer: installing and removing (AF2)', { skip: !posix && 'th
         const { installer, packagesDir, log } = makeInstaller('install');
         const lines: string[] = [];
         assert.equal(await installer.install('codex', async () => true, (line) => lines.push(line)), true);
-        assert.equal(await installer.installedVersion('codex'), '2.12.1');
+        assert.equal(await installer.installedVersion('codex'), '2.13.0');
         const manifest = JSON.parse(fs.readFileSync(path.join(packagesDir, 'package.json'), 'utf8')) as { private?: boolean };
         assert.equal(manifest.private, true);
         assert.ok(lines.some((line) => line.includes('added 3 packages')), lines.join('\n'));
         const args = JSON.parse(fs.readFileSync(log, 'utf8').trim()) as string[];
         assert.deepEqual(args.slice(0, 3), ['install', '--prefix', packagesDir]);
         assert.ok(args.includes('--ignore-scripts=false') && args.includes('--no-audit') && args.includes('--omit=dev'));
-        assert.equal(args.at(-1), '@agentclientprotocol/codex-acp@2.12.1');
+        assert.equal(args.at(-1), '@agentclientprotocol/codex-acp@2.13.0');
         assert.ok(!args.some((arg) => arg === '-g' || arg === '--global'));
 
         // An update describes the installed version too.
-        assert.equal((await installer.describe('codex')).installedVersion, '2.12.1');
+        assert.equal((await installer.describe('codex')).installedVersion, '2.13.0');
 
         let asked = '';
         assert.equal(await installer.uninstall('codex', async (name, version) => {
             asked = `${name}@${version}`;
             return true;
         }, () => undefined), true);
-        assert.equal(asked, '@agentclientprotocol/codex-acp@2.12.1');
+        assert.equal(asked, '@agentclientprotocol/codex-acp@2.13.0');
         assert.equal(await installer.installedVersion('codex'), null);
         await assert.rejects(installer.uninstall('codex', async () => true, () => undefined), /was not installed by Code-XR IDE/);
     });

@@ -66,6 +66,7 @@
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
+      "src/core/agent-prompts/contextBudget.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
@@ -84,10 +85,10 @@
     }
   },
   "informational": {
-    "src.files": 387,
-    "src.lines": 65392,
-    "src.functions": 4792,
-    "src.unreachableLines": 2239,
+    "src.files": 388,
+    "src.lines": 65434,
+    "src.functions": 4795,
+    "src.unreachableLines": 2281,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -417,6 +418,13 @@
       "from": 10,
       "to": 11,
       "reason": "#589 (D5): core/agent-transcript/turnNavigator (the turn navigator rail model: one mark per turn, tone from its metric delta) is the IDE's shared core for the chat's turn rail; the extension reaches it when its agent chat lands (#216)",
+      "date": "2026-12-06"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 11,
+      "to": 12,
+      "reason": "#588, #589: core/agent-prompts/contextBudget and core/agent-transcript/turnNavigator are the IDE chat's shared core; the extension reaches them when its agent chat lands (#216)",
       "date": "2026-12-06"
     }
   ]
