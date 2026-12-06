@@ -268,7 +268,10 @@ export class AcpConnection {
                 auth: { terminal: true },
                 // #456: the agent's notices (such as Claude Code's "Remote Control connected") arrive as notices, not as reply text.
                 // #531: session cursors (unstable), so a chat can be forked from an earlier message.
-                session: { notices: {}, cursors: {} } as { notices: Record<string, never> },
+                // #588: compactions are shown as a divider with their summary.
+                session: { notices: {}, cursors: {}, compaction: {} } as { notices: Record<string, never>; compaction: Record<string, never> },
+                // #587: subagents are listed in the chat with their state; their own traffic is not mixed into the transcript.
+                subagents: {},
             },
         }));
     }

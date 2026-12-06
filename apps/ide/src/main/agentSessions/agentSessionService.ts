@@ -29,6 +29,7 @@ import {
     type ChatSearchHitView,
     type ChatSearchResult,
     MAX_CHAT_SEARCH_HITS,
+    MAX_SUBAGENTS,
     type ImportableSession,
     type InstallDescription,
     type LoginTerminal,
@@ -315,6 +316,8 @@ interface Live {
     forkWhole: boolean | null;
     /** #531: sessions forked off this chat's agent, whose updates belong to other chats. */
     readonly foreignSessions: Set<string>;
+    /** #587: the subagent sessions the running agent announced; their own updates stay out of this transcript. */
+    readonly subagentSessions: Set<string>;
 }
 
 /** #531: `session/fork` (unstable) and a way to reopen the fork in its own process (`session/load`). */
@@ -1273,7 +1276,7 @@ export class AgentSessionService {
 
     /** #531: a `cursor_update` of this chat's own session. */
     private onCursorUpdate(live: Live, sessionId: string, raw: unknown): void {
-        if (live.foreignSessions.has(sessionId)) {
+        if (live.foreignSessions.has(sessionId) || live.subagentSessions.has(sessionId)) {
             return;
         }
         const update = parseCursorUpdate(raw);
@@ -1378,6 +1381,29 @@ export class AgentSessionService {
                 agent.connection.close();
             }
         }, this.options.cancelGraceMs ?? 15_000);
+    }
+
+    /**
+     * #587: stops one subagent's current work (`session/cancel` for the child's
+     * session), leaving the main agent and the other subagents running. Only
+     * for a child that advertised `capabilities.cancel`.
+     */
+    async cancelSubagent(window: WindowPort, sessionId: unknown, subagentId: unknown): Promise<void> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const child = typeof subagentId === 'string' ? live.state.subagents?.find((candidate) => candidate.sessionId === subagentId) : undefined;
+        if (!child?.canCancel || !live.subagentSessions.has(child.sessionId)) {
+            throw new Error('This subagent cannot be stopped from the IDE.');
+        }
+        await live.agent?.connection.cancel(child.sessionId);
+    }
+
+    /** #587: the agent's subagents end with its process. */
+    private resetSubagents(live: Live): void {
+        live.subagentSessions.clear();
+        if (live.state.subagents) {
+            this.emit(live, { type: 'subagents-reset' });
+        }
     }
 
     async respondPermission(window: WindowPort, sessionId: unknown, requestId: unknown, optionId: unknown): Promise<void> {
@@ -1846,6 +1872,7 @@ export class AgentSessionService {
             replayUserIds: [],
             forkWhole: null,
             foreignSessions: new Set(),
+            subagentSessions: new Set(),
         };
         this.live.set(state.id, live);
         return live;
@@ -2032,16 +2059,18 @@ export class AgentSessionService {
             ...(this.options.agentProcesses ? { processes: this.options.agentProcesses } : {}),
             events: { onOutput: (terminalId, chunk, exitCode, truncated) => this.queueTerminalOutput(live, terminalId, chunk, exitCode, truncated) },
         });
-        // #531: cursors belong to one agent process.
+        // #531: cursors belong to one agent process. #587: so do subagents.
         live.cursors = new Map();
         live.agentUserIds.clear();
         live.replayUserIds = [];
+        this.resetSubagents(live);
         const connection = this.connectAgent(resolution.launch, workRoot, this.handlersFor(live, terminals));
         connection.onClose((error) => {
             void terminals.disposeAll();
             if (live.agent?.connection === connection) {
                 live.agent = null;
                 live.cursors = new Map();
+                this.resetSubagents(live);
                 this.refreshForkSupport(live);
                 this.cancelPermissions(live);
                 live.remoteUser = null;
@@ -2129,9 +2158,15 @@ export class AgentSessionService {
         return {
             onUpdate: (sessionId, update) => {
                 // #531: a session forked off this agent is another chat's.
-                if (!live.foreignSessions.has(sessionId)) {
-                    this.onUpdate(live, update, ctx);
+                // #587: a subagent's own messages and tools are its session's, not this transcript's:
+                // the strip shows the state its parent reports (a nested subagent's announcement included).
+                if (live.foreignSessions.has(sessionId) || live.subagentSessions.has(sessionId)) {
+                    return;
                 }
+                if (update.sessionUpdate === 'subagent_update' && update.sessionId !== sessionId && live.subagentSessions.size < MAX_SUBAGENTS) {
+                    live.subagentSessions.add(update.sessionId);
+                }
+                this.onUpdate(live, update, ctx);
             },
             onCursorUpdate: (sessionId, update) => this.onCursorUpdate(live, sessionId, update),
             requestPermission: (params, signal) => this.onPermission(live, params, signal, ctx),
@@ -2553,6 +2588,7 @@ export class AgentSessionService {
         live.remoteUser = null;
         if (agent) {
             this.endRemoteControl(live);
+            this.resetSubagents(live);
         }
         agent?.connection.close();
         const commands = agent?.terminals.disposeAll() ?? Promise.resolve();

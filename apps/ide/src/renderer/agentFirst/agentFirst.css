@@ -248,6 +248,27 @@
 .af-plan-entry[data-status='completed'] { color: var(--muted); text-decoration: line-through; }
 .af-plan-entry[data-status='in_progress'] { color: var(--accent); }
 .af-plan-mark { flex: none; width: 12px; text-align: center; }
+/* #587: the subagents strip (state in words; the tone only repeats it). */
+.af-subagents { margin: 0 max(16px, calc((100% - 860px) / 2)); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--panel); font-size: var(--fs-sm); }
+.af-subagents[hidden] { display: none; }
+.af-subagents-summary { padding: 5px 10px; cursor: pointer; font-weight: 600; }
+.af-subagents-list { list-style: none; margin: 0; padding: 0 10px 8px; display: grid; gap: 2px; max-height: 140px; overflow: auto; }
+.af-subagent { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--control-h); }
+.af-subagent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-subagent-state { flex: none; color: var(--muted); }
+.af-subagent-state[data-tone='running'] { color: var(--accent); }
+.af-subagent-state[data-tone='attention'] { color: var(--warn); font-weight: 600; }
+.af-subagent-state[data-tone='failed'] { color: var(--crit); font-weight: 600; }
+.af-subagent-stop { flex: none; }
+/* #588: a context compaction as a divider, and the meter's low-context warning. */
+.af-compaction { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-sm); }
+.af-compaction-rule { display: flex; align-items: center; gap: 10px; }
+.af-compaction-rule::before, .af-compaction-rule::after { content: ''; flex: 1; border-top: 1px dashed var(--line); }
+.af-compaction[data-status='failed'] .af-compaction-label { color: var(--crit); }
+.af-compaction-summary summary { cursor: pointer; width: fit-content; }
+.af-compaction-body { white-space: pre-wrap; margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--line); max-height: 320px; overflow: auto; }
+.af-compaction-error { margin: 0; color: var(--crit); }
+.af-usage.is-low { color: var(--warn); font-weight: 600; }
 .af-composer { display: grid; gap: 8px; margin: 0 max(16px, calc((100% - 860px) / 2)) 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
 .af-composer:focus-within { border-color: var(--accent); box-shadow: var(--shadow-sm); }
 .af-input-wrap { position: relative; display: grid; }

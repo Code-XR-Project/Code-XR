@@ -27,6 +27,9 @@ import { openForkPanel } from './forkPanel.ts';
 import { turnHighlightFiles } from './turnHighlightModel.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import { SCENE_HIGHLIGHT_BLOCK_KEYS } from '../../shared/sceneHighlight.ts';
+import { createSubagentStrip } from './subagentsView.ts';
+import { renderCompaction } from './compactionView.ts';
+import { contextWarning } from './contextModel.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -288,6 +291,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const planList = el('ol', { className: 'af-plan-list' });
     const planSummary = el('summary', { className: 'af-plan-summary' });
     const plan = el('details', { className: 'af-plan', attrs: { open: '', hidden: '', 'data-testid': 'af-plan' } }, [planSummary, planList]);
+    // #587: the agent's subagents, each with its state and (when it allows it) its own Stop.
+    const subagentStrip = createSubagentStrip({ cancel: (child) => deps.api.cancelSubagent(sessionId, child), onStatus: (message) => deps.onStatus(message) });
 
     // ---- Composer ----------------------------------------------------------
     // #511: a combobox whose popup is the slash commands (or the attachment bar's `@` list).
@@ -336,7 +341,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         el('div', { className: 'af-composer-row' }, [bar.attachButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
     ]);
 
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, plan, composer, announcer]);
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, subagentStrip.element, plan, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {
@@ -375,6 +380,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             const cost = formatAgentCost(state.usage.cost, getLocale());
             usageMeter.textContent = t('chat.context', { tokens: formatTokens(state.usage.used, state.usage.size) }) + (cost ? ` · ${cost}` : '');
             usageMeter.title = `${t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() })}\n${cost ? t('chat.costTitle', { cost }) : t('chat.costNone')}`;
+            // #588: 20 % or less of the window left: said in words, not only by the colour.
+            const low = contextWarning(state.usage);
+            usageMeter.classList.toggle('is-low', low !== null);
+            if (low) {
+                usageMeter.textContent += ` · ${t('chat.contextLow', { percent: low.percentLeft })}`;
+                usageMeter.title += `\n${t('chat.contextLowTitle')}`;
+            }
         }
         const worktree = state.worktree;
         branchBadge.hidden = !worktree;
@@ -394,6 +406,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         renderFork(state);
         markStreaming(state);
         renderPlan(state.plan);
+        subagentStrip.update(state.subagents);
         renderControls(state);
         updateSendButton();
         if (stickToBottom) {
@@ -525,6 +538,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 return el('p', { className: `af-notice is-${item.level}`, text: item.text, attrs: { role: item.level === 'error' ? 'alert' : 'note' } });
             case 'turn-end':
                 return renderTurnEnd(item, index, current);
+            case 'compaction':
+                return renderCompaction(item);
         }
     }
 

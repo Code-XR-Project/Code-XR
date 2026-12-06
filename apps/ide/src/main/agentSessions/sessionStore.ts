@@ -77,7 +77,8 @@ function worktreeOf(value: unknown): SessionWorktree | undefined {
 
 /** Fills fields an older file may lack, so the reducer never meets `undefined`. */
 function normalize(state: AgentSessionState): AgentSessionState {
-    const { worktree: storedWorktree, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, ...rest } = state;
+    // #587: subagents end with the agent's process, so a stored list is dropped.
+    const { worktree: storedWorktree, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, ...rest } = state;
     const worktree = worktreeOf(storedWorktree);
     // #531: cursors die with the agent, so only the latest message stays forkable.
     const forkable = Array.isArray(rest.items) ? storedForkable(rest.items, Array.isArray(storedForkableIds) ? storedForkableIds.filter((id): id is string => typeof id === 'string') : undefined) : undefined;

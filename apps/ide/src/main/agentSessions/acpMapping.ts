@@ -15,11 +15,13 @@ import type {
 } from '@agentclientprotocol/sdk';
 import type {
     AuthMethodView,
+    CompactionStatusView,
     ConfigOptionView,
     ModeView,
     PlanEntryView,
     SessionEvent,
     SlashCommandView,
+    SubagentStateView,
     ToolContentView,
     ToolKind,
     ToolStatus,
@@ -232,12 +234,122 @@ export function mapSessionUpdate(update: SessionUpdate, ctx: MappingContext): Se
             const text = update.description ? `${update.title}: ${update.description}` : update.title;
             return [{ type: 'notice', id: ctx.newId(), level: noticeLevel(update.severity), text }];
         }
+        case 'subagent_update': {
+            const event = subagentEvent(update);
+            return event ? [event] : [];
+        }
+        case 'compaction_update': {
+            const event = compactionEvent(update);
+            return event ? [event] : [];
+        }
+        case 'compaction_summary_chunk': {
+            const id = compactionIdOf(update.compactionId);
+            const text = update.content && typeof update.content === 'object' ? contentBlockText(update.content) : '';
+            return id && text ? [{ type: 'compaction-chunk', id, text }] : [];
+        }
         default:
             // user_message_chunk (the IDE records the person's messages itself), plan_update and
-            // subagent updates (capabilities the IDE does not advertise), compaction, and any kind
-            // a newer protocol adds.
+            // session messages (capabilities the IDE does not advertise), and any kind a newer
+            // protocol adds.
             return [];
     }
+}
+
+// ---- #587: subagents and #588: compaction -----------------------------------
+
+const MAX_LABEL = 200;
+const SUBAGENT_STATES: ReadonlySet<string> = new Set<SubagentStateView>(['running', 'requires_action', 'idle', 'unknown']);
+const COMPACTION_STATUSES: ReadonlySet<string> = new Set<CompactionStatusView>(['in_progress', 'completed', 'failed', 'cancelled']);
+
+/** A patch field: absent stays absent (unchanged), `null` or an empty string clears, text is trimmed and capped. */
+function patchText(value: unknown): string | null | undefined {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (typeof value !== 'string' || !value.trim()) {
+        return value === null || typeof value === 'string' ? null : undefined;
+    }
+    const text = value.replace(/\s+/g, ' ').trim();
+    return text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL - 3)}...` : text;
+}
+
+/**
+ * #587: a `subagent_update` as a `subagent` event, with ACP's patch
+ * semantics kept (absent: unchanged, `null`: cleared). An unrecognised state
+ * is `unknown`; the Stop button needs the child's own `capabilities.cancel`.
+ */
+export function subagentEvent(update: unknown): Extract<SessionEvent, { type: 'subagent' }> | null {
+    if (!update || typeof update !== 'object') {
+        return null;
+    }
+    const record = update as Record<string, unknown>;
+    const sessionId = record['sessionId'];
+    if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 500) {
+        return null;
+    }
+    const title = patchText(record['title']);
+    const description = patchText(record['description']);
+    let state: Extract<SessionEvent, { type: 'subagent' }>['state'];
+    const rawState = record['state'];
+    if (rawState === null) {
+        state = null;
+    } else if (rawState && typeof rawState === 'object') {
+        const work = rawState as Record<string, unknown>;
+        const name = typeof work['state'] === 'string' && SUBAGENT_STATES.has(work['state']) ? (work['state'] as SubagentStateView) : 'unknown';
+        const stopReason = name === 'idle' && typeof work['stopReason'] === 'string' && work['stopReason'] ? work['stopReason'].slice(0, 64) : undefined;
+        state = { state: name, ...(stopReason ? { stopReason } : {}) };
+    }
+    let canCancel: boolean | undefined;
+    const capabilities = record['capabilities'];
+    if (capabilities === null) {
+        canCancel = false;
+    } else if (capabilities && typeof capabilities === 'object') {
+        const cancel = (capabilities as Record<string, unknown>)['cancel'];
+        canCancel = !!cancel && typeof cancel === 'object';
+    }
+    return {
+        type: 'subagent',
+        sessionId,
+        ...(title !== undefined ? { title } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(state !== undefined ? { state } : {}),
+        ...(canCancel !== undefined ? { canCancel } : {}),
+    };
+}
+
+function compactionIdOf(value: unknown): string | null {
+    return typeof value === 'string' && value && value.length <= 500 ? value : null;
+}
+
+/** #588: a `compaction_update` as a `compaction` event (`summary` replaces, `null` or `[]` clears). */
+export function compactionEvent(update: unknown): Extract<SessionEvent, { type: 'compaction' }> | null {
+    if (!update || typeof update !== 'object') {
+        return null;
+    }
+    const record = update as Record<string, unknown>;
+    const id = compactionIdOf(record['compactionId']);
+    if (!id) {
+        return null;
+    }
+    const status = typeof record['status'] === 'string' && COMPACTION_STATUSES.has(record['status']) ? (record['status'] as CompactionStatusView) : undefined;
+    let summary: string | null | undefined;
+    if (record['summary'] === null) {
+        summary = null;
+    } else if (Array.isArray(record['summary'])) {
+        summary = record['summary']
+            .filter((block): block is ContentBlock => !!block && typeof block === 'object')
+            .map((block) => contentBlockText(block))
+            .filter(Boolean)
+            .join('\n\n');
+    }
+    const error = record['error'] === null ? null : typeof record['error'] === 'string' && record['error'] ? record['error'].slice(0, 2000) : undefined;
+    return {
+        type: 'compaction',
+        id,
+        ...(status ? { status } : {}),
+        ...(summary !== undefined ? { summary } : {}),
+        ...(error !== undefined ? { error } : {}),
+    };
 }
 
 type StopReasonView = Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason'];
