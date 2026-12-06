@@ -1013,7 +1013,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         bar.clear();
         hideSlash();
         stickToBottom = true;
-        if (action === 'queue') {
+        // #574: a message sent while the previous one is still on its way (the chat's
+        // status has not turned to running yet) waits in the queue too.
+        if (action === 'queue' || sending) {
             queue.push({ text, attachments });
             updateSendButton();
             return;
@@ -1021,12 +1023,26 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         send(text, attachments);
     }
 
+    /**
+     * True from a send until the main process has finished that turn (`prompt`
+     * resolves after the turn's wrap-up). The queue drains only then: draining on
+     * the turn-end event raced the wrap-up and the main process refused the
+     * message (#574).
+     */
+    let sending = false;
+
     function send(text: string, attachments: PromptAttachment[]): void {
-        deps.api.prompt(sessionId, text, attachments).catch((error: unknown) => deps.onStatus(errorText(error)));
+        sending = true;
+        deps.api.prompt(sessionId, text, attachments)
+            .catch((error: unknown) => deps.onStatus(errorText(error)))
+            .finally(() => {
+                sending = false;
+                if (!disposed) { drainQueue(); }
+            });
     }
 
     function drainQueue(): void {
-        if (!state || state.status === 'running' || state.status === 'awaiting') {
+        if (!state || sending || state.status === 'running' || state.status === 'awaiting') {
             return;
         }
         const next = queue.shift();
