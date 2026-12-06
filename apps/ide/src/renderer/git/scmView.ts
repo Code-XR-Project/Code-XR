@@ -61,7 +61,7 @@ export interface ScmViewHooks {
     showProgress(title: string, cancel: () => void): void;
     hideProgress(): void;
     /** #284: asks a yes/no question (deleting an unmerged branch, dropping a stash). */
-    confirm(message: string): boolean;
+    confirm(message: string): Promise<boolean>;
     /** Files of the folder changed on disk (the workspace watcher's events). */
     onDidChangeFiles(listener: () => void): void;
     /** #175: every new status, for the explorer's decorations. */
@@ -433,13 +433,13 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
             hooks.openQuickInput({
                 label: `Pick a stash to ${action}`,
                 view: (value) => stashPickerView(stashes, value),
-                accept: (picked) => {
+                accept: async (picked) => {
                     const index = picked.kind === 'pick' ? parseStashPick(picked.id) : null;
                     const entry = stashes.find((candidate) => candidate.index === index);
                     if (index === null || !entry) {
                         return;
                     }
-                    if (action === 'drop' && !hooks.confirm(`Drop the stash "${entry.label}"? This cannot be undone.`)) {
+                    if (action === 'drop' && !await hooks.confirm(`Drop the stash "${entry.label}"? This cannot be undone.`)) {
                         return;
                     }
                     void run(() => (action === 'apply' ? api.stashApply(index) : action === 'pop' ? api.stashPop(index) : api.stashDrop(index)));
@@ -468,7 +468,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         try {
             let result = await api.deleteBranch(name, false);
             if (result.notMerged) {
-                if (!hooks.confirm(`The branch "${name}" is not fully merged. Its commits may be lost.\n\nDelete it anyway?`)) {
+                if (!await hooks.confirm(`The branch "${name}" is not fully merged. Its commits may be lost.\n\nDelete it anyway?`)) {
                     return;
                 }
                 result = await api.deleteBranch(name, true);

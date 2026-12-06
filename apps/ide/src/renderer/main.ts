@@ -90,6 +90,7 @@ const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
 /** #499: how long the window stays quiet after its first paint before the editor's and the terminal's chunks load. */
 const WARM_UP_DELAY_MS = 200;
 import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry, WorkspaceInfo } from '../shared/api.ts';
+import { askConfirm } from './confirmDialog.ts';
 
 startupMark('modules-evaluated');
 const root = document.getElementById('app');
@@ -279,13 +280,13 @@ function editorGroup(): Promise<EditorGroup> {
 }
 
 /** True when nothing unsaved would be lost, or the person agreed to lose it. */
-function confirmDiscard(action: string): boolean {
+function confirmDiscard(action: string): Promise<boolean> {
     const dirty = editors?.dirtyPaths() ?? [];
     if (dirty.length === 0) {
-        return true;
+        return Promise.resolve(true);
     }
     const list = dirty.slice(0, 5).join('\n') + (dirty.length > 5 ? `\n${t('confirm.discardMore', { count: dirty.length - 5 })}` : '');
-    return window.confirm(t('confirm.discard', { action, list }));
+    return askConfirm(t('confirm.discard', { action, list }));
 }
 
 // What the main process watches: the expanded folders (their listings) and
@@ -706,7 +707,7 @@ startupWorkspace.then(
 const searchView = createSearchView(workbench.searchView, api.workspace, {
     openMatch: (path, match) => void editorGroup().then((group) => group.openAt(path, match.line, match.column, match.length)),
     replaceInOpenFiles: (paths, replace) => editors?.replaceInOpenFiles(paths, replace) ?? { handled: [], replacements: 0 },
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
     onStatus: (message) => {
         workbench.setStatus(message);
         notifications.notify('info', message);
@@ -730,7 +731,7 @@ const scmView = createScmView(workbench.scmView, api.git, {
     // #284: a push, pull or fetch runs under a progress notification whose Cancel stops it.
     showProgress: (title, cancel) => notifications.progress('git-remote', { title, onCancel: cancel }),
     hideProgress: () => notifications.endProgress('git-remote'),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
     onDidChangeFiles: (listener) => void api.workspace.onDidChangeFiles(listener),
     // #175: the explorer's colours and letters follow each status.
     onStatus: (status) => explorer.setGitDecorations(explorerDecorations(status)),
@@ -987,8 +988,8 @@ function offerLanguageReload(report: SettingsReport): void {
     notifications.notify('info', t('language.reloadMessage', { language }), {
         actions: [{
             label: t('language.reload'),
-            run: () => {
-                if (confirmDiscard(t('confirm.reloading'))) {
+            run: async () => {
+                if (await confirmDiscard(t('confirm.reloading'))) {
                     api.app.reloadWindow().catch((error: unknown) => notifications.notify('error', t('error.reload', { error: String(error) })));
                 }
             },
@@ -1182,8 +1183,8 @@ registerWorkbenchCommands(registry, {
     saveAs: () => void editors?.saveAs(),
     revertFile: () => void editors?.revert(),
     reopenClosedEditor: () => void editorGroup().then((group) => group.reopenClosed()),
-    closeFolder: () => {
-        if (confirmDiscard(t('confirm.closingFolder'))) {
+    closeFolder: async () => {
+        if (await confirmDiscard(t('confirm.closingFolder'))) {
             api.workspace.closeFolder().catch((error: unknown) => notifications.notify('error', t('error.closeFolder', { error: String(error) })));
         }
     },
@@ -1474,7 +1475,7 @@ workbench.onPythonStatusClick(() => showCodeXr('python'));
 const serversSection = createServersSection(codexrView.section('servers'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
     onError: (message) => notifications.notify('error', message),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
     rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
 });
 // #399 (CI7): the scene this window shows, its analysis and controls; and every running analysis.
@@ -1497,13 +1498,13 @@ const sceneSection = createSceneSection(codexrView.section('scene'), api, {
 createAnalysesSection(codexrView.section('analyses'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
     onError: (message) => notifications.notify('error', message),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
 });
 // #400 (CI8): display name, avatar, default port, cross-network connections.
 createSettingsSection(codexrView.section('settings'), api.codexr, {
     onStatus: (message) => workbench.setStatus(message),
     onError: (message) => notifications.notify('error', message),
-    confirm: (message) => window.confirm(message),
+    confirm: (message) => askConfirm(message),
 });
 
 const pythonView = createPythonView(codexrView.section('python').body, api.python, {

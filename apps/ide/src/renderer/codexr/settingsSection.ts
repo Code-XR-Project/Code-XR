@@ -12,7 +12,7 @@ import type { CodeXrSection } from './codexrView.ts';
 export function createSettingsSection(
     section: CodeXrSection,
     api: CodeXrViewApi,
-    hooks: { onStatus(message: string): void; onError(message: string): void; confirm(message: string): boolean },
+    hooks: { onStatus(message: string): void; onError(message: string): void; confirm(message: string): Promise<boolean> },
 ): void {
     const name = el('input', {
         className: 'settings-input',
@@ -99,8 +99,8 @@ export function createSettingsSection(
         }
     });
     crossNetwork.addEventListener('change', () => save({ crossNetwork: crossNetwork.checked }, crossNetwork.checked ? 'Cross-network connections are on.' : 'Cross-network connections are off; every share stopped.'));
-    reset.addEventListener('click', () => {
-        if (!hooks.confirm('Reset the Code-XR settings to their defaults?\n\nThe display name, avatar, default port and cross-network connections go back to their defaults.')) {
+    reset.addEventListener('click', async () => {
+        if (!await hooks.confirm('Reset the Code-XR settings to their defaults?\n\nThe display name, avatar, default port and cross-network connections go back to their defaults.')) {
             return;
         }
         api.resetSettings().then((settings) => {

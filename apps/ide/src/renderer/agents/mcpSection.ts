@@ -1,6 +1,7 @@
 import type { AgentsApi, McpServerStatus, McpServerView, McpTransport } from '../../shared/agents.ts';
 import { joinArgs, splitArgs } from '../../shared/argLine.ts';
 import { el } from '../dom.ts';
+import { askConfirm } from '../confirmDialog.ts';
 
 /**
  * The "MCP servers" section of the Agents view (A12): the servers whose
@@ -71,8 +72,8 @@ export function createMcpSection(api: AgentsApi, callbacks: { onStatus(message: 
                     }, (failure: unknown) => callbacks.onStatus(errorText(failure)));
                 }),
                 action('Edit', () => openForm(server)),
-                action('Remove', () => {
-                    if (!window.confirm(`Remove the MCP server ${server.name}? Agents lose its tools.`)) {
+                action('Remove', async () => {
+                    if (!await askConfirm(`Remove the MCP server ${server.name}? Agents lose its tools.`)) {
                         return;
                     }
                     api.removeMcpServer(server.id).then(() => {

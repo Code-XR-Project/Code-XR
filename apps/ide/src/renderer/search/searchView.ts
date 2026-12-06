@@ -24,7 +24,7 @@ export interface SearchViewHooks {
     openMatch(path: string, match: SearchMatch): void;
     /** Open editors: replace there and report the paths handled. */
     replaceInOpenFiles(paths: readonly string[], replace: (text: string) => { text: string; count: number }): { handled: string[]; replacements: number };
-    confirm(message: string): boolean;
+    confirm(message: string): Promise<boolean>;
     onStatus(message: string): void;
 }
 
@@ -296,7 +296,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         const count = matchCount();
         const paths = [...files.keys()];
         const noun = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
-        if (!hooks.confirm(`Replace ${noun(count, 'occurrence')} across ${noun(paths.length, 'file')} with "${replacement}"?\n\nOpen files are changed in their editors (save them afterwards); the others are written to disk.`)) {
+        if (!await hooks.confirm(`Replace ${noun(count, 'occurrence')} across ${noun(paths.length, 'file')} with "${replacement}"?\n\nOpen files are changed in their editors (save them afterwards); the others are written to disk.`)) {
             return;
         }
         const compiled = compileQuery(current);

@@ -25,6 +25,7 @@ import {
 import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEditorConfig, type EditorConfigFile, type EditorConfigProperties } from './editorConfig.ts';
 import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
 import { createClosedEditors } from './closedEditors.ts';
+import { askConfirm } from '../confirmDialog.ts';
 
 /**
  * The editor area (#14): one model per open file, and one or two editor
@@ -876,9 +877,11 @@ export function createEditorGroup(
      * Closes `targets` (tabs of `group`) after one question about the unsaved
      * files that no other group still shows; false if the person said no. A
      * document goes when its last tab does; an emptied second group goes too,
-     * unless `collapse` is false (a rename reopens its tabs).
+     * unless `collapse` is false (a rename reopens its tabs). The question is
+     * asked natively and answered later (#554): then this returns false and the
+     * tabs close on a Yes, `answered` marking that second call.
      */
-    function closeTabs(group: Group, targets: readonly Tab[], ask = true, collapse = true): boolean {
+    function closeTabs(group: Group, targets: readonly Tab[], ask = true, collapse = true, answered = false): boolean {
         if (targets.length === 0) {
             return true;
         }
@@ -888,8 +891,14 @@ export function createEditorGroup(
         if (ask && targets.some((tab) => tab.view?.canClose?.() === false)) {
             return false;
         }
-        const question = ask ? discardQuestion(targets.map((tab) => tab.doc.path), new Set(leaving.filter((tab) => isDirty(tab.doc)).map((tab) => tab.doc.path))) : null;
-        if (question !== null && !window.confirm(question)) {
+        const question = ask && !answered ? discardQuestion(targets.map((tab) => tab.doc.path), new Set(leaving.filter((tab) => isDirty(tab.doc)).map((tab) => tab.doc.path))) : null;
+        if (question !== null) {
+            // #554: the answer comes later; the tabs close then, if they are all still open.
+            void askConfirm(question).then((yes) => {
+                if (yes && targets.every((tab) => group.tabs.get(tab.doc.path) === tab)) {
+                    closeTabs(group, targets, true, collapse, true);
+                }
+            });
             return false;
         }
         const order = ordered(group);
@@ -1047,7 +1056,7 @@ export function createEditorGroup(
                     callbacks.onStatus(`${doc.path} changed on disk, so it was not auto-saved. Save it to choose.`);
                     return false;
                 }
-                if (!window.confirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
+                if (!await askConfirm(`${doc.path} changed on disk since it was opened.\n\nOverwrite it with your version?`)) {
                     callbacks.onStatus(`${doc.path} was not saved: it changed on disk.`);
                     return false;
                 }

@@ -254,6 +254,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             onProgress: (listener: (progress: ProgressEvent) => void) => ipc.on(IPC_EVENTS.progress, listener),
             benchReport: (report: BenchReport) => ipc.invoke(IPC_CHANNELS.appBenchReport, { ...report, failures: [...report.failures] }),
             writeClipboard: (text: string) => ipc.invoke(IPC_CHANNELS.appWriteClipboard, text),
+            confirm: (message: string) => ipc.invoke(IPC_CHANNELS.appConfirm, message),
         }),
         python: Object.freeze({
             status: () => ipc.invoke(IPC_CHANNELS.pythonStatus),
