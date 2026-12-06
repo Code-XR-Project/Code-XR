@@ -9,7 +9,7 @@
  */
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
 import { touchFromCreatedContent } from './lineTouches';
-import { classifyShellCommand } from './shellCommandClassifier';
+import { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
 
 export type AcpToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other';
 export type AcpToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
@@ -186,6 +186,24 @@ function applyShellCommand(command: string, kind: AgentStepKind, locations: Agen
     return classified.kind;
 }
 
+/**
+ * The files a search printed (#457, #323). A shell search (`grep -rn`, `rg`,
+ * `find`) is read with its command line, which says how its output names
+ * files; Claude Code's Grep tool answers with text (`Found N files` and a
+ * path per line, or `path:line:text`). Output arrives as text (Claude Code
+ * fences a command's console output) or as a terminal.
+ */
+function searchHitsOf(content: readonly AcpToolContent[] | undefined, command: string | undefined): string[] {
+    const hits: string[] = [];
+    for (const item of content ?? []) {
+        const text = item.type === 'text' ? item.text : item.type === 'terminal' ? item.output : undefined;
+        if (!text) { continue; }
+        const found = command ? searchHitsFromOutput(command, text.replace(/^```[^\n]*\n?|\n?```\s*$/g, '')) : searchHitsFromText(text);
+        for (const hit of found) { if (!hits.includes(hit)) { hits.push(hit); } }
+    }
+    return hits;
+}
+
 /** A created diff's lines (every line new), when it has any. */
 function createdTouch(path: string, newText: string, into: AgentTraceLineTouch[]): void {
     const touch = touchFromCreatedContent(path, newText);
@@ -219,6 +237,8 @@ export class AcpSessionEventMapper {
     private readonly toolNames = new Map<string, string>();
     /** The sub-agent (its Agent/Task call id) each tool ran in. */
     private readonly owners = new Map<string, string>();
+    /** The command line of each shell tool, kept for the update that brings its output. */
+    private readonly commands = new Map<string, string>();
     private turnOpen = false;
 
     public map(event: AcpSessionEventLike, at: number): AgentTraceEvent[] {
@@ -311,10 +331,13 @@ export class AcpSessionEventMapper {
         let kind = content.kind;
         const deleted: string[] = event.toolKind === 'delete' ? locations.map((loc) => loc.path) : [];
         const command = kind === 'execute' ? parseRawCommand(event.rawInput) : undefined;
-        if (command) { kind = applyShellCommand(command, kind, locations, content.created, deleted); }
+        if (command) {
+            this.commands.set(event.id, command);
+            kind = applyShellCommand(command, kind, locations, content.created, deleted);
+        }
         this.kinds.set(event.id, kind);
         if (locations.length > 0) { this.locations.set(event.id, locations); }
-        return withLineTouches(toolStep(event.id, kind, at, {
+        const step = toolStep(event.id, kind, at, {
             status: acpStatus(event.status),
             title: event.title,
             tool: event.toolKind,
@@ -324,6 +347,9 @@ export class AcpSessionEventMapper {
             added: content.added,
             removed: content.removed,
             command,
-        }), locations, content.lines);
+        });
+        const hits = kind === 'search' ? searchHitsOf(event.content, this.commands.get(event.id)) : [];
+        if (hits.length > 0) { step.hits = hits; }
+        return withLineTouches(step, locations, content.lines);
     }
 }

@@ -51,6 +51,10 @@
     - The worked floors and their neighbours carry the function's name; the agent's UFO rises above the opened stack and beams down onto it.
     - In a file with many functions the gaps round the worked floors open widest, and the opened stack has a height cap.
     - When the agent moves to another file, or runs a command, the floors fold back into the building.
+  - Searches mark the files they found, also when the agent searches from the terminal (`grep`, `rg`) or with Claude Code's Grep in the Code-XR IDE: each match gets a tall beacon with a glowing roof cap that stays lit while the search lasts. Only files of the analysis are marked; a search never adds a building.
+  - The UFO also climbs while an accordion opens under it, so the opened stack never hides it.
+  - While the agent works on with sub-agents out, the label of the current step says how many it is monitoring.
+  - The session list in the controller updates by itself when a chat of the Code-XR IDE starts or is deleted; a deleted chat no longer comes back as its Claude Code transcript.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.

@@ -115,6 +115,12 @@ export type AgentTraceEvent =
         spawns?: { id: string; label?: string };
         /** The lines it wrote or read, per file, when the source knows them (floors). */
         lines?: AgentTraceLineTouch[];
+        /**
+         * The files a search printed as matches (a shell `grep`, a Grep tool's
+         * text result). Unlike `locations`, a hit only counts when it names a
+         * file of the analysed city: a misread line never adds a building.
+         */
+        hits?: string[];
     }
     | {
         type: 'metric-delta';
@@ -386,6 +392,8 @@ export interface AgentFlowEntity {
     sourceId: string | null;
     live: boolean;
     message?: string;
+    /** Bumped when the session list changes (a chat started or deleted): the picker asks again. */
+    sourcesRevision?: number;
 }
 
 /** One entry of the source picker. */

@@ -179,6 +179,8 @@ async function runScenario(browser, port) {
         const workers = (view.workers || []).filter((worker) => worker && worker.group.visible);
         return {
             skyline: view.city ? skylineOf(view) : 0,
+            // An opened accordion (#412) lifts the sky lane over its stack.
+            skyExtra: Number(view.skyExtra) || 0,
             workers: workers.map((worker) => ({
                 y: worker.group.position.y,
                 x: worker.group.position.x,
@@ -198,7 +200,7 @@ async function runScenario(browser, port) {
     assert.ok(legColours >= 2, `trail legs take the colour of their action (${legColours} colours)`);
     sky.workers.forEach((ufo) => {
         assert.ok(ufo.y > sky.skyline + 0.05, `UFO above the skyline (${ufo.y.toFixed(3)} vs ${sky.skyline.toFixed(3)})`);
-        assert.ok(ufo.y < sky.skyline + 0.45, 'UFO below the legend layer');
+        assert.ok(ufo.y < sky.skyline + sky.skyExtra + 0.45, `UFO below the legend layer (${ufo.y.toFixed(3)} vs ${(sky.skyline + sky.skyExtra).toFixed(3)})`);
     });
     const beaming = sky.workers.filter((ufo) => ufo.file >= 0);
     assert.ok(beaming.length >= 1 && beaming.every((ufo) => ufo.beam), 'a UFO over a building beams down on it');
@@ -214,7 +216,8 @@ async function runScenario(browser, port) {
     // top is 0.935 m up): the main UFO cruises about at eye height.
     const EYE = 1.6 - 0.935;
     const mainUfo = sky.workers.reduce((top, ufo) => (ufo.y > top.y ? ufo : top), sky.workers[0]);
-    assert.ok(Math.abs(mainUfo.y - EYE) < 0.2, `the UFO flies near eye height (${mainUfo.y.toFixed(3)} vs ${EYE.toFixed(3)})`);
+    // An opened accordion lifts the lane by skyExtra: the UFO stays over its stack (#412).
+    assert.ok(Math.abs(mainUfo.y - sky.skyExtra - EYE) < 0.2, `the UFO flies near eye height (${mainUfo.y.toFixed(3)} - ${sky.skyExtra.toFixed(3)} vs ${EYE.toFixed(3)})`);
     await lookAtLocal({ x: 0, y: EYE, z: 0 }, { x: 0, y: 0, z: 2.4 });
     await sleep(900);
     await shot(page, '20-ufo-eye-level');
