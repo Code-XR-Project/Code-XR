@@ -17,7 +17,7 @@ import { REPO_ROOT } from './project.mjs';
 export const IDE_BINARY = process.env.CODEXR_IDE_BINARY
     || path.join(REPO_ROOT, 'apps', 'ide', 'src-tauri', 'target', 'release', process.platform === 'win32' ? 'codexr-ide.exe' : 'codexr-ide');
 const TAURI_DRIVER = process.env.TAURI_DRIVER || path.join(os.homedir(), '.cargo', 'bin', process.platform === 'win32' ? 'tauri-driver.exe' : 'tauri-driver');
-const ELEMENT = 'element-6066-11e4-a52e-4f735466cecc';
+const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf'; // the W3C WebDriver element key
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -214,7 +214,13 @@ export class IdeDriver {
     }
 
     async close() {
-        if (this.sessionId) { await this.request('DELETE', this.session('')).catch(() => {}); }
+        // Close the window first, as a person would: the IDE then flushes its state
+        // (a SIGTERM to the process loses the last localStorage writes).
+        if (this.sessionId) {
+            await this.request('DELETE', this.session('/window')).catch(() => {});
+            await sleep(1500);
+            await this.request('DELETE', this.session('')).catch(() => {});
+        }
         // The whole group: dbus-run-session, tauri-driver, WebKitWebDriver, the IDE and its sidecar.
         try { process.kill(-this.driver.pid, 'SIGTERM'); } catch { this.driver.kill(); }
         this.driver.stdout?.destroy();

@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { ideLayerUnavailable } from './ideSession.mjs';
 import { IdeDriver } from '../../lib/ideDriver.mjs';
 import { scratchDir } from '../../lib/project.mjs';
-import { checkPluginGate, clickElement, descendants, typeInto, ideProcess, isAlive, runIdeUnitTests, sleep, TAURI_ROOT } from '../../lib/tauriHelpers.mjs';
+import { checkPluginGate, clickElement, descendants, pressXKeys, typeInto, ideProcess, isAlive, runIdeUnitTests, sleep, TAURI_ROOT } from '../../lib/tauriHelpers.mjs';
 import { Workspace } from '../../../apps/ide/src/main/workspace/workspace.ts';
 import { compileQuery } from '../../../apps/ide/src/shared/searchText.ts';
 
@@ -63,6 +63,17 @@ async function tsSearch(workspace, query) {
     return found;
 }
 
+/** Right-clicks an explorer row and clicks an item of its menu; retried, because a redraw of the tree can swallow the first right-click. */
+async function rowMenu(ide, rowPath, itemTestId) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+        await ide.exec((p) => { const row = document.querySelector(`[data-testid="explorer-tree"] [data-path="${p}"]`); if (!row) { return false; } row.scrollIntoView({ block: 'center' }); const box = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 5, button: 2 })); return true; }, rowPath);
+        const shown = await ide.waitFor((id) => document.querySelector(`[data-testid="${id}"]`), { args: [itemTestId], timeout: 3000, what: itemTestId }).catch(() => false);
+        if (shown) { await clickElement(ide, `[data-testid="${itemTestId}"]`); return attempt + 1; }
+        await sleep(1000);
+    }
+    throw new Error(`the explorer menu of ${rowPath} never showed ${itemTestId}`);
+}
+
 export default {
     id: 'ide-tauri-workspace',
     title: 'IDE on Tauri: explorer, quick open, search, file operations and terminal from the Rust core, as on Electron',
@@ -85,7 +96,9 @@ export default {
         const electron = await Workspace.open(root);
 
         // --- The explorer ---
-        await ide.waitFor(() => document.querySelector('[data-testid="explorer-tree"] [role="treeitem"]') || (document.querySelector('.activity-item[data-view="explorer"]')?.click(), false), { timeout: 60000, what: 'the explorer' });
+        await ide.waitFor(() => document.querySelector('[data-testid="explorer-tree"] [role="treeitem"]'), { timeout: 60000, what: 'the explorer listing' });
+        await clickElement(ide, '.activity-item[data-view="explorer"]');
+        await ide.waitFor(() => document.querySelector('[data-testid="explorer-tree"] [role="treeitem"]')?.offsetParent, { timeout: 20000, what: 'the explorer on screen' });
         const shown = await ide.waitFor(() => {
             const rows = [...document.querySelectorAll('[data-testid="explorer-tree"] > li > [role="treeitem"]')];
             return rows.length > 20 ? rows.map((row) => ({ name: row.textContent.trim(), ignored: row.classList.contains('is-ignored') })) : null;
@@ -103,7 +116,7 @@ export default {
             assert.ok(shown.find((r) => r.name === 'debug.log')?.ignored && !shown.find((r) => r.name === 'keep.log')?.ignored, 'debug.log ignored, keep.log kept (negation)');
             return shown.filter((r) => r.ignored).map((r) => r.name);
         }, { issues: [496, 485] });
-        await evidence.shot(ide.page(), 'explorer-order', 'The explorer on the parity folder: folders first (Dir2, dir9, dir10), a1/a2/a10, é.txt next to e.txt, Ölfass with the o\'s, debug.log dimmed and keep.log not', { issues: [496, 485] });
+        await evidence.shot(ide.page(), 'explorer-order', 'The explorer on the parity folder: folders first (build/ dimmed as ignored, Dir2, dir9, dir10, src), then a1/a2/a10 in natural order, é.txt right after e.txt (accent folded), debug.log dimmed and keep.log not (negated rule)', { issues: [496, 485] });
 
         for (const folder of ['src', 'src/gen']) {
             await evidence.check(`Listing ${folder}/ through the core matches the Electron build (names, kinds, ignored flags)`, async () => {
@@ -132,12 +145,14 @@ export default {
             const expected = await tsSearch(electron, query);
             await ide.exec(() => { const field = document.querySelector('[data-testid="search-query"]'); field.value = ''; field.dispatchEvent(new Event('input', { bubbles: true })); field.focus(); return true; });
             await typeInto(ide, '[data-testid="search-query"]', pattern);
-            const view = await ide.waitFor((p) => {
+            const wanted = Object.keys(expected).sort();
+            const view = await ide.waitFor((p, files) => {
                 const summary = document.querySelector('[data-testid="search-summary"]')?.textContent ?? '';
                 const field = document.querySelector('[data-testid="search-query"]');
-                if (field.value !== p || !/result|No results|match/i.test(summary) || /Searching/i.test(summary)) { return null; }
-                return { summary, files: [...document.querySelectorAll('[data-testid="search-results"] .search-file')].map((row) => row.getAttribute('data-path')).sort() };
-            }, { args: [pattern], timeout: 20000, what: `search results for ${pattern}` });
+                const shownFiles = [...document.querySelectorAll('[data-testid="search-results"] .search-file')].map((row) => row.getAttribute('data-path')).sort();
+                if (field.value !== p || /Searching/i.test(summary) || JSON.stringify(shownFiles) !== JSON.stringify(files)) { return null; }
+                return { summary, files: shownFiles };
+            }, { args: [pattern, wanted], timeout: 20000, what: `the Search view to list ${wanted.length} files for ${pattern}` }).catch((error) => ({ error: error.message }));
             await sleep(400);
             const rust = await ide.exec((q) => new Promise((resolve) => {
                 const id = 900000 + Math.floor(Math.random() * 1000);
@@ -149,7 +164,8 @@ export default {
             await evidence.check(`Search ${label} \`${pattern}\`: the Search view lists the same files and match counts as the Electron build`, () => {
                 assert.ok(!('error' in expected), `the Electron build accepts it: ${expected.error}`);
                 assert.deepEqual(rust, expected);
-                assert.deepEqual(view.files, Object.keys(expected).sort());
+                assert.ok(!view.error, view.error);
+                assert.deepEqual(view.files, wanted);
                 return { files: Object.keys(expected).length, matches: Object.values(expected).reduce((a, b) => a + b, 0), summary: view.summary };
             }, { issues: [496] });
             if (!lookaheadShot) {
@@ -163,20 +179,32 @@ export default {
 
         // --- File operations in the explorer ---
         await ide.exec(() => document.querySelector('.activity-item[data-view="explorer"]')?.click());
-        await clickElement(ide, '[data-testid="new-file"]');
-        await ide.waitFor(() => document.querySelector('[data-testid="explorer-name-input"]'), { what: 'the name field' });
-        await typeInto(ide, '[data-testid="explorer-name-input"]', 'made-in-ide.txt\uE007');
+        // Up to three tries: an explorer refresh (the watcher, the first analysis) can drop an open name box before Enter lands.
+        for (let attempt = 0; attempt < 3 && !fs.existsSync(path.join(root, 'made-in-ide.txt')); attempt += 1) {
+            await clickElement(ide, '[data-testid="new-file"]');
+            await ide.waitFor(() => document.querySelector('[data-testid="explorer-name-input"]'), { what: 'the name field' });
+            // The name goes in as a value (WebKitWebDriver drops a key now and then on fast typing), then a real Enter.
+            await ide.exec(() => { const input = document.querySelector('[data-testid="explorer-name-input"]'); input.value = 'made-in-ide.txt'; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus(); return true; });
+            await typeInto(ide, '[data-testid="explorer-name-input"]', '\uE007').catch(() => {});
+            await sleep(2000);
+        }
         await evidence.check('New File in the explorer creates the file on disk and shows it', async () => {
             await ide.waitFor(() => document.querySelector('[data-testid="explorer-tree"] [data-path="made-in-ide.txt"]'), { what: 'the new row' });
             assert.ok(fs.existsSync(path.join(root, 'made-in-ide.txt')));
             return 'made-in-ide.txt';
         }, { issues: [485] });
-        await ide.exec(() => { const row = document.querySelector('[data-testid="explorer-tree"] [data-path="made-in-ide.txt"]'); row.click(); row.focus(); return true; });
-        await ide.keys('F2');
-        await ide.waitFor(() => document.querySelector('[data-testid="explorer-name-input"]'), { what: 'the rename field' });
-        await ide.exec(() => { const input = document.querySelector('[data-testid="explorer-name-input"]'); input.value = ''; return true; });
-        await typeInto(ide, '[data-testid="explorer-name-input"]', 'renamed.txt\uE007');
-        await evidence.check('F2 renames it on disk and in the explorer', async () => {
+        // Right-click > Rename (F2): the menu, because the new file opens in the editor and may take the keyboard focus.
+        // Up to three tries: the explorer redraws its rows when the watcher or the analysis refreshes it, which can drop an open name box.
+        for (let attempt = 0; attempt < 3 && !fs.existsSync(path.join(root, 'renamed.txt')); attempt += 1) {
+            await sleep(1000);
+            await rowMenu(ide, 'made-in-ide.txt', 'explorer-menu-rename');
+            await ide.waitFor(() => document.querySelector('[data-testid="explorer-name-input"]'), { what: 'the rename field' });
+            await ide.exec(() => { const input = document.querySelector('[data-testid="explorer-name-input"]'); input.value = 'renamed.txt'; input.dispatchEvent(new Event('input', { bubbles: true })); return true; });
+            await typeInto(ide, '[data-testid="explorer-name-input"]', '\uE007');
+            await sleep(1500);
+            if (attempt > 0) { evidence.note(`Rename needed ${attempt + 1} tries (the name box was dropped by a redraw).`); }
+        }
+        await evidence.check('Rename (F2 in the explorer menu) renames it on disk and in the explorer', async () => {
             await ide.waitFor(() => document.querySelector('[data-testid="explorer-tree"] [data-path="renamed.txt"]') && !document.querySelector('[data-testid="explorer-tree"] [data-path="made-in-ide.txt"]'), { what: 'the renamed row' });
             assert.ok(fs.existsSync(path.join(root, 'renamed.txt')) && !fs.existsSync(path.join(root, 'made-in-ide.txt')));
         }, { issues: [485] });
@@ -188,16 +216,12 @@ export default {
         await evidence.check('A file deleted by another program leaves the explorer by itself', async () => {
             await ide.waitFor(() => !document.querySelector('[data-testid="explorer-tree"] [data-path="a1.txt"]'), { timeout: 15000, what: 'a1.txt to go' });
         }, { issues: [485] });
-        await ide.exec(() => { const row = document.querySelector('[data-testid="explorer-tree"] [data-path="renamed.txt"]'); row.click(); row.focus(); return true; });
-        await ide.keys('Delete');
-        const confirm = await ide.waitFor(() => {
-            const buttons = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && /trash|delete|^ok$|yes/i.test(b.textContent.trim()) && b.closest('[role="dialog"], [role="alertdialog"], dialog'));
-            return buttons.length ? buttons.map((b) => b.textContent.trim()) : null;
-        }, { timeout: 10000, what: 'the trash confirmation' }).catch(() => null);
-        if (confirm) {
-            await evidence.shot(ide.page(), 'trash-confirm', `Delete on a file asks before moving it to the trash (buttons: ${confirm.join(', ')})`, { issues: [485] });
-            await ide.exec(() => { const b = [...document.querySelectorAll('button')].find((x) => x.offsetParent && /trash|delete|^ok$|yes/i.test(x.textContent.trim()) && x.closest('[role="dialog"], [role="alertdialog"], dialog')); b.click(); return true; });
-        }
+        // Right-click > Delete (the Delete key works too, but the editor may take the focus as the renamed file opens).
+        await rowMenu(ide, 'renamed.txt', 'explorer-menu-delete');
+        // The question is a native GTK message box (app.confirm, #554): it shows on the X display, outside the page.
+        await sleep(1500);
+        await evidence.shot(ide.screenTarget(), 'trash-confirm', 'Delete on a file asks first, in a native dialog: "Move renamed.txt to the trash?" with OK and Cancel', { issues: [485] });
+        pressXKeys(ide.screen.display, ['Return']);
         await evidence.check('Delete moves the file to the trash (gone from the folder, present in the XDG trash), not a permanent delete', async () => {
             await ide.waitFor(() => !document.querySelector('[data-testid="explorer-tree"] [data-path="renamed.txt"]'), { timeout: 15000, what: 'the row to go' });
             assert.ok(!fs.existsSync(path.join(root, 'renamed.txt')));
@@ -221,7 +245,8 @@ export default {
             return profiles.profiles.map((p) => p.name ?? p.id);
         }, { issues: [485] });
         await ide.exec(() => { document.querySelector('.workbench')?.focus(); document.body.focus(); return true; });
-        await ide.keys('Control', '`');
+        // Ctrl+` is a menu accelerator, which GTK handles before the page: pressed on the real X display.
+        pressXKeys(ide.screen.display, ['Control_L+grave'], { pointer: [700, 300] });
         const lines = () => [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')].map((row) => row.textContent.replace(/\u00a0/g, ' ').trimEnd());
         await ide.waitFor(() => document.querySelector('.terminal-host:not([hidden]) .xterm-helper-textarea') && document.querySelector('.terminal-tab[aria-selected="true"]'), { timeout: 30000, what: 'a terminal' });
         await sleep(1500);

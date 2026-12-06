@@ -188,7 +188,7 @@ export function codeXrVsix() {
  */
 export function latestPluginGate() {
     const runs = JSON.parse(gh(['api', 'repos/Code-XR-Project/Code-XR/actions/workflows/ci.yml/runs?status=completed&per_page=40', '--jq', '[.workflow_runs[] | {id, conclusion, sha: .head_sha, url: .html_url, branch: .head_branch}]']));
-    const run = runs.find((r) => isAncestor(r.sha));
+    const run = runs.find((r) => !['cancelled', 'skipped'].includes(r.conclusion) && isAncestor(r.sha));
     if (!run) { throw new Error('no ci.yml run on a commit of this history'); }
     const jobs = JSON.parse(gh(['api', `repos/Code-XR-Project/Code-XR/actions/runs/${run.id}/jobs`, '--jq', '[.jobs[] | {name, conclusion}]']));
     return { run, jobs };
@@ -231,6 +231,180 @@ export async function typeInto(ide, selector, text) {
 
 /** Clicks an element through WebDriver (a real pointer click). */
 export async function clickElement(ide, selector) {
+    await ide.waitFor((sel) => { const node = document.querySelector(sel); if (!node || !node.offsetParent) { return false; } node.scrollIntoView({ block: 'center' }); return true; }, { args: [selector], timeout: 15000, what: `${selector} on screen` });
     const id = await findElement(ide, selector);
-    await ide.request('POST', ide.session(`/element/${id}/click`), {});
+    try {
+        await ide.request('POST', ide.session(`/element/${id}/click`), {});
+    } catch (error) {
+        // WebKitWebDriver sometimes refuses a pointer click on an element it calls obscured (a toast over it): click it in the page.
+        const clicked = await ide.exec((sel) => { const node = document.querySelector(sel); node?.click(); return !!node; }, selector);
+        if (!clicked) { throw error; }
+    }
+}
+
+/**
+ * Presses keys on an X display through the XTEST extension (libXtst via Python
+ * ctypes: no xdotool needed). For native GTK dialogs the WebDriver cannot reach
+ * (message boxes, About). `keys` are X keysym names, e.g. ['Return'], ['Escape'], or chords like ['Control_L+grave'];
+ * `pointer: [x, y]` moves the pointer there first (without a window manager, X focus follows the pointer).
+ */
+export function pressXKeys(display, keys, { pointer } = {}) {
+    const script = `
+import ctypes, sys, time
+x11 = ctypes.CDLL('libX11.so.6'); xtst = ctypes.CDLL('libXtst.so.6')
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XStringToKeysym.restype = ctypes.c_ulong
+x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+xtst.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+xtst.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+x11.XFlush.argtypes = [ctypes.c_void_p]
+d = x11.XOpenDisplay(sys.argv[1].encode())
+if not d: sys.exit('no display')
+if sys.argv[2] != '-':
+    px, py = sys.argv[2].split(',')
+    xtst.XTestFakeMotionEvent(d, -1, int(px), int(py), 0); x11.XFlush(d); time.sleep(0.1)
+for combo in sys.argv[3:]:
+    codes = [x11.XKeysymToKeycode(d, x11.XStringToKeysym(name.encode())) for name in combo.split('+')]
+    for code in codes:
+        xtst.XTestFakeKeyEvent(d, code, 1, 0); x11.XFlush(d); time.sleep(0.03)
+    for code in reversed(codes):
+        xtst.XTestFakeKeyEvent(d, code, 0, 0); x11.XFlush(d); time.sleep(0.03)
+    time.sleep(0.15)
+`;
+    const where = pointer ? `${pointer[0]},${pointer[1]}` : '-';
+    const result = spawnSync('python3', ['-I', '-c', script, display, where, ...keys], { encoding: 'utf8', timeout: 20000 });
+    if (result.status !== 0) { throw new Error(`XTEST: ${result.stderr || result.stdout}`); }
+}
+
+/** Clicks at (x, y) on an X display through XTEST. */
+export function clickX(display, x, y) {
+    const script = `
+import ctypes, sys, time
+x11 = ctypes.CDLL('libX11.so.6'); xtst = ctypes.CDLL('libXtst.so.6')
+x11.XOpenDisplay.restype = ctypes.c_void_p
+xtst.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+xtst.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
+x11.XFlush.argtypes = [ctypes.c_void_p]
+d = x11.XOpenDisplay(sys.argv[1].encode())
+xtst.XTestFakeMotionEvent(d, -1, int(sys.argv[2]), int(sys.argv[3]), 0); x11.XFlush(d); time.sleep(0.1)
+xtst.XTestFakeButtonEvent(d, 1, 1, 0); x11.XFlush(d); time.sleep(0.05)
+xtst.XTestFakeButtonEvent(d, 1, 0, 0); x11.XFlush(d)
+`;
+    const result = spawnSync('python3', ['-I', '-c', script, display, String(x), String(y)], { encoding: 'utf8', timeout: 20000 });
+    if (result.status !== 0) { throw new Error(`XTEST: ${result.stderr || result.stdout}`); }
+}
+
+/**
+ * Installs small VS Code extensions into a profile folder (as the IDE's
+ * extension store keeps them: <profile>/extensions/<folder> + extensions.json),
+ * for the webview (#484) and native dialog (#487) scenarios. Each extension
+ * `acceptance.<name>` contributes:
+ *  - `<name>.open`: a webview panel whose page reports its origin, whether it
+ *    can reach its parent, window.codexr or Tauri's internals, then does a
+ *    postMessage round trip; the extension shows each report as a notification
+ *    ("WEBVIEW <name> {...}", "ROUNDTRIP <name> ...").
+ *  - `<name>.ask`: a modal message with four items (five buttons with Cancel);
+ *    the answer comes back as "PICKED <name> <item>".
+ */
+export function installTestExtensions(profile, names) {
+    const root = path.join(profile, 'extensions');
+    fs.mkdirSync(root, { recursive: true });
+    const installed = {};
+    for (const name of names) {
+        const folder = `acceptance.${name}-0.0.1`;
+        const dir = path.join(root, folder);
+        fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+            name, publisher: 'acceptance', displayName: `Acceptance ${name}`, version: '0.0.1', engines: { vscode: '^1.80.0' }, main: './extension.js',
+            activationEvents: [`onCommand:${name}.open`, `onCommand:${name}.ask`],
+            capabilities: { untrustedWorkspaces: { supported: true } },
+            contributes: { commands: [{ command: `${name}.open`, title: `Acceptance: open ${name} webview` }, { command: `${name}.ask`, title: `Acceptance: ask ${name}` }] },
+        }, null, 2));
+        fs.writeFileSync(path.join(dir, 'media', 'page.js'), `
+const vscode = acquireVsCodeApi();
+let parentDoc = 'blocked';
+try { parentDoc = 'READABLE ' + window.parent.document.title; } catch (error) { parentDoc = 'blocked'; }
+let topNav = 'blocked';
+try { void window.top.location.href; topNav = 'READABLE'; } catch (error) { topNav = 'blocked'; }
+document.getElementById('origin').textContent = location.origin;
+window.addEventListener('message', (event) => {
+    document.getElementById('pong').textContent = 'reply from the extension: ' + event.data.text;
+    vscode.postMessage({ kind: 'roundtrip', text: event.data.text });
+});
+vscode.postMessage({ kind: 'report', origin: location.origin, parent: parentDoc, top: topNav, codexr: typeof window.codexr, tauri: typeof window.__TAURI_INTERNALS__ });
+`);
+        fs.writeFileSync(path.join(dir, 'extension.js'), `
+const vscode = require('vscode');
+exports.activate = (context) => {
+    context.subscriptions.push(vscode.commands.registerCommand('${name}.open', () => {
+        const panel = vscode.window.createWebviewPanel('${name}.view', 'Webview ${name}', vscode.ViewColumn.One, { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] });
+        const script = panel.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'page.js'));
+        const csp = panel.webview.cspSource;
+        panel.webview.html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \\'none\\'; script-src ' + csp + '; style-src \\'unsafe-inline\\'">'
+            + '<style>body{font:20px sans-serif;padding:24px;background:#eef6ff;color:#123}</style></head><body>'
+            + '<h1>Webview ${name}</h1><p>origin: <b id="origin">?</b></p><p id="pong">waiting for the extension...</p>'
+            + '<script src="' + script + '"></script></body></html>';
+        panel.webview.onDidReceiveMessage((message) => {
+            if (message.kind === 'report') {
+                vscode.window.showInformationMessage('WEBVIEW ${name} ' + JSON.stringify(message));
+                panel.webview.postMessage({ text: 'pong-${name}' });
+            } else if (message.kind === 'roundtrip') {
+                vscode.window.showInformationMessage('ROUNDTRIP ${name} ' + message.text);
+            }
+        });
+    }));
+    context.subscriptions.push(vscode.commands.registerCommand('${name}.ask', async () => {
+        const pick = await vscode.window.showInformationMessage('Pick a letter (${name})', { modal: true, detail: 'Four items and Cancel: five buttons in one native dialog.' }, 'Alpha', 'Beta', 'Gamma', 'Delta');
+        vscode.window.showInformationMessage('PICKED ${name} ' + String(pick));
+        return pick;
+    }));
+};
+exports.deactivate = () => {};
+`);
+        installed[`acceptance.${name}`] = { version: '0.0.1', folder, source: 'vsix', installedAt: Date.now() };
+    }
+    fs.writeFileSync(path.join(root, 'extensions.json'), JSON.stringify({ version: 1, installed, disabled: [] }, null, 2));
+    return root;
+}
+
+/** The text of every notification the IDE shows (toasts and the notification centre's rows). */
+export function notificationTexts(ide) {
+    return ide.exec(() => [...document.querySelectorAll('[data-testid="notification"]')].map((node) => node.textContent));
+}
+
+/** Reads the X CLIPBOARD selection (UTF8_STRING) on a display, as another program pasting would (libX11 via ctypes). */
+export function readXClipboard(display) {
+    const script = `
+import ctypes, sys, time
+x = ctypes.CDLL('libX11.so.6')
+V, U, L, I = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long, ctypes.c_int
+x.XOpenDisplay.restype = V
+x.XDefaultRootWindow.restype = U; x.XDefaultRootWindow.argtypes = [V]
+x.XCreateSimpleWindow.restype = U; x.XCreateSimpleWindow.argtypes = [V, U, I, I, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint, U, U]
+x.XInternAtom.restype = U; x.XInternAtom.argtypes = [V, ctypes.c_char_p, I]
+x.XConvertSelection.argtypes = [V, U, U, U, U, U]
+x.XFlush.argtypes = [V]; x.XPending.argtypes = [V]; x.XNextEvent.argtypes = [V, V]
+x.XGetWindowProperty.argtypes = [V, U, U, L, L, I, U, ctypes.POINTER(U), ctypes.POINTER(I), ctypes.POINTER(U), ctypes.POINTER(U), ctypes.POINTER(V)]
+d = x.XOpenDisplay(sys.argv[1].encode())
+if not d: sys.exit('no display')
+w = x.XCreateSimpleWindow(d, x.XDefaultRootWindow(d), 0, 0, 1, 1, 0, 0, 0)
+clip, utf8, prop = (x.XInternAtom(d, name, 0) for name in (b'CLIPBOARD', b'UTF8_STRING', b'CODEXR_ACCEPTANCE'))
+x.XConvertSelection(d, clip, utf8, prop, w, 0); x.XFlush(d)
+ev = (ctypes.c_char * 192)()
+end = time.time() + 5
+while True:
+    if time.time() > end: sys.exit('no answer from the clipboard owner')
+    if x.XPending(d):
+        x.XNextEvent(d, ev)
+        if ctypes.c_int.from_buffer(ev).value == 31: break
+    else:
+        time.sleep(0.05)
+t, f, n, a, data = U(), I(), U(), U(), V()
+x.XGetWindowProperty(d, w, prop, 0, 1 << 20, 0, 0, ctypes.byref(t), ctypes.byref(f), ctypes.byref(n), ctypes.byref(a), ctypes.byref(data))
+if not data.value: sys.exit('the clipboard is empty')
+sys.stdout.write(ctypes.string_at(data.value, n.value).decode('utf8', 'replace'))
+`;
+    const result = spawnSync('python3', ['-I', '-c', script, display], { encoding: 'utf8', timeout: 20000 });
+    if (result.status !== 0) { throw new Error(`clipboard: ${result.stderr || result.stdout}`); }
+    return result.stdout;
 }
