@@ -16,7 +16,7 @@ import * as path from 'path';
 import type { AgentFlowDataset, AgentFlowEntity, AgentFlowFileFunctions, AgentFlowFileMetrics, AgentTraceEvent, AgentTraceSourceSummary } from './agentFlowModels';
 import { buildAgentFlowDataset } from './agentFlowBuilder';
 import type { CityLayout } from './agentFlowLayout';
-import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, summarizeSource } from './agentTraceSources';
+import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';
 const REBUILD_THROTTLE_MS = 600;
@@ -151,10 +151,15 @@ export class AgentFlowService {
     private functionsAll = false;
 
     private readonly options: AgentFlowServiceOptions;
+    private readonly stopSourcesWatch: () => void;
 
     // Plain assignments (no parameter properties): the IDE loads core with Node's type stripping.
     constructor(options: AgentFlowServiceOptions) {
         this.options = options;
+        // A chat started or deleted in the IDE: the scene's picker lists it (or drops it) at once.
+        this.stopSourcesWatch = onLiveAgentTraceSourcesChanged(() => {
+            if (!this.disposed) { this.setEntity({ sourcesRevision: (this.entity.sourcesRevision ?? 0) + 1 }); }
+        });
     }
 
     public get root(): string { return this.options.root; }
@@ -216,6 +221,7 @@ export class AgentFlowService {
     public dispose(): void {
         this.close(false);
         this.disposed = true;
+        this.stopSourcesWatch();
         this.listeners.clear();
     }
 

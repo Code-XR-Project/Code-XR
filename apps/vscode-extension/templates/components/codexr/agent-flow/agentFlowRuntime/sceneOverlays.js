@@ -255,6 +255,16 @@
     v.label = { el: label, backing: backing, accent: accent, title: title, verb: verb, anchor: null, target: null, color: COLORS.read, leader: createLeader(v, 'current-step-label') };
   }
 
+  /** How many sub-agents the step's worker monitors on the fly at the playhead (0: none). */
+  function watchedSubagents(v, cityState, actor) {
+    var at = Number.isInteger(cityState?.stepIndex) ? cityState.stepIndex : -1;
+    if (at < 0 || !v.timeline) { return 0; }
+    var infos = workersAt(v.timeline, at);
+    var mine = infos.find(function (info) { return info.actor === actor; });
+    if (!mine || !mine.monitoring) { return 0; }
+    return infos.filter(function (info) { return info.parent === actor && (info.present || info.docked); }).length;
+  }
+
   function updateFloatingLabel(v, cityState) {
     var step = cityState.current;
     var label = v.label;
@@ -283,7 +293,11 @@
       if (step.target.type === 'files') { target = { x: target.x, y: null, z: target.z }; }
     }
     setText(label.title, title);
-    setText(label.verb, stepVerb(step, v.files[step.files[0]]), color);
+    var watching = watchedSubagents(v, cityState, step.actor);
+    var verb = stepVerb(step, v.files[step.files[0]]);
+    // Working on while its sub-agents are out (#544): the label says so, not only the tower card.
+    if (watching > 0) { verb += '  -  monitoring ' + watching + (watching === 1 ? ' sub-agent' : ' sub-agents') + ' on the fly'; }
+    setText(label.verb, verb, color);
     label.accent.setAttribute('material', 'color', color);
     label.color = color;
     label.target = target;

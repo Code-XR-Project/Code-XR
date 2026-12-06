@@ -90,6 +90,31 @@ function collectTouchedPaths(steps: MutableStep[], baseByPath: Map<string, Agent
     return touchedPaths;
 }
 
+/** The analysed files and those the session names, keyed by their lower-cased path (first spelling wins). */
+function knownFilesByLowerCase(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): Map<string, string> {
+    const known = new Map<string, string>();
+    const add = (path: string): void => { if (!known.has(path.toLowerCase())) { known.set(path.toLowerCase(), path); } };
+    for (const path of baseByPath.keys()) { add(path); }
+    for (const step of steps) { [...step.paths, ...step.createdPaths].forEach(add); }
+    return known;
+}
+
+/**
+ * A search's printed matches (#457, #323) become its files when they name a
+ * file of the analysis (or one the session already touches), matched case
+ * insensitively as a fallback for Windows spellings. Anything else is noise.
+ */
+function applySearchHits(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): void {
+    if (!steps.some((step) => step.hitPaths.length > 0)) { return; }
+    const known = knownFilesByLowerCase(steps, baseByPath);
+    for (const step of steps) {
+        for (const hit of step.hitPaths) {
+            const path = baseByPath.has(hit) ? hit : known.get(hit.toLowerCase());
+            if (path && !step.paths.includes(path)) { step.paths.push(path); }
+        }
+    }
+}
+
 function applyFileBudget(
     baseByPath: Map<string, AgentFlowFileMetrics>,
     touchedPaths: Set<string>,
@@ -233,6 +258,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     // ---- 2. Files ------------------------------------------------------------
     const baseByPath = metricsByPath(input.root, input.baseMetrics);
     const currentByPath = metricsByPath(input.root, input.currentMetrics ?? []);
+    applySearchHits(steps, baseByPath);
     const { files, indexByPath, layout } = buildCityFiles(input, steps, baseByPath, currentByPath, warnings);
 
     // ---- 3-6. Touches, deltas, blast radius, session metrics ----------------
@@ -257,7 +283,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, ...step }) => {
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, ...step }) => {
             const floors = stepFloors.get(step.seq);
             const change = lifecycle.steps.get(step.seq);
             return {
