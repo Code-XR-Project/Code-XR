@@ -143,3 +143,54 @@ Later: OS terminal sandbox, browser preview the agent can drive, plans as commen
 ## 7. VS Code extension (1.3.0)
 
 Following the project rule that every feature works in the IDE and the extension with shared code, the logic of features 1, 5, 6, 7 and 8 lives in shared modules with no Electron or `vscode` imports, so the extension's agent stories (#214 shared core, #215 sidebar, #216 chat webview) reuse it in 1.3.0.
+
+---
+
+## 8. Update, 6 December 2026 (round 2)
+
+*Re-checked against the official changelogs from about 1 October to 6 December 2026. Labels: **[V]** read on the vendor's own changelog, docs or registry; **[S]** secondary source (Havoptic, Visual Studio Magazine, editors.dev, releasebot). Work items: epic #584.*
+
+### 8.1 Corrections to sections 1 to 7
+
+| Earlier statement | Now |
+|---|---|
+| Zed is a checkpoint precedent | **Zed 1.27 (4 Nov) removed agent checkpoints** and the Restore Checkpoint button; it recommends rejecting edits or using Git. [V] https://zed.dev/releases/stable |
+| Cursor | **Renamed Grok Build (30 Nov)**. The Agents Window was rewritten outside the VS Code internals for "dozens or hundreds" of parallel agents; the classic IDE stays. [V] https://forum.cursor.com/t/cursor-is-now-grok-build/179623 |
+| Antigravity has no ACP | **`agy acp` is documented**: list and resume sessions, question forms, mid-turn steering. [V] https://antigravity.google/docs/ide/extensions/acp/ |
+| JetBrains Air is EAP | **Air is GA**, bundled with the 2026.3 IDEs from 11 Nov. [S] https://editors.dev/news/jetbrains-air-ships/ |
+| Amazon Q | Its successor **Kiro now also ships as a plain VS Code extension** (19 Nov). [V] https://kiro.dev/changelog/ |
+
+### 8.2 Protocol and package changes
+
+- **ACP 1.20 (20 Nov) stabilised subagent child sessions and plan operations** (several plans per session) and moved v2 to Preview. Unstable additions since October: `session/archive|status|set_title`, `auth/status`, session cursors and fork at a cursor, `prompt_suggestions_update`, a `speed` config category, Markdown plans by path, MCP-over-ACP requests attributed to a session and tool call (1.22). [V] https://raw.githubusercontent.com/agentclientprotocol/agent-client-protocol/main/CHANGELOG.md
+- **claude-agent-acp** 0.109 to 0.115: predicted next prompt as `prompt_suggestions_update`, fork at a cursor, editing an earlier message rewinds the same Claude session (0.112), sessions start in Auto mode by default (0.101), lazy subagent transcripts through `_session/read` (0.115). [V] https://raw.githubusercontent.com/agentclientprotocol/claude-agent-acp/main/CHANGELOG.md
+- **MCP**: no new spec after 2026-07-28; releases every six months, next 2027-03-30. MCP Apps (`ui://` resources) and Tasks are extensions; an experimental file-upload extension exists. [V] https://blog.modelcontextprotocol.io/posts/mcp-release-cycle/
+- Versions on npm (6 Dec): `@agentclientprotocol/sdk` 2.12.1, `@agentclientprotocol/claude-agent-acp` 0.115.0, `@agentclientprotocol/codex-acp` 2.13.0, `@google/gemini-cli` 0.72.0, `@modelcontextprotocol/sdk` 1.32.2 (unchanged), `@anthropic-ai/claude-code` 2.1.337. The `@zed-industries/*-acp` packages are abandoned.
+
+### 8.3 What the products shipped (patterns, not every item)
+
+| Pattern | Who shipped it | Already in the Code-XR IDE? |
+|---|---|---|
+| **Inbox of sessions**: needs attention first, then working, ready, on hold, done; snooze and hold | VS Code 1.146 to 1.148 [V/S], Kiro Crew [V], Devin [V] | Partly: "Needs you" group and attention counts; no snooze or hold |
+| **Subagents as child sessions** with their state and stop per child | ACP 1.20 [V], Zed 1.31 [V], Devin 3.x [V], Cursor 3.25 [V] | **Built in #587** |
+| **Suggested next prompt** | claude-agent-acp 0.109 [V] | **Built in #586**, plus suggestions from the metrics |
+| **Compaction shown in the timeline**, context and quota warnings (Antigravity warns at 20 %) | ACP [V], Zed 1.25 [V], Antigravity 2.37 [V] | **Built in #588** |
+| **Conversation navigator rail** (one mark per turn) | Antigravity 2.28 [V] | **Built in #589**, coloured by each turn's metric change |
+| **`REVIEW.md` rules** followed by the reviewer | Claude Code 2.1.333 [V] | **Built in #590** |
+| **Notes on diff lines**, also for terminal agents, sent with the next message | JetBrains Air (22 Nov) [V] | Line comments exist (#521); notes on scene nodes proposed in #591 |
+| **Read-only side questions** (`/btw`) inserted into the main chat | Antigravity 2.32 [V] | Proposed in #592 |
+| **Inline charts, HTML previews, MCP Apps** in replies | VS Code 1.147 [S], Amp [V] | Proposed in #593 (Code-XR analysis as an MCP App) |
+| **Cost and quota block**, per-session caps | Air [V], Copilot CLI [V], Cursor 3.23 [V] | Cost per chat (#523); no quota or caps |
+| **Sessions survive the window and resume after a crash** | Devin 3.13 [V], Cursor 3.26 [V], Antigravity 2.35 [V] | Chats resume from the Claude Code session; agents stop with the window |
+| **Orchestration trees** (workflows, swarms, conductor) | Kiro [V], Antigravity 2.31 to 2.32 [V] | Agent board (#530); no step tree |
+| **Built-in browser the agent drives**, element pick into chat | Devin 3.15 [V], Antigravity 2.28 [V], OpenCode 2.4 [S] | No |
+| **Voice** (realtime calls, Gemini Live) | Grok Build [V], Antigravity 2.29 [V], Trae [S] | No (its own future epic) |
+| **Memory you can inspect and import** from other agents | Kiro [V], Copilot CLI [V], Antigravity 2.30 [V] | No (Claude Code keeps its own) |
+| **Phone remote control** of local agents | Air [V], Kiro [V], Grok Build [V] | Claude Code Remote Control (#456) |
+
+### 8.4 What this changes for Code-XR
+
+1. **Checkpoints stay, but lighter is acceptable.** Zed dropping them shows reject-edits plus Git is enough for many; our shadow-git checkpoints remain because they are what lets the scene compare turns.
+2. **The protocol caught up with what we built by hand.** Subagents, suggestions, compaction and plans are now ACP updates, so the IDE consumes them instead of guessing from Claude Code's `_meta` (#585 to #588).
+3. **Our differentiator gets stronger, not weaker.** Nobody ties the conversation to the project's structure: the turn rail coloured by metric change (#589), metric-based prompt suggestions (#586) and the proposals #591 and #593 all build on the live analysis.
+4. **Next candidates**, in order: notes on scene nodes (#591), Code-XR as an MCP App (#593), side questions (#592), inbox hold and snooze, quota block.

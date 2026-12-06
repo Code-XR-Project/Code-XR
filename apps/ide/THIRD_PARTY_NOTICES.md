@@ -207,7 +207,7 @@ Usage in this package:
 
 ## Agent Client Protocol TypeScript SDK (agent chats)
 
-- Project: `@agentclientprotocol/sdk` on npm, 2.12.0, by Zed Industries and the Agent Client Protocol contributors
+- Project: `@agentclientprotocol/sdk` on npm, 2.12.1, by Zed Industries and the Agent Client Protocol contributors
 - Source: https://github.com/agentclientprotocol/typescript-sdk
 - License: Apache-2.0
 

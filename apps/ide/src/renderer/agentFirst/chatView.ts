@@ -7,6 +7,7 @@ import {
 } from '../../shared/agentSession.ts';
 import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
 import { renderRegressionChip } from './regressionChip.ts';
+import { createSuggestionChips } from './suggestionChips.ts';
 import type { MetricThresholds } from '../../shared/problems.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
 import { createAttachmentBar, type AttachmentSources } from '../agents/chatAttachments.ts';
@@ -27,6 +28,10 @@ import { openForkPanel } from './forkPanel.ts';
 import { turnHighlightFiles } from './turnHighlightModel.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import { SCENE_HIGHLIGHT_BLOCK_KEYS } from '../../shared/sceneHighlight.ts';
+import { createTurnRail } from './turnRail.ts';
+import { createSubagentStrip } from './subagentsView.ts';
+import { renderCompaction } from './compactionView.ts';
+import { contextWarning } from './contextModel.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -280,7 +285,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             newActivity.hidden = true;
         }
     });
-    const transcriptArea = el('div', { className: 'af-transcript-area' }, [transcript, newActivity]);
+    // #589: the turn navigator rail beside the transcript.
+    const turnRail = createTurnRail({ nodeFor: (itemId) => rendered.get(`user:${itemId}`)?.node ?? null });
+    const transcriptArea = el('div', { className: 'af-transcript-area' }, [transcript, turnRail.element, newActivity]);
     // #511: speaks transitions only (finished, needs permission, error), never the stream.
     const announcer = el('div', { className: 'sr-only', attrs: { role: 'status', 'data-testid': 'af-chat-announcer' } });
 
@@ -288,6 +295,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const planList = el('ol', { className: 'af-plan-list' });
     const planSummary = el('summary', { className: 'af-plan-summary' });
     const plan = el('details', { className: 'af-plan', attrs: { open: '', hidden: '', 'data-testid': 'af-plan' } }, [planSummary, planList]);
+    // #587: the agent's subagents, each with its state and (when it allows it) its own Stop.
+    const subagentStrip = createSubagentStrip({ cancel: (child) => deps.api.cancelSubagent(sessionId, child), onStatus: (message) => deps.onStatus(message) });
 
     // ---- Composer ----------------------------------------------------------
     // #511: a combobox whose popup is the slash commands (or the attachment bar's `@` list).
@@ -336,7 +345,12 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         el('div', { className: 'af-composer-row' }, [bar.attachButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
     ]);
 
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, plan, composer, announcer]);
+    // #586: suggested next prompts over the composer; a chip fills the composer, never sends.
+    const suggestions = createSuggestionChips((text, files) => {
+        insertText(text);
+        files.forEach((path) => bar.restore({ kind: 'file', path }));
+    });
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, subagentStrip.element, plan, suggestions.element, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {
@@ -375,6 +389,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             const cost = formatAgentCost(state.usage.cost, getLocale());
             usageMeter.textContent = t('chat.context', { tokens: formatTokens(state.usage.used, state.usage.size) }) + (cost ? ` · ${cost}` : '');
             usageMeter.title = `${t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() })}\n${cost ? t('chat.costTitle', { cost }) : t('chat.costNone')}`;
+            // #588: 20 % or less of the window left: said in words, not only by the colour.
+            const low = contextWarning(state.usage);
+            usageMeter.classList.toggle('is-low', low !== null);
+            if (low) {
+                usageMeter.textContent += ` · ${t('chat.contextLow', { percent: low.percentLeft })}`;
+                usageMeter.title += `\n${t('chat.contextLowTitle')}`;
+            }
         }
         const worktree = state.worktree;
         branchBadge.hidden = !worktree;
@@ -391,9 +412,12 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const grew = drawnItems !== null && drawnItems !== state.items;
         drawnItems = state.items;
         renderItems(state);
+        turnRail.update(state.items);
         renderFork(state);
         markStreaming(state);
         renderPlan(state.plan);
+        subagentStrip.update(state.subagents);
+        suggestions.update(state, deps.metricThresholds?.() ?? null);
         renderControls(state);
         updateSendButton();
         if (stickToBottom) {
@@ -525,6 +549,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 return el('p', { className: `af-notice is-${item.level}`, text: item.text, attrs: { role: item.level === 'error' ? 'alert' : 'note' } });
             case 'turn-end':
                 return renderTurnEnd(item, index, current);
+            case 'compaction':
+                return renderCompaction(item);
         }
     }
 
@@ -1127,6 +1153,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return;
         }
         if (event.key === 'Escape' && !event.isComposing) {
+            if (suggestions.dismissOnEscape()) {
+                event.preventDefault();
+                return;
+            }
             handleEscape(event);
         }
     });

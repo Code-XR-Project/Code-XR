@@ -8,6 +8,7 @@ import {
     createNoAgentSessionsItem,
     createAskTopHotspotItem,
     createPromptLibraryItem,
+    createSuggestNextPromptsItem,
     createWatchAgentFlowItem,
 } from './aiAgentsItems';
 import { describeAge, listWorkspaceAgentSessions } from '../commands/agentFlowCommands';
@@ -52,6 +53,7 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
                 : [createNoAgentSessionsItem()]),
             createAskTopHotspotItem(),
             createPromptLibraryItem(),
+            createSuggestNextPromptsItem(),
             createComingSoonItem(),
         ];
     }

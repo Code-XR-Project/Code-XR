@@ -59,6 +59,8 @@ export interface AcpClientHandlers {
     releaseTerminal(params: ReleaseTerminalRequest): void;
     /** #531: an unstable `cursor_update` (session cursors RFD), raw: the stable schema does not know it. */
     onCursorUpdate?(sessionId: string, update: unknown): void;
+    /** #586: an unstable `prompt_suggestions_update`, raw for the same reason. */
+    onPromptSuggestions?(sessionId: string, update: unknown): void;
 }
 
 /** #531: what `session/fork` answered, checked. */
@@ -74,19 +76,23 @@ type Stream = { readonly readable: ReadableStream<AnyMessage>; readonly writable
  * #531: `cursor_update` is an unstable `session/update` kind the stable
  * client rejects as invalid params, dropping the notification. The IDE asks
  * for cursors, so it takes them out of the incoming stream (in order) and
- * hands them to `onCursorUpdate`; everything else reaches the SDK untouched
+ * hands them to `onCursorUpdate` (#586: and `prompt_suggestions_update`, to
+ * `onPromptSuggestions`); everything else reaches the SDK untouched
  * and is validated as before.
  */
 function withCursorUpdates(stream: Stream, handlers: AcpClientHandlers): Stream {
     const filter = new TransformStream<AnyMessage, AnyMessage>({
         transform(message, controller) {
             const record = message as { method?: unknown; id?: unknown; params?: { sessionId?: unknown; update?: { sessionUpdate?: unknown } } };
-            if (record.method === 'session/update' && record.id === undefined && record.params?.update?.sessionUpdate === 'cursor_update') {
-                if (typeof record.params.sessionId === 'string') {
+            const kind = record.method === 'session/update' && record.id === undefined ? record.params?.update?.sessionUpdate : undefined;
+            if (kind === 'cursor_update' || kind === 'prompt_suggestions_update') {
+                if (typeof record.params?.sessionId === 'string') {
                     try {
-                        handlers.onCursorUpdate?.(record.params.sessionId, record.params.update);
+                        // #586: suggested prompts are unstable too, and the IDE asks for them as well.
+                        const handle = kind === 'cursor_update' ? handlers.onCursorUpdate : handlers.onPromptSuggestions;
+                        handle?.call(handlers, record.params.sessionId, record.params.update);
                     } catch {
-                        // A cursor is a hint for "Fork from here", never a reason to break the connection.
+                        // A cursor or a suggestion is a hint, never a reason to break the connection.
                     }
                 }
                 return;
@@ -268,7 +274,11 @@ export class AcpConnection {
                 auth: { terminal: true },
                 // #456: the agent's notices (such as Claude Code's "Remote Control connected") arrive as notices, not as reply text.
                 // #531: session cursors (unstable), so a chat can be forked from an earlier message.
-                session: { notices: {}, cursors: {} } as { notices: Record<string, never> },
+                // #586: prompt suggestions (unstable, text and resource_link only), shown as chips over the composer.
+                // #588: compactions are shown as a divider with their summary.
+                session: { notices: {}, cursors: {}, promptSuggestions: {}, compaction: {} } as { notices: Record<string, never>; compaction: Record<string, never> },
+                // #587: subagents are listed in the chat with their state; their own traffic is not mixed into the transcript.
+                subagents: {},
             },
         }));
     }

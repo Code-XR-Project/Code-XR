@@ -77,7 +77,9 @@ function worktreeOf(value: unknown): SessionWorktree | undefined {
 
 /** Fills fields an older file may lack, so the reducer never meets `undefined`. */
 function normalize(state: AgentSessionState): AgentSessionState {
-    const { worktree: storedWorktree, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, ...rest } = state;
+    // #587: subagents end with the agent's process, so a stored list is dropped.
+    // #586: suggested prompts are never history (an older build may have stored some).
+    const { worktree: storedWorktree, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, promptSuggestions: _suggestions, ...rest } = state;
     const worktree = worktreeOf(storedWorktree);
     // #531: cursors die with the agent, so only the latest message stays forkable.
     const forkable = Array.isArray(rest.items) ? storedForkable(rest.items, Array.isArray(storedForkableIds) ? storedForkableIds.filter((id): id is string => typeof id === 'string') : undefined) : undefined;
@@ -169,7 +171,9 @@ export class SessionStore {
         if (!root) {
             return Promise.resolve();
         }
-        const text = `${JSON.stringify(state)}\n`;
+        // #586: the agent's suggested prompts are live only, never history.
+        const { promptSuggestions: _live, ...stored } = state;
+        const text = `${JSON.stringify(stored)}\n`;
         this.writing = this.writing.catch(() => undefined).then(async () => {
             await writeAtomic(this.fileOf(root, state.id), text);
             await this.touchProject(root, state.updatedAt);
