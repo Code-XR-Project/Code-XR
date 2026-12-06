@@ -388,7 +388,11 @@
       },
       {
         "command": "codeXR.agents.openReviewGuidelines",
-        "title": "Code-XR: Open review guidelines for changed files"
+        "title": "Code-XR: Open Review Guidelines for Changed Files"
+      },
+      {
+        "command": "codeXR.agents.suggestNextPrompts",
+        "title": "Code-XR: Suggest Next Prompts"
       },
       {
         "command": "codeXR.analysis.analyzeProjectXRDeep",

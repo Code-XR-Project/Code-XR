@@ -64,6 +64,7 @@ import {
     mapAuthMethods,
     mapConfigOptions,
     mapModes,
+    mapPromptSuggestions,
     mapSessionUpdate,
     sliceLines,
     stopReasonOf,
@@ -1274,6 +1275,22 @@ export class AgentSessionService {
         this.emit(live, { type: 'fork-support', messages });
     }
 
+    /**
+     * #586: a `prompt_suggestions_update` of this chat's own session. Not part
+     * of history: one arriving in a replay is dropped, and a malformed one is
+     * ignored. Links to files of the chat's folder become file mentions.
+     */
+    private onPromptSuggestions(live: Live, sessionId: string, raw: unknown): void {
+        if (live.foreignSessions.has(sessionId) || live.replaying || live.state.historyPending) {
+            return;
+        }
+        const suggestions = mapPromptSuggestions(raw, this.flowRoot(live));
+        if (!suggestions || (suggestions.length === 0 && !live.state.promptSuggestions)) {
+            return;
+        }
+        this.emit(live, { type: 'prompt-suggestions', suggestions });
+    }
+
     /** #531: a `cursor_update` of this chat's own session. */
     private onCursorUpdate(live: Live, sessionId: string, raw: unknown): void {
         if (live.foreignSessions.has(sessionId) || live.subagentSessions.has(sessionId)) {
@@ -2169,6 +2186,7 @@ export class AgentSessionService {
                 this.onUpdate(live, update, ctx);
             },
             onCursorUpdate: (sessionId, update) => this.onCursorUpdate(live, sessionId, update),
+            onPromptSuggestions: (sessionId, update) => this.onPromptSuggestions(live, sessionId, update),
             requestPermission: (params, signal) => this.onPermission(live, params, signal, ctx),
             readTextFile: (params) => this.onReadText(live, params),
             writeTextFile: (params) => this.onWriteText(live, params),

@@ -31,7 +31,7 @@ test('git name lists and the QuickPick description (#590)', () => {
 test('the command is contributed and registered once (#590)', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8'));
     const contributed = manifest.contributes.commands.filter((command) => command.command === 'codeXR.agents.openReviewGuidelines');
-    assert.deepEqual(contributed.map((command) => command.title), ['Code-XR: Open review guidelines for changed files']);
+    assert.deepEqual(contributed.map((command) => command.title), ['Code-XR: Open Review Guidelines for Changed Files']);
     const register = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'app', 'commands', 'registerAllCommands.ts'), 'utf8').replace(/\r\n/g, '\n');
     assert.match(register, /\.\.\.getReviewGuidelinesCommandRegistrations\(\),/);
     const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'features', 'ai-agents', 'commands', 'reviewGuidelinesCommand.ts'), 'utf8').replace(/\r\n/g, '\n');

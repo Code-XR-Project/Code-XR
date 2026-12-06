@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import type {
     AuthMethod,
@@ -13,12 +13,14 @@ import type {
     ToolCallLocation,
     ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
+import { MAX_PROMPT_SUGGESTION_LENGTH, MAX_PROMPT_SUGGESTIONS } from '../../shared/agentSession.ts';
 import type {
     AuthMethodView,
     CompactionStatusView,
     ConfigOptionView,
     ModeView,
     PlanEntryView,
+    PromptSuggestionView,
     SessionEvent,
     SlashCommandView,
     SubagentStateView,
@@ -61,6 +63,73 @@ export function toolKindOf(value: unknown): ToolKind {
 
 function toolStatusOf(value: unknown): ToolStatus | undefined {
     return typeof value === 'string' && TOOL_STATUSES.has(value) ? (value as ToolStatus) : undefined;
+}
+
+/** #586: a `file:` URI under `root` as a workspace-relative path (forward slashes), else null. */
+function workspaceFile(uri: string, root: string | null): string | null {
+    if (!root || !uri.startsWith('file:')) {
+        return null;
+    }
+    let absolute: string;
+    try {
+        absolute = fileURLToPath(uri);
+    } catch {
+        return null;
+    }
+    const relative = path.relative(root, absolute);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+        return null;
+    }
+    return relative.split(path.sep).join('/');
+}
+
+/**
+ * #586 (D2): an unstable `prompt_suggestions_update` as the chat's chips, or
+ * null when it is malformed (ignored, never thrown on). Each suggestion's
+ * `text` blocks are joined; a `resource_link` to a file of the workspace
+ * (`root`) becomes a file mention and its path stands in the text, any other
+ * link stays a Markdown link. Other block types (we advertise none) and
+ * suggestions left empty are dropped. An empty list withdraws the chips.
+ */
+export function mapPromptSuggestions(update: unknown, root: string | null): PromptSuggestionView[] | null {
+    const list = update && typeof update === 'object' ? (update as { suggestions?: unknown }).suggestions : undefined;
+    if (!Array.isArray(list)) {
+        return null;
+    }
+    const out: PromptSuggestionView[] = [];
+    for (const suggestion of list) {
+        const prompt = suggestion && typeof suggestion === 'object' ? (suggestion as { prompt?: unknown }).prompt : undefined;
+        if (!Array.isArray(prompt)) {
+            continue;
+        }
+        let text = '';
+        const files: string[] = [];
+        for (const block of prompt as unknown[]) {
+            const record = block && typeof block === 'object' ? (block as Record<string, unknown>) : {};
+            if (record['type'] === 'text' && typeof record['text'] === 'string') {
+                text += record['text'];
+            } else if (record['type'] === 'resource_link' && typeof record['uri'] === 'string') {
+                const file = workspaceFile(record['uri'], root);
+                const name = typeof record['name'] === 'string' ? record['name'] : record['uri'];
+                if (file) {
+                    text += file;
+                    if (!files.includes(file)) {
+                        files.push(file);
+                    }
+                } else {
+                    text += `[${typeof record['title'] === 'string' ? record['title'] : name}](${record['uri']})`;
+                }
+            }
+        }
+        const trimmed = text.trim().slice(0, MAX_PROMPT_SUGGESTION_LENGTH);
+        if (trimmed) {
+            out.push({ text: trimmed, ...(files.length > 0 ? { files } : {}) });
+        }
+        if (out.length >= MAX_PROMPT_SUGGESTIONS) {
+            break;
+        }
+    }
+    return out;
 }
 
 /** A content block as chat text: text as is, links as Markdown links, anything else as a short placeholder. */

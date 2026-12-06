@@ -525,6 +525,24 @@ export interface AgentSessionState extends SessionSummary {
     readonly forkedFrom?: { readonly sessionId: string; readonly title: string };
     /** #587: the subagents of the running agent (they end with its process, so they are never stored). */
     readonly subagents?: readonly SubagentView[];
+    /**
+     * #586: the prompts the agent predicts the person sends next (ACP
+     * `prompt_suggestions_update`), most likely first. Live only: never
+     * written to disk nor replayed; absent when there are none.
+     */
+    readonly promptSuggestions?: readonly PromptSuggestionView[];
+}
+
+/** #586: the most agent suggestions a chat keeps (the chips show fewer). */
+export const MAX_PROMPT_SUGGESTIONS = 8;
+/** #586: the longest suggestion text kept. */
+export const MAX_PROMPT_SUGGESTION_LENGTH = 4000;
+
+/** #586: one prompt the agent suggests: its text, and the workspace files it links (attached as file mentions). */
+export interface PromptSuggestionView {
+    readonly text: string;
+    /** Workspace-relative, forward slashes. */
+    readonly files?: readonly string[];
 }
 
 /** #538: the most chats one search returns. */
@@ -585,6 +603,8 @@ export type SessionEvent =
     | { readonly type: 'prompt-capabilities'; readonly image: boolean }
     /** #531: the messages the chat can be forked from changed. */
     | { readonly type: 'fork-support'; readonly messages: readonly string[] }
+    /** #586: the agent replaced its suggested next prompts (an empty list withdraws them). */
+    | { readonly type: 'prompt-suggestions'; readonly suggestions: readonly PromptSuggestionView[] }
     | { readonly type: 'assistant-chunk'; readonly text: string }
     | { readonly type: 'thought-chunk'; readonly text: string }
     | {
@@ -710,13 +730,18 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
     const last = items[items.length - 1];
     const touch = (next: Partial<AgentSessionState>): AgentSessionState => ({ ...state, ...next, updatedAt });
     switch (event.type) {
-        case 'user':
-            return touch({
+        case 'user': {
+            // #586: a new prompt makes the suggestions for the last one stale.
+            const { promptSuggestions: _stale, ...current } = state;
+            return {
+                ...current,
+                updatedAt,
                 items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}), ...(event.remote ? { remote: true } : {}), ...(event.images?.length ? { images: event.images } : {}) }],
                 // #431: a message from claude.ai starts a turn the IDE did not send, so no turn-end follows it here.
                 status: event.remote ? state.status : 'running',
                 // A new prompt starts a new plan only when the agent sends one.
-            });
+            };
+        }
         case 'assistant-chunk':
             if (last?.kind === 'assistant') {
                 return touch({ items: replaceLast(items, { ...last, text: last.text + event.text }) });
@@ -804,6 +829,11 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return state.promptImages === event.image ? state : touch({ promptImages: event.image });
         case 'fork-support':
             return { ...state, forkable: event.messages };
+        case 'prompt-suggestions': {
+            // #586: not activity (no updatedAt): the list only replaces the last one.
+            const { promptSuggestions: _previous, ...rest } = state;
+            return event.suggestions.length > 0 ? { ...rest, promptSuggestions: event.suggestions } : (state.promptSuggestions ? rest : state);
+        }
         case 'modes':
             return touch({ modes: { current: event.current, available: event.available ?? state.modes?.available ?? [] } });
         case 'config':

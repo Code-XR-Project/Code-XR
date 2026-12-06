@@ -6,7 +6,7 @@ import { REVIEW_FILE_NAME } from '../../../core/agent-review/reviewGuidelines';
 import { coversDescription, parseNameList, reviewGuidelineTargets, type ReviewGuidelineFolder, type ReviewGuidelineTarget } from '../services/reviewGuidelineTargets';
 
 /**
- * #590 (D6): "Code-XR: Open review guidelines for changed files". The Git
+ * #590 (D6): "Code-XR: Open Review Guidelines for Changed Files". The Git
  * working tree changes of each workspace folder (from VS Code's built-in Git
  * extension, else `git diff --name-only HEAD` plus the untracked files), the
  * REVIEW.md files of the workspace, and the shared core's rule (the nearest
