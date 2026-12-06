@@ -34,12 +34,14 @@ stepping back to it draw the same airfield.
 | Sub-agent `present` (out) | first step <= playhead, until its last step is over (unchanged) |
 | Worker `controlling` | its latest step is a delegate and at least one sub-agent it spawned is docked or out |
 | Main UFO at the tower | its latest step is a delegate (`spotForStep`); it wears `control` while controlling |
+| Worker `monitoring` (#544) | it works on (any step other than that delegate) while a sub-agent it spawned is docked or out: it flies to its work in its action outfit and adds a watch kit (mast, turning radar dish, radar ring sweeping from under the saucer); the tower card reads "Monitoring N sub-agents on the fly" |
 | Bays | `hangarPlan`: lowest bay free over [spawn, last step]; bays = most sub-agents out at once, capped at 4; more queue in rows behind |
 | Doors, bay lights, controller | `airfieldAt(timeline, workersAt(...))` |
 
 If the main agent works while its sub-agents are out (background sub-agents),
-its own work wins: it flies to it, the links follow its UFO, and it stops
-controlling until its next delegate. Nested sub-agents report to their parent
+its own work wins: it flies to it, the links and report packets follow its
+UFO, and it is `monitoring` them (watch kit) until they are all back or its
+next delegate takes it to the tower again. Nested sub-agents report to their parent
 by link; only the main agent goes to the tower.
 
 Transient, not part of the state: the take-off and landing flights (a route

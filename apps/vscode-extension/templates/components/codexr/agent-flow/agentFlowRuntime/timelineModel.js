@@ -352,7 +352,9 @@
    * for its final step, while the playhead is on it or the step is still
    * running). A worker whose current step is a delegate and that has a
    * sub-agent docked or out is `controlling` them (the main agent does it
-   * from the control tower).
+   * from the control tower). A worker that works on (reads, edits, runs)
+   * while sub-agents it sent are still docked or out is `monitoring` them:
+   * it flies to its own work and keeps watching them (Adrian, 6-dic).
    */
   function workersAt(timeline, index) {
     var at = Math.floor(toNumber(index, -1));
@@ -378,12 +380,17 @@
         step: step,
         active: present && ongoing,
         finished: ended,
-        controlling: false
+        controlling: false,
+        monitoring: false
       };
     });
     infos.forEach(function (info) {
       if (!info.present || info.step?.kind !== 'delegate') { return; }
       info.controlling = infos.some(function (other) { return other.parent === info.actor && (other.present || other.docked); });
+    });
+    infos.forEach(function (info) {
+      if (!info.present || info.controlling || info.stepIndex < 0) { return; }
+      info.monitoring = infos.some(function (other) { return other.parent === info.actor && (other.present || other.docked); });
     });
     return infos;
   }
