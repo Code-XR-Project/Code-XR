@@ -2,7 +2,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     analysedFilesLabel, analysisKindLabel, displayAddress, elapsedLabel, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
-    sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, shareControls, type ShareAction, type ShareView,
+    initialSceneLoad, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, shareControls, type ShareAction, type ShareView,
 } from '../src/renderer/sceneHeaderModel.ts';
 import { SCENE_LOAD_TIMEOUT_MS, type SceneUpdatedEvent } from '../src/shared/api.ts';
 import { setLocale } from '../src/shared/i18n/i18n.ts';
@@ -153,5 +153,14 @@ describe('scene placeholder (O10, #512)', () => {
         // The renderer's backstop never fires before the main process's own timeout (a cold WebKitGTK takes up to 35 s).
         assert.ok(SCENE_PLACEHOLDER_TIMEOUT_MS > SCENE_LOAD_TIMEOUT_MS);
         assert.ok(SCENE_LOAD_TIMEOUT_MS >= 40_000);
+    });
+
+    it('starts from a load reported before the panel showed the scene (#550)', () => {
+        const url = 'http://localhost:3000';
+        assert.deepEqual(initialSceneLoad(url, null), SCENE_LOADING);
+        assert.deepEqual(initialSceneLoad(url, { url, state: 'loaded' }), { kind: 'loaded' });
+        assert.deepEqual(initialSceneLoad(url, { url, state: 'timeout' }), { kind: 'failed', state: 'timeout' });
+        // A load of another scene (the one this replaces) says nothing about this one.
+        assert.deepEqual(initialSceneLoad(url, { url: 'http://localhost:3001', state: 'loaded' }), SCENE_LOADING);
     });
 });

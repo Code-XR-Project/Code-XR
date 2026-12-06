@@ -1,9 +1,9 @@
-import type { CodeXRApi, SceneAddress, SceneInfo, SceneLoadState, SceneUpdatedEvent } from '../shared/api.ts';
+import type { CodeXRApi, SceneAddress, SceneInfo, SceneLoadEvent, SceneLoadState, SceneUpdatedEvent } from '../shared/api.ts';
 import { t } from '../shared/i18n/i18n.ts';
 import { closeIcon, el, icon } from './dom.ts';
 import { createSceneXrControls } from './sceneXrControls.ts';
 import {
-    analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
+    analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, initialSceneLoad, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
     SCENE_STATUS_TICK_MS, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, shareControls,
     type SceneLoadView, type ShareAction, type ShareView,
 } from './sceneHeaderModel.ts';
@@ -87,6 +87,8 @@ export function createScenePanel(
     let shareView: ShareView = INITIAL_SHARE_VIEW;
     let frame = 0;
     let load: SceneLoadView = SCENE_LOADING;
+    /** The last load the main process reported, kept for a scene the panel does not show yet (#550). */
+    let reportedLoad: SceneLoadEvent | null = null;
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
     let sceneStatus: SceneUpdatedEvent | null = null;
     let updatedAt = Date.now();
@@ -255,6 +257,7 @@ export function createScenePanel(
         report();
     }
     api.onDidLoadScene((event) => {
+        reportedLoad = event;
         if (current && event.url === current.url) {
             setLoad(sceneLoadView(event.state));
         }
@@ -315,7 +318,7 @@ export function createScenePanel(
             sceneStatus = null;
             updatedAt = Date.now();
             renderStatus();
-            setLoad(SCENE_LOADING);
+            setLoad(initialSceneLoad(scene.url, reportedLoad));
             const address = displayAddress(scene.url);
             localAddress.textContent = address;
             localAddress.title = address;
