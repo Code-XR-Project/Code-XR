@@ -51,7 +51,7 @@ export function smokeResult(stdout) {
 /** Runs IDE unit test files (apps/ide/test/<name>.test.ts) the way `npm run test:unit` does; resolves {code, pass, fail, out}. */
 export async function runIdeUnitTests(names) {
     const files = names.map((name) => path.join('apps', 'ide', 'test', `${name}.test.ts`));
-    const result = await runCommand(process.execPath, ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--experimental-strip-types', '--no-warnings', ...files], { timeout: 240000 });
+    const result = await runCommand(process.execPath, ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--test-reporter=tap', '--experimental-strip-types', '--no-warnings', ...files], { timeout: 240000 });
     const count = (label) => Number(new RegExp(`^# ${label} (\\d+)`, 'm').exec(result.stdout)?.[1] ?? NaN);
     return { code: result.code, pass: count('pass'), fail: count('fail'), tests: count('tests'), out: tail(result.stdout + result.stderr, 12) };
 }

@@ -145,7 +145,7 @@ export function runIdeUnitTests(names) {
     const files = names.map((name) => path.join('apps', 'ide', 'test', `${name}.test.ts`));
     const result = spawnSync(process.execPath, [
         '--import', pathToFileURL(path.join(REPO_ROOT, 'apps', 'ide', 'scripts', 'testCoreAlias.mjs')).href,
-        '--test', '--experimental-strip-types', '--no-warnings', ...files,
+        '--test', '--test-reporter=tap', '--experimental-strip-types', '--no-warnings', ...files,
     ], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NODE_OPTIONS: '' } });
     const output = `${result.stdout}\n${result.stderr}`;
     const count = (label) => Number(new RegExp(`^# ${label} (\\d+)`, 'm').exec(output)?.[1] ?? NaN);

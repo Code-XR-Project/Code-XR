@@ -244,8 +244,8 @@ export async function runUnitTests(files) {
     const results = {};
     for (const file of files) {
         const args = file.endsWith('.ts')
-            ? ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--experimental-strip-types', '--no-warnings', file]
-            : ['--test', file];
+            ? ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--test-reporter=tap', '--experimental-strip-types', '--no-warnings', file]
+            : ['--test', '--test-reporter=tap', file];
         const run = spawnSync(process.execPath, args, { cwd: REPO_ROOT, encoding: 'utf8' });
         const pass = Number(/# pass (\d+)/.exec(run.stdout)?.[1] ?? 0);
         if (run.status !== 0 || pass === 0) { throw new Error(`${file}: exit ${run.status}\n${(run.stdout + run.stderr).slice(-1200)}`); }

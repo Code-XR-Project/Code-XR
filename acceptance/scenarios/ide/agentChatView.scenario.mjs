@@ -19,7 +19,7 @@ import {
 const CHAT = '[data-testid="af-chat"]';
 
 function unitTest(file) {
-    const result = spawnSync(process.execPath, ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--experimental-strip-types', '--no-warnings', `apps/ide/test/${file}`], { cwd: REPO_ROOT, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--test-reporter=tap', '--experimental-strip-types', '--no-warnings', `apps/ide/test/${file}`], { cwd: REPO_ROOT, encoding: 'utf8' });
     const pass = /# pass (\d+)/.exec(result.stdout)?.[1];
     const fail = /# fail (\d+)/.exec(result.stdout)?.[1];
     assert.equal(result.status, 0, result.stdout.slice(-1500));

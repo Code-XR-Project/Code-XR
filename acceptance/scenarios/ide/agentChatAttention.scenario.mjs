@@ -395,7 +395,7 @@ export default {
             }
         }, { issues: [508] });
         await evidence.check('Unit tests: the pure "Needs you" model, the toast tracker, the toast timer and the focus helpers', () => {
-            const result = spawnSync(process.execPath, ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--experimental-strip-types', '--no-warnings', 'apps/ide/test/chatsAttention.test.ts'], { cwd: REPO_ROOT, encoding: 'utf8' });
+            const result = spawnSync(process.execPath, ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--test-reporter=tap', '--experimental-strip-types', '--no-warnings', 'apps/ide/test/chatsAttention.test.ts'], { cwd: REPO_ROOT, encoding: 'utf8' });
             assert.equal(result.status, 0, result.stdout.slice(-1500));
             return { pass: Number(/# pass (\d+)/.exec(result.stdout)?.[1]) };
         }, { issues: [508, 509] });

@@ -59,12 +59,14 @@ npm ci
 python3 --version                      # 3.10+; the classic analysis needs no package (the dependency graph needs backend/requirements.txt)
 # The IDE layer (Linux only):
 sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
-    webkit2gtk-driver xvfb dbus-x11 imagemagick
+    webkit2gtk-driver xvfb dbus-x11 imagemagick xdotool   # xdotool: native dialogs and window ids
 cargo install tauri-driver --locked
 npm run ide:build                      # the Rust core and the bundles (~4 min cold)
 ```
 
 Playwright's Chromium must be installed (`npx playwright install chromium`) unless one is preinstalled (`PLAYWRIGHT_BROWSERS_PATH`, picked up automatically).
+
+Unit-test checks spawn `node --test --test-reporter=tap` and read its `# pass` / `# fail` lines; keep the reporter flag on any new one, since Node 23+ prints the spec reporter by default.
 
 ## Running
 

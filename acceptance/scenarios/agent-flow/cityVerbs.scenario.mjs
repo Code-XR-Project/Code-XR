@@ -157,7 +157,7 @@ export default {
         const build = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'compile-tests'], { cwd: ext, encoding: 'utf8' });
         const tests = ['agentFlowRuntime', 'agentFlowTimeline', 'agentFlowCore', 'agentFlowFloors'].map((name) => {
             const file = path.join('test', 'analysis', `${name}.test.cjs`);
-            return [file, spawnSync(process.execPath, ['--test', file], { cwd: ext, encoding: 'utf8' })];
+            return [file, spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { cwd: ext, encoding: 'utf8' })];
         });
         await evidence.check('The runtime unit suites pass (agentFlowRuntime, agentFlowTimeline, agentFlowCore, agentFlowFloors)', () => {
             assert.equal(build.status, 0, build.stderr);
