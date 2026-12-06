@@ -8,6 +8,7 @@ import { createMcpSection } from './mcpSection.ts';
 import { budgetNote, createUsageSection } from './usageSection.ts';
 import { addUsage, formatUsage } from '../../shared/usageFormat.ts';
 import { createProvidersSection } from './providersSection.ts';
+import { askConfirm } from '../confirmDialog.ts';
 
 /**
  * The Agents view of the side bar (epic #189). Two faces in one pane:
@@ -133,9 +134,11 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                 el('span', { className: 'agents-row-actions' }, [
                     iconButton('Rename chat', ICONS.edit, () => renameInline(row, session)),
                     iconButton('Delete chat', ICONS.trash, () => {
-                        if (window.confirm(`Delete the chat "${session.title}"?`)) {
-                            api.deleteSession(session.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
-                        }
+                        void askConfirm(`Delete the chat "${session.title}"?`).then((yes) => {
+                            if (yes) {
+                                api.deleteSession(session.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
+                            }
+                        });
                     }),
                 ]),
             ]);
@@ -198,9 +201,11 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                     api.saveAgent({ ...rest, name: `${agent.name} copy`.slice(0, 60) }).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
                 }),
                 iconButton(`Delete ${agent.name}`, ICONS.trash, () => {
-                    if (window.confirm(`Delete the agent "${agent.name}"? Its chats stay, but cannot continue.`)) {
-                        api.removeAgent(agent.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
-                    }
+                    void askConfirm(`Delete the agent "${agent.name}"? Its chats stay, but cannot continue.`).then((yes) => {
+                        if (yes) {
+                            api.removeAgent(agent.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
+                        }
+                    });
                 }),
             ]),
         ])));

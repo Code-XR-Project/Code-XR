@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, ipcMain, shell, shellVersionList, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, shellVersionList, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
 import { BENCH_FLAG, BENCH_RESULT_PREFIX } from './bench.ts';
@@ -29,7 +29,7 @@ import type { KeybindingsService } from './settings/keybindingsService.ts';
 import type { OutputService } from './outputPanel/outputService.ts';
 import { reinstallApplicationMenu, setMenuAccelerators, setMenuToggles } from './menu.ts';
 import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
-import { getLocale, LOCALE_SETTING } from '../shared/i18n/i18n.ts';
+import { getLocale, LOCALE_SETTING, t } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
 import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
@@ -38,6 +38,7 @@ import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
 /** #487: the largest text a page may put on the clipboard (16 MiB of UTF-16 units). */
 const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
+const MAX_CONFIRM_TEXT = 8 * 1024;
 
 type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 
@@ -85,6 +86,17 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             throw new Error('Clipboard text must be a string of at most 16 MiB.');
         }
         clipboard.writeText(text);
+    });
+
+    // #554: the renderer's yes/no questions (delete a chat, move to the trash...), asked natively and awaited.
+    handle(IPC_CHANNELS.appConfirm, async (event, message: unknown) => {
+        if (typeof message !== 'string' || message.length > MAX_CONFIRM_TEXT) {
+            throw new Error('A question must be a string of at most 8 KiB.');
+        }
+        const win = BrowserWindow.fromWebContents(event.sender);
+        const options = { type: 'question', buttons: [t('dialog.ok'), t('dialog.cancel')], defaultId: 0, cancelId: 1, title: 'Code-XR', message };
+        const result = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+        return result.response === 0;
     });
 
     // scripts/bench.mjs: one line on stdout, only in a benchmark run (a normal window has nothing to report).

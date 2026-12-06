@@ -18,7 +18,7 @@ const TICK_MS = 30_000;
 export function createAnalysesSection(
     section: CodeXrSection,
     api: CodeXrViewApi,
-    hooks: { onStatus(message: string): void; onError(message: string): void; confirm(message: string): boolean },
+    hooks: { onStatus(message: string): void; onError(message: string): void; confirm(message: string): Promise<boolean> },
 ): void {
     const list = el('ul', { className: 'codexr-list', attrs: { 'data-testid': 'analyses-list' } });
     const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'analyses-empty' }, text: t('codexr.noAnalysis') });
@@ -26,8 +26,8 @@ export function createAnalysesSection(
 
     let analyses: readonly AnalysisInfo[] = [];
 
-    function act(analysis: AnalysisInfo, action: AnalysisAction): void {
-        if (action === 'close' && !hooks.confirm(closeAnalysisQuestion(analysis))) {
+    async function act(analysis: AnalysisInfo, action: AnalysisAction): Promise<void> {
+        if (action === 'close' && !await hooks.confirm(closeAnalysisQuestion(analysis))) {
             return;
         }
         api.analysisAction(analysis.id, action).then(() => {

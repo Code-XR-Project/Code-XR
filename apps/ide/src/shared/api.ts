@@ -479,6 +479,12 @@ export interface CodeXRApi {
          * and Chromium grant differently (and is lost after an await).
          */
         writeClipboard(text: string): Promise<void>;
+        /**
+         * #554: asks the person `message` with OK and Cancel in a native dialog; true for OK.
+         * The renderer must use this, never `window.confirm`: in the Tauri shell that call
+         * returns a Promise (always truthy) instead of the answer, so nothing was asked.
+         */
+        confirm(message: string): Promise<boolean>;
     };
     readonly python: {
         /** Checks the environment again (runs Python, never downloads). */
@@ -776,6 +782,7 @@ export const IPC_CHANNELS = {
     /** Benchmark run only (`--codexr-bench`): the renderer's timings, printed by the host for scripts/bench.mjs. */
     appBenchReport: 'codexr:app:bench-report',
     appWriteClipboard: 'codexr:app:write-clipboard',
+    appConfirm: 'codexr:app:confirm',
     workspaceOpenFolder: 'codexr:workspace:open-folder',
     workspaceCurrent: 'codexr:workspace:current',
     workspaceListDirectory: 'codexr:workspace:list-directory',

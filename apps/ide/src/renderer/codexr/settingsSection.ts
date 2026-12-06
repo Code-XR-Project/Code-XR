@@ -29,7 +29,7 @@ export function avatarName(choice: AvatarChoice): string {
 export function createSettingsSection(
     section: CodeXrSection,
     api: CodeXrViewApi,
-    hooks: { onStatus(message: string): void; onError(message: string): void; confirm(message: string): boolean },
+    hooks: { onStatus(message: string): void; onError(message: string): void; confirm(message: string): Promise<boolean> },
 ): void {
     const name = el('input', {
         className: 'settings-input',
@@ -177,8 +177,8 @@ export function createSettingsSection(
         }
     });
     crossNetwork.addEventListener('change', () => save({ crossNetwork: crossNetwork.checked }, crossNetwork.checked ? t('codexr.settings.crossNetworkOn') : t('codexr.settings.crossNetworkOff')));
-    reset.addEventListener('click', () => {
-        if (!hooks.confirm(t('codexr.settings.resetConfirm'))) {
+    reset.addEventListener('click', async () => {
+        if (!await hooks.confirm(t('codexr.settings.resetConfirm'))) {
             return;
         }
         api.resetSettings().then((settings) => {

@@ -5,6 +5,7 @@ import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
 import { treeKeyAction } from './treeKeyModel.ts';
 import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
 import { treeKeyRow } from './treeKeyboard.ts';
+import { askConfirm } from './confirmDialog.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -84,7 +85,7 @@ export function createExplorer(
         onOpenFile(path: string, preview: boolean): void;
         onError(message: string): void;
         /** Asked before the picker opens; false keeps the current folder (unsaved editors). */
-        confirmOpenFolder(): boolean;
+        confirmOpenFolder(): Promise<boolean>;
         /** A new folder was opened from the picker. */
         onOpened?(workspace: WorkspaceInfo): void;
         /** A folder was expanded or collapsed (the watched set changes). */
@@ -151,8 +152,8 @@ export function createExplorer(
         return button;
     };
 
-    function openFolder(): void {
-        if (!callbacks.confirmOpenFolder()) {
+    async function openFolder(): Promise<void> {
+        if (!await callbacks.confirmOpenFolder()) {
             return;
         }
         api.openFolder().then((info) => {
@@ -631,7 +632,7 @@ export function createExplorer(
 
     async function trashEntry(node: TreeNode): Promise<void> {
         const what = node.entry.kind === 'directory' ? `the folder ${node.entry.name} and everything in it` : node.entry.name;
-        if (!window.confirm(`Move ${what} to the trash?`)) {
+        if (!await askConfirm(`Move ${what} to the trash?`)) {
             node.row.focus();
             return;
         }

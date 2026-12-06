@@ -37,7 +37,7 @@ export function createServersSection(
     hooks: {
         onStatus(message: string): void;
         onError(message: string): void;
-        confirm(message: string): boolean;
+        confirm(message: string): Promise<boolean>;
         rightInset(): number;
     },
 ): ServersSection {
@@ -63,15 +63,15 @@ export function createServersSection(
         );
     }
 
-    function runItem(server: ServerInfo, action: ServerAction, question?: string): void {
-        if (question !== undefined && !hooks.confirm(question)) {
+    async function runItem(server: ServerInfo, action: ServerAction, question?: string): Promise<void> {
+        if (question !== undefined && !await hooks.confirm(question)) {
             return;
         }
         act(server, action);
     }
 
-    function remove(server: ServerInfo, participant: ParticipantInfo): void {
-        if (!hooks.confirm(removeQuestion(participant))) {
+    async function remove(server: ServerInfo, participant: ParticipantInfo): Promise<void> {
+        if (!await hooks.confirm(removeQuestion(participant))) {
             return;
         }
         api.removeParticipant(server.id, participant.peerId).then(
@@ -201,8 +201,8 @@ export function createServersSection(
         render();
     }
 
-    stopAll.addEventListener('click', () => {
-        if (servers.length === 0 || !hooks.confirm(stopAllQuestion(servers))) {
+    stopAll.addEventListener('click', async () => {
+        if (servers.length === 0 || !await hooks.confirm(stopAllQuestion(servers))) {
             return;
         }
         api.stopAllServers().then((result) => hooks.onStatus(stopAllOutcome(result)), (reason: unknown) => hooks.onError(ipcErrorMessage(reason)));

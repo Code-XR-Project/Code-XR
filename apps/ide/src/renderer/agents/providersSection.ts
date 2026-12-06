@@ -1,5 +1,6 @@
 import { PROVIDER_DESCRIPTORS, PROVIDER_KINDS, type AgentsApi, type KeyStorage, type ProviderKind, type ProviderView, type SecretStoreStatus } from '../../shared/agents.ts';
 import { el } from '../dom.ts';
+import { askConfirm } from '../confirmDialog.ts';
 
 /**
  * The "AI providers" section of the Agents view (story A1): the providers the
@@ -85,8 +86,8 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
             el('div', { className: 'env-actions' }, [
                 test,
                 action('Edit', () => openForm(provider)),
-                action('Remove', () => {
-                    if (!window.confirm(`Remove ${provider.label} and delete its API key from this computer?`)) {
+                action('Remove', async () => {
+                    if (!await askConfirm(`Remove ${provider.label} and delete its API key from this computer?`)) {
                         return;
                     }
                     api.removeProvider(provider.id).then(() => {
