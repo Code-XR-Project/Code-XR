@@ -30,7 +30,7 @@ export default {
     id: 'ide-agent-chat-view',
     title: 'IDE: the agent chat view: starters, loading, New activity, double Esc, announcements, combobox, narrow header',
     layer: 'ide',
-    issues: [510, 511],
+    issues: [510, 511, 573],
     manual: [
         { name: 'A screen reader (NVDA/VoiceOver/Orca) reads the streamed reply once and speaks only the transitions', why: 'the run reads the ARIA attributes and the status region, not real speech output', issues: [511] },
         { name: 'The chat load error notice with Retry looks right and Retry recovers', why: 'a chat that fails to load cannot be produced from the UI here (the run only checks that it stays hidden on a good load; chatPhase is unit-tested)', issues: [510] },
@@ -234,12 +234,17 @@ export default {
         await sendPrompt(ide, 'Trigger an error');
         await waitForStatus(ide, 'error', 30000).catch(() => undefined);
         await sleep(800);
-        const errorState = { status: await chatStatus(ide), spoken: await announced(ide) };
+        const errorState = { status: await chatStatus(ide), spoken: await announced(ide), shown: await ide.exec(() => document.querySelector('[data-testid="af-chat"]')?.innerText.slice(-600) ?? '') };
         await evidence.shot(ide.page(), 'turn-error', 'A failed turn (the model server answered 400)', { issues: [511] });
         await evidence.check('A failed turn is announced once ("The agent ran into an error.")', () => {
             assert.equal(errorState.status, 'error', JSON.stringify(errorState));
             assert.deepEqual(errorState.spoken, ['The agent ran into an error.']);
         }, { issues: [511] });
+        await evidence.check('The failed turn shows the model server\'s own error, not "Internal error"', () => {
+            assert.match(errorState.shown, /mock: the model crashed/);
+            assert.doesNotMatch(errorState.shown, /Internal error/i);
+            return errorState.shown.trim().split('\n').slice(-3);
+        }, { issues: [573] });
 
         // ---- #510: double Esc, Stop button ------------------------------------------
         await recordAnnouncer(ide);
