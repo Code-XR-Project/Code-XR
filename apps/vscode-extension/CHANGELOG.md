@@ -49,6 +49,12 @@
     - When the agent moves to another file, or runs a command, the floors fold back into the building.
   - Searches mark the files they found, also when the agent searches from the terminal (`grep`, `rg`) or with Claude Code's Grep in the Code-XR IDE: each match gets a tall beacon with a glowing roof cap that stays lit while the search lasts. Only files of the analysis are marked; a search never adds a building.
   - The UFO also climbs while an accordion opens under it, so the opened stack never hides it.
+  - Clearer action animations (#594):
+    - A deleted file turns red and comes down floor by floor from the top, with dust at its foot; no scaffold or crane stands on it, and its outline fades in once it is gone.
+    - The scaffold grows up from the ground when an edit starts and folds down when it ends.
+    - New floors are lowered from above one after another and land with a small ring.
+    - A read sweeps a bright band down the building with a soft wake above it (the part already read), also over an opened accordion stack.
+    - The animations keep pace with the playback speed.
   - While the agent works on with sub-agents out, the label of the current step says how many it is monitoring.
   - The session list in the controller updates by itself when a chat of the Code-XR IDE starts or is deleted; a deleted chat no longer comes back as its Claude Code transcript.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.

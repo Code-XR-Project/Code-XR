@@ -96,6 +96,7 @@
    */
   function replayColor(fileState, outside, focusKind) {
     var neutral = baseColor(outside);
+    if (focusKind === 'delete') { return COLORS.deltaUp; }
     if (focusKind) {
       return focusKind === 'write' && fileState?.created ? COLORS.created : kindColor(focusKind, false);
     }

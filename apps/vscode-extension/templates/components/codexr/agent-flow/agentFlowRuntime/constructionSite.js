@@ -776,24 +776,66 @@
     return { before: before, after: after };
   }
 
+  /**
+   * The span a read scans, live: the opened accordion stack while it is out
+   * (its first floor's foot to its top), else the folded building.
+   */
+  function readSpan(v, fileIndex) {
+    var opened = accordionTop(v, fileIndex);
+    var open = v.accordion;
+    if (opened && open?.layout) {
+      var eased = easeInOutCubic(Math.max(0, Math.min(1, open.t)));
+      return { top: opened.y, bottom: v.baseY[fileIndex] + open.layout.lift * eased };
+    }
+    return { top: v.city.getBuildingTop(fileIndex).y, bottom: v.city.getBuildingBase(fileIndex).y };
+  }
+
   function buildReadProps(v, worker, step) {
     var T = three();
     var fileIndex = step.files[0];
-    if (fileIndex === undefined || accordionOwns(v, step, fileIndex)) { return; }
+    if (fileIndex === undefined) { return; }
     var top = v.city.getBuildingTop(fileIndex);
     var base = v.city.getBuildingBase(fileIndex);
     var foot = v.city.getFootprint(fileIndex);
     var height = Math.max(0.03, top.y - base.y);
-    // The UFO's beam (read colour) is the scanning cone now.
-    // A bright band sweeping down the building, top to base, over and over.
+    // The UFO's beam (read colour) is the scanning cone. A bright band sweeps
+    // down the building, top to base, with a soft wake above it: the part
+    // already read. On an opened accordion it scans the opened stack (#594).
+    // First pass paced to the step, then it keeps looping while the read lasts.
+    var pace = effectPace();
+    var firstPass = 900 * pace;
+    var cycle = 1500 * pace;
     var sweep = new T.Mesh(bandGeometryOf(v), glowMaterial(COLORS.read, 0.95));
     sweep.scale.set(foot.w + 0.02, 0.006, foot.d + 0.02);
     sweep.position.set(top.x, top.y, top.z);
-    addProp(v, worker, sweep, function (prop) {
-      var k = state.motion ? (prop.age / 1300) % 1 : 0.5;
-      sweep.position.y = top.y - height * k;
-      sweep.material.opacity = 0.95 * (1 - k * 0.6);
+    var wake = new T.Mesh(unitBoxGeometry(v), glowMaterial(COLORS.read, 0));
+    wake.position.set(top.x, top.y, top.z);
+    var group = new T.Group();
+    group.add(wake, sweep);
+    addProp(v, worker, group, function (prop) {
+      var span = readSpan(v, fileIndex);
+      var tall = Math.max(0.01, span.top - span.bottom);
+      var k = 0.5;
+      var fade = 1;
+      if (state.motion) {
+        if (prop.age < firstPass) {
+          k = easeInOutCubic(prop.age / firstPass);
+        } else {
+          var u = ((prop.age - firstPass) % cycle) / cycle;
+          // Scan for 80 % of the cycle, then the wake fades before the next pass.
+          k = u < 0.8 ? easeInOutCubic(u / 0.8) : 1;
+          fade = u < 0.8 ? 1 : 1 - (u - 0.8) / 0.2;
+        }
+      }
+      var y = span.top - tall * k;
+      sweep.position.y = y;
+      sweep.material.opacity = 0.95 * fade;
+      var wakeH = Math.max(0.001, span.top - y);
+      wake.scale.set(foot.w + 0.012, wakeH, foot.d + 0.012);
+      wake.position.y = y + wakeH / 2;
+      wake.material.opacity = 0.3 * fade;
     });
+    if (accordionOwns(v, step, fileIndex)) { return; }
     if (Number(step.line) > 0) {
       var loc = Math.max(1, v.files[fileIndex].loc, Number(step.line));
       var share = Math.min(1, Math.max(0, Number(step.line) / loc));
@@ -863,22 +905,41 @@
       var floors = Math.max(1, Math.min(10, Math.round(grow / 0.016)));
       var pitch = grow / floors;
       var created = v.files[fileIndex].created && heights.before === 0;
+      var color = created ? COLORS.created : COLORS.write;
       var stack = new T.Group();
-      var material = new T.MeshStandardMaterial({ color: created ? COLORS.created : COLORS.write, roughness: 0.5, flatShading: true, emissive: created ? '#14532d' : '#7c2d12', emissiveIntensity: 0.35 });
+      var material = new T.MeshStandardMaterial({ color: color, roughness: 0.5, flatShading: true, emissive: created ? '#14532d' : '#7c2d12', emissiveIntensity: 0.35, transparent: true, opacity: 1 });
       var slabs = [];
       for (var i = 0; i < floors; i += 1) {
         var slab = new T.Mesh(unitBoxGeometry(v), material);
         slab.scale.set(foot.w + 0.008, pitch * 0.78, foot.d + 0.008);
         slab.position.set(0, heights.before + pitch * (i + 0.5), 0);
+        slab.userData.rest = heights.before + pitch * (i + 0.5);
+        slab.userData.landed = !state.motion;
+        slab.visible = !state.motion;
         stack.add(slab);
         slabs.push(slab);
       }
       stack.position.set(base.x, base.y, base.z);
+      // New floors are lowered from above, one after another, and land with a
+      // small puff (#594): delivered by the crane rather than scaled in place.
+      var pace = effectPace();
+      var stagger = 110 * pace;
+      var drop = 300 * pace;
+      var fall = 0.09 + Math.min(0.12, grow * 0.5);
       addProp(v, worker, stack, function (prop) {
-        // Floors stack up one by one while the building grows.
         slabs.forEach(function (slab, i) {
-          var t = state.motion ? Math.min(1, Math.max(0, (prop.age - i * 90) / 220)) : 1;
-          slab.scale.y = Math.max(0.0001, pitch * 0.78 * t);
+          var rest = slab.userData.rest;
+          if (!state.motion) { slab.visible = true; slab.position.y = rest; return; }
+          var u = (prop.age - i * stagger) / drop;
+          slab.visible = u > 0;
+          if (u <= 0) { return; }
+          var t = Math.min(1, u);
+          slab.position.y = rest + fall * (1 - t * t);
+          if (t >= 1 && !slab.userData.landed) {
+            slab.userData.landed = true;
+            var radius = Math.max(foot.w, foot.d) * 0.62;
+            pulseRing(v, { x: base.x, y: base.y + rest - pitch * 0.39, z: base.z }, color, radius, radius * 1.5, 260 * pace);
+          }
         });
       });
     });
@@ -1265,6 +1326,8 @@
       var step = info.step;
       if (step.kind === 'write') {
         step.files.forEach(function (fileIndex) {
+          // A file the step deletes is torn down, not built: no scaffold, no crane (#594).
+          if (step.deletes && step.deletes.indexOf(fileIndex) >= 0) { return; }
           var created = v.files[fileIndex].created && cityState.files[fileIndex]?.touches.writes <= 1;
           scaffolds[fileIndex] = created ? COLORS.created : '#fdba74';
         });

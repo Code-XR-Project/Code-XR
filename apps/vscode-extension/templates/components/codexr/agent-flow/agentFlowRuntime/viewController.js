@@ -209,7 +209,7 @@
     var clock = 1e6;
     var moving = function () {
       return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating()
-        || Object.keys(v.city.state.fadeTargets).length > 0;
+        || Object.keys(v.city.state.fadeTargets).length > 0 || v.city.rubbleIndexes().length > 0;
     };
     // A few frames at least: the see-through pass runs on its own interval.
     while (frames < (maxFrames || 2000) && (frames < 12 || moving())) {
