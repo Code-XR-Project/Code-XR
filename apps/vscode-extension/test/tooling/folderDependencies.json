@@ -126,6 +126,7 @@
     "features/ai-agents": [
       "core/agent-flow",
       "core/agent-prompts",
+      "core/agent-review",
       "core/metrics",
       "platform"
     ],
