@@ -1,0 +1,273 @@
+{
+  "scenario": {
+    "id": "ide-agent-chat-view",
+    "title": "IDE: the agent chat view: starters, loading, New activity, double Esc, announcements, combobox, narrow header",
+    "issues": [
+      510,
+      511,
+      573
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/agentChatView.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:17:10.732Z",
+  "durationMs": 27614,
+  "error": null,
+  "verdicts": {
+    "510": "needs-human",
+    "511": "fail",
+    "573": "pass"
+  },
+  "checks": [
+    {
+      "name": "Opening a chat shows the loading skeleton until its first load, then the empty prompt (no error notice)",
+      "issues": [
+        510
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "An empty chat offers 3-4 starter prompts, one of them about the Code-XR analysis",
+      "issues": [
+        510
+      ],
+      "status": "pass",
+      "data": [
+        "Explain this project's architecture",
+        "Find the most complex functions with the Code-XR analysis and suggest refactors",
+        "Add tests for the file I have open",
+        "Review my uncommitted changes"
+      ]
+    },
+    {
+      "name": "The starter prompts exist in English and Spanish",
+      "issues": [
+        510
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Clicking a starter fills the composer and sends nothing",
+      "issues": [
+        510
+      ],
+      "status": "pass",
+      "data": "Find the most complex functions with the Code-XR analysis and suggest refactors"
+    },
+    {
+      "name": "The composer is a combobox wired to the slash popup: expanded, aria-controls a listbox, aria-activedescendant follows the arrow keys",
+      "issues": [
+        511
+      ],
+      "status": "pass",
+      "data": {
+        "options": 2,
+        "active": "/xr-review-turn Review the changes of the last turn against the project's metricsBuilt-in prompt"
+      }
+    },
+    {
+      "name": "Header buttons show their label in a wide chat and turn icon-only below ~640px, keeping an aria-label",
+      "issues": [
+        511
+      ],
+      "status": "fail",
+      "detail": "wide chat is 572px"
+    },
+    {
+      "name": "Header buttons have a hover style",
+      "issues": [
+        511
+      ],
+      "status": "pass",
+      "data": [
+        ".af-header-button:hover:not(:disabled) { background: var(--hover); }"
+      ]
+    },
+    {
+      "name": "Scrolled up while output arrives: the \"New activity\" pill appears",
+      "issues": [
+        510
+      ],
+      "status": "pass",
+      "data": "New activity"
+    },
+    {
+      "name": "Clicking the pill scrolls to the latest output and hides the pill",
+      "issues": [
+        510
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The transcript is aria-busy while the agent streams and not after",
+      "issues": [
+        511
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "During a streamed reply the status region speaks once, \"The agent finished.\", never the stream",
+      "issues": [
+        511
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A permission request is announced (\"Needs permission: ...\"), then \"The agent finished.\"",
+      "issues": [
+        511
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A failed turn is announced once (\"The agent ran into an error.\")",
+      "issues": [
+        511
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The failed turn shows the model server's own error, not \"Internal error\"",
+      "issues": [
+        573
+      ],
+      "status": "pass",
+      "data": [
+        "",
+        "",
+        "The agent ran into an error."
+      ]
+    },
+    {
+      "name": "One Esc only arms (\"Press Esc again to stop\") and disarms after 1.5 s: the turn keeps running",
+      "issues": [
+        510
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Esc twice within 1.5 s stops the turn (the model request is aborted, \"The agent stopped.\" is announced)",
+      "issues": [
+        510,
+        511
+      ],
+      "status": "pass",
+      "data": [
+        "Press Esc again to stop",
+        "Press Esc again to stop",
+        "The agent stopped."
+      ]
+    },
+    {
+      "name": "The Stop button still stops a running turn with one click",
+      "issues": [
+        510
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Unit tests of the pure helpers (chatPhase, starterPrompts, escapeIntent, chatAnnouncement) pass",
+      "issues": [
+        510,
+        511,
+        573
+      ],
+      "status": "pass",
+      "data": {
+        "pass": 14,
+        "fail": 0
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "A screen reader (NVDA/VoiceOver/Orca) reads the streamed reply once and speaks only the transitions",
+      "issues": [
+        511
+      ],
+      "why": "the run reads the ARIA attributes and the status region, not real speech output"
+    },
+    {
+      "name": "The chat load error notice with Retry looks right and Retry recovers",
+      "issues": [
+        510
+      ],
+      "why": "a chat that fails to load cannot be produced from the UI here (the run only checks that it stays hidden on a good load; chatPhase is unit-tested)"
+    },
+    {
+      "name": "Windows and macOS: the same chat view behaviours",
+      "issues": [
+        510,
+        511
+      ],
+      "why": "the IDE layer runs on Linux only"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "starters",
+      "file": "01-starters.png",
+      "caption": "An empty chat with its starter prompts",
+      "issues": [
+        510
+      ]
+    },
+    {
+      "name": "starter-filled",
+      "file": "02-starter-filled.png",
+      "caption": "The starter prompt is in the composer, not sent",
+      "issues": [
+        510
+      ]
+    },
+    {
+      "name": "slash-combobox",
+      "file": "03-slash-combobox.png",
+      "caption": "Typing / opens the slash popup that the composer controls as a combobox",
+      "issues": [
+        511
+      ]
+    },
+    {
+      "name": "header-narrow",
+      "file": "04-header-narrow.png",
+      "caption": "A narrow chat column: the header buttons keep only their icon",
+      "issues": [
+        511
+      ]
+    },
+    {
+      "name": "header-wide",
+      "file": "05-header-wide.png",
+      "caption": "A wide chat column: the header buttons show icon and label",
+      "issues": [
+        511
+      ]
+    },
+    {
+      "name": "new-activity",
+      "file": "06-new-activity.png",
+      "caption": "Scrolled up during a streamed reply: the \"New activity\" pill",
+      "issues": [
+        510
+      ]
+    },
+    {
+      "name": "turn-error",
+      "file": "07-turn-error.png",
+      "caption": "A failed turn (the model server answered 400)",
+      "issues": [
+        511
+      ]
+    },
+    {
+      "name": "esc-armed",
+      "file": "08-esc-armed.png",
+      "caption": "First Esc during a running turn: \"Press Esc again to stop\", the turn goes on",
+      "issues": [
+        510
+      ]
+    }
+  ],
+  "notes": []
+}

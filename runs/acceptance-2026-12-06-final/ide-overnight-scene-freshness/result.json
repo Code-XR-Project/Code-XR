@@ -1,0 +1,226 @@
+{
+  "scenario": {
+    "id": "ide-overnight-scene-freshness",
+    "title": "IDE: the scene header says how fresh the live scene is; a scene that does not load offers Reload and Run again",
+    "issues": [
+      512,
+      576,
+      578
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/overnightSceneFreshness.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:14:16.184Z",
+  "durationMs": 99295,
+  "error": null,
+  "verdicts": {
+    "512": "fail",
+    "576": "fail",
+    "578": "fail"
+  },
+  "checks": [
+    {
+      "name": "Once the scene is shown, the chip says how fresh it is (\"Updated … ago\") before anything changes",
+      "issues": [
+        512,
+        576
+      ],
+      "status": "pass",
+      "data": {
+        "files": "24 files",
+        "reload": false,
+        "rerun": false,
+        "follow": false,
+        "url": "http://localhost:3000",
+        "placeholder": null,
+        "state": "updated",
+        "text": "Updated 0 s ago"
+      }
+    },
+    {
+      "name": "A change on disk shows \"Updating…\" and then \"Updated 0 s ago\"",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "fail",
+      "detail": "states seen: [\"Updated 0 s ago\",\"Updated 8 s ago\",\"Updated 23 s ago\"]"
+    },
+    {
+      "name": "The header's file count follows the refresh (one more file)",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "pass",
+      "data": "24 files -> 25 files"
+    },
+    {
+      "name": "With nothing changing, the elapsed time moves on (\"Updated N s ago\" grows)",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "pass",
+      "data": {
+        "text": "Updated 23 s ago",
+        "seen": [
+          {
+            "at": 0,
+            "text": "Updated 23 s ago"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Switching the scene to the dependency graph shows \"Paused: dependency graph shown\"",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "Back to the classic analysis, the chip says \"Updated …\" again",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "When the scene does not follow changes, the chip says so and offers \"Follow changes\"",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "pass",
+      "data": {
+        "files": "25 files",
+        "reload": false,
+        "rerun": false,
+        "follow": true,
+        "url": "http://localhost:3000",
+        "placeholder": null,
+        "state": "not-following",
+        "text": "Not following changes"
+      }
+    },
+    {
+      "name": "Pressing \"Follow changes\" makes the scene follow again (chip back to \"Updated …\", button gone)",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "pass",
+      "data": {
+        "files": "25 files",
+        "reload": false,
+        "rerun": false,
+        "follow": false,
+        "url": "http://localhost:3000",
+        "placeholder": null,
+        "state": "updated",
+        "text": "Updated 30 s ago"
+      }
+    },
+    {
+      "name": "\"Analyse this project\" with the scene's server still up analyses again; the new scene shows \"Loading the scene…\" until it loads",
+      "issues": [
+        512,
+        576
+      ],
+      "status": "fail",
+      "detail": "the new scene never showed its loading placeholder"
+    },
+    {
+      "name": "The label function and the refresh wiring are unit-tested (sceneHeaderModel, sceneRefresh, ipcCalls)",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 34,
+        "files": [
+          "apps/ide/test/sceneHeaderModel.test.ts",
+          "apps/ide/test/sceneRefresh.test.ts",
+          "apps/ide/test/ipcCalls.test.ts"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The chip and the placeholder in the Tauri scene view on Windows (WebView2) and macOS (WKWebView)",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "why": "the run covers Linux WebKitGTK only"
+    },
+    {
+      "name": "Turning \"follow changes\" off from the UI",
+      "issues": [
+        512,
+        576,
+        578
+      ],
+      "why": "the IDE window has no control for it (it is the core's auto-analysis setting); the run turns it off through the IDE API and uses the real Follow changes button to turn it back on"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "chip-after-open",
+      "file": "01-chip-after-open.png",
+      "caption": "The scene header right after the scene opened",
+      "issues": [
+        512,
+        576,
+        578
+      ]
+    },
+    {
+      "name": "chip-updated",
+      "file": "02-chip-updated.png",
+      "caption": "The chip \"Updated 23 s ago\" after the refresh, with the new file count",
+      "issues": [
+        512,
+        576,
+        578
+      ]
+    },
+    {
+      "name": "chip-paused",
+      "file": "03-chip-paused.png",
+      "caption": "Dependency graph shown: the chip says the classic view is paused",
+      "issues": [
+        512,
+        576,
+        578
+      ]
+    },
+    {
+      "name": "chip-not-following",
+      "file": "04-chip-not-following.png",
+      "caption": "\"Not following changes\" with its Follow changes button",
+      "issues": [
+        512,
+        576,
+        578
+      ]
+    }
+  ],
+  "notes": []
+}

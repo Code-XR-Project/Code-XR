@@ -1,0 +1,217 @@
+{
+  "scenario": {
+    "id": "ide-tauri-native-ui",
+    "title": "IDE on Tauri: native About, many-button dialogs, clipboard, and both themes on WebKit",
+    "issues": [
+      487
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriNativeUi.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:15:55.850Z",
+  "durationMs": 25354,
+  "error": null,
+  "verdicts": {
+    "487": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "About names the shell's versions: Tauri, the system webview (WebKitGTK) and Node.js",
+      "issues": [
+        487
+      ],
+      "status": "pass",
+      "data": {
+        "runtime": [
+          [
+            "Tauri",
+            "2.13.0"
+          ],
+          [
+            "WebKitGTK",
+            "2.52.6"
+          ]
+        ],
+        "node": "22.23.5"
+      }
+    },
+    {
+      "name": "The About dialog closes with Return and the window answers again",
+      "issues": [
+        487
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Escape answers Cancel: the extension gets undefined",
+      "issues": [
+        487
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Moving to the third button and pressing it answers \"Gamma\" (buttons in order, the index maps back to the item)",
+      "issues": [
+        487
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Return presses the default button: \"Alpha\"",
+      "issues": [
+        487
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Copy Path writes the host clipboard through IPC: another X program pastes the absolute path",
+      "issues": [
+        487
+      ],
+      "status": "pass",
+      "data": "/tmp/codexr-acceptance-tauri-native-hcdKdV/codexr-demo-lab/README.md"
+    },
+    {
+      "name": "Copying in the editor (Ctrl+A, Ctrl+C) reaches the system clipboard",
+      "issues": [
+        487
+      ],
+      "status": "pass",
+      "data": "# Demo lab"
+    },
+    {
+      "name": "Preferences: Color Theme > dark: the workbench and Monaco turn dark",
+      "issues": [
+        487
+      ],
+      "status": "pass",
+      "data": {
+        "bg": "rgb(14, 19, 25)",
+        "monaco": [
+          "vs-dark"
+        ]
+      }
+    },
+    {
+      "name": "Preferences: Color Theme > light: the workbench and Monaco turn light",
+      "issues": [
+        487
+      ],
+      "status": "pass",
+      "data": {
+        "bg": "rgb(255, 255, 255)",
+        "monaco": [
+          "vs"
+        ]
+      }
+    },
+    {
+      "name": "WebKit fixes are in the build: the renderer CSS carries -webkit- prefixes (Vite target safari16), no CSP nonce, field-sizing fallback and native dialogs unit-tested",
+      "issues": [
+        487
+      ],
+      "status": "pass",
+      "data": {
+        "webkitPrefixes": true,
+        "fieldSizingNative": true,
+        "unit": "18/18"
+      }
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        487
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47700042725",
+        "sha": "4c21b89cb67ac8623c3e2b97747e61a3b1321104",
+        "jobs": [
+          "npm test (ubuntu-latest)",
+          "npm test (windows-latest)",
+          "npm test (macos-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Windows and macOS: the same dialogs (TaskDialog / NSAlert) show every button in order and answer Return/Escape; Help > About shows WebView2 / WKWebView versions",
+      "issues": [
+        487
+      ],
+      "why": "Windows/macOS only"
+    },
+    {
+      "name": "Light and dark themes look right on WebView2 and WKWebView (and the menu bar follows the system theme on a real desktop)",
+      "issues": [
+        487
+      ],
+      "why": "two engines this Linux run does not have; the container has only GTK's default light theme, so the native menu stays light here"
+    },
+    {
+      "name": "Windows: dragging a file from Explorer onto the IDE's explorer drops it (HTML5 drop with the Tauri drop handler off)",
+      "issues": [
+        487
+      ],
+      "why": "Windows only; Xvfb has no drag source"
+    },
+    {
+      "name": "The virtual screen's screen picker (Share in a scene) shows the system picker and shares a screen",
+      "issues": [
+        487
+      ],
+      "why": "needs a desktop portal and PipeWire, absent in the container"
+    },
+    {
+      "name": "The chat composer grows with its text on WebKit (field-sizing fallback)",
+      "issues": [
+        487
+      ],
+      "why": "needs an agent chat; the fallback is unit-tested here"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "help-menu",
+      "file": "01-help-menu.png",
+      "caption": "The native GTK menu bar: Help opened (Start the Guided Tour, Check for Updates..., About Code-XR IDE)",
+      "issues": [
+        487
+      ]
+    },
+    {
+      "name": "about",
+      "file": "02-about.png",
+      "caption": "Help > About Code-XR IDE: a native dialog with the IDE's version, Tauri's, the system webview's (WebKitGTK) and Node.js",
+      "issues": [
+        487
+      ]
+    },
+    {
+      "name": "five-buttons",
+      "file": "03-five-buttons.png",
+      "caption": "An extension's modal message with four items: one native GTK dialog with Alpha, Beta, Gamma, Delta and Cancel, in that order",
+      "issues": [
+        487
+      ]
+    },
+    {
+      "name": "theme-dark",
+      "file": "04-theme-dark.png",
+      "caption": "The workbench in the dark theme on WebKitGTK, a file open in Monaco",
+      "issues": [
+        487
+      ]
+    },
+    {
+      "name": "theme-light",
+      "file": "05-theme-light.png",
+      "caption": "The workbench in the light theme on WebKitGTK, a file open in Monaco",
+      "issues": [
+        487
+      ]
+    }
+  ],
+  "notes": []
+}

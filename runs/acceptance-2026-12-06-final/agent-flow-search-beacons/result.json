@@ -1,0 +1,231 @@
+{
+  "scenario": {
+    "id": "agent-flow-search-beacons",
+    "title": "Agent Flow: searches (shell grep and the Grep tool) mark the files they found",
+    "issues": [
+      457,
+      323,
+      568,
+      569
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/searchBeacons.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:48:12.928Z",
+  "durationMs": 8565,
+  "error": null,
+  "verdicts": {
+    "323": "needs-human",
+    "457": "pass",
+    "568": "pass",
+    "569": "pass"
+  },
+  "checks": [
+    {
+      "name": "grep -rn \"require_text\" backend (Bash): the step is a search over the 4 files the real command finds (backend/api/routes.py, backend/services/catalog.py, backend/services/loans.py, backend/utils/validation.py)",
+      "issues": [
+        457
+      ],
+      "status": "pass",
+      "data": [
+        "backend/api/routes.py",
+        "backend/services/catalog.py",
+        "backend/services/loans.py",
+        "backend/utils/validation.py"
+      ]
+    },
+    {
+      "name": "grep -rn \"require_text\" backend (Bash): one beacon stands on each found building while the search runs",
+      "issues": [
+        457
+      ],
+      "status": "pass",
+      "data": {
+        "beacons": 4
+      }
+    },
+    {
+      "name": "grep -rn \"require_text\" backend (Bash): the step label says \"4 matches\"",
+      "issues": [
+        457
+      ],
+      "status": "pass",
+      "data": {
+        "title": "`grep -rn \"require_text\" backend`",
+        "verb": "Bash: 4 matches",
+        "shown": true
+      }
+    },
+    {
+      "name": "grep -rn \"require_text\" backend (Bash): the label names the tool the agent used (\"Bash: ...\"), not the ACP kind",
+      "issues": [
+        568
+      ],
+      "status": "pass",
+      "data": "Bash: 4 matches"
+    },
+    {
+      "name": "grep -rn \"require_text\" backend (Bash): the UFO hovers over the found buildings (their centre), not over the console tower",
+      "issues": [
+        457
+      ],
+      "status": "pass",
+      "data": {
+        "toHits": 0,
+        "toTower": 2.495
+      }
+    },
+    {
+      "name": "Grep tool \"backend.utils.validation\": the step is a search over the 5 files the real command finds (backend/api/routes.py, backend/services/catalog.py, backend/services/loans.py, backend/services/reports.py, tests/test_validation.py)",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": [
+        "backend/api/routes.py",
+        "backend/services/catalog.py",
+        "backend/services/loans.py",
+        "backend/services/reports.py",
+        "tests/test_validation.py"
+      ]
+    },
+    {
+      "name": "Grep tool \"backend.utils.validation\": one beacon stands on each found building while the search runs",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "beacons": 5
+      }
+    },
+    {
+      "name": "Grep tool \"backend.utils.validation\": the step label says \"5 matches\"",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "title": "grep \"backend.utils.validation\"",
+        "verb": "Grep: 5 matches",
+        "shown": true
+      }
+    },
+    {
+      "name": "Grep tool \"backend.utils.validation\": the label names the tool the agent used (\"Grep: ...\"), not the ACP kind",
+      "issues": [
+        568
+      ],
+      "status": "pass",
+      "data": "Grep: 5 matches"
+    },
+    {
+      "name": "Grep tool \"backend.utils.validation\": the UFO hovers over the found buildings (their centre), not over the console tower",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "toHits": 0,
+        "toTower": 2.456
+      }
+    },
+    {
+      "name": "Read, create, edit and test steps keep their verbs (read / write+created / write / execute failed)",
+      "issues": [
+        323
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Step captions name files relative to the project (no absolute temp-folder path)",
+      "issues": [
+        569
+      ],
+      "status": "pass",
+      "data": [
+        "`grep -rn \"require_text\" backend`",
+        "grep \"backend.utils.validation\"",
+        "Read backend/services/reports.py",
+        "Read backend/utils/validation.py",
+        "Write backend/services/notifications.py",
+        "`python tools/run_tests.py`"
+      ]
+    },
+    {
+      "name": "A created file rises from zero inside scaffolding",
+      "issues": [
+        323
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The failing test run turns the test tower red",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": "failed"
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Colours and motion read well (blue read pulse, beacons pulsing)",
+      "issues": [
+        323
+      ],
+      "why": "judged by eye; the checks only prove the objects exist and sit in the right place"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "search-bash-grep",
+      "file": "01-search-bash-grep.png",
+      "caption": "grep -rn \"require_text\" backend (Bash): beacons on the 4 found files",
+      "issues": [
+        457
+      ]
+    },
+    {
+      "name": "search-bash-grep-closeup",
+      "file": "02-search-bash-grep-closeup.png",
+      "caption": "grep -rn \"require_text\" backend (Bash): close-up of a beacon",
+      "issues": [
+        457
+      ]
+    },
+    {
+      "name": "search-grep-validation",
+      "file": "03-search-grep-validation.png",
+      "caption": "Grep tool \"backend.utils.validation\": beacons on the 5 found files",
+      "issues": [
+        323
+      ]
+    },
+    {
+      "name": "search-grep-validation-closeup",
+      "file": "04-search-grep-validation-closeup.png",
+      "caption": "Grep tool \"backend.utils.validation\": close-up of a beacon",
+      "issues": [
+        323
+      ]
+    },
+    {
+      "name": "create-scaffold",
+      "file": "05-create-scaffold.png",
+      "caption": "Create notifications.py: the building rises in scaffolding",
+      "issues": [
+        323
+      ]
+    },
+    {
+      "name": "test-tower-failed",
+      "file": "06-test-tower-failed.png",
+      "caption": "python tools/run_tests.py with a failing test: the test tower",
+      "issues": [
+        323
+      ]
+    }
+  ],
+  "notes": []
+}

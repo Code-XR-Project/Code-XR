@@ -1,0 +1,184 @@
+{
+  "scenario": {
+    "id": "ide-tauri-profile-migration",
+    "title": "IDE on Tauri: an Electron user's profile carries over on the first start, once",
+    "issues": [
+      488
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriProfileMigration.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:03:54.712Z",
+  "durationMs": 43336,
+  "error": null,
+  "verdicts": {
+    "488": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The renderer's localStorage keys written by Electron (Chromium LevelDB) are in the Tauri page, strings intact",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": {
+        "migrated": "5",
+        "empty": "empty key",
+        "unicode": "ñandú ✓ 😀",
+        "big0": "small now",
+        "latin1": "café",
+        "layout": "{\"sideBarWidth\":333}"
+      }
+    },
+    {
+      "name": "Settings and keybindings are the person's: dark theme, font size 18, Ctrl+Alt+K for zen mode",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": {
+        "keys": true,
+        "theme": "dark",
+        "dark": true,
+        "font": 18
+      }
+    },
+    {
+      "name": "The trust decision carries over: the folder opens trusted, with no trust prompt",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": {
+        "prompt": false,
+        "state": "trusted"
+      }
+    },
+    {
+      "name": "Recent folders carry over",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": [
+        "/tmp/codexr-acceptance-tauri-migration-t23Sre/codexr-demo-lab"
+      ]
+    },
+    {
+      "name": "The saved key is not lost: with no OS keyring the vault is left as it was and the step stays pending (asked once, with the reason)",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": {
+        "localStorage": {
+          "entries": 5
+        },
+        "secrets": {
+          "done": false,
+          "noticeShown": true,
+          "reason": "Platform secure storage failure: DBus error: The name org.freedesktop.secrets was not provided by any .service files"
+        },
+        "version": 1
+      }
+    },
+    {
+      "name": "The Electron build's files are untouched: its LevelDB byte for byte, the shared JSON files unchanged by the move",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": [
+        "settings.json",
+        "keybindings.json",
+        "workspace-trust.json",
+        "recent-folders.json"
+      ]
+    },
+    {
+      "name": "Second start: nothing is carried over again (a value the Tauri build saved stays; the marker records localStorage once)",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": {
+        "value": "changed in Tauri",
+        "localStorage": {
+          "entries": 5
+        }
+      }
+    },
+    {
+      "name": "Unit and Rust tests cover the formats (Electron-written LevelDB, OSCrypt v10/v11, macOS and Windows blobs, re-sealing once)",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": {
+        "unit": "9/9",
+        "rustTests": 10
+      }
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        488
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47700042725",
+        "sha": "4c21b89cb67ac8623c3e2b97747e61a3b1321104",
+        "jobs": [
+          "npm test (ubuntu-latest)",
+          "npm test (windows-latest)",
+          "npm test (macos-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "With a real Secret Service / KWallet (Linux), Keychain (macOS) or DPAPI (Windows): saved API keys sealed by the Electron build open in the Tauri build without being entered again",
+      "issues": [
+        488
+      ],
+      "why": "this container has no OS keyring, so only the \"no keyring yet\" path runs; the re-sealing itself is unit-tested with a fake host"
+    },
+    {
+      "name": "On each OS, with a profile the Electron build really wrote: the side bar width, layout mode and open tabs come back on the first start",
+      "issues": [
+        488
+      ],
+      "why": "the committed Electron store carries test keys (its codexr.layout has no layout version, so the renderer rightly ignores it): this run proves every key moves, not that a real layout is applied; the Windows/macOS stores (WebView2, WKWebView) do not run here"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "secrets-notice",
+      "file": "01-secrets-notice.png",
+      "caption": "First start on the Electron profile: one native message says the saved keys could not be carried over yet (no OS keyring here) and why",
+      "issues": [
+        488
+      ]
+    },
+    {
+      "name": "migrated-workbench",
+      "file": "02-migrated-workbench.png",
+      "caption": "The Tauri build on the Electron profile: dark theme, font size 18 from its settings, the folder trusted (no Restricted Mode badge, no trust prompt)",
+      "issues": [
+        488
+      ]
+    },
+    {
+      "name": "second-start",
+      "file": "03-second-start.png",
+      "caption": "Second start on the same profile: no message about saved keys this time (shown once), the same setup",
+      "issues": [
+        488
+      ]
+    }
+  ],
+  "notes": [
+    "Profile files before the first Tauri start: settings.json, keybindings.json, workspace-trust.json, recent-folders.json, Local Storage/leveldb (000003.log, CURRENT, MANIFEST-000001), agents/keys.json (one v10 blob)."
+  ]
+}

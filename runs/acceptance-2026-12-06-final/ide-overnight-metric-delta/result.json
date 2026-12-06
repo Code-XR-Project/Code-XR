@@ -1,0 +1,124 @@
+{
+  "scenario": {
+    "id": "ide-overnight-metric-delta",
+    "title": "IDE: a chat turn's metric delta says \"delta pending\" with the reason when the data was not fresh",
+    "issues": [
+      513,
+      577
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/overnightMetricDelta.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:57:01.203Z",
+  "durationMs": 31779,
+  "error": null,
+  "verdicts": {
+    "513": "needs-human",
+    "577": "pass"
+  },
+  "checks": [
+    {
+      "name": "A turn measured on refreshed data shows real numbers (no \"pending\")",
+      "issues": [
+        513,
+        577
+      ],
+      "status": "pass",
+      "data": "Metrics Complexity avg 2.52 -> 2.68, LOC +8, Functions +1"
+    },
+    {
+      "name": "The edited file (backend/__init__.py, empty before) is changed in the turn's delta, not removed",
+      "issues": [
+        577
+      ],
+      "status": "pass",
+      "data": [
+        [
+          "backend/__init__.py",
+          "changed"
+        ]
+      ]
+    },
+    {
+      "name": "With the scene not following changes, the turn says \"delta pending: the scene is not following changes\"",
+      "issues": [
+        513,
+        577
+      ],
+      "status": "pass",
+      "data": "Metrics delta pending: the scene is not following changes"
+    },
+    {
+      "name": "With the dependency graph shown, the turn says \"delta pending: the scene shows another analysis\"",
+      "issues": [
+        513,
+        577
+      ],
+      "status": "pass",
+      "data": "Metrics delta pending: the scene shows another analysis"
+    },
+    {
+      "name": "MetricDeltaReport freshness and the pending text are unit-tested (metricDelta.test.ts)",
+      "issues": [
+        513,
+        577
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 17,
+        "files": [
+          "apps/ide/test/metricDelta.test.ts"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The \"timeout\" reason in a real chat (an analysis slower than the turn's wait)",
+      "issues": [
+        513
+      ],
+      "why": "not reproducible on the small demo lab; covered by metricDelta.test.ts"
+    },
+    {
+      "name": "The same with Claude Code / Codex on Windows and macOS",
+      "issues": [
+        513
+      ],
+      "why": "no agent accounts here and the run covers Linux only; the scripted ACP agent goes through the same IDE path"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "delta-fresh",
+      "file": "01-delta-fresh.png",
+      "caption": "Turn 1, scene following changes: the turn's metrics with numbers",
+      "issues": [
+        513,
+        577
+      ]
+    },
+    {
+      "name": "delta-not-following",
+      "file": "02-delta-not-following.png",
+      "caption": "Turn 2, scene not following changes: \"delta pending\" with the reason, no numbers",
+      "issues": [
+        513,
+        577
+      ]
+    },
+    {
+      "name": "delta-paused",
+      "file": "03-delta-paused.png",
+      "caption": "Turn 3, dependency graph shown: \"delta pending\" because the classic data was not refreshed",
+      "issues": [
+        513,
+        577
+      ]
+    }
+  ],
+  "notes": [
+    "First turn's stored delta summary: 1 file (1 changed): code lines +8 (326 -> 334), functions +1, avg complexity 2.52 -> 2.68 (files: [[\"backend/__init__.py\",\"changed\"]])",
+    "All deltas in the chat: [\"Metrics Complexity avg 2.52 -> 2.68, LOC +8, Functions +1\",\"Metrics delta pending: the scene is not following changes\",\"Metrics delta pending: the scene shows another analysis\"]"
+  ]
+}

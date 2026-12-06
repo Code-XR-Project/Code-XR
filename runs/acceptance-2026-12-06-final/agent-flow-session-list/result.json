@@ -1,0 +1,77 @@
+{
+  "scenario": {
+    "id": "agent-flow-session-list",
+    "title": "Agent Flow: the scene's session list follows the IDE chats and the project's Claude Code sessions",
+    "issues": [
+      557,
+      321
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/sessionList.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:48:21.493Z",
+  "durationMs": 1106,
+  "error": null,
+  "verdicts": {
+    "321": "pass",
+    "557": "pass"
+  },
+  "checks": [
+    {
+      "name": "The IDE chat is listed once: its own Claude Code transcript is not listed a second time",
+      "issues": [
+        557
+      ],
+      "status": "pass",
+      "data": [
+        "ide-chat:0f8c1f3e-5b8a-4c39-9a51-acce97a2c001",
+        "claude-code:3c9d2b1a-0000-4a4a-8b8b-acce97a2c321"
+      ]
+    },
+    {
+      "name": "A Claude Code session started in a terminal of the project is listed, and as LIVE",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": {
+        "id": "claude-code:3c9d2b1a-0000-4a4a-8b8b-acce97a2c321",
+        "kind": "claude-code",
+        "agent": "Claude Code",
+        "label": "Explain the reports service",
+        "updatedAt": 1796590101954.6724,
+        "live": true
+      }
+    },
+    {
+      "name": "Deleting the chat in the IDE bumps the scene entity (sourcesRevision): the list refreshes without a Refresh click",
+      "issues": [
+        557
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "After the delete neither the chat nor its Claude Code transcript is listed; the terminal session still is",
+      "issues": [
+        557
+      ],
+      "status": "pass",
+      "data": [
+        "claude-code:3c9d2b1a-0000-4a4a-8b8b-acce97a2c321"
+      ]
+    },
+    {
+      "name": "The hidden transcript is persisted and stays hidden after an IDE restart (a fresh Node process, as the restarted sidecar)",
+      "issues": [
+        557
+      ],
+      "status": "pass",
+      "data": [
+        "claude-code:3c9d2b1a-0000-4a4a-8b8b-acce97a2c321"
+      ]
+    }
+  ],
+  "needsHuman": [],
+  "screenshots": [],
+  "notes": []
+}

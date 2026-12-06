@@ -1,0 +1,185 @@
+{
+  "scenario": {
+    "id": "ide-overnight-close-guard",
+    "title": "IDE: a frozen sidecar does not freeze the window, and a second close closes it anyway",
+    "issues": [
+      534
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/overnightCloseGuard.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:09:22.462Z",
+  "durationMs": 33635,
+  "error": null,
+  "verdicts": {
+    "534": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "With the sidecar frozen and ~1.2 MB of requests to it queued, the window's page still answers at once and keeps drawing frames",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": {
+        "queued": 300,
+        "stillWaiting": 300,
+        "before": {
+          "roundTripMs": 15,
+          "framesPerSecond": 60
+        },
+        "during": {
+          "roundTripMs": 9,
+          "framesPerSecond": 62
+        }
+      }
+    },
+    {
+      "name": "The window's own UI still reacts while the sidecar is frozen (a click opens the Explorer view)",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "First close (and a double click 0.3 s later) with the sidecar frozen: the window waits for its answer and stays open",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": {
+        "secondsSinceFirstClose": 1.872
+      }
+    },
+    {
+      "name": "A second close about 2 s after the first, still unanswered, closes the window and the IDE exits",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": {
+        "closedAfterMs": 3064,
+        "secondsAfterFirst": 2.384
+      }
+    },
+    {
+      "name": "The core says why it closed without the sidecar (its log line)",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": "[codexr-ide] The sidecar did not answer the close request of main: closing it anyway."
+    },
+    {
+      "name": "With a live sidecar and an unsaved editor, closing the window asks first (native dialog)",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": {
+        "id": "2098036",
+        "name": "Unsaved changes",
+        "width": 617,
+        "height": 113
+      }
+    },
+    {
+      "name": "Escape (Cancel) keeps the window open and the edit unsaved",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "Unit tests: askToClose falls back to a standalone dialog, then keeps the window (closePrompt.test.ts)",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 6,
+        "files": [
+          "apps/ide/test/closePrompt.test.ts"
+        ]
+      }
+    },
+    {
+      "name": "sidecar.rs writes stdin through one writer thread fed by a channel",
+      "issues": [
+        534
+      ],
+      "status": "pass",
+      "data": true
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The close prompt failing (on the window, then as a standalone dialog) keeps the window open and asks again",
+      "issues": [
+        534
+      ],
+      "why": "a failing native dialog cannot be provoked from outside the product; askToClose is covered by closePrompt.test.ts"
+    },
+    {
+      "name": "A second click on the close button of a hung window on Windows and macOS",
+      "issues": [
+        534
+      ],
+      "why": "the run covers Linux (X11 WM_DELETE_WINDOW) only"
+    },
+    {
+      "name": "An agent producing a lot of output while the IDE stays smooth, on a real desktop",
+      "issues": [
+        534
+      ],
+      "why": "the run freezes the sidecar to fill its input pipe, which is the worst case of the same path"
+    },
+    {
+      "name": "cargo tests",
+      "issues": [
+        534
+      ],
+      "why": "run `cargo test --release` in apps/ide/src-tauri: close_guard.rs: a_second_close_while_the_sidecar_is_silent_forces_the_close; close_guard.rs: a_double_click_is_one_request; close_guard.rs: a_sidecar_that_answers_is_asked_again; close_guard.rs: an_old_request_is_forgotten_and_windows_are_apart; sidecar.rs: notify_returns_at_once_when_the_sidecar_never_reads; sidecar.rs: messages_reach_the_sidecar_whole_and_in_the_order_written; sidecar.rs: a_sidecar_that_is_gone_fails_writes_without_a_panic"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "frozen-sidecar",
+      "file": "01-frozen-sidecar.png",
+      "caption": "The sidecar frozen (SIGSTOP) with requests queued: the window still draws and reacts",
+      "issues": [
+        534
+      ]
+    },
+    {
+      "name": "after-first-close",
+      "file": "02-after-first-close.png",
+      "caption": "After the first close (and a double click): the window waits, still open",
+      "issues": [
+        534
+      ]
+    },
+    {
+      "name": "unsaved-before-close",
+      "file": "03-unsaved-before-close.png",
+      "caption": "README.md edited, not saved (Auto Save off): the tab is marked unsaved, about to close the window",
+      "issues": [
+        534
+      ]
+    },
+    {
+      "name": "unsaved-prompt",
+      "file": "04-unsaved-prompt.png",
+      "caption": "Closing with an unsaved editor: the prompt",
+      "issues": [
+        534
+      ]
+    }
+  ],
+  "notes": [
+    "After the forced close the frozen sidecar (pid 21523) is gone",
+    "Unsaved close: {\"prompt\":true,\"windowOpen\":true,\"afterMs\":302,\"fileKeptEdit\":false}"
+  ]
+}

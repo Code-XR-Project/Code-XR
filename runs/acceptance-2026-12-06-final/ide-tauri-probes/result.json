@@ -1,0 +1,213 @@
+{
+  "scenario": {
+    "id": "ide-tauri-probes",
+    "title": "IDE on Tauri: the smoke probes, the extension from its .vsix, call order and a hung keyring",
+    "issues": [
+      489,
+      497,
+      498
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriProbes.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:02:48.286Z",
+  "durationMs": 66426,
+  "error": null,
+  "verdicts": {
+    "489": "pass",
+    "497": "needs-human",
+    "498": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The smoke probes pass on the release build: window, CSP, IPC, explorer, Monaco, palette, quick open, search, terminal, menu, message box",
+      "issues": [
+        489
+      ],
+      "status": "pass",
+      "data": {
+        "ms": 18468,
+        "platform": "linux",
+        "shell": "tauri",
+        "menu": [
+          "File",
+          "Edit",
+          "View",
+          "Go",
+          "Window",
+          "Help"
+        ],
+        "verdict": "[smoke] OK on linux: window opened, renderer sandboxed, CSP and navigation guards active, IPC answered, explorer listed the folder and refused to leave it, Monaco opened a file, F1 opened the command palette, quick open found a file, the Search view found a symbol, the status bar showed the editor position, the layout resized, toggled and saved, zen mode answered its chord, preview tabs replaced e"
+      }
+    },
+    {
+      "name": "The probes run from inside the renderer (no WebDriver needed, so they also run on macOS)",
+      "issues": [
+        489
+      ],
+      "status": "pass",
+      "data": "scripts/smoke.mjs launches the binary with --codexr-smoke and reads one CODEXR_SMOKE_RESULT line"
+    },
+    {
+      "name": "With a keyring that never answers, the folder is set at once: explorer, Search, Quick Open, tab session and terminal links all pass",
+      "issues": [
+        498
+      ],
+      "status": "pass",
+      "data": {
+        "ms": 18744,
+        "keyringHeld": 1,
+        "normalRunMs": 18468
+      }
+    },
+    {
+      "name": "The keyring is off the start-up path: a hung keyring costs the smoke run no more than 20 s over a normal one (D-Bus would wait 25 s)",
+      "issues": [
+        498
+      ],
+      "status": "pass",
+      "data": {
+        "hungMs": 18744,
+        "normalMs": 18468
+      }
+    },
+    {
+      "name": "vsix-in-ide on the Tauri build: the Code-XR extension installs from its .vsix, activates and shows its tree",
+      "issues": [
+        489
+      ],
+      "status": "pass",
+      "data": {
+        "vsix": "code-xr-1.2.1.vsix",
+        "tree": "SERVERS Disabled while Python environment setup is running | ACTIVE SERVERS Disabled while Python environment setup is running | BABIA EXAMPLES Disabled while P"
+      }
+    },
+    {
+      "name": "The compat run on the built extension host (as the sidecar runs it) activates the extension",
+      "issues": [
+        489
+      ],
+      "status": "pass",
+      "data": "[compat] the built host on /opt/node22/bin/node (as the Tauri sidecar runs it)\n[compat] amontesl.code-xr 1.2.1: activated"
+    },
+    {
+      "name": "CI wiring: ide-tauri.yml runs clippy -D warnings, cargo test, both smoke runs, vsix-in-ide and compat on Windows, Ubuntu and macOS; ide-bench.yml measures the Electron baseline and Tauri",
+      "issues": [
+        489,
+        498
+      ],
+      "status": "pass",
+      "data": "ide-tauri.yml + ide-bench.yml"
+    },
+    {
+      "name": "The last ide-tauri.yml run on `ide` is green on the three OS, every step: smoke, hung-keyring smoke, vsix-in-ide, compat, clippy, cargo test",
+      "issues": [
+        489,
+        498
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47674744861",
+        "sha": "f50f0a20798c00afb608f6343524b2e1ff5d775c",
+        "at": "2026-12-06T16:43:13Z"
+      }
+    },
+    {
+      "name": "40 settings changes sent back to back from the page: the last one sent is the one that stays (calls reached the sidecar in send order)",
+      "issues": [
+        497
+      ],
+      "status": "pass",
+      "data": {
+        "last": 17,
+        "stored": 17,
+        "onDisk": 17
+      }
+    },
+    {
+      "name": "Unit tests show two calls sent back to back are delivered in order (bridge stamps page + sequence; core queue per webview)",
+      "issues": [
+        497
+      ],
+      "status": "pass",
+      "data": {
+        "unit": "12/12",
+        "rust": [
+          "calls_arriving_out_of_order_are_handed_on_in_send_order",
+          "many_back_to_back_calls_on_the_runtime_keep_their_order",
+          "a_slow_call_holds_back_only_the_hand_over_not_the_later_answers",
+          "webviews_and_pages_do_not_wait_for_each_other",
+          "a_call_that_never_arrives_holds_the_others_back_only_for_a_while",
+          "a_call_being_handed_on_keeps_its_turn_however_long",
+          "a_forgotten_webview_lets_its_waiting_calls_go",
+          "repeated_or_old_stamps_go_at_once"
+        ]
+      }
+    },
+    {
+      "name": "ide-bench.yml measures both shells: its last run has an Electron-vs-Tauri table on Windows, Linux and macOS",
+      "issues": [
+        489
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47586001022",
+        "spawnToUsable": {
+          "Linux": {
+            "electron": 1199.5,
+            "tauri": 1506.5,
+            "change": "+25.6 %"
+          },
+          "macOS": {
+            "electron": 2104.5,
+            "tauri": 6403.5,
+            "change": "+204.3 %"
+          },
+          "Windows": {
+            "electron": 1779,
+            "tauri": 1839,
+            "change": "+3.4 %"
+          }
+        }
+      }
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        489,
+        497,
+        498
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47700042725",
+        "sha": "4c21b89cb67ac8623c3e2b97747e61a3b1321104",
+        "jobs": [
+          "npm test (ubuntu-latest)",
+          "npm test (windows-latest)",
+          "npm test (macos-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Windows: a slow or refused Credential Manager does not delay the folder (Search, Quick Open work at once)",
+      "issues": [
+        498
+      ],
+      "why": "the hung keyring is simulated on Linux only here; CI runs the same probe on Windows and macOS"
+    },
+    {
+      "name": "Decide: overlapping calls to a Rust-answered channel may finish out of order",
+      "issues": [
+        497
+      ],
+      "why": "In 4 of 5 rounds an earlier save of the same file ended on disk (save 28, save 22, save 25, save 24 instead of \"save 29\"). Calls reach the core in send order (the criterion), but native handlers run in parallel. The editor never sends overlapping saves, so this is reachable only by code that does not wait; decide whether #497's \"a late answer never undoes a newer change\" must cover Rust-answered channels too."
+    }
+  ],
+  "screenshots": [],
+  "notes": [
+    "30 back-to-back saves of one file through window.codexr.workspace.writeFile (answered by the Rust core), 5 rounds: final contents [\"save 28\",\"save 22\",\"save 25\",\"save 24\",\"save 29\"]."
+  ]
+}

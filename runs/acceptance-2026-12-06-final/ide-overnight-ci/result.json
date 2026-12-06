@@ -1,0 +1,132 @@
+{
+  "scenario": {
+    "id": "ide-overnight-ci",
+    "title": "IDE CI: rust-cache, unit tests before the Rust build, cargo fmt job, no stale trigger, signal-based waits",
+    "issues": [
+      516
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/overnightCi.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:52:54.472Z",
+  "durationMs": 22849,
+  "error": null,
+  "verdicts": {
+    "516": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "Swatinem/rust-cache caches apps/ide/src-tauri/target in ide-tauri.yml and in the installers action (one shared key per OS)",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "In the tauri job the unit tests (and the legacy-shell gate) run before the Rust toolchain and the build, on pushes only (pull requests get them from ci.yml)",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": [
+        "Checkout",
+        "Setup Node",
+        "Install",
+        "Legacy-shell gate (R13 #491)",
+        "Unit tests",
+        "Tauri system libraries (Linux)",
+        "Allow the web sandbox (Linux)",
+        "Rust toolchain",
+        "Rust cache",
+        "Build (web, sidecar, bridges, Rust core)"
+      ]
+    },
+    {
+      "name": "No step runs twice in the tauri job (step names unique)",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": 20
+    },
+    {
+      "name": "A cargo fmt --check job exists (Linux, rustfmt only) with apps/ide/src-tauri/rustfmt.toml",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": "max_width = 160\nuse_small_heuristics = \"Max\""
+    },
+    {
+      "name": "cargo fmt --check passes on this tree",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "ide-bench.yml has no stale push trigger (only workflow_dispatch and pull requests to ide)",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": "workflow_dispatch: |   pull_request: |     branches: |       - ide"
+    },
+    {
+      "name": "The five sleeps named in the change are replaced by signals (barrier, permission request, watch probe, delivery, mocked timers)",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "The five timing tests pass 3 times in a row (agentSessions, agentsChat, extensionHost, lspEdits, watcher)",
+      "issues": [
+        516
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "pass": 124,
+          "fail": 0
+        },
+        {
+          "pass": 124,
+          "fail": 0
+        },
+        {
+          "pass": 124,
+          "fail": 0
+        }
+      ]
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "On GitHub Actions, a second run of ide-tauri.yml restores the Rust cache (Swatinem/rust-cache \"Cache restored\") and the tauri job is faster",
+      "issues": [
+        516
+      ],
+      "why": "cache hits and job times exist only on the hosted runners"
+    },
+    {
+      "name": "A push with a TypeScript unit-test failure fails at \"Unit tests\" before any Rust is built",
+      "issues": [
+        516
+      ],
+      "why": "needs a real push to ide or claude/**; the run checks the step order in the file"
+    },
+    {
+      "name": "The few small timers left in those tests (e.g. agentSessions 10 ms yield, extensionHost 20 ms) are acceptable",
+      "issues": [
+        516
+      ],
+      "why": "the five sleeps named in the issue are gone; whether the remaining ones are races is a review judgement"
+    }
+  ],
+  "screenshots": [],
+  "notes": []
+}

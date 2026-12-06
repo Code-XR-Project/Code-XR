@@ -1,0 +1,342 @@
+{
+  "scenario": {
+    "id": "ide-overnight-live-column",
+    "title": "IDE: the live analysis column is never lost (remembered, reopen tab, Ctrl+Alt+B) and the tour waits for the first-run guide",
+    "issues": [
+      532
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/overnightLiveColumn.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:10:29.258Z",
+  "durationMs": 91258,
+  "error": null,
+  "verdicts": {
+    "532": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "First run: while the getting-started guide is open, the guided tour does not start (watched for 10 s)",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "everTour": false,
+        "guideAll": true,
+        "samples": 25
+      }
+    },
+    {
+      "name": "Pressing Skip on the guide closes it and then the guided tour starts",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "windowWidth": 1280,
+        "guide": false,
+        "scene": true,
+        "reopenBox": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "hidden": false,
+        "reopen": false,
+        "reopenLabel": "Show the live analysis column (Ctrl+Alt+B)",
+        "tour": true,
+        "dockVisible": false,
+        "stored": null,
+        "reopenTitle": "Show the live analysis column (Ctrl+Alt+B)"
+      }
+    },
+    {
+      "name": "Hiding the column leaves a slim \"Live analysis\" tab at the right edge whose tooltip names Ctrl+Alt+B",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "windowWidth": 1280,
+        "guide": false,
+        "scene": false,
+        "reopenBox": [
+          1253,
+          0,
+          27,
+          751
+        ],
+        "hidden": true,
+        "reopen": true,
+        "reopenLabel": "Show the live analysis column (Ctrl+Alt+B)",
+        "tour": false,
+        "dockVisible": false,
+        "stored": "true",
+        "reopenTitle": "Show the live analysis column (Ctrl+Alt+B)"
+      }
+    },
+    {
+      "name": "Ctrl+Alt+B shows the column again",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "windowWidth": 1280,
+        "guide": false,
+        "scene": false,
+        "reopenBox": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "hidden": false,
+        "reopen": false,
+        "reopenLabel": "Show the live analysis column (Ctrl+Alt+B)",
+        "tour": false,
+        "dockVisible": true,
+        "stored": "false",
+        "reopenTitle": "Show the live analysis column (Ctrl+Alt+B)"
+      }
+    },
+    {
+      "name": "Ctrl+Alt+B again hides it",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "windowWidth": 1280,
+        "guide": false,
+        "scene": false,
+        "reopenBox": [
+          1253,
+          0,
+          27,
+          751
+        ],
+        "hidden": true,
+        "reopen": true,
+        "reopenLabel": "Show the live analysis column (Ctrl+Alt+B)",
+        "tour": false,
+        "dockVisible": false,
+        "stored": "true",
+        "reopenTitle": "Show the live analysis column (Ctrl+Alt+B)"
+      }
+    },
+    {
+      "name": "After a restart the column is still hidden and the reopen tab is there",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "windowWidth": 1280,
+        "guide": false,
+        "scene": false,
+        "reopenBox": [
+          1253,
+          0,
+          27,
+          751
+        ],
+        "hidden": true,
+        "reopen": true,
+        "reopenLabel": "Show the live analysis column (Ctrl+Alt+B)",
+        "tour": false,
+        "dockVisible": false,
+        "stored": "true",
+        "reopenTitle": "Show the live analysis column (Ctrl+Alt+B)"
+      }
+    },
+    {
+      "name": "After the restart neither the guide nor the tour comes back (watched for 6 s)",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "everTour": false,
+        "guideAll": false,
+        "samples": 15
+      }
+    },
+    {
+      "name": "Clicking the reopen tab shows the column",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "windowWidth": 1280,
+        "guide": false,
+        "scene": false,
+        "reopenBox": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "hidden": false,
+        "reopen": false,
+        "reopenLabel": "Show the live analysis column (Ctrl+Alt+B)",
+        "tour": false,
+        "dockVisible": true,
+        "stored": "false",
+        "reopenTitle": "Show the live analysis column (Ctrl+Alt+B)"
+      }
+    },
+    {
+      "name": "First run dismissed with \"Don't show again\": the guide closes and the tour never starts (watched for 10 s)",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "everTour": false,
+        "guideAll": false,
+        "samples": 25,
+        "tourDone": "skipped"
+      }
+    },
+    {
+      "name": "Strings in English and Spanish (reopen tab, its tooltip, the command)",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "key": "dock.reopen",
+          "en": "Live analysis",
+          "es": "Análisis en vivo"
+        },
+        {
+          "key": "dock.reopenTitle",
+          "en": "Show the live analysis column",
+          "es": "Mostrar la columna de análisis en vivo"
+        },
+        {
+          "key": "dock.reopenTitleKey",
+          "en": "Show the live analysis column ({key})",
+          "es": "Mostrar la columna de análisis en vivo ({key})"
+        },
+        {
+          "key": "command.layout.toggleLiveAnalysis",
+          "en": "Toggle Live Analysis Column",
+          "es": "Alternar la columna de análisis en vivo"
+        }
+      ]
+    },
+    {
+      "name": "The default keybinding is CmdOrCtrl+Alt+B (defaultKeybindings.ts)",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "Unit tests: the first-run gate and dock helpers (liveAnalysisFirstRun), keybinding defaults without conflicts (keybindingDefaults), the tour (tour)",
+      "issues": [
+        532
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 51,
+        "files": [
+          "apps/ide/test/liveAnalysisFirstRun.test.ts",
+          "apps/ide/test/keybindingDefaults.test.ts",
+          "apps/ide/test/tour.test.ts"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Ctrl+Alt+B (Cmd+Alt+B on macOS) is not taken by the OS or a common app on Windows, macOS and GNOME/KDE",
+      "issues": [
+        532
+      ],
+      "why": "the run uses Xvfb with no window manager, so no OS shortcut can interfere here"
+    },
+    {
+      "name": "The reopen tab is easy to find at the right edge on a real screen, in both themes",
+      "issues": [
+        532
+      ],
+      "why": "a visual judgement; the run proves it is drawn at the right edge with its tooltip"
+    },
+    {
+      "name": "The Spanish strings read well in the running IDE (language set to Spanish)",
+      "issues": [
+        532
+      ],
+      "why": "the run checks the es keys exist; their wording is a judgement"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "first-run-guide",
+      "file": "01-first-run-guide.png",
+      "caption": "First run: the getting-started guide, no tour on top of it",
+      "issues": [
+        532
+      ]
+    },
+    {
+      "name": "tour-after-skip",
+      "file": "02-tour-after-skip.png",
+      "caption": "After Skip on the guide: the guided tour starts",
+      "issues": [
+        532
+      ]
+    },
+    {
+      "name": "toggle-with-scene",
+      "file": "03-toggle-with-scene.png",
+      "caption": "Ctrl+Alt+B while a scene fills the column: the scene stays (the hidden state applies only without a scene)",
+      "issues": [
+        532
+      ]
+    },
+    {
+      "name": "column-hidden",
+      "file": "04-column-hidden.png",
+      "caption": "The live analysis column hidden: the reopen tab at the right edge",
+      "issues": [
+        532
+      ]
+    },
+    {
+      "name": "restart-hidden",
+      "file": "05-restart-hidden.png",
+      "caption": "After a restart: the column stays hidden, the reopen tab at the right edge",
+      "issues": [
+        532
+      ]
+    },
+    {
+      "name": "reopened",
+      "file": "06-reopened.png",
+      "caption": "The column shown again from the reopen tab",
+      "issues": [
+        532
+      ]
+    },
+    {
+      "name": "dismissed-no-tour",
+      "file": "07-dismissed-no-tour.png",
+      "caption": "\"Don't show again\" on the guide: no tour afterwards",
+      "issues": [
+        532
+      ]
+    }
+  ],
+  "notes": [
+    "Ctrl+Alt+B with a scene in the column: nothing visible changes (scene still shown: true, reopen tab: false), but the remembered state became true"
+  ]
+}

@@ -1,0 +1,186 @@
+{
+  "scenario": {
+    "id": "agent-flow-session-sources",
+    "title": "Agent Flow: the sessions of the analysed folder (Claude Code, Codex, live) are found, listed and followed",
+    "issues": [
+      321
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/sessionSources.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:48:22.599Z",
+  "durationMs": 6263,
+  "error": null,
+  "verdicts": {
+    "321": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "Claude Code transcripts of the folder and of a folder inside it are listed; one of a sibling folder is not",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": [
+        "ide-chat:acceptance-321",
+        "claude-code:bbbb2222-0000-4000-8000-000000000321",
+        "claude-code:aaaa1111-0000-4000-8000-000000000321",
+        "codex:rollout-2026-12-06T14-00-00-cx-5d1e"
+      ]
+    },
+    {
+      "name": "Each is labelled with its first prompt (long ones shortened to 60 characters)",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": {
+        "ide-chat:acceptance-321": "Live chat in the IDE",
+        "claude-code:bbbb2222-0000-4000-8000-000000000321": "Explain how the reports service builds every section and ...",
+        "claude-code:aaaa1111-0000-4000-8000-000000000321": "Fix the ISBN check",
+        "codex:rollout-2026-12-06T14-00-00-cx-5d1e": "Validate e-mail addresses in the loans service"
+      }
+    },
+    {
+      "name": "The Codex rollout of the folder is listed",
+      "issues": [
+        321
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Order: the live session the host registered first, then newest first (inner 0 min, ISBN 1 h, Codex 2 h)",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": [
+        "ide-chat:acceptance-321",
+        "claude-code:bbbb2222-0000-4000-8000-000000000321",
+        "claude-code:aaaa1111-0000-4000-8000-000000000321",
+        "codex:rollout-2026-12-06T14-00-00-cx-5d1e"
+      ]
+    },
+    {
+      "name": "A transcript written in the last 3 minutes is LIVE; one an hour old is not",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": {
+        "ide-chat:acceptance-321": true,
+        "claude-code:bbbb2222-0000-4000-8000-000000000321": true,
+        "claude-code:aaaa1111-0000-4000-8000-000000000321": false,
+        "codex:rollout-2026-12-06T14-00-00-cx-5d1e": false
+      }
+    },
+    {
+      "name": "A running transcript is followed: an appended line arrives as a new batch with only the new step (polling, no re-read)",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": {
+        "sizeBefore": 712,
+        "sizeAfter": 1033,
+        "firstBatch": [
+          "Read"
+        ],
+        "appended": [
+          "Grep"
+        ]
+      }
+    },
+    {
+      "name": "Codex shell commands are classified (cat and sed -n read, rg searches) and the test run is a failed execute",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": [
+        "read: backend/services/loans.py",
+        "search: backend/utils/validation.py, backend/api/routes.py",
+        "read: backend/utils/validation.py",
+        "write: backend/services/loans.py, backend/services/emails.py, legacy/isbn.c",
+        "execute (failed): "
+      ]
+    },
+    {
+      "name": "apply_patch headers name the edited, created and deleted files",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": {
+        "files": [
+          "backend/services/emails.py",
+          "backend/services/loans.py",
+          "legacy/isbn.c"
+        ],
+        "created": [
+          "backend/services/emails.py"
+        ],
+        "deleted": [
+          "legacy/isbn.c"
+        ]
+      }
+    },
+    {
+      "name": "A real Claude Code transcript written by Claude Code on this machine parses: cwd, turns and tool steps (content not recorded)",
+      "issues": [
+        321
+      ],
+      "status": "pass",
+      "data": {
+        "turns": 1,
+        "steps": 191,
+        "tools": [
+          "Bash",
+          "Read",
+          "ToolSearch",
+          "mcp__hearthbot__post_message",
+          "mcp__hearthbot__request_decision",
+          "mcp__hearthbot__update_progress_checklist",
+          "mcp__memory__memory_list",
+          "mcp__memory__memory_read",
+          "mcp__memory__memory_write"
+        ]
+      }
+    },
+    {
+      "name": "Nothing is uploaded: the session-source code opens no network connection (no http/https/net/fetch in agent-flow core)",
+      "issues": [
+        321
+      ],
+      "status": "pass"
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "A real Codex CLI session appears in the list and plays",
+      "issues": [
+        321
+      ],
+      "why": "no Codex account here: the rollout is written in the format the parser reads (session_meta / response_item envelopes); a person must confirm it matches what Codex writes today"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "codex-session-in-the-city",
+      "file": "01-codex-session-in-the-city.png",
+      "caption": "The Codex session drawn in the city: the patched loans service, the new emails.py and the red test tower",
+      "issues": [
+        321
+      ]
+    },
+    {
+      "name": "session-list",
+      "file": "02-session-list.png",
+      "caption": "The scene's session list: the live IDE chat first (LIVE), then the transcripts newest first with their first prompts, the Codex session last",
+      "issues": [
+        321
+      ]
+    }
+  ],
+  "notes": []
+}

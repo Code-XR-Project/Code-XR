@@ -1,0 +1,320 @@
+{
+  "scenario": {
+    "id": "ide-overnight-startup",
+    "title": "IDE start-up: honest bench, less JavaScript, no needless work, warm editor, early editor worker",
+    "issues": [
+      517,
+      518,
+      519,
+      533,
+      539
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/overnightStartup.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:00:31.992Z",
+  "durationMs": 58089,
+  "error": null,
+  "verdicts": {
+    "517": "needs-human",
+    "518": "pass",
+    "519": "pass",
+    "533": "needs-human",
+    "539": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The start-up bench runs on the release build with --open-delay=3000 --warm-editor",
+      "issues": [
+        517,
+        533,
+        539
+      ],
+      "status": "pass",
+      "data": {
+        "median": {
+          "readyMs": 2320,
+          "workbenchReadyMs": 914,
+          "editorReadyMs": 4129,
+          "editorFirstViewLineMs": 4129,
+          "editorOpenMs": 184,
+          "terminalReadyMs": 4453,
+          "startupCpuMs": 2500,
+          "processes": 5,
+          "pssMB": 245.1,
+          "rssMB": 574.8,
+          "privateMB": 0,
+          "idleCpuPct": 1
+        },
+        "marks": {
+          "html-received": 53,
+          "dom-interactive": 53,
+          "entry-start": 276,
+          "timer-gap-621ms": 277,
+          "start:visible+focus": 277,
+          "modules-evaluated": 286,
+          "shell-drawn": 313,
+          "js-probe-7ms": 423,
+          "main-done": 431,
+          "js-probe-30ms": 914,
+          "explorer-shown": 914,
+          "loaded:fileViewers": 1363,
+          "timer-gap-406ms": 1512,
+          "monaco-eval-start": 1818,
+          "monaco-evaluated": 1916,
+          "loaded:languageClient": 1917,
+          "loaded:outlineController": 1917,
+          "worker-created:editor": 1917,
+          "loaded:keybindingsJsonTab": 1917,
+          "loaded:editorKeybindings": 1917,
+          "loaded:editorGroup": 1917,
+          "editor-modules-loaded": 1917,
+          "timer-gap-434ms": 2078,
+          "editor-warm-up-start": 2121,
+          "editor-warm-up-done": 2489,
+          "terminal-modules-loaded": 2749,
+          "editor-requested": 3946,
+          "editor-widget-create": 3960,
+          "editor-widget-created": 3972,
+          "editor-created": 3982,
+          "editor-created+frame": 4003,
+          "timer-gap-286ms": 4029,
+          "editor-created+task": 4030,
+          "editor-model-created": 4064,
+          "editor-model-set": 4099,
+          "js-probe-14ms": 4129,
+          "editor-first-view-line": 4129,
+          "terminal-requested": 4144,
+          "editor-model-set+frame": 4294,
+          "editor-first-layout": 4297,
+          "worker-requested:editor": 4316,
+          "editor-model-set+task": 4317,
+          "worker-created:json": 4326,
+          "worker-first-message:editor": 4384,
+          "js-probe-11ms": 4453
+        },
+        "summary": "[bench] run 0: ready 2320 ms, 5 processes, PSS 245.1 MB, RSS 574.8 MB, private 0 MB, idle CPU 1%, page: explorer/editor/terminal at 914/4129/4453 ms (editor first line at 4129 ms), click to editor 184 ms after a 3000 ms open delay (visible+focus -> visible+focus), JS loop 156 ms, 110 frames/s, timer(0) 4 ms, IPC 8.1 ms, asset 3.2 ms"
+      }
+    },
+    {
+      "name": "The bench reports the editor's first drawn line beside editorReadyMs",
+      "issues": [
+        517
+      ],
+      "status": "pass",
+      "data": {
+        "editorReadyMs": 4129,
+        "editorFirstViewLineMs": 4129
+      }
+    },
+    {
+      "name": "--open-delay: the file is clicked 3 s after the explorer, and click-to-editor is measured apart",
+      "issues": [
+        533
+      ],
+      "status": "pass",
+      "data": {
+        "editorOpenMs": 184
+      }
+    },
+    {
+      "name": "At idle, a throwaway editor is warmed up (and finished) before the person asks for a file",
+      "issues": [
+        533
+      ],
+      "status": "pass",
+      "data": {
+        "start": 2121,
+        "done": 2489,
+        "requested": 3946
+      }
+    },
+    {
+      "name": "Monaco's editor worker is created at idle, before the first editor is asked for, and answers soon after Monaco asks",
+      "issues": [
+        539
+      ],
+      "status": "pass",
+      "data": {
+        "created": 1917,
+        "requested": 4316,
+        "firstMessage": 4384
+      }
+    },
+    {
+      "name": "At start the Markdown preview, the QR encoder, the tour, the launch animation (off) and extension language support are not loaded",
+      "issues": [
+        518
+      ],
+      "status": "pass",
+      "data": 15
+    },
+    {
+      "name": "In a normal window the editor is warmed up and the editor worker started at idle, with no file open",
+      "issues": [
+        533,
+        539
+      ],
+      "status": "pass",
+      "data": [
+        "worker-created:editor",
+        "editor-warm-up-start",
+        "editor-warm-up-done"
+      ]
+    },
+    {
+      "name": "Ctrl+Shift+V on a Markdown file loads the preview chunk on demand and renders the preview",
+      "issues": [
+        518
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "A TypeScript file (web/src/api.ts) served by typescript-language-server does not start Monaco's TypeScript worker",
+      "issues": [
+        519
+      ],
+      "status": "pass",
+      "data": {
+        "workers": [
+          "worker-created:editor"
+        ],
+        "server": "[2026-12-06T21:01:13.654Z] [INFO] typescript-language-server is running."
+      }
+    },
+    {
+      "name": "The Instructions section finds AGENTS.md and .github/copilot-instructions.md by name (Open), and offers Create for a missing CLAUDE.md",
+      "issues": [
+        519
+      ],
+      "status": "pass",
+      "data": "AGENTS.mdRead by Codex, Gemini CLI and most agentsOpen | CLAUDE.mdRead by Claude CodeCreate | GEMINI.mdRead by Gemini CLICreate | Copilot instructionsRead by GitHub CopilotOpen"
+    },
+    {
+      "name": "Monaco contributions the IDE never uses are not in the built renderer",
+      "issues": [
+        518
+      ],
+      "status": "pass",
+      "data": {
+        "checkedIds": [
+          "editor.contrib.inlineCompletionsController",
+          "editor.action.inlineSuggest.commit",
+          "editor.action.inPlaceReplace.down",
+          "editor.action.inspectTokens",
+          "editor.action.toggleHighContrast",
+          "editor.action.debugEditorGpuRenderer"
+        ]
+      }
+    },
+    {
+      "name": "Chunk sizes before/after are recorded in the PR (#529: monaco 1,197 -> 929 KB, entry 564 -> 525 KB)",
+      "issues": [
+        518
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "Bench numbers before/after for the early worker are in docs/ide/tauri-migration.md (section 20)",
+      "issues": [
+        539
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "The main window's background throttling is disabled (host.rs, pinned Tauri)",
+      "issues": [
+        517
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "Unit tests: bench wait helper (#517), Monaco contributions and lazy chunks (#518), start-up work helpers (#519), warm-up and layout (#533), early worker (#539)",
+      "issues": [
+        517,
+        518,
+        519,
+        533,
+        539
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 45,
+        "files": [
+          "apps/ide/test/benchWait.test.ts",
+          "apps/ide/test/monacoContributions.test.ts",
+          "apps/ide/test/startupLazyChunks.test.ts",
+          "apps/ide/test/startupWork.test.ts",
+          "apps/ide/test/editorWarmUp.test.ts",
+          "apps/ide/test/layout.test.ts",
+          "apps/ide/test/earlyWorker.test.ts"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "macOS numbers (#500): ide-bench.yml on a macOS runner shows worker-created:editor long before editor-model-set and the first editor without the 0.5-1.4 s hitch",
+      "issues": [
+        517,
+        533,
+        539
+      ],
+      "why": "no macOS here; the run measures Linux only"
+    },
+    {
+      "name": "Background throttling really off on macOS 14+ (a hidden window keeps its timers)",
+      "issues": [
+        517
+      ],
+      "why": "the policy is set in host.rs and compiles with the pinned Tauri; its effect is macOS-only"
+    },
+    {
+      "name": "No start-up regression on Windows (smoke on Windows)",
+      "issues": [
+        539
+      ],
+      "why": "the run covers Linux only"
+    },
+    {
+      "name": "child_exit.rs cargo tests",
+      "issues": [
+        533
+      ],
+      "why": "run cargo test in apps/ide/src-tauri: a_child_that_ends_on_its_own_is_reported_once_with_its_status, killing_a_running_child_wakes_the_watcher"
+    },
+    {
+      "name": "Smoke green",
+      "issues": [
+        539
+      ],
+      "why": "run `node apps/ide/scripts/smoke.mjs apps/ide/src-tauri/target/release/codexr-ide` (or set CODEXR_ACCEPTANCE_SMOKE_LOG to its output)"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "markdown-preview",
+      "file": "01-markdown-preview.png",
+      "caption": "The Markdown preview, from a chunk loaded when it was first opened",
+      "issues": [
+        518
+      ]
+    },
+    {
+      "name": "instructions",
+      "file": "02-instructions.png",
+      "caption": "Instructions: the project's AGENTS.md and Copilot instructions, found by name",
+      "issues": [
+        519
+      ]
+    }
+  ],
+  "notes": [
+    "Bench (Linux, 1 run): [bench] run 0: ready 2320 ms, 5 processes, PSS 245.1 MB, RSS 574.8 MB, private 0 MB, idle CPU 1%, page: explorer/editor/terminal at 914/4129/4453 ms (editor first line at 4129 ms), click to editor 184 ms after a 3000 ms open delay (visible+focus -> visible+focus), JS loop 156 ms, 110 frames/s, timer(0) 4 ms, IPC 8.1 ms, asset 3.2 ms",
+    "Chunks loaded once the window is idle: index-CgvSNzVL.js, i18n-bBdt0IGU.js, settings-C_w_xeHA.js, editorGroup-BQGqdLxG.js, monaco-DuLAhfrc.js, rolldown-runtime-4tVxZq34.js, editor.api-B3vRoXjA.js, editorFont-Dv88AY49.js, languageClient-iyNR4xnD.js, outlineController-CgyPPv3F.js, fileViewers-CMyGEgxE.js, keybindingsJsonTab-Dv7LQb6Q.js, editorKeybindings-DW7YRjhu.js, editorWarmUp-DntnTQfK.js, xtermView-Dqm3co1F.js"
+  ]
+}

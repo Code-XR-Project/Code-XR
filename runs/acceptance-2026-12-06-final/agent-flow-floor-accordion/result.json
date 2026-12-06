@@ -1,0 +1,114 @@
+{
+  "scenario": {
+    "id": "agent-flow-floor-accordion",
+    "title": "Agent Flow: editing an existing function opens the building as an accordion with the UFO above it",
+    "issues": [
+      412
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/floorAccordion.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:48:09.604Z",
+  "durationMs": 3324,
+  "error": null,
+  "verdicts": {
+    "412": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The edit lands on reports.py and lights the floor of the function it changed (report_section_3)",
+      "issues": [
+        412
+      ],
+      "status": "pass",
+      "data": [
+        "report_section_3"
+      ]
+    },
+    {
+      "name": "The worked building opens as an accordion, fully open once settled",
+      "issues": [
+        412
+      ],
+      "status": "pass",
+      "data": {
+        "file": 9,
+        "t": 1,
+        "target": 1,
+        "active": [
+          2
+        ],
+        "labels": 12,
+        "lift": 0,
+        "top": 0.6780000008642674
+      }
+    },
+    {
+      "name": "Its floors spread above the folded building (lifted only when a neighbour is taller) and every floor carries its function name",
+      "issues": [
+        412
+      ],
+      "status": "pass",
+      "data": {
+        "lift": 0,
+        "top": 0.678,
+        "foldedRoof": 0.571,
+        "labels": 12
+      }
+    },
+    {
+      "name": "The UFO stays visible and flies above the opened stack (the sky lane rises with it)",
+      "issues": [
+        412
+      ],
+      "status": "pass",
+      "data": {
+        "ufoY": 0.8,
+        "stackTop": 0.678,
+        "skyExtra": 0.1
+      }
+    },
+    {
+      "name": "Before the edit the stack was folded (no accordion)",
+      "issues": [
+        412
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A later command folds the stack back and the sky lane comes down",
+      "issues": [
+        412
+      ],
+      "status": "pass"
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Readability of the floor names from a headset distance",
+      "issues": [
+        412
+      ],
+      "why": "text legibility at VR scale is judged by a person"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "accordion-open",
+      "file": "01-accordion-open.png",
+      "caption": "Edit of report_section_3: reports.py opened as an accordion, the UFO above it",
+      "issues": [
+        412
+      ]
+    },
+    {
+      "name": "accordion-overview",
+      "file": "02-accordion-overview.png",
+      "caption": "Overview: the opened building stands above the city",
+      "issues": [
+        412
+      ]
+    }
+  ],
+  "notes": []
+}

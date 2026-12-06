@@ -1,0 +1,236 @@
+{
+  "scenario": {
+    "id": "ide-agent-chat-analysis",
+    "title": "IDE: \"Ask agent\" drafts from the live analysis, and per-function metric changes after an agent turn",
+    "issues": [
+      514,
+      520,
+      577
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/agentChatAnalysis.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:48:44.276Z",
+  "durationMs": 29448,
+  "error": null,
+  "verdicts": {
+    "514": "needs-human",
+    "520": "needs-human",
+    "577": "pass"
+  },
+  "checks": [
+    {
+      "name": "The editor shows a metric lens with \"Ask agent\" over each measured function of backend/services/loans.py",
+      "issues": [
+        514
+      ],
+      "status": "pass",
+      "data": [
+        "CCN 9 · NLOC 11 · 2 params | Ask agent",
+        "CCN 7 · NLOC 9 · 2 params | Ask agent",
+        "CCN 11 > 10 · NLOC 13 · 2 params | Ask agent"
+      ]
+    },
+    {
+      "name": "Clicking \"Ask agent\" on the lens drafts a refactor prompt with the function, its metrics and its lines in the chat",
+      "issues": [
+        514
+      ],
+      "status": "pass",
+      "data": "Refactor the function `overdue_loans` in `backend/services/loans.py` (lines 30-43) to reduce its complexity."
+    },
+    {
+      "name": "A Problems row's \"Ask Agent about This Function > Explain\" drafts an explain prompt about that row's function",
+      "issues": [
+        514
+      ],
+      "status": "pass",
+      "data": "Explain what the function `report_section_4` in `backend/services/reports.py` (lines 39-52) does."
+    },
+    {
+      "name": "The editor's context menu inside a function offers \"Ask Agent about This Function > Add Tests\", which drafts a tests prompt for it",
+      "issues": [
+        514
+      ],
+      "status": "pass",
+      "data": "Add unit tests for the function `lend_book` in `backend/services/loans.py` (lines 6-17)."
+    },
+    {
+      "name": "The palette's \"Ask Agent about the Top Hotspot\" drafts a prompt about the most complex measured function",
+      "issues": [
+        514
+      ],
+      "status": "pass",
+      "data": "Refactor the function `overdue_loans` in `backend/services/loans.py` (lines 30-43) to reduce its complexity."
+    },
+    {
+      "name": "None of the four drafts was sent: no message in the chat, no request to the model",
+      "issues": [
+        514
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The \"Ask agent\" strings exist in English and Spanish",
+      "issues": [
+        514
+      ],
+      "status": "pass",
+      "data": [
+        "askAgent.intent.refactor",
+        "askAgent.intent.explain",
+        "askAgent.intent.tests",
+        "askAgent.command",
+        "askAgent.menu",
+        "askAgent.lens",
+        "askAgent.lensTooltip",
+        "askAgent.drafted",
+        "askAgent.noFunction",
+        "askAgent.noHotspot"
+      ]
+    },
+    {
+      "name": "The prompt templates are host-neutral core modules the extension also uses, with unit tests in both hosts",
+      "issues": [
+        514
+      ],
+      "status": "pass",
+      "data": {
+        "apps/ide/test/askAgent.test.ts": 15,
+        "apps/vscode-extension/test/agent_prompts/hotspotPrompt.test.cjs": 2,
+        "apps/vscode-extension/test/ai_agents/askAgentDrafts.test.cjs": 8
+      }
+    },
+    {
+      "name": "With the scene closed, the turn summary lists overdue_loans's complexity change: CCN 11 -> 13 (+2)",
+      "issues": [
+        520
+      ],
+      "status": "pass",
+      "data": [
+        "overdue_loans() in loans.py: CCN 11 -> 13 (+2)"
+      ]
+    },
+    {
+      "name": "The file-level part of the turn summary describes the edited file as changed, not removed",
+      "issues": [
+        577
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "overdue_loans's CodeLens says \"+2 this turn\"",
+      "issues": [
+        520
+      ],
+      "status": "pass",
+      "data": "CCN 13 (+2 this turn) > 10 · NLOC 15 (+2 this turn) · 2 params | Ask agent"
+    },
+    {
+      "name": "After \"Keep\" in the Changes review the lens no longer shows the turn delta",
+      "issues": [
+        520
+      ],
+      "status": "pass",
+      "data": "CCN 13 > 10 · NLOC 15 · 2 params | Ask agent"
+    },
+    {
+      "name": "The function diff is a host-neutral core module, unit-tested in the IDE and the extension",
+      "issues": [
+        520
+      ],
+      "status": "pass",
+      "data": {
+        "apps/ide/test/functionMetricsDelta.test.ts": 14,
+        "apps/vscode-extension/test/analysis/functionMetricsDelta.test.cjs": 2
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Windows and macOS: the \"Ask agent\" lens, menus and the turn deltas behave the same",
+      "issues": [
+        514,
+        520
+      ],
+      "why": "the IDE layer runs on Linux only"
+    },
+    {
+      "name": "The VS Code extension's own chat reuses the drafts and the git-HEAD diff once its chat UI lands (#214-#216)",
+      "issues": [
+        514,
+        520
+      ],
+      "why": "the extension has no chat UI yet; the run checks the shared core modules and their extension unit tests only"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "ask-agent-lens",
+      "file": "01-ask-agent-lens.png",
+      "caption": "\"Ask agent\" on overdue_loans's lens: a refactor prompt waits in the chat's composer",
+      "issues": [
+        514
+      ]
+    },
+    {
+      "name": "ask-agent-problems-menu",
+      "file": "02-ask-agent-problems-menu.png",
+      "caption": "A metric row of Problems: \"Ask Agent about This Function\" with its three intents",
+      "issues": [
+        514
+      ]
+    },
+    {
+      "name": "ask-agent-editor-menu",
+      "file": "03-ask-agent-editor-menu.png",
+      "caption": "The editor's context menu inside lend_book: \"Ask Agent about This Function\"",
+      "issues": [
+        514
+      ]
+    },
+    {
+      "name": "ask-agent-palette",
+      "file": "04-ask-agent-palette.png",
+      "caption": "The palette's top-hotspot draft in the composer, not sent",
+      "issues": [
+        514
+      ]
+    },
+    {
+      "name": "turn-function-delta",
+      "file": "05-turn-function-delta.png",
+      "caption": "The turn summary, opened: overdue_loans() CCN 11 -> 13 (+2)",
+      "issues": [
+        520
+      ]
+    },
+    {
+      "name": "lens-this-turn",
+      "file": "06-lens-this-turn.png",
+      "caption": "The editor: overdue_loans's lens with \"+2 this turn\"",
+      "issues": [
+        520
+      ]
+    },
+    {
+      "name": "changes-kept",
+      "file": "07-changes-kept.png",
+      "caption": "The Changes review after \"Keep all\": No pending changes.",
+      "issues": [
+        520
+      ]
+    },
+    {
+      "name": "lens-after-keep",
+      "file": "08-lens-after-keep.png",
+      "caption": "After Keep: the lens shows CCN 13 without \"this turn\"",
+      "issues": [
+        520
+      ]
+    }
+  ],
+  "notes": [
+    "File lines of the turn summary with the scene closed: [\"backend/services/loans.py (changed): LOC +2, Lines +2, Complexity max 11 -> 13, Complexity avg 9 -> 9.67, Cognitive max 10 -> 12, Maintainability 58.6 -> 57.9\"]"
+  ]
+}

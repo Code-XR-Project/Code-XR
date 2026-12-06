@@ -1,0 +1,229 @@
+{
+  "scenario": {
+    "id": "agent-flow-subagent-hangar",
+    "title": "Agent Flow: background sub-agents take off from the hangar while the main UFO keeps working and monitors them",
+    "issues": [
+      452,
+      459,
+      453,
+      544
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/subagentHangar.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:48:28.862Z",
+  "durationMs": 11597,
+  "error": null,
+  "verdicts": {
+    "452": "pass",
+    "453": "needs-human",
+    "459": "pass",
+    "544": "pass"
+  },
+  "checks": [
+    {
+      "name": "The dataset has three lanes: the main agent and one per sub-agent, named after their task",
+      "issues": [
+        452,
+        459
+      ],
+      "status": "pass",
+      "data": [
+        "Claude Code",
+        "Review notifications.py",
+        "Summarize the web client"
+      ]
+    },
+    {
+      "name": "Delegating: exactly one main UFO, docked on the control tower in its control outfit",
+      "issues": [
+        452,
+        459,
+        453
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Before their first step both sub-agents wait in their hangar bays (doors open, bays ready)",
+      "issues": [
+        453,
+        459
+      ],
+      "status": "pass",
+      "data": {
+        "doors": 1,
+        "bays": [
+          "ready",
+          "ready"
+        ],
+        "controller": 0,
+        "links": []
+      }
+    },
+    {
+      "name": "Sub-agent A appears (takes off) on its own first step; B is still in its bay",
+      "issues": [
+        459,
+        453
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Sub-agent B takes off on its first step; both out, each linked to the tower by radio",
+      "issues": [
+        459,
+        453
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "While both are out the main UFO leaves the tower, keeps working and wears the monitoring kit",
+      "issues": [
+        544
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The step label says \"monitoring 2 sub-agents on the fly\"",
+      "issues": [
+        544
+      ],
+      "status": "pass",
+      "data": "Edit +5 -3  -  monitoring 2 sub-agents on the fly"
+    },
+    {
+      "name": "The tower card says \"Monitoring 2 sub-agents on the fly\"",
+      "issues": [
+        544,
+        453
+      ],
+      "status": "pass",
+      "data": "Monitoring 2 sub-agents on the fly"
+    },
+    {
+      "name": "The hangar card lists both sub-agents as out",
+      "issues": [
+        453
+      ],
+      "status": "pass",
+      "data": {
+        "subtitle": "2 out  0 in bay  0 back",
+        "rows": [
+          {
+            "label": "Review noti...",
+            "value": "out  1 steps"
+          },
+          {
+            "label": "Summarize t...",
+            "value": "out  1 steps"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Clicking the hangar pins its card (Hangar, 2 out)",
+      "issues": [
+        453
+      ],
+      "status": "pass",
+      "data": [
+        "Hangar",
+        "Pinned  2 out  0 in bay  0 back",
+        "Review no...",
+        "out  1 steps",
+        "Summarize...",
+        "out  1 steps"
+      ]
+    },
+    {
+      "name": "Clicking the control tower pins its card instead (Monitoring 2 sub-agents on the fly)",
+      "issues": [
+        453
+      ],
+      "status": "pass",
+      "data": [
+        "Control tower",
+        "Pinned  Monitoring 2 sub-agents on the fly",
+        "Runs",
+        "1",
+        "Last run",
+        "failed",
+        "Controlling",
+        "0",
+        "Monitoring",
+        "2",
+        "Sub-agents",
+        "2"
+      ]
+    },
+    {
+      "name": "Clicking the tower again unpins it",
+      "issues": [
+        453
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Once both report back they land: no sub-agent UFO in the air, hangar doors closed",
+      "issues": [
+        453,
+        452
+      ],
+      "status": "pass"
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Take-off and landing animations look smooth",
+      "issues": [
+        453
+      ],
+      "why": "motion is judged by eye; the checks read the settled state of each step"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "hangar-docked",
+      "file": "01-hangar-docked.png",
+      "caption": "Delegating: the main UFO docks on the tower, the two sub-agents wait in the hangar",
+      "issues": [
+        453,
+        452
+      ]
+    },
+    {
+      "name": "hangar-pinned",
+      "file": "02-hangar-pinned.png",
+      "caption": "The hangar card pinned by a mouse click",
+      "issues": [
+        453
+      ]
+    },
+    {
+      "name": "tower-pinned",
+      "file": "03-tower-pinned.png",
+      "caption": "The control tower card pinned by a mouse click",
+      "issues": [
+        453
+      ]
+    },
+    {
+      "name": "monitoring-overview",
+      "file": "04-monitoring-overview.png",
+      "caption": "Main UFO editing reports.py with the monitoring kit while both sub-agents work",
+      "issues": [
+        544,
+        453
+      ]
+    },
+    {
+      "name": "monitoring-closeup",
+      "file": "05-monitoring-closeup.png",
+      "caption": "Close-up: the step label names the two sub-agents it monitors",
+      "issues": [
+        544
+      ]
+    }
+  ],
+  "notes": []
+}

@@ -1,0 +1,185 @@
+{
+  "scenario": {
+    "id": "ide-overnight-focus-contrast",
+    "title": "IDE: a visible focus ring for keyboard users and 4.5:1 text tokens in both themes",
+    "issues": [
+      515,
+      578
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/overnightFocusContrast.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:09:56.414Z",
+  "durationMs": 32517,
+  "error": null,
+  "verdicts": {
+    "515": "needs-human",
+    "578": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "dark theme: the scene pane opening leaves the keyboard focus in the workbench (no click made)",
+      "issues": [
+        578
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "dark theme: every text token reaches 4.5:1 on every surface, and filled controls on their fill (as rendered)",
+      "issues": [
+        515,
+        578
+      ],
+      "status": "pass",
+      "data": {
+        "pairs": 47,
+        "lowest": "--on-accent on --button-hover 4.51:1"
+      }
+    },
+    {
+      "name": "dark theme: each element the Tab key reaches shows a focus ring in the accent colour",
+      "issues": [
+        515,
+        578
+      ],
+      "status": "pass",
+      "data": [
+        "button.activity-item Chats [solid 1px rgb(47, 176, 255)]",
+        "button.activity-item Explorer [solid 1px rgb(47, 176, 255)]",
+        "button.activity-item Search [solid 1px rgb(47, 176, 255)]",
+        "button.activity-item Source Control [solid 1px rgb(47, 176, 255)]",
+        "button.activity-item Run and Debug [solid 1px rgb(47, 176, 255)]",
+        "button.activity-item Code-XR [solid 1px rgb(47, 176, 255)]",
+        "button.activity-item Extensions [solid 1px rgb(47, 176, 255)]",
+        "button.activity-item Settings [solid 1px rgb(47, 176, 255)]",
+        "button.af-mode-button Agent [solid 1px rgb(47, 176, 255)]",
+        "button.af-mode-button Classic [solid 1px rgb(47, 176, 255)]",
+        "button.secondary-button Board [solid 1px rgb(47, 176, 255)]",
+        "select.af-select Agent for a new chat [solid 1px rgb(47, 176, 255)]",
+        "input.agents-input Search chats by title or messa [solid 1px rgb(47, 176, 255)]",
+        "button.af-project-head codexr-demo-lab0 [solid 1px rgb(47, 176, 255)]"
+      ]
+    },
+    {
+      "name": "light theme: the scene pane opening leaves the keyboard focus in the workbench (no click made)",
+      "issues": [
+        578
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "light theme: every text token reaches 4.5:1 on every surface, and filled controls on their fill (as rendered)",
+      "issues": [
+        515,
+        578
+      ],
+      "status": "pass",
+      "data": {
+        "pairs": 47,
+        "lowest": "--warn on --active 4.62:1"
+      }
+    },
+    {
+      "name": "light theme: each element the Tab key reaches shows a focus ring in the accent colour",
+      "issues": [
+        515,
+        578
+      ],
+      "status": "pass",
+      "data": [
+        "button.activity-item Chats [solid 1px rgb(0, 104, 172)]",
+        "button.activity-item Explorer [solid 1px rgb(0, 104, 172)]",
+        "button.activity-item Search [solid 1px rgb(0, 104, 172)]",
+        "button.activity-item Source Control [solid 1px rgb(0, 104, 172)]",
+        "button.activity-item Run and Debug [solid 1px rgb(0, 104, 172)]",
+        "button.activity-item Code-XR [solid 1px rgb(0, 104, 172)]",
+        "button.activity-item Extensions [solid 1px rgb(0, 104, 172)]",
+        "button.activity-item Settings [solid 1px rgb(0, 104, 172)]",
+        "button.af-mode-button Agent [solid 1px rgb(0, 104, 172)]",
+        "button.af-mode-button Classic [solid 1px rgb(0, 104, 172)]",
+        "button.secondary-button Board [solid 1px rgb(0, 104, 172)]",
+        "select.af-select Agent for a new chat [solid 1px rgb(0, 104, 172)]",
+        "input.agents-input Search chats by title or messa [solid 1px rgb(0, 104, 172)]",
+        "button.af-project-head codexr-demo-lab0 [solid 1px rgb(0, 104, 172)]"
+      ]
+    },
+    {
+      "name": "designTokens test: contrast >= 4.5:1 for text roles in both themes and no bare outline:none",
+      "issues": [
+        515,
+        578
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 10,
+        "files": [
+          "apps/ide/test/designTokens.test.ts"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The focus ring is easy to see on a real screen (thickness, colour)",
+      "issues": [
+        515
+      ],
+      "why": "a 1 px ring's visibility is a judgement; the run proves it is drawn in the accent colour"
+    },
+    {
+      "name": "Windows / macOS rendering of the ring and colours",
+      "issues": [
+        515
+      ],
+      "why": "the run covers Linux WebKitGTK only"
+    },
+    {
+      "name": "Windows / macOS: opening the scene keeps the keyboard in the workbench, and clicking the scene still focuses it",
+      "issues": [
+        578
+      ],
+      "why": "the run covers Linux WebKitGTK only, and a click into the native scene view cannot be driven here"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "focus-dark",
+      "file": "01-focus-dark.png",
+      "caption": "dark theme: keyboard focus on \"Explorer\" (ring drawn by the global :focus-visible rule)",
+      "issues": [
+        515,
+        578
+      ]
+    },
+    {
+      "name": "focus-dark-zoom",
+      "file": "02-focus-dark-zoom.png",
+      "caption": "dark theme: the same focus ring, 3x",
+      "issues": [
+        515,
+        578
+      ]
+    },
+    {
+      "name": "focus-light",
+      "file": "03-focus-light.png",
+      "caption": "light theme: keyboard focus on \"Explorer\" (ring drawn by the global :focus-visible rule)",
+      "issues": [
+        515,
+        578
+      ]
+    },
+    {
+      "name": "focus-light-zoom",
+      "file": "04-focus-light-zoom.png",
+      "caption": "light theme: the same focus ring, 3x",
+      "issues": [
+        515,
+        578
+      ]
+    }
+  ],
+  "notes": []
+}

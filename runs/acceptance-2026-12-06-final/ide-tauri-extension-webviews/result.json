@@ -1,0 +1,168 @@
+{
+  "scenario": {
+    "id": "ide-tauri-extension-webviews",
+    "title": "IDE on Tauri: each extension webview on its own origin, isolated, with the postMessage bridge",
+    "issues": [
+      484
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriExtensionWebviews.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:01:30.081Z",
+  "durationMs": 22971,
+  "error": null,
+  "verdicts": {
+    "484": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "Each webview page loads from a codexr-webview://<id> origin of its own (the scheme the core serves on Linux)",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": {
+        "a": "codexr-webview://4ea5d4e23b546fc2287f6cddc1c6b1d6",
+        "b": "codexr-webview://51e04117bee77b7af9f3f5d90ac028f6"
+      }
+    },
+    {
+      "name": "A webview cannot read the workbench (parent document, top location)",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": {
+        "parent": "blocked",
+        "top": "blocked"
+      }
+    },
+    {
+      "name": "A webview sees no window.codexr and no Tauri internals",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": {
+        "codexr": "undefined",
+        "tauri": "undefined"
+      }
+    },
+    {
+      "name": "postMessage works both ways: page -> extension -> page -> extension",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": {
+        "a": "pong-webviewa",
+        "b": "pong-webviewb"
+      }
+    },
+    {
+      "name": "In the workbench each panel is a sandboxed iframe on its webview's origin, and the workbench cannot read inside it",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "src": "codexr-webview://4ea5d4e23b546fc2287f6cddc1c6b1d6/index.html?v=1#%7B%22kind%22%3A%22vscode-light%22%2C%22vars%22%3A%7B%22--vscode-font-family%22%3A%22system-ui%2C%20-apple-system%2C%20%5C%22Segoe%20UI%5C%22%2C%20Ubuntu%2C%20Cantarell%2C%20sans-serif%22%2C%22--vscode-font-size%22%3A%2213px%22%2C%22--vscode-font-weight%22%3A%22normal%22%2C%22--vscode-editor-font-family%22%3A%22ui-monospace%2C%20%5C%22Cascadia%20Code%5C%22%2C%20Menlo%2C%20Consolas%2C%20monospace%22%2C%22--vscode-editor-font-size%22%3A%2213px%22%2C%22--vscode-editor-font-weight%22%3A%22normal%22%2C%22--vscode-foreground%22%3A%22%231c2632%22%2C%22--vscode-descriptionForeground%22%3A%22%23596677%22%2C%22--vscode-errorForeground%22%3A%22%23c4202c%22%2C%22--vscode-focusBorder%22%3A%22%230068ac%22%2C%22--vscode-editor-background%22%3A%22%23fff%22%2C%22--vscode-editor-foreground%22%3A%22%231c2632%22%2C%22--vscode-sideBar-background%22%3A%22%23f7f9fb%22%2C%22--vscode-sideBar-foreground%22%3A%22%231c2632%22%2C%22--vscode-panel-background%22%3A%22%23f7f9fb%22%2C%22--vscode-panel-border%22%3A%22%23d8dfe7%22%2C%22--vscode-widget-border%22%3A%22%23d8dfe7%22%2C%22--vscode-button-background%22%3A%22%230068ac%22%2C%22--vscode-button-foreground%22%3A%22%23ffffff%22%2C%22--vscode-button-hoverBackground%22%3A%22%230068ac%22%2C%22--vscode-button-secondaryBackground%22%3A%22%23e6ecf2%22%2C%22--vscode-button-secondaryForeground%22%3A%22%231c2632%22%2C%22--vscode-input-background%22%3A%22%23fff%22%2C%22--vscode-input-foreground%22%3A%22%231c2632%22%2C%22--vscode-input-border%22%3A%22%23d8dfe7%22%2C%22--vscode-input-placeholderForeground%22%3A%22%23596677%22%2C%22--vscode-dropdown-background%22%3A%22%23fff%22%2C%22--vscode-dropdown-foreground%22%3A%22%231c2632%22%2C%22--vscode-dropdown-border%22%3A%22%23d8dfe7%22%2C%22--vscode-checkbox-background%22%3A%22%23fff%22%2C%22--vscode-checkbox-border%22%3A%22%23d8dfe7%22%2C%22--vscode-textLink-foreground%22%3A%22%230068ac%22%2C%22--vscode-textLink-activeForeground%22%3A%22%230068ac%22%2C%22--vscode-textPreformat-foreground%22%3A%22%231c2632%22%2C%22--vscode-textBlockQuote-background%22%3A%22%23f7f9fb%22%2C%22--vscode-textCodeBlock-background%22%3A%22%23f7f9fb%22%2C%22--vscode-list-hoverBackground%22%3A%22%23e6ecf2%22%2C%22--vscode-list-activeSelectionBackground%22%3A%22%23e6ecf2%22%2C%22--vscode-badge-background%22%3A%22%230068ac%22%2C%22--vscode-badge-foreground%22%3A%22%23ffffff%22%2C%22--vscode-progressBar-background%22%3A%22%230068ac%22%2C%22--vscode-scrollbarSlider-background%22%3A%22%2359667755%22%2C%22--vscode-scrollbarSlider-hoverBackground%22%3A%22%2359667788%22%2C%22--vscode-editorWidget-background%22%3A%22%23f7f9fb%22%7D%7D",
+          "readable": false,
+          "sandbox": "allow-same-origin allow-pointer-lock allow-downloads allow-scripts allow-forms"
+        },
+        {
+          "src": "codexr-webview://51e04117bee77b7af9f3f5d90ac028f6/index.html?v=1#%7B%22kind%22%3A%22vscode-light%22%2C%22vars%22%3A%7B%22--vscode-font-family%22%3A%22system-ui%2C%20-apple-system%2C%20%5C%22Segoe%20UI%5C%22%2C%20Ubuntu%2C%20Cantarell%2C%20sans-serif%22%2C%22--vscode-font-size%22%3A%2213px%22%2C%22--vscode-font-weight%22%3A%22normal%22%2C%22--vscode-editor-font-family%22%3A%22ui-monospace%2C%20%5C%22Cascadia%20Code%5C%22%2C%20Menlo%2C%20Consolas%2C%20monospace%22%2C%22--vscode-editor-font-size%22%3A%2213px%22%2C%22--vscode-editor-font-weight%22%3A%22normal%22%2C%22--vscode-foreground%22%3A%22%231c2632%22%2C%22--vscode-descriptionForeground%22%3A%22%23596677%22%2C%22--vscode-errorForeground%22%3A%22%23c4202c%22%2C%22--vscode-focusBorder%22%3A%22%230068ac%22%2C%22--vscode-editor-background%22%3A%22%23fff%22%2C%22--vscode-editor-foreground%22%3A%22%231c2632%22%2C%22--vscode-sideBar-background%22%3A%22%23f7f9fb%22%2C%22--vscode-sideBar-foreground%22%3A%22%231c2632%22%2C%22--vscode-panel-background%22%3A%22%23f7f9fb%22%2C%22--vscode-panel-border%22%3A%22%23d8dfe7%22%2C%22--vscode-widget-border%22%3A%22%23d8dfe7%22%2C%22--vscode-button-background%22%3A%22%230068ac%22%2C%22--vscode-button-foreground%22%3A%22%23ffffff%22%2C%22--vscode-button-hoverBackground%22%3A%22%230068ac%22%2C%22--vscode-button-secondaryBackground%22%3A%22%23e6ecf2%22%2C%22--vscode-button-secondaryForeground%22%3A%22%231c2632%22%2C%22--vscode-input-background%22%3A%22%23fff%22%2C%22--vscode-input-foreground%22%3A%22%231c2632%22%2C%22--vscode-input-border%22%3A%22%23d8dfe7%22%2C%22--vscode-input-placeholderForeground%22%3A%22%23596677%22%2C%22--vscode-dropdown-background%22%3A%22%23fff%22%2C%22--vscode-dropdown-foreground%22%3A%22%231c2632%22%2C%22--vscode-dropdown-border%22%3A%22%23d8dfe7%22%2C%22--vscode-checkbox-background%22%3A%22%23fff%22%2C%22--vscode-checkbox-border%22%3A%22%23d8dfe7%22%2C%22--vscode-textLink-foreground%22%3A%22%230068ac%22%2C%22--vscode-textLink-activeForeground%22%3A%22%230068ac%22%2C%22--vscode-textPreformat-foreground%22%3A%22%231c2632%22%2C%22--vscode-textBlockQuote-background%22%3A%22%23f7f9fb%22%2C%22--vscode-textCodeBlock-background%22%3A%22%23f7f9fb%22%2C%22--vscode-list-hoverBackground%22%3A%22%23e6ecf2%22%2C%22--vscode-list-activeSelectionBackground%22%3A%22%23e6ecf2%22%2C%22--vscode-badge-background%22%3A%22%230068ac%22%2C%22--vscode-badge-foreground%22%3A%22%23ffffff%22%2C%22--vscode-progressBar-background%22%3A%22%230068ac%22%2C%22--vscode-scrollbarSlider-background%22%3A%22%2359667755%22%2C%22--vscode-scrollbarSlider-hoverBackground%22%3A%22%2359667788%22%2C%22--vscode-editorWidget-background%22%3A%22%23f7f9fb%22%7D%7D",
+          "readable": false,
+          "sandbox": "allow-same-origin allow-pointer-lock allow-downloads allow-scripts allow-forms"
+        }
+      ]
+    },
+    {
+      "name": "The workbench CSP lets frames come only from webview origins",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": "frame-src codexr-webview:"
+    },
+    {
+      "name": "With the loopback server (the Windows path), the webview loads from http://<id>.localhost:<port> and the round trip works",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": {
+        "origin": "http://77567a4c1133f821c74e900f1d49ca8e.localhost:39517",
+        "roundtrip": "pong-webviewa"
+      }
+    },
+    {
+      "name": "The Code-XR extension's .vsix installs and runs in the IDE (vsix-in-ide)",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": "[vsix-e2e] OK on linux: the Code-XR extension installed from its .vsix, activated, and its tree view shows in the IDE."
+    },
+    {
+      "name": "The compat run on the built extension host activates it",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": "[compat] amontesl.code-xr 1.2.1: activated"
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        484
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47700042725",
+        "sha": "4c21b89cb67ac8623c3e2b97747e61a3b1321104",
+        "jobs": [
+          "npm test (ubuntu-latest)",
+          "npm test (windows-latest)",
+          "npm test (macos-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Windows (WebView2): an extension webview loads from http://<id>.localhost:<port> and its panel works (the Code-XR color picker: Apply Color reaches the extension)",
+      "issues": [
+        484
+      ],
+      "why": "WebView2 runs on Windows only; here the loopback path is forced on WebKitGTK"
+    },
+    {
+      "name": "macOS (WKWebView): the same webview panels on the codexr-webview scheme",
+      "issues": [
+        484
+      ],
+      "why": "macOS only"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "webview-panel",
+      "file": "01-webview-panel.png",
+      "caption": "Webview b open in the editor area: its page shows its own codexr-webview:// origin and the reply its extension sent back over postMessage",
+      "issues": [
+        484
+      ]
+    },
+    {
+      "name": "webview-loopback",
+      "file": "02-webview-loopback.png",
+      "caption": "The same webview served by the loopback server (CODEXR_WEBVIEW_LOOPBACK=1, the Windows code path): its origin is http://<id>.localhost:<port>",
+      "issues": [
+        484
+      ]
+    }
+  ],
+  "notes": []
+}

@@ -1,0 +1,198 @@
+{
+  "scenario": {
+    "id": "ide-tauri-startup",
+    "title": "IDE on Tauri: start-up loads less first; CI's per-OS compare against the Electron baseline",
+    "issues": [
+      499,
+      500
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriStartup.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:06:22.588Z",
+  "durationMs": 60922,
+  "error": null,
+  "verdicts": {
+    "499": "needs-human",
+    "500": "fail"
+  },
+  "checks": [
+    {
+      "name": "The page loads only its entry chunk and two small shared ones first; Monaco (editor.api, monaco), xterm.js and the viewers are dynamic imports",
+      "issues": [
+        499
+      ],
+      "status": "pass",
+      "data": {
+        "entryKB": 653,
+        "staticImports": [
+          "i18n-bBdt0IGU.js",
+          "settings-C_w_xeHA.js"
+        ],
+        "lazyChunks": 19,
+        "sizesKB": {
+          "editor.api": 2636,
+          "monaco": 929,
+          "xtermView": 362,
+          "i18n": 106,
+          "settings": 11
+        }
+      }
+    },
+    {
+      "name": "The sidecar's entry is small and loads its services (session chunk) after the window's policy is sent",
+      "issues": [
+        499
+      ],
+      "status": "pass",
+      "data": {
+        "entryKB": 186,
+        "loadedAfterKB": 3186,
+        "docsSaid": "173 KB entry (+ 2,992 KB after the policy) at the #499 round"
+      }
+    },
+    {
+      "name": "Linux here (Xvfb, software GL): three launches of the release build reach explorer, editor and terminal; in every run the explorer is drawn before Monaco's chunks are even asked for",
+      "issues": [
+        499
+      ],
+      "status": "pass",
+      "data": {
+        "median": {
+          "readyMs": 4838,
+          "workbenchReadyMs": 883.5,
+          "editorReadyMs": 2897,
+          "editorFirstViewLineMs": 2897,
+          "editorOpenMs": 1994.5,
+          "terminalReadyMs": 3893.5,
+          "startupCpuMs": 2210,
+          "processes": 5,
+          "pssMB": 245.5,
+          "rssMB": 581.6,
+          "privateMB": 0,
+          "idleCpuPct": 1.5
+        },
+        "first": {
+          "readyMs": 5513,
+          "pssMB": 248.2,
+          "rssMB": 584.2
+        },
+        "warmTimeline": {
+          "html-received": 107,
+          "entry-start": 437,
+          "main-done": 710,
+          "explorer-shown": 867,
+          "editor-requested": 891,
+          "editor-modules-loaded": 2178,
+          "worker-created:editor": 2178,
+          "editor-first-view-line": 3126,
+          "terminal-requested": 3131
+        }
+      }
+    },
+    {
+      "name": "CI compare (ide-bench.yml, interleaved on each runner) has the start-up table on Windows, Linux and macOS for a commit in this history",
+      "issues": [
+        499,
+        500
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47586001022",
+        "sha": "d6e0f77a17da6d1c6c7cf7c689ef318f3a2e8541"
+      }
+    },
+    {
+      "name": "No regression on Windows and Linux: warm readyMs is no further from Electron than before #499 (Windows +10 %, Linux +43 %)",
+      "issues": [
+        499,
+        500
+      ],
+      "status": "pass",
+      "data": {
+        "Windows": "+3.4 % (before #499: +10 %)",
+        "Linux": "+25.6 % (before #499: +43 %)"
+      }
+    },
+    {
+      "name": "#500: on macOS, warm readyMs within +50 % of the Electron baseline",
+      "issues": [
+        500
+      ],
+      "status": "fail",
+      "detail": "macOS 2104.5 -> 6403.5 ms (+204.3 %); the editor alone 891.5 -> 2927.5 ms (+228.4 %)"
+    },
+    {
+      "name": "Smoke (ide-tauri.yml) green on the three OS",
+      "issues": [
+        499,
+        500
+      ],
+      "status": "pass",
+      "data": [
+        "tauri (macos-latest): success",
+        "tauri (ubuntu-latest): success",
+        "tauri (windows-latest): success"
+      ]
+    },
+    {
+      "name": "Findings and numbers are recorded in docs/ide/tauri-migration.md (section 18 for #499, section 20 for the editor worker of #500)",
+      "issues": [
+        499,
+        500
+      ],
+      "status": "pass",
+      "data": [
+        "## 18. Start-up optimisation (#499)",
+        "## 20. Monaco's editor worker early, and `editor.api` (O36 #539)"
+      ]
+    },
+    {
+      "name": "Unit tests of the start-up work pass (lazy chunks, loading order, idle work, early editor worker, editor warm-up)",
+      "issues": [
+        499,
+        500
+      ],
+      "status": "pass",
+      "data": "27/27"
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        499,
+        500
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47700042725",
+        "sha": "4c21b89cb67ac8623c3e2b97747e61a3b1321104",
+        "jobs": [
+          "npm test (ubuntu-latest)",
+          "npm test (windows-latest)",
+          "npm test (macos-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "macOS on a real Mac: launch the Tauri build and the last Electron build (58adf3a0) a few times each; the editor of a restored file is usable about as fast",
+      "issues": [
+        500
+      ],
+      "why": "macOS only; CI's M1 runner is virtualised, and this container is Linux"
+    },
+    {
+      "name": "Decision: JavaScriptCore bytecode caching for codexr:// responses (#499 asks to investigate it)",
+      "issues": [
+        499
+      ],
+      "why": "docs/ide/tauri-migration.md section 18 records it as \"not available to the app (inferred, not measured)\": confirm that is enough, or ask for a measurement"
+    }
+  ],
+  "screenshots": [],
+  "notes": [
+    "Release binary apps/ide/src-tauri/target/release/codexr-ide: 11.0 MB. Renderer entry 653 KB (index-CgvSNzVL.js).",
+    "ide-bench.yml run https://github.com/Code-XR-Project/Code-XR/actions/runs/47586001022 (d6e0f77a, 2026-12-06T00:06:51Z, ancestor of HEAD: true). Warm Spawn to usable (readyMs), Electron 58adf3a0 -> Tauri: Windows 1779 -> 1839 ms (+3.4 %); Linux 1199.5 -> 1506.5 ms (+25.6 %); macOS 2104.5 -> 6403.5 ms (+204.3 %)."
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "label": "ide",
+  "platform": "linux-x64",
+  "first": {
+    "readyMs": 2320,
+    "pssMB": 245.1,
+    "rssMB": 574.8
+  },
+  "median": {
+    "readyMs": 2320,
+    "workbenchReadyMs": 914,
+    "editorReadyMs": 4129,
+    "editorFirstViewLineMs": 4129,
+    "editorOpenMs": 184,
+    "terminalReadyMs": 4453,
+    "startupCpuMs": 2500,
+    "processes": 5,
+    "pssMB": 245.1,
+    "rssMB": 574.8,
+    "privateMB": 0,
+    "idleCpuPct": 1
+  }
+}
+
+dbus-daemon[12142]: [session uid=0 pid=12142] org.freedesktop.DBus.Error.AccessDenied: Failed to set fd limit to 65536: Operation not permitted
+dbus-daemon[12142]: [session uid=0 pid=12142] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.1' (uid=0 pid=12150 comm="/home/user/Code-XR/apps/ide/src-tauri/target/relea")
+dbus-daemon[12142]: [session uid=0 pid=12142] Activating service name='org.freedesktop.portal.Documents' requested by ':1.2' (uid=0 pid=12156 comm="/usr/libexec/xdg-desktop-portal")
+dbus-daemon[12142]: [session uid=0 pid=12142] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.3' (uid=0 pid=12162 comm="/usr/libexec/xdg-document-portal")
+dbus-daemon[12142]: [session uid=0 pid=12142] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+dbus-daemon[12142]: [session uid=0 pid=12142] Successfully activated service 'org.freedesktop.portal.Documents'
+Ignoring invalid max threads value 4294967295 > max (100000).
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.200: Choosing gtk.portal for org.freedesktop.impl.portal.Lockdown as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.200: The preferred method to match portal implementations to desktop environments is to use the portals.conf(5) configuration file
+dbus-daemon[12142]: [session uid=0 pid=12142] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.2' (uid=0 pid=12156 comm="/usr/libexec/xdg-desktop-portal")
+
+(xdg-desktop-portal-gtk:12178): dbind-WARNING **: 21:00:33.224: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+
+(xdg-desktop-portal-gtk:12178): xdg-desktop-portal-gtk-WARNING **: 21:00:33.232: error: Could not connect: No such file or directory
+
+dbus-daemon[12142]: [session uid=0 pid=12142] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.290: Failed to create RealtimeKit proxy: Could not connect: No such file or directory
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.290: No skeleton to export
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.293: Choosing gtk.portal for org.freedesktop.impl.portal.FileChooser as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.294: Choosing gtk.portal for org.freedesktop.impl.portal.AppChooser as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.295: Choosing gtk.portal for org.freedesktop.impl.portal.Print as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.296: Choosing gtk.portal for org.freedesktop.impl.portal.Notification as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.299: Choosing gtk.portal for org.freedesktop.impl.portal.Inhibit as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.300: Choosing gtk.portal for org.freedesktop.impl.portal.Access as a last-resort fallback
+[W][11306.469760] pw.conf      | [          conf.c: 1031 try_load_conf()] can't load config client.conf: No such file or directory
+[E][11306.469793] pw.conf      | [          conf.c: 1060 pw_conf_load_conf_for_context()] can't load config client.conf: No such file or directory
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.304: Failed connect to PipeWire: Couldn't create PipeWire context
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.304: Choosing gtk.portal for org.freedesktop.impl.portal.Account as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.305: Choosing gtk.portal for org.freedesktop.impl.portal.Email as a last-resort fallback
+
+(/usr/libexec/xdg-desktop-portal:12156): xdg-desktop-portal-WARNING **: 21:00:33.308: Choosing gtk.portal for org.freedesktop.impl.portal.DynamicLauncher as a last-resort fallback
+dbus-daemon[12142]: [session uid=0 pid=12142] Successfully activated service 'org.freedesktop.portal.Desktop'
+[bench] run 0: ready 2320 ms, 5 processes, PSS 245.1 MB, RSS 574.8 MB, private 0 MB, idle CPU 1%, page: explorer/editor/terminal at 914/4129/4453 ms (editor first line at 4129 ms), click to editor 184 ms after a 3000 ms open delay (visible+focus -> visible+focus), JS loop 156 ms, 110 frames/s, timer(0) 4 ms, IPC 8.1 ms, asset 3.2 ms
+[bench] run 0 timeline: html-received@53 dom-interactive@53 entry-start@276 timer-gap-621ms@277 start:visible+focus@277 modules-evaluated@286 shell-drawn@313 js-probe-7ms@423 main-done@431 js-probe-30ms@914 explorer-shown@914 loaded:fileViewers@1363 timer-gap-406ms@1512 monaco-eval-start@1818 monaco-evaluated@1916 loaded:languageClient@1917 loaded:outlineController@1917 worker-created:editor@1917 loaded:keybindingsJsonTab@1917 loaded:editorKeybindings@1917 loaded:editorGroup@1917 editor-modules-loaded@1917 timer-gap-434ms@2078 editor-warm-up-start@2121 editor-warm-up-done@2489 terminal-modules-loaded@2749 editor-requested@3946 editor-widget-create@3960 editor-widget-created@3972 editor-created@3982 editor-created+frame@4003 timer-gap-286ms@4029 editor-created+task@4030 editor-model-created@4064 editor-model-set@4099 js-probe-14ms@4129 editor-first-view-line@4129 terminal-requested@4144 editor-model-set+frame@4294 editor-first-layout@4297 worker-requested:editor@4316 editor-model-set+task@4317 worker-created:json@4326 worker-first-message:editor@4384 js-probe-11ms@4453
+[bench] written to /tmp/codexr-acceptance-bench-vvjKqY/result.json

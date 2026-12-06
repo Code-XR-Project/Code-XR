@@ -1,0 +1,89 @@
+{
+  "scenario": {
+    "id": "ide-open-project-scene",
+    "title": "IDE: opening a folder analyses it and shows its XR scene beside the code",
+    "issues": [
+      483
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/openProjectScene.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:52:17.373Z",
+  "durationMs": 37099,
+  "error": null,
+  "verdicts": {
+    "483": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The analysis finishes and the scene header names the project analysis and its 24 files",
+      "issues": [
+        483
+      ],
+      "status": "pass",
+      "data": {
+        "files": "24 files",
+        "kind": "XR · project, deep"
+      }
+    },
+    {
+      "name": "The scene is served on a local address shown in the header",
+      "issues": [
+        483
+      ],
+      "status": "pass",
+      "data": "http://localhost:3006"
+    },
+    {
+      "name": "The status bar says the analysis is ready",
+      "issues": [
+        483
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "\"Open in browser\": the same server answers with the A-Frame scene",
+      "issues": [
+        483
+      ],
+      "status": "pass",
+      "data": "Directory Analysis: codexr-demo-lab"
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Enter XR on a headset from the scene pane",
+      "issues": [
+        483
+      ],
+      "why": "needs a WebXR headset; the cloud webview has no WebXR"
+    },
+    {
+      "name": "The scene pane is interactive with mouse and keyboard on Windows (WebView2)",
+      "issues": [
+        483
+      ],
+      "why": "the run covers Linux WebKitGTK only"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "ide-window",
+      "file": "01-ide-window.png",
+      "caption": "The IDE window: chats on the left, the scene of the demo lab on the right",
+      "issues": [
+        483
+      ]
+    },
+    {
+      "name": "scene-in-browser",
+      "file": "02-scene-in-browser.png",
+      "caption": "The IDE's analysis server opened in a browser",
+      "issues": [
+        483
+      ]
+    }
+  ],
+  "notes": []
+}

@@ -1,0 +1,79 @@
+{
+  "scenario": {
+    "id": "agent-flow-timeline-lifecycle",
+    "title": "Agent Flow: rename, delete and a live refresh while playing keep the city consistent",
+    "issues": [
+      465,
+      451
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/timelineLifecycle.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:48:40.459Z",
+  "durationMs": 3817,
+  "error": null,
+  "verdicts": {
+    "451": "pass",
+    "465": "pass"
+  },
+  "checks": [
+    {
+      "name": "git mv becomes a move (old path gone, new path created) and git rm a delete",
+      "issues": [
+        451
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "At the end no building without height is drawn (no 1 m block at the origin)",
+      "issues": [
+        451
+      ],
+      "status": "pass",
+      "data": [
+        "legacy/isbn.c",
+        "tools/count-lines.js"
+      ]
+    },
+    {
+      "name": "The city at a step is the same whether you jump to it or step into it",
+      "issues": [
+        465
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "After a new revision arrives mid-play the main UFO is still in the air",
+      "issues": [
+        465
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "...and reports.py keeps its floors (not flat)",
+      "issues": [
+        465
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "No page error in the browser console during the run",
+      "issues": [
+        465
+      ],
+      "status": "pass"
+    }
+  ],
+  "needsHuman": [],
+  "screenshots": [
+    {
+      "name": "end-state",
+      "file": "01-end-state.png",
+      "caption": "End of the session: renamed and deleted files leave no stray block",
+      "issues": [
+        451
+      ]
+    }
+  ],
+  "notes": []
+}

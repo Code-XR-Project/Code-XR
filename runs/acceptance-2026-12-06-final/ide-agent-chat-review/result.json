@@ -1,0 +1,157 @@
+{
+  "scenario": {
+    "id": "ide-agent-chat-review",
+    "title": "IDE: Keep/Undo agent edits hunk by hunk, and send line comments back as one drafted prompt",
+    "issues": [
+      521
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/agentChatReview.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:51:17.052Z",
+  "durationMs": 26260,
+  "error": null,
+  "verdicts": {
+    "521": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The Changes review lists the two separate edits of the file as two hunks",
+      "issues": [
+        521
+      ],
+      "status": "pass",
+      "data": [
+        "Line 1  +1 -1",
+        "Line 14  +1 -1"
+      ]
+    },
+    {
+      "name": "Keep on a hunk moves the review base and leaves the file on disk as it is: one hunk left",
+      "issues": [
+        521
+      ],
+      "status": "pass",
+      "data": [
+        "Line 14  +1 -1"
+      ]
+    },
+    {
+      "name": "Undo on a hunk writes the base with that hunk reverted: the disk keeps the first edit and loses the second, byte for byte",
+      "issues": [
+        521
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Hovering the disk side's gutter shows the comment glyph; clicking it opens an inline comment box",
+      "issues": [
+        521
+      ],
+      "status": "pass",
+      "data": {
+        "glyphShown": true,
+        "target": {
+          "x": 577,
+          "y": 434
+        },
+        "tried": [
+          [
+            648,
+            434
+          ]
+        ]
+      }
+    },
+    {
+      "name": "\"Send comments\" drafts one prompt with path:line, each comment and the hunk, in the chat, without sending it",
+      "issues": [
+        521
+      ],
+      "status": "pass",
+      "data": "I reviewed your changes and left comments on some lines. Please address each one:\n\n1. backend/utils/dates.py:13 — Also add a test for this branch.\n   ```\n   def is_overdue(due, today):\n   ```\n\n2. backend/utils/dates.py:16 — What if today is a string? Parse it first.\n   ```diff\n   -    if due and len(str(due)) > 0:\n   +    if due and len(str(due)) > 0 and today:\n   ```\n"
+    },
+    {
+      "name": "Hunk apply/revert and the comment formatter are host-neutral core modules; unit tests (incl. CRLF and adjacent hunks) pass in the IDE and the extension",
+      "issues": [
+        521
+      ],
+      "status": "pass",
+      "data": {
+        "apps/ide/test/hunkReview.test.ts": 13,
+        "apps/ide/test/changesReview.test.ts": 5,
+        "apps/ide/test/sessionChanges.test.ts": 7,
+        "apps/vscode-extension/test/agent_review/hunkReview.test.cjs": 2
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Windows and macOS: hunk Keep/Undo and the gutter comment box behave the same (CRLF files on Windows above all)",
+      "issues": [
+        521
+      ],
+      "why": "the IDE layer runs on Linux only; CRLF and adjacent hunks are covered by the unit tests"
+    },
+    {
+      "name": "The VS Code extension reuses the hunk review and the comment formatter once its chat UI lands (#214-#216)",
+      "issues": [
+        521
+      ],
+      "why": "the extension has no chat UI yet; the run checks the shared core modules and their extension unit test"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "two-hunks",
+      "file": "01-two-hunks.png",
+      "caption": "The Changes review splits the turn's edit of dates.py into two hunks, each with Comment, Keep and Undo",
+      "issues": [
+        521
+      ]
+    },
+    {
+      "name": "hunk-kept",
+      "file": "02-hunk-kept.png",
+      "caption": "After Keep on the first hunk only the second one is left to review",
+      "issues": [
+        521
+      ]
+    },
+    {
+      "name": "hunk-undone",
+      "file": "03-hunk-undone.png",
+      "caption": "After Undo on the second hunk nothing is left to review",
+      "issues": [
+        521
+      ]
+    },
+    {
+      "name": "gutter-comment-box",
+      "file": "04-gutter-comment-box.png",
+      "caption": "Clicking the comment glyph in the diff gutter opens an inline box under the line",
+      "issues": [
+        521
+      ]
+    },
+    {
+      "name": "comments-saved",
+      "file": "05-comments-saved.png",
+      "caption": "Two saved comments under their lines and \"Send comments (2)\"",
+      "issues": [
+        521
+      ]
+    },
+    {
+      "name": "comments-drafted",
+      "file": "06-comments-drafted.png",
+      "caption": "Send comments: one prompt with path:line, each comment and its hunk, in the chat's composer, not sent",
+      "issues": [
+        521
+      ]
+    }
+  ],
+  "notes": [
+    "Window resized to {\"height\":925,\"width\":1700}"
+  ]
+}

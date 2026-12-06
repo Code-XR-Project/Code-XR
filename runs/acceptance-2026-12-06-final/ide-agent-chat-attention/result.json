@@ -1,0 +1,274 @@
+{
+  "scenario": {
+    "id": "ide-agent-chat-attention",
+    "title": "IDE: chats that need you (pinned group, badge, status bar, next-chat chord), one toast per chat, a calm keyboard-friendly list",
+    "issues": [
+      508,
+      509,
+      574
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/agentChatAttention.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:49:13.724Z",
+  "durationMs": 90240,
+  "error": null,
+  "verdicts": {
+    "508": "needs-human",
+    "509": "needs-human",
+    "574": "pass"
+  },
+  "checks": [
+    {
+      "name": "Two \"finished\" events of one chat leave one toast: the second replaced the first",
+      "issues": [
+        509
+      ],
+      "status": "pass",
+      "data": {
+        "shownOverTime": [
+          "Finished chat: Mock coder finished.",
+          "Finished chat: Mock coder finished."
+        ],
+        "onScreen": [
+          {
+            "severity": "info",
+            "text": "Finished chat: Mock coder finished."
+          }
+        ]
+      }
+    },
+    {
+      "name": "The info toast stays while hovered (11.5 s > its 10 s) and while its button has the focus, and fades once left",
+      "issues": [
+        509
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The approval and the failure each have one toast (warning, error)",
+      "issues": [
+        509
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "severity": "warning",
+          "text": "Approval chat: Mock coder needs your approval."
+        },
+        {
+          "severity": "error",
+          "text": "Failing chat: Mock coder's turn failed."
+        }
+      ]
+    },
+    {
+      "name": "\"Needs you\" is pinned at the top, across projects, ordered approval > failed > unread (newest first)",
+      "issues": [
+        508
+      ],
+      "status": "pass",
+      "data": [
+        "Approval chat (awaiting)",
+        "Failing chat (error, unread)",
+        "Finished chat (idle, unread)",
+        "Project B chat (idle, unread)"
+      ]
+    },
+    {
+      "name": "Project B's chat comes from the other project of the same profile",
+      "issues": [
+        508
+      ],
+      "status": "pass",
+      "data": [
+        "this window: Finished chat, Failing chat, Approval chat, New chat",
+        "other project: Project B chat, New chat"
+      ]
+    },
+    {
+      "name": "The Chats activity item shows a badge with the 4 chats that need the person; the status bar says \"1 waiting for you, 1 failed, 2 done\"",
+      "issues": [
+        508
+      ],
+      "status": "pass",
+      "data": {
+        "status": "Agents: 1 waiting for you, 1 failed, 2 done",
+        "statusTitle": "Open the chat that needs you most",
+        "badge": "4",
+        "badgeLabel": "Chats - Agents: 1 waiting for you, 1 failed, 2 done"
+      }
+    },
+    {
+      "name": "The pinned group is hidden during a search and back after it",
+      "issues": [
+        508
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Opening the failed chat closes its toast, and once read it leaves \"Needs you\"",
+      "issues": [
+        508,
+        509
+      ],
+      "status": "pass",
+      "data": [
+        "Approval chat",
+        "Finished chat",
+        "Project B chat"
+      ]
+    },
+    {
+      "name": "Clicking the status-bar item opens the most urgent chat (the approval), and its toast closes",
+      "issues": [
+        508,
+        509
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Ctrl+K Ctrl+N (Next Chat Needing Attention) opens the next chat of the group",
+      "issues": [
+        508
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The command and its default keybinding are registered",
+      "issues": [
+        508
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The chats list has one Tab stop and Home/Down/End/Up move the focus along the rows",
+      "issues": [
+        509
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A background turn ending redraws the list and the focus stays on the same chat (by session id)",
+      "issues": [
+        509
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A rename field open during a background refresh keeps its text and focus; Enter saves it",
+      "issues": [
+        509
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A delete confirmation open during a background refresh stays (focus inside); Esc cancels and the chat keeps the focus",
+      "issues": [
+        509
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A message queued while the agent works is sent once the turn ends",
+      "issues": [
+        574
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Strings in English and Spanish",
+      "issues": [
+        508
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Unit tests: the pure \"Needs you\" model, the toast tracker, the toast timer and the focus helpers",
+      "issues": [
+        508,
+        509
+      ],
+      "status": "pass",
+      "data": {
+        "pass": 15
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Windows and macOS: the badge, status bar, chord (Cmd+K Cmd+N on macOS) and toasts behave the same",
+      "issues": [
+        508,
+        509
+      ],
+      "why": "the IDE layer runs on Linux only"
+    },
+    {
+      "name": "Overnight feel: with several real agents the UI stays calm (no toast pile-up, no flicker in the list)",
+      "issues": [
+        509
+      ],
+      "why": "judged over a long real session with Claude Code / Codex accounts, which the environment does not have"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "toasts",
+      "file": "01-toasts.png",
+      "caption": "One toast per chat: approval (warning), failure (error), finished (info, hovered)",
+      "issues": [
+        509
+      ]
+    },
+    {
+      "name": "needs-you",
+      "file": "02-needs-you.png",
+      "caption": "The pinned \"Needs you\" group, the badge on the Chats item and \"Agents: ...\" in the status bar",
+      "issues": [
+        508
+      ]
+    },
+    {
+      "name": "search-hides-group",
+      "file": "03-search-hides-group.png",
+      "caption": "Searching the chats hides the pinned group",
+      "issues": [
+        508
+      ]
+    },
+    {
+      "name": "urgent-opened",
+      "file": "04-urgent-opened.png",
+      "caption": "The status bar item opened the chat waiting for approval",
+      "issues": [
+        508
+      ]
+    },
+    {
+      "name": "rename-kept",
+      "file": "05-rename-kept.png",
+      "caption": "A background turn ended while renaming: the rename field and its text are still there",
+      "issues": [
+        509
+      ]
+    },
+    {
+      "name": "delete-confirm-kept",
+      "file": "06-delete-confirm-kept.png",
+      "caption": "A background turn ended while the delete confirmation was open: it is still there",
+      "issues": [
+        509
+      ]
+    },
+    {
+      "name": "queued-message-sent",
+      "file": "07-queued-message-sent.png",
+      "caption": "A message queued while the agent answered: after the turn it is in the transcript and was sent to the model (#574)",
+      "issues": [
+        574
+      ]
+    }
+  ],
+  "notes": []
+}

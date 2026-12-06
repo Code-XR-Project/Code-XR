@@ -1,0 +1,197 @@
+{
+  "scenario": {
+    "id": "ide-agent-chat-context",
+    "title": "IDE: @hotspots/@problems/@diff/@terminal/@metrics mentions reach the agent as live context; images only for agents that accept them",
+    "issues": [
+      522
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/agentChatContext.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:50:43.965Z",
+  "durationMs": 28454,
+  "error": null,
+  "verdicts": {
+    "522": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "Typing @ in the composer offers @hotspots, @problems, @diff, @terminal and @metrics:<file>, each described",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": [
+        "@selection (the editor selection)",
+        "@hotspots: the project's complexity hotspots",
+        "@problems: the Problems panel",
+        "@diff: the uncommitted changes",
+        "@terminal: the terminal's recent output",
+        "@metrics:<file>: one file's Code-XR metrics",
+        "README.md",
+        ".gitignore"
+      ]
+    },
+    {
+      "name": "Picking from the popup turns each mention into a chip, @metrics: first listing the files (\"Metrics of …\")",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": {
+        "chipLabels": [
+          "@hotspots",
+          "@problems",
+          "@terminal",
+          "@metrics:backend/services/loans.py"
+        ],
+        "metricsRows": [
+          "Metrics of backend/services/loans.py"
+        ]
+      }
+    },
+    {
+      "name": "The request the model receives carries each mention resolved in the main process as a <context> block: hotspots and metrics from the live analysis, the git diff, the Problems and terminal snapshots",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": {
+        "@hotspots": "4228 chars: Top 10 files by maxComplexity: 1. backend/services/loans.py: maxComplexity=11 | totalLines",
+        "@problems": "419 chars: 3 problems (0 errors, 3 warnings, 0 infos): warning backend/services/loans.py:30:1 'overdu",
+        "@terminal": "182 chars: root@vm:/tmp/codexr-acceptance-agentchat-eRGEer/codexr-demo-lab# echo CODEXR_TERMINAL_MARK",
+        "@metrics:backend/services/loans.py": "409 chars: backend/services/loans.py (Python): totalLines=44, codeLines=35, commentRatio=0.091, funct",
+        "@diff": "262 chars: diff --git a/backend/utils/dates.py b/backend/utils/dates.py index c8ab590..6e4f255 100644"
+      }
+    },
+    {
+      "name": "All the context together stays within the message's context budget (120,000 characters)",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": {
+        "totalContextChars": 5500,
+        "budget": 120000,
+        "terminalOutputShownBeforeSend": true
+      }
+    },
+    {
+      "name": "The transcript keeps the person's own text and shows the mentions as labels on the message",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": "Summarize this context and look at @diff, please.@hotspots@problems@terminal@metrics:backend/services/loans.py@diffRestore files to hereFork from here"
+    },
+    {
+      "name": "Pasting an image into a chat whose agent does not advertise promptCapabilities.image attaches nothing and says \"This agent does not accept images.\"",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": {
+        "pasted": {
+          "carried": 1,
+          "prevented": true
+        },
+        "afterPaste": {
+          "status": "This agent does not accept images.",
+          "imageChips": 0
+        }
+      }
+    },
+    {
+      "name": "The main process refuses a message with an image for that agent too (nothing reaches the model)",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": "Error invoking remote method 'codexr:agent-sessions:prompt': Error: Mock coder does not accept images."
+    },
+    {
+      "name": "The mention and image strings exist in English and Spanish",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": 12
+    },
+    {
+      "name": "Mention parsing, the context formatter, the size cap and the image checks are a pure host-neutral core module; their unit tests pass in the IDE and the extension",
+      "issues": [
+        522
+      ],
+      "status": "pass",
+      "data": {
+        "apps/ide/test/promptContext.test.ts": 23,
+        "apps/vscode-extension/test/agent_prompts/contextMentions.test.cjs": 2
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "With an agent that advertises image support (Claude Code, Codex): paste and drop a screenshot into the composer; it shows as a chip with a thumbnail, the transcript keeps the thumbnail, the agent sees the image, and a picture over 5 MB or a 9th image is refused with its message",
+      "issues": [
+        522
+      ],
+      "why": "needs a real Claude Code / Codex account; the only agent the acceptance environment can run (the local model agent) advertises promptCapabilities.image = false, so the run checks the refusal path and the unit tests check the caps and the thumbnail size"
+    },
+    {
+      "name": "Dropping an image file from the system file manager onto the composer (a real OS drag) behaves like the paste",
+      "issues": [
+        522
+      ],
+      "why": "a native drag from outside the window cannot be produced through WebDriver; the run dispatches the paste in the page"
+    },
+    {
+      "name": "Windows and macOS: the @ popup, the chips and the resolved context behave the same (the terminal snapshot with PowerShell / zsh)",
+      "issues": [
+        522
+      ],
+      "why": "the IDE layer runs on Linux only"
+    },
+    {
+      "name": "The VS Code extension's chat reuses the mention parser and the context formatter once its chat UI lands (#214-#216)",
+      "issues": [
+        522
+      ],
+      "why": "the extension has no chat UI yet; the run checks the shared core module and its extension unit test"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "mention-popup",
+      "file": "01-mention-popup.png",
+      "caption": "Typing @ in the composer: @selection, the five analysis-aware mentions, then files",
+      "issues": [
+        522
+      ]
+    },
+    {
+      "name": "metrics-file-popup",
+      "file": "02-metrics-file-popup.png",
+      "caption": "@metrics: then a file name: the popup lists \"Metrics of <file>\" rows",
+      "issues": [
+        522
+      ]
+    },
+    {
+      "name": "context-sent",
+      "file": "03-context-sent.png",
+      "caption": "The message in the transcript carries the five mentions as labels; the agent answered",
+      "issues": [
+        522
+      ]
+    },
+    {
+      "name": "image-refused",
+      "file": "04-image-refused.png",
+      "caption": "An image pasted into the local agent's composer: no chip, the status bar says the agent does not accept images",
+      "issues": [
+        522
+      ]
+    }
+  ],
+  "notes": []
+}

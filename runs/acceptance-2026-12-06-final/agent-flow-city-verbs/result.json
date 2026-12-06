@@ -1,0 +1,269 @@
+{
+  "scenario": {
+    "id": "agent-flow-city-verbs",
+    "title": "Agent Flow: the city, the trail, hover cards, render budget and teardown (AG4)",
+    "issues": [
+      323
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/cityVerbs.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T20:47:52.817Z",
+  "durationMs": 16786,
+  "error": null,
+  "verdicts": {
+    "323": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The project is a city: one building per file, drawn as InstancedMesh (not one entity per building)",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "files": 27,
+        "instanced": [
+          {
+            "name": "agentFlowTurnRings",
+            "count": 0
+          },
+          {
+            "name": "",
+            "count": 0
+          },
+          {
+            "name": "agentFlowPlates",
+            "count": 12
+          },
+          {
+            "name": "agentFlowRoofs",
+            "count": 27
+          },
+          {
+            "name": "agentFlowGhostBuildings",
+            "count": 27
+          },
+          {
+            "name": "agentFlowBuildings",
+            "count": 27
+          },
+          {
+            "name": "agentFlowFloors",
+            "count": 39
+          },
+          {
+            "name": "agent-flow timeline",
+            "count": 1
+          },
+          {
+            "name": "agent-flow timeline",
+            "count": 1
+          },
+          {
+            "name": "agent-flow timeline",
+            "count": 4
+          },
+          {
+            "name": "agent-flow timeline",
+            "count": 22
+          },
+          {
+            "name": "agent-flow timeline",
+            "count": 1
+          }
+        ],
+        "dirs": 10
+      }
+    },
+    {
+      "name": "Building height follows code lines: a file with more lines is never lower than one with fewer",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": [
+        "backend/__init__.py: 0 loc -> 0.04",
+        "backend/api/__init__.py: 0 loc -> 0.04",
+        "backend/models/__init__.py: 0 loc -> 0.04",
+        "backend/services/__init__.py: 0 loc -> 0.04",
+        "backend/storage/__init__.py: 0 loc -> 0.04",
+        "backend/utils/__init__.py: 0 loc -> 0.04",
+        "tests/__init__.py: 0 loc -> 0.04",
+        "tests/test_demo_failure.py: 6 loc -> 0.158",
+        "tools/run_tests.py: 6 loc -> 0.158",
+        "tests/test_validation.py: 7 loc -> 0.1675",
+        "web/src/api.ts: 7 loc -> 0.1675",
+        "backend/models/member.py: 10 loc -> 0.1924",
+        "backend/models/book.py: 11 loc -> 0.1998"
+      ]
+    },
+    {
+      "name": "After a few steps the probe has left a trail over its last hops",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "hops": 5,
+        "points": 51,
+        "toggle": true,
+        "pathLines": false
+      }
+    },
+    {
+      "name": "A label follows the current step (its text changes with the step)",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "before": {
+          "title": "notifications.py",
+          "verb": "Create +24 -0",
+          "shown": true
+        },
+        "after": {
+          "title": "python tools/run_tests.py",
+          "verb": "Run",
+          "shown": true
+        }
+      }
+    },
+    {
+      "name": "Hovering a building with the mouse shows its card: path, code lines, touches and delta",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": [
+        "reports.py",
+        "backend/services",
+        "LOC",
+        "108",
+        "Delta",
+        "none",
+        "Reads",
+        "1",
+        "Writes",
+        "0",
+        "Searches",
+        "1",
+        "Functions",
+        "12 / 12",
+        "Turns",
+        "T1",
+        "Dependents",
+        "?",
+        "Scope",
+        "analysed",
+        "report_section_12()",
+        "Floor 12 of 12  L125-134",
+        "Lines",
+        "10",
+        "Origin",
+        "existing",
+        "Reads",
+        "0",
+        "Writes",
+        "0",
+        "Last",
+        "-"
+      ]
+    },
+    {
+      "name": "Moving the pointer away hides the hover card",
+      "issues": [
+        323
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Only what can be pointed at carries the raycaster class (buildings, buttons, timeline, stations); plates, roofs, effects and cards do not",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": [
+        "agent-flow buildings",
+        "babiaxraycasterclass codexr-agent-flow-timeline"
+      ]
+    },
+    {
+      "name": "With prefers-reduced-motion and a static render budget: no motion, no one-shot effects spawned on a step",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "motion": false,
+        "effects": 0
+      }
+    },
+    {
+      "name": "Leaving Agent Flow tears the city down and frees its GPU geometry",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": {
+        "before": {
+          "geometries": 33
+        },
+        "after": {
+          "view": false,
+          "geometries": 7,
+          "active": false
+        }
+      }
+    },
+    {
+      "name": "The runtime unit suites pass (agentFlowRuntime, agentFlowTimeline, agentFlowCore, agentFlowFloors)",
+      "issues": [
+        323
+      ],
+      "status": "pass",
+      "data": [
+        "test/analysis/agentFlowRuntime.test.cjs: 31 pass, 0 fail",
+        "test/analysis/agentFlowTimeline.test.cjs: 9 pass, 0 fail",
+        "test/analysis/agentFlowCore.test.cjs: 27 pass, 0 fail",
+        "test/analysis/agentFlowFloors.test.cjs: 17 pass, 0 fail"
+      ]
+    },
+    {
+      "name": "A Playwright harness renders the sample session (this scene is that harness page)",
+      "issues": [
+        323
+      ],
+      "status": "pass"
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "A big project (about 900 files) stays smooth in the headset",
+      "issues": [
+        323
+      ],
+      "why": "the check proves the buildings are one InstancedMesh; frame rate on a real headset can only be judged there"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "trail",
+      "file": "01-trail.png",
+      "caption": "Five steps in: the arcs the UFO flew between files (trail / action-coloured routes)",
+      "issues": [
+        323
+      ]
+    },
+    {
+      "name": "hover-card",
+      "file": "02-hover-card.png",
+      "caption": "The mouse on reports.py: its hover card",
+      "issues": [
+        323
+      ]
+    }
+  ],
+  "notes": []
+}

@@ -1,0 +1,319 @@
+{
+  "scenario": {
+    "id": "ide-tauri-shell",
+    "title": "IDE on Tauri: the window comes from the Rust core, locked down, with the same window.codexr",
+    "issues": [
+      480,
+      481
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriShell.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:04:38.048Z",
+  "durationMs": 24126,
+  "error": null,
+  "verdicts": {
+    "480": "needs-human",
+    "481": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The page is served by the core from codexr://app/ (no file://, no dev server)",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": {
+        "href": "codexr://app/index.html?locale=en",
+        "origin": "codexr://app"
+      }
+    },
+    {
+      "name": "The status bar names the shell: Tauri on Linux, no Electron",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": "linux · Tauri 2.13.0"
+    },
+    {
+      "name": "The CSP header is served with the page: no eval, Monaco's inline styles allowed, frames only for extension webviews",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src codexr-webview:; object-src 'none'"
+    },
+    {
+      "name": "A page script cannot eval, inject an inline <script> or reach the internet",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": {
+        "eval": "refused: Refused to evaluate a string as JavaScript because 'unsafe-eval' or 'trusted-types-eval' is not an allowed source of script in the following Content Security Policy directive: \"script-src 'self' 'wasm-unsafe-eval'\".",
+        "remoteFetch": "refused: Load failed"
+      }
+    },
+    {
+      "name": "Inline styles still apply (Monaco needs them)",
+      "issues": [
+        480
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "window.open() opens no window (new-window guard)",
+      "issues": [
+        480
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The page has no Node and no global Tauri object",
+      "issues": [
+        480,
+        481
+      ],
+      "status": "pass",
+      "data": {
+        "require": "undefined",
+        "process": "undefined",
+        "module": "undefined",
+        "Buffer": "undefined"
+      }
+    },
+    {
+      "name": "Navigating the window away is refused: it stays on the app (navigation guard)",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": "codexr://app/index.html?locale=en"
+    },
+    {
+      "name": "window.codexr offers every namespace of src/shared/api.ts (CodeXRApi), frozen and not writable",
+      "issues": [
+        481
+      ],
+      "status": "pass",
+      "data": [
+        "agents",
+        "agentSessions",
+        "git",
+        "tasks",
+        "debug",
+        "lsp",
+        "extensions",
+        "codexr",
+        "app",
+        "python",
+        "analysis",
+        "workspace",
+        "terminal",
+        "commands",
+        "settings",
+        "output",
+        "problems",
+        "keybindings"
+      ]
+    },
+    {
+      "name": "Calls answered by the sidecar (Node) and by the Rust core both come back through window.codexr",
+      "issues": [
+        481
+      ],
+      "status": "pass",
+      "data": {
+        "runtime": [
+          [
+            "Tauri",
+            "2.13.0"
+          ],
+          [
+            "WebKitGTK",
+            "2.52.6"
+          ]
+        ],
+        "name": "Code-XR IDE",
+        "entries": [
+          "backend",
+          "legacy",
+          "tests",
+          "tools",
+          "web",
+          ".gitignore",
+          "README.md"
+        ],
+        "settingsKeys": 4,
+        "root": "/tmp/codexr-acceptance-ide-sX3X3D/codexr-demo-lab"
+      }
+    },
+    {
+      "name": "Streams arrive over the event channel: terminal output and search results",
+      "issues": [
+        481
+      ],
+      "status": "pass",
+      "data": {
+        "terminalEcho": true,
+        "searchFiles": 11,
+        "done": {
+          "cancelled": false,
+          "files": 11,
+          "searchId": 4242,
+          "limitHit": false,
+          "matches": 32
+        }
+      }
+    },
+    {
+      "name": "A unit test pins the channel contract: every native channel is in api.ts and has a Rust arm; ipc.ts refuses to boot with a channel nobody serves",
+      "issues": [
+        481
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 15,
+        "pass": 15
+      }
+    },
+    {
+      "name": "Capabilities: only the app's own pages in the main window may call the IDE commands",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": {
+        "app": [
+          "allow-codexr-ipc",
+          "allow-codexr-events",
+          "allow-codexr-log"
+        ],
+        "scene": [
+          "allow-codexr-scene"
+        ]
+      }
+    },
+    {
+      "name": "Monaco draws a file under that CSP (its inline styles apply)",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": {
+        "lines": 6,
+        "font": "ui-monospace, \"Cascadia Code\", Menlo, Consolas, monospace, \"Droid Sans Mono\", monospace"
+      }
+    },
+    {
+      "name": "The process tree is codexr-ide, one Node sidecar and WebKit's processes: no Electron",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": [
+        "codexr-ide",
+        "node",
+        "python",
+        "WebKitNetworkPr",
+        "WebKitWebProces"
+      ]
+    },
+    {
+      "name": "Single instance: launching the IDE again exits at once and leaves the one window",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": {
+        "secondExit": 0,
+        "ideProcesses": 1
+      }
+    },
+    {
+      "name": "Closing the window ends the app: codexr-ide, its sidecar and WebKit's processes are gone",
+      "issues": [
+        480
+      ],
+      "status": "pass",
+      "data": {
+        "ended": 5
+      }
+    },
+    {
+      "name": "CI on the three OS: the last ide-tauri.yml run on `ide` passed build, clippy, cargo test and the smoke runs on Windows, Ubuntu and macOS",
+      "issues": [
+        480,
+        481
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47674744861",
+        "sha": "f50f0a20798c00afb608f6343524b2e1ff5d775c"
+      }
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        480,
+        481
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47700042725",
+        "sha": "4c21b89cb67ac8623c3e2b97747e61a3b1321104",
+        "jobs": [
+          "npm test (ubuntu-latest)",
+          "npm test (windows-latest)",
+          "npm test (macos-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "A second launch from the Start menu / Dock brings the open window to the front (Windows, macOS)",
+      "issues": [
+        480,
+        481
+      ],
+      "why": "Linux run only: the second process exits at once here, but window focus under Xvfb without a window manager says nothing about a desktop"
+    },
+    {
+      "name": "macOS: the Dock icon and the app menu (About, Hide, Quit) behave as a Mac app (closing the window, reopening from the Dock)",
+      "issues": [
+        480,
+        481
+      ],
+      "why": "macOS only"
+    },
+    {
+      "name": "Dev workflow: `npm run ide:dev` rebuilds the bundles and restarts the app on a change in src/renderer",
+      "issues": [
+        480,
+        481
+      ],
+      "why": "a developer loop, not part of the built app this run drives"
+    },
+    {
+      "name": "PDF bytes travel as base64 JSON, not a raw ipc::Response",
+      "issues": [
+        481
+      ],
+      "why": "R3 asks for raw `ipc::Response` for PDF bytes; the core has no ipc::Response anywhere and `workspace:read-document` answers `{\"$bytes\": base64}` (src-tauri/src/workspace.rs read_document, src/shared/jsonCodec.ts). PDFs still open. Decide whether to accept the deviation or ask for the raw response."
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "tauri-window",
+      "file": "01-tauri-window.png",
+      "caption": "The whole X display: the IDE window built by the Rust core, with the GTK menu bar (File, Edit, View, Go, Window, Help), a file in Monaco and \"linux · Tauri\" in the status bar",
+      "issues": [
+        480,
+        481
+      ]
+    }
+  ],
+  "notes": []
+}

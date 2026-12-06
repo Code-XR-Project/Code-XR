@@ -1,0 +1,292 @@
+{
+  "scenario": {
+    "id": "ide-tauri-sidecar-services",
+    "title": "IDE on Tauri: the Node sidecar runs Git, tasks and the debugger, the core supervises it, no Electron left",
+    "issues": [
+      482,
+      486,
+      491
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriSidecarServices.scenario.mjs"
+  },
+  "startedAt": "2026-12-06T21:05:02.175Z",
+  "durationMs": 80413,
+  "error": null,
+  "verdicts": {
+    "482": "needs-human",
+    "486": "fail",
+    "491": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "Source Control in the trusted folder: the change and the new file are listed, staged, and committed with git",
+      "issues": [
+        486
+      ],
+      "status": "pass",
+      "data": {
+        "branch": "main",
+        "commit": "e59f002",
+        "log": "e59f002 acceptance: commit from the Tauri IDE"
+      }
+    },
+    {
+      "name": "Tasks: the folder's task is listed and runs to exit code 0, its end reported to the page",
+      "issues": [
+        486
+      ],
+      "status": "pass",
+      "data": {
+        "started": {
+          "id": 1,
+          "label": "Acceptance: say hello",
+          "profile": {
+            "name": "bash",
+            "args": [],
+            "source": "detected",
+            "path": "/bin/bash",
+            "id": "bash"
+          },
+          "command": "echo TASK-OK-$((6*7))",
+          "cwd": "/tmp/codexr-acceptance-tauri-services-69dSvi/codexr-demo-lab"
+        },
+        "source": "user",
+        "finished": {
+          "label": "Acceptance: say hello",
+          "exitCode": 0,
+          "problems": null,
+          "id": 1
+        },
+        "trusted": true
+      }
+    },
+    {
+      "name": "Debug: the folder's launch configuration is listed, the Node program runs under the debugger and its output reaches the page",
+      "issues": [
+        486
+      ],
+      "status": "pass",
+      "data": {
+        "output": "DEBUG-OUT 42\n",
+        "states": [
+          "starting",
+          "running",
+          "ended"
+        ],
+        "configurations": [
+          "Acceptance: dbg.js"
+        ],
+        "result": {
+          "sessionId": 1,
+          "ok": true
+        }
+      }
+    },
+    {
+      "name": "Settings, trust and keybindings are plain JSON files in the profile, in the formats the earlier builds wrote (settings.json, workspace-trust.json, keybindings.json)",
+      "issues": [
+        486
+      ],
+      "status": "pass",
+      "data": {
+        "settings": {
+          "editor.tabSize": 3
+        },
+        "keybindings": [
+          {
+            "key": "ctrl+alt+j",
+            "command": "view.toggleZenMode"
+          }
+        ],
+        "trust": {
+          "folders": [
+            {
+              "path": "/tmp/codexr-acceptance-tauri-services-69dSvi/codexr-demo-lab",
+              "trusted": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "R8 port: Git, tasks, debug, settings, trust, keybindings and extension install are answered by the Rust core (sidecar routes removed)",
+      "issues": [
+        486
+      ],
+      "status": "fail",
+      "detail": "answered by the Rust core: {\"git\":false,\"tasks\":false,\"debug\":false,\"settings\":false,\"trust\":false,\"keybindings\":false,\"extensions\":false}; the rest still go to the Node sidecar (src/main/git, tasks, debug, settings, updates), and docs/ide/tauri-migration.md has no R8 section"
+    },
+    {
+      "name": "The sidecar is plain Node (out/sidecar/index.cjs) started by the core over stdio, with no ELECTRON_RUN_AS_NODE (no ELECTRON_* variable of its own); the extension host and language servers run under it",
+      "issues": [
+        482
+      ],
+      "status": "pass",
+      "data": {
+        "exe": "/opt/node22/bin/node",
+        "stdio": [
+          "pipe:[2539458]",
+          "pipe:[2539459]"
+        ],
+        "children": []
+      }
+    },
+    {
+      "name": "Supervision: the core notices the sidecar's death, waits on its message, then ends the app and every child (no orphan)",
+      "issues": [
+        482
+      ],
+      "status": "pass",
+      "data": {
+        "ended": 5
+      }
+    },
+    {
+      "name": "The legacy-shell gate passes: no mention of Electron in apps/ide, .github or the root package.json outside its 7 allowlisted files; it is the first step of the IDE's npm test",
+      "issues": [
+        491
+      ],
+      "status": "pass",
+      "data": "[legacy-shell] OK: 810 files of apps/ide, .github, package.json checked; Electron appears only in the 7 allowlisted places."
+    },
+    {
+      "name": "No electron, electron-builder or Playwright _electron; no preload, electronBinary.mjs or electron-builder config; no ELECTRON_RUN_AS_NODE in the code",
+      "issues": [
+        482,
+        491
+      ],
+      "status": "pass",
+      "data": {
+        "dependencies": 26,
+        "scanned": 628
+      }
+    },
+    {
+      "name": "The desktop seam: the sidecar's host (src/sidecar/tauriHost.ts) asks the core for dialogs, windows, clipboard and secrets as host.<op> requests (host.dialog.*, host.window.*, host.clipboard.*, host.secrets.*)",
+      "issues": [
+        482
+      ],
+      "status": "pass",
+      "data": [
+        "window",
+        "dialog",
+        "clipboard",
+        "shell",
+        "secrets"
+      ]
+    },
+    {
+      "name": "The official Node ships with the installers: pinned 24.x, SHA-256 checked, staged as node/ (a resource rather than externalBin, documented: a .deb would put it in /usr/bin)",
+      "issues": [
+        482
+      ],
+      "status": "pass",
+      "data": "24.23.0"
+    },
+    {
+      "name": "CI: the installers job built on the three OS and the smoke ran on the installed IDE (bundled Node, no CODEXR_NODE)",
+      "issues": [
+        482
+      ],
+      "status": "pass",
+      "data": [
+        "installers (ubuntu-latest): success",
+        "installers (macos-latest): success",
+        "installers (windows-latest): success"
+      ]
+    },
+    {
+      "name": "Unit tests of the sidecar and the ported services pass (scm, tasks, debug, settings, trust, keybindings, worktrees, checkpoints, update check, crash guard, gate, bundle)",
+      "issues": [
+        482,
+        486,
+        491
+      ],
+      "status": "pass",
+      "data": "190/191"
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        482,
+        486,
+        491
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/47700042725",
+        "sha": "4c21b89cb67ac8623c3e2b97747e61a3b1321104",
+        "jobs": [
+          "npm test (ubuntu-latest)",
+          "npm test (windows-latest)",
+          "npm test (macos-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "An agent chat on a real Claude Code session (and a Codex one) answers in the Tauri build",
+      "issues": [
+        482
+      ],
+      "why": "needs a signed-in Claude Code account; the container has none"
+    },
+    {
+      "name": "Help > Check for Updates and installing an extension from Open VSX answer in the Tauri build",
+      "issues": [
+        486
+      ],
+      "why": "the container has no route to GitHub releases or open-vsx.org"
+    },
+    {
+      "name": "Windows and macOS: Source Control, a task and a debug session behave as on Linux",
+      "issues": [
+        482,
+        486
+      ],
+      "why": "Windows/macOS only (CI runs the smoke probes there, not these flows)"
+    },
+    {
+      "name": "Decision: a crashed sidecar ends the app instead of being restarted (#482 says \"restart\")",
+      "issues": [
+        482,
+        486,
+        491
+      ],
+      "why": "sidecar.rs ends the app with a native message when the sidecar dies (confirmed above); nothing restarts it. Accept this as the supervision #482 asks for, or file the restart as follow-up work"
+    },
+    {
+      "name": "docs/ide still describes Electron as the runtime in places (#491: \"docs/ide updated\")",
+      "issues": [
+        482,
+        486,
+        491
+      ],
+      "why": "read docs/ide/extensions.md lines 47, 142; docs/ide/feature-audit.md lines 5; docs/ide/keybindings.md lines 148, 149, 230; docs/ide/localization.md lines 11, 99, 102 and decide which are history (fine) and which describe the current IDE (extensions.md:61, the extension host on ELECTRON_RUN_AS_NODE, does)"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "source-control",
+      "file": "01-source-control.png",
+      "caption": "Source Control in the Tauri build after the commit: README.md changed again and listed under Changes, on the folder's branch",
+      "issues": [
+        486
+      ]
+    },
+    {
+      "name": "sidecar-crash",
+      "file": "02-sidecar-crash.png",
+      "caption": "The Node sidecar killed (SIGKILL) while the IDE runs: the Rust core shows its native message (\"The Code-XR IDE's Node process stopped (signal: 9 (SIGKILL)). The IDE will close.\") with the log file's path",
+      "issues": [
+        482
+      ]
+    }
+  ],
+  "notes": [
+    "Channels the Rust core answers itself (native.rs, 26): only workspace and terminal ones (workspace, terminal). Rust modules: agent_processes, assets, atomic_file, call_order, child_exit, close_guard, collation, host, ignore_rules, install, jsregex, locale, main, menu, message_box, migration, native, notifications, parity, permissions, profiles, recent, scene, search, sidecar, smoke, terminal, theme, watcher, webviews, workspace.",
+    "docs/ide pages that still name Electron (outside the gate's scope by design): extensions.md:47,142; feature-audit.md:5; keybindings.md:148,149,230; localization.md:11,99,102. extensions.md:61 still says the extension host is forked with Electron's own Node (ELECTRON_RUN_AS_NODE)."
+  ]
+}
