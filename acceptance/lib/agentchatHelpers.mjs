@@ -17,7 +17,7 @@ export async function clickEl(ide, selector, what = selector) {
         node.click();
         return true;
     }, selector);
-    if (!ok) { await ide.screenshot('/tmp/claude-0/agentchat/DEBUG-click.png').catch(() => undefined); throw new Error(`nothing visible to click: ${what}`); }
+    if (!ok) { throw new Error(`nothing visible to click: ${what}`); }
 }
 
 /** Sets an input/select/textarea value as typing would (input + change events). */
@@ -54,14 +54,6 @@ export async function typeText(ide, text) {
 /** The visible data-testids (what a scenario author lists while writing checks). */
 export function visibleTestIds(ide) {
     return ide.exec(() => [...document.querySelectorAll('[data-testid]')].filter((node) => node.offsetParent).map((node) => node.dataset.testid));
-}
-
-/** Closes the toasts of the start-up (trust prompt, Python set-up) that cover the right of the window. */
-export async function dismissToasts(ide) {
-    await ide.exec(() => {
-        document.querySelectorAll('.notification button[aria-label*="lose" i], .notification .notification-close, [data-testid="notification"] button[title*="lose" i]').forEach((button) => button.click());
-        return true;
-    });
 }
 
 /**
@@ -150,7 +142,8 @@ export function ideWithMockModel(context, { key, trusted = true, settings, name 
     return context.shared(key, async () => {
         const project = new DemoProject(scratchDir('agentchat'));
         const mock = await startMockModel({ script: [] });
-        const ide = await IdeDriver.launch({ folder: project.root, settings });
+        // The guided tour and the launch animation would cover the window on their own (the animation plays over the first automatic analysis, which can land mid-scenario); scenarios that check them pass their own settings.
+        const ide = await IdeDriver.launch({ folder: project.root, settings: { 'workbench.welcomeTour': false, 'workbench.startupAnimation': false, ...settings } });
         try {
             if (trusted) { await ide.trustFolder(); }
             const agentRef = await addLocalModel(ide, mock, { name });
@@ -196,4 +189,109 @@ export async function setWindowSize(ide, width, height) {
     await ide.request('POST', ide.session('/window/rect'), { width, height });
     await sleep(600);
     return ide.exec(() => ({ width: window.innerWidth, height: window.innerHeight }));
+}
+
+/** Opens a file of the folder from the Explorer as a person does (activity bar, folders, the file), then shows the Chats again. */
+export async function openFile(ide, relativePath, { backToChats = true } = {}) {
+    // The activity button toggles the side bar: only press it when the Explorer is not already on screen.
+    const shown = await ide.exec(() => !!document.querySelector('.side-pane[data-view="explorer"]')?.offsetParent);
+    if (!shown) { await clickEl(ide, 'button[data-view="explorer"]', 'the Explorer'); }
+    const parts = relativePath.split('/');
+    for (let i = 1; i <= parts.length; i += 1) {
+        const target = parts.slice(0, i).join('/');
+        await ide.waitFor((p) => !!document.querySelector(`.tree-row[data-path="${p}"]`), { args: [target], timeout: 15000, what: `${target} in the Explorer` });
+        const expanded = await ide.exec((p) => document.querySelector(`.tree-row[data-path="${p}"]`).getAttribute('aria-expanded'), target);
+        if (i < parts.length && expanded === 'true') { continue; }
+        await clickEl(ide, `.tree-row[data-path="${target}"]`, target);
+        if (i === parts.length) {
+            await ide.exec((p) => { document.querySelector(`.tree-row[data-path="${p}"]`).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true; }, target);
+        }
+        await sleep(250);
+    }
+    await ide.waitFor((name) => [...document.querySelectorAll('[data-testid="editor-tabs"] *')].some((node) => node.textContent.trim() === name), { args: [parts.at(-1)], timeout: 15000, what: `the ${parts.at(-1)} tab` });
+    if (backToChats) { await clickEl(ide, 'button[data-view="chats"]', 'the Chats'); }
+}
+
+/** The CodeLens lines Monaco shows in the visible editor. */
+export function codeLenses(ide) {
+    return ide.exec(() => [...document.querySelectorAll('.codelens-decoration')].filter((node) => node.offsetParent).map((node) => node.innerText.trim()));
+}
+
+/** Runs a command from the command palette (F1), typed as a person would. */
+export async function runCommand(ide, title) {
+    await ide.exec(() => { document.activeElement?.blur?.(); return true; });
+    await ide.keys('F1');
+    await ide.waitFor(() => !!document.querySelector('[data-testid="quick-input-field"]')?.offsetParent, { timeout: 5000, what: 'the command palette' });
+    await fill(ide, '[data-testid="quick-input-field"]', `>${title}`);
+    await sleep(500);
+    await pressKeys(ide, 'Enter');
+    await sleep(500);
+}
+
+/** The text in the open chat's composer. */
+export function composerText(ide) {
+    return ide.exec(() => [...document.querySelectorAll('[data-testid="af-chat"]')].find((node) => node.offsetParent)?.querySelector('[data-testid="af-input"]')?.value ?? null);
+}
+
+/**
+ * Runs unit tests and returns their pass counts; throws with the output's tail when one fails.
+ * IDE tests (apps/ide/test/*.ts) run from their TypeScript sources with the IDE's alias loader; the
+ * extension's (*.test.cjs) need its compiled `out/` (npm run compile).
+ */
+export async function runUnitTests(files) {
+    const { spawnSync } = await import('node:child_process');
+    const { REPO_ROOT } = await import('./project.mjs');
+    const results = {};
+    for (const file of files) {
+        const args = file.endsWith('.ts')
+            ? ['--import', './apps/ide/scripts/testCoreAlias.mjs', '--test', '--experimental-strip-types', '--no-warnings', file]
+            : ['--test', file];
+        const run = spawnSync(process.execPath, args, { cwd: REPO_ROOT, encoding: 'utf8' });
+        const pass = Number(/# pass (\d+)/.exec(run.stdout)?.[1] ?? 0);
+        if (run.status !== 0 || pass === 0) { throw new Error(`${file}: exit ${run.status}\n${(run.stdout + run.stderr).slice(-1200)}`); }
+        results[file] = pass;
+    }
+    return results;
+}
+
+/** Fails when a core module (shared with the VS Code extension) imports a host: vscode, the DOM, Electron/Tauri or Node built-ins. */
+export async function assertHostNeutral(relativeFiles) {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { REPO_ROOT } = await import('./project.mjs');
+    for (const file of relativeFiles) {
+        const text = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+        const imports = [...text.matchAll(/^\s*import[^'"]*['"]([^'"]+)['"]/gm)].map((match) => match[1]);
+        const bad = imports.filter((name) => /^(vscode|electron|@tauri-apps|node:|fs$|path$|child_process$)/.test(name));
+        if (bad.length > 0) { throw new Error(`${file} imports ${bad.join(', ')}`); }
+        if (/\b(document|window)\./.test(text.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''))) { throw new Error(`${file} touches the DOM`); }
+    }
+    return relativeFiles;
+}
+
+/** A real mouse click (WebDriver pointer) at the centre of the first visible element matching `selector` and `text`. */
+export async function realClick(ide, selector, { text, title, button = 0 } = {}) {
+    const box = await ide.exec((sel, wantedText, wantedTitle) => {
+        const node = [...document.querySelectorAll(sel)].find((candidate) => candidate.getClientRects().length > 0
+            && (wantedText === null || candidate.textContent.trim() === wantedText)
+            && (wantedTitle === null || (candidate.title || '').includes(wantedTitle)));
+        if (!node) { return null; }
+        node.scrollIntoView({ block: 'nearest' });
+        const rect = node.getBoundingClientRect();
+        return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    }, selector, text ?? null, title ?? null);
+    if (!box) { throw new Error(`nothing to click: ${selector} ${text ?? ''} ${title ?? ''}`); }
+    const at = { type: 'pointerMove', duration: 0, x: box.x, y: box.y, origin: 'viewport' };
+    await ide.request('POST', ide.session('/actions'), { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [at, { type: 'pointerDown', button }, { type: 'pointerUp', button }] }] });
+    await ide.request('DELETE', ide.session('/actions')).catch(() => {});
+    return box;
+}
+
+/** Closes the toasts on screen (their X), so they cover nothing a real click aims at. */
+export function closeToasts(ide) {
+    return ide.exec(() => {
+        const buttons = [...document.querySelectorAll('[data-testid="notification"] .notification-close')];
+        buttons.forEach((button) => button.click());
+        return buttons.length;
+    });
 }

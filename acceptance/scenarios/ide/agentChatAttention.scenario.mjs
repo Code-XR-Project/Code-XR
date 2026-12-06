@@ -16,7 +16,7 @@ import { ideLayerUnavailable } from './ideSession.mjs';
 import { IdeDriver } from '../../lib/ideDriver.mjs';
 import { DemoProject, REPO_ROOT, scratchDir } from '../../lib/project.mjs';
 import { startMockModel, lastUserText } from '../../fixtures/mockModel.mjs';
-import { addLocalModel, clickEl, fill, newChat, pressKeys, sendPrompt, sleep, typeText } from '../../lib/agentchatHelpers.mjs';
+import { addLocalModel, clickEl, fill, newChat, pressKeys, sendPrompt, sleep, typeText, waitForStatus } from '../../lib/agentchatHelpers.mjs';
 
 const ROW = '[data-testid="af-session"]';
 
@@ -57,9 +57,10 @@ function focusedRow(ide) {
     });
 }
 
+/** Focuses a chat row of the projects list, by title or session id. */
 async function focusRow(ide, title) {
     const ok = await ide.exec((row, wanted) => {
-        const node = [...document.querySelectorAll(row)].find((candidate) => candidate.querySelector('.af-session-title')?.textContent.trim() === wanted && !candidate.closest('[data-testid="af-needs-you"]'));
+        const node = [...document.querySelectorAll(row)].find((candidate) => (candidate.dataset.session === wanted || candidate.querySelector('.af-session-title')?.textContent.trim() === wanted) && !candidate.closest('[data-testid="af-needs-you"]'));
         node?.focus();
         return !!node && document.activeElement === node;
     }, ROW, title);
@@ -69,8 +70,9 @@ async function focusRow(ide, title) {
 /** Starts a slow turn in a chat of its own, so the list refreshes in the background while the person works in it. */
 async function backgroundTurn(ide, mock, sessions, title, delayMs) {
     mock.push({ text: `${title} done`, delayMs });
-    await clickEl(ide, `${ROW}[data-session="${sessions[title]}"]`, title);
-    await ide.waitFor((wanted) => [...document.querySelectorAll('[data-testid="af-chat"]')].some((node) => node.offsetParent && node.querySelector('.af-chat-title')?.textContent.trim() === wanted), { args: [title], what: `the chat ${title}` });
+    const rowTitle = await ide.exec((row, id) => document.querySelector(`${row}[data-session="${id}"] .af-session-title`)?.textContent.trim(), ROW, sessions[title]);
+    await clickEl(ide, `[data-testid="af-projects"] ${ROW}[data-session="${sessions[title]}"]`, title);
+    await ide.waitFor((wanted) => [...document.querySelectorAll('[data-testid="af-chat"]')].some((node) => node.offsetParent && node.querySelector('.af-chat-title')?.textContent.trim() === wanted), { args: [rowTitle], what: `the chat ${title}` });
     const requests = mock.chats().length;
     await sendPrompt(ide, `${title} again`);
     return requests;
@@ -95,7 +97,7 @@ export default {
             const projectA = new DemoProject(scratchDir('agentchat-a'));
             const mock = await startMockModel({ script: [] });
             // ---- Project B: a chat that finishes while another one is on screen (unread), then the window closes.
-            const ideB = await IdeDriver.launch({ folder: projectB.root, profile });
+            const ideB = await IdeDriver.launch({ folder: projectB.root, profile, settings: { 'workbench.welcomeTour': false } });
             try {
                 await ideB.trustFolder();
                 const agentRef = await addLocalModel(ideB, mock);
@@ -113,6 +115,10 @@ export default {
                 await ideB.close();
             }
             // ---- Project A, same profile: the chats of both projects are listed.
+            // No guided tour over the second window (it starts on a second run): the setting is added to the profile's own.
+            const settingsFile = path.join(profile, 'settings.json');
+            const kept = fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, 'utf8')) : {};
+            fs.writeFileSync(settingsFile, JSON.stringify({ ...kept, 'workbench.welcomeTour': false }, null, 2));
             const ide = await IdeDriver.launch({ folder: projectA.root, profile });
             await ide.trustFolder();
             return { ide, mock, projectA, projectB, close: async () => { await ide.close(); await mock.close(); } };
@@ -138,7 +144,7 @@ export default {
             'Approval chat': { toolCalls: [{ name: 'write_file', arguments: { path: 'APPROVAL.md', content: 'x\n' } }], delayMs: 3000 },
             'Failing chat': { error: { status: 400, message: 'mock failure' }, delayMs: 3000 },
             'Finished chat': { text: 'First answer.', delayMs: 3000 },
-            'Follow-up': { text: 'Second answer.', delayMs: 2500 },
+            'Second message from elsewhere': { text: 'Second answer.', delayMs: 1500 },
         })));
         const sessions = {};
         sessions['Approval chat'] = await newChat(ide, agentRef);
@@ -147,14 +153,15 @@ export default {
         await sendPrompt(ide, 'Failing chat');
         sessions['Finished chat'] = await newChat(ide, agentRef);
         await sendPrompt(ide, 'Finished chat');
-        // A second message while the first runs is queued; it runs after, in the background.
-        await sendPrompt(ide, 'Follow-up');
         sessions['Background chat'] = await newChat(ide, agentRef);
         // The person stays on this empty chat while the others work.
 
-        // #509: the info toast of "Finished chat" (two turns, so two "finished" events): exactly one remains.
+        // #509: "Finished chat" finishes twice while hidden (its second message comes from outside this window,
+        // through the IPC API the other windows and Remote Control use): one toast must remain, the newer.
         const finishedToast = await evidence.check('Two "finished" events of one chat leave one toast: the second replaced the first', async () => {
-            await ide.waitFor(() => (window.__toastLog || []).filter((text) => text.startsWith('Finished chat')).length >= 2, { timeout: 40000, what: 'the second finished toast of Finished chat' });
+            await ide.waitFor(() => (window.__toastLog || []).some((text) => text.startsWith('Finished chat')), { timeout: 30000, what: 'the first finished toast of Finished chat' });
+            await ide.exec((id) => window.codexr.agentSessions.prompt(id, 'Second message from elsewhere').then(() => true), sessions['Finished chat']);
+            await ide.waitFor(() => (window.__toastLog || []).filter((text) => text.startsWith('Finished chat')).length >= 2, { timeout: 30000, what: 'the second finished toast of Finished chat' });
             await sleep(300);
             const now = (await toasts(ide)).filter((toast) => toast.text.startsWith('Finished chat'));
             assert.equal(now.length, 1, JSON.stringify(now));
@@ -290,7 +297,7 @@ export default {
         }, { issues: [508] });
 
         // ---- #509: roving tabindex ---------------------------------------------------------
-        await focusRow(ide, 'Background chat');
+        await focusRow(ide, sessions['Background chat']);
         const tabStops = (await listRows(ide)).filter((row) => row.tabIndex === 0).length;
         const order = (await listRows(ide)).map((row) => row.session);
         const walk = [];
@@ -359,6 +366,25 @@ export default {
             assert.equal(confirmState.focusInside, true);
             assert.equal(afterCancel.testid, 'af-session', JSON.stringify(afterCancel));
         }, { issues: [509] });
+
+        // ---- Not part of #508/#509: a message queued while the agent works (found while writing this scenario) ----
+        mock.push({ text: 'Answer to the first message.', delayMs: 2500 }, { text: 'Answer to the queued message.' });
+        const queueChat = await newChat(ide, agentRef);
+        await sendPrompt(ide, 'Queued message check');
+        await waitForStatus(ide, 'running');
+        await sendPrompt(ide, 'Queued follow-up');
+        const queuedNote = await ide.exec(() => document.querySelector('[data-testid="af-chat"] [data-testid="af-queue"]')?.textContent.trim());
+        await sleep(9000);
+        const queueOutcome = await ide.exec((id) => ({
+            users: [...document.querySelectorAll('[data-testid="af-chat"] [data-testid="af-user"]')].filter((node) => node.offsetParent).map((node) => node.innerText.split('\n')[0]),
+            status: document.querySelector('.status-bar, footer')?.innerText ?? document.body.innerText.slice(-300),
+        }), queueChat);
+        await evidence.shot(ide.page(), 'queued-message-lost', 'A message queued while the agent answered: after the turn it is not in the transcript, the status bar says "The agent is still answering"', { issues: [] });
+        await evidence.check('A message queued while the agent works is sent once the turn ends', () => {
+            assert.match(queuedNote ?? '', /queued/i, `composer note: ${queuedNote}`);
+            assert.ok(queueOutcome.users.includes('Queued follow-up'), JSON.stringify(queueOutcome));
+            assert.equal(mock.chats().filter((body) => /Queued follow-up/.test(lastUserText(body))).length, 1);
+        }, { issues: [] });
 
         await evidence.check('Strings in English and Spanish', () => {
             const en = fs.readFileSync(path.join(REPO_ROOT, 'apps/ide/src/shared/i18n/messages.en.ts'), 'utf8');
