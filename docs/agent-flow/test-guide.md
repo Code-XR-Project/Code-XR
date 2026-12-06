@@ -257,3 +257,15 @@ Design and the exploration behind it: [accordion.md](accordion.md).
 9. Files without functions (Markdown, JSON) never open.
 10. Code-XR IDE: the same with a chat agent ("Watch in XR").
 
+
+## Build, demolish and read animations (#594)
+
+Design: [animations.md](animations.md).
+
+1. Open the sample and play into step 31 (the agent deletes `livepanel/charts.js`): the building turns red, breaks into slabs from the top that tip off and fall outward, dust rolls out at its foot, and the dashed outline of the old building fades in after. No scaffold and no crane stand on it at any moment.
+2. Play into step 30 (two test files): on the new file the scaffold grows up from the ground, then the green floors are lowered from above one after another, each landing with a small ring. When the step ends the scaffold folds down instead of vanishing.
+3. Play into a **Read** of a file with functions (step 13, `datasetProjection.js`): the stack opens and a bright band sweeps down it with a soft cyan wake above (the part already read). The sweep keeps looping while the read lasts.
+4. Play the same steps at 4x and at 0.5x: the floors and the sweep keep their order and finish within the step.
+5. Seek straight to steps 30 and 31: the end state matches the played one (no slabs, no scaffold, outline present).
+6. Reduced motion: no animation, same end state.
+7. Code-XR IDE: the same with a chat agent ("Watch in XR").

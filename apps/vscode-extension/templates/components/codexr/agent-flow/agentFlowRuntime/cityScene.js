@@ -180,7 +180,7 @@
     var d = file.d * FOOTPRINT_FILL;
     if (sink && shown) {
       // Crumbling: the block shrinks, leans and shakes while it sinks.
-      var k = 1 - sink.t * 0.35;
+      var k = 1 - sink.t * 0.15;
       c.matrix.makeRotationZ(sink.lean * sink.t);
       c.matrix.scale(c.scratch.set(w * k, height, d * k));
       c.matrix.setPosition(file.x + Math.sin(sink.t * 60) * 0.004 * (1 - sink.t), c.baseY[index], file.z);
@@ -310,8 +310,21 @@
     return crane;
   }
 
+  // A scaffold grows up from the base when the work starts and folds down
+  // when it ends (#594), instead of popping in and out at full height.
+  var SCAFFOLD_GROW_MS = 420;
+  var SCAFFOLD_FOLD_MS = 360;
+
   function addScaffold(c, index, options) {
     if (!c.files[index] || c.scaffolds[index]) { return c.scaffolds[index] || null; }
+    // Folding away from the previous step: the new one carries on from where it is.
+    var folding = c.foldingScaffolds?.[index];
+    var startGrow = state.motion ? 0 : 1;
+    if (folding) {
+      startGrow = folding.grow;
+      c.group.remove(folding.group);
+      delete c.foldingScaffolds[index];
+    }
     var T = three();
     var color = options?.color || COLORS.write;
     var file = c.files[index];
@@ -324,7 +337,7 @@
     if (crane) { group.add(crane); }
     group.position.set(file.x, c.baseY[index], file.z);
     c.group.add(group);
-    var scaffold = { group: group, lattice: lattice, crane: crane, phase: Math.random() * 6, index: index };
+    var scaffold = { group: group, lattice: lattice, crane: crane, phase: Math.random() * 6, index: index, grow: startGrow };
     c.scaffolds[index] = scaffold;
     if (c.hiddenScaffolds?.[index]) { group.visible = false; }
     fitScaffold(c, scaffold);
@@ -334,23 +347,38 @@
   function fitScaffold(c, scaffold) {
     var file = c.files[scaffold.index];
     var target = Math.max(c.heights[scaffold.index], c.heightAnims[scaffold.index]?.to || 0);
-    var height = Math.max(0.05, target) * 1.08 + 0.02;
+    var grow = scaffold.grow === undefined ? 1 : scaffold.grow;
+    var height = (Math.max(0.05, target) * 1.08 + 0.02) * Math.max(0.0001, easeOutCubic(grow));
     scaffold.lattice.scale.set(file.w * FOOTPRINT_FILL + 0.03, height, file.d * FOOTPRINT_FILL + 0.03);
     if (scaffold.crane) {
       scaffold.crane.position.set(file.w * FOOTPRINT_FILL / 2 + 0.006, height, -file.d * FOOTPRINT_FILL / 2 - 0.006);
     }
   }
 
-  function removeScaffold(c, index) {
+  function removeScaffold(c, index, instant) {
     var scaffold = c.scaffolds[index];
     if (!scaffold) { return; }
-    c.group.remove(scaffold.group);
     delete c.scaffolds[index];
+    if (instant || !state.motion || !scaffold.group.visible || scaffold.grow <= 0.01) {
+      c.group.remove(scaffold.group);
+      return;
+    }
+    // Folds down out of the books: hasScaffold/scaffoldIndexes no longer list it.
+    c.foldingScaffolds = c.foldingScaffolds || {};
+    if (c.foldingScaffolds[index]) { c.group.remove(c.foldingScaffolds[index].group); }
+    c.foldingScaffolds[index] = scaffold;
   }
 
   function tickScaffolds(c, dt) {
+    Object.keys(c.foldingScaffolds || {}).forEach(function (key) {
+      var folding = c.foldingScaffolds[key];
+      folding.grow = state.motion ? Math.max(0, folding.grow - dt / SCAFFOLD_FOLD_MS) : 0;
+      if (folding.grow <= 0) { c.group.remove(folding.group); delete c.foldingScaffolds[key]; return; }
+      fitScaffold(c, folding);
+    });
     Object.keys(c.scaffolds).forEach(function (key) {
       var scaffold = c.scaffolds[key];
+      if (scaffold.grow < 1) { scaffold.grow = state.motion ? Math.min(1, scaffold.grow + dt / SCAFFOLD_GROW_MS) : 1; }
       fitScaffold(c, scaffold);
       if (scaffold.crane && state.motion) {
         scaffold.phase += dt / 1000;
@@ -358,6 +386,85 @@
         scaffold.crane.userData.hook.position.y = -0.04 - Math.abs(Math.sin(scaffold.phase * 1.7)) * 0.03;
       }
     });
+  }
+
+  // -- Demolition rubble (#594) ---------------------------------------------------
+  //
+  // A deleted building does not just sink: it breaks up top-down into slabs
+  // that tip off and fall outward, the mirror of floors stacking up on a
+  // write. The block sinks with an accelerating ease (t^2), so slab k (k = 0
+  // at the top) breaks away exactly when the falling roof line reaches its
+  // top: t_k = sqrt(k / n).
+
+  var RUBBLE_SLABS_MAX = 9;
+
+  function startRubble(c, index, durationMs) {
+    clearRubble(c, index);
+    var file = c.files[index];
+    var height = c.heights[index];
+    if (!file || height <= 0.0005) { return; }
+    var T = three();
+    var n = Math.max(3, Math.min(RUBBLE_SLABS_MAX, Math.round(height / 0.035)));
+    var pitch = height / n;
+    var w = file.w * FOOTPRINT_FILL;
+    var d = file.d * FOOTPRINT_FILL;
+    var material = new T.MeshStandardMaterial({ color: c.colorKeys[index] || '#94a3b8', roughness: 0.85, flatShading: true, transparent: true, opacity: 1 });
+    var group = new T.Group();
+    group.name = 'agentFlowRubble';
+    var slabs = [];
+    for (var k = 0; k < n; k += 1) {
+      var slab = new T.Mesh(sharedBox(c), material);
+      var angle = index * 2.399 + k * 1.7;
+      slab.scale.set(w, pitch * 0.9, d);
+      slab.visible = false;
+      slab.userData = {
+        y: c.baseY[index] + height - pitch * (k + 0.5),
+        at: Math.sqrt(k / n),
+        dir: { x: Math.cos(angle), z: Math.sin(angle) },
+        spin: (k % 2 ? 1 : -1) * (0.9 + (k % 3) * 0.35)
+      };
+      group.add(slab);
+      slabs.push(slab);
+    }
+    group.position.set(file.x, 0, file.z);
+    c.group.add(group);
+    var dur = Math.max(300, durationMs || 900);
+    c.rubble = c.rubble || {};
+    c.rubble[index] = { group: group, material: material, slabs: slabs, age: 0, dur: dur, fall: Math.max(320, dur * 0.5), spread: Math.max(w, d) * 0.9 + 0.04, floor: c.baseY[index] };
+  }
+
+  function clearRubble(c, index) {
+    var rubble = c.rubble?.[index];
+    if (!rubble) { return; }
+    c.group.remove(rubble.group);
+    try { rubble.material.dispose(); } catch { /* already gone */ }
+    delete c.rubble[index];
+  }
+
+  /** Per-frame: falling slabs. Returns true while any slab still moves. */
+  function tickRubble(c, dt) {
+    var keys = Object.keys(c.rubble || {});
+    keys.forEach(function (key) {
+      var rubble = c.rubble[key];
+      rubble.age += dt;
+      if (c.colorKeys[key]) { rubble.material.color.set(c.colorKeys[key]); }
+      var done = true;
+      rubble.slabs.forEach(function (slab) {
+        var data = slab.userData;
+        var u = (rubble.age - data.at * rubble.dur) / rubble.fall;
+        if (u < 0) { slab.visible = false; done = false; return; }
+        if (u >= 1) { slab.visible = false; return; }
+        done = false;
+        slab.visible = true;
+        var out = easeOutCubic(u) * rubble.spread;
+        var y = Math.max(rubble.floor + 0.004, data.y - 0.32 * u * u);
+        slab.position.set(data.dir.x * out, y, data.dir.z * out);
+        slab.rotation.set(data.dir.z * data.spin * u, 0, -data.dir.x * data.spin * u);
+      });
+      rubble.material.opacity = Math.max(0, 1 - Math.max(0, rubble.age - rubble.dur * 0.6) / (rubble.fall + rubble.dur * 0.4));
+      if (done) { clearRubble(c, Number(key)); }
+    });
+    return keys.length > 0;
   }
 
   function setFoundation(c, index, on) {
@@ -674,6 +781,7 @@
       }
       delete c.heightAnims[index];
       delete c.demolitions[index];
+      clearRubble(c, index);
       c.heights[index] = target;
       writeBuildingMatrix(c, index);
       return true;
@@ -734,12 +842,17 @@
       if (c.scaffolds[index]) { c.scaffolds[index].group.visible = !!visible; }
     },
     scaffoldIndexes: function (c) { return Object.keys(c.scaffolds).map(Number); },
+    /** Buildings whose rubble is still falling (tests, seeks). */
+    rubbleIndexes: function (c) { return Object.keys(c.rubble || {}).map(Number); },
     /** Crumbles a building: it leans, shrinks and sinks to nothing. */
     demolish: function (c, index, durationMs) {
       if (!c.files[index] || c.heights[index] <= 0.0005) { return; }
       if (!state.motion) { cityApi.setBuildingHeight(c, index, 0, false); return; }
-      c.demolitions[index] = { t: 0, lean: (index % 2 ? 1 : -1) * 0.25 };
-      c.heightAnims[index] = { from: c.heights[index], to: 0, t: 0, dur: Math.max(300, durationMs || 900), ease: function (t) { return t * t; }, demolish: true };
+      var dur = Math.max(300, durationMs || 900);
+      // A slight lean only: the slabs breaking off the top carry the collapse.
+      c.demolitions[index] = { t: 0, lean: (index % 2 ? 1 : -1) * 0.08 };
+      startRubble(c, index, dur);
+      c.heightAnims[index] = { from: c.heights[index], to: 0, t: 0, dur: dur, ease: function (t) { return t * t; }, demolish: true };
     },
     /** Raises a new building from its foundation to `height`. */
     raise: function (c, index, height, durationMs) {
@@ -774,10 +887,11 @@
       fading.forEach(function (key) { stepFade(c, Number(key), dt); });
       if (keys.length || fading.length) { markBuildingsDirty(c); }
       tickScaffolds(c, dt);
+      var rubbleMoving = tickRubble(c, dt);
       tickHazards(c, timeMs || 0);
       flushRoofs(c);
       var floorsMoving = tickFloors(c, dt, timeMs || 0);
-      return keys.length > 0 || fading.length > 0 || floorsMoving;
+      return keys.length > 0 || fading.length > 0 || floorsMoving || rubbleMoving;
     },
     /** Pushes pending colour and matrix writes to the GPU. */
     flush: function (c) {
@@ -790,6 +904,7 @@
       markFloorsDirty(c);
     },
     dispose: function (c) {
+      Object.keys(c.rubble || {}).forEach(function (key) { clearRubble(c, Number(key)); });
       c.group.parent?.remove(c.group);
       c.buildingsEl?.parentNode?.removeChild?.(c.buildingsEl);
       disposeTracked(c);
@@ -879,6 +994,10 @@
     var current = cityState.current;
     if (current && !state.toggles.heat && current.kind !== 'execute') {
       current.files.forEach(function (fileIndex) { focus[fileIndex] = current.failed ? 'failed' : current.kind; });
+    }
+    // A file the step deletes is torn down in the "removed" red, not built in orange (#594).
+    if (current && !state.toggles.heat) {
+      (current.deletes || []).forEach(function (fileIndex) { focus[fileIndex] = 'delete'; });
     }
     var unread = state.toggles.blast ? unreadDependentSet(v, cityState) : {};
     var involved = state.toggles.blast ? blastInvolvedSet(v, cityState) : null;
