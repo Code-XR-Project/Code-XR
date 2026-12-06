@@ -15,14 +15,14 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
 
-const { classifyShellCommand, parseApplyPatch, splitShellWords } = out('shellCommandClassifier.js');
+const { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, searchHitsFromText, splitShellWords } = out('shellCommandClassifier.js');
 const { parseClaudeCodeTranscript, encodeClaudeProjectDir, claudeToolKind } = out('claudeCodeTranscript.js');
 const { parseCodexRollout } = out('codexRollout.js');
 const { AcpSessionEventMapper } = out('acpSessionEvents.js');
 const { layoutCity } = out('agentFlowLayout.js');
 const { buildAgentFlowDataset, relativeToRoot } = out('agentFlowBuilder.js');
 const { AgentFlowService, readAnalysisMetrics, readDependencyEdges, openAgentFlowInScenes, registerAgentFlowController } = out('agentFlowService.js');
-const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot, coveredByLive } = out('agentTraceSources.js');
+const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot, coveredByLive, hideAgentTraceSessions, onLiveAgentTraceSourcesChanged } = out('agentTraceSources.js');
 const { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 } = require('../manual/agent-flow/sampleSession.cjs');
 
 const ROOT = '/work/demo';
@@ -43,6 +43,51 @@ test('shell commands are read as the step they really are', () => {
     assert.equal(classifyShellCommand('npm test').kind, 'execute');
     assert.equal(classifyShellCommand('git grep foo').kind, 'search');
     assert.deepEqual(splitShellWords(`echo "a b" 'c'`), ['echo', 'a b', 'c']);
+});
+
+test('a shell search: the pattern is not a path, and its output names the hits (#323)', () => {
+    // Adrián's IDE test: the pattern was taken for a file and the hits were never read.
+    assert.deepEqual(classifyShellCommand('grep -rn "backend\\.utils\\.validation|from" backend'), { kind: 'search', paths: [] });
+    assert.deepEqual(classifyShellCommand('grep -n "x\\.y" src/a.py'), { kind: 'search', paths: ['src/a.py'] });
+    assert.deepEqual(classifyShellCommand('rg -e "a.b" -g "*.ts" src/b.ts'), { kind: 'search', paths: ['src/b.ts'] });
+    const grepOut = ['backend/utils/validation.py:3:from x import y', 'backend/api/routes.py:12:import backend.utils.validation', 'backend/api/routes.py:40:validation()', ''].join('\n');
+    assert.deepEqual(searchHitsFromOutput('grep -rn "backend\\.utils\\.validation" backend', grepOut), ['backend/utils/validation.py', 'backend/api/routes.py']);
+    assert.deepEqual(searchHitsFromOutput('rg -n validation', './a.ts:1:x\r\n./b/c.ts:2:y'), ['a.ts', 'b/c.ts']);
+    assert.deepEqual(searchHitsFromOutput('cd backend && grep -rln validation .', './api/routes.py\n./utils/v.py'), ['backend/api/routes.py', 'backend/utils/v.py']);
+    assert.deepEqual(searchHitsFromOutput('grep -n "x" src/a.py', '12:x = 1\n40:x()'), ['src/a.py'], 'one file: grep prints no filename');
+    assert.deepEqual(searchHitsFromOutput('git grep -n foo', 'src/a.ts:3:foo'), ['src/a.ts']);
+    assert.deepEqual(searchHitsFromOutput('find . -name "*.py"', './a/b.py\n./c.py'), ['a/b.py', 'c.py']);
+    assert.deepEqual(searchHitsFromOutput('grep -rn x C:\\repo', 'C:\\repo\\src\\a.ts:3:x'), ['C:\\repo\\src\\a.ts'], 'Windows paths keep their drive');
+    assert.deepEqual(searchHitsFromOutput('grep -rc x src', 'src/a.ts:3'), [], 'a count names no hit');
+    assert.deepEqual(searchHitsFromOutput('grep -rn x src | wc -l', '3'), [], 'piped into a count');
+    assert.deepEqual(searchHitsFromOutput('grep -rn x src', ''), [], 'nothing matched');
+    assert.deepEqual(searchHitsFromOutput('npm test', 'src/a.ts:3:x'), [], 'not a search');
+});
+
+test('a Bash grep in a Claude Code transcript and a shell rg in Codex carry their hits (#323)', () => {
+    const claude = [
+        claudeLine({ type: 'user', message: { role: 'user', content: 'Where is it used?' } }),
+        claudeLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'grep -rn "backend\\.utils\\.validation" backend' } }] } }),
+        claudeLine({ type: 'user', toolUseResult: { stdout: 'backend/api/routes.py:12:import backend.utils.validation\nbackend/jobs/run.py:4:from backend.utils.validation import x', stderr: '', interrupted: false }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b1', content: '...' }] } }),
+    ].join('\n');
+    const grepContent = [
+        claudeLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'validation', output_mode: 'content', '-n': true } }] } }),
+        claudeLine({ type: 'user', toolUseResult: { mode: 'content', numFiles: 0, filenames: [], content: `${ROOT}/backend/a.py:3:validation\n${ROOT}/backend/b.py:9:validation` }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'g1', content: '...' }] } }),
+    ];
+    const steps = parseClaudeCodeTranscript([claude, ...grepContent].join('\n')).events.filter((e) => e.type === 'step');
+    assert.deepEqual(steps[3].locations, [{ path: `${ROOT}/backend/a.py` }, { path: `${ROOT}/backend/b.py` }], 'Grep in content mode: the lines name the files');
+    assert.equal(steps[0].kind, 'search');
+    assert.equal(steps[0].locations, undefined, 'the pattern is not taken for a file');
+    assert.deepEqual(steps[1].locations, [{ path: 'backend/api/routes.py' }, { path: 'backend/jobs/run.py' }]);
+    const line = (type, payload) => JSON.stringify({ timestamp: '2026-11-28T10:00:00Z', type, payload });
+    const codex = [
+        line('session_meta', { id: 'cx2', cwd: ROOT }),
+        line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Find it' }] }),
+        line('response_item', { type: 'function_call', name: 'shell', call_id: 'r1', arguments: JSON.stringify({ command: ['bash', '-lc', 'rg -n flag src'] }) }),
+        line('response_item', { type: 'function_call_output', call_id: 'r1', output: JSON.stringify({ output: 'src/cli.ts:3:flag\nsrc/flag.ts:1:flag', metadata: { exit_code: 0 } }) }),
+    ].join('\n');
+    const done = parseCodexRollout(codex).events.filter((e) => e.type === 'step' && e.status === 'done');
+    assert.deepEqual(done[0].locations, [{ path: 'src/cli.ts' }, { path: 'src/flag.ts' }]);
 });
 
 test('apply_patch headers name the edited, added and deleted files', () => {
@@ -184,6 +229,52 @@ test('ACP chats of Claude Code draw their sub-agents: the Agent call delegates a
         ['main', 'main', 'Test', null, 1],
         ['agent-1', 'subagent', 'Map the parser', 0, 3],
     ]);
+});
+
+test('a search tool\'s text result is read as the files it matched (#323): grep lines, Grep lists, Windows paths', () => {
+    assert.deepEqual(searchHitsFromText([
+        '```console',
+        'backend/services/reports.py:3:from backend.utils.validation import require_text',
+        'backend/services/reports.py:40:    require_text(name)',
+        'backend/utils/validation.py-12-def require_text(value):',
+        'tests/test_a.py:2',
+        '```',
+    ].join('\n')), ['backend/services/reports.py', 'backend/utils/validation.py', 'tests/test_a.py']);
+    assert.deepEqual(searchHitsFromText('Found 2 files\nC:\\Users\\me\\demo\\backend\\a.py\nC:\\Users\\me\\demo\\web\\app.js\n'), ['C:\\Users\\me\\demo\\backend\\a.py', 'C:\\Users\\me\\demo\\web\\app.js']);
+    assert.deepEqual(searchHitsFromText('No files found'), []);
+    assert.deepEqual(searchHitsFromText('some prose without a path\nhttps://example.com/a.js: nope'), []);
+});
+
+test('ACP searches draw the files they found: a terminal grep and a Grep tool both mark their matches, only files of the city', () => {
+    const mapper = new AcpSessionEventMapper();
+    const all = [];
+    const push = (event, at) => all.push(...mapper.map(event, at));
+    push({ type: 'user', text: 'Find it' }, 1);
+    // A shell grep over a folder: the folder names no file, the output does.
+    push({ type: 'tool', id: 'g1', title: 'grep', toolKind: 'execute', status: 'in_progress', rawInput: JSON.stringify({ command: 'grep -rn "require_text" backend' }) }, 2);
+    push({ type: 'tool', id: 'g1', status: 'completed', content: [{ type: 'text', text: '```console\nbackend/a.py:3:x = require_text(y)\nbackend/b.py:9:require_text(z)\nbackend/notes.txt:1:require_text\n```' }] }, 3);
+    // Claude Code's Grep tool: a `search` card whose result is a list of absolute paths.
+    push({ type: 'tool', id: 'g2', title: 'grep --include="*.py" "backend\\.utils" ', toolKind: 'search', status: 'pending', toolName: 'Grep' }, 4);
+    push({ type: 'tool', id: 'g2', status: 'completed', content: [{ type: 'text', text: `Found 2 files\n${ROOT}/backend/a.py\n${ROOT}/backend/b.py` }] }, 5);
+    const steps = all.filter((event) => event.type === 'step');
+    assert.equal(steps[0].kind, 'search');
+    assert.deepEqual(steps[1].hits, ['backend/a.py', 'backend/b.py', 'backend/notes.txt']);
+    assert.deepEqual(steps[3].hits, [`${ROOT}/backend/a.py`, `${ROOT}/backend/b.py`]);
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session: session(), events: all, baseMetrics: [{ path: 'backend/a.py', loc: 40 }, { path: 'backend/b.py', loc: 20 }], revision: 1 });
+    const pathsOf = (step) => step.files.map((index) => dataset.files[index].path).sort();
+    assert.deepEqual(pathsOf(dataset.steps[0]), ['backend/a.py', 'backend/b.py'], 'notes.txt is not in the city: no building for it');
+    assert.deepEqual(pathsOf(dataset.steps[1]), ['backend/a.py', 'backend/b.py']);
+    assert.equal(dataset.files.length, 2, 'a hit never adds a building');
+});
+
+test('a deleted chat leaves the picker with the transcript Claude Code keeps of it, and the scene is told', () => {
+    let notified = 0;
+    const stop = onLiveAgentTraceSourcesChanged(() => { notified += 1; });
+    hideAgentTraceSessions(['hidden-session-1', null]);
+    hideAgentTraceSessions(['hidden-session-1']);
+    stop();
+    assert.equal(notified, 1, 'hiding the same id again is not a change');
+    assert.equal(coveredByLive('claude-code:hidden-session-1', ['hidden-session-1']), true);
 });
 
 // ---- layout -----------------------------------------------------------------
@@ -516,4 +607,18 @@ test('a host pushes a live chat: it is listed for its folder, followed, and "Wat
     unregister();
     assert.deepEqual(service.listSources(), []);
     service.dispose();
+});
+
+test('a chat started or deleted bumps the entity the scene watches, so its session list refreshes at once', () => {
+    const staticRoot = tmpDir('codexr-af-sources-');
+    const service = new AgentFlowService({ root: ROOT, staticRoot });
+    const seen = [];
+    service.onEntity((entity) => seen.push(entity.sourcesRevision));
+    const source = new PushAgentTraceSource('ide-chat:bump', 'ide-acp', 'Claude Code', 'Bump');
+    const unregister = registerLiveAgentTraceSource(ROOT, source);
+    unregister();
+    service.dispose();
+    registerLiveAgentTraceSource(ROOT, source)();
+    assert.deepEqual(seen, [1, 2], 'registered, then removed; nothing after dispose');
+    fs.rmSync(staticRoot, { recursive: true, force: true });
 });

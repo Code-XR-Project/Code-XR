@@ -259,7 +259,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
     });
 
     // Agent Flow (#319): every chat is a live trace source of the XR scene.
-    const agentFlow = new AgentFlowFeed();
+    const agentFlow = new AgentFlowFeed(Date.now, { hiddenFile: path.join(dir, 'agent-flow-hidden-sessions.json') });
     const usage = options.usage;
     const service: AgentSessionService = new AgentSessionService({
         review: changes,

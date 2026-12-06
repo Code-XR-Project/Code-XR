@@ -20,6 +20,8 @@ export interface MutableStep extends AgentFlowStep {
     deletedPaths: string[];
     /** The lines it wrote or read, paths relative to the root (feeds the floors). */
     lineTouches: AgentTraceLineTouch[];
+    /** Search hits, root-relative; the builder keeps those that are files of the city. */
+    hitPaths: string[];
 }
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
@@ -59,6 +61,16 @@ function resolvePaths(state: FoldState, locations: ReadonlyArray<{ path: string 
         const rel = relativeToRoot(state.root, location.path);
         if (rel === null) { state.outside += 1; continue; }
         if (!out.includes(rel)) { out.push(rel); }
+    }
+    return out;
+}
+
+/** Search hits as root-relative paths; a hit outside the root is not a miss worth a warning. */
+function resolveHits(state: FoldState, hits: readonly string[] | undefined): string[] {
+    const out: string[] = [];
+    for (const hit of hits ?? []) {
+        const rel = relativeToRoot(state.root, hit);
+        if (rel !== null && !out.includes(rel)) { out.push(rel); }
     }
     return out;
 }
@@ -143,6 +155,7 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     // An update that only now names its files (search hits, a diff) adds them.
     appendUnique(existing.paths, resolvePaths(state, event.locations));
     appendUnique(existing.createdPaths, resolvePaths(state, asLocations(event.created)));
+    appendUnique(existing.hitPaths, resolveHits(state, event.hits));
     // A result that states the lines (a patch, a read window) replaces what the call guessed.
     const touches = resolveLineTouches(state, event.lines);
     if (touches.length > 0) {
@@ -180,6 +193,7 @@ function addStep(state: FoldState, event: StepEvent): void {
         createdPaths: resolvePaths(state, asLocations(event.created)),
         deletedPaths: resolvePaths(state, asLocations(event.deleted)),
         lineTouches: resolveLineTouches(state, event.lines),
+        hitPaths: resolveHits(state, event.hits),
     };
     applyStepExtras(step, event, actor);
     if (event.spawns) { step.spawns = linkSpawn(state, event.spawns, actor.index, step.seq); }

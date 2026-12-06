@@ -2,7 +2,7 @@ import { autosizeTextarea } from '../fieldSizing.ts';
 import type { ChatAttachment } from '../../shared/agents.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import {
-    applySessionEvent, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
+    applySessionEvent, configValueLabel, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
     type PlanEntryView, type PromptAttachment, type PromptCommandView, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
 } from '../../shared/agentSession.ts';
 import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
@@ -835,10 +835,15 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     function configSelect(option: ConfigOptionView): HTMLElement {
         const select = el('select', { className: 'af-select', attrs: { 'aria-label': option.name, title: option.name, 'data-option': option.id } });
         select.append(...option.values.map((value) => {
-            const node = el('option', { text: value.name, attrs: { value: value.id, title: value.description ?? '' } });
+            const node = el('option', { text: configValueLabel(value), attrs: { value: value.id, title: value.description ?? '' } });
             node.selected = value.id === option.current;
             return node;
         }));
+        const chosen = option.values.find((value) => value.id === option.current);
+        if (chosen) {
+            // The full name and what it means, also when the picker is too narrow for it.
+            select.title = `${option.name}: ${configValueLabel(chosen)}${chosen.description && !configValueLabel(chosen).includes(chosen.description) ? ` (${chosen.description})` : ''}`;
+        }
         select.addEventListener('change', () => {
             deps.api.setConfigOption(sessionId, option.id, select.value).catch((error: unknown) => deps.onStatus(errorText(error)));
         });

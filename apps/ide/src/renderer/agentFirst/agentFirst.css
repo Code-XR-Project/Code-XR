@@ -259,7 +259,7 @@
 .af-composer-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .af-options { display: contents; }
 .af-spacer { flex: 1; }
-.af-select { max-width: 180px; padding: 0 4px; font-size: var(--fs-sm); }
+.af-select { max-width: 240px; padding: 0 4px; font-size: var(--fs-sm); }
 /* V4: each agent option is a chip that names itself (Model, Effort...), not a bare value. */
 .af-option { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: var(--control-h); padding-left: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--editor); }
 .af-option:focus-within { border-color: var(--accent); }

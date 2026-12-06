@@ -50,7 +50,7 @@ emerald, each sub-agent in its own colour. Check each action while it plays:
 |---|---|
 | Handed a task to a sub-agent (Claude Code's Agent/Task tool) | The main UFO flies to the top of the control tower (front-left corner) and puts on its control outfit (headset and radar dish) with a radar ring round the cab. The hangar beside the tower opens and the sub-agent waits in its bay. On its first step it taxis to its pad, lifts off and works in parallel, joined to the tower by a dashed radio link; when its work ends it flies back, lands and rolls into its bay, and the doors close once nobody is out. See [hangar.md](hangar.md) |
 | Read a file | The worker stands on the roof and sweeps a cyan scanning cone down the facade; the roof stays tinted cyan |
-| Searched (grep, glob, find) | A violet radar ripple on the table, and beacons popping up on the matched buildings |
+| Searched (grep, glob, find) | A violet radar ripple on the table, and beacons popping up on the matched buildings. A `grep -rn` / `rg` / `find` the agent runs in the terminal counts too: its output names the matched files (#457) |
 | Edited a file | Scaffolding and a small crane on the building, orange floors stacking up by the added lines (a red slice drops off for removed lines) |
 | Created a file | A foundation slab and the building rising from the ground inside the scaffold |
 | Deleted a file | The building leans and sinks with a dust puff |

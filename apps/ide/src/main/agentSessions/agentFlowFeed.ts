@@ -9,10 +9,11 @@
  * A chat that works in a worktree (AF12) reports paths under the worktree; they
  * are rewritten onto the project folder, where the analysis has its buildings.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { AcpSessionEventMapper, type AcpSessionEventLike } from '@codexr/core/agent-flow/acpSessionEvents';
 import type { AgentTraceEvent } from '@codexr/core/agent-flow/agentFlowModels';
-import { PushAgentTraceSource, registerLiveAgentTraceSource } from '@codexr/core/agent-flow/agentTraceSources';
+import { hideAgentTraceSessions, PushAgentTraceSource, registerLiveAgentTraceSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { openAgentFlowInScenes } from '@codexr/core/agent-flow/agentFlowService';
 import type { AgentSessionState, PermissionOptionView, SessionEvent, TranscriptItem } from '../../shared/agentSession.ts';
 
@@ -131,9 +132,24 @@ export class AgentFlowFeed {
     private readonly chats = new Map<string, ChatFeed>();
 
     private readonly now: () => number;
+    /** Where the agent sessions of deleted chats are kept, so they stay out of the picker after a restart. */
+    private readonly hiddenFile: string | undefined;
+    private readonly hidden: string[] = [];
 
-    constructor(now: () => number = Date.now) {
+    constructor(now: () => number = Date.now, options: { readonly hiddenFile?: string } = {}) {
         this.now = now;
+        this.hiddenFile = options.hiddenFile;
+        if (this.hiddenFile) {
+            try {
+                const stored: unknown = JSON.parse(fs.readFileSync(this.hiddenFile, 'utf8'));
+                if (Array.isArray(stored)) {
+                    this.hidden.push(...stored.filter((id): id is string => typeof id === 'string' && id.length > 0));
+                }
+            } catch {
+                // No file yet (or unreadable): nothing hidden.
+            }
+            hideAgentTraceSessions(this.hidden);
+        }
     }
 
     /** Called by the session service for every event of every chat. */
@@ -175,8 +191,29 @@ export class AgentFlowFeed {
         return openAgentFlowInScenes(info.root, agentFlowSourceId(info.state.id));
     }
 
-    /** The chat was deleted: its source leaves the scene's picker. */
-    forget(sessionId: string): void {
+    /**
+     * The chat was deleted: its source leaves the scene's picker at once, and so
+     * does the transcript Claude Code keeps of it (`agentSessionId`), which
+     * would otherwise come back as a separate session.
+     */
+    forget(sessionId: string, agentSessionId?: string | null): void {
+        this.release(sessionId);
+        if (agentSessionId) {
+            if (!this.hidden.includes(agentSessionId)) {
+                this.hidden.push(agentSessionId);
+                this.saveHidden();
+            }
+            hideAgentTraceSessions([agentSessionId]);
+        }
+    }
+
+    dispose(): void {
+        for (const id of [...this.chats.keys()]) {
+            this.release(id);
+        }
+    }
+
+    private release(sessionId: string): void {
         const chat = this.chats.get(sessionId);
         if (chat) {
             chat.unregister();
@@ -184,10 +221,17 @@ export class AgentFlowFeed {
         }
     }
 
-    dispose(): void {
-        for (const id of [...this.chats.keys()]) {
-            this.forget(id);
+    private saveHidden(): void {
+        if (!this.hiddenFile) {
+            return;
         }
+        const file = this.hiddenFile;
+        // The newest 500 are plenty; a lost write only means a transcript may come back.
+        const text = `${JSON.stringify(this.hidden.slice(-500))}\n`;
+        void fs.promises.mkdir(path.dirname(file), { recursive: true })
+            .then(() => fs.promises.writeFile(`${file}.tmp`, text, 'utf8'))
+            .then(() => fs.promises.rename(`${file}.tmp`, file))
+            .catch(() => undefined);
     }
 
     private chatFor(info: AgentFlowChatInfo): ChatFeed {
@@ -196,7 +240,7 @@ export class AgentFlowFeed {
             return existing;
         }
         if (existing) {
-            this.forget(info.state.id);
+            this.release(info.state.id);
         }
         const source = new PushAgentTraceSource(agentFlowSourceId(info.state.id), 'ide-acp', info.state.agentName, info.state.title);
         const mapper = new AcpSessionEventMapper();

@@ -636,8 +636,17 @@
             onEnd?.();
           }
         }
-      } else if (state.motion && worker.rest && !worker.docked) {
-        worker.group.position.y = worker.rest.y + WORKER_HOVER + Math.sin(worker.phase * 2.6) * 0.004;
+      } else if (worker.rest && !worker.docked) {
+        // A building opening as an accordion (#412) rises under a hovering
+        // UFO: the UFO climbs with the sky lane so the stack never swallows it.
+        var lane = worker.rest.ground && worker.rest.ground.file >= 0 ? cruiseAltitude(v, worker.actor) : null;
+        if (lane !== null && Math.abs(lane - worker.rest.y) > 0.0005) {
+          worker.rest = Object.assign({}, worker.rest, { y: lane });
+          if (!state.motion) { setWorkerPosition(worker, worker.rest); }
+        }
+        if (state.motion) {
+          worker.group.position.y = worker.rest.y + WORKER_HOVER + Math.sin(worker.phase * 2.6) * 0.004;
+        }
       }
       if (!worker.hop) {
         // Level out once it stops.
@@ -808,28 +817,35 @@
         ring.material.opacity = 0.8 * (1 - k);
       });
     });
-    // Beacons pop up on every match, then fade.
-    step.files.slice(0, 12).forEach(function (fileIndex, order) {
+    // Every match gets a beacon (#457): a tall beam with a bright bulb and a
+    // glowing cap on its roof, so a search reads at a glance from across the
+    // room. They stay lit, softly pulsing, for as long as the search lasts.
+    step.files.slice(0, 24).forEach(function (fileIndex, order) {
       var top = v.city.getBuildingTop(fileIndex);
+      var foot = v.city.getFootprint(fileIndex);
       var beacon = new T.Group();
-      var beam = new T.Mesh(unitBoxGeometry(v), glowMaterial(COLORS.search, 0.85));
-      beam.scale.set(0.006, 0.16, 0.006);
-      beam.position.y = 0.08;
+      var cap = new T.Mesh(unitBoxGeometry(v), glowMaterial(COLORS.search, 0.55));
+      cap.scale.set(foot.w + 0.03, 0.012, foot.d + 0.03);
+      cap.position.y = 0.006;
+      var beam = new T.Mesh(unitBoxGeometry(v), glowMaterial(COLORS.search, 0.9));
+      beam.scale.set(0.014, 0.34, 0.014);
+      beam.position.y = 0.17;
       var bulb = new T.Sprite(new T.SpriteMaterial({ map: glowTexture(v), color: COLORS.search, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
-      bulb.scale.set(0.07, 0.07, 0.07);
-      bulb.position.y = 0.17;
-      beacon.add(beam, bulb);
+      bulb.scale.set(0.13, 0.13, 0.13);
+      bulb.position.y = 0.35;
+      beacon.add(cap, beam, bulb);
       beacon.position.set(top.x, top.y, top.z);
-      var delay = order * 70;
+      var delay = order * 60;
       addProp(v, worker, beacon, function (prop) {
         if (!state.motion) { beacon.scale.set(1, 1, 1); return; }
         var t = Math.max(0, prop.age - delay);
         var rise = easeOutBack(Math.min(1, t / 320));
-        var fade = t > 1800 ? Math.max(0, 1 - (t - 1800) / 700) : 1;
-        beacon.scale.set(1, Math.max(0.01, rise), 1);
-        beam.material.opacity = 0.85 * fade;
-        bulb.material.opacity = fade;
-        beacon.visible = fade > 0.01;
+        var pulse = 0.75 + 0.25 * Math.sin(t / 260);
+        beam.scale.y = 0.34 * Math.max(0.01, rise);
+        beam.position.y = 0.17 * Math.max(0.01, rise);
+        bulb.position.y = 0.35 * Math.max(0.01, rise);
+        bulb.material.opacity = pulse;
+        cap.material.opacity = 0.35 + 0.3 * pulse;
       });
     });
   }

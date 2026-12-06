@@ -565,7 +565,7 @@ test('passive entity contract: a ready entity never fetches nor changes the mode
     assert.equal(stored.revision, 3);
     assert.equal(stored.datasetUrl, '/agent-flow/agent-flow-3.json');
     assert.deepEqual(plain(wired.runtime.__testing.normalizeEntity({ status: 'weird' })), {
-        status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false, message: '',
+        status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false, message: '', sourcesRevision: 0,
     });
 });
 
