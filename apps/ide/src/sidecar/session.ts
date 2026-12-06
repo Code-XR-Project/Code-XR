@@ -61,7 +61,7 @@ function rememberLocale(start: SessionStart, locale: Locale): void {
 export async function runSession(start: SessionStart): Promise<void> {
     const { peer, win, isSmoke } = start;
     // #14 / #534: closing with unsaved editors asks first. Its only caller went with the
-    // Electron window (#491), so the Tauri IDE closed at once and lost the edits (#575).
+    // old desktop shell (#491), so the Tauri IDE closed at once and lost the edits (#575).
     guardWindowClose(win);
     // #485: the terminals this side asked the core for (tasks, programs, agents' commands).
     listenToCoreTerminals(peer);
