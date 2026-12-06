@@ -37,13 +37,21 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.rename, (event, id, title) => service.rename(portOf(event.sender), id, title));
     handle(C.remove, (event, id, options) => service.remove(portOf(event.sender), id, options));
     handle(C.markRead, (event, id) => service.markRead(portOf(event.sender), id));
+    handle(C.listPrompts, (event, id) => service.listPrompts(portOf(event.sender), id));
+    // #538: the query is bounded and the chats read in main; the export's text and path never come from the page.
+    handle(C.searchChats, (event, query) => service.searchChats(portOf(event.sender), query));
+    handle(C.exportMarkdown, (event, id) => runtime.exportMarkdown(event.sender, id));
     handle(C.watchInXr, (event, id) => service.watchInXr(portOf(event.sender), id));
     handle(C.changes, (event, id) => service.changes(portOf(event.sender), id));
     handle(C.changeDiff, (event, id, filePath) => service.changeDiff(portOf(event.sender), id, filePath));
     handle(C.keepChanges, (event, id, paths) => service.keepChanges(portOf(event.sender), id, paths));
     handle(C.undoChanges, (event, id, paths) => service.undoChanges(portOf(event.sender), id, paths));
+    handle(C.keepHunks, (event, id, filePath, hunkIds) => service.keepHunks(portOf(event.sender), id, filePath, hunkIds));
+    handle(C.undoHunks, (event, id, filePath, hunkIds) => service.undoHunks(portOf(event.sender), id, filePath, hunkIds));
     handle(C.previewRestore, (event, id, checkpointId) => service.previewRestore(portOf(event.sender), id, checkpointId));
     handle(C.restoreCheckpoint, (event, id, checkpointId) => service.restoreCheckpoint(portOf(event.sender), id, checkpointId));
+    // #531: the message, the worktree choice and the restore consent are checked in main.
+    handle(C.fork, (event, id, messageId, options) => service.fork(portOf(event.sender), id, messageId, options));
     // AF12: the worktree is looked up from the chat id in main; no path from the page is used.
     handle(C.worktreeAvailability, (event) => service.worktreeAvailability(portOf(event.sender)));
     handle(C.worktreeStatus, (event, id) => service.worktreeStatus(portOf(event.sender), id));
@@ -60,4 +68,6 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.describeInstall, (event, presetId) => service.describeInstall(portOf(event.sender), presetId));
     handle(C.install, (event, presetId) => service.installAgent(portOf(event.sender), presetId, (description) => runtime.confirmInstall(event.sender, description)));
     handle(C.uninstall, (event, presetId) => service.uninstallAgent(portOf(event.sender), presetId, (packageName, version) => runtime.confirmUninstall(event.sender, packageName, version)));
+    // #523: only while the calling window is not focused; the text is bounded there.
+    handle(C.systemNotify, (event, id, notice) => runtime.systemNotify(event.sender, id, notice));
 }

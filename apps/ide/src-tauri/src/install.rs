@@ -87,7 +87,11 @@ pub fn resolve(package_info: &tauri::PackageInfo) -> Layout {
     let layout = layout_from(&source_out, resources.as_deref(), non_empty("CODEXR_IDE_OUT"), non_empty("CODEXR_NODE"));
     match &layout.packaged {
         Some(dir) => eprintln!("[codexr-ide] Installed IDE in {}", dir.display()),
-        None if installed => eprintln!("[codexr-ide] No installed IDE in {}: running from {}", resources.map(|dir| dir.display().to_string()).unwrap_or_default(), layout.out.display()),
+        None if installed => eprintln!(
+            "[codexr-ide] No installed IDE in {}: running from {}",
+            resources.map(|dir| dir.display().to_string()).unwrap_or_default(),
+            layout.out.display()
+        ),
         None => {}
     }
     layout

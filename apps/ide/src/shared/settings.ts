@@ -36,6 +36,8 @@ const MONO = "ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace";
 /** #171: the colour theme. `system` follows the OS, live. */
 /** #456: whether Claude Code chats start on claude.ai (Remote Control). */
 export const CLAUDE_REMOTE_CONTROL_SETTING = 'agents.claude.remoteControl';
+/** #523: system notifications when an agent finishes, fails or needs approval while the window is in the background. */
+export const SYSTEM_NOTIFICATIONS_SETTING = 'agents.systemNotifications';
 
 export const COLOR_THEME_SETTING = 'workbench.colorTheme';
 export const COLOR_THEMES = ['system', 'dark', 'light'] as const;
@@ -48,6 +50,20 @@ export function isColorTheme(value: unknown): value is ColorTheme {
 /** CI9 (#401): auto save, which File > Auto Save and the status bar turn on and off. */
 export const AUTO_SAVE_SETTING = 'files.autoSave';
 export const WORD_WRAP_SETTING = 'editor.wordWrap';
+export const ACCESSIBILITY_SUPPORT_SETTING = 'editor.accessibilitySupport';
+
+export type AccessibilitySupport = 'auto' | 'on' | 'off';
+
+/**
+ * #535 (O32): what editor.accessibilitySupport asks of each surface. Monaco
+ * takes the value as it is (it detects a screen reader on `auto`); xterm.js has
+ * no detection, so its screen-reader mode (a live region that reads the output)
+ * is on only with `on`. Anything unexpected is `auto`.
+ */
+export function accessibilityModes(value: unknown): { readonly monaco: AccessibilitySupport; readonly terminalScreenReader: boolean } {
+    const monaco: AccessibilitySupport = value === 'on' || value === 'off' ? value : 'auto';
+    return { monaco, terminalScreenReader: monaco === 'on' };
+}
 export const MINIMAP_SETTING = 'editor.minimap.enabled';
 
 export const SETTINGS: readonly SettingDefinition[] = [
@@ -72,6 +88,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: 'editor.bracketPairColorization.enabled', category: 'Editor', title: 'Bracket Pair Colorization', description: 'Colour matching brackets by depth.', type: 'boolean', default: true },
     { key: 'editor.cursorBlinking', category: 'Editor', title: 'Cursor Blinking', description: 'How the cursor blinks.', type: 'enum', options: ['blink', 'smooth', 'phase', 'expand', 'solid'], default: 'blink' },
     { key: 'editor.smoothScrolling', category: 'Editor', title: 'Smooth Scrolling', description: 'Animate scrolling in the editor.', type: 'boolean', default: false },
+    // #535 (O32): Monaco's screen-reader optimisations and xterm's screen-reader mode.
+    { key: ACCESSIBILITY_SUPPORT_SETTING, category: 'Editor', title: 'Accessibility Support', description: 'Optimise the editor and the terminal for screen readers. Auto lets the editor detect a screen reader; the terminal turns its screen-reader mode on only with On.', type: 'enum', options: ['auto', 'on', 'off'], optionLabels: ['Auto (detect a screen reader)', 'On', 'Off'], default: 'auto' },
     // #170: saving. A project's .editorconfig wins over the three whitespace settings for the files it covers.
     { key: 'editor.formatOnSave', category: 'Editor', title: 'Format On Save', description: 'Format the file as it is saved, with the formatter its language has. A save never waits on a formatter that fails or hangs.', type: 'boolean', default: false },
     // #172: the Outline section under the explorer, and the breadcrumbs above the editor.
@@ -91,6 +109,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: 'update.checkOnStartup', category: 'Application', title: 'Check For Updates On Start-up', description: 'When the IDE starts, ask GitHub whether a newer Code-XR IDE was released, and offer its page. Off by default: it is a network call. Help > Check for Updates… asks once, whatever this says.', type: 'boolean', default: false, userOnly: true },
     // #456: Claude Code chats on claude.ai (Remote Control at start). Asked once when it is `ask`.
     { key: CLAUDE_REMOTE_CONTROL_SETTING, category: 'Agents', title: 'Continue Claude Code Chats On claude.ai', description: 'Start every Claude Code chat with Remote Control, so you can continue it from claude.ai/code or the Claude mobile app without pressing anything. Ask (the default) asks once, on the first Claude Code chat. The code keeps running on this computer; messages go through Anthropic\'s servers. Needs a claude.ai sign-in. Stop sharing in a chat ends it for that chat.', type: 'enum', options: ['ask', 'always', 'never'], optionLabels: ['Ask once', 'Always', 'Never'], default: 'ask', userOnly: true },
+    { key: SYSTEM_NOTIFICATIONS_SETTING, category: 'Agents', title: 'System Notifications', description: 'When an agent finishes, fails or needs your approval while the IDE window is in the background, show an operating-system notification (clicking it opens the chat). Approvals also flash the taskbar or bounce the Dock. The in-app notification shows either way.', type: 'boolean', default: true, userOnly: true },
     // #175: Git in the editor.
     { key: 'git.blame.inline', category: 'Git', title: 'Inline Blame', description: 'At the end of the cursor line, show who last changed it, when, and the commit\'s summary (from git blame on the editor\'s text).', type: 'boolean', default: true },
     // #176: Run Current File. Empty means the usual name on PATH (python3, or python on Windows; node).

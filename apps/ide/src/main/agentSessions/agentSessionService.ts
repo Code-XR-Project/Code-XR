@@ -17,6 +17,7 @@ import type {
 } from '@agentclientprotocol/sdk';
 import {
     applySessionEvent,
+    changesAgentStep,
     emptySession,
     summarize,
     titleFromPrompt,
@@ -25,17 +26,23 @@ import {
     type AgentView,
     type ChangeDiffView,
     type ChatChanges,
+    type ChatSearchHitView,
+    type ChatSearchResult,
+    MAX_CHAT_SEARCH_HITS,
     type ImportableSession,
     type InstallDescription,
     type LoginTerminal,
     type RemoteControlView,
     type PermissionOptionView,
     type ProjectSessions,
-    type PromptAttachment,
+    type SessionCost,
+    type MessageImageView,
+    type PromptCommandView,
     type SessionEvent,
     type SessionSummary,
     type ToolKind,
     type TurnMetricDeltaView,
+    type TranscriptItem,
     type SessionWorktree,
     type WorktreeAvailabilityView,
     type WorktreeCommitView,
@@ -44,9 +51,10 @@ import {
     type DetectedLocalServer,
     type LocalModelList,
 } from '../../shared/agentSession.ts';
+import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor, type StoredCursor } from '../../shared/sessionFork.ts';
 import { normalizeProjectPath } from '../checkpoints/checkpointStore.ts';
 import { isSameOrInside } from '../trust/trustModel.ts';
-import { AcpConnection, type AcpClientHandlers, type AgentLaunch } from './acpConnection.ts';
+import { AcpConnection, type AcpClientHandlers, type AgentLaunch, type ForkSessionResult } from './acpConnection.ts';
 import {
     attachmentLabel,
     buildPromptBlocks,
@@ -64,6 +72,9 @@ import {
     type ResolvedAttachment,
 } from './acpMapping.ts';
 import { loginProgram, nativeLoginProgram, type AgentCatalog } from './agentCatalog.ts';
+import { checkPromptImage, findContextMentions, fitContextBlocks, isContextMentionKind, isImageThumbnail, MAX_PROMPT_IMAGES, normalizeMentionPath } from '@codexr/core/agent-prompts/contextMentions';
+import type { PromptTemplate } from '@codexr/core/agent-prompts/promptLibrary';
+import { expandLibraryCommand, promptCommandViews, readPromptLibrary, resolveContext, type ContextRequest, type ContextSources, type PlaceholderSnapshots } from './promptContext.ts';
 import {
     commandLine,
     isRemoteControlPrompt,
@@ -77,8 +88,11 @@ import {
     teleportArgs,
     type RemoteControlReply,
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
+import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
+import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
+import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
-import { AgentTerminals } from './agentTerminals.ts';
+import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
 import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '../worktrees/worktreeManager.ts';
 import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
@@ -173,6 +187,16 @@ export interface AgentSessionServiceOptions {
         watch(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }): number;
         forget(sessionId: string): void;
     };
+    /**
+     * #523: the part of a chat's reported cost not recorded yet, in US dollars
+     * (the usage ledger's unit; other currencies show in the chat only).
+     * Absent, reported costs are only shown.
+     */
+    readonly recordCost?: (call: { readonly agent: string; readonly provider: string; readonly model: string; readonly reportedCost: number }) => void;
+    /** #522: the live data behind `@hotspots`, `@metrics:<file>`, `@diff` and the library's placeholders; absent, they say they are unavailable. */
+    readonly contextSources?: ContextSources;
+    /** #528: the prompt library of a project; default `.codexr/prompts/*.md` on disk plus the built-in prompts. */
+    readonly promptLibrary?: (root: string) => Promise<PromptTemplate[]>;
     /** Starts an agent (tests connect to an in-process agent instead). */
     readonly connect?: (launch: AgentLaunch, cwd: string, handlers: AcpClientHandlers) => AcpConnection;
     /** False in the smoke run: no agent process may start. */
@@ -182,6 +206,8 @@ export interface AgentSessionServiceOptions {
     readonly homeDir: string;
     /** The environment of the commands agents run in terminals. */
     readonly terminalEnv: Readonly<Record<string, string>>;
+    /** O22 (#524): where the commands agents run are reported, so the Rust core kills them if this process dies. */
+    readonly agentProcesses?: AgentProcessRegistry;
     readonly platform?: NodeJS.Platform;
     readonly log?: (line: string) => void;
     readonly now?: () => string;
@@ -197,12 +223,24 @@ export interface ChangeReview {
     diff(sessionId: string, root: string, path: string): Promise<{ readonly oldText: string | null; readonly newText: string | null }>;
     keep(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<void>;
     undo(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<unknown>;
+    /** #521: per-hunk Keep/Undo of one file (absent: the review offers per-file decisions only). */
+    keepHunks?(sessionId: string, root: string, path: string, hunkIds: readonly string[]): Promise<void>;
+    undoHunks?(sessionId: string, root: string, path: string, hunkIds: readonly string[]): Promise<void>;
     previewRestore(root: string, checkpointId: string): Promise<string[]>;
     restoreCheckpoint(root: string, checkpointId: string): Promise<string[]>;
     forget?(sessionId: string): Promise<void>;
 }
 
 const MAX_REVIEW_PATHS = 5000;
+const MAX_HUNK_IDS = 5000;
+
+/** #521: hunk ids from the renderer (core/agent-review `hunkId`): a non-empty list of short strings. */
+function hunkIds(value: unknown): readonly string[] {
+    if (!Array.isArray(value) || value.length === 0 || value.length > MAX_HUNK_IDS) {
+        throw new Error('Invalid list of changes.');
+    }
+    return [...new Set(value.map((entry) => requireString(entry, 'change id', 64)))];
+}
 
 /** Paths from the renderer: an array of project-relative paths (normalised), or 'all'. */
 function reviewPaths(value: unknown): readonly string[] | 'all' {
@@ -228,6 +266,27 @@ interface AgentRuntime {
     readonly terminals: AgentTerminals;
 }
 
+/** #522: the renderer's attachments, checked and sorted by what they become. */
+interface ParsedAttachments {
+    readonly resolved: ResolvedAttachment[];
+    readonly labels: string[];
+    readonly contexts: ContextRequest[];
+    readonly images: { readonly mimeType: string; readonly data: string }[];
+    readonly imageViews: MessageImageView[];
+    readonly snapshots: { -readonly [K in keyof PlaceholderSnapshots]: PlaceholderSnapshots[K] };
+}
+
+/** #522/#528: what `prompt` sends and records. */
+interface PreparedMessage {
+    /** What the agent receives (a library command expanded). */
+    readonly text: string;
+    readonly resolved: readonly ResolvedAttachment[];
+    readonly labels: readonly string[];
+    readonly contexts: readonly { readonly label: string; readonly text: string }[];
+    readonly images: readonly { readonly mimeType: string; readonly data: string }[];
+    readonly imageViews: readonly MessageImageView[];
+}
+
 interface Live {
     state: AgentSessionState;
     readonly root: string;
@@ -246,6 +305,28 @@ interface Live {
     readonly permissions: Map<string, PendingPermission>;
     readonly terminalBuffer: Map<string, { output: string; exitCode?: number | null; truncated: boolean }>;
     terminalTimer: ReturnType<typeof setTimeout> | null;
+    /** #531: the session cursors the running agent announced (they die with its process). */
+    cursors: Map<string, StoredCursor>;
+    /** #531: the agent's id of a user message -> the chat's own message id. */
+    readonly agentUserIds: Map<string, string>;
+    /** #531: the agent's user message ids met in a `session/load` replay, in order. */
+    replayUserIds: string[];
+    /** #531: whether the agent forks sessions (null until it started once). */
+    forkWhole: boolean | null;
+    /** #531: sessions forked off this chat's agent, whose updates belong to other chats. */
+    readonly foreignSessions: Set<string>;
+}
+
+/** #531: `session/fork` (unstable) and a way to reopen the fork in its own process (`session/load`). */
+function supportsFork(init: InitializeResponse): boolean {
+    const capabilities = init.agentCapabilities as { readonly loadSession?: unknown; readonly sessionCapabilities?: { readonly fork?: unknown } } | undefined;
+    const fork = capabilities?.sessionCapabilities?.fork;
+    return capabilities?.loadSession === true && !!fork && typeof fork === 'object';
+}
+
+function supportsClose(init: InitializeResponse): boolean {
+    const close = (init.agentCapabilities as { readonly sessionCapabilities?: { readonly close?: unknown } } | undefined)?.sessionCapabilities?.close;
+    return !!close && typeof close === 'object';
 }
 
 const DECISIONS_KEY = 'decisions';
@@ -254,6 +335,8 @@ const MAX_ATTACHMENTS = 50;
 const MAX_EMBEDDED_FILE = 256 * 1024;
 const MAX_READ_FILE = 10 * 1024 * 1024;
 const TERMINAL_FLUSH_MS = 50;
+/** #537: how often the other windows hear which chats' agents moved on (one batched message). */
+const ACTIVITY_BROADCAST_MS = 500;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 /** #297: how often to ask `auth/status` again while the agent answers `unknown`. */
 const AUTH_STATUS_ATTEMPTS = 4;
@@ -325,9 +408,14 @@ export class AgentSessionService {
     private readonly options: AgentSessionServiceOptions;
     private readonly live = new Map<string, Live>();
     private readonly ports = new Map<number, WindowPort>();
+    /** #538: the latest chat search of each window; an older one still reading stops. */
+    private readonly searchGenerations = new Map<number, number>();
     private readonly platform: NodeJS.Platform;
     private readonly now: () => string;
     private sessionsChangedTimer: ReturnType<typeof setTimeout> | null = null;
+    /** #537: chats whose step changed since the last activity broadcast, with the window that owned them then. */
+    private readonly activity = new Map<string, number | null>();
+    private activityTimer: ReturnType<typeof setTimeout> | null = null;
     private stopped = false;
     /** #456: the one pending "continue Claude Code chats on claude.ai?" question. */
     private remoteControlQuestion: Promise<boolean> | null = null;
@@ -1033,19 +1121,13 @@ export class AgentSessionService {
         let worktree: SessionWorktree | null = null;
         let dirty = false;
         if (wantsWorktree) {
-            // AF12: git creates the worktree with no hook of the repository; still, only a trusted folder gets one.
-            if (!this.options.isTrusted(window)) {
-                throw new Error('This folder is in Restricted Mode. Trust it to start a chat in its own worktree.');
-            }
-            const created = await this.worktreeCall(() => createWorktree({ projectRoot: root, storageDir: this.requireWorktreeStorage(), sessionId: id, label: definition.name }));
-            worktree = { branch: created.branch, path: created.path, cwd: created.cwd, baseCommit: created.baseCommit, repoRoot: created.repoRoot };
-            dirty = created.dirty;
+            ({ worktree, dirty } = await this.newWorktree(window, root, id, definition.name));
         }
         const at = this.now();
         const state = emptySession({ id, title: 'New chat', agentRef: ref, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, ...(worktree ? { worktree } : {}) });
         const live = this.track(state, root, window.id);
         if (worktree && dirty) {
-            this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `This chat works on the branch ${worktree.branch}, started from the project's last commit. Your uncommitted changes in the project are not in its worktree.` });
+            this.dirtyWorktreeNotice(live, worktree);
         }
         await this.options.store.saveNow(live.state);
         this.sessionsChanged();
@@ -1054,6 +1136,163 @@ export class AgentSessionService {
             void this.ensureAgent(live, window).catch((error: unknown) => this.reportStartFailure(live, error));
         }
         return live.state;
+    }
+
+    /** AF12: a worktree and branch for a new chat; only a trusted folder gets one. */
+    private async newWorktree(window: WindowPort, root: string, id: string, label: string): Promise<{ worktree: SessionWorktree; dirty: boolean }> {
+        // AF12: git creates the worktree with no hook of the repository; still, only a trusted folder gets one.
+        if (!this.options.isTrusted(window)) {
+            throw new Error('This folder is in Restricted Mode. Trust it to start a chat in its own worktree.');
+        }
+        const created = await this.worktreeCall(() => createWorktree({ projectRoot: root, storageDir: this.requireWorktreeStorage(), sessionId: id, label }));
+        return { worktree: { branch: created.branch, path: created.path, cwd: created.cwd, baseCommit: created.baseCommit, repoRoot: created.repoRoot }, dirty: created.dirty };
+    }
+
+    private dirtyWorktreeNotice(live: Live, worktree: SessionWorktree): void {
+        this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `This chat works on the branch ${worktree.branch}, started from the project's last commit. Your uncommitted changes in the project are not in its worktree.` });
+    }
+
+    /**
+     * #531 (O28): "Fork from here". A new chat of the same project, titled
+     * "<title> (fork)", whose history is this chat's up to the end of
+     * `messageId`'s turn and whose agent session is the agent's own fork of
+     * this one (`session/fork`, at a cursor for an earlier message). Without a
+     * worktree the project's files go back to that point first, which needs the
+     * person's consent (`restore`), asked by the renderer with the list of files.
+     */
+    async fork(window: WindowPort, sessionId: unknown, messageId: unknown, forkOptions?: unknown): Promise<AgentSessionState> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        this.assertContinuable(live, window);
+        const message = requireString(messageId, 'message', 200);
+        const flags = forkOptions && typeof forkOptions === 'object' ? (forkOptions as { worktree?: unknown; restore?: unknown }) : {};
+        const wantsWorktree = flags.worktree === true;
+        if (live.turnActive) {
+            throw new Error('The agent is still working. Stop it or wait for it to finish, then fork.');
+        }
+        const agent = await this.ensureAgent(live, window);
+        if (!supportsFork(agent.init)) {
+            throw new Error(`${live.state.agentName} cannot fork chats.`);
+        }
+        const target = forkTargets(live.state.items, { whole: true, cursors: this.forkCursors(live) }).find((candidate) => candidate.messageId === message);
+        if (!target) {
+            throw new Error(`${live.state.agentName} cannot fork this chat from that message.`);
+        }
+        // The files only go back when the fork shares the project folder with this chat.
+        const restore = !wantsWorktree && !live.state.worktree ? target.restoreCheckpoint : null;
+        if (restore && flags.restore !== true) {
+            throw new Error('Forking from this message puts the project\'s files back as they were then; confirm it first.');
+        }
+        if (restore && !this.options.review) {
+            throw new Error('Checkpoints are not available here.');
+        }
+        const root = live.root;
+        const id = randomUUID();
+        const created = wantsWorktree ? await this.newWorktree(window, root, id, live.state.agentName) : null;
+        const worktree = created?.worktree ?? null;
+        let forked: ForkSessionResult;
+        try {
+            const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(root))) ?? [])];
+            forked = await withTimeout(
+                agent.connection.forkSession(agent.sessionId, worktree?.cwd ?? root, mcpServers, target.cursorId),
+                this.options.startTimeoutMs ?? 60_000,
+                'The agent did not fork the chat in time.',
+            );
+        } catch (error) {
+            if (worktree) {
+                await removeWorktree(this.worktreeInfoOf(id, live.state.agentName, worktree), { deleteBranch: true }).catch(() => undefined);
+            }
+            throw error;
+        }
+        // The fork reopens in its own process; this chat's agent lets go of it.
+        live.foreignSessions.add(forked.sessionId);
+        if (supportsClose(agent.init)) {
+            void agent.connection.closeSession(forked.sessionId).catch(() => undefined);
+        }
+        if (restore && this.options.review) {
+            await this.options.review.restoreCheckpoint(root, restore);
+            await this.refreshChanges(live, this.options.review).catch((error: unknown) => this.options.log?.(`Could not refresh the changes of ${live.state.id}: ${errorMessage(error)}`));
+        }
+        // Checkpoints belong to the folder they were taken in: they stay only when both chats work in the project.
+        const keepCheckpoints = !worktree && !live.state.worktree;
+        const items = live.state.items.slice(0, target.endIndex).map((item): TranscriptItem => {
+            if (item.kind === 'permission' && item.outcome === undefined) {
+                return { ...item, outcome: 'cancelled' };
+            }
+            if (item.kind === 'user' && item.checkpoint && !keepCheckpoints) {
+                const { checkpoint: _dropped, ...rest } = item;
+                return rest;
+            }
+            return item;
+        });
+        const at = this.now();
+        const state: AgentSessionState = {
+            ...emptySession({ id, title: forkTitle(live.state.title), agentRef: live.state.agentRef, agentName: live.state.agentName, workspaceRoot: root, createdAt: at, updatedAt: at, ...(worktree ? { worktree } : {}) }),
+            items,
+            modes: live.state.modes,
+            configOptions: live.state.configOptions,
+            commands: live.state.commands,
+            agentSessionId: forked.sessionId,
+            forkedFrom: { sessionId: live.state.id, title: live.state.title },
+        };
+        const fork = this.track(state, root, window.id);
+        if (worktree && created?.dirty) {
+            this.dirtyWorktreeNotice(fork, worktree);
+        }
+        await this.options.store.saveNow(fork.state);
+        this.sessionsChanged();
+        if (this.options.spawnAllowed && this.options.isTrusted(window)) {
+            void this.ensureAgent(fork, window).catch((error: unknown) => this.reportStartFailure(fork, error));
+        }
+        return fork.state;
+    }
+
+    /** #531: the agent's cursors, matched to the chat's own messages. */
+    private forkCursors(live: Live): ForkCursor[] {
+        return [...live.cursors.values()].map((cursor) => ({
+            id: cursor.id,
+            anchorType: cursor.anchorType,
+            position: cursor.position,
+            itemId: cursor.messageId ? (live.agentUserIds.get(cursor.messageId) ?? null) : null,
+            fork: cursor.fork,
+        }));
+    }
+
+    /** #531: tells the renderer which messages can be forked from now, when that changed. */
+    private refreshForkSupport(live: Live): void {
+        if (live.forkWhole === null) {
+            return;
+        }
+        const messages = forkTargets(live.state.items, { whole: live.forkWhole, cursors: this.forkCursors(live) }).map((target) => target.messageId);
+        const current = live.state.forkable;
+        if (current && current.length === messages.length && current.every((id, index) => id === messages[index])) {
+            return;
+        }
+        this.emit(live, { type: 'fork-support', messages });
+    }
+
+    /** #531: a `cursor_update` of this chat's own session. */
+    private onCursorUpdate(live: Live, sessionId: string, raw: unknown): void {
+        if (live.foreignSessions.has(sessionId)) {
+            return;
+        }
+        const update = parseCursorUpdate(raw);
+        if (!update) {
+            return;
+        }
+        const isNew = !live.cursors.has(update.cursorId);
+        live.cursors = applyCursorUpdate(live.cursors, update);
+        const messageId = update.anchor?.messageId;
+        // Outside a replay the agent names a message the IDE sent: the one of the turn it is in (or just ended).
+        if (isNew && messageId && update.anchor?.type === 'user_message' && !live.replaying && !live.agentUserIds.has(messageId)) {
+            const latest = [...live.state.items].reverse().find((item) => item.kind === 'user');
+            if (latest && ![...live.agentUserIds.values()].includes(latest.id)) {
+                live.agentUserIds.set(messageId, latest.id);
+            }
+        }
+        if (!live.replaying) {
+            this.refreshForkSupport(live);
+        }
     }
 
     async prompt(window: WindowPort, sessionId: unknown, text: unknown, attachments: unknown): Promise<void> {
@@ -1068,25 +1307,28 @@ export class AgentSessionService {
         }
         live.turnActive = true;
         live.cancelRequested = false;
-        let resolved: ResolvedAttachment[];
-        let labels: string[];
+        let message: PreparedMessage;
         try {
-            ({ resolved, labels } = await this.resolveAttachments(this.workRoot(live), attachments));
+            message = await this.prepareMessage(live, text, attachments);
         } catch (error) {
             live.turnActive = false;
             throw error;
         }
+        const { resolved, labels } = message;
         try {
             const checkpoint = await this.hook('beforePrompt', () => this.options.beforePrompt?.(live.state.id, this.workRoot(live))).then((result) => result?.checkpointId ?? null);
             const firstMessage = !live.state.items.some((item) => item.kind === 'user');
-            this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), ...(labels.length ? { attachments: labels } : {}), ...(checkpoint ? { checkpoint } : {}) });
+            this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), ...(labels.length ? { attachments: [...labels] } : {}), ...(checkpoint ? { checkpoint } : {}), ...(message.imageViews.length ? { images: message.imageViews } : {}) });
             if (firstMessage && live.state.title === 'New chat') {
                 this.emit(live, { type: 'title', title: titleFromPrompt(text) });
             }
             this.sessionsChanged();
             const agent = await this.ensureAgent(live, window);
             const embedded = agent.init.agentCapabilities?.promptCapabilities?.embeddedContext === true;
-            const response = await agent.connection.prompt(agent.sessionId, buildPromptBlocks(text, resolved, embedded));
+            if (message.images.length && agent.init.agentCapabilities?.promptCapabilities?.image !== true) {
+                throw new Error(`${live.state.agentName} does not accept images; the message was not sent.`);
+            }
+            const response = await agent.connection.prompt(agent.sessionId, buildPromptBlocks(message.text, resolved, embedded, { contexts: message.contexts, images: message.images }));
             this.flushTerminalOutput(live);
             const turnId = randomUUID();
             this.emit(live, { type: 'turn-end', id: turnId, stopReason: live.cancelRequested ? 'cancelled' : stopReasonOf(response.stopReason), at: this.now() });
@@ -1109,6 +1351,7 @@ export class AgentSessionService {
                 clearTimeout(live.cancelTimer);
                 live.cancelTimer = null;
             }
+            this.refreshForkSupport(live);
             await this.options.store.saveNow(live.state).catch((error: unknown) => this.options.log?.(`Could not save chat ${live.state.id}: ${errorMessage(error)}`));
             this.sessionsChanged();
         }
@@ -1228,6 +1471,65 @@ export class AgentSessionService {
         return { scenes: feed.watch({ state: live.state, root: live.root, workRoot: this.flowRoot(live) }) };
     }
 
+    /** #523: whether `sessionId` is a chat running in this window (a system notification names only its own chats). */
+    ownsChat(window: WindowPort, sessionId: unknown): boolean {
+        return typeof sessionId === 'string' && this.live.get(sessionId)?.ownerId === window.id;
+    }
+
+    /** #528: the chat's project's prompt library, read now (so an edited prompt file shows the next time the list opens). */
+    async listPrompts(window: WindowPort, sessionId: unknown): Promise<PromptCommandView[]> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        return promptCommandViews(await this.loadPromptLibrary(live.root));
+    }
+
+    /**
+     * #538: the chats whose title or transcript holds `query`, over the same
+     * projects as `listProjects`, read one stored chat at a time (an open chat
+     * from memory). A newer search from the same window makes this one stop
+     * at the next chat and resolve `cancelled`; at most `MAX_CHAT_SEARCH_HITS`.
+     */
+    async searchChats(window: WindowPort, query: unknown): Promise<ChatSearchResult> {
+        this.remember(window);
+        const text = typeof query === 'string' ? query.slice(0, MAX_QUERY_LENGTH) : '';
+        const generation = (this.searchGenerations.get(window.id) ?? 0) + 1;
+        this.searchGenerations.set(window.id, generation);
+        const hits: ChatSearchHitView[] = [];
+        if (normalizeQuery(text) === '') {
+            return { query: text, hits, cancelled: false, truncated: false };
+        }
+        const seen = new Set<string>();
+        for await (const stored of this.options.store.states(this.options.rootOf(window))) {
+            if (this.searchGenerations.get(window.id) !== generation || this.stopped) {
+                return { query: text, hits: [], cancelled: true, truncated: false };
+            }
+            if (seen.has(stored.id)) {
+                continue;
+            }
+            seen.add(stored.id);
+            const hit = searchChat(this.live.get(stored.id)?.state ?? stored, text);
+            if (!hit) {
+                continue;
+            }
+            if (hits.length >= MAX_CHAT_SEARCH_HITS) {
+                return { query: text, hits, cancelled: false, truncated: true };
+            }
+            hits.push(hit);
+        }
+        return { query: text, hits, cancelled: false, truncated: false };
+    }
+
+    /** #538: the chat as Markdown, the file name to suggest, and its project folder (where the save dialog starts). */
+    async transcriptMarkdown(window: WindowPort, sessionId: unknown, options: TranscriptMarkdownOptions = {}): Promise<{ readonly text: string; readonly fileName: string; readonly root: string }> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        return { text: renderTranscriptMarkdown(live.state, options), fileName: markdownFileName(live.state.title), root: live.root };
+    }
+
+    private loadPromptLibrary(root: string): Promise<PromptTemplate[]> {
+        return (this.options.promptLibrary ?? readPromptLibrary)(root);
+    }
+
     async markRead(window: WindowPort, sessionId: unknown): Promise<void> {
         this.remember(window);
         const live = await this.open(window, sessionId);
@@ -1261,6 +1563,30 @@ export class AgentSessionService {
     async undoChanges(window: WindowPort, sessionId: unknown, paths: unknown): Promise<ChatChanges> {
         const { live, review } = await this.reviewOf(window, sessionId, true);
         await review.undo(live.state.id, this.workRoot(live), reviewPaths(paths));
+        return this.refreshChanges(live, review);
+    }
+
+    /** #521: keeps some hunks of one file (its base takes them). */
+    async keepHunks(window: WindowPort, sessionId: unknown, filePath: unknown, ids: unknown): Promise<ChatChanges> {
+        const { live, review } = await this.reviewOf(window, sessionId, true);
+        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
+        const chosen = hunkIds(ids);
+        if (!review.keepHunks) {
+            throw new Error('Keeping part of a file is not available here.');
+        }
+        await review.keepHunks(live.state.id, this.workRoot(live), relative, chosen);
+        return this.refreshChanges(live, review);
+    }
+
+    /** #521: undoes some hunks of one file (written to disk). */
+    async undoHunks(window: WindowPort, sessionId: unknown, filePath: unknown, ids: unknown): Promise<ChatChanges> {
+        const { live, review } = await this.reviewOf(window, sessionId, true);
+        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
+        const chosen = hunkIds(ids);
+        if (!review.undoHunks) {
+            throw new Error('Undoing part of a file is not available here.');
+        }
+        await review.undoHunks(live.state.id, this.workRoot(live), relative, chosen);
         return this.refreshChanges(live, review);
     }
 
@@ -1391,6 +1717,12 @@ export class AgentSessionService {
         return { live, worktree };
     }
 
+    /** #531: what worktreeManager needs for a worktree made for a chat that is not tracked yet. */
+    private worktreeInfoOf(sessionId: string, label: string, worktree: SessionWorktree): WorktreeInfo {
+        this.checkWorktreeLocation(worktree);
+        return { sessionId, label, repoRoot: worktree.repoRoot, path: worktree.path, cwd: worktree.cwd, branch: worktree.branch, baseCommit: worktree.baseCommit, createdAt: 0 };
+    }
+
     /** What worktreeManager needs, rebuilt from the chat's stored record (never from the page). */
     private worktreeInfo(live: Live): WorktreeInfo {
         const worktree = live.state.worktree;
@@ -1481,10 +1813,9 @@ export class AgentSessionService {
     /** The app quits: every agent stops and every chat is written. */
     async stopAll(): Promise<void> {
         this.stopped = true;
-        for (const live of this.live.values()) {
-            this.stopAgent(live);
-        }
-        await this.options.store.flush();
+        // O22 (#524): the commands agents ran end with them: their process groups are waited for (SIGKILL after a grace).
+        const stopped = [...this.live.values()].map((live) => this.stopAgent(live));
+        await Promise.all([this.options.store.flush(), ...stopped]);
     }
 
     // ---- Internals ------------------------------------------------------------
@@ -1510,6 +1841,11 @@ export class AgentSessionService {
             permissions: new Map(),
             terminalBuffer: new Map(),
             terminalTimer: null,
+            cursors: new Map(),
+            agentUserIds: new Map(),
+            replayUserIds: [],
+            forkWhole: null,
+            foreignSessions: new Set(),
         };
         this.live.set(state.id, live);
         return live;
@@ -1546,8 +1882,29 @@ export class AgentSessionService {
         }
     }
 
+    /** #523: hands the ledger what a cumulative cost adds to the one this chat reported before. */
+    private recordCost(state: AgentSessionState, cost: SessionCost): void {
+        if (!this.options.recordCost || cost.currency.toUpperCase() !== 'USD') {
+            return;
+        }
+        const previous = state.usage?.cost;
+        const added = newAgentCost(previous && previous.currency.toUpperCase() === 'USD' ? previous.amount : undefined, cost.amount);
+        if (added <= 0) {
+            return;
+        }
+        const model = state.configOptions.find((option) => option.category === 'model' || option.id === 'model');
+        try {
+            this.options.recordCost({ agent: state.agentName, provider: state.agentName, model: model?.current ?? state.agentRef, reportedCost: added });
+        } catch (error) {
+            this.options.log?.(`Could not record the cost of ${state.id}: ${errorMessage(error)}`);
+        }
+    }
+
     private emit(live: Live, event: SessionEvent): void {
         const updatedAt = this.now();
+        if (event.type === 'usage' && event.cost) {
+            this.recordCost(live.state, event.cost);
+        }
         live.state = applySessionEvent(live.state, event, updatedAt);
         const port = live.ownerId === null ? undefined : this.ports.get(live.ownerId);
         if (port && !port.isDestroyed()) {
@@ -1556,6 +1913,9 @@ export class AgentSessionService {
         this.options.store.save(live.state);
         if (event.type === 'title' || event.type === 'status' || event.type === 'permission' || event.type === 'pending-changes') {
             this.sessionsChanged();
+        }
+        if (changesAgentStep(event.type)) {
+            this.activityChanged(live.state.id, live.ownerId);
         }
         this.feedAgentFlow(live, event);
         if (event.type === 'commands' || event.type === 'notice' || event.type === 'turn-end') {
@@ -1603,6 +1963,31 @@ export class AgentSessionService {
         this.sessionsChangedTimer.unref?.();
     }
 
+    /** #537: the other windows' agent boards hear of the chat's new step, batched every ACTIVITY_BROADCAST_MS. */
+    private activityChanged(sessionId: string, ownerId: number | null): void {
+        this.activity.set(sessionId, ownerId);
+        if (this.activityTimer) {
+            return;
+        }
+        this.activityTimer = setTimeout(() => {
+            this.activityTimer = null;
+            const pending = [...this.activity];
+            this.activity.clear();
+            for (const [id, port] of this.ports) {
+                if (port.isDestroyed()) {
+                    this.ports.delete(id);
+                    continue;
+                }
+                // The owner already applied the events themselves.
+                const sessionIds = pending.filter(([, owner]) => owner !== id).map(([sessionId]) => sessionId);
+                if (sessionIds.length > 0) {
+                    port.send({ kind: 'sessions-activity', sessionIds });
+                }
+            }
+        }, ACTIVITY_BROADCAST_MS);
+        this.activityTimer.unref?.();
+    }
+
     private ensureAgent(live: Live, window: WindowPort): Promise<AgentRuntime> {
         if (live.agent && !live.agent.connection.isClosed) {
             return Promise.resolve(live.agent);
@@ -1644,13 +2029,20 @@ export class AgentSessionService {
             root: workRoot,
             env: this.options.terminalEnv,
             isInside: (root, candidate) => isSameOrInside(root, candidate, this.platform),
+            ...(this.options.agentProcesses ? { processes: this.options.agentProcesses } : {}),
             events: { onOutput: (terminalId, chunk, exitCode, truncated) => this.queueTerminalOutput(live, terminalId, chunk, exitCode, truncated) },
         });
+        // #531: cursors belong to one agent process.
+        live.cursors = new Map();
+        live.agentUserIds.clear();
+        live.replayUserIds = [];
         const connection = this.connectAgent(resolution.launch, workRoot, this.handlersFor(live, terminals));
         connection.onClose((error) => {
-            terminals.disposeAll();
+            void terminals.disposeAll();
             if (live.agent?.connection === connection) {
                 live.agent = null;
+                live.cursors = new Map();
+                this.refreshForkSupport(live);
                 this.cancelPermissions(live);
                 live.remoteUser = null;
                 this.endRemoteControl(live);
@@ -1710,6 +2102,10 @@ export class AgentSessionService {
             }
             const runtime: AgentRuntime = { connection, sessionId, init, terminals };
             live.agent = runtime;
+            // #522: the composer offers images only to an agent that accepts them.
+            this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true });
+            live.forkWhole = supportsFork(init);
+            this.refreshForkSupport(live);
             return runtime;
         } catch (error) {
             connection.close();
@@ -1731,7 +2127,13 @@ export class AgentSessionService {
     private handlersFor(live: Live, terminals: AgentTerminals): AcpClientHandlers {
         const ctx: MappingContext = { newId: () => randomUUID(), terminal: (id) => terminals.snapshot(id) };
         return {
-            onUpdate: (_sessionId, update) => this.onUpdate(live, update, ctx),
+            onUpdate: (sessionId, update) => {
+                // #531: a session forked off this agent is another chat's.
+                if (!live.foreignSessions.has(sessionId)) {
+                    this.onUpdate(live, update, ctx);
+                }
+            },
+            onCursorUpdate: (sessionId, update) => this.onCursorUpdate(live, sessionId, update),
             requestPermission: (params, signal) => this.onPermission(live, params, signal, ctx),
             readTextFile: (params) => this.onReadText(live, params),
             writeTextFile: (params) => this.onWriteText(live, params),
@@ -1744,7 +2146,7 @@ export class AgentSessionService {
             killTerminal: (params) => terminals.kill(params.terminalId),
             releaseTerminal: (params) => {
                 this.flushTerminalOutput(live);
-                terminals.release(params.terminalId);
+                void terminals.release(params.terminalId);
             },
         };
     }
@@ -1761,6 +2163,17 @@ export class AgentSessionService {
             }
             if (!['available_commands_update', 'current_mode_update', 'config_option_update', 'usage_update'].includes(update.sessionUpdate)) {
                 this.flushImportedUser(live);
+            }
+        }
+        if (live.replaying && update.sessionUpdate === 'user_message_chunk') {
+            // #531: the replay names the person's messages in order: the k-th one the agent names is the chat's k-th.
+            const agentId = (update as { messageId?: unknown }).messageId;
+            if (typeof agentId === 'string' && agentId && !live.replayUserIds.includes(agentId)) {
+                live.replayUserIds.push(agentId);
+                const ours = live.state.items.filter((item) => item.kind === 'user')[live.replayUserIds.length - 1];
+                if (ours) {
+                    live.agentUserIds.set(agentId, ours.id);
+                }
             }
         }
         if (live.replaying && !['available_commands_update', 'current_mode_update', 'config_option_update', 'usage_update'].includes(update.sessionUpdate)) {
@@ -1901,35 +2314,117 @@ export class AgentSessionService {
         await this.options.writeText(file, params.content);
     }
 
-    private async resolveAttachments(root: string, input: unknown): Promise<{ resolved: ResolvedAttachment[]; labels: string[] }> {
+    /**
+     * The message as the agent gets it (#522, #528): files and selections
+     * resolved inside the folder, context mentions (chips, and any typed in the
+     * text) resolved and capped, images checked, and a library command
+     * expanded with live values. The person's own text is what the transcript keeps.
+     */
+    private async prepareMessage(live: Live, text: string, input: unknown): Promise<PreparedMessage> {
+        const workRoot = this.workRoot(live);
+        const parsed = await this.resolveAttachments(workRoot, input);
+        if (parsed.images.length && live.state.promptImages === false) {
+            throw new Error(`${live.state.agentName} does not accept images.`);
+        }
+        const roots = { root: live.root, workRoot };
+        const requests = [...parsed.contexts];
+        const labels = [...parsed.labels];
+        for (const mention of findContextMentions(text)) {
+            const request: ContextRequest = mention.kind === 'metrics' ? { context: 'metrics', path: mention.argument ?? '' } : { context: mention.kind };
+            if (!requests.some((existing) => existing.context === request.context && (existing.path ?? '') === (request.path ?? ''))) {
+                requests.push(request);
+            }
+        }
+        const entries = await Promise.all(requests.map((request) => resolveContext(request, roots, this.options.contextSources)));
+        for (const entry of entries) {
+            if (!labels.includes(entry.label)) {
+                labels.push(entry.label);
+            }
+        }
+        let outgoing = text;
+        if (text.trimStart().startsWith('/')) {
+            const prompts = await this.loadPromptLibrary(live.root).catch((): PromptTemplate[] => []);
+            const expanded = await expandLibraryCommand(text, prompts, live.state.commands.map((command) => command.name), roots, this.options.contextSources, parsed.snapshots);
+            outgoing = expanded.text;
+        }
+        return { text: outgoing, resolved: parsed.resolved, labels, contexts: fitContextBlocks(entries), images: parsed.images, imageViews: parsed.imageViews };
+    }
+
+    private async resolveAttachments(root: string, input: unknown): Promise<ParsedAttachments> {
+        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {} };
         if (input === undefined || input === null) {
-            return { resolved: [], labels: [] };
+            return parsed;
         }
         if (!Array.isArray(input) || input.length > MAX_ATTACHMENTS) {
             throw new Error(`At most ${MAX_ATTACHMENTS} attachments.`);
         }
-        const resolved: ResolvedAttachment[] = [];
-        const labels: string[] = [];
+        const { resolved, labels, contexts, images, imageViews, snapshots } = parsed;
         for (const raw of input as unknown[]) {
-            const attachment = raw as Partial<PromptAttachment> | null;
-            if (!attachment || (attachment.kind !== 'file' && attachment.kind !== 'selection') || typeof attachment.path !== 'string' || !attachment.path || attachment.path.length > 4096) {
+            const attachment = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
+            if (attachment?.['kind'] === 'image') {
+                const problem = checkPromptImage(attachment['mimeType'], attachment['data']);
+                if (problem) {
+                    throw new Error(problem === 'size' ? 'An image is larger than 5 MB.' : problem === 'type' ? 'Only PNG, JPEG, WebP and GIF images can be sent.' : 'Invalid image.');
+                }
+                if (images.length >= MAX_PROMPT_IMAGES) {
+                    throw new Error(`At most ${MAX_PROMPT_IMAGES} images per message.`);
+                }
+                images.push({ mimeType: attachment['mimeType'] as string, data: attachment['data'] as string });
+                const rawName = attachment['name'];
+                const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim().slice(0, 200) : `image ${images.length}`;
+                const thumbnail = attachment['thumbnail'];
+                imageViews.push({ name, ...(isImageThumbnail(thumbnail) ? { thumbnail } : {}) });
+                continue;
+            }
+            if (attachment?.['kind'] === 'context') {
+                const context = attachment['context'];
+                const snapshot = attachment['text'];
+                if (!isContextMentionKind(context) || (snapshot !== undefined && (typeof snapshot !== 'string' || snapshot.length > MAX_PROMPT_LENGTH))) {
+                    throw new Error('Invalid context attachment.');
+                }
+                if (attachment['inline'] === true) {
+                    if (context === 'problems' && typeof snapshot === 'string') {
+                        snapshots.problems = snapshot;
+                    }
+                    continue;
+                }
+                if (context === 'metrics') {
+                    const file = typeof attachment['path'] === 'string' ? normalizeMentionPath(attachment['path']) : '';
+                    if (!file || file.length > 4096 || file.split('/').includes('..')) {
+                        throw new Error('Invalid context attachment.');
+                    }
+                    contexts.push({ context, path: file });
+                } else {
+                    contexts.push({ context, ...(typeof snapshot === 'string' ? { text: snapshot } : {}) });
+                }
+                continue;
+            }
+            const kind = attachment?.['kind'];
+            const relative = attachment?.['path'];
+            if (!attachment || (kind !== 'file' && kind !== 'selection') || typeof relative !== 'string' || !relative || relative.length > 4096) {
                 throw new Error('Invalid attachment.');
             }
             const api = this.platform === 'win32' ? path.win32 : path.posix;
-            const absolutePath = api.resolve(root, attachment.path);
+            const absolutePath = api.resolve(root, relative);
             if (!isSameOrInside(root, absolutePath, this.platform)) {
-                throw new Error(`${attachment.path} is outside the project folder.`);
+                throw new Error(`${relative} is outside the project folder.`);
             }
             const lineOf = (value: unknown): number | undefined => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined);
-            const startLine = lineOf(attachment.startLine);
-            const endLine = lineOf(attachment.endLine);
-            const label = attachmentLabel({ kind: attachment.kind, path: attachment.path, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) });
-            labels.push(label);
-            if (attachment.kind === 'selection') {
-                if (typeof attachment.text !== 'string' || attachment.text.length > MAX_PROMPT_LENGTH) {
+            const startLine = lineOf(attachment['startLine']);
+            const endLine = lineOf(attachment['endLine']);
+            const inline = attachment['inline'] === true;
+            if (kind === 'selection') {
+                const selected = attachment['text'];
+                if (typeof selected !== 'string' || selected.length > MAX_PROMPT_LENGTH) {
                     throw new Error('A selection needs its text.');
                 }
-                resolved.push({ kind: 'selection', absolutePath, relativePath: attachment.path, text: attachment.text, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) });
+                if (inline) {
+                    const lines = startLine !== undefined ? ` (lines ${startLine}-${endLine ?? startLine})` : '';
+                    snapshots.selection = `${relative}${lines}:\n\`\`\`\n${selected}\n\`\`\``;
+                    continue;
+                }
+                labels.push(attachmentLabel({ kind, path: relative, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) }));
+                resolved.push({ kind: 'selection', absolutePath, relativePath: relative, text: selected, ...(startLine !== undefined ? { startLine } : {}), ...(endLine !== undefined ? { endLine } : {}) });
                 continue;
             }
             let text: string | null = null;
@@ -1937,9 +2432,14 @@ export class AgentSessionService {
             if (stat?.isFile() && stat.size <= MAX_EMBEDDED_FILE) {
                 text = await this.options.readText(absolutePath).catch(() => null);
             }
-            resolved.push({ kind: 'file', absolutePath, relativePath: attachment.path, text });
+            if (inline) {
+                snapshots.file = text === null ? `${relative} (could not be read, or larger than 256 KB)` : `${relative}:\n\`\`\`\n${text}\n\`\`\``;
+                continue;
+            }
+            labels.push(attachmentLabel({ kind, path: relative }));
+            resolved.push({ kind: 'file', absolutePath, relativePath: relative, text });
         }
-        return { resolved, labels };
+        return parsed;
     }
 
     private queueTerminalOutput(live: Live, terminalId: string, chunk: string, exitCode: number | null | undefined, truncated: boolean): void {
@@ -2045,7 +2545,8 @@ export class AgentSessionService {
         }
     }
 
-    private stopAgent(live: Live): void {
+    /** Stops the chat's agent; resolves once the commands it ran are gone. */
+    private stopAgent(live: Live): Promise<void> {
         this.cancelPermissions(live);
         const agent = live.agent;
         live.agent = null;
@@ -2054,12 +2555,13 @@ export class AgentSessionService {
             this.endRemoteControl(live);
         }
         agent?.connection.close();
-        agent?.terminals.disposeAll();
+        const commands = agent?.terminals.disposeAll() ?? Promise.resolve();
         if (live.terminalTimer) {
             clearTimeout(live.terminalTimer);
             live.terminalTimer = null;
         }
         live.terminalBuffer.clear();
+        return commands;
     }
 }
 

@@ -137,6 +137,72 @@ function withoutMonacoLspClient() {
     };
 }
 
+/**
+ * #518: Monaco's entry (`monaco-editor` → esm/vs/index.js) imports every editor
+ * contribution for its side effect, and so does esm/vs/internal/common/workers.js,
+ * which the CSS, HTML, JSON and TypeScript modes load: both are stripped (strip
+ * only the entry and the modes bring all of it back in a chunk of their own).
+ * These the IDE never uses: no inline
+ * completion provider is registered anywhere (renderer or extension host), the
+ * GPU renderer, middle-click scrolling, placeholder text, section headers and the
+ * floating menu are off by default and never turned on, and the standalone
+ * actions (Inspect Tokens, the high-contrast toggle, the iPad keyboard button,
+ * in-place replace, the long-lines and line-terminator prompts, the inline
+ * progress bar) are not reachable from the IDE. JavaScriptCore parses the whole
+ * chunk on every launch with no code cache, so they are dropped from the entry.
+ * A module another contribution imports still comes in through that import (part
+ * of the inline-completion model does, through suggest and hover): only the
+ * side-effect line goes. The colour picker stays (CSS files use it).
+ */
+export const MONACO_CONTRIBUTION_HOSTS = /monaco-editor[\\/]esm[\\/]vs[\\/](?:index|internal[\\/]common[\\/]workers)\.js$/;
+/** Paths under monaco-editor/esm/vs/. */
+export const MONACO_UNUSED_CONTRIBUTIONS = [
+    'editor/contrib/floatingMenu/browser/floatingMenu.contribution.js',
+    'editor/contrib/gpu/browser/gpuActions.js',
+    'editor/contrib/inlineCompletions/browser/inlineCompletions.contribution.js',
+    'editor/contrib/inlineProgress/browser/inlineProgress.js',
+    'editor/contrib/inPlaceReplace/browser/inPlaceReplace.js',
+    'editor/standalone/browser/inspectTokens/inspectTokens.js',
+    'editor/standalone/browser/iPadShowKeyboard/iPadShowKeyboard.js',
+    'editor/contrib/longLinesHelper/browser/longLinesHelper.js',
+    'editor/contrib/middleScroll/browser/middleScroll.contribution.js',
+    'editor/contrib/placeholderText/browser/placeholderText.contribution.js',
+    'editor/contrib/sectionHeaders/browser/sectionHeaders.js',
+    'editor/standalone/browser/toggleHighContrast/toggleHighContrast.js',
+    'editor/contrib/unusualLineTerminators/browser/unusualLineTerminators.js',
+];
+
+/**
+ * Drops the side-effect imports of MONACO_UNUSED_CONTRIBUTIONS from one of the
+ * MONACO_CONTRIBUTION_HOSTS (`import './editor/…';` in index.js,
+ * `import '../../editor/…';` in internal/common/workers.js). Throws when one is
+ * missing, so a Monaco upgrade that renames a contribution fails the build
+ * instead of quietly shipping it again.
+ * @param {string} code @param {string} [file] named in the error
+ */
+export function stripUnusedMonacoContributions(code, file = 'monaco-editor') {
+    let stripped = code;
+    for (const contribution of MONACO_UNUSED_CONTRIBUTIONS) {
+        const line = [`import './${contribution}';`, `import '../../${contribution}';`].find((candidate) => stripped.includes(candidate));
+        if (!line) {
+            throw new Error(`${file} no longer imports ${contribution}: update MONACO_UNUSED_CONTRIBUTIONS (scripts/viteConfigs.mjs).`);
+        }
+        stripped = stripped.replace(line, '');
+    }
+    return stripped;
+}
+
+function withoutUnusedMonacoContributions() {
+    return {
+        name: 'codexr-without-unused-monaco-contributions',
+        enforce: 'pre',
+        transform(code, id) {
+            const file = id.split('?')[0];
+            return MONACO_CONTRIBUTION_HOSTS.test(file) ? { code: stripUnusedMonacoContributions(code, file), map: null } : null;
+        },
+    };
+}
+
 /** @param {{ dev?: boolean }} [opts] */
 export function rendererConfig(opts = {}) {
     return {
@@ -151,7 +217,7 @@ export function rendererConfig(opts = {}) {
             target: RENDERER_TARGETS,
             sourcemap: false,
         },
-        plugins: [withoutMonacoLspClient()],
+        plugins: [withoutMonacoLspClient(), withoutUnusedMonacoContributions()],
         // #173/#178: the pure, dependency-free metric logic of the core is
         // shared with the VS Code extension; the rest of the core stays in the sidecar.
         resolve: { alias: [
@@ -162,6 +228,14 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/xr\//, replacement: `${CORE_SRC}/xr/` },
             // #398: the analysable file extensions (a dependency-free table), for the analysis menus.
             { find: /^@codexr\/core\/analysis\/languages\//, replacement: `${CORE_SRC}/analysis/languages/` },
+            // #514: the "Ask agent" prompt templates (pure, type-only imports of core/metrics).
+            { find: /^@codexr\/core\/agent-prompts\//, replacement: `${CORE_SRC}/agent-prompts/` },
+            // #521: per-hunk review and the review-comment prompt (pure, no imports).
+            { find: /^@codexr\/core\/agent-review\//, replacement: `${CORE_SRC}/agent-review/` },
+            // #530: the agent board's columns, card order, latest step and arrow keys (pure, no imports).
+            { find: /^@codexr\/core\/agent-board\//, replacement: `${CORE_SRC}/agent-board/` },
+            // #538: chat search matching and highlights (pure, no imports).
+            { find: /^@codexr\/core\/agent-transcript\//, replacement: `${CORE_SRC}/agent-transcript/` },
         ] },
     };
 }

@@ -3,17 +3,30 @@ import type { ChatAttachment } from '../../shared/agents.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import {
     applySessionEvent, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
-    type PlanEntryView, type PromptAttachment, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
+    type PlanEntryView, type PromptAttachment, type PromptCommandView, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
 } from '../../shared/agentSession.ts';
-import { metricDeltaFileLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
+import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
+import { renderRegressionChip } from './regressionChip.ts';
+import type { MetricThresholds } from '../../shared/problems.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
 import { createAttachmentBar, type AttachmentSources } from '../agents/chatAttachments.ts';
 import { el, icon } from '../dom.ts';
+import { showContextMenu } from '../contextMenu.ts';
+import { getLocale, t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import { formatAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { createWorktreeBar } from './worktreeBar.ts';
 import { branchLabel, branchTitle } from './worktreeModel.ts';
 import {
-    changeCounts, composerAction, diffLinesForCard, displayPath, formatTokens, lastUserIndex, slashSuggestions, TOOL_ICONS, toolStatusLabel, turnChanges,
+    changeCounts, chatAnnouncement, chatPhase, composerAction, diffLinesForCard, displayPath, escapeIntent, ESCAPE_STOP_WINDOW_MS, formatTokens, lastUserIndex,
+    imageRejection, mergeSlashCommands, promptAttachmentsFor, slashSuggestions, starterPrompts, thumbnailSize, TOOL_ICONS, toolStatusLabel, turnChanges,
+    type ComposerSnapshots, type SlashSuggestion,
 } from './chatModel.ts';
+import { MAX_IMAGE_THUMBNAIL_CHARS } from '@codexr/core/agent-prompts/contextMentions';
+import { canOfferFork, forkRestoreCheckpoint } from '../../shared/sessionFork.ts';
+import { openForkPanel } from './forkPanel.ts';
+import { turnHighlightFiles } from './turnHighlightModel.ts';
+import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
+import { SCENE_HIGHLIGHT_BLOCK_KEYS } from '../../shared/sceneHighlight.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -44,10 +57,18 @@ export interface ChatViewDeps {
     previewRestore?(state: AgentSessionState, checkpointId: string): Promise<readonly string[]>;
     /** AF5: opens the review of the chat's pending changes. */
     openChanges?(state: AgentSessionState): void;
+    /** #531: forks the chat from one of the person's messages and opens the new chat (no action without it). */
+    forkChat?(state: AgentSessionState, messageId: string, options: { readonly worktree: boolean; readonly restore: boolean }): Promise<void>;
     /** AF9: lets the analysis add its line under a finished turn. */
     decorateTurn?(state: AgentSessionState, turnStart: number, footer: HTMLElement): void;
+    /** #527: the Problems limits, for the regression chip under a turn (no chip without them). */
+    metricThresholds?(): MetricThresholds | null;
     /** #431: runs a program in a terminal of its own in the panel (`TerminalPanel.runTask`), for Continue in terminal. */
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
+    /** #538: "Export chat as Markdown" in the header's More actions menu (no menu without it). */
+    exportMarkdown?(state: AgentSessionState): void;
+    /** #541 (O38): "Show in scene" under a finished turn that edited files (no button without it). */
+    readonly sceneHighlight?: TurnSceneHighlight;
 }
 
 export interface ChatView {
@@ -57,8 +78,9 @@ export interface ChatView {
     /** Feeds a message from the main process; ignored when it is for another session. */
     handle(message: AgentSessionMessage): void;
     focus(): void;
-    /** Puts text in the composer (for "Ask about this selection" and the like). */
+    /** Puts text in the composer without sending it (for "Ask about this selection", the starter prompts and the like). */
     insert(text: string): void;
+    /** Loads the chat again; a failure shows in the chat (with Retry) instead of rejecting. */
     reload(): Promise<void>;
     dispose(): void;
 }
@@ -68,13 +90,39 @@ const ICONS = {
     stop: 'M7 7h10v10H7z',
     changes: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6',
     restore: 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5',
+    fork: 'M7 3v6a4 4 0 0 0 4 4h2a4 4 0 0 1 4 4v4M17 3v6M7 21v-8M5 5l2-2 2 2M15 5l2-2 2 2',
     copy: 'M8 8h11v12H8zM5 16V4h11',
     chevron: 'M9 6l6 6-6 6',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 4-4 5-12 6',
     flow: 'M3 19h18M6 19v-5M10 19V9M14 19v-7M18 19V6M6 14l4-5 4 3 4-6',
+    scene: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
+    clear: 'M6 6l12 12M18 6L6 18',
     remote: 'M4 6h16v10H4zM9 20h6M12 16v4',
     terminal: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
+    down: 'M12 5v14M6 13l6 6 6-6',
+    more: 'M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z',
 } as const;
+
+/** Makes each chat's slash popup id unique: several chats can be open at once. */
+let slashPopupCount = 0;
+
+/**
+ * #511: a header button. Below ~640px of chat width (a container query in
+ * agentFirst.css) only its icon shows, so it always carries its label as
+ * `aria-label`, and a `title` for the pointer.
+ */
+function headerButton(path: string, label: string, title: string, attrs: Record<string, string>, quiet = true): HTMLButtonElement {
+    return el('button', { className: quiet ? 'af-header-button is-quiet' : 'af-header-button', attrs: { type: 'button', 'aria-label': label, title, ...attrs } }, [
+        icon(path),
+        el('span', { className: 'af-header-label', text: label }),
+    ]);
+}
+
+function setHeaderLabel(button: HTMLButtonElement, label: string, title: string): void {
+    button.setAttribute('aria-label', label);
+    button.title = title;
+    button.lastElementChild!.textContent = label;
+}
 
 export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView {
     let state: AgentSessionState | null = null;
@@ -82,12 +130,19 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const queue: { text: string; attachments: PromptAttachment[] }[] = [];
     const rendered = new Map<string, { item: TranscriptItem; node: HTMLElement }>();
     let frame = 0;
+    /** #510: why the last load failed, while nothing is loaded. */
+    let loadError: string | null = null;
+    /** #510: the items drawn last, to tell new output from a plain re-render (null right after a load). */
+    let drawnItems: readonly TranscriptItem[] | null = null;
+    /** #510: when the first Esc of a double Esc was pressed, or null. */
+    let escapeArmedAt: number | null = null;
+    let escapeTimer = 0;
 
     // ---- Header ------------------------------------------------------------
-    const title = el('h2', { className: 'af-chat-title', text: 'Chat' });
+    const title = el('h2', { className: 'af-chat-title', text: t('chat.title') });
     const agentLabel = el('span', { className: 'af-chat-agent muted' });
     const statusPill = el('span', { className: 'af-status-pill', attrs: { 'data-testid': 'af-chat-status' } });
-    const changesButton = el('button', { className: 'af-header-button', attrs: { type: 'button', hidden: '', 'data-testid': 'af-chat-changes' } }, [icon(ICONS.changes), el('span', { text: 'Changes' })]);
+    const changesButton = headerButton(ICONS.changes, t('chat.changes'), t('chat.changes'), { hidden: '', 'data-testid': 'af-chat-changes' }, false);
     changesButton.addEventListener('click', () => {
         if (state) {
             deps.openChanges?.(state);
@@ -97,20 +152,18 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     // AF12: the branch of a chat that runs in its own worktree, and its Worktree bar.
     const branchBadge = el('span', { className: 'af-badge af-branch', attrs: { hidden: '', 'data-testid': 'af-chat-branch' } });
     const worktreeBar = createWorktreeBar(sessionId, { api: deps.api, onStatus: deps.onStatus });
-    const worktreeButton = el('button', { className: 'af-header-button is-quiet', attrs: { type: 'button', hidden: '', 'aria-expanded': 'false', 'data-testid': 'af-chat-worktree' } }, [icon(ICONS.branch), el('span', { text: 'Worktree' })]);
+    const worktreeButton = headerButton(ICONS.branch, t('chat.worktree'), t('chat.worktreeTitle'), { hidden: '', 'aria-expanded': 'false', 'data-testid': 'af-chat-worktree' });
     worktreeButton.addEventListener('click', () => {
         worktreeBar.toggle();
         worktreeButton.setAttribute('aria-expanded', String(worktreeBar.isOpen));
     });
     // Agent Flow (#319): the chat on the table of the project's XR scene.
-    const watchButton = el('button', { className: 'af-header-button is-quiet', attrs: { type: 'button', title: 'Watch this chat on the table of the XR scene (Agent Flow)', 'data-testid': 'af-chat-watch-xr' } }, [icon(ICONS.flow), el('span', { text: 'Watch in XR' })]);
+    const watchButton = headerButton(ICONS.flow, t('chat.watchXr'), t('chat.watchXrTitle'), { 'data-testid': 'af-chat-watch-xr' });
     watchButton.addEventListener('click', () => {
         watchButton.disabled = true;
         deps.api.watchInXr(sessionId)
             .then(({ scenes }) => {
-                deps.onStatus(scenes > 0
-                    ? 'Agent Flow is following this chat on the XR table.'
-                    : 'Open the XR analysis of this project first, then press Watch in XR again.');
+                deps.onStatus(scenes > 0 ? t('chat.watchXrFollowing') : t('chat.watchXrNoScene'));
             })
             .catch((error: unknown) => deps.onStatus(error instanceof Error ? error.message : String(error)))
             .finally(() => {
@@ -123,10 +176,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const url = state?.remoteControl?.url;
         if (url) {
             deps.copy(url);
-            deps.onStatus('The claude.ai link of this chat was copied. Open it in the browser or the Claude mobile app.');
+            deps.onStatus(t('chat.remoteCopied'));
         }
     });
-    const remoteButton = el('button', { className: 'af-header-button is-quiet', attrs: { type: 'button', hidden: '', 'data-testid': 'af-chat-remote' } }, [icon(ICONS.remote), el('span', { text: 'Share on claude.ai' })]);
+    const remoteButton = headerButton(ICONS.remote, t('chat.share'), t('chat.shareTitle'), { hidden: '', 'data-testid': 'af-chat-remote' });
     remoteButton.addEventListener('click', () => {
         const on = !state?.remoteControl?.active;
         remoteButton.disabled = true;
@@ -136,28 +189,38 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                     return;
                 }
                 deps.onStatus(remote.error
-                    ? `Could not share on claude.ai: ${remote.error}`
-                    : remote.active
-                      ? 'This chat is shared: continue it from claude.ai/code or the Claude mobile app. Click the badge to copy its link.'
-                      : 'This chat is no longer shared with claude.ai.');
+                    ? t('chat.shareFailed', { error: remote.error })
+                    : remote.active ? t('chat.shared') : t('chat.unshared'));
             })
             .catch((error: unknown) => deps.onStatus(errorText(error)))
             .finally(() => {
                 remoteButton.disabled = false;
             });
     });
-    const terminalButton = el('button', { className: 'af-header-button is-quiet', attrs: { type: 'button', hidden: '', title: 'Continue this Claude Code session in a terminal (claude --resume). The next message here picks up what was done there.', 'data-testid': 'af-chat-terminal' } }, [icon(ICONS.terminal), el('span', { text: 'Continue in terminal' })]);
+    const terminalButton = headerButton(ICONS.terminal, t('chat.terminal'), t('chat.terminalTitle'), { hidden: '', 'data-testid': 'af-chat-terminal' });
     terminalButton.addEventListener('click', () => {
         const run = deps.runInTerminal;
         if (!run) {
             return;
         }
         terminalButton.disabled = true;
-        run(`Claude Code: ${state?.title ?? 'chat'}`, (cols, rows) => deps.api.continueInTerminal(sessionId, cols, rows).then((opened) => ({ ...opened.terminal, command: opened.command })))
+        run(t('chat.terminalLabel', { title: state?.title ?? t('chat.title') }), (cols, rows) => deps.api.continueInTerminal(sessionId, cols, rows).then((opened) => ({ ...opened.terminal, command: opened.command })))
             .catch((error: unknown) => deps.onStatus(errorText(error)))
             .finally(() => {
                 terminalButton.disabled = false;
             });
+    });
+    // #538: the chat's less frequent actions, in a menu (Export as Markdown).
+    const moreButton = headerButton(ICONS.more, t('chat.more'), t('chat.more'), { 'aria-haspopup': 'menu', 'data-testid': 'af-chat-more' });
+    moreButton.addEventListener('click', () => {
+        const rect = moreButton.getBoundingClientRect();
+        showContextMenu([
+            { label: t('chat.exportMarkdown'), enabled: state !== null, testId: 'af-chat-export', run: () => {
+                if (state) {
+                    deps.exportMarkdown?.(state);
+                }
+            } },
+        ], rect.left, rect.bottom + 2, { label: t('chat.more') });
     });
     const header = el('header', { className: 'af-chat-header' }, [
         el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, remoteBadge, statusPill])]),
@@ -166,20 +229,60 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         remoteButton,
         terminalButton,
         watchButton,
+        ...(deps.exportMarkdown ? [moreButton] : []),
         changesButton,
     ]);
 
     // ---- Transcript --------------------------------------------------------
-    const transcript = el('div', { className: 'af-transcript', attrs: { role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation', 'data-testid': 'af-transcript' } });
-    const empty = el('div', { className: 'af-empty' }, [
-        el('h3', { text: 'What do you want to build?' }),
-        el('p', { className: 'muted', text: 'Describe a change, ask about the code, or type / for the agent\'s commands. Attach files with @. The live analysis on the right follows every change the agent makes.' }),
+    // #511: aria-busy while the agent streams, so a screen reader reads the reply once it is complete.
+    const transcript = el('div', { className: 'af-transcript', attrs: { role: 'log', 'aria-live': 'polite', 'aria-busy': 'true', 'aria-label': t('chat.conversation'), 'data-testid': 'af-transcript' } });
+    // #510: until the first load resolves a skeleton shows, never the empty prompt (restored tabs flashed it).
+    const skeleton = el('div', { className: 'af-skeleton', attrs: { 'data-testid': 'af-chat-loading' } }, [
+        el('span', { className: 'sr-only', text: t('chat.loading') }),
+        ...['is-user', 'is-long', 'is-short'].map((kind) => el('span', { className: `af-skeleton-bar ${kind}`, attrs: { 'aria-hidden': 'true' } })),
     ]);
-    transcript.append(empty);
+    const loadErrorText = el('p', { className: 'af-load-error-text' });
+    const retryButton = el('button', { className: 'secondary-button', text: t('chat.retry'), attrs: { type: 'button', 'data-testid': 'af-chat-retry' } });
+    retryButton.addEventListener('click', () => {
+        retryButton.disabled = true;
+        void reload().finally(() => {
+            retryButton.disabled = false;
+        });
+    });
+    const loadErrorBox = el('div', { className: 'af-notice is-error af-load-error', attrs: { role: 'alert', hidden: '', 'data-testid': 'af-chat-error' } }, [loadErrorText, retryButton]);
+    const starters = el('div', { className: 'af-starters', attrs: { role: 'group', 'aria-label': t('chat.starters') } }, starterPrompts().map((key: MessageKey) => {
+        const chip = el('button', { className: 'af-starter', text: t(key), attrs: { type: 'button', 'data-testid': 'af-starter' } });
+        chip.addEventListener('click', () => insertText(t(key)));
+        return chip;
+    }));
+    const empty = el('div', { className: 'af-empty', attrs: { hidden: '' } }, [
+        el('h3', { text: t('chat.empty.heading') }),
+        el('p', { className: 'muted', text: t('chat.empty.text') }),
+        starters,
+    ]);
+    // #531: "Forked from ..." at the top of a forked chat.
+    const forkNote = el('p', { className: 'af-fork-note muted', attrs: { hidden: '', 'data-testid': 'af-fork-note' } });
+    transcript.append(skeleton, loadErrorBox, forkNote, empty);
     let stickToBottom = true;
+    // #510: when the reader scrolled up, new output raises this pill instead of arriving unseen.
+    const newActivity = el('button', { className: 'af-new-activity', attrs: { type: 'button', hidden: '', title: t('chat.newActivityTitle'), 'data-testid': 'af-new-activity' } }, [
+        icon(ICONS.down),
+        el('span', { text: t('chat.newActivity') }),
+    ]);
+    newActivity.addEventListener('click', () => {
+        stickToBottom = true;
+        newActivity.hidden = true;
+        transcript.scrollTop = transcript.scrollHeight;
+    });
     transcript.addEventListener('scroll', () => {
         stickToBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 40;
+        if (stickToBottom) {
+            newActivity.hidden = true;
+        }
     });
+    const transcriptArea = el('div', { className: 'af-transcript-area' }, [transcript, newActivity]);
+    // #511: speaks transitions only (finished, needs permission, error), never the stream.
+    const announcer = el('div', { className: 'sr-only', attrs: { role: 'status', 'data-testid': 'af-chat-announcer' } });
 
     // ---- Plan --------------------------------------------------------------
     const planList = el('ol', { className: 'af-plan-list' });
@@ -187,25 +290,53 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const plan = el('details', { className: 'af-plan', attrs: { open: '', hidden: '', 'data-testid': 'af-plan' } }, [planSummary, planList]);
 
     // ---- Composer ----------------------------------------------------------
-    const input = el('textarea', { className: 'af-input', attrs: { rows: '3', placeholder: 'Ask the agent to build, fix or explain something. @ to attach, / for commands.', 'aria-label': 'Message', 'data-testid': 'af-input' } });
+    // #511: a combobox whose popup is the slash commands (or the attachment bar's `@` list).
+    const input = el('textarea', {
+        className: 'af-input',
+        attrs: { rows: '3', placeholder: t('chat.placeholder'), 'aria-label': t('chat.message'), role: 'combobox', 'aria-expanded': 'false', 'aria-haspopup': 'listbox', 'data-testid': 'af-input' },
+    });
     // #487: grows with its text on WebKit too, which has no `field-sizing`.
     const fitInput = autosizeTextarea(input);
-    const bar = createAttachmentBar(input, deps.attachments);
-    const slashPopup = el('ul', { className: 'chat-mention af-slash', attrs: { role: 'listbox', hidden: '', 'aria-label': 'Commands' } });
-    let slashItems: ReturnType<typeof slashSuggestions> = [];
+    const bar = createAttachmentBar(input, { ...deps.attachments, contextMentions: true });
+    /** #528: the prompt library of the chat's project, read when the chat loads and each time `/` opens the list. */
+    let prompts: readonly PromptCommandView[] = [];
+    const refreshPrompts = (): void => {
+        deps.api.listPrompts(sessionId).then((list) => {
+            prompts = list;
+            if (!disposed && input.value.startsWith('/')) {
+                showSlash();
+            }
+        }, () => undefined);
+    };
+    const snapshots: ComposerSnapshots = {
+        selection: () => {
+            const selection = deps.attachments.activeSelection();
+            return selection?.kind === 'selection' ? selection : null;
+        },
+        activeFile: () => deps.attachments.activeFile?.() ?? null,
+        problems: () => deps.attachments.problems?.() ?? '',
+        terminal: () => deps.attachments.terminalOutput?.() ?? '',
+    };
+    slashPopupCount += 1;
+    const slashId = `af-slash-${slashPopupCount}`;
+    const slashPopup = el('ul', { className: 'chat-mention af-slash', attrs: { role: 'listbox', id: slashId, hidden: '', 'aria-label': t('chat.commands') } });
+    let slashItems: SlashSuggestion[] = [];
     let slashSelected = 0;
+    // The attachment bar shows and hides its own popup: the combobox follows it.
+    const mentionObserver = new MutationObserver(() => syncCombobox());
+    mentionObserver.observe(bar.popup, { attributes: true, attributeFilter: ['hidden'] });
     const queueNote = el('p', { className: 'af-queue muted', attrs: { hidden: '', 'data-testid': 'af-queue' } });
-    const modeSelect = el('select', { className: 'af-select', attrs: { 'aria-label': 'Agent mode', hidden: '', 'data-testid': 'af-mode' } });
+    const modeSelect = el('select', { className: 'af-select', attrs: { 'aria-label': t('chat.agentMode'), hidden: '', 'data-testid': 'af-mode' } });
     const optionsSlot = el('span', { className: 'af-options' });
-    const sendButton = el('button', { className: 'af-send', attrs: { type: 'button', 'aria-label': 'Send', title: 'Send (Enter)', 'data-testid': 'af-send' } }, [icon(ICONS.send)]);
+    const sendButton = el('button', { className: 'af-send', attrs: { type: 'button', 'aria-label': t('chat.send'), title: t('chat.sendTitle'), 'data-testid': 'af-send' } }, [icon(ICONS.send)]);
     const composer = el('div', { className: 'af-composer' }, [
         bar.chips,
         el('div', { className: 'af-input-wrap' }, [input, bar.popup, slashPopup]),
         queueNote,
-        el('div', { className: 'af-composer-row' }, [bar.attachButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: 'Mode' }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
+        el('div', { className: 'af-composer-row' }, [bar.attachButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
     ]);
 
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcript, plan, composer]);
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, plan, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {
@@ -218,7 +349,17 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         });
     }
 
+    /** #510: skeleton, load error, empty prompt or conversation; #511: aria-busy while loading or streaming. */
+    function updatePhase(): void {
+        const phase = chatPhase(state, loadError);
+        skeleton.hidden = phase !== 'loading';
+        loadErrorBox.hidden = phase !== 'error';
+        empty.hidden = phase !== 'empty';
+        transcript.setAttribute('aria-busy', String(phase === 'loading' || state?.status === 'running'));
+    }
+
     function render(): void {
+        updatePhase();
         if (!state) {
             return;
         }
@@ -227,28 +368,47 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         statusPill.textContent = statusText(state);
         statusPill.dataset['status'] = state.status;
         changesButton.hidden = state.pendingChanges === 0 || !deps.openChanges;
-        changesButton.lastElementChild!.textContent = `Changes (${state.pendingChanges})`;
+        setHeaderLabel(changesButton, t('chat.changesCount', { count: state.pendingChanges }), t('chat.changesTitle', { count: state.pendingChanges }));
         usageMeter.hidden = !state.usage;
         if (state.usage) {
-            usageMeter.textContent = `Context ${formatTokens(state.usage.used, state.usage.size)}`;
-            usageMeter.title = `${state.usage.used.toLocaleString()} of ${state.usage.size.toLocaleString()} tokens of context used`;
+            // #523: "Context 41k / 200k · $0.42"; no figure (never $0.00) when the agent reports no cost.
+            const cost = formatAgentCost(state.usage.cost, getLocale());
+            usageMeter.textContent = t('chat.context', { tokens: formatTokens(state.usage.used, state.usage.size) }) + (cost ? ` · ${cost}` : '');
+            usageMeter.title = `${t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() })}\n${cost ? t('chat.costTitle', { cost }) : t('chat.costNone')}`;
         }
         const worktree = state.worktree;
         branchBadge.hidden = !worktree;
         worktreeButton.hidden = !worktree;
         if (worktree) {
-            branchBadge.textContent = worktree.removed ? `${branchLabel(worktree)} (discarded)` : branchLabel(worktree);
+            branchBadge.textContent = worktree.removed ? t('chat.discarded', { branch: branchLabel(worktree) }) : branchLabel(worktree);
             branchBadge.title = branchTitle(worktree);
             worktreeBar.update(state);
         }
+        if (escapeArmedAt !== null && state.status !== 'running' && state.status !== 'awaiting') {
+            disarmEscape();
+        }
         renderRemote(state);
+        const grew = drawnItems !== null && drawnItems !== state.items;
+        drawnItems = state.items;
         renderItems(state);
+        renderFork(state);
         markStreaming(state);
         renderPlan(state.plan);
         renderControls(state);
         updateSendButton();
         if (stickToBottom) {
             transcript.scrollTop = transcript.scrollHeight;
+        } else if (grew) {
+            newActivity.hidden = false;
+        }
+    }
+
+    /** #531: the fork note, and "Fork from here" only on the messages main lists (rendered nodes are cached). */
+    function renderFork(current: AgentSessionState): void {
+        forkNote.hidden = !current.forkedFrom;
+        forkNote.textContent = current.forkedFrom ? t('chat.forkedFrom', { title: current.forkedFrom.title }) : '';
+        for (const button of transcript.querySelectorAll<HTMLButtonElement>('button[data-fork-id]')) {
+            button.hidden = !deps.forkChat || !canOfferFork(current, button.dataset['forkId'] ?? '');
         }
     }
 
@@ -264,7 +424,6 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     }
 
     function renderItems(current: AgentSessionState): void {
-        empty.hidden = current.items.length > 0;
         const seen = new Set<string>();
         let previous: Node = empty;
         current.items.forEach((item, index) => {
@@ -299,13 +458,14 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const remote = current.remoteControl;
         const claude = current.agentRef === 'acp:claude';
         remoteButton.hidden = !remote?.available;
-        remoteButton.lastElementChild!.textContent = remote?.active ? 'Stop sharing' : 'Share on claude.ai';
-        remoteButton.title = remote?.active
-            ? 'Disconnect this chat from claude.ai and the Claude mobile app'
-            : 'Continue this chat from claude.ai/code or the Claude mobile app (Remote Control). Asks first.';
+        if (remote?.active) {
+            setHeaderLabel(remoteButton, t('chat.stopSharing'), t('chat.stopSharingTitle'));
+        } else {
+            setHeaderLabel(remoteButton, t('chat.share'), t('chat.shareTitle'));
+        }
         remoteBadge.hidden = !remote?.active;
-        remoteBadge.textContent = 'On claude.ai';
-        remoteBadge.title = remote?.url ? `Shared with claude.ai: ${remote.url} (click to copy)` : 'Shared with claude.ai';
+        remoteBadge.textContent = t('chat.remoteBadge');
+        remoteBadge.title = remote?.url ? t('chat.remoteBadgeUrlTitle', { url: remote.url }) : t('chat.remoteBadgeTitle');
         terminalButton.hidden = !claude || !current.agentSessionId || !deps.runInTerminal || !!current.worktree?.removed;
     }
 
@@ -314,9 +474,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             case 'user': {
                 const actions = el('div', { className: 'af-message-actions' });
                 if (item.checkpoint && deps.restoreCheckpoint) {
-                    const restore = el('button', { className: 'af-link-button', attrs: { type: 'button', title: 'Put the project\'s files back as they were before this message. The conversation is kept; effects of commands (network, databases) are not undone.', 'data-testid': 'af-restore' } }, [icon(ICONS.restore), el('span', { text: 'Restore files to here' })]);
+                    const restore = el('button', { className: 'af-link-button', attrs: { type: 'button', title: t('chat.restoreTitle'), 'data-testid': 'af-restore' } }, [icon(ICONS.restore), el('span', { text: t('chat.restore') })]);
                     const checkpoint = item.checkpoint;
-                    const confirmBox = el('div', { className: 'af-restore-confirm', attrs: { hidden: '', role: 'group', 'aria-label': 'Restore files', 'data-testid': 'af-restore-confirm' } });
+                    const confirmBox = el('div', { className: 'af-restore-confirm', attrs: { hidden: '', role: 'group', 'aria-label': t('chat.restoreGroup'), 'data-testid': 'af-restore-confirm' } });
                     restore.addEventListener('click', () => {
                         if (state) {
                             restore.disabled = true;
@@ -327,12 +487,22 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                     });
                     actions.append(restore, confirmBox);
                 }
+                if (deps.forkChat) {
+                    actions.append(...forkAction(item.id));
+                }
                 const chips = item.attachments?.length
                     ? el('div', { className: 'chat-chips is-static' }, item.attachments.map((label) => el('span', { className: 'chat-chip', attrs: { title: label } }, [el('span', { className: 'chat-chip-label', text: label })])))
                     : null;
+                // #522: the images the message carried, as their thumbnails.
+                const images = item.images?.length
+                    ? el('div', { className: 'af-user-images' }, item.images.map((image) => (image.thumbnail
+                        ? el('img', { className: 'af-user-image', attrs: { src: image.thumbnail, alt: t('chat.image.alt', { name: image.name }), title: image.name } })
+                        : el('span', { className: 'chat-chip', text: image.name }))))
+                    : null;
                 return el('div', { className: item.remote ? 'af-message is-user is-remote' : 'af-message is-user', attrs: { 'data-testid': 'af-user' } }, [
-                    ...(item.remote ? [el('span', { className: 'af-remote-origin muted', text: 'From claude.ai' })] : []),
+                    ...(item.remote ? [el('span', { className: 'af-remote-origin muted', text: t('chat.fromClaude') })] : []),
                     el('p', { className: 'af-user-text', text: item.text }),
+                    ...(images ? [images] : []),
                     ...(chips ? [chips] : []),
                     actions,
                 ]);
@@ -344,7 +514,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             }
             case 'thought':
                 return el('details', { className: 'af-thought' }, [
-                    el('summary', { text: 'Thinking' }),
+                    el('summary', { text: t('chat.thinking') }),
                     el('div', { className: 'af-thought-body', text: item.text }),
                 ]);
             case 'tool':
@@ -405,8 +575,11 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             }
             case 'terminal':
                 return el('div', { className: 'af-terminal' }, [
-                    el('pre', { className: 'af-terminal-output', text: block.output || (block.exitCode === null ? 'Running...' : '(no output)') }),
-                    ...(block.exitCode !== null ? [el('p', { className: `af-terminal-exit muted${block.exitCode === 0 ? '' : ' is-error'}`, text: `Exit code ${block.exitCode}${block.truncated ? ' (output truncated)' : ''}` })] : []),
+                    el('pre', { className: 'af-terminal-output', text: block.output || (block.exitCode === null ? t('chat.terminalRunning') : t('chat.terminalNoOutput')) }),
+                    ...(block.exitCode !== null ? [el('p', {
+                        className: `af-terminal-exit muted${block.exitCode === 0 ? '' : ' is-error'}`,
+                        text: t(block.truncated ? 'chat.exitCodeTruncated' : 'chat.exitCode', { code: block.exitCode }),
+                    })] : []),
                 ]);
         }
     }
@@ -418,7 +591,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         if (item.outcome !== undefined) {
             const chosen = item.options.find((option) => option.id === item.outcome);
             card.classList.add('is-resolved');
-            card.append(el('p', { className: 'muted', text: chosen ? `You chose: ${chosen.name}` : item.outcome === 'cancelled' ? 'Cancelled' : `Answered: ${item.outcome}` }));
+            card.append(el('p', { className: 'muted', text: chosen ? t('chat.youChose', { option: chosen.name }) : item.outcome === 'cancelled' ? t('chat.permissionCancelled') : t('chat.answered', { outcome: item.outcome }) }));
             return card;
         }
         const buttons = el('div', { className: 'af-permission-actions' }, item.options.map((option) => {
@@ -451,32 +624,119 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const changed = turnChanges(current.items.slice(0, index), start);
         if (changed.length > 0) {
             footer.append(el('div', { className: 'af-turn-files' }, [
-                el('span', { className: 'muted', text: `${changed.length} file${changed.length === 1 ? '' : 's'} changed:` }),
+                el('span', { className: 'muted', text: changed.length === 1 ? t('chat.filesChangedOne') : t('chat.filesChangedMany', { count: changed.length }) }),
                 ...changed.map((change) => {
                     const counts = changeCounts(change.oldText, change.newText);
                     return el('span', { className: 'af-turn-file' }, [fileLink(change.path, undefined, workRootOf(current)), el('span', { className: 'is-add', text: ` +${counts.added}` }), el('span', { className: 'is-remove', text: ` -${counts.removed}` })]);
                 }),
             ]));
         }
-        const reason = STOP_TEXT[item.stopReason];
+        const reasonKey = STOP_TEXT[item.stopReason];
+        const reason = reasonKey ? t(reasonKey) : '';
         if (reason) {
             footer.append(el('p', { className: `af-stop muted${item.stopReason === 'error' ? ' is-error' : ''}`, text: reason }));
         }
         if (item.metricDelta) {
             footer.append(renderMetricDelta(item.metricDelta));
+            const chip = renderRegressionChip(item.metricDelta, deps.metricThresholds?.() ?? null, (text) => {
+                insertText(text);
+                deps.onStatus(t('regression.drafted'));
+            });
+            if (chip) {
+                footer.append(chip);
+            }
+        }
+        const sceneActions = renderSceneActions(current, index);
+        if (sceneActions) {
+            footer.append(sceneActions);
         }
         deps.decorateTurn?.(current, start, footer);
         return footer;
     }
 
+    // ---- #541 (O38): the turn in the scene -----------------------------------
+    /** The Show in scene buttons drawn, by turn, with the turn's file count, to follow the scene. */
+    const sceneButtons = new Map<string, { readonly show: HTMLButtonElement; readonly clear: HTMLButtonElement; readonly fileCount: number }>();
+
+    function syncSceneButtons(): void {
+        const hooks = deps.sceneHighlight;
+        for (const entry of sceneButtons.values()) {
+            const blocked = hooks?.block(entry.fileCount) ?? 'noScene';
+            // aria-disabled, not disabled: the button keeps its tooltip and focus, and a press says why.
+            entry.show.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+            entry.show.title = blocked ? t(SCENE_HIGHLIGHT_BLOCK_KEYS[blocked]) : t('chat.sceneHighlight.showTitle');
+            entry.clear.hidden = !hooks?.active;
+        }
+    }
+    const stopSceneSync = deps.sceneHighlight?.onDidChange(syncSceneButtons);
+
+    function renderSceneActions(current: AgentSessionState, index: number): HTMLElement | null {
+        const hooks = deps.sceneHighlight;
+        const files = hooks ? turnHighlightFiles(current, index) : [];
+        if (!hooks || files.length === 0) {
+            return null;
+        }
+        const show = el('button', { className: 'af-link-button', attrs: { type: 'button', 'data-testid': 'af-turn-show-in-scene' } }, [icon(ICONS.scene), el('span', { text: t('chat.sceneHighlight.show') })]);
+        const clear = el('button', { className: 'af-link-button', attrs: { type: 'button', hidden: '', title: t('chat.sceneHighlight.clearTitle'), 'data-testid': 'af-turn-clear-scene' } }, [icon(ICONS.clear), el('span', { text: t('chat.sceneHighlight.clear') })]);
+        show.addEventListener('click', () => {
+            const blocked = hooks.block(files.length);
+            if (blocked) {
+                deps.onStatus(t(SCENE_HIGHLIGHT_BLOCK_KEYS[blocked]));
+                return;
+            }
+            void hooks.show(files);
+        });
+        clear.addEventListener('click', () => void hooks.clear());
+        const turnId = current.items[index]?.id ?? String(index);
+        sceneButtons.set(turnId, { show, clear, fileCount: files.length });
+        // Drawn before it is in the document: synced on the next frame, then on every scene change.
+        requestAnimationFrame(syncSceneButtons);
+        return el('div', { className: 'af-turn-actions' }, [show, clear]);
+    }
+
     /** AF9: "Complexity max 9 -> 1, LOC -6", the per-file detail folded under it. */
     function renderMetricDelta(delta: TurnMetricDeltaView): HTMLElement {
         const lines = metricDeltaFileLines(delta);
+        const functions = metricDeltaFunctionLines(delta);
         return el('details', { className: 'af-metric-delta', attrs: { 'data-testid': 'af-metric-delta' } }, [
-            el('summary', { attrs: { title: delta.summary } }, [el('span', { className: 'af-metric-delta-label', text: 'Metrics' }), el('span', { text: ` ${metricDeltaHeadline(delta)}` })]),
+            el('summary', { attrs: { title: delta.summary } }, [el('span', { className: 'af-metric-delta-label', text: t('chat.metrics') }), el('span', { text: ` ${metricDeltaHeadline(delta)}` })]),
             el('p', { className: 'muted', text: delta.summary }),
+            ...(functions.length > 0 ? [el('ul', { className: 'af-metric-delta-files af-metric-delta-functions', attrs: { 'data-testid': 'af-metric-delta-functions' } }, functions.map((line) => el('li', { text: line })))] : []),
             ...(lines.length > 0 ? [el('ul', { className: 'af-metric-delta-files' }, lines.map((line) => el('li', { text: line })))] : []),
         ]);
+    }
+
+    /** #531: "Fork from here" and its inline box; `renderFork` shows the button only where it applies. */
+    function forkAction(messageId: string): HTMLElement[] {
+        const button = el('button', { className: 'af-link-button', attrs: { type: 'button', hidden: '', title: t('chat.forkTitle'), 'data-fork-id': messageId, 'data-testid': 'af-fork' } }, [icon(ICONS.fork), el('span', { text: t('chat.fork') })]);
+        const box = el('div', { className: 'af-restore-confirm', attrs: { hidden: '', role: 'group', 'aria-label': t('chat.forkGroup'), 'data-testid': 'af-fork-confirm' } });
+        button.addEventListener('click', () => {
+            const current = state;
+            if (!current || !deps.forkChat) {
+                return;
+            }
+            // #540: a second press closes the open box (Escape and Cancel do too).
+            if (!box.hidden) {
+                box.hidden = true;
+                box.replaceChildren();
+                return;
+            }
+            button.disabled = true;
+            void openForkPanel(box, { restoreCheckpoint: current.worktree ? null : forkRestoreCheckpoint(current.items, messageId) }, {
+                worktreeAvailable: () => deps.api.worktreeAvailability().then((availability) => availability.ok),
+                ...(deps.previewRestore ? { previewRestore: (checkpoint: string) => deps.previewRestore!(current, checkpoint) } : {}),
+                fork: (options) => deps.forkChat!(current, messageId, options),
+                onError: (error) => deps.onStatus(errorText(error)),
+                onClose: () => button.focus(),
+            }).finally(() => {
+                button.disabled = false;
+                // Disabling the pressed button dropped the focus: it comes back when no box took it.
+                if (box.hidden && (document.activeElement === document.body || document.activeElement === null)) {
+                    button.focus();
+                }
+            });
+        });
+        return [button, box];
     }
 
     /** AF6: lists what a restore would write, inline under the message, and restores on confirmation. */
@@ -496,9 +756,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             box.hidden = true;
             box.replaceChildren();
         };
-        const cancel = el('button', { className: 'secondary-button', text: paths.length === 0 ? 'Close' : 'Cancel', attrs: { type: 'button' } });
+        const cancel = el('button', { className: 'secondary-button', text: paths.length === 0 ? t('chat.close') : t('chat.cancel'), attrs: { type: 'button' } });
         cancel.addEventListener('click', close);
-        const confirm = el('button', { className: 'primary-button', text: `Restore ${paths.length} file${paths.length === 1 ? '' : 's'}`, attrs: { type: 'button', 'data-testid': 'af-restore-apply' } });
+        const confirm = el('button', { className: 'primary-button', text: paths.length === 1 ? t('chat.restoreOne') : t('chat.restoreMany', { count: paths.length }), attrs: { type: 'button', 'data-testid': 'af-restore-apply' } });
         confirm.addEventListener('click', () => {
             confirm.disabled = true;
             cancel.disabled = true;
@@ -514,7 +774,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             el('p', { text: restorePrompt(paths) }),
             ...(shown.length > 0 ? [el('ul', { className: 'af-restore-files' }, [
                 ...shown.map((path) => el('li', { text: path })),
-                ...(paths.length > shown.length ? [el('li', { className: 'muted', text: `and ${paths.length - shown.length} more` })] : []),
+                ...(paths.length > shown.length ? [el('li', { className: 'muted', text: t('chat.andMore', { count: paths.length - shown.length }) })] : []),
             ])] : []),
             el('div', { className: 'af-restore-actions' }, paths.length === 0 ? [cancel] : [confirm, cancel]),
         );
@@ -524,13 +784,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
 
     function fileLink(path: string, line: number | undefined, root: string | null): HTMLElement {
         const label = displayPath(path, root) + (line ? `:${line}` : '');
-        const link = el('button', { className: 'af-file-link', text: label, attrs: { type: 'button', title: `Open ${label}` } });
+        const link = el('button', { className: 'af-file-link', text: label, attrs: { type: 'button', title: t('chat.openFile', { label }) } });
         link.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
             if (state?.worktree) {
                 // AF12: the file is in the chat's worktree; the editor shows the project's own copy.
-                deps.onStatus(`${label} is in this chat's worktree (${state.worktree.path}). The editor shows the main project; merge the branch to bring it in.`);
+                deps.onStatus(t('chat.inWorktree', { label, path: state.worktree.path }));
                 return;
             }
             deps.openFile(path, line);
@@ -544,7 +804,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return;
         }
         const done = entries.filter((entry) => entry.status === 'completed').length;
-        planSummary.textContent = `Plan: ${done} of ${entries.length} done`;
+        planSummary.textContent = t('chat.plan', { done, total: entries.length });
         planList.replaceChildren(...entries.map((entry) => el('li', { className: 'af-plan-entry', attrs: { 'data-status': entry.status } }, [
             el('span', { className: 'af-plan-mark', attrs: { 'aria-hidden': 'true', 'data-status': entry.status } }),
             el('span', { text: entry.content }),
@@ -593,20 +853,141 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     function updateSendButton(): void {
         const action = state ? composerAction(state, input.value) : 'none';
         sendButton.replaceChildren(icon(action === 'stop' ? ICONS.stop : ICONS.send));
-        const label = action === 'stop' ? 'Stop' : action === 'queue' ? 'Queue message (sent when the agent finishes)' : 'Send';
+        const label = action === 'stop' ? t('chat.stop') : action === 'queue' ? t('chat.queue') : t('chat.send');
         sendButton.setAttribute('aria-label', label);
-        sendButton.title = action === 'stop' ? 'Stop (Esc)' : action === 'queue' ? label : 'Send (Enter)';
+        sendButton.title = action === 'stop' ? t('chat.stopTitle') : action === 'queue' ? label : t('chat.sendTitle');
         sendButton.disabled = action === 'none';
         sendButton.dataset['action'] = action;
-        queueNote.hidden = queue.length === 0;
-        queueNote.textContent = queue.length === 1 ? '1 message queued: it is sent when the agent finishes.' : `${queue.length} messages queued.`;
+        const armed = escapeArmedAt !== null;
+        queueNote.hidden = !armed && queue.length === 0;
+        queueNote.classList.toggle('is-armed', armed);
+        queueNote.textContent = armed
+            ? t('chat.escAgain')
+            : queue.length === 1 ? t('chat.queuedOne') : t('chat.queuedMany', { count: queue.length });
     }
 
-    function toPromptAttachments(items: readonly ChatAttachment[]): PromptAttachment[] {
-        return items.map((item) => (item.kind === 'file'
-            ? { kind: 'file', path: item.path }
-            : { kind: 'selection', path: item.path, startLine: item.startLine, endLine: item.endLine, text: item.text }));
+    function disarmEscape(): void {
+        escapeArmedAt = null;
+        if (escapeTimer) {
+            clearTimeout(escapeTimer);
+            escapeTimer = 0;
+        }
     }
+
+    /** #510: Esc in the composer: the first press arms, a second one within 1.5 s stops the turn. */
+    function handleEscape(event: KeyboardEvent): void {
+        if (!state) {
+            return;
+        }
+        const now = performance.now();
+        const intent = escapeIntent(state.status, escapeArmedAt, now);
+        if (intent === 'none') {
+            return;
+        }
+        event.preventDefault();
+        disarmEscape();
+        if (intent === 'arm') {
+            escapeArmedAt = now;
+            escapeTimer = window.setTimeout(() => {
+                escapeTimer = 0;
+                escapeArmedAt = null;
+                updateSendButton();
+            }, ESCAPE_STOP_WINDOW_MS);
+            announce(t('chat.escAgain'));
+        } else {
+            deps.api.cancel(sessionId).catch((error: unknown) => deps.onStatus(errorText(error)));
+        }
+        updateSendButton();
+    }
+
+    function announce(text: string): void {
+        announcer.textContent = '';
+        requestAnimationFrame(() => {
+            if (!disposed) {
+                announcer.textContent = text;
+            }
+        });
+    }
+
+    function insertText(text: string): void {
+        input.value = input.value ? `${input.value}\n${text}` : text;
+        fitInput();
+        input.focus();
+        updateSendButton();
+    }
+
+    function toPromptAttachments(text: string, items: readonly ChatAttachment[]): PromptAttachment[] {
+        return promptAttachmentsFor(text, items, snapshots, prompts, state?.commands ?? []);
+    }
+
+    // ---- #522: images pasted or dropped into the composer --------------------
+    /** A small JPEG/PNG data URL of the image, for its chip and the message in the transcript. */
+    async function thumbnailOf(file: Blob): Promise<string> {
+        const bitmap = await createImageBitmap(file);
+        try {
+            const size = thumbnailSize(bitmap.width, bitmap.height);
+            const canvas = document.createElement('canvas');
+            canvas.width = size.width;
+            canvas.height = size.height;
+            canvas.getContext('2d')?.drawImage(bitmap, 0, 0, size.width, size.height);
+            const url = canvas.toDataURL('image/jpeg', 0.7);
+            return url.length <= MAX_IMAGE_THUMBNAIL_CHARS ? url : canvas.toDataURL('image/jpeg', 0.4);
+        } finally {
+            bitmap.close();
+        }
+    }
+
+    function base64Of(file: Blob): Promise<string> {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const url = String(reader.result ?? '');
+                resolve(url.slice(url.indexOf(',') + 1));
+            };
+            reader.onerror = () => reject(reader.error ?? new Error('unreadable'));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    /** Attaches the images among `files`; true when there was at least one image (so the paste or drop is handled). */
+    function attachImages(files: readonly File[]): boolean {
+        const images = files.filter((file) => file.type.startsWith('image/'));
+        if (images.length === 0) {
+            return false;
+        }
+        for (const file of images) {
+            const count = bar.items().filter((item) => item.kind === 'image').length;
+            const rejected = imageRejection(file.type, file.size, count, state?.promptImages);
+            if (rejected) {
+                deps.onStatus(t(rejected));
+                continue;
+            }
+            Promise.all([base64Of(file), thumbnailOf(file)]).then(([data, thumbnail]) => {
+                if (!disposed) {
+                    bar.restore({ kind: 'image', mimeType: file.type, data, name: file.name || `image-${count + 1}.${file.type.split('/')[1] ?? 'png'}`, thumbnail });
+                }
+            }, () => deps.onStatus(t('chat.image.unreadable')));
+        }
+        return true;
+    }
+
+    input.addEventListener('paste', (event) => {
+        const files = [...(event.clipboardData?.files ?? [])];
+        if (attachImages(files)) {
+            event.preventDefault();
+        }
+    });
+    input.addEventListener('dragover', (event) => {
+        if ([...(event.dataTransfer?.items ?? [])].some((item) => item.kind === 'file' && item.type.startsWith('image/'))) {
+            event.preventDefault();
+        }
+    });
+    input.addEventListener('drop', (event) => {
+        const files = [...(event.dataTransfer?.files ?? [])];
+        if (attachImages(files)) {
+            event.preventDefault();
+        }
+    });
 
     function submit(): void {
         if (!state) {
@@ -621,7 +1002,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return;
         }
         const text = input.value;
-        const attachments = toPromptAttachments(bar.items());
+        const attachments = toPromptAttachments(text, bar.items());
         input.value = '';
         fitInput();
         bar.clear();
@@ -651,13 +1032,14 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     }
 
     function showSlash(): void {
-        slashItems = state ? slashSuggestions(input.value, state.commands) : [];
+        slashItems = state ? slashSuggestions(input.value, mergeSlashCommands(state.commands, prompts)) : [];
         slashPopup.hidden = slashItems.length === 0;
         slashSelected = Math.min(slashSelected, Math.max(0, slashItems.length - 1));
         slashPopup.replaceChildren(...slashItems.map((command, index) => {
-            const row = el('li', { className: 'chat-mention-row', attrs: { role: 'option', 'aria-selected': String(index === slashSelected) } }, [
+            const row = el('li', { className: 'chat-mention-row', attrs: { role: 'option', id: `${slashId}-${index}`, 'aria-selected': String(index === slashSelected) } }, [
                 el('span', { className: 'af-slash-name', text: `/${command.name}` }),
                 el('span', { className: 'muted', text: ` ${command.description}` }),
+                ...(command.library ? [el('span', { className: 'af-slash-badge', text: t(command.library === 'builtin' ? 'chat.prompt.builtin' : 'chat.prompt.project') })] : []),
             ]);
             row.addEventListener('mousedown', (event) => {
                 event.preventDefault();
@@ -665,11 +1047,31 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             });
             return row;
         }));
+        syncCombobox();
     }
 
     function hideSlash(): void {
         slashItems = [];
         slashPopup.hidden = true;
+        syncCombobox();
+    }
+
+    /** #511: the combobox state of the composer: which popup it controls, whether one is open, the active option. */
+    function syncCombobox(): void {
+        const slashOpen = !slashPopup.hidden;
+        const mentionOpen = !bar.popup.hidden;
+        input.setAttribute('aria-expanded', String(slashOpen || mentionOpen));
+        if (slashOpen) {
+            input.setAttribute('aria-controls', slashId);
+            input.setAttribute('aria-activedescendant', `${slashId}-${slashSelected}`);
+            return;
+        }
+        if (bar.popup.id) {
+            input.setAttribute('aria-controls', bar.popup.id);
+        }
+        if (!mentionOpen) {
+            input.removeAttribute('aria-activedescendant');
+        }
     }
 
     function pickSlash(index: number): void {
@@ -685,6 +1087,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
 
     input.addEventListener('input', () => {
         slashSelected = 0;
+        if (input.value === '/') {
+            // #528: an edited or new prompt file shows the next time the list opens.
+            refreshPrompts();
+        }
         showSlash();
         updateSendButton();
     });
@@ -715,22 +1121,40 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             submit();
             return;
         }
-        if (event.key === 'Escape' && state && (state.status === 'running' || state.status === 'awaiting')) {
-            event.preventDefault();
-            deps.api.cancel(sessionId).catch((error: unknown) => deps.onStatus(errorText(error)));
+        if (event.key === 'Escape' && !event.isComposing) {
+            handleEscape(event);
         }
     });
     sendButton.addEventListener('click', submit);
 
     // ---- Lifecycle ---------------------------------------------------------
+    /** #510: never rejects: a failure shows the error notice with Retry (or, over a chat on screen, a status message). */
     async function reload(): Promise<void> {
-        const loaded = await deps.api.get(sessionId);
+        loadError = null;
+        updatePhase();
+        let loaded: AgentSessionState;
+        try {
+            loaded = await deps.api.get(sessionId);
+        } catch (error) {
+            if (disposed) {
+                return;
+            }
+            loadError = errorText(error);
+            loadErrorText.textContent = t('chat.loadFailed', { error: loadError });
+            if (state) {
+                deps.onStatus(loadErrorText.textContent);
+            }
+            updatePhase();
+            return;
+        }
         if (disposed) {
             return;
         }
         state = loaded;
+        refreshPrompts();
         rendered.forEach((entry) => entry.node.remove());
         rendered.clear();
+        drawnItems = null;
         render();
         deps.onDidChange?.(state);
         if (state.unread) {
@@ -738,9 +1162,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         }
     }
 
-    reload().catch((error: unknown) => {
-        transcript.append(el('p', { className: 'af-notice is-error', text: `Could not open this chat: ${errorText(error)}` }));
-    });
+    void reload();
 
     return {
         element,
@@ -764,20 +1186,23 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             if (before.title !== state.title || before.status !== state.status || before.pendingChanges !== state.pendingChanges) {
                 deps.onDidChange?.(state);
             }
+            const said = chatAnnouncement(before, state);
+            if (said) {
+                announce(said);
+            }
             schedule();
         },
         focus(): void {
             input.focus();
         },
-        insert(text: string): void {
-            input.value = input.value ? `${input.value}\n${text}` : text;
-            fitInput();
-            input.focus();
-            updateSendButton();
-        },
+        insert: insertText,
         reload,
         dispose(): void {
             disposed = true;
+            stopSceneSync?.();
+            sceneButtons.clear();
+            disarmEscape();
+            mentionObserver.disconnect();
             if (frame) {
                 cancelAnimationFrame(frame);
             }
@@ -785,13 +1210,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     };
 }
 
-const STOP_TEXT: Readonly<Record<Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason'], string>> = {
-    end_turn: '',
-    max_tokens: 'The agent stopped: it reached its output limit.',
-    max_turn_requests: 'The agent stopped: it reached its limit of steps for one message.',
-    refusal: 'The agent declined to continue.',
-    cancelled: 'Stopped.',
-    error: 'The turn failed.',
+const STOP_TEXT: Readonly<Record<Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason'], MessageKey | null>> = {
+    end_turn: null,
+    max_tokens: 'chat.stopReason.maxTokens',
+    max_turn_requests: 'chat.stopReason.maxTurnRequests',
+    refusal: 'chat.stopReason.refusal',
+    cancelled: 'chat.stopReason.cancelled',
+    error: 'chat.stopReason.error',
 };
 
 /** AF12: the folder the agent's paths are relative to: its worktree, or the project. */
@@ -802,13 +1227,13 @@ function workRootOf(state: AgentSessionState): string | null {
 function statusText(state: AgentSessionState): string {
     switch (state.status) {
         case 'idle':
-            return 'Ready';
+            return t('chat.status.idle');
         case 'running':
-            return 'Working';
+            return t('chat.status.running');
         case 'awaiting':
-            return 'Needs your approval';
+            return t('chat.status.awaiting');
         case 'error':
-            return 'Error';
+            return t('chat.status.error');
     }
 }
 

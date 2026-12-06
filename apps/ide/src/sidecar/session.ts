@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import type { RpcPeer } from './rpc.ts';
-import { app, dialog, openIpc, type TauriBrowserWindow } from './tauriHost.ts';
+import { app, dialog, openIpc, type QuitEvent, type TauriBrowserWindow } from './tauriHost.ts';
 import { secretsNoticeBox, type SecretsNotice } from './profileMigration.ts';
 import { afterFirstWindow, startServices, stopServices, type BootOptions } from '../main/boot.ts';
 import { withLocale } from '../main/displayLanguage.ts';
@@ -77,13 +77,14 @@ export async function runSession(start: SessionStart): Promise<void> {
         createRecentFolders: coreRecentFolders,
     };
     const loadedUrl = await start.attached;
-    app.on('will-quit', stopServices);
+    // O3 (#505): the exit waits for the services to stop (capped).
+    app.on('will-quit', (event: QuitEvent) => event.waitUntil(stopServices()));
     app.on('window-all-closed', () => app.quit());
 
     const services = await startServices(bootOptions);
     listenToCoreWorkspaces(peer, services.core);
     // CI13 (#405): the renderer reads its language from the URL, so it draws in it from the first paint.
-    const url = benchUrl(withLocale(`${start.appOrigin}/index.html`, getLocale()), start.isBench);
+    const url = benchUrl(withLocale(`${start.appOrigin}/index.html`, getLocale()), start.isBench, start.argv);
     rememberLocale(start, getLocale());
     if (loadedUrl && new URL(loadedUrl).href === new URL(url).href) {
         await win.webContents.whenLoaded();

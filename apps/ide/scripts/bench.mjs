@@ -2,7 +2,12 @@
 // so the same numbers can be taken for any build of it (scripts/benchCompare.mjs runs two).
 //
 // Usage:
-//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-runs=0,1] -- <command> [args...]
+//   node scripts/bench.mjs [--runs=5] [--idle-seconds=20] [--folder=<dir>] [--out=<file.json>] [--label=<name>] [--trace-runs=0,1]
+//                          [--open-delay=<ms>] [--warm-editor] -- <command> [args...]
+// O30 (#533): --open-delay=<ms> clicks the file that long after the explorer appears (a person
+// who looks around first: the page's idle warm-ups get their chance); readyMs leaves the delay
+// out and editorOpenMs is click to drawn. --warm-editor lets the page warm the editor up at idle
+// (startup/editorWarmUpPolicy.ts), which a benchmark run skips otherwise.
 // With no command it launches the last build (npm run build first); its sidecar runs on
 // CODEXR_NODE, the Node running this script by default.
 //
@@ -37,6 +42,10 @@ const runs = Number(options.runs ?? 5);
 const idleSeconds = Number(options['idle-seconds'] ?? 20);
 const folder = path.resolve(options.folder ?? path.join(IDE_ROOT, '..', '..'));
 const label = options.label ?? 'ide';
+const openDelayMs = Math.max(0, Number(options['open-delay'] ?? 0) || 0);
+const warmEditor = options['warm-editor'] !== undefined && options['warm-editor'] !== 'false';
+// The page's own options, passed through the core as `bench-<name>` in its query (host.rs bench_options).
+const pageOptions = [...(openDelayMs > 0 ? [`--codexr-bench-open-delay=${Math.round(openDelayMs)}`] : []), ...(warmEditor ? ['--codexr-bench-warm-editor'] : [])];
 // --trace-runs=0,2 (or --trace-first for run 0): those runs' stderr, each line with its
 // time since launch (where a slow start goes; with CODEXR_IPC_TRACE=1 the Tauri core adds its own steps).
 const traceRuns = new Set(String(options['trace-runs'] ?? (options['trace-first'] !== undefined ? '0' : '')).split(',').filter((n) => n !== '').map(Number));
@@ -142,7 +151,7 @@ function killTree(child) {
 async function oneRun(index) {
     const preexisting = new Set(processTable().map((p) => p.pid));
     const started = performance.now();
-    const child = spawn(command[0], [...command.slice(1), '--codexr-bench', `--folder=${folder}`], {
+    const child = spawn(command[0], [...command.slice(1), '--codexr-bench', ...pageOptions, `--folder=${folder}`], {
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: process.platform !== 'win32',
         env: { ...process.env, CODEXR_NODE: process.env.CODEXR_NODE || process.execPath },
@@ -189,7 +198,8 @@ async function oneRun(index) {
         throw error;
     });
     // The page's own diagnostics (frame rate, timers) ran before it reported: not part of the start-up.
-    const readyMs = performance.now() - started - (report.diagnosticsMs ?? 0);
+    // Nor the --open-delay the driver waited before clicking the file.
+    const readyMs = performance.now() - started - (report.diagnosticsMs ?? 0) - (report.openDelayMs ?? 0);
     const startupCpuMs = sum(treeOf(child.pid, preexisting), 'cpuMs');
     await sleep(SETTLE_MS);
     const settled = treeOf(child.pid, preexisting);
@@ -211,7 +221,7 @@ async function oneRun(index) {
         idleCpuPct: Math.round(idleCpuPct * 100) / 100,
         byProcess: settled.map((p) => ({ name: p.name, pssMB: mb(p.pss), rssMB: mb(p.rss), privateMB: mb(p.priv) })),
     };
-    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%, page: explorer/editor/terminal at ${Math.round(report.workbenchReadyMs)}/${Math.round(report.editorReadyMs)}/${Math.round(report.terminalReadyMs)} ms${report.visibility ? ` (${report.visibility})` : ''}${report.resources ? `, slowest: ${report.resources}` : ''}${report.jsLoopMs !== undefined ? `, JS loop ${report.jsLoopMs} ms, ${report.framesPerSecond} frames/s, timer(0) ${report.timerDelayMs} ms, IPC ${report.ipcRoundTripMs} ms, asset ${report.assetFetchMs} ms` : ''}${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
+    console.error(`[bench] run ${index}: ready ${run.readyMs} ms, ${run.processes} processes, PSS ${run.pssMB} MB, RSS ${run.rssMB} MB, private ${run.privateMB} MB, idle CPU ${run.idleCpuPct}%, page: explorer/editor/terminal at ${Math.round(report.workbenchReadyMs)}/${Math.round(report.editorReadyMs)}/${Math.round(report.terminalReadyMs)} ms${report.editorFirstViewLineMs !== undefined ? ` (editor first line at ${Math.round(report.editorFirstViewLineMs)} ms)` : ''}${report.editorOpenMs !== undefined ? `, click to editor ${Math.round(report.editorOpenMs)} ms${report.openDelayMs ? ` after a ${report.openDelayMs} ms open delay` : ''}` : ''}${report.visibility ? ` (${report.visibility})` : ''}${report.resources ? `, slowest: ${report.resources}` : ''}${report.jsLoopMs !== undefined ? `, JS loop ${report.jsLoopMs} ms, ${report.framesPerSecond} frames/s, timer(0) ${report.timerDelayMs} ms, IPC ${report.ipcRoundTripMs} ms, asset ${report.assetFetchMs} ms` : ''}${report.failures.length ? `, failures: ${report.failures.join('; ')}` : ''}`);
     // #499: where the page's start-up went (src/renderer/startup/startupMarks.ts).
     if (report.startup) {
         console.error(`[bench] run ${index} timeline: ${report.startup}`);
@@ -240,11 +250,15 @@ const summary = {
     folder,
     runs,
     idleSeconds,
+    openDelayMs,
+    warmEditor,
     first: { readyMs: results[0].readyMs, pssMB: results[0].pssMB, rssMB: results[0].rssMB },
     median: {
         readyMs: pick((r) => r.readyMs),
         workbenchReadyMs: pick((r) => r.renderer.workbenchReadyMs),
         editorReadyMs: pick((r) => r.renderer.editorReadyMs),
+        editorFirstViewLineMs: pick((r) => r.renderer.editorFirstViewLineMs ?? -1),
+        editorOpenMs: pick((r) => r.renderer.editorOpenMs ?? -1),
         terminalReadyMs: pick((r) => r.renderer.terminalReadyMs),
         startupCpuMs: pick((r) => r.startupCpuMs),
         processes: pick((r) => r.processes),

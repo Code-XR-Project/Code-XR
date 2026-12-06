@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import type {
     AuthMethod,
     AvailableCommand,
@@ -222,8 +223,11 @@ export function mapSessionUpdate(update: SessionUpdate, ctx: MappingContext): Se
             return [{ type: 'config', options: mapConfigOptions(update.configOptions) }];
         case 'session_info_update':
             return typeof update.title === 'string' && update.title.trim() ? [{ type: 'title', title: update.title.trim() }] : [];
-        case 'usage_update':
-            return [{ type: 'usage', used: update.used, size: update.size }];
+        case 'usage_update': {
+            // #523: the session's cumulative cost, when the agent reports one.
+            const cost = parseAgentCost(update.cost);
+            return [{ type: 'usage', used: update.used, size: update.size, ...(cost ? { cost } : {}) }];
+        }
         case 'notice': {
             const text = update.description ? `${update.title}: ${update.description}` : update.title;
             return [{ type: 'notice', id: ctx.newId(), level: noticeLevel(update.severity), text }];
@@ -348,12 +352,21 @@ export function attachmentLabel(attachment: { readonly kind: 'file' | 'selection
         : attachment.path;
 }
 
+/** #522: what a message carries besides files and selections, already resolved and capped. */
+export interface PromptExtras {
+    /** Context mentions as formatted blocks (`fitContextBlocks`), in order. */
+    readonly contexts?: readonly { readonly label: string; readonly text: string }[];
+    /** Images, only ever given for an agent that advertises `promptCapabilities.image`. */
+    readonly images?: readonly { readonly mimeType: string; readonly data: string }[];
+}
+
 /**
  * The `session/prompt` content: the message, then each file as an embedded
  * text resource (when the agent accepts embedded context and the IDE could
- * read it) or a `resource_link`, then each selection as text naming its lines.
+ * read it) or a `resource_link`, then each selection as text naming its lines,
+ * then (#522) each context mention as a text block and each image as an image block.
  */
-export function buildPromptBlocks(text: string, attachments: readonly ResolvedAttachment[], embeddedContext: boolean): ContentBlock[] {
+export function buildPromptBlocks(text: string, attachments: readonly ResolvedAttachment[], embeddedContext: boolean, extras: PromptExtras = {}): ContentBlock[] {
     const blocks: ContentBlock[] = [{ type: 'text', text }];
     for (const attachment of attachments) {
         const uri = pathToFileURL(attachment.absolutePath).href;
@@ -367,6 +380,12 @@ export function buildPromptBlocks(text: string, attachments: readonly ResolvedAt
         }
         const lines = attachment.startLine !== undefined ? ` (lines ${attachment.startLine}-${attachment.endLine ?? attachment.startLine})` : '';
         blocks.push({ type: 'text', text: `Selection from ${attachment.absolutePath}${lines}:\n\`\`\`\n${attachment.text}\n\`\`\`` });
+    }
+    for (const context of extras.contexts ?? []) {
+        blocks.push({ type: 'text', text: context.text });
+    }
+    for (const image of extras.images ?? []) {
+        blocks.push({ type: 'image', mimeType: image.mimeType, data: image.data });
     }
     return blocks;
 }

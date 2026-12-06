@@ -3,6 +3,7 @@ import type { EditReviewRequest, EditReviewResult, ToolInfo } from '../../../sha
 import type { CompiledQuery } from '../../../shared/searchText.ts';
 import type { FileIndex } from '../../workspace/fileIndex.ts';
 import type { SearchStats } from '../../workspace/textSearch.ts';
+import type { FunctionsSnapshot } from './analysisState.ts';
 
 /**
  * The slice of a window's Workspace the agent tools use (A6, A7). Every path
@@ -25,6 +26,8 @@ export interface ToolContext {
     reviewEdit(request: Omit<EditReviewRequest, 'id' | 'sessionId'>): Promise<EditReviewResult>;
     /** The static folder of the window's Code-XR analysis (A10), or null without one. */
     analysisOutput?(): string | null;
+    /** O22 (#524): the window's per-function metrics, or null while none are measured. */
+    functionMetrics?(): FunctionsSnapshot | null;
     /** Live output of a long tool (A9), shown in the chat while it runs. */
     progress?(text: string): void;
 }

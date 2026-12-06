@@ -1,11 +1,14 @@
-import { app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
+import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_SESSION_EVENTS, type InstallDescription } from '../../shared/agentSession.ts';
+import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription } from '../../shared/agentSession.ts';
+import { t } from '../../shared/i18n/i18n.ts';
+import { exportOptions, exportTarget } from './chatExport.ts';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
 import { log } from '../log.ts';
 import type { AgentProfiles } from '../agents/agentProfiles.ts';
+import type { UsageLedger } from '../agents/usageLedger.ts';
 import type { TerminalHost } from '../terminal/terminalHost.ts';
 import { terminalEnvironment } from '../terminal/terminalService.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
@@ -17,10 +20,17 @@ import { safeStorageCipher } from '../agents/safeStorageCipher.ts';
 import { AgentInstaller, consentDetail } from './agentInstaller.ts';
 import { AgentSessionService, type WindowPort } from './agentSessionService.ts';
 import { SessionStore } from './sessionStore.ts';
+import { parseSystemNotice } from './systemNotices.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
 import { codexrMcpServerSpec } from './codexrMcpSpec.ts';
+import { ideContextSources } from './promptContext.ts';
+import { runGit } from '../git/gitRunner.ts';
+import { McpStateFiles, type FunctionMetricsInput } from './mcpStateFiles.ts';
 import { SessionChanges } from '../checkpoints/sessionChanges.ts';
-import { toTurnMetricDeltaView } from '../analysis/metricDelta.ts';
+import { toTurnMetricDeltaView, withFunctionDeltas } from '../analysis/metricDelta.ts';
+import { measureTurnFunctions } from './turnFunctionDelta.ts';
+import type { FunctionMetricsService } from '../problems/functionMetricsService.ts';
+import type { FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetrics';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { FileMetrics } from '../agents/tools/analysisQueries.ts';
 
@@ -45,6 +55,10 @@ export interface AgentSessionsRuntime {
     confirmRemoteControl(contents: WebContents): Promise<boolean>;
     /** #431: the confirmation to run `claude --teleport` for a claude.ai session. */
     confirmImportFromWeb(contents: WebContents, commandLine: string): Promise<boolean>;
+    /** #523: a system notification for a chat of this window, only while the window is not focused. */
+    systemNotify(contents: WebContents, sessionId: unknown, notice: unknown): Promise<boolean>;
+    /** #538: writes the chat as Markdown where the person chooses in the system's save dialog; null when cancelled. */
+    exportMarkdown(contents: WebContents, sessionId: unknown): Promise<ChatExportResult | null>;
 }
 
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
@@ -84,7 +98,13 @@ export interface AgentSessionsRuntimeOptions {
     /** AF10: the static folder of a window's Code-XR analysis, handed to the agents' Code-XR MCP server. */
     readonly analysisOutput?: (contents: WebContents) => string | null;
     /** AF9: the window's live analysis, measured before and after each turn. */
-    readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'>;
+    readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'> & Partial<Pick<AnalysisService, 'onSceneState'>>;
+    /** #520: the window's per-function metrics, snapshotted before each turn and re-measured after it; O22 (#524): also written beside the MCP state file for get_functions. */
+    readonly functionMetrics?: Pick<FunctionMetricsService, 'measured' | 'remeasure' | 'setTurnDeltas' | 'turnReviewed'> & {
+        onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsInput | null) => void): () => void;
+    };
+    /** #523: the usage ledger (Agents > Usage and budget), where ACP chats' reported costs are recorded. */
+    readonly usage?: Pick<UsageLedger, 'record'>;
     /** #456: reads and stores the user's `agents.claude.remoteControl` setting. Absent (the smoke run), chats never start with it. */
     readonly claudeRemoteControlSetting?: {
         get(): Promise<unknown>;
@@ -94,6 +114,8 @@ export interface AgentSessionsRuntimeOptions {
 
 /** How long the metric delta waits for the scene to catch up with a turn's edits. */
 const METRIC_DELTA_TIMEOUT_MS = 30_000;
+/** #520: how long re-measuring a turn's files may take before its function delta is given up. */
+const FUNCTION_DELTA_TIMEOUT_MS = 20_000;
 
 export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentSessionsRuntime {
     const userData = options.isSmoke ? path.join(os.tmpdir(), `codexr-ide-smoke-agent-sessions-${process.pid}`) : app.getPath('userData');
@@ -143,45 +165,117 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         return contents && !contents.isDestroyed() ? contents : null;
     };
 
-    // AF5/AF6: snapshots in shadow repositories outside every project, review bases per chat.
-    const changes = new SessionChanges({
-        storageDir: path.join(userData, 'checkpoints'),
-        bases: new JsonKeyValueStore(path.join(dir, 'review.json')),
-    });
     /** The window that has `root` open (the chat's owner for the analysis). */
     const windowOf = (root: string): WebContents | null =>
         webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root) ?? null;
-    /** AF9: per chat, the scene's metrics and the checkpoint taken when its running turn started. */
-    const turnStarts = new Map<string, { readonly metrics: FileMetrics[] | null; readonly checkpointId: string | null }>();
+    /** #520: kept or undone files stop showing the last turn's delta in their lenses. */
+    const reviewed = (root: string, paths: readonly string[] | 'all'): void => {
+        const owner = windowOf(root);
+        if (owner) {
+            options.functionMetrics?.turnReviewed(owner, root, paths);
+        }
+    };
+    // AF5/AF6: snapshots in shadow repositories outside every project, review bases per chat.
+    const changes = new (class extends SessionChanges {
+        override async keep(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<void> {
+            await super.keep(sessionId, root, paths);
+            reviewed(root, paths);
+        }
+        override async undo(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<string[]> {
+            const written = await super.undo(sessionId, root, paths);
+            reviewed(root, written);
+            return written;
+        }
+        override async restoreCheckpoint(root: string, checkpointId: string): Promise<string[]> {
+            const written = await super.restoreCheckpoint(root, checkpointId);
+            reviewed(root, written);
+            return written;
+        }
+    })({
+        storageDir: path.join(userData, 'checkpoints'),
+        bases: new JsonKeyValueStore(path.join(dir, 'review.json')),
+    });
+    /** AF9: per chat, the scene's metrics, the function metrics (#520) and the checkpoint taken when its running turn started. */
+    const turnStarts = new Map<string, { readonly metrics: FileMetrics[] | null; readonly functions: FunctionMetricsSnapshot | null; readonly checkpointId: string | null }>();
 
     const measureTurn = async (sessionId: string, root: string, turnId: string): Promise<void> => {
         const start = turnStarts.get(sessionId);
         turnStarts.delete(sessionId);
         const owner = windowOf(root);
-        if (!start?.metrics || !start.checkpointId || !owner || !options.analysis) {
+        if (!start?.checkpointId || !owner || (!start.metrics && !start.functions)) {
             return;
         }
         const changed = await changes.changedSince(root, start.checkpointId);
         if (changed.length === 0) {
             return;
         }
-        const { report } = await options.analysis.turnMetricDelta(owner, start.metrics, changed, { timeoutMs: METRIC_DELTA_TIMEOUT_MS });
-        const view = toTurnMetricDeltaView(report);
+        const metrics = start.metrics;
+        const scene = metrics && options.analysis
+            ? options.analysis.turnMetricDelta(owner, metrics, changed, { timeoutMs: METRIC_DELTA_TIMEOUT_MS }).then(({ report }) => toTurnMetricDeltaView(report))
+            : Promise.resolve(null);
+        const functionMetrics = options.functionMetrics;
+        const functions = functionMetrics
+            ? measureTurnFunctions({
+                baseline: start.functions,
+                root,
+                changed,
+                remeasure: (files, signal) => functionMetrics.remeasure(owner, root, files, signal),
+                exists: (file) => fs.promises.stat(file).then((stat) => stat.isFile(), () => false),
+                timeoutMs: FUNCTION_DELTA_TIMEOUT_MS,
+            }).catch((error: unknown) => {
+                log.warn(`[agent] Could not measure the functions of the turn: ${String(error)}`);
+                return null;
+            })
+            : Promise.resolve(null);
+        const [sceneView, deltas] = await Promise.all([scene, functions]);
+        if (deltas && !owner.isDestroyed()) {
+            functionMetrics?.setTurnDeltas(owner, root, deltas);
+        }
+        const view = withFunctionDeltas(sceneView, deltas);
         if (view) {
             service.attachMetricDelta(sessionId, turnId, view);
         }
     };
 
+    // O22 (#524): the live analysis state each chat's Code-XR MCP server reads on every call,
+    // so a chat started before the analysis finished (or across a refresh) sees the current one.
+    const mcpState = new McpStateFiles({ dir: path.join(dir, 'mcp-state'), onError: (message) => log.warn(`[agent] ${message}`) });
+    mcpState.reset();
+    options.analysis?.onSceneState?.((folder, state) => {
+        void mcpState.update(folder, state);
+    });
+    /** The folder each window's last function snapshot described (a cleared snapshot names none). */
+    const metricsRoots = new Map<number, string>();
+    options.functionMetrics?.onSnapshot((contents, snapshot) => {
+        const root = snapshot?.root ?? metricsRoots.get(contents.id);
+        if (snapshot) {
+            metricsRoots.set(contents.id, snapshot.root);
+        } else {
+            metricsRoots.delete(contents.id);
+        }
+        if (root) {
+            void mcpState.updateFunctions(root, snapshot);
+        }
+    });
+
     // Agent Flow (#319): every chat is a live trace source of the XR scene.
     const agentFlow = new AgentFlowFeed();
+    const usage = options.usage;
     const service: AgentSessionService = new AgentSessionService({
         review: changes,
         agentFlow,
+        // #523: what ACP agents report they spent, as reported cost beside the built-in agent's calls.
+        ...(usage ? {
+            recordCost: (call) => {
+                usage.record({ ...call, inputTokens: 0, outputTokens: 0 }).catch((error: unknown) => log.warn(`[agent] Could not record an agent's cost: ${String(error)}`));
+            },
+        } : {}),
         beforePrompt: async (sessionId, root) => {
             const checkpoint = await changes.beforePrompt(sessionId, root);
-            const owner = options.analysis ? windowOf(root) : null;
+            const owner = options.analysis || options.functionMetrics ? windowOf(root) : null;
             const metrics = owner && options.analysis ? await options.analysis.sceneMetrics(owner).catch(() => null) : null;
-            turnStarts.set(sessionId, { metrics, checkpointId: checkpoint?.checkpointId ?? null });
+            const functions = owner ? (options.functionMetrics?.measured(owner) ?? null) : null;
+            turnStarts.set(sessionId, { metrics, functions, checkpointId: checkpoint?.checkpointId ?? null });
             return checkpoint;
         },
         afterTurn: async (sessionId, root, turnId) => {
@@ -271,23 +365,67 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             }
             const owner = webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root);
             const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
-            return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, isPackaged: app.isPackaged })];
+            // O22 (#524): until the state file is written, the server falls back to `--analysis`.
+            void mcpState.ensure(root, analysisDir);
+            return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, stateFile: mcpState.stateFile(root), isPackaged: app.isPackaged })];
         },
+        // #522/#528: @hotspots, @metrics, @diff and the prompt library's placeholders, from the
+        // analysis of the window that has the project open and from git in the chat's folder.
+        contextSources: ideContextSources((root) => {
+            const owner = windowOf(root);
+            return owner ? (options.analysisOutput?.(owner) ?? null) : null;
+        }, runGit),
         // AF12: chats started in a worktree get it here, outside every project.
         worktreeStorageDir: path.join(userData, 'worktrees'),
         spawnAllowed: !options.isSmoke,
         probeDir: path.join(dir, 'probe'),
         homeDir: os.homedir(),
         terminalEnv: { ...terminalEnvironment(process.env), CI: '1', NO_COLOR: '1', GIT_PAGER: 'cat', PAGER: 'cat' },
+        // O22 (#524): the core kills what agents ran if this process dies.
+        agentProcesses,
         log: (line) => log.info(`[agent] ${line}`),
     });
 
     // A window that opens another folder stops the agents of its previous folder's chats.
     addFolderChangeListener((contents, root) => service.folderChanged(contents.id, root));
 
+    // #523: a click on a chat's system notification (the core focused the window): the window opens the chat.
+    app.on('notification-click', (_event: unknown, win: BrowserWindow, chat: string | null) => {
+        if (chat && !win.isDestroyed() && service.ownsChat(portOf(win.webContents), chat)) {
+            portOf(win.webContents).send({ kind: 'open-chat', sessionId: chat });
+        }
+    });
+
     return {
         service,
         portOf,
+        async systemNotify(contents, sessionId, input) {
+            const win = BrowserWindow.fromWebContents(contents);
+            const notice = parseSystemNotice(input);
+            if (!win || !notice || win.isFocused() || !service.ownsChat(portOf(contents), sessionId)) {
+                return false;
+            }
+            try {
+                await win.showNotification({ ...notice, chat: sessionId as string });
+                return true;
+            } catch (error) {
+                log.warn(`[agent] Could not show a system notification: ${String(error)}`);
+                return false;
+            }
+        },
+        async exportMarkdown(contents, sessionId) {
+            // The text is rendered here from the stored chat, never taken from the page; the page only names the chat.
+            const exported = await service.transcriptMarkdown(portOf(contents), sessionId, exportOptions());
+            const owner = BrowserWindow.fromWebContents(contents);
+            const options = { title: t('chat.exportDialogTitle'), defaultPath: path.join(exported.root, exported.fileName), filters: [{ name: 'Markdown', extensions: ['md'] }] };
+            const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+            if (result.canceled || !result.filePath) {
+                return null;
+            }
+            const target = exportTarget(result.filePath, (file) => fs.existsSync(file));
+            await fs.promises.writeFile(target, exported.text, 'utf8');
+            return { path: target };
+        },
         async confirmInstall(contents, description) {
             const update = description.installedVersion !== null;
             const response = await ask(contents, {

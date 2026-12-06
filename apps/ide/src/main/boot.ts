@@ -28,6 +28,7 @@ import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
 import { createLspHost, type LspHost } from './lsp/lspHost.ts';
 import { stopAllDebugSessions } from './debug/debugHost.ts';
+import { SHUTDOWN_GRACE_MS, settleWithin, type SettleOutcome } from './shutdown.ts';
 
 /**
  * The IDE's boot sequence (#482), run by the Node sidecar
@@ -71,14 +72,35 @@ let agentSessions: AgentSessionsRuntime | null = null;
 // #21: so do the language servers.
 let languageServers: LspHost | null = null;
 
-/** Stops what the services started; both shells call it when the app quits. */
-export function stopServices(): void {
-    void terminals?.killAll();
-    void agentServices?.mcp.closeAll();
-    void agentSessions?.service.stopAll();
-    void languageServers?.stopAll();
-    // #180: debug sessions end their adapter and their program.
-    void stopAllDebugSessions();
+// #259: and the extension hosts.
+let extensionHosts: ExtensionHostManager | null = null;
+
+/**
+ * Stops what the services started when the app quits. O3 (#505): resolves
+ * once every service has stopped, or after `SHUTDOWN_GRACE_MS`, never
+ * rejects; the sidecar waits for it before it asks the core to exit.
+ */
+export async function stopServices(): Promise<SettleOutcome> {
+    const services: ReadonlyArray<readonly [string, () => unknown]> = [
+        ['terminals', () => terminals?.killAll()],
+        ['MCP servers', () => agentServices?.mcp.closeAll()],
+        // AF1: their chats are written on the way out.
+        ['agent chats', () => agentSessions?.service.stopAll()],
+        ['language servers', () => languageServers?.stopAll()],
+        ['extension hosts', () => extensionHosts?.stopAll()],
+        // #180: debug sessions end their adapter and their program.
+        ['debug sessions', () => stopAllDebugSessions()],
+    ];
+    const outcome = await settleWithin(services.map(([, stop]) => stop), SHUTDOWN_GRACE_MS);
+    outcome.results.forEach((result, index) => {
+        const name = services[index]?.[0] ?? 'a service';
+        if (result.status === 'rejected') {
+            log.warn(`Stopping the ${name} failed: ${String(result.reason)}`);
+        } else if (result.status === 'pending') {
+            log.warn(`The ${name} did not stop within ${SHUTDOWN_GRACE_MS} ms; the IDE exits anyway.`);
+        }
+    });
+    return outcome;
 }
 
 /** Everything before the first window: services, IPC handlers, theme, language, menu. */
@@ -105,7 +127,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);
     agentServices = startAgents({ isSmoke, commandRunner: terminalHost.commandRunner });
     // The smoke run may never start an agent: the service refuses to spawn there.
-    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis,
+    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, usage: agentServices.usage, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis, functionMetrics: core.metrics,
         // #456: Claude Code chats on claude.ai, from the user's settings (the smoke run never asks).
         ...(isSmoke ? {} : {
             claudeRemoteControlSetting: {
@@ -138,9 +160,9 @@ export async function startServices(options: BootOptions): Promise<BootedService
         disableExtensions: options.argv.includes('--disable-extensions'),
     });
     // #259: the extensions' code runs in a host process per window, never here or in the renderer.
-    const extensionHosts = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
-    extensions.attachHost((handle) => extensionHosts.register(handle));
-    app.on('will-quit', () => void extensionHosts.stopAll());
+    const hostManager = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
+    extensionHosts = hostManager;
+    extensions.attachHost((handle) => hostManager.register(handle));
     registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, options.nativeChannels);
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.

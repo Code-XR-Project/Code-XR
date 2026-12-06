@@ -2,10 +2,16 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions, SessionSummary } from '../../shared/agentSession.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
-import { attentionCounts, availabilityLabel, defaultAgent, filterProjects, shortTime, statusLabel } from './sessionsModel.ts';
+import {
+    attentionCounts, availabilityLabel, defaultAgent, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, statusLabel,
+    type AttentionCounts,
+} from './sessionsModel.ts';
 import { agentActions, type AgentSetupDeps } from './agentSetup.ts';
 import { branchLabel, branchTitle, parseWorktreeChoice } from './worktreeModel.ts';
 import { localModelForm } from './localModelForm.ts';
+import { highlightParts, type TextRange } from '@codexr/core/agent-transcript/transcriptSearch';
+import { createChatSearchController, searchProjects, searchStatus, type SessionMatch } from './chatSearch.ts';
+import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
 
 /**
  * The left column of the agent-first workbench (AF7, #272): the person's
@@ -31,7 +37,7 @@ export interface SessionsViewDeps {
     mode(): 'agent' | 'classic';
     setMode(mode: 'agent' | 'classic'): void;
     /** Called when the attention counts change (for the status bar). */
-    onAttention?(counts: { running: number; waiting: number; unread: number }): void;
+    onAttention?(counts: AttentionCounts): void;
     /** #297: runs an agent's terminal sign-in in a terminal of its own. */
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
     /** Shows the Agents view, where the IDE's own agents chat (epic #189). */
@@ -40,6 +46,10 @@ export interface SessionsViewDeps {
     onRemoved?(sessionId: string): void;
     /** Sections shown under the agents list (the project instructions of AF11). */
     readonly extraSections?: readonly HTMLElement[];
+    /** #530: opens the agent board tab (a button beside the layout switch). */
+    openBoard?(): void;
+    /** #538: the OS, for Ctrl+F or Cmd+F (`process.platform` names); guessed from the user agent without it. */
+    platform?(): string;
 }
 
 export interface SessionsView {
@@ -55,11 +65,21 @@ export interface SessionsView {
     /** Called whenever the agents list changes (the first-run guide follows it). */
     onAgentsChange(listener: (agents: readonly AgentView[]) => void): void;
     focusSearch(): void;
+    /** #538: whether the keyboard focus is in the Chats view (Ctrl/Cmd+F then searches the chats). */
+    hasFocus(): boolean;
+    /**
+     * #508: opens a chat that needs the person: the next one after the active
+     * chat (`next`, the command) or the most urgent one (`urgent`, the status
+     * bar). False when there is none.
+     */
+    openNeedingAttention(which: 'next' | 'urgent'): boolean;
 }
 
 const LAST_AGENT_KEY = 'codexr.agentFirst.lastAgent';
 /** AF12: the last state of "Separate worktree". */
 const WORKTREE_CHOICE_KEY = 'codexr.agentFirst.separateWorktree';
+/** #508: the projects folded in the list, kept across restarts. */
+const COLLAPSED_KEY = 'codexr.agentFirst.collapsedProjects';
 const ICONS = {
     plus: 'M12 5v14M5 12h14',
     trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
@@ -72,10 +92,13 @@ const ICONS = {
 export function createSessionsView(container: HTMLElement, deps: SessionsViewDeps): SessionsView {
     let projects: readonly ProjectSessions[] = [];
     let agents: readonly AgentView[] = [];
-    let query = '';
     let active: string | null = null;
-    const collapsed = new Set<string>();
+    const collapsed = readCollapsed();
     let refreshTimer = 0;
+    /** #509: a rename field or a delete confirmation is open: drawing the list again would destroy it. */
+    let editing = false;
+    /** #509: the row that holds the list's single Tab stop (roving tabindex), by its `data-key`. */
+    let focusKey: string | null = null;
 
     const lastAgent = (): string | null => {
         try {
@@ -161,14 +184,58 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         void refreshWorktreeAvailability(root ?? null);
     });
 
-    const search = el('input', { className: 'agents-input af-search', attrs: { type: 'search', placeholder: 'Search chats', 'aria-label': 'Search chats', 'data-testid': 'af-search' } });
-    search.addEventListener('input', () => {
-        query = search.value;
-        renderProjects();
+    // #538: titles filter at once; transcripts are searched in main, debounced, and the latest query wins.
+    // #540: the shortcut in the tooltip is this platform's (Cmd+F on macOS, Ctrl+F elsewhere).
+    const searchPlatform = keyPlatform(deps.platform?.());
+    const searchLabel = t('chats.searchLabel', { key: formatKeybinding('CmdOrCtrl+F', searchPlatform) });
+    const search = el('input', {
+        className: 'agents-input af-search',
+        attrs: { type: 'search', placeholder: t('chats.searchPlaceholder'), 'aria-label': searchLabel, title: searchLabel, 'aria-keyshortcuts': `${searchPlatform === 'darwin' ? 'Meta' : 'Control'}+F Escape`, 'data-testid': 'af-search' },
     });
+    const searchStatusLine = el('p', { className: 'af-search-status muted', attrs: { role: 'status', 'data-testid': 'af-search-status' } });
+    const chatSearch = createChatSearchController({
+        search: (text) => deps.api.searchChats(text),
+        onChange: () => renderProjects(),
+    });
+    search.addEventListener('keydown', (event) => {
+        // #509: Down from the search moves into the list.
+        if (event.key === 'ArrowDown') {
+            const first = rows()[0];
+            if (first) {
+                event.preventDefault();
+                first.focus();
+            }
+        } else if (event.key === 'Escape' && search.value !== '') {
+            // #538: Esc clears the search (a second Esc goes on to the workbench).
+            event.preventDefault();
+            event.stopPropagation();
+            search.value = '';
+            chatSearch.input('');
+        }
+    });
+    search.addEventListener('input', () => chatSearch.input(search.value));
+    const findKey = parseKeybinding('CmdOrCtrl+F', searchPlatform);
+    container.addEventListener('keydown', (event) => {
+        if (matchesKeybinding(event, findKey) && !event.defaultPrevented) {
+            event.preventDefault();
+            event.stopPropagation();
+            focusSearch();
+        }
+    });
+    function focusSearch(): void {
+        search.focus();
+        search.select();
+    }
 
     // ---- Lists -------------------------------------------------------------
     const projectList = el('div', { className: 'af-projects', attrs: { 'data-testid': 'af-projects' } });
+    // #508: the pinned "Needs you" group, above the projects.
+    const needsList = el('ul', { className: 'af-session-list' });
+    const needsSection = el('section', { className: 'af-project af-needs-you', attrs: { 'aria-label': t('chats.needsYou'), 'data-testid': 'af-needs-you', hidden: '' } }, [
+        el('h3', { className: 'af-section-title', text: t('chats.needsYou') }),
+        needsList,
+    ]);
+    const lists = el('div', { className: 'af-lists' }, [needsSection, el('h3', { className: 'af-section-title', text: t('chats.projects') }), projectList]);
     const agentList = el('ul', { className: 'af-agent-list', attrs: { 'data-testid': 'af-agents' } });
     const agentsRefresh = iconButton('Check the agents again', ICONS.refresh, () => void refreshAgents(true));
     // #313: local models are added below the list, in a form that opens in place.
@@ -201,13 +268,16 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         el('p', { className: 'muted af-agents-note', text: 'Claude Code, Codex and Gemini CLI run with their own sign-in: your subscription or API key stays with the vendor\'s tool, and Code-XR never sees its tokens. Local models run on your own machine.' }),
     ]);
 
+    // #530: the agent board, every chat of every project as a card.
+    const boardButton = el('button', { className: 'secondary-button af-small-button af-board-button', text: t('board.openButton'), attrs: { type: 'button', title: t('board.openTitle'), 'data-testid': 'af-open-board' } });
+    boardButton.addEventListener('click', () => deps.openBoard?.());
     container.replaceChildren(el('div', { className: 'af-sessions' }, [
-        modeSwitch,
+        deps.openBoard ? el('div', { className: 'af-head-row' }, [modeSwitch, boardButton]) : modeSwitch,
         el('div', { className: 'af-new-row' }, [newChatButton, agentSelect]),
         worktreeOption,
         search,
-        el('h3', { className: 'af-section-title', text: t('chats.projects') }),
-        projectList,
+        searchStatusLine,
+        lists,
         agentsSection,
         ...(deps.extraSections ?? []),
     ]));
@@ -275,89 +345,202 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         }
     }
 
-    function renderProjects(): void {
-        const now = Date.now();
-        const shown = filterProjects(projects, query);
-        if (shown.length === 0) {
-            projectList.replaceChildren(el('p', { className: 'muted side-note', text: query ? 'No chat matches.' : 'No chats yet. Open a folder and start a new chat.' }));
-            return;
+    function readCollapsed(): Set<string> {
+        try {
+            return parseCollapsed(localStorage.getItem(COLLAPSED_KEY));
+        } catch {
+            return new Set();
         }
-        projectList.replaceChildren(...shown.map((project) => {
-            const isCollapsed = collapsed.has(project.root) && !query;
-            const head = el('button', { className: `af-project-head${project.current ? ' is-current' : ''}`, attrs: { type: 'button', 'aria-expanded': String(!isCollapsed), title: project.root } }, [
-                icon(ICONS.chevron, 'af-project-chevron'),
-                icon(ICONS.folder, 'af-project-icon'),
-                el('span', { className: 'af-project-name', text: project.name }),
-                el('span', { className: 'af-project-count muted', text: String(project.sessions.length) }),
-            ]);
-            head.addEventListener('click', () => {
-                if (collapsed.has(project.root)) {
-                    collapsed.delete(project.root);
-                } else {
-                    collapsed.add(project.root);
-                }
-                renderProjects();
-            });
-            const children: HTMLElement[] = [head];
-            if (!project.current) {
-                const open = el('button', { className: 'af-link-button af-project-open', text: 'Open project', attrs: { type: 'button' } });
-                open.addEventListener('click', () => deps.openProject(project.root));
-                children.push(open);
-            }
-            if (!isCollapsed) {
-                children.push(el('ul', { className: 'af-session-list' }, project.sessions.map((session) => sessionRow(project, session, now))));
-            }
-            return el('section', { className: 'af-project', attrs: { 'data-root': project.root, 'data-current': String(project.current) } }, children);
-        }));
+    }
+    function rememberCollapsed(): void {
+        try {
+            localStorage.setItem(COLLAPSED_KEY, serializeCollapsed(collapsed));
+        } catch {
+            // Storage is a convenience only.
+        }
     }
 
-    function sessionRow(project: ProjectSessions, session: SessionSummary, now: number): HTMLElement {
+    /** Every chat row, the pinned group's first, in the order the arrows walk. */
+    function rows(): HTMLElement[] {
+        return [...lists.querySelectorAll<HTMLElement>('.af-session[data-key]')];
+    }
+    function rowByKey(key: string): HTMLElement | null {
+        return rows().find((row) => row.dataset['key'] === key) ?? null;
+    }
+    /** #509: one Tab stop in the list: the row last focused, else the active chat, else the first. */
+    function applyRoving(): void {
+        const all = rows();
+        const chosen = all.find((row) => row.dataset['key'] === focusKey)
+            ?? all.find((row) => row.dataset['session'] === active)
+            ?? all[0];
+        for (const row of all) {
+            row.tabIndex = row === chosen ? 0 : -1;
+        }
+        focusKey = chosen?.dataset['key'] ?? null;
+    }
+
+    function renderProjects(): void {
+        // #509: a background refresh waits while a rename or a delete confirmation is open; closing either draws the list.
+        if (editing) {
+            return;
+        }
+        // #509: what had the focus, so that it gets it back once the list is drawn again.
+        const focused = document.activeElement instanceof HTMLElement && lists.contains(document.activeElement) ? document.activeElement : null;
+        const focusedRow = focused?.closest<HTMLElement>('[data-key]') ?? null;
+        const before = [...lists.querySelectorAll<HTMLElement>('[data-key]')];
+        const previous = focusedRow ? { key: focusedRow.dataset['key'] ?? '', index: before.indexOf(focusedRow) } : null;
+        const focusedHead = focused?.classList.contains('af-project-head') === true ? focused.closest<HTMLElement>('.af-project')?.dataset['root'] ?? null : null;
+
+        const now = Date.now();
+        const searchState = chatSearch.state();
+        const query = searchState.query.trim();
+        const pinned = query ? [] : needsYou(projects);
+        needsList.replaceChildren(...pinned.map((entry) => sessionRow(entry.project, entry.session, now, 'needs')));
+        needsSection.hidden = pinned.length === 0;
+        const { projects: shown, matches } = searchProjects(projects, query, searchState.hits);
+        if (shown.length === 0) {
+            projectList.replaceChildren(el('p', { className: 'muted side-note', text: query ? (searchState.pending ? t('chats.searching') : t('chats.noMatch')) : t('chats.empty') }));
+        } else {
+            projectList.replaceChildren(...shown.map((project) => projectSection(project, now, query !== '', matches)));
+        }
+        renderSearchStatus(shown.reduce((sum, project) => sum + project.sessions.length, 0));
+
+        const target = focusAfterRender(previous, rows().map((row) => row.dataset['key'] ?? ''));
+        if (target) {
+            focusKey = target;
+        }
+        applyRoving();
+        if (target) {
+            rowByKey(target)?.focus();
+        } else if (focusedHead !== null) {
+            [...projectList.querySelectorAll<HTMLElement>('.af-project')].find((section) => section.dataset['root'] === focusedHead)?.querySelector<HTMLElement>('.af-project-head')?.focus();
+        }
+    }
+
+    function renderSearchStatus(shown: number): void {
+        const status = searchStatus(chatSearch.state(), shown);
+        const text = status.key === 'none' ? ''
+            : status.key === 'searching' ? t('chats.searching')
+                : status.key === 'failed' ? t('chats.searchFailed', { error: status.error ?? '' })
+                    : status.key === 'truncated' ? t('chats.searchTruncated', { count: status.count })
+                        : status.count === 1 ? t('chats.matchOne') : t('chats.matchCount', { count: status.count });
+        // Written only when it changes, so a screen reader is not told the same count on every refresh.
+        // Never hidden: a live region that appears together with its text is not announced.
+        if (searchStatusLine.textContent !== text) {
+            searchStatusLine.textContent = text;
+        }
+    }
+
+    function projectSection(project: ProjectSessions, now: number, searching: boolean, matches: ReadonlyMap<string, SessionMatch>): HTMLElement {
+        const isCollapsed = collapsed.has(project.root) && !searching;
+        const head = el('button', { className: `af-project-head${project.current ? ' is-current' : ''}`, attrs: { type: 'button', 'aria-expanded': String(!isCollapsed), title: project.root } }, [
+            icon(ICONS.chevron, 'af-project-chevron'),
+            icon(ICONS.folder, 'af-project-icon'),
+            el('span', { className: 'af-project-name', text: project.name }),
+            el('span', { className: 'af-project-count muted', text: String(project.sessions.length) }),
+        ]);
+        head.addEventListener('click', () => {
+            if (collapsed.has(project.root)) {
+                collapsed.delete(project.root);
+            } else {
+                collapsed.add(project.root);
+            }
+            rememberCollapsed();
+            renderProjects();
+        });
+        const children: HTMLElement[] = [head];
+        if (!project.current) {
+            const open = el('button', { className: 'af-link-button af-project-open', text: 'Open project', attrs: { type: 'button' } });
+            open.addEventListener('click', () => deps.openProject(project.root));
+            children.push(open);
+        }
+        if (!isCollapsed) {
+            children.push(el('ul', { className: 'af-session-list' }, project.sessions.map((session) => sessionRow(project, session, now, project.root, matches.get(session.id)))));
+        }
+        return el('section', { className: 'af-project', attrs: { 'data-root': project.root, 'data-current': String(project.current) } }, children);
+    }
+
+    function openSession(project: ProjectSessions, sessionId: string): void {
+        if (project.current) {
+            deps.openChat(sessionId);
+        } else {
+            deps.openChatInProject(project.root, sessionId);
+        }
+    }
+
+    /** `group` tells the pinned copy of a chat (`needs`) from its row under its project (the project's folder). */
+    function sessionRow(project: ProjectSessions, session: SessionSummary, now: number, group: string, match?: SessionMatch): HTMLElement {
+        const sub = [...(group === 'needs' ? [project.name] : []), session.agentName, statusLabel(session), shortTime(session.updatedAt, now)];
         const row = el('li', {
             className: `af-session${session.id === active ? ' is-active' : ''}${session.unread ? ' is-unread' : ''}`,
-            attrs: { tabindex: '0', role: 'button', 'data-session': session.id, 'data-status': session.status, 'data-testid': 'af-session', title: `${session.title} (${statusLabel(session)})` },
+            attrs: {
+                tabindex: '-1',
+                role: 'button',
+                'aria-keyshortcuts': 'F2 Delete',
+                'data-session': session.id,
+                'data-key': `${group}\n${session.id}`,
+                'data-status': session.status,
+                'data-testid': 'af-session',
+                title: `${session.title} (${statusLabel(session)})`,
+            },
         }, [
             el('span', { className: 'af-dot', attrs: { 'data-status': session.status, 'data-unread': String(session.unread), 'aria-label': statusLabel(session) } }),
             el('span', { className: 'af-session-main' }, [
-                el('span', { className: 'af-session-title', text: session.title }),
-                el('span', { className: 'af-session-sub muted', text: [session.agentName, statusLabel(session), shortTime(session.updatedAt, now)].filter(Boolean).join(' · ') }),
+                highlighted('af-session-title', session.title, match?.titleRanges ?? []),
+                el('span', { className: 'af-session-sub muted', text: sub.filter(Boolean).join(' · ') }),
+                // #538: where the transcript matched, as one line.
+                ...(match?.snippet ? [highlighted('af-session-snippet', match.snippet.text, [match.snippet.match])] : []),
             ]),
             ...(session.worktree ? [el('span', { className: `af-badge af-branch${session.worktree.removed ? ' is-removed' : ''}`, text: branchLabel(session.worktree), attrs: { title: branchTitle(session.worktree), 'data-testid': 'af-session-branch' } })] : []),
             ...(session.pendingChanges > 0 ? [el('span', { className: 'af-badge af-pending', text: String(session.pendingChanges), attrs: { title: `${session.pendingChanges} changed file(s) to review` } })] : []),
             el('span', { className: 'af-session-actions' }, [
-                iconButton('Rename', ICONS.edit, () => rename(session)),
-                iconButton('Delete', ICONS.trash, () => remove(session)),
+                // #509: one Tab stop per list; the row's F2 and Delete reach these from the keyboard.
+                outOfTabOrder(iconButton('Rename (F2)', ICONS.edit, () => rename(row, session))),
+                outOfTabOrder(iconButton('Delete (Delete)', ICONS.trash, () => remove(row, session))),
             ]),
         ]);
-        const open = (): void => {
-            if (project.current) {
-                deps.openChat(session.id);
-            } else {
-                deps.openChatInProject(project.root, session.id);
-            }
-        };
+        const open = (): void => openSession(project, session.id);
         row.addEventListener('click', open);
+        row.addEventListener('focus', () => {
+            focusKey = row.dataset['key'] ?? null;
+            applyRoving();
+        });
         row.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
+            if (event.target !== row) {
+                return;
+            }
+            const all = rows();
+            const next = rovingIndex(event.key, all.indexOf(row), all.length);
+            if (next !== null) {
+                event.preventDefault();
+                all[next]?.focus();
+            } else if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
                 open();
             } else if (event.key === 'F2') {
                 event.preventDefault();
-                rename(session);
+                rename(row, session);
             } else if (event.key === 'Delete') {
                 event.preventDefault();
-                remove(session);
+                remove(row, session);
             }
         });
         return row;
     }
 
-    function rename(session: SessionSummary): void {
-        const row = projectList.querySelector<HTMLElement>(`[data-session="${CSS.escape(session.id)}"] .af-session-title`);
-        if (!row) {
+    function outOfTabOrder(button: HTMLButtonElement): HTMLButtonElement {
+        button.tabIndex = -1;
+        return button;
+    }
+
+    function rename(row: HTMLElement, session: SessionSummary): void {
+        const titleElement = row.querySelector<HTMLElement>('.af-session-title');
+        if (!titleElement || editing) {
             return;
         }
         const field = el('input', { className: 'agents-input af-rename', attrs: { value: session.title, 'aria-label': 'Chat title' } });
-        row.replaceWith(field);
+        editing = true;
+        titleElement.replaceWith(field);
         field.focus();
         field.select();
         let done = false;
@@ -366,9 +549,13 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 return;
             }
             done = true;
+            editing = false;
             const title = field.value.trim();
             if (save && title && title !== session.title) {
-                deps.api.rename(session.id, title).then(() => refresh()).catch((error: unknown) => deps.onStatus(errorText(error)));
+                deps.api.rename(session.id, title).then(() => refresh()).catch((error: unknown) => {
+                    deps.onStatus(errorText(error));
+                    renderProjects();
+                });
             } else {
                 renderProjects();
             }
@@ -385,10 +572,9 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         field.addEventListener('blur', () => finish(true));
     }
 
-    function remove(session: SessionSummary): void {
+    function remove(row: HTMLElement, session: SessionSummary): void {
         // A native confirm would block the window; ask inline instead.
-        const row = projectList.querySelector<HTMLElement>(`[data-session="${CSS.escape(session.id)}"]`);
-        if (!row) {
+        if (!row.isConnected || editing) {
             return;
         }
         const yes = el('button', { className: 'secondary-button is-danger af-small-button', text: 'Delete', attrs: { type: 'button' } });
@@ -397,21 +583,37 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         const hasWorktree = !!session.worktree && !session.worktree.removed;
         const alsoWorktree = el('input', { attrs: { type: 'checkbox', 'data-testid': 'af-delete-worktree' } });
         alsoWorktree.checked = true;
-        const confirm = el('li', { className: `af-confirm${hasWorktree ? ' has-worktree' : ''}` }, [
+        const confirm = el('li', { className: `af-confirm${hasWorktree ? ' has-worktree' : ''}`, attrs: { 'data-key': row.dataset['key'] ?? '' } }, [
             el('span', { text: `Delete "${session.title}"?` }),
             ...(hasWorktree && session.worktree ? [el('label', { className: 'af-confirm-worktree', attrs: { title: `Remove the worktree folder and delete the branch ${session.worktree.branch}. Unchecked, both are kept.` } }, [alsoWorktree, el('span', { text: `Also remove its worktree and branch ${branchLabel(session.worktree)}` })])] : []),
             yes,
             no,
         ]);
+        editing = true;
         row.replaceWith(confirm);
         yes.focus();
+        const cancel = (): void => {
+            editing = false;
+            renderProjects();
+        };
         yes.addEventListener('click', () => {
+            editing = false;
             deps.api.remove(session.id, { removeWorktree: hasWorktree && alsoWorktree.checked }).then(() => {
                 deps.onRemoved?.(session.id);
                 return refresh();
-            }).catch((error: unknown) => deps.onStatus(errorText(error)));
+            }).catch((error: unknown) => {
+                deps.onStatus(errorText(error));
+                renderProjects();
+            });
         });
-        no.addEventListener('click', () => renderProjects());
+        no.addEventListener('click', cancel);
+        confirm.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                cancel();
+            }
+        });
     }
 
     async function refreshAgents(probe = false): Promise<void> {
@@ -430,6 +632,8 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     async function refresh(): Promise<void> {
         projects = await deps.api.listProjects();
         renderProjects();
+        // #538: a chat that changed may now match (or not): its transcript is searched again, a little later.
+        chatSearch.refresh();
         void refreshWorktreeAvailability(projects.find((project) => project.current)?.root ?? null);
         deps.onAttention?.(attentionCounts(projects));
     }
@@ -474,7 +678,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 refreshSoon();
                 return;
             }
-            if (message.kind === 'install-progress') {
+            if (message.kind === 'install-progress' || message.kind === 'open-chat' || message.kind === 'sessions-activity') {
                 return;
             }
             const type = message.event.type;
@@ -495,10 +699,33 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         onAgentsChange(listener): void {
             agentListeners.push(listener);
         },
-        focusSearch(): void {
-            search.focus();
+        focusSearch,
+        hasFocus(): boolean {
+            return document.activeElement instanceof Node && container.contains(document.activeElement);
+        },
+        openNeedingAttention(which): boolean {
+            const entry = which === 'next' ? nextAttention(projects, active ?? deps.activeChat()) : needsYou(projects)[0] ?? null;
+            if (!entry) {
+                return false;
+            }
+            openSession(entry.project, entry.session.id);
+            return true;
         },
     };
+}
+
+/** #538: a text with its matches as `<mark>` elements (text nodes only, never markup). */
+function highlighted(className: string, text: string, ranges: readonly TextRange[]): HTMLElement {
+    const span = el('span', { className });
+    for (const part of highlightParts(text, ranges)) {
+        span.append(part.match ? el('mark', { className: 'af-match', text: part.text }) : document.createTextNode(part.text));
+    }
+    return span;
+}
+
+function keyPlatform(platform: string | undefined): KeyPlatform {
+    const name = platform ?? (navigator.userAgent.includes('Macintosh') ? 'darwin' : navigator.userAgent.includes('Windows') ? 'win32' : 'linux');
+    return name as KeyPlatform;
 }
 
 function errorText(error: unknown): string {

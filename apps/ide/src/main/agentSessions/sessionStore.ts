@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { storedForkable } from '../../shared/sessionFork.ts';
 import { summarize, type AgentSessionState, type ProjectSessions, type SessionSummary, type SessionWorktree } from '../../shared/agentSession.ts';
 
 /**
@@ -76,11 +77,18 @@ function worktreeOf(value: unknown): SessionWorktree | undefined {
 
 /** Fills fields an older file may lack, so the reducer never meets `undefined`. */
 function normalize(state: AgentSessionState): AgentSessionState {
-    const { worktree: storedWorktree, historyPending: _history, ...rest } = state;
+    const { worktree: storedWorktree, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, ...rest } = state;
     const worktree = worktreeOf(storedWorktree);
+    // #531: cursors die with the agent, so only the latest message stays forkable.
+    const forkable = Array.isArray(rest.items) ? storedForkable(rest.items, Array.isArray(storedForkableIds) ? storedForkableIds.filter((id): id is string => typeof id === 'string') : undefined) : undefined;
+    const forkedFrom = storedForkedFrom && typeof storedForkedFrom === 'object' && isSessionId(storedForkedFrom.sessionId) && typeof storedForkedFrom.title === 'string'
+        ? { sessionId: storedForkedFrom.sessionId, title: storedForkedFrom.title }
+        : undefined;
     return settled({
         ...rest,
         ...(worktree ? { worktree } : {}),
+        ...(forkable ? { forkable } : {}),
+        ...(forkedFrom ? { forkedFrom } : {}),
         agentName: typeof state.agentName === 'string' ? state.agentName : state.agentRef,
         workspaceRoot: typeof state.workspaceRoot === 'string' ? state.workspaceRoot : null,
         createdAt: typeof state.createdAt === 'string' ? state.createdAt : state.updatedAt,
@@ -208,8 +216,8 @@ export class SessionStore {
         await fs.promises.rm(this.fileOf(root, id), { force: true });
     }
 
-    /** The chats of one project, newest first. */
-    async list(root: string): Promise<SessionSummary[]> {
+    /** The ids of one project's chats: its files, and the chats not written yet. */
+    private async idsOf(root: string): Promise<Set<string>> {
         let names: string[];
         try {
             names = await fs.promises.readdir(path.join(this.dir, projectKey(root)));
@@ -222,16 +230,20 @@ export class SessionStore {
                 ids.add(entry.state.id);
             }
         }
-        const states = await Promise.all([...ids].map((id) => this.load(root, id)));
+        return ids;
+    }
+
+    /** The chats of one project, newest first. */
+    async list(root: string): Promise<SessionSummary[]> {
+        const states = await Promise.all([...await this.idsOf(root)].map((id) => this.load(root, id)));
         return states
             .filter((state): state is AgentSessionState => state !== null)
             .map(summarize)
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     }
 
-    /** Recent projects and their chats: `currentRoot` first, then the others by last use, at most `MAX_PROJECTS`. */
-    async listProjects(currentRoot: string | null, overrides?: (summary: SessionSummary) => SessionSummary): Promise<ProjectSessions[]> {
-        await this.writing.catch(() => undefined);
+    /** The projects `listProjects` shows: `currentRoot` first, then the others by last use, at most `MAX_PROJECTS`. */
+    private async recentRoots(currentRoot: string | null): Promise<{ root: string; name: string; current: boolean }[]> {
         const known = await this.projects();
         const others = known.filter((project) => project.root !== currentRoot).sort((a, b) => b.lastUsed.localeCompare(a.lastUsed));
         const roots: { root: string; name: string; current: boolean }[] = [];
@@ -241,8 +253,30 @@ export class SessionStore {
         for (const project of others) {
             roots.push({ root: project.root, name: project.name, current: false });
         }
+        return roots.slice(0, MAX_PROJECTS);
+    }
+
+    /**
+     * #538: every chat of the projects `listProjects` shows, read one file at a
+     * time (so a search can stop between two), in no particular order.
+     */
+    async *states(currentRoot: string | null): AsyncGenerator<AgentSessionState> {
+        await this.writing.catch(() => undefined);
+        for (const project of await this.recentRoots(currentRoot)) {
+            for (const id of await this.idsOf(project.root)) {
+                const state = await this.load(project.root, id);
+                if (state) {
+                    yield state;
+                }
+            }
+        }
+    }
+
+    /** Recent projects and their chats: `currentRoot` first, then the others by last use, at most `MAX_PROJECTS`. */
+    async listProjects(currentRoot: string | null, overrides?: (summary: SessionSummary) => SessionSummary): Promise<ProjectSessions[]> {
+        await this.writing.catch(() => undefined);
         const result: ProjectSessions[] = [];
-        for (const project of roots.slice(0, MAX_PROJECTS)) {
+        for (const project of await this.recentRoots(currentRoot)) {
             const sessions = await this.list(project.root);
             if (!project.current && sessions.length === 0) {
                 continue;

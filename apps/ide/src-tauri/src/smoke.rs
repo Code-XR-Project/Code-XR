@@ -74,7 +74,11 @@ pub fn webview_data_dir() -> std::path::PathBuf {
     use std::sync::OnceLock;
     static DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let unique = format!("codexr-smoke-webview-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_nanos()).unwrap_or(0));
+        let unique = format!(
+            "codexr-smoke-webview-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|time| time.as_nanos()).unwrap_or(0)
+        );
         match std::env::var_os("CODEXR_USER_DATA").filter(|dir| !dir.is_empty()) {
             Some(profile) => std::path::PathBuf::from(profile).join(unique),
             None => std::env::temp_dir().join(unique),
@@ -120,9 +124,7 @@ pub fn evaluate(app: &AppHandle, params: &Value) -> Result<Value, String> {
 /// The top-level items of the application menu, by their text (empty when none is set).
 fn menu_items(app: &AppHandle) -> Vec<String> {
     let Some(menu) = app.menu() else { return Vec::new() };
-    menu.items()
-        .map(|items| items.iter().filter_map(|item| item.as_submenu().and_then(|submenu| submenu.text().ok())).collect())
-        .unwrap_or_default()
+    menu.items().map(|items| items.iter().filter_map(|item| item.as_submenu().and_then(|submenu| submenu.text().ok())).collect()).unwrap_or_default()
 }
 
 /// The message box part of the probe: the request as `dialog.message` parses it.
@@ -195,7 +197,10 @@ mod tests {
 
     #[test]
     fn the_message_box_probe_parses_as_the_dialog_would() {
-        let probe = message_box_probe(&json!({ "type": "question", "message": "Pick", "buttons": ["Alpha", "Beta", "Gamma", "Cancel"], "defaultId": 0, "cancelId": 3 }), true);
+        let probe = message_box_probe(
+            &json!({ "type": "question", "message": "Pick", "buttons": ["Alpha", "Beta", "Gamma", "Cancel"], "defaultId": 0, "cancelId": 3 }),
+            true,
+        );
         assert_eq!(probe["buttons"], json!(["Alpha", "Beta", "Gamma", "Cancel"]));
         assert_eq!(probe["cancelId"], json!(3));
         assert_eq!(probe["defaultId"], json!(0));

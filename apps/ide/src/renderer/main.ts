@@ -5,15 +5,18 @@ import './locale.ts';
 import { renderWorkbench } from './workbench.ts';
 import { isSchemeId } from './editor/customEditorRegistry.ts';
 import { createExplorer } from './explorer.ts';
+import { createChatFootprintFeed } from './chatFootprintFeed.ts';
 import { createPythonView, pythonStatusText } from './pythonView.ts';
 import { createAnalysisRunView } from './analysisRunView.ts';
 import { analysisMenuItems, paletteTarget } from './analysisMenu.ts';
 import type { AnalysisSubject } from '../shared/analysisKinds.ts';
 import { createStartupAnimation } from './startup/launchController.ts';
-import { createGuidedTour } from './tour/tourView.ts';
+import { lazyGuidedTour } from './tour/lazyTour.ts';
 import { shouldAutoStartTour, TOUR_DONE_KEY, TOUR_SETTING, TOUR_SETTLE_MS } from './tour/tourModel.ts';
+import { createFirstRunGate } from './tour/firstRunGate.ts';
 import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
+import { createSceneHighlightStore } from './sceneHighlightStore.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createServersSection } from './codexr/serversSection.ts';
@@ -31,10 +34,12 @@ import { createOutputView } from './outputPanel/outputView.ts';
 import { createPanelHost } from './panel/panelHost.ts';
 import { createAgentsView } from './agents/agentsView.ts';
 import { installAgentWorkbench } from './agentFirst/agentWorkbench.ts';
+import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
 import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
 import { createProblemsView } from './problems/problemsView.ts';
+import { formatProblems } from '@codexr/core/agent-prompts/contextMentions';
 import { metricProblems, type FunctionMetricsSnapshot, type MetricThresholds, type Problem } from '../shared/problems.ts';
 import type { EditorGroup } from './editor/editorGroup.ts';
 import type { CustomEditorInput } from './editor/customEditor.ts';
@@ -61,11 +66,14 @@ import { showContextMenu, type ContextMenuItem } from './contextMenu.ts';
 import { el, icon } from './dom.ts';
 import { startBenchIfRequested } from './bench/benchDriver.ts';
 import { afterIdle } from './startup/idle.ts';
+import { startEditorWorkerEarly } from './editor/editorWorkerSlot.ts';
+import { editorWarmUpWanted } from './startup/editorWarmUpPolicy.ts';
+import { benchOptions } from './bench/benchOptions.ts';
 import { createSettingsView } from './settings/settingsView.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
-    AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, toggledSetting, WORD_WRAP_SETTING,
+    ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
 } from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
@@ -166,11 +174,17 @@ function editorModules(): ReturnType<typeof loadEditorModules> {
     editorModulesLoading ??= loadEditorModules();
     return editorModulesLoading;
 }
+/** O30 (#533): the start-up editor warm-up while it runs (editor/editorWarmUp.ts). */
+let editorWarmUp: { cancel(): void } | null = null;
 function editorGroup(): Promise<EditorGroup> {
     if (!editorsLoading) {
         startupMark('editor-requested');
+        // Gone before the real editor exists: nothing can find the throwaway one instead.
+        editorWarmUp?.cancel();
     }
     editorsLoading ??= editorModules().then(([{ createEditorGroup }, { installLanguageClient }, { createOutlineController }, { fileViewerResolver }, keybindingsJson, { applyEditorKeybindings }]) => {
+        // O36 (#539): before the editor is built, not when Monaco first asks (after the model is set).
+        startEditorWorkerEarly();
         // #259: extensions activate on the languages of the files that open.
         extensions.watchEditorLanguages();
         // #21: before any model exists (lsp/languageClient.ts); go to definition opens tabs here.
@@ -217,6 +231,11 @@ function editorGroup(): Promise<EditorGroup> {
                 state: () => ({ enabled: runView.canAnalyse(), lastKind: runView.lastKind() }),
                 run: (kind, path) => { runView.analyse(kind, path); },
             },
+            // #514: "Ask agent" from a function's lens and the editor's context menu.
+            askAgent: {
+                functionAt: (path, line) => askAgent.functionAt(path, line),
+                ask: (path, fn, intent) => void askAgent.aboutFunction(path, fn, intent),
+            },
             titleActions: (tabId) => editorTitleButtons(tabId),
         });
         editors.setSceneShown(!workbench.sceneArea.hidden);
@@ -250,7 +269,7 @@ function editorGroup(): Promise<EditorGroup> {
         }
         editors.setMetricProblems(currentMetricProblems);
         if (metricThresholds) {
-            editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
+            editors.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor, metricSnapshot?.turnDeltas);
         }
         startupMark('editor-created');
         startupMarkFrame('editor-created');
@@ -731,6 +750,7 @@ function applySettings(report: SettingsReport): void {
     showAutoSave(report);
     offerLanguageReload(report);
     terminal.setFontSize(settingOf<number>(report, 'terminal.integrated.fontSize'));
+    terminal.setScreenReaderMode(accessibilityModes(settingOf<string>(report, ACCESSIBILITY_SUPPORT_SETTING)).terminalScreenReader);
     metricThresholds = {
         complexity: settingOf<number>(report, 'problems.metrics.maxComplexity'),
         lines: settingOf<number>(report, 'problems.metrics.maxFunctionLines'),
@@ -802,6 +822,8 @@ const problemsView = createProblemsView(panelHost, {
         group.quickFix();
     }),
     rightInset: () => (workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width),
+    // #514: a metric row's "Ask Agent about This Function".
+    askAgent: (problem, intent) => void askAgent.aboutProblem(problem, intent),
     onCounts: (counts) => workbench.setProblemCounts(counts.error, counts.warning),
 });
 workbench.onProblemsClick(() => (panelHost.isShowing('problems') ? panelHost.hide() : problemsView.show()));
@@ -815,7 +837,7 @@ function refreshMetricProblems(): void {
     problemsView.setMetricProblems(currentMetricProblems, metricSnapshot !== null);
     editors?.setMetricProblems(currentMetricProblems);
     if (metricThresholds) {
-        editors?.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor);
+        editors?.setFunctionMetrics(metricSnapshot?.files ?? [], metricThresholds, metricsInEditor, metricSnapshot?.turnDeltas);
     }
 }
 function receiveMetrics(snapshot: FunctionMetricsSnapshot | null): void {
@@ -1168,6 +1190,10 @@ registerWorkbenchCommands(registry, {
     toggleWordWrap: () => flipSetting(WORD_WRAP_SETTING),
     toggleMinimap: () => flipSetting(MINIMAP_SETTING),
     find: () => {
+        // #538: in the Chats view, Ctrl/Cmd+F searches the chats.
+        if (agentWorkbench.findInChats()) {
+            return;
+        }
         if (terminal.hasFocus()) {
             terminal.find();
         } else {
@@ -1181,6 +1207,7 @@ registerWorkbenchCommands(registry, {
     closeTerminalPanel: () => terminal.hide(),
     findInTerminal: () => terminal.find(),
     terminalHasFocus: () => terminal.hasFocus(),
+    chatsHaveFocus: () => agentWorkbench.sessions.hasFocus(),
     showOutput: () => output.show(),
     showProblems: () => problemsView.focusFilter(),
     showView: (view) => workbench.showView(view),
@@ -1216,6 +1243,7 @@ registerWorkbenchCommands(registry, {
     hasPanel: () => panelHost.visible,
     toggleZenMode: () => workbench.layout.toggleZen(),
     resetLayout: () => workbench.layout.reset(),
+    focusLatestNotification: () => { notifications.focusLatest(); },
     openSettings: () => {
         workbench.showView('settings');
         settingsView.focus();
@@ -1340,11 +1368,38 @@ let agentRoot: string | null = null;
 function workspacePathOf(path: string): string {
     return displayPath(path, agentRoot);
 }
+// #525: the explorer marks the files the chat last shown read and edited.
+const chatFootprints = createChatFootprintFeed(api.agentSessions, (footprint) => explorer.setChatFootprint(footprint));
+// #540: the explorer's "Files touched by this chat" filter, from the palette too (it shows the explorer first).
+registry.register({ id: 'explorer.toggleChatFilter', category: t('category.view'), title: t('command.explorer.toggleChatFilter'), run: () => {
+    workbench.showView('explorer');
+    explorer.toggleChatFilter();
+} });
+// #532: the guided tour waits for the first-run guide; "Don't show again" there skips the tour too.
+const firstRunGate = createFirstRunGate({
+    onDismissed: () => {
+        try {
+            localStorage.setItem(TOUR_DONE_KEY, 'skipped');
+        } catch {
+            // Without storage the welcome may show again; nothing else depends on it.
+        }
+    },
+});
+// #541 (O38): an agent turn's files outlined in this window's scene.
+const sceneHighlight = createSceneHighlightStore(api, (message) => workbench.setStatus(message));
 const agentWorkbench = installAgentWorkbench({
+    platform: () => platform,
+    keyLabel: (id) => {
+        const binding = registry.keybindings(id)[0];
+        return binding ? formatKeybinding(binding, platform) : '';
+    },
+    onFirstRunGuide: (phase) => firstRunGate.guide(phase),
     workbench,
     api: api.agentSessions,
     registry,
     notifications,
+    // #523: operating-system notifications while the window is in the background.
+    systemNotifications: () => settingsReport === null || settingOf<boolean>(settingsReport, SYSTEM_NOTIFICATIONS_SETTING),
     attachments: {
         listFiles: async () => (await api.workspace.listFiles()).files,
         activeSelection: () => {
@@ -1352,9 +1407,13 @@ const agentWorkbench = installAgentWorkbench({
             return selection ? { kind: 'selection', ...selection } : null;
         },
         onStatus: (message) => workbench.setStatus(message),
+        // #522/#528: what @problems, @terminal and the prompt library's {{file}} / {{problems}} send.
+        activeFile: () => editors?.activeModel()?.path ?? null,
+        problems: () => formatProblems(problemsView.all()),
+        terminalOutput: () => terminal.recentOutput(),
     },
     instructions: {
-        listFiles: async () => (await api.workspace.listFiles()).files,
+        listDirectory: (path) => api.workspace.listDirectory(path),
         createEntry: (parent, name, kind) => api.workspace.createEntry(parent, name, kind),
         writeFile: (path, text) => api.workspace.writeFile(path, text),
     },
@@ -1371,6 +1430,8 @@ const agentWorkbench = installAgentWorkbench({
         await api.workspace.openRecent(folder);
     },
     runInTerminal: (label, start) => terminal.runTask(label, start),
+    // #527: the regression chip under a turn quotes the Problems limits in force.
+    metricThresholds: () => metricThresholds,
     analyseProject: () => {
         if (!runView.analyse('project-xr-deep')) {
             showCodeXr('analyse');
@@ -1380,7 +1441,20 @@ const agentWorkbench = installAgentWorkbench({
     openFolder: () => {
         registry.execute('workspace.openFolder');
     },
+    onChatShown: (sessionId) => chatFootprints.chatShown(sessionId),
+    onChatClosed: (sessionId) => chatFootprints.chatClosed(sessionId),
+    sceneHighlight,
 });
+// #514 (O12): drafts about the measured functions in the active chat, never sent.
+const askAgent = createAskAgent({
+    snapshot: () => metricSnapshot,
+    thresholds: () => metricThresholds,
+    draft: (text) => agentWorkbench.draftInChat(text),
+    onStatus: (message) => workbench.setStatus(message),
+});
+for (const command of askAgentCommands(askAgent)) {
+    registry.register(command);
+}
 function agentFolderChanged(root: string | null): void {
     agentRoot = root;
     agentWorkbench.folderChanged();
@@ -1449,7 +1523,7 @@ const startupAnimation = createStartupAnimation({
 // CI12 (#404): the welcome card and the guided tour. On the first launch it
 // opens once the window has settled, after the launch animation if one plays;
 // an animation that starts while it is open puts it aside until it ends.
-const guidedTour = createGuidedTour({
+const guidedTour = lazyGuidedTour({
     platform: () => platform,
     logoUrl: codeXrLogoUrl,
     currentView: () => workbench.currentView,
@@ -1464,7 +1538,7 @@ const guidedTour = createGuidedTour({
             // Without storage the welcome may show again; nothing else depends on it.
         }
     },
-});
+}, () => import('./tour/tourView.ts')); // #518: loaded when it first opens
 startupAnimation.onDidStart(() => {
     guidedTour.hold();
     startupAnimation.afterAnimation(() => guidedTour.release());
@@ -1481,11 +1555,13 @@ api.settings.get().then((report) => {
         return;
     }
     // The folder opened at launch starts its analysis (and the animation) in the first moments.
-    setTimeout(() => startupAnimation.afterAnimation(() => {
+    // #532: then the first-run guide, if it opened, has to close first; the animation is waited for again
+    // in case it started meanwhile.
+    setTimeout(() => firstRunGate.whenTourMayStart(() => startupAnimation.afterAnimation(() => {
         if (!guidedTour.isOpen && readTourDone() === null) {
             guidedTour.start();
         }
-    }), TOUR_SETTLE_MS);
+    })), TOUR_SETTLE_MS);
 }, () => undefined);
 // #16: analyses of the open folder, and their scene beside the code.
 /** CI2/CI3: the title of the analysis this window runs, while it runs; the core's own progress joins its toast. */
@@ -1519,6 +1595,7 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
             // Closed from its header, the Scene section, a stopped server or a new folder: the section follows.
             openScene = null;
             sceneSection.close();
+            sceneHighlight.sceneClosed();
         }
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
@@ -1530,6 +1607,7 @@ api.analysis.onDidOpenScene((scene) => {
     openScene = scene;
     startupAnimation.afterAnimation(() => scenePanel.show(scene));
     sceneSection.show(scene);
+    sceneHighlight.sceneOpened(scene);
 });
 // #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
 api.codexr.onDidCloseScene((event) => {
@@ -1615,13 +1693,41 @@ function notifyPython(status: PythonEnvStatus): void {
 // #499: what the first file and the first terminal need is loaded once the explorer is on screen and
 // the page is idle, so neither waits for its chunks to be compiled (hundreds of milliseconds on
 // JavaScriptCore, which keeps no code cache across launches). Nothing is created: no editor, model,
-// worker, language client or terminal starts before it is asked for.
+// language client or terminal starts before it is asked for. O36 (#539): except Monaco's editor
+// worker, started once Monaco is loaded, so it has loaded too when the first file opens
+// (editor/editorWorkerSlot.ts; started before Monaco's chunks it competed with them on WebKit).
+// O30 (#533): then a throwaway editor is drawn once, offscreen, so the first file does not wait for
+// JavaScriptCore to compile the editor's widget and first render (startup/editorWarmUpPolicy.ts).
 void explorerListed
     .then(() => afterIdle(WARM_UP_DELAY_MS))
     .then(() => editorModules())
+    .then(() => startEditorWorkerEarly())
+    .then(() => afterIdle(WARM_UP_DELAY_MS))
+    .then(() => warmUpEditorIfWanted())
     .then(() => afterIdle(WARM_UP_DELAY_MS))
     .then(() => terminal.preload())
     .catch((error: unknown) => console.warn(`[code-xr-ide] Loading the editor and the terminal ahead failed: ${String(error)}`));
+
+async function warmUpEditorIfWanted(): Promise<void> {
+    if (!editorWarmUpWanted(benchOptions(window.location.search), editorsLoading !== null)) {
+        return;
+    }
+    const { warmUpEditor } = await import('./editor/editorWarmUp.ts');
+    // Checked again: a file may have been opened while the module loaded.
+    if (editorsLoading !== null) {
+        return;
+    }
+    try {
+        const warmUp = warmUpEditor();
+        editorWarmUp = warmUp;
+        await warmUp.done;
+    } catch (error: unknown) {
+        // Only an optimisation: the terminal is still loaded ahead after it.
+        console.warn(`[code-xr-ide] Warming the editor up failed: ${String(error)}`);
+    } finally {
+        editorWarmUp = null;
+    }
+}
 
 // scripts/bench.mjs: a benchmark run (`--codexr-bench`) times a session start from here; a normal window does nothing.
 startBenchIfRequested({ api, toggleTerminal: () => terminal.toggle() });

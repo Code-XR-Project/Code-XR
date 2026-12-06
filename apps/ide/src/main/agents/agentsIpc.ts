@@ -2,6 +2,7 @@ import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent } from '../../shared/agents.ts';
 import { currentWorkspaceInfo, workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import type { AgentServices } from './agentsRuntime.ts';
+import type { FunctionsSnapshot } from './tools/analysisState.ts';
 
 type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
 
@@ -11,7 +12,12 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
  * validated by the services: the renderer is not trusted to send well-formed
  * data. Chats belong to the folder open in the calling window.
  */
-export function registerAgentHandlers(handle: Handle, agents: AgentServices, analysisOutput: (contents: WebContents) => string | null): void {
+export function registerAgentHandlers(
+    handle: Handle,
+    agents: AgentServices,
+    analysisOutput: (contents: WebContents) => string | null,
+    functionMetrics?: (contents: WebContents) => FunctionsSnapshot | null,
+): void {
     const { providers, profiles, sessions, chat, tools, mcp, usage } = agents;
     const folderOf = (event: IpcMainInvokeEvent): string | null => currentWorkspaceInfo(event.sender)?.root ?? null;
 
@@ -37,6 +43,7 @@ export function registerAgentHandlers(handle: Handle, agents: AgentServices, ana
     handle(AGENT_IPC_CHANNELS.agentsSend, (event, id, text, attachments) => chat.send(folderOf(event), id, text, attachments, {
         workspace: workspaceOrNull(event.sender),
         analysisOutput: () => analysisOutput(event.sender),
+        ...(functionMetrics ? { functionMetrics: () => functionMetrics(event.sender) } : {}),
         emit: sender(event.sender),
     }));
     handle(AGENT_IPC_CHANNELS.agentsStop, (_event, id) => chat.stop(id));

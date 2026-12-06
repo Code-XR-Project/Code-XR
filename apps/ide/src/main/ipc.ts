@@ -20,6 +20,7 @@ import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
 import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
@@ -285,12 +286,38 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     });
     // #178: a workspace path only, resolved inside the calling window's folder.
     handle(IPC_CHANNELS.analysisRevealInScene, (event, path) => core.analysis.revealInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute')));
+    // #541: an agent turn's files, each a workspace path resolved inside the calling window's folder.
+    handle(IPC_CHANNELS.analysisHighlightInScene, (event, request) => {
+        const checked = toSceneHighlightRequest(request);
+        if (!checked) {
+            throw new Error('Nothing to show in the scene.');
+        }
+        const workspace = workspaceOf(event.sender);
+        const files = checked.files.flatMap((file) => {
+            try {
+                return [{ absolutePath: workspace.displayPath(file.path, 'absolute'), ...(file.functions ? { functions: file.functions } : {}) }];
+            } catch {
+                return [];
+            }
+        });
+        return core.analysis.highlightInScene(event.sender, files);
+    });
+    handle(IPC_CHANNELS.analysisClearSceneHighlight, (event) => core.analysis.clearSceneHighlight(event.sender));
     // #339: the same, for a file or a folder: the scene drills into it.
     handle(IPC_CHANNELS.analysisAnalyzeInScene, (event, path) => core.analysis.analyzeInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute')));
     // #19: XR acts on the calling window's scene only, like sharing.
     handle(IPC_CHANNELS.analysisEnterXr, (event) => core.analysis.enterXr(ownerOf(event)));
     handle(IPC_CHANNELS.analysisOpenSceneInBrowser, (event) => core.analysis.openSceneInBrowser(ownerOf(event), (url) => shell.openExternal(url)));
     handle(IPC_CHANNELS.analysisHeadsetLink, (event) => core.analysis.headsetLink(ownerOf(event)));
+    // O10 (#512): the scene placeholder's Reload and Run again act on the calling window's scene only.
+    handle(IPC_CHANNELS.analysisReloadScene, (event) => core.analysis.reloadScene(ownerOf(event)));
+    handle(IPC_CHANNELS.analysisRerunScene, (event) => core.analysis.rerunScene(ownerOf(event), currentWorkspaceInfo(event.sender)?.root));
+    handle(IPC_CHANNELS.analysisSetFollowsChanges, (_event, enabled) => {
+        if (typeof enabled !== 'boolean') {
+            throw new Error('Following changes is on or off.');
+        }
+        return core.analysis.setFollowsChanges(enabled);
+    });
     // #137: the terminal. Profiles are addressed by id only; a terminal only by
     // the window that created it (TerminalService checks the owner).
     handle(IPC_CHANNELS.terminalProfiles, () => terminal.profiles());
@@ -305,7 +332,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.terminalKill, (event, id) => terminal.kill(event.sender, id));
 
     // The AI agent hub (agents/agentsIpc.ts).
-    registerAgentHandlers(handle, agents, (contents) => core.analysis.outputDirectory(contents));
+    registerAgentHandlers(handle, agents, (contents) => core.analysis.outputDirectory(contents), (contents) => core.metrics.snapshot(contents));
     // Epic #265 (AF1): agent-first chats with ACP agents (agentSessions/agentSessionsIpc.ts).
     registerAgentSessionHandlers(handle, agentSessions);
     // #17: Source Control (git/gitIpc.ts).

@@ -312,10 +312,7 @@ impl Workspace {
             _ => Ordering::Greater,
         });
         Ok(Value::Array(
-            entries
-                .into_iter()
-                .map(|(name, kind, path, ignored)| json!({ "name": name, "path": path, "kind": kind.as_str(), "ignored": ignored }))
-                .collect(),
+            entries.into_iter().map(|(name, kind, path, ignored)| json!({ "name": name, "path": path, "kind": kind.as_str(), "ignored": ignored })).collect(),
         ))
     }
 
@@ -385,7 +382,7 @@ impl Workspace {
         Ok(json!({ "$bytes": base64::engine::general_purpose::STANDARD.encode(bytes) }))
     }
 
-    /// Overwrites an existing file with `text`; refuses a folder, a text over the editor limit and,
+    /// Overwrites an existing file with `text` (atomically, atomic_file.rs); refuses a folder, a text over the editor limit and,
     /// with `expected_mtime_ms`, a file whose modification time moved (`MODIFIED_ON_DISK`).
     pub fn write_file(&self, relative: &Value, text: &Value, expected_mtime_ms: &Value) -> Result<Value> {
         let text = text.as_str().ok_or("File content must be a string.")?;
@@ -407,7 +404,8 @@ impl Workspace {
                 return Err(MODIFIED_ON_DISK.into());
             }
         }
-        fs::write(&absolute, text).map_err(|error| io_error(error, "open", &absolute))?;
+        // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
+        crate::atomic_file::write_file(&absolute, text.as_bytes()).map_err(|error| io_error(error, "open", &absolute))?;
         let after = fs::metadata(&absolute).map_err(|error| io_error(error, "stat", &absolute))?;
         Ok(json!({ "mtimeMs": mtime_ms(&after) }))
     }
@@ -437,7 +435,9 @@ impl Workspace {
             EntryKind::Directory => fs::create_dir(&target),
             EntryKind::File => fs::OpenOptions::new().write(true).create_new(true).open(&target).map(|_| ()),
         };
-        created.map_err(|error| if error.kind() == ErrorKind::AlreadyExists { format!("{entry_name} already exists.") } else { io_error(error, "open", &target) })?;
+        created.map_err(
+            |error| if error.kind() == ErrorKind::AlreadyExists { format!("{entry_name} already exists.") } else { io_error(error, "open", &target) },
+        )?;
         Ok(Value::String(child_path(&parse_workspace_path(parent)?.join("/"), &entry_name)))
     }
 
@@ -630,8 +630,8 @@ fn entry_id(path: &Path) -> std::io::Result<(u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_EXISTING,
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     // SAFETY: `wide` is NUL-terminated and outlives the call; the handle is closed below.
@@ -763,7 +763,8 @@ pub fn list_workspace_files(root: &Path, rules: &[IgnoreRule], limit: usize) -> 
     while !queue.is_empty() {
         let mut next = Vec::new();
         for relative in &queue {
-            let folder = if relative.is_empty() { root.to_path_buf() } else { relative.split('/').fold(root.to_path_buf(), |path, segment| path.join(segment)) };
+            let folder =
+                if relative.is_empty() { root.to_path_buf() } else { relative.split('/').fold(root.to_path_buf(), |path, segment| path.join(segment)) };
             let Ok(reader) = fs::read_dir(&folder) else { continue };
             for entry in reader.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -933,6 +934,8 @@ pub mod tests {
         let saved = ws.write_file(&s("a.txt"), &s("two"), &read["mtimeMs"]).unwrap();
         assert_eq!(dir.read("a.txt"), "two");
         assert!(saved["mtimeMs"].as_f64().is_some());
+        // #507: written through a temporary file, which is gone afterwards.
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
         assert_eq!(ws.write_file(&s("a.txt"), &s("three"), &json!(1.5)).unwrap_err(), MODIFIED_ON_DISK);
         assert!(ws.write_file(&s("a.txt"), &json!(3), &Value::Null).is_err());
         assert!(ws.write_file(&s("a.txt"), &s("x"), &s("1")).unwrap_err().contains("must be a number"));

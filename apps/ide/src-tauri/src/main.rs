@@ -18,8 +18,12 @@
 // pipes (the smoke run and the benchmark read the result lines from stdout).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_processes;
 mod assets;
+mod atomic_file;
 mod call_order;
+mod child_exit;
+mod close_guard;
 mod collation;
 mod host;
 mod ignore_rules;
@@ -27,9 +31,10 @@ mod install;
 mod jsregex;
 mod locale;
 mod menu;
-mod migration;
 mod message_box;
+mod migration;
 mod native;
+mod notifications;
 #[cfg(test)]
 mod parity;
 mod permissions;
@@ -52,6 +57,7 @@ use tauri::ipc::Channel;
 use tauri::{Manager, RunEvent, State, WindowEvent};
 
 use crate::call_order::CallOrder;
+use crate::close_guard::{CloseDecision, CloseGuard};
 use crate::native::Native;
 use crate::sidecar::Sidecar;
 
@@ -112,7 +118,7 @@ async fn codexr_ipc(
         return result;
     }
     let answer = sidecar.send_request("ipc.invoke", json!({ "window": webview.label(), "url": url.as_str(), "channel": channel, "args": args }));
-    // Written to the sidecar's stdin: the page's next call may go.
+    // Queued for the sidecar's stdin, in order (O31, #534): the page's next call may go.
     drop(turn);
     let result = match answer {
         Ok(answer) => answer.await,
@@ -255,6 +261,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        // #523: agent notifications while the window is in the background (notifications.rs).
+        .plugin(tauri_plugin_notification::init())
         .manage(sidecar.clone())
         .manage(call_order.clone())
         .manage(shell.clone())
@@ -274,19 +282,28 @@ fn main() {
             let sidecar = sidecar.clone();
             let shell = shell.clone();
             let call_order = call_order.clone();
+            let close_guard = CloseGuard::default();
             move |window, event| {
                 let label = window.label();
                 match event {
                     WindowEvent::CloseRequested { api, .. } => {
                         // The sidecar decides (unsaved editors, #14), unless it is gone.
+                        // O31 (#534): a second click while a hung sidecar leaves the first unanswered closes anyway.
                         if sidecar.is_alive() && !shell.close_allowed(label) {
-                            api.prevent_close();
-                            sidecar.notify("window.event", json!({ "window": label, "event": "close-requested" }));
+                            match close_guard.request(label, std::time::Instant::now(), sidecar.heard()) {
+                                CloseDecision::Ask => {
+                                    api.prevent_close();
+                                    sidecar.notify("window.event", json!({ "window": label, "event": "close-requested" }));
+                                }
+                                CloseDecision::Wait => api.prevent_close(),
+                                CloseDecision::Force => eprintln!("[codexr-ide] The sidecar did not answer the close request of {label}: closing it anyway."),
+                            }
                         }
                     }
                     WindowEvent::Destroyed => {
                         sidecar.events.forget(label);
                         call_order.forget(label);
+                        close_guard.forget(label);
                         menu::forget(window.app_handle(), label);
                         if let Some(native) = window.try_state::<Arc<Native>>() {
                             native.window_destroyed(label);
@@ -306,6 +323,8 @@ fn main() {
             let layout = layout.clone();
             move |app| {
                 trace("setup");
+                // #523: a click on an agent notification focuses its window and opens the chat.
+                notifications::init(app.handle(), sidecar.clone());
                 // #485: the workspace and terminal channels, answered by the core (native.rs).
                 let webview_only = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
                 app.manage(Arc::new(Native::new(app.handle().clone(), webview_only, bench, smoke)));
@@ -320,8 +339,22 @@ fn main() {
                 let cache_dir = app.path().app_cache_dir().ok();
                 // The switch is the webview's alone: the sidecar's children (terminals) do not inherit it.
                 let unset = if set_dmabuf_switch { vec![DMABUF_SWITCH] } else { Vec::new() };
-                sidecar.start(app.handle().clone(), &layout, &args, cache_dir.as_deref(), &unset)?;
-                let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench);
+                // #506: the sidecar's rotating log file lives in the platform's log folder.
+                let log_dir = app.path().app_log_dir().ok();
+                if let Err(error) = sidecar.start(app.handle().clone(), &layout, &args, cache_dir.as_deref(), log_dir.as_deref(), &unset) {
+                    if bench || smoke {
+                        return Err(error.into());
+                    }
+                    // An installed IDE has no terminal: the reason is shown, then the app ends (once its loop runs).
+                    eprintln!("[codexr-ide] {error}");
+                    let app = app.handle().clone();
+                    std::thread::spawn(move || {
+                        host::show_fatal(&app, &format!("The Code-XR IDE could not start.\n\n{error}"));
+                        app.exit(1);
+                    });
+                    return Ok(());
+                }
+                let url = host::main_window_url(&locale::initial_locale(cache_dir.as_deref(), bench), bench, &host::bench_options(&args));
                 eprintln!("[codexr-ide] Opening the main window on {url}");
                 host::open_main_window(app.handle(), &shell, &sidecar, url)?;
                 Ok(())
@@ -352,6 +385,8 @@ fn main() {
                 native.terminals.kill_all(std::time::Duration::from_secs(3));
             }
             sidecar.kill();
+            // O22 (#524): and so does every command an agent ran that the sidecar did not stop.
+            sidecar.kill_agent_processes();
         }
         _ => {}
     });

@@ -81,13 +81,15 @@ fn case_canonicalization_matches_v8_for_every_bmp_unit() {
 #[test]
 fn gitignore_rules_and_globs_match_typescript() {
     let data = fixture(include_str!("../../test/fixtures/rust-parity/ignore.json"));
-    let paths: Vec<(String, bool)> = data["paths"].as_array().unwrap().iter().map(|pair| (pair[0].as_str().unwrap().to_string(), pair[1].as_bool().unwrap())).collect();
+    let paths: Vec<(String, bool)> =
+        data["paths"].as_array().unwrap().iter().map(|pair| (pair[0].as_str().unwrap().to_string(), pair[1].as_bool().unwrap())).collect();
     for case in data["gitignore"].as_array().unwrap() {
         let text = case["text"].as_str().unwrap();
         match parse_gitignore(text) {
             Ok(rules) => {
                 let actual: Vec<bool> = paths.iter().map(|(path, is_dir)| is_ignored(path, *is_dir, &rules)).collect();
-                let expected: Vec<bool> = serde_json::from_value(case["ignored"].clone()).unwrap_or_else(|_| panic!("TypeScript refused {text:?}: {}", case["error"]));
+                let expected: Vec<bool> =
+                    serde_json::from_value(case["ignored"].clone()).unwrap_or_else(|_| panic!("TypeScript refused {text:?}: {}", case["error"]));
                 for (index, (a, e)) in actual.iter().zip(&expected).enumerate() {
                     assert_eq!(a, e, ".gitignore {text:?}, path {:?}", paths[index]);
                 }
@@ -105,7 +107,8 @@ fn gitignore_rules_and_globs_match_typescript() {
         match compile_globs(text) {
             Ok(globs) => {
                 let actual: Option<Vec<bool>> = globs.map(|globs| paths.iter().map(|(path, _)| path_matches(path, &globs)).collect());
-                let expected: Option<Vec<bool>> = serde_json::from_value(case["matches"].clone()).unwrap_or_else(|_| panic!("TypeScript refused glob {text:?}: {}", case["error"]));
+                let expected: Option<Vec<bool>> =
+                    serde_json::from_value(case["matches"].clone()).unwrap_or_else(|_| panic!("TypeScript refused glob {text:?}: {}", case["error"]));
                 assert_eq!(actual, expected, "glob {text:?}");
             }
             Err(message) => {
@@ -166,7 +169,8 @@ fn a_folder_lists_opens_and_renames_like_typescript() {
     let same_locale = default_locale() == data["locale"][0].as_str().unwrap();
     for listing in data["listings"].as_array().unwrap() {
         let folder = &listing["folder"];
-        let actual: Vec<Value> = workspace.list_directory(folder).unwrap().as_array().unwrap().iter().map(|entry| json!([entry["name"], entry["kind"], entry["ignored"]])).collect();
+        let actual: Vec<Value> =
+            workspace.list_directory(folder).unwrap().as_array().unwrap().iter().map(|entry| json!([entry["name"], entry["kind"], entry["ignored"]])).collect();
         let mut expected: Vec<Value> = listing["entries"].as_array().unwrap().clone();
         if same_locale {
             assert_eq!(actual, expected, "listing of {folder}");

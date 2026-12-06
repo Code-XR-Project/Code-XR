@@ -26,8 +26,12 @@ export interface XtermView {
     focus(): void;
     /** #18: the terminal.integrated.fontSize setting. */
     setFontSize(size: number): void;
+    /** #535 (O32): xterm's screen-reader mode (editor.accessibilitySupport "on"). */
+    setScreenReaderMode(on: boolean): void;
     /** The selected text, or '' (#286: the find widget starts from it). */
     selection(): string;
+    /** #522: the last `maxLines` lines of the scrollback as text (for `@terminal`). */
+    recentText(maxLines: number): string;
     /**
      * #286: finds `term` in the scrollback and selects the next (or previous)
      * match; `incremental` keeps the current match while it still matches
@@ -53,6 +57,8 @@ export interface XtermLinkHooks {
 export interface XtermOptions {
     readonly platform: string;
     readonly fontSize?: number;
+    /** #535 (O32): start in xterm's screen-reader mode. */
+    readonly screenReaderMode?: boolean;
     onInput(data: string): void;
     /** #286: the find widget's "n of m"; `index` is -1 when no match is selected. */
     onFindResults?(index: number, count: number): void;
@@ -104,6 +110,7 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
         theme: theme(),
         fontFamily: "Consolas, 'Cascadia Mono', Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace",
         fontSize: options.fontSize ?? 13,
+        screenReaderMode: options.screenReaderMode ?? false,
         cursorBlink: true,
         scrollback: 5000,
         // #286: the search addon counts matches through decorations, a "proposed" (not yet
@@ -252,8 +259,30 @@ export function createXtermView(container: HTMLElement, options: XtermOptions): 
         setFontSize(size: number): void {
             term.options.fontSize = size;
         },
+        setScreenReaderMode(on: boolean): void {
+            if (term.options.screenReaderMode !== on) {
+                term.options.screenReaderMode = on;
+            }
+        },
         get rows() { return term.rows; },
         selection: () => term.getSelection(),
+        recentText(maxLines: number): string {
+            const buffer = term.buffer.active;
+            const lines: string[] = [];
+            for (let row = Math.max(0, buffer.length - maxLines); row < buffer.length; row += 1) {
+                const line = buffer.getLine(row);
+                if (!line) {
+                    continue;
+                }
+                const text = line.translateToString(true);
+                if (line.isWrapped && lines.length > 0) {
+                    lines[lines.length - 1] += text;
+                } else {
+                    lines.push(text);
+                }
+            }
+            return lines.join('\n');
+        },
         find(text, findOptions, direction, incremental = false): void {
             if (disposed) {
                 return;

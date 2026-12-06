@@ -13,7 +13,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use tauri::image::Image;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, Window, WebviewWindowBuilder};
+use tauri::{AppHandle, LogicalSize, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder, Window};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -113,6 +113,11 @@ fn required<'a>(params: &'a Value, key: &str) -> Result<&'a str, String> {
     str_param(params, key).ok_or_else(|| format!("missing {key}"))
 }
 
+/// A process id parameter (`pid`), as the sidecar sends it.
+fn pid_param(params: &Value) -> Result<u32, String> {
+    params.get("pid").and_then(Value::as_u64).and_then(|pid| u32::try_from(pid).ok()).ok_or_else(|| "missing pid".to_string())
+}
+
 /// A window by label. Not `get_webview_window`: a window with the scene view beside
 /// its page holds two webviews, and Tauri no longer sees it as a webview window (#483).
 fn window_of(app: &AppHandle, params: &Value) -> Result<Window, String> {
@@ -127,12 +132,7 @@ fn window_icon(shell: &Shell) -> Option<Image<'static>> {
 }
 
 pub fn show_fatal(app: &AppHandle, message: &str) {
-    app.dialog()
-        .message(message)
-        .title("Code-XR")
-        .kind(MessageDialogKind::Error)
-        .buttons(MessageDialogButtons::Ok)
-        .blocking_show();
+    app.dialog().message(message).title("Code-XR").kind(MessageDialogKind::Error).buttons(MessageDialogButtons::Ok).blocking_show();
 }
 
 /// The host requests answered on the reader thread, in the order they came: the
@@ -144,8 +144,19 @@ pub fn show_fatal(app: &AppHandle, message: &str) {
 /// a program must reach the pty in the order it was sent; on threads of their own, a line
 /// and its Enter could swap (#489). Both only queue for the pty's writer or set its size.
 /// `host.ipc.open` (#499): after the `host.workspace.set` sent before it, so a page's folder calls find the folder.
+/// `host.agentProcess.track` / `untrack` (O22, #524): an untrack must never overtake its track; both only
+/// update a set (and on Windows assign the process to a job), so they never block.
 pub fn runs_in_order(method: &str) -> bool {
-    matches!(method, "host.scene.setBounds" | "host.workspace.set" | "host.ipc.open" | "host.terminal.input" | "host.terminal.resize")
+    matches!(
+        method,
+        "host.scene.setBounds"
+            | "host.workspace.set"
+            | "host.ipc.open"
+            | "host.terminal.input"
+            | "host.terminal.resize"
+            | "host.agentProcess.track"
+            | "host.agentProcess.untrack"
+    )
 }
 
 /// The host requests that may block (they wait for the event loop) but must still
@@ -207,6 +218,8 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             window.destroy().map_err(|error| error.to_string())?;
             Ok(Value::Null)
         }
+        // #523: an agent finished or needs approval while the window is in the background.
+        "notification.show" => crate::notifications::show(app, params),
         "dialog.open" => open_dialog(app, params),
         "dialog.save" => save_dialog(app, params),
         "dialog.message" => message_dialog(app, params),
@@ -245,6 +258,12 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(crate::theme::set(app, theme))
         }
         "secrets.masterKey" => master_key(),
+        // O22 (#524): the commands coding agents run, killed if the sidecar dies (agent_processes.rs).
+        "agentProcess.track" => sidecar.agent_processes.track(pid_param(params)?).map(|()| Value::Null),
+        "agentProcess.untrack" => {
+            sidecar.agent_processes.untrack(pid_param(params)?);
+            Ok(Value::Null)
+        }
         // #488: the profile migration's marker, and the key the earlier builds' secret store used.
         "migration.get" => Ok(app.try_state::<Arc<Migration>>().map(|migration| migration.get()).unwrap_or(Value::Null)),
         "migration.record" => match app.try_state::<Arc<Migration>>() {
@@ -263,6 +282,12 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
         "app.exit" => {
             let code = params.get("code").and_then(Value::as_i64).unwrap_or(0) as i32;
             sidecar.begin_exit();
+            // #506: an exit for an error (a failed start-up, src/sidecar/index.ts) says so, with the log's path.
+            let started = app.try_state::<Arc<Native>>().is_some_and(|native| native.ipc_is_open());
+            if let Some(message) = sidecar.fatal_notice(&crate::sidecar::SidecarExit::Requested(code), started) {
+                eprintln!("[codexr-ide] The Node sidecar asked to exit with code {code}.");
+                show_fatal(app, &message);
+            }
             app.exit(code);
             Ok(Value::Null)
         }
@@ -288,19 +313,40 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
 /// is the core's guess (locale.rs); the sidecar reloads with its own decision if they differ.
 pub const MAIN_WINDOW: &str = "main";
 
-pub fn main_window_url(locale: &str, bench: bool) -> Url {
+pub fn main_window_url(locale: &str, bench: bool, bench_options: &[(String, String)]) -> Url {
     let base = if cfg!(windows) { "http://codexr.localhost/index.html" } else { "codexr://app/index.html" };
     let mut url: Url = base.parse().expect("valid app URL");
     url.query_pairs_mut().append_pair("locale", locale);
     if bench {
         url.query_pairs_mut().append_pair("bench", "1");
+        for (name, value) in bench_options {
+            url.query_pairs_mut().append_pair(name, value);
+        }
     }
     url
 }
 
+/// The prefix of a benchmark run's options for its page (scripts/bench.mjs, O30 #533).
+const BENCH_OPTION_PREFIX: &str = "--codexr-bench-";
+
+/// O30 (#533): each `--codexr-bench-<name>[=<value>]` argument becomes `bench-<name>=<value>`
+/// (`1` with no value) in the main window's query, for the renderer's benchmark driver
+/// (src/renderer/bench/benchOptions.ts). Names are letters, digits and dashes; others are ignored.
+pub fn bench_options(args: &[String]) -> Vec<(String, String)> {
+    args.iter()
+        .filter_map(|arg| {
+            let option = arg.strip_prefix(BENCH_OPTION_PREFIX)?;
+            let (name, value) = option.split_once('=').unwrap_or((option, "1"));
+            let valid = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            valid.then(|| (format!("bench-{name}"), value.to_string()))
+        })
+        .collect()
+}
+
 pub fn open_main_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, url: Url) -> Result<(), String> {
     *shell.main_url.lock().unwrap() = Some(url.to_string());
-    let spec = WindowSpec { label: MAIN_WINDOW.into(), url, title: "Code-XR".into(), width: 1280.0, height: 800.0, min_width: 640.0, min_height: 400.0, show: true };
+    let spec =
+        WindowSpec { label: MAIN_WINDOW.into(), url, title: "Code-XR".into(), width: 1280.0, height: 800.0, min_width: 640.0, min_height: 400.0, show: true };
     build_window(app, shell, sidecar, spec)
 }
 
@@ -427,6 +473,13 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     if crate::smoke::is_smoke_run() {
         builder = builder.data_directory(crate::smoke::webview_data_dir());
     }
+    // #517: the main window's timers and tasks are never suspended or throttled when it is
+    // hidden, occluded or behind another app (WKWebView on macOS 14+; a no-op elsewhere):
+    // the editor, the terminal and the chats keep running, and the macOS start-up bench
+    // measures the IDE rather than WebKit's throttling of a window that is not key.
+    if spec.label == MAIN_WINDOW {
+        builder = builder.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    }
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
     crate::trace(format_args!("built window {}", spec.label));
@@ -457,7 +510,8 @@ fn with_filters(mut dialog: tauri_plugin_dialog::FileDialogBuilder<tauri::Wry>, 
     if let Some(filters) = params.get("filters").and_then(Value::as_array) {
         for filter in filters {
             let name = filter.get("name").and_then(Value::as_str).unwrap_or("");
-            let extensions: Vec<&str> = filter.get("extensions").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let extensions: Vec<&str> =
+                filter.get("extensions").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             if !extensions.is_empty() && !extensions.contains(&"*") {
                 dialog = dialog.add_filter(name, &extensions);
             }
@@ -542,4 +596,23 @@ fn master_key() -> Result<Value, String> {
         Err(error) => return Err(error.to_string()),
     };
     Ok(json!({ "key": key, "backend": "keyring" }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_benchmark_run_passes_its_page_options_in_the_query_and_nothing_else_does() {
+        let args: Vec<String> =
+            ["--codexr-bench", "--codexr-bench-open-delay=3000", "--codexr-bench-warm-editor", "--codexr-bench-=x", "--codexr-bench-a b=1", "--folder=/x"]
+                .iter()
+                .map(|arg| arg.to_string())
+                .collect();
+        let options = bench_options(&args);
+        assert_eq!(options, vec![("bench-open-delay".to_string(), "3000".to_string()), ("bench-warm-editor".to_string(), "1".to_string())]);
+        let url = main_window_url("en", true, &options);
+        assert_eq!(url.query(), Some("locale=en&bench=1&bench-open-delay=3000&bench-warm-editor=1"));
+        assert_eq!(main_window_url("es", false, &options).query(), Some("locale=es"));
+    }
 }

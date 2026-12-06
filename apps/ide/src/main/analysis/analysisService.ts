@@ -14,21 +14,24 @@ import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { revealInScene } from '@codexr/core/server/analysis/sceneReveal';
+import { highlightInScene, sceneHighlightUnsupportedMode, type SceneHighlightInput } from '@codexr/core/server/analysis/sceneHighlight';
 import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
 import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind } from '../../shared/analysisKinds.ts';
-import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneShareEvent, type SceneShareState } from '../../shared/api.ts';
+import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneLoadEvent, type SceneLoadState, type SceneShareEvent, type SceneShareState, type SceneUpdatedEvent } from '../../shared/api.ts';
+import type { SceneHighlightResult } from '../../shared/sceneHighlight.ts';
 import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type SceneModeEvent, type SceneModeResult, type SceneModes, type StopAllResult } from '../../shared/codexr.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { resolveAnalysisTarget } from './analysisTarget.ts';
 import { readAnalysedFileCount, watchAnalysedFileCount } from './analysedFiles.ts';
 import { readMetrics, type FileMetrics } from '../agents/tools/analysisQueries.ts';
-import { computeMetricDelta, type MetricDeltaReport } from './metricDelta.ts';
-import { followRefreshes, waitUntilSettled, type RefreshPort, type SceneUpdatedEvent, type SettleResult } from './sceneRefresh.ts';
+import type { AnalysisSceneState } from '../agents/tools/analysisState.ts';
+import { computeMetricDelta, freshnessOfSettle, type MetricDeltaReport } from './metricDelta.ts';
+import { followRefreshStatus, waitUntilSettled, type RefreshPort, type RefreshStatus, type SettleResult } from './sceneRefresh.ts';
 import { closeScene, enterSceneXr, sceneSupportsImmersiveXr, showScene } from './sceneView.ts';
 import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } from './sceneXrPolicy.ts';
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
@@ -95,6 +98,8 @@ interface WindowScene {
     share: SceneShareState;
     /** #16: stops following the analysis's file count. */
     unwatch: () => void;
+    /** O10 (#512): sends the window the scene's refresh state again (following changes was turned on or off). */
+    republish: () => void;
 }
 
 export class AnalysisService {
@@ -113,6 +118,8 @@ export class AnalysisService {
     private readonly hooks: { sceneOpened?(contents: WebContents, folder: string): void };
     /** AF8: who hears that a window's scene was re-analysed after a change on disk. */
     private readonly updateListeners = new Set<(contents: WebContents, event: SceneUpdatedEvent) => void>();
+    /** O22 (#524): who hears every change of a folder's scene state (opened, refresh state, closed). */
+    private readonly stateListeners = new Set<(folder: string, state: AnalysisSceneState | null) => void>();
 
     constructor(python: PythonEnvironmentService, subscriptions: HostDisposable[], hooks: { sceneOpened?(contents: WebContents, folder: string): void } = {}) {
         this.python = python;
@@ -228,7 +235,45 @@ export class AnalysisService {
 
     async setFollowsChanges(enabled: boolean): Promise<boolean> {
         await AnalysisConfigurationStorage.getInstance(this.context).setAutoAnalysisEnabled(enabled);
+        // O10 (#512): every scene header's freshness chip follows.
+        for (const scene of this.scenes.values()) {
+            scene.republish();
+        }
         return enabled;
+    }
+
+    /**
+     * O10 (#512): the scene placeholder's Reload: loads the window's scene
+     * again, with a new sign-in link (the last one was single use), and tells
+     * the window how it ended, as the first load does.
+     */
+    async reloadScene(win: BrowserWindow): Promise<SceneLoadState> {
+        const scene = this.liveScene(win);
+        return this.loadScene(win, scene.serverId, scene.url);
+    }
+
+    /** O10 (#512): the scene placeholder's Run again: the window's scene's analysis, same kind and target. */
+    async rerunScene(win: BrowserWindow, folder: string | undefined): Promise<AnalysisStartResult> {
+        const scene = this.scenes.get(win.webContents.id);
+        if (!scene) {
+            return { ok: false, reason: 'failed', message: 'This window shows no analysis to run again.' };
+        }
+        const root = folder ?? scene.folder;
+        const relative = ANALYSIS_KIND_INFO[scene.kind].target === 'project' ? '' : path.relative(root, scene.target).split(path.sep).join('/');
+        return this.analyse(win, folder, scene.kind, relative);
+    }
+
+    /** Loads a scene into the window's view and tells the window how it ended (O10, #512). */
+    private async loadScene(win: BrowserWindow, serverId: string, serverUrl: string): Promise<SceneLoadState> {
+        const contents = win.webContents;
+        const state = await showScene(win, authenticatedSceneUrl(serverId, serverUrl));
+        if (state !== 'loaded') {
+            log.warn(`The scene at ${serverUrl} did not load (${state}).`);
+        }
+        if (!contents.isDestroyed() && this.scenes.get(contents.id)?.url === serverUrl) {
+            contents.send(IPC_EVENTS.analysisSceneLoad, { url: serverUrl, state } satisfies SceneLoadEvent);
+        }
+        return state;
     }
 
     /**
@@ -239,6 +284,30 @@ export class AnalysisService {
     onSceneUpdated(listener: (contents: WebContents, event: SceneUpdatedEvent) => void): () => void {
         this.updateListeners.add(listener);
         return () => this.updateListeners.delete(listener);
+    }
+
+    /**
+     * O22 (#524): `listener` hears each change of the scene state of a folder:
+     * its scene opened, a refresh started or finished, following changes was
+     * turned on or off (`state`), or its scene went (`null`). The agents' Code-XR
+     * MCP server reads it from a file the IDE rewrites on each call.
+     */
+    onSceneState(listener: (folder: string, state: AnalysisSceneState | null) => void): () => void {
+        this.stateListeners.add(listener);
+        return () => this.stateListeners.delete(listener);
+    }
+
+    private emitSceneState(folder: string, state: AnalysisSceneState | null): void {
+        if (!folder) {
+            return;
+        }
+        for (const listener of this.stateListeners) {
+            try {
+                listener(folder, state);
+            } catch (error) {
+                log.warn(`A scene state listener failed: ${String(error)}`);
+            }
+        }
     }
 
     /**
@@ -289,7 +358,8 @@ export class AnalysisService {
      * AF9: what a turn did to the measurements: waits for the scene to catch
      * up with the disk, then compares its records with `before` (from
      * `sceneMetrics` at the turn's start). `changedPaths` are relative to the
-     * window's folder (the folder a project scene analyses).
+     * window's folder (the folder a project scene analyses). O11 (#513): the
+     * report's `freshness` says whether the wait ended on refreshed data.
      */
     async turnMetricDelta(
         contents: WebContents,
@@ -298,7 +368,7 @@ export class AnalysisService {
         options: { readonly timeoutMs?: number } = {},
     ): Promise<{ readonly settle: SceneSettleResult; readonly report: MetricDeltaReport }> {
         const settle = await this.settleScene(contents, options.timeoutMs);
-        return { settle, report: computeMetricDelta(before, await this.sceneMetrics(contents), changedPaths) };
+        return { settle, report: computeMetricDelta(before, await this.sceneMetrics(contents), changedPaths, freshnessOfSettle(settle)) };
     }
 
     /**
@@ -372,6 +442,7 @@ export class AnalysisService {
         }
         this.scenes.delete(contents.id);
         previous.unwatch();
+        this.emitSceneState(previous.folder, null);
         const win = contents.isDestroyed() ? null : BrowserWindow.fromWebContents(contents);
         if (win && !win.isDestroyed()) {
             closeScene(win);
@@ -516,6 +587,7 @@ export class AnalysisService {
             }
             this.scenes.delete(id);
             scene.unwatch();
+            this.emitSceneState(scene.folder, null);
             const contents = webContents.fromId(id);
             if (!contents || contents.isDestroyed()) {
                 continue;
@@ -551,6 +623,38 @@ export class AnalysisService {
     revealInScene(contents: WebContents, absolutePath: string): boolean {
         const scene = this.scenes.get(contents.id);
         return scene !== undefined && revealInScene(absolutePath, [scene.serverId]) > 0;
+    }
+
+    /**
+     * #541 (O38): outlines an agent turn's files in this window's scene (the
+     * same core call the extension can make). Refused, with the reason, when
+     * the window shows no scene or one without a city (a LivePanel, the DOM,
+     * or an analysis other than the classic one or Agent Flow).
+     */
+    async highlightInScene(contents: WebContents, files: readonly SceneHighlightInput[]): Promise<SceneHighlightResult> {
+        const scene = this.scenes.get(contents.id);
+        if (!scene) {
+            return { ok: false, reason: 'no-scene' };
+        }
+        if (ANALYSIS_KIND_INFO[scene.kind].mode !== 'XR') {
+            return { ok: false, reason: 'unsupported' };
+        }
+        const modes = await sceneModesOf(scene.serverId).catch(() => null);
+        if (sceneHighlightUnsupportedMode(modes?.active) !== null) {
+            return { ok: false, reason: 'unsupported' };
+        }
+        if (files.length === 0 || highlightInScene(files, [scene.serverId]) === 0) {
+            return { ok: false, reason: 'no-match' };
+        }
+        return { ok: true };
+    }
+
+    /** #541: clears the outlines; a window without a scene has none. */
+    clearSceneHighlight(contents: WebContents): void {
+        const scene = this.scenes.get(contents.id);
+        if (scene) {
+            highlightInScene(null, [scene.serverId]);
+        }
     }
 
     /**
@@ -713,20 +817,51 @@ export class AnalysisService {
             }
         });
         const sessionId = this.sessionOf(serverId);
-        // AF8: each finished re-analysis of this scene, for whoever listens.
-        const unfollow = sessionId
-            ? followRefreshes(refreshPort(sessionId), (revision) => {
-                void readAnalysedFileCount(single ? undefined : server?.htmlFile).then((count) => {
-                    if (contents.isDestroyed()) {
-                        return;
-                    }
-                    const event: SceneUpdatedEvent = count === undefined ? { url: serverUrl, revision } : { url: serverUrl, revision, files: count };
+        const folder = this.ownerFolder;
+        // O22 (#524): only a project scene's records are relative to the folder (see `sceneMetrics`).
+        const projectScene = ANALYSIS_KIND_INFO[this.ownerKind].target === 'project';
+        // AF8, O10 (#512): the scene's refresh state for the window's header,
+        // and each finished re-analysis for whoever listens.
+        let lastFiles = files;
+        let lastStatus: RefreshStatus | null = null;
+        // Reads are async: only the newest status reaches the window, never an older one after it.
+        let published = 0;
+        const publish = (status: RefreshStatus, refreshed: boolean): void => {
+            const order = ++published;
+            void (async () => {
+                if (refreshed) {
+                    lastFiles = await readAnalysedFileCount(single ? undefined : server?.htmlFile) ?? lastFiles;
+                }
+                const following = await this.followsChanges().catch(() => true);
+                if (contents.isDestroyed() || this.scenes.get(contents.id)?.url !== serverUrl) {
+                    return;
+                }
+                const event: SceneUpdatedEvent = { url: serverUrl, revision: status.revision, files: lastFiles, refresh: status.refresh, mode: status.mode, following };
+                if (order === published) {
+                    contents.send(IPC_EVENTS.analysisSceneUpdated, event);
+                    this.emitSceneState(folder, projectScene ? { analysisDir: this.outputDirectory(contents), refreshState: status.refresh, revision: status.revision, following } : null);
+                }
+                if (refreshed) {
                     for (const listener of this.updateListeners) {
                         listener(contents, event);
                     }
-                });
+                }
+            })().catch((error: unknown) => log.warn(`Could not report the scene's refresh: ${String(error)}`));
+        };
+        const unfollow = sessionId
+            ? followRefreshStatus(refreshPort(sessionId), (status, previous) => {
+                lastStatus = status;
+                // The first call is the state at opening: the window hears it once the scene is registered (below).
+                if (previous) {
+                    publish(status, status.revision > previous.revision);
+                }
             })
             : () => undefined;
+        const republish = (): void => {
+            if (lastStatus) {
+                publish(lastStatus, false);
+            }
+        };
         // #399: the scene's analysis changed (the IDE, the scene's own menu, a guest): the Scene section follows.
         let shownMode = sessionId ? analysisRefreshCoordinator.getViewState(sessionId)?.mode : undefined;
         const unfollowMode = sessionId
@@ -743,7 +878,7 @@ export class AnalysisService {
             unfollowMode();
         };
         win.once('closed', unwatch);
-        this.scenes.set(win.webContents.id, { folder: this.ownerFolder, kind: this.ownerKind, target: this.ownerTarget, serverId, sessionId, url: serverUrl, share, unwatch });
+        this.scenes.set(win.webContents.id, { folder: this.ownerFolder, kind: this.ownerKind, target: this.ownerTarget, serverId, sessionId, url: serverUrl, share, unwatch, republish });
         if (previous && previous.serverId !== serverId) {
             // A new analysis replaces the window's scene; its old server (and tunnel) has nothing left to show.
             void this.stopTunnel(previous.serverId);
@@ -766,7 +901,12 @@ export class AnalysisService {
         if (this.ownerFolder && !isFileKind(this.ownerKind)) {
             this.hooks.sceneOpened?.(win.webContents, this.ownerFolder);
         }
-        await showScene(win, authenticatedSceneUrl(serverId, serverUrl));
+        republish();
+        if (!lastStatus) {
+            // O22 (#524): a scene the core reports no refresh state for is still an analysis to read.
+            this.emitSceneState(folder, projectScene ? { analysisDir: this.outputDirectory(contents), refreshState: 'settled', revision: 0, following: await this.followsChanges().catch(() => true) } : null);
+        }
+        await this.loadScene(win, serverId, serverUrl);
     }
 }
 

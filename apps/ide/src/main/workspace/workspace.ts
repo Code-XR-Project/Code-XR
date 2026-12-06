@@ -7,6 +7,7 @@ import { childPath, isInside, parentPath, parseWorkspacePath, resolveInWorkspace
 import { foldersToWatch, WorkspaceWatcher } from './watcher.ts';
 import { listWorkspaceFiles, type FileIndex } from './fileIndex.ts';
 import { searchWorkspace, type SearchStats } from './textSearch.ts';
+import { writeFileAtomic } from './atomicWrite.ts';
 import { replaceInText, type CompiledQuery } from '../../shared/searchText.ts';
 
 /** Files above this are not sent to the editor (Monaco slows down well before). */
@@ -229,7 +230,8 @@ export class Workspace {
         if (expectedMtimeMs !== undefined && before.mtimeMs !== expectedMtimeMs) {
             throw new Error(MODIFIED_ON_DISK);
         }
-        await fs.writeFile(absolute, text, 'utf8');
+        // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
+        await writeFileAtomic(absolute, text);
         return { mtimeMs: (await fs.stat(absolute)).mtimeMs };
     }
 

@@ -3,6 +3,7 @@ import type { UserKeybinding } from './keybindings.ts';
 import type { AnalysisKind } from './analysisKinds.ts';
 import type { OutputChannelId } from './output.ts';
 import type { FileFunctionMetrics, FunctionMetricsSnapshot } from './problems.ts';
+import type { SceneHighlightRequest, SceneHighlightResult } from './sceneHighlight.ts';
 /**
  * The contract between the renderer and the rest of the IDE.
  *
@@ -35,6 +36,11 @@ export interface BenchReport {
     readonly workbenchReadyMs: number;
     /** A file clicked in the explorer is drawn in a Monaco tab. */
     readonly editorReadyMs: number;
+    /** #517: when Monaco drew its first line (the `editor-first-view-line` mark), -1 if never: what editorReadyMs would be with no wait of its own. */
+    readonly editorFirstViewLineMs?: number;
+    /** O30 (#533): how long the driver waited after the explorer before clicking the file (`--open-delay`), and click to editor drawn. */
+    readonly openDelayMs?: number;
+    readonly editorOpenMs?: number;
     /** The terminal panel ran a command and drew its output. */
     readonly terminalReadyMs: number;
     readonly failures: readonly string[];
@@ -335,6 +341,49 @@ export interface SceneFilesEvent {
     readonly files: number;
 }
 
+/**
+ * AF8, O10 (#512): where the scene's analysis stands against the disk.
+ * - `settled`: `data.json` reflects every change the core has seen;
+ * - `pending`: a refresh is running or queued;
+ * - `paused`: the scene shows another analysis (`mode`), where the core
+ *   leaves `data.json` alone until the classic view comes back.
+ */
+export type SceneRefreshState = 'settled' | 'pending' | 'paused';
+
+/**
+ * AF8, O10 (#512): the refresh state of the scene `url` changed: a refresh
+ * started or finished (`revision` moved), it switched analysis, or following
+ * changes on disk was turned on or off.
+ */
+export interface SceneUpdatedEvent {
+    /** The scene's local URL, like the other scene events, to drop a stale one. */
+    readonly url: string;
+    /** The refresh count of the classic view: moves by at least 1 per finished refresh. */
+    readonly revision: number;
+    /** How many files the analysis holds now, when known. */
+    readonly files?: number | undefined;
+    readonly refresh: SceneRefreshState;
+    /** The analysis the scene shows (the core's view mode: `single`, `dependency-graph`...). */
+    readonly mode: string;
+    /** Whether the scene follows changes on disk (the core's auto-analysis setting). */
+    readonly following: boolean;
+}
+
+/**
+ * O10 (#512): how loading the scene's page ended. `timeout` (no load within
+ * `SCENE_LOAD_TIMEOUT_MS`; a cold WebKitGTK can take 35 s) and `failed` both
+ * leave the renderer's placeholder with Reload and Run again.
+ */
+export type SceneLoadState = 'loaded' | 'failed' | 'timeout';
+
+export interface SceneLoadEvent {
+    readonly url: string;
+    readonly state: SceneLoadState;
+}
+
+/** O10 (#512): how long the scene's page may take to load before it counts as failed. */
+export const SCENE_LOAD_TIMEOUT_MS = 45_000;
+
 /** #16: the scene asked to open a file of the open folder in the editor. */
 export interface SceneOpenInEditorEvent {
     /** Workspace-relative, already checked by the main process. */
@@ -465,6 +514,16 @@ export interface CodeXRApi {
         onDidOpenScene(listener: (scene: SceneInfo) => void): Unsubscribe;
         /** #16: the scene's analysis re-ran (a save) and its file count changed. */
         onDidChangeSceneFiles(listener: (event: SceneFilesEvent) => void): Unsubscribe;
+        /** O10 (#512): the scene's refresh state changed (refreshing, refreshed, paused, following or not). */
+        onDidUpdateScene(listener: (event: SceneUpdatedEvent) => void): Unsubscribe;
+        /** O10 (#512): the scene's page loaded, failed or timed out. */
+        onDidLoadScene(listener: (event: SceneLoadEvent) => void): Unsubscribe;
+        /** O10 (#512): loads this window's scene again (a new sign-in link); resolves with how it ended. */
+        reloadScene(): Promise<SceneLoadState>;
+        /** O10 (#512): runs this window's scene's analysis again, same kind and target. */
+        rerunScene(): Promise<AnalysisStartResult>;
+        /** O10 (#512): whether open scenes follow changes on disk (the core's auto-analysis setting). */
+        setFollowsChanges(enabled: boolean): Promise<boolean>;
         /**
          * #178: marks a file of the open folder (a workspace path) in this
          * window's scene. Resolves false when no scene shows it.
@@ -476,6 +535,13 @@ export interface CodeXRApi {
          * #333). Resolves false when the scene cannot reach it.
          */
         analyzeInScene(path: string): Promise<boolean>;
+        /**
+         * #541 (O38): outlines an agent turn's files (workspace paths) and,
+         * where named, functions in this window's scene, replacing any outline.
+         */
+        highlightInScene(request: SceneHighlightRequest): Promise<SceneHighlightResult>;
+        /** #541: takes the outlines of `highlightInScene` away (nothing happens without a scene). */
+        clearSceneHighlight(): Promise<void>;
         /** #16: the scene asked to open a file ("Open in editor", a LivePanel row). */
         onDidRequestOpenInEditor(listener: (event: SceneOpenInEditorEvent) => void): Unsubscribe;
         /**
@@ -763,9 +829,14 @@ export const IPC_CHANNELS = {
     analysisCopySceneAddress: 'codexr:analysis:copy-scene-address',
     analysisRevealInScene: 'codexr:analysis:reveal-in-scene',
     analysisAnalyzeInScene: 'codexr:analysis:analyze-in-scene',
+    analysisHighlightInScene: 'codexr:analysis:highlight-in-scene',
+    analysisClearSceneHighlight: 'codexr:analysis:clear-scene-highlight',
     analysisEnterXr: 'codexr:analysis:enter-xr',
     analysisOpenSceneInBrowser: 'codexr:analysis:open-scene-in-browser',
     analysisHeadsetLink: 'codexr:analysis:headset-link',
+    analysisReloadScene: 'codexr:analysis:reload-scene',
+    analysisRerunScene: 'codexr:analysis:rerun-scene',
+    analysisSetFollowsChanges: 'codexr:analysis:set-follows-changes',
     terminalProfiles: 'codexr:terminal:profiles',
     terminalSetDefaultProfile: 'codexr:terminal:set-default-profile',
     terminalAddCustomProfile: 'codexr:terminal:add-custom-profile',
@@ -809,6 +880,8 @@ export const IPC_EVENTS = {
     analysisSceneOpened: 'codexr:analysis:scene-opened',
     analysisSceneShareChanged: 'codexr:analysis:scene-share-changed',
     analysisSceneFilesChanged: 'codexr:analysis:scene-files-changed',
+    analysisSceneUpdated: 'codexr:analysis:scene-updated',
+    analysisSceneLoad: 'codexr:analysis:scene-load',
     analysisOpenInEditor: 'codexr:analysis:open-in-editor',
     terminalData: 'codexr:terminal:data',
     terminalExit: 'codexr:terminal:exit',

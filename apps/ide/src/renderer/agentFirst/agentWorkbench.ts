@@ -1,4 +1,5 @@
 import type { AgentSessionMessage, AgentSessionsApi, AgentSessionState, InstallProgress } from '../../shared/agentSession.ts';
+import type { MetricThresholds } from '../../shared/problems.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import type { AttachmentSources } from '../agents/chatAttachments.ts';
 import type { CommandRegistry } from '../commands/commandRegistry.ts';
@@ -10,12 +11,21 @@ import { closeIcon, el } from '../dom.ts';
 import { createChatView, type ChatView, type ChatViewDeps } from './chatView.ts';
 import { createSessionsView, type SessionsView } from './sessionsView.ts';
 import { createInstructionsView, type InstructionsViewDeps } from './instructionsView.ts';
-import { chatIdOf, chatTabId, parseLayoutMode, type LayoutMode } from './agentWorkbenchModel.ts';
+import { chatIdOf, chatTabId, DOCK_HIDDEN_KEY, dockReopenTitle, formatDockHidden, parseDockHidden, parseLayoutMode, type LayoutMode } from './agentWorkbenchModel.ts';
 import { createChangesView, type ChangesView } from './changesView.ts';
 import { changesIdOf, changesTabId } from './changesModel.ts';
 import { createGettingStartedView, type GettingStartedView } from './gettingStartedView.ts';
 import { ONBOARDED_KEY, progressTitle, shouldShowOnboarding } from './agentSetupModel.ts';
 import { errorText as setupErrorText } from './agentSetup.ts';
+import { attentionText } from './sessionsModel.ts';
+import { createSessionNoticeTracker } from './sessionNotices.ts';
+import { createBoardView, type BoardView } from './boardView.ts';
+import { BOARD_TAB_ID } from './boardModel.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
+import { shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
+import { lastTurnEndIndex, turnHighlightFiles } from './turnHighlightModel.ts';
+import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import './agentFirst.css';
 
 /**
@@ -58,6 +68,25 @@ export interface AgentWorkbenchOptions {
     openFolder(): void;
     /** The workspace calls the project instructions section needs (AF11). */
     readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus'>;
+    /** #525: a chat tab came on screen / closed (the explorer's footprint follows the chat last shown). */
+    onChatShown?(sessionId: string): void;
+    onChatClosed?(sessionId: string): void;
+    /** #527: the Problems limits, for the regression chip under a chat's turns. */
+    metricThresholds?(): MetricThresholds | null;
+    /** #523: the `agents.systemNotifications` setting (absent: on). */
+    systemNotifications?(): boolean;
+    /** #532: the key of a command as the palette shows it ('' without one), for tooltips. */
+    keyLabel?(commandId: string): string;
+    /**
+     * #532: the first-run guide's state, for the guided tour: `absent` (it does not open on its
+     * own this time), `open`, `closed` (done, skipped or its tab closed) or `dismissed`
+     * ("Don't show again": no tour either). Reported once the guide's first-run check settles.
+     */
+    onFirstRunGuide?(phase: Exclude<FirstRunGuidePhase, 'pending'>): void;
+    /** #538: the OS (`process.platform` names), for the Chats view's Ctrl/Cmd+F. */
+    platform?(): string;
+    /** #541 (O38): "Show in scene" under a chat's turns and the Chat: Show Last Turn in Scene command. */
+    readonly sceneHighlight?: TurnSceneHighlight;
     /** Optional hooks of later stories. */
     readonly chatHooks?: Pick<ChatViewDeps, 'restoreCheckpoint' | 'previewRestore' | 'openChanges' | 'decorateTurn'>;
 }
@@ -66,24 +95,43 @@ export interface AgentWorkbench {
     readonly sessions: SessionsView;
     openChat(sessionId: string): Promise<void>;
     newChat(agentRef?: string): Promise<void>;
+    /**
+     * #514: puts `text` in the composer of the active chat (the one on screen,
+     * else the last one shown that is still open), or of a new chat when there
+     * is none, and focuses it. Never sends it. False when no chat could be opened.
+     */
+    draftInChat(text: string): Promise<boolean>;
     setMode(mode: LayoutMode): void;
     readonly mode: LayoutMode;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
     resolveCustomEditor(id: string): CustomEditorInput | null;
     /** The folder of the window changed: chats of the old folder close, the list reloads. */
     folderChanged(): void;
+    /**
+     * #538: Ctrl/Cmd+F while the Chats view has the focus searches the chats
+     * (the application menu owns the key): true when it did.
+     */
+    findInChats(): boolean;
     /** CI3: an analysis of this window runs (its title and progress), or none (null). */
     analysisProgress(progress: { readonly title: string; readonly message?: string | undefined; readonly percent?: number | undefined } | null): void;
 }
 
 const MODE_KEY = 'codexr.layout.mode';
+/** #523: the text of a system notification, by what happened. */
+const SYSTEM_NOTICE_KEYS = { approval: 'agents.notify.approval', finished: 'agents.notify.finished', failed: 'agents.notify.failed' } as const satisfies Record<AgentNoticeKind, MessageKey>;
 const GUIDE_TAB_ID = 'guide:getting-started';
+/** #509: how long a "finished" toast stays when nobody reads it. */
+const FINISHED_TOAST_MS = 10_000;
 const DOCK_ART = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5';
 
 export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWorkbench {
     const { workbench, api } = options;
     const views = new Set<ChatView>();
     let activeChatId: string | null = null;
+    /** #514: the chat shown last (it stays the target of a draft while a file tab covers it). */
+    let lastChatId: string | null = null;
+    /** #514: a draft waiting for the chat that `sessions.newChat` is about to open. */
+    let pendingDraft: string | null = null;
     let mode: LayoutMode = readMode();
 
     // ---- Dock placeholder (AF8) --------------------------------------------
@@ -97,10 +145,19 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     const artPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     artPath.setAttribute('d', DOCK_ART);
     art.append(artPath);
-    const hideDock = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Hide the live analysis column', 'aria-label': 'Hide the live analysis column' } }, [closeIcon()]);
-    hideDock.addEventListener('click', () => setDockHidden(true));
+    const hideDock = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('dock.hide'), 'aria-label': t('dock.hide'), 'data-testid': 'af-dock-hide' } }, [closeIcon()]);
+    hideDock.addEventListener('click', () => {
+        setDockHidden(true);
+        reopenDock.focus();
+    });
+    // #532: a slim vertical tab at the right edge while the column is hidden.
+    const reopenDock = el('button', { className: 'af-dock-reopen', attrs: { type: 'button', 'data-testid': 'af-dock-reopen' } }, [el('span', { className: 'af-dock-reopen-label', text: t('dock.reopen') })]);
+    reopenDock.addEventListener('click', () => {
+        setDockHidden(false);
+        hideDock.focus();
+    });
     // CI3: the dock says what is happening instead of "Waiting" while the first analysis runs.
-    const live = el('span', { className: 'af-live', text: 'Waiting', attrs: { 'data-state': 'idle', 'data-testid': 'af-dock-live' } });
+    const live = el('span', { className: 'af-live', text: t('dock.live.waiting'), attrs: { 'data-state': 'idle', 'data-testid': 'af-dock-live' } });
     const dockBar = el('div', { className: 'progress-bar' });
     const dockTrack = el('div', { className: 'progress-track', attrs: { role: 'progressbar', 'aria-label': 'Analysis progress' } }, [dockBar]);
     const dockStep = el('p', { className: 'muted small af-dock-step' });
@@ -110,11 +167,13 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     workbench.dockArea.replaceChildren(
         el('header', { className: 'af-dock-head' }, [el('span', { text: 'Live analysis' }), live, el('span', { className: 'af-spacer' }), hideDock]),
         el('div', { className: 'af-dock-body' }, [art, el('h3', { text: 'See your project change while the AI works' }), dockNote, analyse, dockProgress]),
+        reopenDock,
     );
     function renderDock(): void {
         const folder = options.hasFolder();
         const running = dockAnalysis !== null && folder;
-        live.textContent = running ? 'Analysing' : 'Waiting';
+        // #508: with no folder open there is nothing to wait for.
+        live.textContent = running ? t('dock.live.analysing') : folder ? t('dock.live.waiting') : t('dock.live.noFolder');
         live.dataset['state'] = running ? 'running' : 'idle';
         dockNote.textContent = running
             ? `${dockAnalysis?.title ?? ''} The scene opens here when it is ready.`
@@ -128,9 +187,20 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         dockBar.style.width = percent === undefined ? '' : `${Math.max(0, Math.min(100, percent))}%`;
         dockStep.textContent = dockAnalysis?.message ?? '';
     }
-    function setDockHidden(hidden: boolean): void {
+    function setDockHidden(hidden: boolean, remember = true): void {
         const shell = workbench.dockArea.parentElement;
         shell?.classList.toggle('dock-hidden', hidden);
+        const title = dockReopenTitle(options.keyLabel?.('layout.toggleLiveAnalysis') ?? '');
+        reopenDock.title = title;
+        reopenDock.setAttribute('aria-label', title);
+        if (!remember) {
+            return;
+        }
+        try {
+            localStorage.setItem(DOCK_HIDDEN_KEY, formatDockHidden(hidden));
+        } catch {
+            // Remembering the column is a convenience.
+        }
     }
 
     // ---- Chats as editor tabs (AF3) ----------------------------------------
@@ -156,7 +226,18 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 options.onStatus(written.length === 0 ? 'Nothing to restore.' : `Restored ${written.length} file${written.length === 1 ? '' : 's'}.`);
                 refreshChanges(state.id);
             },
+            // #531: the fork opens in a tab of its own; a restore changed the source chat's pending files.
+            forkChat: async (state, messageId, forkOptions) => {
+                const fork = await api.fork(state.id, messageId, forkOptions);
+                if (forkOptions.restore) {
+                    refreshChanges(state.id);
+                }
+                await openChat(fork.id);
+            },
             runInTerminal: options.runInTerminal,
+            exportMarkdown: (state) => exportChat(state.id),
+            ...(options.metricThresholds ? { metricThresholds: options.metricThresholds } : {}),
+            ...(options.sceneHighlight ? { sceneHighlight: options.sceneHighlight } : {}),
             ...options.chatHooks,
         };
     }
@@ -184,7 +265,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     }
                     options.openFile(path);
                 };
-                const view = createChangesView(sessionId, { api, openFile, onStatus: options.onStatus });
+                // #521: "Send comments" drafts the follow-up in this chat's own composer.
+                const view = createChangesView(sessionId, { api, openFile, onStatus: options.onStatus, draft: (text) => draftInSession(sessionId, text) });
                 const set = changesViews.get(sessionId) ?? new Set<ChangesView>();
                 set.add(view);
                 changesViews.set(sessionId, set);
@@ -238,7 +320,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     element: view.element,
                     onShow: () => {
                         activeChatId = sessionId;
+                        lastChatId = sessionId;
                         sessions.setActive(sessionId);
+                        options.onChatShown?.(sessionId);
+                        // #509: the chat is on screen: its toast has done its job.
+                        notices.close(sessionId);
                         api.markRead(sessionId).catch(() => undefined);
                     },
                     onHide: () => {
@@ -251,7 +337,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     dispose: () => {
                         view.dispose();
                         views.delete(view);
+                        if (lastChatId === sessionId) {
+                            lastChatId = null;
+                        }
                         tabClosers.delete(sessionId);
+                        options.onChatClosed?.(sessionId);
                     },
                 };
             },
@@ -263,6 +353,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     function resolveCustomEditor(id: string): CustomEditorInput | null {
         if (id === GUIDE_TAB_ID) {
             return guideInput();
+        }
+        if (id === BOARD_TAB_ID) {
+            return boardInput();
         }
         const sessionId = chatIdOf(id);
         if (sessionId) {
@@ -283,11 +376,93 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         await group.openCustom(chatInput(sessionId, title), { preview: false });
     }
 
+    // ---- Agent board (#530) ----------------------------------------------------
+    const boards = new Set<BoardView>();
+    function boardInput(): CustomEditorInput {
+        return {
+            id: BOARD_TAB_ID,
+            title: t('board.title'),
+            iconName: 'board.md',
+            create() {
+                const board = createBoardView({
+                    api,
+                    onStatus: options.onStatus,
+                    openChat: (card) => {
+                        if (card.current) {
+                            void openChat(card.id);
+                            return;
+                        }
+                        options.openProject(card.projectRoot).then(() => openChat(card.id)).catch((error: unknown) => options.onStatus(errorText(error)));
+                    },
+                });
+                boards.add(board);
+                return {
+                    element: board.element,
+                    onShow: () => board.show(),
+                    onHide: () => board.hide(),
+                    focus: () => board.focus(),
+                    dispose: () => {
+                        board.dispose();
+                        boards.delete(board);
+                    },
+                };
+            },
+        };
+    }
+
+    async function openBoard(): Promise<void> {
+        const group = await options.editorGroup();
+        await group.openCustom(boardInput(), { preview: false });
+    }
+
+    // ---- Drafts from the analysis (#514) -------------------------------------
+    function viewOf(sessionId: string): ChatView | undefined {
+        return [...views].reverse().find((view) => view.sessionId === sessionId);
+    }
+
+    /** #521: like `draftInChat`, but always in this chat (opened, or brought to the front, first). */
+    async function draftInSession(sessionId: string, text: string): Promise<boolean> {
+        try {
+            await openChat(sessionId);
+        } catch {
+            return false;
+        }
+        const view = viewOf(sessionId);
+        view?.insert(text);
+        return view !== undefined;
+    }
+
+    async function draftInChat(text: string): Promise<boolean> {
+        const target = activeChatId ?? lastChatId;
+        if (target && viewOf(target)) {
+            await openChat(target);
+            viewOf(target)?.insert(text);
+            return true;
+        }
+        // The sessions view opens the chat it creates synchronously before
+        // newChat resolves (openChat below takes the draft), or reports why not.
+        pendingDraft = text;
+        try {
+            await sessions.newChat();
+            return pendingDraft === null;
+        } finally {
+            pendingDraft = null;
+        }
+    }
+
     // ---- Chats view (AF7) and project instructions (AF11) ------------------
     const instructions = createInstructionsView({ ...options.instructions, openFile: (path) => options.openFile(path), hasFolder: options.hasFolder, onStatus: options.onStatus });
     const sessions = createSessionsView(workbench.chatsView, {
         api,
-        openChat: (id) => void openChat(id),
+        openChat: (id) => {
+            const draft = pendingDraft;
+            pendingDraft = null;
+            void openChat(id).then(() => {
+                if (draft !== null) {
+                    viewOf(id)?.insert(draft);
+                }
+            });
+        },
         openChatInProject: (root, id) => {
             options.openProject(root).then(() => openChat(id)).catch((error: unknown) => options.onStatus(errorText(error)));
         },
@@ -296,33 +471,44 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         },
         activeChat: () => activeChatId,
         onStatus: options.onStatus,
+        ...(options.platform ? { platform: options.platform } : {}),
         mode: () => mode,
         setMode,
         runInTerminal: options.runInTerminal,
         extraSections: [instructions.element],
         openBuiltinAgents: () => workbench.showView('agents'),
         onRemoved: (id) => tabClosers.get(id)?.(),
+        openBoard: () => void openBoard().catch((error: unknown) => options.onStatus(errorText(error))),
         onAttention: (counts) => {
-            const parts = [];
-            if (counts.running > 0) {
-                parts.push(`${counts.running} working`);
-            }
-            if (counts.waiting > 0) {
-                parts.push(`${counts.waiting} waiting for you`);
-            }
-            attention.textContent = parts.length ? `Agents: ${parts.join(', ')}` : '';
-            attention.hidden = parts.length === 0;
+            // #508: the status bar says what is going on, finished chats included; the Chats item counts the "Needs you" group.
+            const text = attentionText(counts);
+            attention.textContent = text;
+            attention.hidden = text === '';
+            attention.title = counts.needsYou > 0 ? t('chats.attention.openUrgent') : t('chats.attention.showChats');
+            workbench.setActivityBadge('chats', counts.needsYou, text);
         },
     });
-    const attention = el('button', { className: 'status-item', attrs: { type: 'button', hidden: '', 'data-testid': 'af-attention', title: 'Show the chats' } });
-    attention.addEventListener('click', () => workbench.showView('chats'));
+    const attention = el('button', { className: 'status-item', attrs: { type: 'button', hidden: '', 'data-testid': 'af-attention', title: t('chats.attention.showChats') } });
+    // #508: clicking opens the chat that needs the person most, or the list when none does.
+    attention.addEventListener('click', () => {
+        if (!sessions.openNeedingAttention('urgent')) {
+            workbench.showView('chats');
+        }
+    });
     workbench.editorStatus.parentElement?.prepend(attention);
 
     // ---- Messages from the main process -------------------------------------
     const lastSeen = new Map<string, AgentSessionState['status']>();
+    /** #509: one toast per chat. */
+    const notices = createSessionNoticeTracker();
     api.onMessage((message: AgentSessionMessage) => {
         if (message.kind === 'install-progress') {
             installProgress(message);
+            return;
+        }
+        if (message.kind === 'open-chat') {
+            // #523: the person clicked the chat's system notification.
+            void openChat(message.sessionId);
             return;
         }
         for (const view of views) {
@@ -331,7 +517,14 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (message.kind === 'event' && (message.event.type === 'pending-changes' || message.event.type === 'turn-end')) {
             refreshChanges(message.sessionId);
         }
+        // #541: a new turn takes the last turn's outlines out of the scene.
+        if (message.kind === 'event' && message.event.type === 'user') {
+            options.sceneHighlight?.turnStarted();
+        }
         sessions.handle(message);
+        for (const board of boards) {
+            board.handle(message);
+        }
         notifyIfHidden(message);
         if (message.kind === 'sessions-changed') {
             refreshHasChat();
@@ -359,6 +552,14 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     let hasChat = false;
     let inlineGuide: GettingStartedView | null = null;
     let closeGuideTab: (() => void) | null = null;
+    /** #532: the guide opened on its own at launch and has not closed yet (the tour waits for it). */
+    let firstRunGuideOpen = false;
+    const firstRunGuideClosed = (how: 'closed' | 'dismissed'): void => {
+        if (firstRunGuideOpen || how === 'dismissed') {
+            firstRunGuideOpen = false;
+            options.onFirstRunGuide?.(how);
+        }
+    };
     const readOnboarded = (): string | null => {
         try {
             return localStorage.getItem(ONBOARDED_KEY);
@@ -366,7 +567,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             return null;
         }
     };
-    function finishGuide(): void {
+    function finishGuide(how: 'closed' | 'dismissed' = 'closed'): void {
         try {
             localStorage.setItem(ONBOARDED_KEY, 'true');
         } catch {
@@ -377,6 +578,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             guides.delete(inlineGuide);
             inlineGuide = null;
         }
+        // Reported before the tab closes, whose own "closed" would let the tour start after a dismissal.
+        firstRunGuideClosed(how);
         closeGuideTab?.();
     }
     function createGuide(): GettingStartedView {
@@ -400,7 +603,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     finishGuide();
                 }
             },
-            skip: finishGuide,
+            skip: () => finishGuide('closed'),
+            dismiss: () => finishGuide('dismissed'),
         });
     }
     function guideInput(): CustomEditorInput {
@@ -418,6 +622,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                     dispose: () => {
                         guides.delete(guide);
                         closeGuideTab = null;
+                        // #532: closing the first-run guide's tab lets the tour start.
+                        firstRunGuideClosed('closed');
                     },
                 };
             },
@@ -444,8 +650,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     // The guide opens on its own only on a first run: never once done or skipped, never for someone with chats.
     void refreshHasChat().then(() => {
         if (!shouldShowOnboarding(readOnboarded(), hasChat)) {
+            options.onFirstRunGuide?.('absent');
             return;
         }
+        firstRunGuideOpen = true;
+        options.onFirstRunGuide?.('open');
         const welcome = workbench.editorArea.querySelector<HTMLElement>('[data-testid="welcome"]');
         if (welcome?.isConnected) {
             inlineGuide = createGuide();
@@ -462,22 +671,54 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }
         const { sessionId, event } = message;
         const visible = activeChatId === sessionId && document.hasFocus();
+        notifySystem(sessionId, event);
+        // #540: the in-app toast says what the system notification says (agents.notify.*), in the IDE's language.
         if (event.type === 'permission' && !visible) {
-            notify(sessionId, 'warning', 'An agent is waiting for your approval.');
+            notify(sessionId, 'warning', 'approval');
         } else if (event.type === 'turn-end' && !visible && event.stopReason !== 'cancelled') {
-            notify(sessionId, event.stopReason === 'error' ? 'error' : 'info', event.stopReason === 'error' ? 'An agent\'s turn failed.' : 'An agent finished.');
+            notify(sessionId, event.stopReason === 'error' ? 'error' : 'info', event.stopReason === 'error' ? 'failed' : 'finished');
         }
         if (event.type === 'status') {
             lastSeen.set(sessionId, event.status);
         }
+        // #509: read here or in another window: its toast closes.
+        if (event.type === 'read') {
+            notices.close(sessionId);
+        }
     }
 
-    function notify(sessionId: string, severity: 'info' | 'warning' | 'error', fallback: string): void {
+    /**
+     * #523: with the window in the background, an operating-system notification
+     * too (main shows it only while the window is not focused; a click sends `open-chat`).
+     */
+    function notifySystem(sessionId: string, event: AgentNoticeEvent): void {
+        const kind = shouldNotifySystem(event, document.hasFocus(), options.systemNotifications?.() ?? true);
+        if (!kind) {
+            return;
+        }
         api.get(sessionId).then((state) => {
-            options.notifications.notify(severity, `${state.title}: ${fallback.replace(/^An agent/, state.agentName)}`, {
-                actions: [{ label: 'Open chat', run: () => void openChat(sessionId) }],
+            const body = t(SYSTEM_NOTICE_KEYS[kind], { agent: state.agentName });
+            return api.systemNotify(sessionId, { title: state.title, body, attention: kind === 'approval' });
+        }).catch(() => undefined);
+    }
+
+    function notify(sessionId: string, severity: 'info' | 'warning' | 'error', kind: AgentNoticeKind): void {
+        // #509: the title is read asynchronously; a chat opened meanwhile drops this toast.
+        const claim = notices.claim(sessionId);
+        const show = (message: string): void => {
+            notices.show(sessionId, claim, () => {
+                const handle = options.notifications.notify(severity, message, {
+                    actions: [{ label: t('agents.notify.openChat'), run: () => void openChat(sessionId) }],
+                    // A finished chat is news, not a question: it fades (paused while read); approvals and failures stay.
+                    ...(severity === 'info' ? { timeoutMs: FINISHED_TOAST_MS } : {}),
+                    onDismiss: () => notices.forget(sessionId, handle),
+                });
+                return handle;
             });
-        }).catch(() => options.notifications.notify(severity, fallback));
+        };
+        api.get(sessionId).then((state) => {
+            show(`${state.title}: ${t(SYSTEM_NOTICE_KEYS[kind], { agent: state.agentName })}`);
+        }).catch(() => show(t(SYSTEM_NOTICE_KEYS[kind], { agent: t('agents.notify.someAgent') })));
     }
 
     // ---- Layout mode (AF4) --------------------------------------------------
@@ -489,31 +730,79 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             // Remembering the mode is a convenience.
         }
         workbench.setLayoutMode(next);
+        // #532: the live analysis column keeps the state the person left it in (its reopen tab is always there).
         if (next === 'agent') {
-            setDockHidden(false);
             workbench.showView('chats');
         }
         sessions.setActive(activeChatId);
         renderDock();
     }
 
-    options.registry.register({ id: 'layout.toggleAgentMode', category: 'View', title: 'Toggle Agent / Classic Layout', run: () => setMode(mode === 'agent' ? 'classic' : 'agent') });
-    options.registry.register({ id: 'layout.agentMode', category: 'View', title: 'Agent Layout (Chats, Work Area, Live Analysis)', run: () => setMode('agent') });
-    options.registry.register({ id: 'layout.classicMode', category: 'View', title: 'Classic Layout', run: () => setMode('classic') });
-    options.registry.register({ id: 'chat.new', category: 'Chat', title: 'New Chat', run: () => void sessions.newChat() });
-    options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: 'Show Getting Started', run: () => {
+    options.registry.register({ id: 'layout.toggleAgentMode', category: 'View', title: t('command.layout.toggleAgentMode'), run: () => setMode(mode === 'agent' ? 'classic' : 'agent') });
+    options.registry.register({ id: 'layout.agentMode', category: 'View', title: t('command.layout.agentMode'), run: () => setMode('agent') });
+    options.registry.register({ id: 'layout.classicMode', category: 'View', title: t('command.layout.classicMode'), run: () => setMode('classic') });
+    options.registry.register({ id: 'chat.new', category: 'Chat', title: t('command.chat.new'), run: () => void sessions.newChat() });
+    options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: t('command.chat.showGettingStarted'), run: () => {
         showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
     } });
-    options.registry.register({ id: 'chat.showChats', category: 'Chat', title: 'Show Chats', run: () => workbench.showView('chats') });
-    options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: 'Search Chats', run: () => {
+    options.registry.register({ id: 'chat.openBoard', category: 'Chat', title: t('board.open'), run: () => {
+        openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
+    } });
+    options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
+    // #508: walks the "Needs you" group, from the chat on screen.
+    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
+        if (!sessions.openNeedingAttention('next')) {
+            options.onStatus(t('chats.nothingNeedsYou'));
+        }
+    } });
+    options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: t('chats.searchCommand'), run: () => {
         workbench.showView('chats');
         sessions.focusSearch();
     } });
-    options.registry.register({ id: 'layout.toggleLiveAnalysis', category: 'View', title: 'Toggle Live Analysis Column', run: () => {
+    // #538: the chat on screen (else the last one shown that is still open), as Markdown.
+    options.registry.register({ id: 'chat.exportMarkdown', category: 'Chat', title: t('chat.exportCommand'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        if (!target || !viewOf(target)) {
+            options.onStatus(t('chat.exportNoChat'));
+            return;
+        }
+        void exportChat(target);
+    } });
+
+    // #541 (O38): the last finished turn of the chat on screen (else the last one shown) in the scene.
+    options.registry.register({ id: 'chat.showLastTurnInScene', category: 'Chat', title: t('chat.sceneHighlight.command'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        const state = target ? viewOf(target)?.state ?? null : null;
+        const hooks = options.sceneHighlight;
+        if (!state || !hooks) {
+            options.onStatus(t('chat.sceneHighlight.noChat'));
+            return;
+        }
+        const end = lastTurnEndIndex(state.items);
+        if (end < 0) {
+            options.onStatus(t('chat.sceneHighlight.noTurn'));
+            return;
+        }
+        void hooks.show(turnHighlightFiles(state, end));
+    } });
+    options.registry.register({ id: 'chat.clearSceneHighlight', category: 'Chat', title: t('chat.sceneHighlight.clearCommand'), run: () => void options.sceneHighlight?.clear() });
+
+    async function exportChat(sessionId: string): Promise<void> {
+        try {
+            const written = await api.exportMarkdown(sessionId);
+            if (written) {
+                options.onStatus(t('chat.exported', { path: written.path }));
+            }
+        } catch (error) {
+            options.onStatus(t('chat.exportFailed', { error: errorText(error) }));
+        }
+    }
+    options.registry.register({ id: 'layout.toggleLiveAnalysis', category: 'View', title: t('command.layout.toggleLiveAnalysis'), run: () => {
         const shell = workbench.dockArea.parentElement;
         setDockHidden(!shell?.classList.contains('dock-hidden'));
     } });
 
+    setDockHidden(readDockHidden(), false);
     setMode(mode);
     instructions.refresh().catch(() => undefined);
 
@@ -521,10 +810,18 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         sessions,
         openChat,
         newChat: (agentRef?: string) => sessions.newChat(agentRef),
+        draftInChat,
         setMode,
         resolveCustomEditor,
         get mode() {
             return mode;
+        },
+        findInChats(): boolean {
+            if (!sessions.hasFocus()) {
+                return false;
+            }
+            sessions.focusSearch();
+            return true;
         },
         analysisProgress(progress): void {
             dockAnalysis = progress;
@@ -537,6 +834,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 workbench.showView('chats');
             }
             sessions.refresh().catch(() => undefined);
+            for (const board of boards) {
+                board.refresh().catch(() => undefined);
+            }
             instructions.refresh().catch(() => undefined);
         },
     };
@@ -547,6 +847,14 @@ function readMode(): LayoutMode {
         return parseLayoutMode(localStorage.getItem(MODE_KEY));
     } catch {
         return parseLayoutMode(null);
+    }
+}
+
+function readDockHidden(): boolean {
+    try {
+        return parseDockHidden(localStorage.getItem(DOCK_HIDDEN_KEY));
+    } catch {
+        return parseDockHidden(null);
     }
 }
 

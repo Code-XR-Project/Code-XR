@@ -1,5 +1,7 @@
 import type { BenchReport, CodeXRApi } from '../../shared/api.ts';
-import { startupStep, startupTimeline } from '../startup/startupMarks.ts';
+import { startupMarkTime, startupStep, startupTimeline } from '../startup/startupMarks.ts';
+import { waitFor, type WaitHost } from './waitFor.ts';
+import { benchOptions } from './benchOptions.ts';
 
 /**
  * The renderer half of a benchmark run (`--codexr-bench`, query `bench=1`).
@@ -13,24 +15,24 @@ export interface BenchHooks {
     toggleTerminal(): void;
 }
 
-const BENCH_QUERY_PARAMETER = 'bench';
 const STEP_TIMEOUT_MS = 60_000;
 /** A file every folder the bench opens has at its root (scripts/bench.mjs opens a Node project). */
 const BENCH_FILE = 'package.json';
 
 export function startBenchIfRequested(hooks: BenchHooks): void {
-    if (new URLSearchParams(window.location.search).get(BENCH_QUERY_PARAMETER) !== '1') {
+    const options = benchOptions(window.location.search);
+    if (!options.bench) {
         return;
     }
-    void runBench(hooks);
+    void runBench(hooks, options.openDelayMs);
 }
 
-async function runBench(hooks: BenchHooks): Promise<void> {
+async function runBench(hooks: BenchHooks, openDelayMs: number): Promise<void> {
     const failures: string[] = [];
     const visibility = (): string => `${document.visibilityState}${document.hasFocus() ? '+focus' : ''}`;
     const visibleAtStart = visibility();
     const step = async (name: string, ready: () => boolean): Promise<number> => {
-        if (await waitFor(ready)) {
+        if (await waitFor(ready, STEP_TIMEOUT_MS, browserWaitHost())) {
             return performance.now();
         }
         failures.push(`${name} not ready after ${STEP_TIMEOUT_MS / 1000}s`);
@@ -43,6 +45,11 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     probeJsSpeed();
     const workbenchReadyMs = await step('explorer', () => explorerRow() !== null);
     probeJsSpeed();
+    // O30 (#533) `--open-delay`: a person who opens the file a while after the explorer appears.
+    if (openDelayMs > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, openDelayMs));
+    }
+    const clickedAt = performance.now();
     explorerRow()?.click();
     const editorReadyMs = await step('editor', () => !!document.querySelector(`.editor-tab[data-path="${BENCH_FILE}"]`) && !!document.querySelector('.monaco-editor .view-line'));
     probeJsSpeed();
@@ -57,25 +64,27 @@ async function runBench(hooks: BenchHooks): Promise<void> {
     const timerDelayMs = await timerDelay(20);
     const ipcRoundTripMs = await meanMs(20, () => hooks.api.app.getInfo());
     const assetFetchMs = await meanMs(10, () => fetch(new URL('index.html', window.location.href)).then((response) => response.text()));
-    const report: BenchReport = { workbenchReadyMs, editorReadyMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, ipcRoundTripMs, assetFetchMs, diagnosticsMs: 0, startup };
+    // #517: when Monaco drew its first line, whatever the step's own wait added (editorGroup.ts).
+    const editorFirstViewLineMs = startupMarkTime('editor-first-view-line') ?? -1;
+    const editorOpenMs = editorReadyMs < 0 ? -1 : editorReadyMs - clickedAt;
+    const report: BenchReport = { workbenchReadyMs, editorReadyMs, editorFirstViewLineMs, openDelayMs, editorOpenMs, terminalReadyMs, failures, visibility: `${visibleAtStart} -> ${visibility()}`, resources: slowestResources(), jsLoopMs: timeJsLoop(), framesPerSecond, timerDelayMs, ipcRoundTripMs, assetFetchMs, diagnosticsMs: 0, startup };
     const withDiagnostics: BenchReport = { ...report, diagnosticsMs: Math.round(performance.now() - diagnosticsStarted) };
     await hooks.api.app.benchReport(withDiagnostics);
 }
 
-function waitFor(ready: () => boolean): Promise<boolean> {
-    const started = performance.now();
-    return new Promise((resolve) => {
-        const poll = (): void => {
-            if (ready()) {
-                resolve(true);
-            } else if (performance.now() - started > STEP_TIMEOUT_MS) {
-                resolve(false);
-            } else {
-                window.setTimeout(poll, 16);
-            }
-        };
-        poll();
-    });
+/** #517: the page's own wait host (bench/waitFor.ts): a MutationObserver over the whole document. */
+function browserWaitHost(): WaitHost {
+    return {
+        observe(onChange) {
+            const observer = new MutationObserver(onChange);
+            observer.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+            return () => observer.disconnect();
+        },
+        requestAnimationFrame: (run) => window.requestAnimationFrame(run),
+        cancelAnimationFrame: (handle) => window.cancelAnimationFrame(handle),
+        setTimeout: (run, ms) => window.setTimeout(run, ms),
+        clearTimeout: (handle) => window.clearTimeout(handle),
+    };
 }
 
 function slowestResources(): string {

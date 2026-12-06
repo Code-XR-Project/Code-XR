@@ -92,6 +92,32 @@ describe('SettingsService (#18)', () => {
         await assert.rejects(service.update(workspace, 'folder', 'editor.tabSize', 2));
         assert.equal(fs.readFileSync(path.join(root, '.codexr', 'settings.json'), 'utf8'), '{ broken');
     });
+
+    it('refuses to write over a malformed user file and leaves it untouched (O2, #504)', async () => {
+        const malformed = '{ "a": 1 "b": 2 }';
+        const storage = memoryStorage(malformed);
+        const service = new SettingsService(storage);
+        await assert.rejects(service.update(null, 'user', 'editor.fontSize', 17), /not changed.*could not be read.*Fix settings\.json/s);
+        assert.equal(await storage.read(), malformed);
+        // Fixed outside the IDE: the next change goes through, from the fixed file.
+        await storage.write('{ "a": 1, "b": 2 }');
+        const report = await service.update(null, 'user', 'editor.fontSize', 17);
+        assert.deepEqual(report.errors, []);
+        assert.deepEqual(JSON.parse((await storage.read()) ?? ''), { a: 1, b: 2, 'editor.fontSize': 17 });
+    });
+
+    it('starts each user change from the file on disk, keeping outside edits (O2, #504)', async () => {
+        const storage = memoryStorage('{ "editor.tabSize": 8 }');
+        const service = new SettingsService(storage);
+        await service.snapshot(null);
+        await storage.write('{ "editor.tabSize": 8, "future.setting": true }');
+        await Promise.all([service.update(null, 'user', 'editor.fontSize', 17), service.update(null, 'user', 'editor.wordWrap', 'on')]);
+        assert.deepEqual(JSON.parse((await storage.read()) ?? ''), { 'editor.tabSize': 8, 'future.setting': true, 'editor.fontSize': 17, 'editor.wordWrap': 'on' });
+        // A malformed file written meanwhile is never overwritten, even though the service read a good one before.
+        await storage.write('{ broken');
+        await assert.rejects(service.update(null, 'user', 'editor.fontSize', 12));
+        assert.equal(await storage.read(), '{ broken');
+    });
 });
 
 describe('Settings view rows (#18)', () => {

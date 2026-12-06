@@ -1,6 +1,7 @@
 import type { WebContents } from '../host/desktop.ts';
 import { FunctionMetricsTracker } from '@codexr/core/metrics/functionMetricsTracker';
 import { parseFunctionMetrics, type FileFunctionMetrics, type FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetrics';
+import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import { IPC_EVENTS } from '../../shared/api.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
@@ -18,13 +19,78 @@ const log = channelLog('core');
 export class FunctionMetricsService {
     private readonly python: PythonEnvironmentService;
     private readonly windows = new Map<number, FunctionMetricsTracker>();
+    /** #520: per window, the functions its last agent turn changed (lenses quote them until kept or undone). */
+    private readonly turns = new Map<number, { readonly root: string; readonly deltas: readonly FunctionDelta[] }>();
+    /** O22 (#524): who hears each new snapshot of a window (the agents' Code-XR MCP server's file). */
+    private readonly snapshotListeners = new Set<(contents: WebContents, snapshot: FunctionMetricsSnapshot | null) => void>();
 
     constructor(python: PythonEnvironmentService) {
         this.python = python;
     }
 
+    /** O22 (#524): `listener` hears each new snapshot of a window's metrics; returns the function that stops it. */
+    onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsSnapshot | null) => void): () => void {
+        this.snapshotListeners.add(listener);
+        return () => this.snapshotListeners.delete(listener);
+    }
+
+    /** The window's metrics, with the last turn's function deltas (#520) when they are about the same folder. */
     snapshot(contents: WebContents): FunctionMetricsSnapshot | null {
+        return this.withTurn(contents, this.windows.get(contents.id)?.snapshot ?? null);
+    }
+
+    /** #520: the window's metrics as measured, without the turn deltas (the baseline of an agent turn). */
+    measured(contents: WebContents): FunctionMetricsSnapshot | null {
         return this.windows.get(contents.id)?.snapshot ?? null;
+    }
+
+    /**
+     * #520: re-measures the files an agent turn changed, now, and resolves
+     * with the window's metrics after them; null when the window has no
+     * metrics of `root` or `signal` aborted first.
+     */
+    remeasure(contents: WebContents, root: string, files: readonly { readonly relativePath: string; readonly absolutePath: string; readonly deleted?: boolean }[], signal?: AbortSignal): Promise<FunctionMetricsSnapshot | null> {
+        const tracker = this.windows.get(contents.id);
+        return tracker ? tracker.remeasure(root, files, signal) : Promise.resolve(null);
+    }
+
+    /** #520: the functions the window's last agent turn changed in `root` (replacing the previous turn's). */
+    setTurnDeltas(contents: WebContents, root: string, deltas: readonly FunctionDelta[]): void {
+        if (deltas.length === 0 && !this.turns.has(contents.id)) {
+            return;
+        }
+        if (deltas.length === 0) {
+            this.turns.delete(contents.id);
+        } else {
+            this.turns.set(contents.id, { root, deltas });
+        }
+        this.resend(contents);
+    }
+
+    /** #520: the person kept or undid files (or all of them) of `root`: their lenses stop quoting the turn. */
+    turnReviewed(contents: WebContents, root: string, paths: readonly string[] | 'all'): void {
+        const turn = this.turns.get(contents.id);
+        if (!turn || turn.root !== root) {
+            return;
+        }
+        const reviewed = paths === 'all' ? null : new Set(paths.map((path) => path.replace(/\\/g, '/')));
+        const deltas = reviewed ? turn.deltas.filter((delta) => !reviewed.has(delta.path)) : [];
+        if (deltas.length === turn.deltas.length) {
+            return;
+        }
+        this.setTurnDeltas(contents, root, deltas);
+    }
+
+    private withTurn(contents: WebContents, snapshot: FunctionMetricsSnapshot | null): FunctionMetricsSnapshot | null {
+        const turn = this.turns.get(contents.id);
+        return snapshot && turn && turn.root === snapshot.root ? { ...snapshot, turnDeltas: turn.deltas } : snapshot;
+    }
+
+    private resend(contents: WebContents): void {
+        const snapshot = this.snapshot(contents);
+        if (snapshot && !contents.isDestroyed()) {
+            contents.send(IPC_EVENTS.metricsChanged, snapshot);
+        }
     }
 
     /** An analysis of `root` opened its scene in this window: measure every function under it. */
@@ -66,6 +132,9 @@ export class FunctionMetricsService {
     /** The window's folder changed (or the window went): its metrics describe nothing any more. */
     folderChanged(contents: WebContents, root: string | null): void {
         const tracker = this.windows.get(contents.id);
+        if (this.turns.get(contents.id)?.root !== root) {
+            this.turns.delete(contents.id);
+        }
         if (!tracker || tracker.snapshot?.root === root) {
             return;
         }
@@ -85,7 +154,10 @@ export class FunctionMetricsService {
                 {
                     onChange: (snapshot) => {
                         if (!contents.isDestroyed()) {
-                            contents.send(IPC_EVENTS.metricsChanged, snapshot);
+                            contents.send(IPC_EVENTS.metricsChanged, this.withTurn(contents, snapshot));
+                        }
+                        for (const listener of this.snapshotListeners) {
+                            listener(contents, snapshot);
                         }
                     },
                     onLog: (level, message) => log[level](message),

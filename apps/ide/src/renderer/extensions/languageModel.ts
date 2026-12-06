@@ -1,4 +1,4 @@
-import type { ContributedLanguage, ContributedSnippet } from '../../shared/extensions.ts';
+import type { ContributedLanguage, ContributedSnippet, InstalledExtension } from '../../shared/extensions.ts';
 
 /**
  * Languages contributed by extensions (#258), as Monaco takes them: the
@@ -200,4 +200,15 @@ function globToRegExp(glob: string): RegExp {
 /** The snippets of one language (and the `*` ones that apply to all). */
 export function snippetsFor(snippets: readonly ContributedSnippet[], languageId: string): ContributedSnippet[] {
     return snippets.filter((snippet) => snippet.language === languageId || snippet.language === '*');
+}
+
+/**
+ * #518: whether the editor needs the extensions' language side (onLanguage:
+ * activation, the document sync with the extension host, the language bridge,
+ * the editor menus): only once an enabled extension has code to run, or
+ * contributes languages or grammars. With none, a first file open loads none of it.
+ */
+export function needsEditorLanguages(installed: readonly Pick<InstalledExtension, 'state' | 'hasCode' | 'contributes'>[]): boolean {
+    return installed.some((extension) => extension.state === 'enabled'
+        && (extension.hasCode || extension.contributes.languages.length > 0 || extension.contributes.grammars > 0));
 }

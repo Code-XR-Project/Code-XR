@@ -1,4 +1,9 @@
-import type { ChangedFileView, MetricChangeView, TurnMetricDeltaView } from '../../shared/agentSession.ts';
+import type { ChangedFileView, MetricChangeView, MetricDeltaFreshness, TurnMetricDeltaView } from '../../shared/agentSession.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import {
+    fileName, formatChange, functionLabel, functionRegressions, isNotableLineChange, type FunctionDelta, type FunctionRegression,
+} from '@codexr/core/metrics/functionMetricsDelta';
+import type { MetricThresholds } from '../../shared/problems.ts';
 
 /**
  * Pure helpers of the review of a chat's changes (AF5, #270), its restores
@@ -29,11 +34,11 @@ export function statusLetter(status: ChangedFileView['status']): 'A' | 'M' | 'D'
 /** "3 files, +40 -12". */
 export function changesSummary(files: readonly ChangedFileView[]): string {
     if (files.length === 0) {
-        return 'No pending changes.';
+        return t('changes.summaryNone');
     }
-    const additions = files.reduce((sum, file) => sum + file.additions, 0);
-    const deletions = files.reduce((sum, file) => sum + file.deletions, 0);
-    return `${files.length} file${files.length === 1 ? '' : 's'}, +${additions} -${deletions}`;
+    const added = files.reduce((sum, file) => sum + file.additions, 0);
+    const removed = files.reduce((sum, file) => sum + file.deletions, 0);
+    return files.length === 1 ? t('changes.summaryOne', { added, removed }) : t('changes.summaryMany', { count: files.length, added, removed });
 }
 
 /**
@@ -92,10 +97,31 @@ export function formatMetricChange(change: MetricChangeView): string {
     return `${label} ${delta > 0 ? '+' : ''}${delta}`;
 }
 
+const PENDING_REASON_KEYS: Readonly<Record<Exclude<MetricDeltaFreshness, 'fresh'>, MessageKey>> = {
+    paused: 'metricDelta.reason.paused',
+    timeout: 'metricDelta.reason.timeout',
+    'not-following': 'metricDelta.reason.notFollowing',
+};
+
+/**
+ * O11 (#513): "delta pending: <reason>" when the delta was not measured on
+ * refreshed data, else null (an older chat's delta has no freshness: fresh).
+ */
+export function metricDeltaPending(delta: TurnMetricDeltaView): string | null {
+    const freshness = delta.freshness ?? 'fresh';
+    return freshness === 'fresh' ? null : t('metricDelta.pending', { reason: t(PENDING_REASON_KEYS[freshness]) });
+}
+
 /** The short line under a turn: the first few totals that moved, else the analysis' own summary. */
 export function metricDeltaHeadline(delta: TurnMetricDeltaView, max = 3): string {
+    const pending = metricDeltaPending(delta);
+    if (pending !== null) {
+        return pending;
+    }
     if (delta.totals.length === 0) {
-        return delta.summary;
+        // #520: a turn the scene did not measure, or where only functions moved: its worst functions.
+        const functions = metricDeltaFunctionLines(delta);
+        return functions.length > 0 ? functions.slice(0, 2).join('; ') : delta.summary;
     }
     return delta.totals.slice(0, max).map(formatMetricChange).join(', ');
 }
@@ -107,4 +133,54 @@ export function metricDeltaFileLines(delta: TurnMetricDeltaView): string[] {
         lines.push(`and ${delta.moreFiles} more file${delta.moreFiles === 1 ? '' : 's'}`);
     }
     return lines;
+}
+
+/**
+ * #520 (O18): one line per function the turn changed, worst first:
+ * "route() in api.ts: CCN 9 -> 13 (+4), NLOC 40 -> 62 (+22)".
+ */
+export function functionDeltaLine(delta: FunctionDelta): string {
+    const where = t('metricDelta.fn.where', { name: functionLabel(delta.name), file: fileName(delta.path) });
+    const { before, after } = delta;
+    if (!before && after) {
+        return `${where}: ${t('metricDelta.fn.new', { ccn: after.complexity, nloc: after.lineCount })}`;
+    }
+    if (before && !after) {
+        return `${where}: ${t('metricDelta.fn.removed', { ccn: before.complexity })}`;
+    }
+    if (!before || !after) {
+        return where;
+    }
+    const parts = [`CCN ${formatChange(before.complexity, after.complexity)}`];
+    if (isNotableLineChange(before.lineCount, after.lineCount)) {
+        parts.push(`NLOC ${formatChange(before.lineCount, after.lineCount)}`);
+    }
+    if (before.parameters !== after.parameters) {
+        parts.push(`${t('metricDelta.fn.params')} ${formatChange(before.parameters, after.parameters)}`);
+    }
+    return `${where}: ${parts.join(', ')}`;
+}
+
+export function metricDeltaFunctionLines(delta: TurnMetricDeltaView): string[] {
+    const lines = (delta.functions ?? []).map(functionDeltaLine);
+    const more = delta.moreFunctions ?? 0;
+    if (more > 0) {
+        lines.push(t('metricDelta.fn.more', { count: more }));
+    }
+    return lines;
+}
+
+/** #527 (O25): the functions of a turn's delta that crossed a Problems limit (none without limits). */
+export function turnRegressions(delta: TurnMetricDeltaView, thresholds: MetricThresholds | null): FunctionRegression[] {
+    return thresholds && delta.functions ? functionRegressions(delta.functions, thresholds) : [];
+}
+
+/** The chip's text: "2 functions over a Problems limit". */
+export function regressionChipLabel(regressions: readonly FunctionRegression[]): string {
+    return regressions.length === 1 ? t('regression.chipOne') : t('regression.chipMany', { count: regressions.length });
+}
+
+/** The chip's tooltip: which functions. */
+export function regressionChipTitle(regressions: readonly FunctionRegression[]): string {
+    return t('regression.chipTitle', { names: regressions.map((regression) => functionLabel(regression.delta.name)).join(', ') });
 }
