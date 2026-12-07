@@ -186,6 +186,19 @@
 
   function canSpawn(v) { return liveEffectCount(v) < EFFECT_CAP; }
 
+  /**
+   * How much slower (> 1) or faster (< 1) than 1x the playhead runs now, from
+   * the hop length: action props pace their intro on it so a 4x replay is not
+   * cut short and a slow one does not crawl (#594). Clamped both ways.
+   */
+  function effectPace() {
+    // The hop of the step on show: in real-time replay it is shorter when the next step comes soon.
+    var index = state.playback?.getState?.().index;
+    var hop = typeof hopDuration === 'function' ? Number(hopDuration(Number.isInteger(index) ? index : undefined)) : BASE_HOP_MS;
+    var pace = hop / BASE_HOP_MS;
+    return Number.isFinite(pace) && pace > 0 ? Math.max(0.25, Math.min(2, pace)) : 1;
+  }
+
   function addEffect(v, object, durationMs, update) {
     if (!canSpawn(v)) { disposeObject(object); return false; }
     v.group.add(object);
@@ -260,31 +273,45 @@
     });
   }
 
-  /** A grey dust cloud puffing out of a crumbling building. */
+  /**
+   * A dust cloud rolling out of a crumbling building: a low ring of puffs
+   * that billow out along the ground and a few that rise with the collapse,
+   * plus a shock ring on the lot (#594).
+   */
   function dustPuff(v, fileIndex, durationMs) {
     var T = three();
     var base = v.city.getBuildingBase(fileIndex);
     var foot = v.city.getFootprint(fileIndex);
+    var height = Math.max(0.04, v.city.getBuildingTop(fileIndex).y - base.y);
     var cloud = new T.Group();
     var puffs = [];
-    for (var i = 0; i < 7; i += 1) {
-      var sprite = new T.Sprite(new T.SpriteMaterial({ map: glowTexture(v), color: '#cbd5e1', transparent: true, depthWrite: false, opacity: 0 }));
-      var angle = (i / 7) * Math.PI * 2;
-      sprite.userData.dir = { x: Math.cos(angle), z: Math.sin(angle), lift: 0.02 + (i % 3) * 0.02 };
+    var count = 14;
+    for (var i = 0; i < count; i += 1) {
+      var sprite = new T.Sprite(new T.SpriteMaterial({ map: glowTexture(v), color: i % 3 ? '#cbd5e1' : '#94a3b8', transparent: true, depthWrite: false, opacity: 0 }));
+      var angle = (i / count) * Math.PI * 2 + (i % 2) * 0.3;
+      var rising = i % 4 === 0;
+      sprite.userData.dir = {
+        x: Math.cos(angle) * (rising ? 0.35 : 1), z: Math.sin(angle) * (rising ? 0.35 : 1),
+        lift: rising ? height * (0.5 + (i % 3) * 0.2) : 0.01 + (i % 3) * 0.012,
+        delay: rising ? 0.15 : (i % 3) * 0.06
+      };
       cloud.add(sprite);
       puffs.push(sprite);
     }
-    cloud.position.set(base.x, base.y + 0.02, base.z);
-    var spread = Math.max(foot.w, foot.d) * 0.6 + 0.05;
+    cloud.position.set(base.x, base.y + 0.01, base.z);
+    var spread = Math.max(foot.w, foot.d) * 0.75 + 0.06;
     addEffect(v, cloud, durationMs, function (t) {
-      var eased = easeOutCubic(t);
       puffs.forEach(function (sprite) {
         var dir = sprite.userData.dir;
+        var local = Math.max(0, (t - dir.delay) / (1 - dir.delay));
+        var eased = easeOutCubic(local);
         sprite.position.set(dir.x * spread * eased, dir.lift * eased + 0.01, dir.z * spread * eased);
-        sprite.scale.setScalar(0.06 + 0.12 * eased);
-        sprite.material.opacity = 0.75 * (1 - t);
+        sprite.scale.setScalar(0.05 + 0.16 * eased);
+        sprite.material.opacity = local <= 0 ? 0 : 0.7 * Math.min(1, local * 5) * (1 - local);
       });
     });
+    var radius = Math.max(foot.w, foot.d) * 0.6;
+    pulseRing(v, base, '#cbd5e1', radius, radius * 2.6, durationMs * 0.5);
   }
 
   /** Removed lines: a red slice drops off the top of the building and fades. */
@@ -315,7 +342,9 @@
       });
     } else if (step.kind === 'write') {
       step.files.forEach(function (fileIndex) {
-        if (Number(step.removed) > 0 && !accordionOwns(v, step, fileIndex)) { droppingSlice(v, fileIndex, dur * 2); }
+        // A deleted file crumbles whole (cityScene rubble): no slice on top of it.
+        var deleted = step.deletes && step.deletes.indexOf(fileIndex) >= 0;
+        if (Number(step.removed) > 0 && !deleted && !accordionOwns(v, step, fileIndex)) { droppingSlice(v, fileIndex, dur * 2); }
       });
     } else if (step.kind === 'execute') {
       flashPillar(v, step.failed, dur);

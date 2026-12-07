@@ -796,6 +796,19 @@ async function runScenario(browser, port) {
     assert.ok(standing(moveStep - 1, createdTest) && !standing(moveStep, createdTest), 'a moved file leaves its old path in the move');
     assert.ok(!standing(moveStep - 1, movedTest) && standing(moveStep, movedTest), 'and appears at its new path in the same step');
     assert.ok(standing(removeStep - 1, removedModule) && !standing(removeStep, removedModule), 'a deleted file stands until its step');
+    // A deletion is torn down, not built (#594): no scaffold or crane on it,
+    // it crumbles in slabs while the step plays and leaves nothing behind.
+    assert.ok(!timeline[removeStep].scaffolds.includes(String(removedModule)), 'a deleted file gets no scaffold');
+    await page.evaluate((i) => { const r = window.CodeXRAgentFlowRuntime; r.seek(i - 1); r.__testing.settleView(); r.stepForward(); }, removeStep);
+    await waitFor(page, (file) => window.CodeXRAgentFlowRuntime.__testing.getView().city.rubbleIndexes().includes(file), removedModule, 60000);
+    const midDemolition = await page.evaluate((file) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        return { scaffold: view.city.hasScaffold(file), colour: view.city.state.colorKeys[file] };
+    }, removedModule);
+    assert.equal(midDemolition.scaffold, false, 'no scaffold while it crumbles');
+    assert.equal(midDemolition.colour, '#f87171', 'a crumbling building takes the removed red');
+    const afterDemolition = await page.evaluate(() => { const hooks = window.CodeXRAgentFlowRuntime.__testing; hooks.settleView(); return hooks.getView().city.rubbleIndexes(); });
+    assert.deepEqual(afterDemolition, [], 'the rubble is gone once the demolition has played');
     const projection = fileIndex('/datasetProjection.js');
     const notice = sample.files[projection].floors.findIndex((floor) => floor.name === 'renderBudgetNotice');
     const noticeDies = sample.files[projection].floors[notice].diedStep;
