@@ -106,9 +106,26 @@
     });
   }
 
+  var GHOST_OPACITY = 0.55;
+
+  /**
+   * The outline a deleted file leaves on its lot. Deleted by the step being
+   * played, it fades in once the rubble has come down (#594); a seek shows it at once.
+   */
   function updateGhosts(v, cityState) {
+    var current = cityState.current;
     Object.keys(v.ghosts).forEach(function (key) {
-      v.ghosts[key].visible = !!cityState.files[key]?.deleted;
+      var lines = v.ghosts[key];
+      var shown = !!cityState.files[key]?.deleted;
+      var falling = shown && !lines.visible && state.motion && v.city?.rubbleIndexes?.().indexOf(Number(key)) >= 0 &&
+        (current?.deletes || []).indexOf(Number(key)) >= 0;
+      lines.visible = shown;
+      lines.material.opacity = falling ? 0 : GHOST_OPACITY;
+      if (falling) {
+        addEffect(v, new (three().Group)(), 1800, function (t) {
+          lines.material.opacity = GHOST_OPACITY * Math.max(0, Math.min(1, (t - 0.5) / 0.5));
+        });
+      }
     });
   }
 

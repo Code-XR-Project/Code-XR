@@ -336,7 +336,8 @@
       var paint = colors[index];
       floorViewsAt(file, cityState.files[index], current, paint.hex, v.outside[index], paint.override).forEach(function (view) {
         v.city.setFloorColor(index, view.floor, view.color);
-        if (view.lit) { lit.push({ file: index, floor: view.floor, color: view.born ? '#f0fdf4' : '#f8fafc' }); }
+        // A deleted building has no floor left to outline (it crumbles, #594).
+        if (view.lit && !cityState.files[index]?.deleted) { lit.push({ file: index, floor: view.floor, color: view.born ? '#f0fdf4' : '#f8fafc' }); }
       });
     });
     v.city.setLitFloors(lit);
