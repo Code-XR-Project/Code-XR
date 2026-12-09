@@ -123,6 +123,13 @@ export function transcriptAsEvents(items: readonly TranscriptItem[]): { readonly
     return out;
 }
 
+export interface AgentFlowFeedOptions {
+    /** Where the agent sessions of deleted chats are kept, so they stay out of the picker after a restart. */
+    readonly hiddenFile?: string;
+    /** The names of the MCP servers the IDE hands every chat of `root` (#601). */
+    readonly mcpServers?: (root: string) => readonly string[];
+}
+
 /**
  * One trace source per chat, created the first time the chat emits an event
  * (seeded from what the chat already holds), and dropped with `forget` or
@@ -135,10 +142,13 @@ export class AgentFlowFeed {
     /** Where the agent sessions of deleted chats are kept, so they stay out of the picker after a restart. */
     private readonly hiddenFile: string | undefined;
     private readonly hidden: string[] = [];
+    /** The MCP servers every chat of a project is started with: the scene shows them as planets from the start (#601). */
+    private readonly mcpServers: (root: string) => readonly string[];
 
-    constructor(now: () => number = Date.now, options: { readonly hiddenFile?: string } = {}) {
+    constructor(now: () => number = Date.now, options: AgentFlowFeedOptions = {}) {
         this.now = now;
         this.hiddenFile = options.hiddenFile;
+        this.mcpServers = options.mcpServers ?? (() => []);
         if (this.hiddenFile) {
             try {
                 const stored: unknown = JSON.parse(fs.readFileSync(this.hiddenFile, 'utf8'));
@@ -246,6 +256,7 @@ export class AgentFlowFeed {
         const mapper = new AcpSessionEventMapper();
         const seed: AgentTraceEvent[] = [];
         let clock = parseTime(info.state.createdAt, this.now());
+        seed.push(...mapper.map({ type: 'mcp-servers', servers: this.mcpServers(info.root) }, clock));
         for (const entry of transcriptAsEvents(info.state.items)) {
             clock = parseTime(entry.at, clock);
             seed.push(...mapper.map(entry.event, clock));

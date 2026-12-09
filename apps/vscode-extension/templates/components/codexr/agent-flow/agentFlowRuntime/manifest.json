@@ -12,6 +12,8 @@
     "agentEffects.js",
     "constructionSite.js",
     "airfield.js",
+    "planets.js",
+    "mcpSky.js",
     "sceneOverlays.js",
     "seeThrough.js",
     "floorAccordion.js",

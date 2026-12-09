@@ -85,7 +85,9 @@
       // The acceptance environment (acceptance/lib/scenePage.mjs) hands its own
       // session list and dataset in through this object, set before the page loads.
       var CONFIG = win.CodeXRAgentFlowHarnessConfig || {};
-      var DATASET_URL = CONFIG.datasetUrl || 'agent-flow/sample-dataset.json';
+      // ?dataset=mcp-dataset.json opens the MCP planets sample (#601) instead of the default one.
+      var SAMPLE_FILE = (/[?&]dataset=([\w.-]+\.json)/.exec(win.location.search) || [])[1] || 'sample-dataset.json';
+      var DATASET_URL = CONFIG.datasetUrl || 'agent-flow/' + SAMPLE_FILE;
       var SOURCES = CONFIG.sources || [
         { id: 'sample', kind: 'fixture', agent: 'Claude Code', label: 'Fan-in/fan-out tooltip (sample)', updatedAt: NOW - 4 * 60000, live: false },
         { id: 'ide-live', kind: 'ide-acp', agent: 'Claude Code (IDE)', label: 'Add CSV export to the LivePanel', updatedAt: NOW - 20000, live: true },

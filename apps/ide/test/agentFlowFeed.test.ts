@@ -108,6 +108,22 @@ describe('Agent Flow feed of the IDE chats', () => {
         assert.equal(listAgentTraceSources(root, { home: temp }).some((candidate) => candidate.id === agentFlowSourceId('s2')), false);
     });
 
+    it('announces the MCP servers a chat is started with, and draws a call to one as an MCP step (#601)', () => {
+        const root = project('mcp');
+        const feed = new AgentFlowFeed(() => 1_000, { mcpServers: (forRoot) => (forRoot === root ? ['code-xr'] : []) });
+        const info = { state: state('s-mcp', root), root, workRoot: root };
+        feed.onEvent(info, { type: 'status', status: 'running' });
+        feed.onEvent(info, { type: 'user', id: 'u1', text: 'Which files are hotspots?', at: '2026-11-28T09:00:02.000Z' });
+        feed.onEvent(info, { type: 'tool', id: 't1', title: 'mcp__code-xr__hotspots', toolKind: 'other', toolName: 'mcp__code-xr__hotspots', status: 'completed', content: [] });
+        const events = follow(agentFlowSourceId('s-mcp'), root);
+        assert.deepEqual(events.map((event) => event.type), ['mcp-servers', 'turn-start', 'step']);
+        assert.deepEqual((events[0] as Extract<AgentTraceEvent, { type: 'mcp-servers' }>).servers, ['code-xr']);
+        const step = events[2] as Extract<AgentTraceEvent, { type: 'step' }>;
+        assert.equal(step.kind, 'mcp');
+        assert.deepEqual(step.mcp, { server: 'code-xr', tool: 'hotspots' });
+        feed.dispose();
+    });
+
     it('draws the sub-agents of a Claude Code chat, live and when seeded from its transcript (hangar fix)', () => {
         const root = project('subagents');
         const parser = path.join(root, 'src/parser.ts');

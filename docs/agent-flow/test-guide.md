@@ -274,3 +274,17 @@ Design: [animations.md](animations.md).
 5. Seek straight to steps 30 and 31: the end state matches the played one (no slabs, no scaffold, outline present).
 6. Reduced motion: no animation, same end state.
 7. Code-XR IDE: the same with a chat agent ("Watch in XR").
+
+## MCP servers as planets (#601)
+
+Design: [mcp-planets.md](mcp-planets.md).
+
+1. Open a Claude Code session that used MCP tools (any chat with connectors or MCP servers configured): one planet per loaded server stands behind the city, above the legend cards, each with an "MCP SERVER" name plate on top.
+2. Check the models: Jupiter, Saturn (rings), Mars, Neptune, Venus, Uranus (vertical rings), Mercury and the Moon; never the Earth. They turn slowly.
+3. Step to an MCP call of the main agent: the UFO turns magenta, grows a satellite dish, flies under the planet and opens the link: rings climb to the planet, small cubes fall back, the planet pulses.
+4. Step to an MCP call of a sub-agent: the same from its UFO.
+5. Hover a planet, then click it: the card names the server, the calls so far, the tools used and the last one.
+6. A server loaded mid-session: its planet appears at that step and disappears when you seek before it.
+7. Seek straight onto an MCP step and play into it: same planets, same link.
+8. Reduced motion: no turning planets, no moving waves; the link and the skin still show.
+9. Code-XR IDE: the same with a Claude Code chat that calls an MCP tool ("Watch in XR").
