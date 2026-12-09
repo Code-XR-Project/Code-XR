@@ -785,3 +785,27 @@ test('MCP planets: the mcp skin, and planets above the legends, behind the city'
     assert.ok(spots[0].x < spots[1].x && spots[1].x < spots[2].x, 'left to right in server order');
     assert.equal(t.mcpRelaySpot(v, 7, 0), null, 'no relay for a server that is not there');
 });
+
+test('MCP planet card (#604): live counts, never "5 of 2", readable subtitle, leader from the top', () => {
+    const { __testing: t } = loadPure();
+    const stale = { index: 0, name: 'code-xr', label: 'code-xr', since: 0, calls: 2, tools: ['get_metrics'] };
+    const fresh = { ...stale, calls: 5 };
+    const steps = [0, 1, 2, 3, 4].map((seq) => ({ seq, kind: 'mcp', mcp: 0, mcpTool: 'get_metrics', actor: 0, title: 'x' }));
+    const v = {
+        dataset: { mcpServers: [fresh] },
+        timeline: { count: 5, steps },
+        cityState: { stepIndex: 4 },
+        mcpSky: { signature: 'same', planets: [{ server: stale, model: { body: 'jupiter' }, linked: true }] },
+    };
+    // Same servers as the sky was built with: the records are swapped, nothing is rebuilt.
+    v.mcpSky.signature = 'code-xr@0#' + Math.round(t.planetAltitude(v) * 1000);
+    t.refreshMcpSky(v);
+    assert.equal(v.mcpSky.planets[0].server, fresh);
+    const card = t.planetCardModel(v, 'planet:0', true);
+    assert.equal(card.rows.find((row) => row.label === 'Calls').value, '5 of 5');
+    assert.equal(card.subtitle, 'Pinned - MCP server on Jupiter - calling now');
+    v.mcpSky.planets[0].server = stale;
+    assert.equal(t.planetCardModel(v, 'planet:0', false).rows[0].value, '5 of 5', 'the total is never below the calls shown');
+    assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 2, z: -1 })), { x: 0, y: 1.3, z: 0 });
+    assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 0.2, z: 0 })), { x: 0, y: 1, z: 0 });
+});

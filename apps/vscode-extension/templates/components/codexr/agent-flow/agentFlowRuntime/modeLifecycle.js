@@ -407,6 +407,8 @@
       planetSpot: planetSpot,
       mcpRelaySpot: mcpRelaySpot,
       planetCardModel: planetCardModel,
+      refreshMcpSky: refreshMcpSky,
+      leaderStart: leaderStart,
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
       MCP_SKY: MCP_SKY,
       getView: function () { return view; }
