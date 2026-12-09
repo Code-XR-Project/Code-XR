@@ -11,6 +11,8 @@
   var MCP_SKY = {
     // Behind the city's back edge (CITY.depth / 2 = 1.175), seen past the roofs.
     z: -1.55,
+    // Half the name plate's height (planetNameplate): a pinned card stands just over it.
+    plateHalf: 0.05,
     span: 4.3,
     // The radius of the largest body (Jupiter); the others scale by their spec.
     slot: 0.15,
@@ -134,7 +136,11 @@
   function refreshMcpSky(v) {
     var servers = v.dataset?.mcpServers || [];
     if (!v.mcpSky && !servers.length) { return; }
-    if (v.mcpSky && v.mcpSky.signature === mcpSkySignature(v)) { return; }
+    if (v.mcpSky && v.mcpSky.signature === mcpSkySignature(v)) {
+      // Same servers, newer counts: a live session keeps calling them (#604).
+      v.mcpSky.planets.forEach(function (planet, index) { planet.server = servers[index] || planet.server; });
+      return;
+    }
     destroyMcpSky(v);
     buildMcpSky(v);
   }
@@ -356,6 +362,13 @@
     return { x: planet.spot.x, y: planet.spot.y - planet.model.reach, z: planet.spot.z };
   }
 
+  /** Where a planet's card stands: just over its name plate (the card's bottom edge). */
+  function planetCardSpot(v, station) {
+    var planet = planetOfStation(v, station);
+    if (!planet) { return null; }
+    return { x: planet.spot.x, y: planet.spot.y + planet.model.radius * 1.45 + 0.05 + MCP_SKY.plateHalf + 0.04, z: planet.spot.z };
+  }
+
   /** A planet's card: the server, its body, and its calls up to the playhead. */
   function planetCardModel(v, station, pinned) {
     var planet = planetOfStation(v, station);
@@ -375,13 +388,14 @@
       if (step.mcpTool && tools.indexOf(step.mcpTool) < 0) { tools.push(step.mcpTool); }
     }
     var body = PLANET_SPECS[planet.model.body]?.label || planet.model.body;
-    var linked = planet.linked ? '  calling now' : '';
+    var parts = [pinned ? 'Pinned' : '', 'MCP server on ' + body, planet.linked ? 'calling now' : ''];
     return {
       title: compact(server.label, 30),
-      subtitle: (pinned ? 'Pinned  ' : '') + 'MCP server  ' + body + linked,
+      subtitle: parts.filter(Boolean).join(' - '),
       accentColor: COLORS.mcp,
       rows: [
-        { label: 'Calls', value: calls + ' of ' + server.calls },
+        // Up to the playhead, out of the whole session (never fewer than the timeline already shows).
+        { label: 'Calls', value: calls + ' of ' + Math.max(calls, server.calls) },
         { label: 'Tools used', value: String(tools.length) },
         { label: 'Last tool', value: last ? compact(last.mcpTool || last.title, 16) : '-' },
         { label: 'Agents', value: String(Object.keys(callers).length) },

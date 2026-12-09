@@ -671,9 +671,13 @@
     var right = viewerRight(v);
     v.legendRight = right;
     var placed = [];
+    // Apart means apart as the viewer sees them: across the line of sight. Two
+    // cards at different depths (a planet's at the back of the sky, a
+    // building's at the front) still cover each other when they line up (#604).
     function clashes(x, z, y, halfWidth, height) {
       return placed.some(function (other) {
-        var apart = Math.hypot(x - other.x, z - other.z) >= halfWidth + other.halfWidth + 0.04;
+        var across = Math.abs((x - other.x) * right.x + (z - other.z) * right.z);
+        var apart = across >= halfWidth + other.halfWidth + 0.04;
         var overlapY = y < other.y + other.height + LEGEND.gap && other.y < y + height + LEGEND.gap;
         return !apart && overlapY;
       });
@@ -709,11 +713,29 @@
     ['pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
       if (!legendShown(legend)) { return; }
+      // A planet's card stands right over its name plate, out of the legend band:
+      // down in the band it sat in front of the other planets (#604).
+      var over = isPlanetStation(legend.station) ? planetCardSpot(v, legend.station) : null;
+      if (over) {
+        legend.wrap.setAttribute('position', over.x + ' ' + over.y + ' ' + over.z);
+        setLeader(legend.leader, null);
+        return;
+      }
       var target = legend.station ? stationAnchor(v, legend.station) : legendTarget(v, legend.file, legend.floorIndex);
       var at = place(target.x, target.z, (legend.width || LEGEND.width * LEGEND.scale) / 2, legend.height);
       legend.wrap.setAttribute('position', at.x + ' ' + at.y + ' ' + at.z);
-      setLeader(legend.leader, at, target, legend.color);
+      setLeader(legend.leader, leaderStart(at, legend.height, target), target, legend.color);
     });
+  }
+
+  /**
+   * Where a card's leader leaves it: its bottom edge, or its top edge when
+   * the target is above the card (a planet in the sky), so the line never
+   * crosses the card's text (#604).
+   */
+  function leaderStart(at, height, target) {
+    var top = at.y + (height || 0);
+    return target && target.y > top ? { x: at.x, y: top, z: at.z } : at;
   }
 
   /** Relayout when the viewer walks round the table far enough to change "sideways". */
