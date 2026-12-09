@@ -97,6 +97,7 @@
 
 #### Changed
 
+- **The dependency graph and the project evolution are ready without opening their modes.** Every XR analysis keeps its dependency graph up to date in the background, as the LivePanel already did, and makes one project-evolution movie about half a minute after it opens when it has none (Git repositories only). Agents can read both from the first minute, and opening those modes is instant (#610).
 - **BabiaXR updated from 1.3.4 to 1.5.0** in every scene, example and test page, in the extension and the IDE.
 - **One realtime layer: live updates moved from Server-Sent Events to WebSocket.** Every realtime channel of an analysis server is now a WebSocket.
   - Live reload of XR scenes and DOM pages, and LivePanel updates, use the new live channel (`/codexr-live`). The collaboration room keeps `/codexr-room`.

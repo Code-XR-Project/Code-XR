@@ -69,8 +69,10 @@ test('the analysis host pushes historical progress and results to LivePanel over
 test('a live comparison refreshes after every incremental re-analysis and republishes over the live channel', () => {
     const server = readProjectFile('src', 'core', 'server', 'analysis', 'analysisFeatureHost.ts');
     // LivePanel sessions schedule the refresh straight from analysisUpdateEvents
-    // (no XR view-mode gate); the schedule itself no-ops without a live source.
-    assert.match(server, /if \(this\.analysisMode === 'LivePanel'\) \{[\s\S]*?this\.scheduleHistoricalComparisonRefresh\(\);[\s\S]*?return;/);
+    // (no XR view-mode gate: the History view always counts as active there);
+    // the schedule itself no-ops without a live source.
+    assert.match(server, /if \(this\.isHistoricalViewActive\(\)\) \{\s*this\.scheduleHistoricalComparisonRefresh\(\);/);
+    assert.match(server, /private isHistoricalViewActive\(\): boolean \{\s*if \(this\.analysisMode === 'LivePanel'\) \{\s*return true;/);
     // The watcher-driven refresh result reaches the panel too.
     assert.match(server, /this\.notifyLivePanelHistoricalUpdated\(result\.revision\);/);
 });
@@ -123,11 +125,13 @@ test('file comparisons analyze only the analyzed file itself, at function scope'
 
 test('LivePanel dependency seeding covers file sessions as well as directories', () => {
     const server = readProjectFile('src', 'core', 'server', 'analysis', 'analysisFeatureHost.ts');
-    // The old directory-only guard is gone; any LivePanel session seeds and
+    // The old directory-only guard is gone; any session seeds and
     // background-refreshes its dependency dataset (the service resolves the
-    // project root for file targets).
+    // project root for file targets). Since #610 that holds in every mode, not
+    // only LivePanel.
     assert.doesNotMatch(server, /this\.analysisMode === 'LivePanel' && session\?\.targetType === 'directory'/);
-    assert.match(server, /if \(this\.analysisMode === 'LivePanel'\) \{[\s\S]*?setBackgroundRefresh\(livePanelSessionId, 'dependency-graph', true\)/);
+    assert.match(server, /setBackgroundRefresh\(dependencySessionId, 'dependency-graph', true\)/);
+    assert.doesNotMatch(server, /if \(this\.analysisMode === 'LivePanel'\) \{\s*(\/\/[^\n]*\n\s*)*const livePanelSessionId/);
 });
 
 test('derived metric values are shown at the precision the metrics themselves use', () => {

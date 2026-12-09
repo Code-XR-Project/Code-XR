@@ -639,16 +639,18 @@ test('LivePanel dependency graph summary REST endpoint is thin and reuses the ex
   assert.match(server, /await this\.dependencyGraphService\.analyze\(\)/);
 });
 
-test('LivePanel ties the dependency graph into the re-analysis chain as a background mode and pushes updates over the live channel', () => {
+test('every mode (LivePanel and XR, #610) ties the dependency graph into the re-analysis chain as a background mode; the LivePanel gets updates over the live channel', () => {
   const server = read('src/core/server/analysis/analysisMessageRouter.ts')
     + read('src/core/server/analysis/dependencyGraphBridge.ts')
     + read('src/core/server/analysis/analysisFeatureHost.ts')
     + read('src/core/server/httpServer.ts');
   // Background refresh: recompute the dependency graph on every source change,
   // seed the initial dataset, and clean up on dispose.
-  assert.match(server, /setBackgroundRefresh\(livePanelSessionId, 'dependency-graph', true\)/);
-  assert.match(server, /forceRefreshMode\(livePanelSessionId, 'dependency-graph'\)/);
-  assert.match(server, /setBackgroundRefresh\(livePanelSessionId, 'dependency-graph', false\)/);
+  assert.match(server, /setBackgroundRefresh\(dependencySessionId, 'dependency-graph', true\)/);
+  assert.match(server, /forceRefreshMode\(dependencySessionId, 'dependency-graph'\)/);
+  assert.match(server, /setBackgroundRefresh\(dependencySessionId, 'dependency-graph', false\)/);
+  // Not gated on the LivePanel any more: agents read dependency-graph.json in XR analyses too.
+  assert.doesNotMatch(server, /if \(this\.analysisMode === 'LivePanel'\) \{\s*\/\/ The LivePanel dependency summary/);
   // Delivery to the LivePanel browser (no collaboration room) is via the live channel.
   assert.match(server, /notifyLivePanelDependencyUpdated\(dataset\.revision\)/);
   assert.match(server, /liveChannelHub\.publish\(channel, 'dependency-updated', \{/);
@@ -1459,4 +1461,23 @@ test('picking the dependency graph while an analysis runs attaches to it instead
   assert.match(source, /state\.snapshot\?\.status === 'analyzing'[\s\S]{0,200}enterDependencyMode\('attach-running-dependency-analysis'\)/);
   assert.match(source, /dependency-graph-progress[\s\S]{0,400}if \(state\.transitionLocked\) \{\s*setTransitionLocked\(true\);/);
   assert.match(source, /attempts >= START_SEND_MAX_ATTEMPTS/);
+});
+
+test('an analysis folder gets a project-evolution movie in the background when it has none (#610)', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { hasEvolutionMovie } = require(path.join(__dirname, '../../out/core/history/projectEvolutionArtifacts.js'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-evo-'));
+  try {
+    assert.equal(await hasEvolutionMovie(root), false);
+    fs.mkdirSync(path.join(root, 'evolution', 'revision-3'), { recursive: true });
+    assert.equal(await hasEvolutionMovie(root), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  const host = read('src/core/server/analysis/analysisFeatureHost.ts');
+  assert.match(host, /this\.scheduleEvolutionSeed\(this\.config\.staticRoot\)/);
+  assert.match(host, /service\.isBusy\(\) \|\| await hasEvolutionMovie\(staticRoot\)/, 'it yields to a movie being made and never replaces one');
+  assert.match(host, /service\.generate\(\{ mode: 'auto' \}/);
 });
