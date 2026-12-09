@@ -399,7 +399,16 @@
       skylineY: skylineY,
       ufoAltitude: ufoAltitude,
       legendAltitude: legendAltitude,
+      planetAltitude: planetAltitude,
       SKY: SKY,
+      PLANET_BODIES: PLANET_BODIES,
+      PLANET_SPECS: PLANET_SPECS,
+      planetForIndex: planetForIndex,
+      planetSpot: planetSpot,
+      mcpRelaySpot: mcpRelaySpot,
+      planetCardModel: planetCardModel,
+      mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
+      MCP_SKY: MCP_SKY,
       getView: function () { return view; }
     },
     destroy: function () {

@@ -343,6 +343,9 @@
     if (step && step.kind === 'delegate' && v.timeline.actors[step.actor]?.kind === 'main') {
       // Delegating: the main agent docks on top of the control tower and coordinates from there.
       spot = towerDock();
+    } else if (step && step.kind === 'mcp' && mcpRelaySpot(v, step.mcp, step.actor)) {
+      // An MCP call: under the server's planet, dish up (mcpSky.js).
+      spot = mcpRelaySpot(v, step.mcp, step.actor);
     } else if (step) {
       var slot = slotOffset(step.actor);
       var ground = null;
@@ -983,7 +986,7 @@
   // search, a hard hat on a write, a rotating beacon on a run, thought orbs
   // while thinking, an hourglass while waiting, two antennas on a delegate.
 
-  var SKIN_KINDS = ['read', 'search', 'write', 'execute', 'think', 'wait', 'delegate', 'control'];
+  var SKIN_KINDS = ['read', 'search', 'write', 'execute', 'think', 'wait', 'delegate', 'control', 'mcp'];
 
   /**
    * The skin of a step: { kind, color }; idle is the agent's own colour.
@@ -1006,6 +1009,7 @@
       });
       return { kind: 'write', color: created ? COLORS.created : COLORS.write };
     }
+    if (kind === 'mcp') { return { kind: 'mcp', color: step.failed ? COLORS.failed : COLORS.mcp }; }
     if (kind === 'read' || kind === 'search' || kind === 'think' || kind === 'wait' || kind === 'delegate') {
       return { kind: kind, color: kindColor(kind, step.failed && kind !== 'wait') };
     }
@@ -1150,6 +1154,9 @@
       dishPivot.add(mast2, dish);
       group.add(band, boom, dishPivot);
       tick = function (timeMs) { dishPivot.rotation.y = state.motion ? timeMs / 500 : 0.8; };
+    } else if (kind === 'mcp') {
+      // A satellite dish aimed at the server's planet (mcpSky.js aims it).
+      tick = buildMcpOutfit(v, group, dark);
     }
     group.name = 'agentFlowSkin-' + kind;
     return { group: group, tick: tick };
@@ -1357,6 +1364,7 @@
       if (worker) { syncWorkerProps(v, worker, info); setWorkerMonitor(v, worker, info.monitoring); }
     });
     syncAirfield(v, workers);
+    syncMcpSky(v, workers);
   }
 
   /** The worker standing for a step's actor (for labels), or null. */

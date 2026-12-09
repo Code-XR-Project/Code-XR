@@ -250,7 +250,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const rootName = input.root.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || 'project';
 
     // ---- 1. Steps and turns, actors -----------------------------------------
-    const { steps, turns, actors, turnDeltas, outside } = foldTraceEvents(input.root, input.session.agent, input.events);
+    const { steps, turns, actors, turnDeltas, outside, mcpServers } = foldTraceEvents(input.root, input.session.agent, input.events);
     if (outside > 0) {
         warnings.push(`${outside} location(s) outside the analysed folder were left out.`);
     }
@@ -283,7 +283,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, ...step }) => {
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
             const floors = stepFloors.get(step.seq);
             const change = lifecycle.steps.get(step.seq);
             return {
@@ -297,6 +297,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
             steps, turns, files, touches, unreadDependents, totalDelta, sessionStartedAt: input.session.startedAt,
         }),
         blastRadius,
+        mcpServers,
         warnings,
     };
     return { dataset, layout };

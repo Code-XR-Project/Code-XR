@@ -6,6 +6,7 @@
  */
 import type { AgentTraceEvent } from './agentFlowModels';
 import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, unwrapShell } from './shellCommandClassifier';
+import { parseCodexMcpToolName } from './mcpServers';
 
 type Json = Record<string, unknown>;
 
@@ -42,7 +43,7 @@ const ENVELOPE_TYPES = new Set(['session_meta', 'turn_context', 'event_msg']);
 const TURN_END_EVENTS = new Set(['task_complete', 'turn_complete', 'turn_aborted']);
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
-type CallKind = 'execute' | 'write' | 'read' | 'search';
+type CallKind = 'execute' | 'write' | 'read' | 'search' | 'mcp';
 
 function userText(item: Json): string {
     return (Array.isArray(item.content) ? item.content : [])
@@ -109,6 +110,8 @@ export class CodexRolloutParser {
     private readonly calls = new Map<string, CallKind>();
     /** A search's command, until its output names the hits. */
     private readonly searchCommands = new Map<string, string>();
+    /** MCP servers already announced. */
+    private readonly mcpServers = new Set<string>();
     private turnOpen = false;
     private lastAt = 0;
     public sessionId: string | null = null;
@@ -147,11 +150,36 @@ export class CodexRolloutParser {
             return [];
         }
         const kind = str(payload.type);
+        if (kind === 'mcp_tool_call_begin') {
+            return this.mcpCallBegin(payload, at);
+        }
         if (kind && TURN_END_EVENTS.has(kind) && this.turnOpen) {
             this.turnOpen = false;
             return [{ type: 'turn-end', at, stopReason: kind === 'turn_aborted' ? 'cancelled' : 'end_turn' }];
         }
         return [];
+    }
+
+    /**
+     * Codex announces every MCP call with its server and tool
+     * (`mcp_tool_call_begin`): the step it belongs to (same call_id) becomes
+     * an `mcp` step, and a server not seen yet joins the loaded ones.
+     */
+    private mcpCallBegin(payload: Json, at: number): AgentTraceEvent[] {
+        const invocation = asObject(payload.invocation);
+        const server = str(invocation?.server);
+        const tool = str(invocation?.tool);
+        const id = str(payload.call_id);
+        if (!server || !tool || !id) { return []; }
+        const events: AgentTraceEvent[] = [];
+        if (!this.mcpServers.has(server)) {
+            this.mcpServers.add(server);
+            events.push({ type: 'mcp-servers', at, servers: [server] });
+        }
+        this.openTurnIfNeeded(at, events);
+        if (!this.calls.has(id)) { this.calls.set(id, 'mcp'); }
+        events.push({ type: 'step', at, id, kind: 'mcp', tool: `${server}__${tool}`, status: 'running', title: `${server}: ${tool}`, mcp: { server, tool } });
+        return events;
     }
 
     private openTurnIfNeeded(at: number, events: AgentTraceEvent[]): void {
@@ -242,6 +270,11 @@ export class CodexRolloutParser {
             return step;
         }
         this.calls.set(id, 'execute');
+        const mcp = parseCodexMcpToolName(name);
+        if (mcp) {
+            this.calls.set(id, 'mcp');
+            return { type: 'step', at, id, kind: 'mcp', tool: name, status: 'running', title: `${mcp.server}: ${mcp.tool}`, mcp };
+        }
         return { type: 'step', at, id, kind: name.startsWith('mcp') ? 'fetch' : 'other', tool: name, status: 'running', title: name };
     }
 }

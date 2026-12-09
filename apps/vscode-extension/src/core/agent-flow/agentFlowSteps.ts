@@ -6,6 +6,7 @@
 import {
     MAIN_ACTOR_ID,
     type AgentFlowActor,
+    type AgentFlowMcpServer,
     type AgentFlowMetricDelta,
     type AgentFlowStep,
     type AgentFlowTurn,
@@ -13,6 +14,7 @@ import {
     type AgentTraceLineTouch,
 } from './agentFlowModels';
 import { relativeToRoot } from './agentFlowPaths';
+import { mcpServerKey, mcpServerLabel } from './mcpServers';
 
 export interface MutableStep extends AgentFlowStep {
     paths: string[];
@@ -22,6 +24,8 @@ export interface MutableStep extends AgentFlowStep {
     lineTouches: AgentTraceLineTouch[];
     /** Search hits, root-relative; the builder keeps those that are files of the city. */
     hitPaths: string[];
+    /** An MCP step's server and tool, as the event named them. */
+    mcpRef?: { server: string; tool: string };
 }
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
@@ -33,10 +37,13 @@ export interface FoldedTrace {
     turnDeltas: Map<number, Map<string, AgentFlowMetricDelta>>;
     /** Locations left out because they lie outside the analysed root. */
     outside: number;
+    /** The MCP servers the agent had loaded, in first-seen order. */
+    mcpServers: AgentFlowMcpServer[];
 }
 
 interface FoldState extends FoldedTrace {
     root: string;
+    mcpByKey: Map<string, AgentFlowMcpServer>;
     stepById: Map<string, MutableStep>;
     actorById: Map<string, AgentFlowActor>;
 }
@@ -138,6 +145,44 @@ function foldMetricDelta(state: FoldState, files: Extract<AgentTraceEvent, { typ
     state.turnDeltas.set(target, map);
 }
 
+/**
+ * The server a name stands for, added (loaded from step `since` on) when it
+ * is new. Two spellings of one server (`plugin:a:b`, `plugin_a_b`) share it.
+ */
+function mcpServerFor(state: FoldState, name: string, since: number): AgentFlowMcpServer {
+    const key = mcpServerKey(name);
+    let server = state.mcpByKey.get(key);
+    if (!server) {
+        server = { index: state.mcpServers.length, name, label: mcpServerLabel(name), since, calls: 0, tools: [] };
+        state.mcpServers.push(server);
+        state.mcpByKey.set(key, server);
+    }
+    return server;
+}
+
+function foldMcpServers(state: FoldState, servers: readonly string[]): void {
+    for (const name of servers) {
+        if (typeof name === 'string' && name.trim()) { mcpServerFor(state, name.trim(), state.steps.length); }
+    }
+}
+
+/** Ties an MCP step to its server (loading the server at this step if nothing listed it before). */
+function noteMcpCall(state: FoldState, step: MutableStep, ref: { server: string; tool: string }): void {
+    const server = mcpServerFor(state, ref.server, step.seq);
+    step.mcpRef = ref;
+    step.mcp = server.index;
+    step.mcpTool = ref.tool;
+    server.calls += 1;
+    if (!server.tools.includes(ref.tool)) { server.tools.push(ref.tool); }
+}
+
+/** The first event naming an MCP tool makes its step an `mcp` step of that server. */
+function applyStepMcp(state: FoldState, step: MutableStep, event: StepEvent): void {
+    if (!event.mcp || step.mcpRef !== undefined) { return; }
+    step.kind = 'mcp';
+    noteMcpCall(state, step, event.mcp);
+}
+
 function appendUnique(target: string[], values: string[]): void {
     for (const value of values) {
         if (!target.includes(value)) { target.push(value); }
@@ -162,6 +207,8 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
         const named = new Set(touches.map((touch) => touch.path));
         existing.lineTouches = [...existing.lineTouches.filter((touch) => !named.has(touch.path)), ...touches];
     }
+    // A later event may be the first to say a call was an MCP tool (Codex's mcp_tool_call_begin).
+    applyStepMcp(state, existing, event);
     if (event.spawns && existing.spawns === undefined) {
         existing.spawns = linkSpawn(state, event.spawns, existing.actor, existing.seq);
     }
@@ -197,6 +244,7 @@ function addStep(state: FoldState, event: StepEvent): void {
     };
     applyStepExtras(step, event, actor);
     if (event.spawns) { step.spawns = linkSpawn(state, event.spawns, actor.index, step.seq); }
+    applyStepMcp(state, step, event);
     if (actor.firstSeq < 0) { actor.firstSeq = step.seq; }
     actor.lastSeq = step.seq;
     actor.steps += 1;
@@ -213,6 +261,7 @@ function foldEvent(state: FoldState, event: AgentTraceEvent): void {
         case 'turn-start': foldTurnStart(state, event.at, event.prompt); return;
         case 'turn-end': foldTurnEnd(state, event.at, event.stopReason); return;
         case 'metric-delta': foldMetricDelta(state, event.files); return;
+        case 'mcp-servers': foldMcpServers(state, event.servers); return;
         default: break;
     }
     const existing = state.stepById.get(event.id);
@@ -235,6 +284,8 @@ export function foldTraceEvents(root: string, agentLabel: string, events: Readon
         actors: [main],
         turnDeltas: new Map(),
         outside: 0,
+        mcpServers: [],
+        mcpByKey: new Map(),
         stepById: new Map(),
         actorById: new Map([[MAIN_ACTOR_ID, main]]),
     };

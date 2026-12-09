@@ -46,6 +46,7 @@
     if (kind === 'execute') { return COLORS.executeOk; }
     if (kind === 'wait') { return COLORS.unread; }
     if (kind === 'delegate') { return '#e2e8f0'; }
+    if (kind === 'mcp') { return COLORS.mcp; }
     return COLORS.think;
   }
 

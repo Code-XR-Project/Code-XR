@@ -738,3 +738,50 @@ test('see-through: transparent is the default look and the toggle starts on', ()
     assert.equal(state.toggles.seeThrough, true);
     assert.ok(SEE_THROUGH_STYLES.transparent.alpha < SEE_THROUGH_STYLES.translucent.alpha);
 });
+
+// ---- MCP planets (#601, docs/agent-flow/mcp-planets.md) ----------------------
+
+test('MCP planets: eight bodies (no Earth, the Moon included), servers past eight repaint them', () => {
+    const { __testing: t } = loadPure();
+    assert.deepEqual([...t.PLANET_BODIES].sort(), ['jupiter', 'mars', 'mercury', 'moon', 'neptune', 'saturn', 'uranus', 'venus']);
+    assert.ok(!t.PLANET_BODIES.includes('earth'));
+    assert.deepEqual(clone(t.planetForIndex(0)), { body: 'jupiter', variant: 0 });
+    assert.deepEqual(clone(t.planetForIndex(7)), { body: 'moon', variant: 0 });
+    assert.deepEqual(clone(t.planetForIndex(9)), { body: 'saturn', variant: 1 });
+    assert.ok(t.PLANET_SPECS.saturn.ring && t.PLANET_SPECS.uranus.ring && !t.PLANET_SPECS.jupiter.ring);
+});
+
+test('MCP planets: the dataset keeps its servers and each MCP step its server and tool', () => {
+    const { __testing: t } = loadPure();
+    const dataset = clone(sample);
+    dataset.mcpServers = [
+        { index: 0, name: 'github', label: 'github', since: 0, calls: 1, tools: ['get_issue'] },
+        { index: 1, name: 'figma', label: 'figma', since: 5, calls: 0, tools: [] },
+    ];
+    dataset.steps[1] = { ...dataset.steps[1], kind: 'mcp', mcp: 0, mcpTool: 'get_issue', files: [], spawns: undefined };
+    dataset.steps[2] = { ...dataset.steps[2], kind: 'mcp', mcp: 9, mcpTool: 'x', files: [], spawns: undefined };
+    const data = t.normalizeDataset(dataset);
+    assert.deepEqual(data.mcpServers.map((server) => [server.name, server.since, server.tools.length]), [['github', 0, 1], ['figma', 5, 0]]);
+    assert.equal(data.steps[1].mcp, 0);
+    assert.equal(data.steps[1].mcpTool, 'get_issue');
+    assert.equal(data.steps[2].mcp, null, 'a step pointing at no listed server loses its planet');
+    assert.equal(data.steps[3].mcp, null, 'other steps carry none');
+    assert.equal(t.normalizeDataset(clone(sample)).mcpServers.length, 0, 'a dataset from before #601 has no planets');
+    const timeline = t.buildTimeline(data);
+    assert.equal(t.stepVerb(timeline.steps[1]), 'MCP call: get_issue');
+    assert.equal(t.kindColor('mcp'), t.COLORS.mcp);
+});
+
+test('MCP planets: the mcp skin, and planets above the legends, behind the city', () => {
+    const { __testing: t } = loadPure();
+    assert.ok(t.SKIN_KINDS.includes('mcp'));
+    const skin = t.skinFor({ files: [] }, { color: '#10b981' }, { kind: 'mcp', mcp: 0, files: [] });
+    assert.deepEqual(clone(skin), { kind: 'mcp', color: t.COLORS.mcp });
+    assert.equal(t.skinFor({ files: [] }, { color: '#10b981' }, { kind: 'mcp', failed: true, files: [] }).color, t.COLORS.failed);
+    const v = { files: [{ h: 0.4 }], baseY: [0.05], heights: [0.4], dataset: { mcpServers: [{}, {}, {}] }, timeline: { actors: [] } };
+    assert.ok(t.planetAltitude(v) > t.legendAltitude(v), 'planets float above the legend band');
+    const spots = [0, 1, 2].map((i) => t.planetSpot(v, i, 3));
+    assert.ok(spots.every((spot) => spot.z < -1.175), 'behind the city\'s back edge');
+    assert.ok(spots[0].x < spots[1].x && spots[1].x < spots[2].x, 'left to right in server order');
+    assert.equal(t.mcpRelaySpot(v, 7, 0), null, 'no relay for a server that is not there');
+});

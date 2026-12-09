@@ -62,6 +62,8 @@
     unread: '#f59e0b',
     probe: '#e0f2fe',
     think: '#cbd5e1',
+    // An MCP call: the telecommunication link to a server's planet (mcpSky.js).
+    mcp: '#e879f9',
     base: '#526177',
     baseDark: '#3b4759',
     outside: '#5f5b7a',

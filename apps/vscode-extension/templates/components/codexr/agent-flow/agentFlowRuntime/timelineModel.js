@@ -131,7 +131,9 @@
           spawns: step.spawns === undefined || step.spawns === null ? null : Math.floor(toNumber(step.spawns, -1)),
           creates: createdFilesOf(step, seq, files, validFile),
           deletes: deletedFilesOf(step, seq, files, validFile),
-          floors: normalizeStepFloors(step.floors, files)
+          floors: normalizeStepFloors(step.floors, files),
+          mcp: step.mcp === undefined || step.mcp === null ? null : Math.floor(toNumber(step.mcp, -1)),
+          mcpTool: step.mcpTool ? String(step.mcpTool) : ''
         });
       })
       .sort(function (a, b) { return a.seq - b.seq; });
@@ -169,8 +171,32 @@
       }).map(function (entry) {
         return { file: Number(entry.file), dependents: (entry.dependents || []).map(Number).filter(validFile) };
       }),
+      mcpServers: normalizeMcpServers(raw.mcpServers, steps),
       warnings: Array.isArray(raw.warnings) ? raw.warnings.slice() : []
     };
+  }
+
+  /**
+   * The MCP servers (planets), in dataset order; a step pointing at a server
+   * that is not listed loses its link (it stays an MCP step, without a planet).
+   */
+  function normalizeMcpServers(raw, steps) {
+    var servers = (Array.isArray(raw) ? raw : []).filter(function (server) { return server && typeof server === 'object'; })
+      .map(function (server, order) {
+        var name = String(server.name || 'server ' + (order + 1));
+        return {
+          index: order,
+          name: name,
+          label: String(server.label || name),
+          since: Math.max(0, Math.floor(toNumber(server.since, 0))),
+          calls: Math.max(0, Math.floor(toNumber(server.calls, 0))),
+          tools: (Array.isArray(server.tools) ? server.tools : []).map(String)
+        };
+      });
+    steps.forEach(function (step) {
+      if (step.mcp !== null && !(step.mcp >= 0 && step.mcp < servers.length)) { step.mcp = null; }
+    });
+    return servers;
   }
 
   function isFailedStep(step) {
@@ -619,6 +645,7 @@
     }
     if (step.kind === 'search') { return (step.tool || 'Search') + ': ' + step.files.length + ' match' + (step.files.length === 1 ? '' : 'es'); }
     if (step.kind === 'delegate') { return 'Delegate'; }
+    if (step.kind === 'mcp') { return 'MCP call' + (step.mcpTool ? ': ' + step.mcpTool : ''); }
     if (step.kind === 'wait') {
       return step.status === 'failed' ? 'Permission rejected' : (step.status === 'running' ? 'Waiting for permission' : 'Permission granted');
     }

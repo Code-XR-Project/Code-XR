@@ -82,6 +82,8 @@
     (function installAgentFlowHarnessStubs(win) {
       'use strict';
       var NOW = Date.now();
+      // ?dataset=mcp-dataset.json opens the MCP planets sample (#601) instead of the default one.
+      var SAMPLE_FILE = (/[?&]dataset=([\w.-]+\.json)/.exec(win.location.search) || [])[1] || 'sample-dataset.json';
       var SOURCES = [
         { id: 'sample', kind: 'fixture', agent: 'Claude Code', label: 'Fan-in/fan-out tooltip (sample)', updatedAt: NOW - 4 * 60000, live: false },
         { id: 'ide-live', kind: 'ide-acp', agent: 'Claude Code (IDE)', label: 'Add CSV export to the LivePanel', updatedAt: NOW - 20000, live: true },
@@ -110,7 +112,7 @@
               revision += 1;
               publishEntity({ status: 'loading', revision: revision, datasetUrl: null, sourceId: payload.sourceId, live: false });
               setTimeout(function () {
-                publishEntity({ status: 'ready', revision: revision, datasetUrl: 'agent-flow/sample-dataset.json', sourceId: payload.sourceId, live: false });
+                publishEntity({ status: 'ready', revision: revision, datasetUrl: 'agent-flow/' + SAMPLE_FILE, sourceId: payload.sourceId, live: false });
               }, 60);
             } else if (type === 'agent-flow-close') {
               publishEntity({ status: 'idle', revision: revision, datasetUrl: null, sourceId: null, live: false });

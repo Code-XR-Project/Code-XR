@@ -35,6 +35,7 @@
     buildGhosts(v);
     buildTestTower(v);
     buildAirfield(v);
+    buildMcpSky(v);
     buildTrail(v);
     buildFloatingLabel(v);
     bindLegendClicks(v);
@@ -51,6 +52,7 @@
     clearEffects(v);
     destroyWorkers(v);
     destroyAirfield(v);
+    destroyMcpSky(v);
     replaceArcTubes(v, 'blastLines', [], 0);
     replaceArcLines(v, 'pathLines', []);
     updateUnreadHalos(v, []);
@@ -103,6 +105,8 @@
       destroyAirfield(view);
       buildAirfield(view);
     }
+    // New MCP servers loaded (a live session): their planets join the sky.
+    refreshMcpSky(view);
     replaceArcLines(view, 'pathLines', []);
     buildTimelineGraphics(view);
     // The swapped-in floors start in one neutral tone: paint them now, not at the
@@ -258,7 +262,8 @@
         var placed = (worker.present || worker.docked) && worker.rest;
         return { present: !!worker.present, docked: !!worker.docked, shown: !!worker.group.visible, skin: worker.skin.kind || 'idle', monitoring: !!(worker.monitoring && worker.group.visible), rest: placed ? [round4(worker.rest.x), round4(worker.rest.z)] : null };
       }),
-      airfield: airfieldSnapshot(v)
+      airfield: airfieldSnapshot(v),
+      mcpSky: mcpSkySnapshot(v)
     };
   }
 
@@ -303,6 +308,7 @@
     guardTick(v, 'seeThrough', function () { tickSeeThrough(v, time || 0, camera); });
     guardTick(v, 'workers', function () { tickWorkers(v, dt, time || 0, camera); });
     guardTick(v, 'airfield', function () { tickAirfield(v, dt, time || 0); });
+    guardTick(v, 'mcpSky', function () { tickMcpSky(v, dt, time || 0, camera); });
     guardTick(v, 'effects', function () { tickEffects(v, dt); });
     guardTick(v, 'pillar', function () { tickPillar(v, dt); });
     guardTick(v, 'tower', function () { tickTower(v, dt); });
