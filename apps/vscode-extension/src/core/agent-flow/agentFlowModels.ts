@@ -16,12 +16,13 @@
  * What an agent step did to the code, the visual verb of the scene.
  * `delegate`: the agent handed a task to a sub-agent (Claude Code's Agent/Task
  * tool), which then works as a worker of its own. `wait`: the agent stopped
- * for the person's permission (the IDE's ACP permission requests).
+ * for the person's permission (the IDE's ACP permission requests). `mcp`: the
+ * agent called a tool of an MCP server (a planet of the scene, mcpServers.ts).
  */
-export type AgentStepKind = 'read' | 'write' | 'search' | 'execute' | 'think' | 'fetch' | 'delegate' | 'wait' | 'other';
+export type AgentStepKind = 'read' | 'write' | 'search' | 'execute' | 'think' | 'fetch' | 'delegate' | 'wait' | 'mcp' | 'other';
 
 export const AGENT_STEP_KINDS: ReadonlyArray<AgentStepKind> = Object.freeze([
-    'read', 'write', 'search', 'execute', 'think', 'fetch', 'delegate', 'wait', 'other',
+    'read', 'write', 'search', 'execute', 'think', 'fetch', 'delegate', 'wait', 'mcp', 'other',
 ]);
 
 /** The id of the main agent of every session; sub-agents get the id of the step that spawned them. */
@@ -121,7 +122,15 @@ export type AgentTraceEvent =
          * file of the analysed city: a misread line never adds a building.
          */
         hits?: string[];
+        /** An `mcp` step: the server and the tool of it the agent called. */
+        mcp?: { server: string; tool: string };
     }
+    /**
+     * The MCP servers the agent has loaded, as the source learns them (a
+     * transcript's tool list, the IDE's server configuration). Additive: a
+     * server is never unloaded from the scene by a later event.
+     */
+    | { type: 'mcp-servers'; at: number; servers: string[] }
     | {
         type: 'metric-delta';
         at: number;
@@ -275,6 +284,27 @@ export interface AgentFlowStep {
     created?: number[];
     deleted?: number[];
     moves?: Array<[number, number]>;
+    /** An `mcp` step: index into `mcpServers` of the server it called, and the tool's name. */
+    mcp?: number;
+    mcpTool?: string;
+}
+
+/**
+ * An MCP server the agent had loaded: a planet above the city. Servers are
+ * listed in the order they were first seen, which fixes each one's planet.
+ */
+export interface AgentFlowMcpServer {
+    index: number;
+    /** The server's name as the agent spells it (`github`, `plugin_pdf-viewer_pdf`). */
+    name: string;
+    /** A readable name for the legend. */
+    label: string;
+    /** The first step seq from which it is loaded; 0 when it was there from the start. */
+    since: number;
+    /** MCP steps that called it. */
+    calls: number;
+    /** The tools of it the agent called, in first-call order. */
+    tools: string[];
 }
 
 /**
@@ -379,6 +409,8 @@ export interface AgentFlowDataset {
     metrics: AgentFlowSessionMetrics;
     /** For each written file, the files that import it (indexes), when a dependency graph exists. */
     blastRadius: Array<{ file: number; dependents: number[] }>;
+    /** The MCP servers the agent had loaded (planets); empty when it used none. */
+    mcpServers: AgentFlowMcpServer[];
     warnings: string[];
 }
 

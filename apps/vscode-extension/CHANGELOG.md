@@ -20,6 +20,9 @@
   - Session metrics: reads, writes, searches, runs, failures, blind writes, unverified edits, code line and complexity deltas.
   - Sources: Claude Code and Codex sessions of the workspace, read locally from their transcripts. Nothing leaves your machine.
   - Open it from the AI Agents section of the sidebar or with **Code-XR: Watch an Agent in XR (Agent Flow)**.
+  - MCP servers as planets: every MCP server the agent loaded is a planet in the sky behind the city (Jupiter, Saturn, Mars, Neptune, Venus, Uranus, Mercury and the Moon), with its name on a plate above it.
+    - An MCP call by the agent or a sub-agent: the UFO turns magenta, raises a satellite dish and opens a link to the planet (signal rings up, data down, the planet pulses).
+    - Hover or click a planet for its calls, tools used and last tool. A server loaded mid-session appears at that step.
   - Function floors: each building is split into one floor per function of its file, bottom to top in source order, in two tones so neighbouring floors read apart.
     - Untouched floors keep the building's grey; a floor the agent read or edited keeps a soft tint of that action.
     - The floors the current step reads or edits light up in the action's colour, with an outline: exactly the functions it works on, not the whole file.

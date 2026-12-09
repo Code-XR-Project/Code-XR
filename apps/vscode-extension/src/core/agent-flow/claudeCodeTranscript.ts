@@ -11,6 +11,7 @@
 import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLineTouch, type AgentTraceLocation } from './agentFlowModels';
 import { classifyShellCommand, grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
 import { touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
+import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
 
 const PROMPT_LABEL_MAX = 160;
 
@@ -48,7 +49,7 @@ const CLAUDE_TOOL_KINDS = new Map<string, AgentStepKind>([
 ]);
 
 export function claudeToolKind(name: string): AgentStepKind {
-    if (name.startsWith('mcp__')) { return 'fetch'; }
+    if (parseMcpToolName(name)) { return 'mcp'; }
     return CLAUDE_TOOL_KINDS.get(name.toLowerCase()) ?? 'other';
 }
 
@@ -213,6 +214,14 @@ function toolCallShape(name: string, input: Json): ToolCallShape {
     return shape;
 }
 
+/** An `mcp__<server>__<tool>` call names its server and tool on the step. */
+function applyMcpTool(step: StepEvent, name: string): void {
+    const mcp = step.kind === 'mcp' ? parseMcpToolName(name) : null;
+    if (!mcp) { return; }
+    step.mcp = mcp;
+    step.title = `${mcp.server}: ${mcp.tool}`;
+}
+
 /**
  * Incremental parser: feed it raw lines, get events back. Keeps the open tool
  * calls so a later tool_result completes the step it belongs to.
@@ -235,6 +244,8 @@ export class ClaudeCodeTranscriptParser {
     private readonly actorLabel: string | undefined;
     /** Sub-agent ids (`agentId`) -> the Agent/Task call that spawned them, from the call's result. */
     private readonly agentCalls = new Map<string, string>();
+    /** MCP servers already announced, so a repeated list adds no event. */
+    private readonly mcpServers = new Set<string>();
     public sessionId: string | null = null;
     public cwd: string | null = null;
 
@@ -270,6 +281,9 @@ export class ClaudeCodeTranscriptParser {
         this.lastAt = at;
         this.sessionId ??= str(entry.sessionId) ?? null;
         this.cwd ??= str(entry.cwd) ?? null;
+        if (entry.type === 'attachment') {
+            return this.attachmentEntry(asObject(entry.attachment), at);
+        }
         const message = asObject(entry.message);
         if (!message) {
             return [];
@@ -287,6 +301,26 @@ export class ClaudeCodeTranscriptParser {
         if (entry.type === 'user') { return this.userEntry(entry, message, at, subagent); }
         if (entry.type === 'assistant') { return this.assistantEntry(message, at, subagent); }
         return [];
+    }
+
+    /**
+     * Claude Code records which MCP servers it loaded as attachments: the
+     * servers that sent instructions (`mcp_instructions_delta`) and every
+     * deferred `mcp__<server>__<tool>` it can call (`deferred_tools_delta`).
+     * A sub-agent inherits its parent's servers: only the session's own count.
+     */
+    private attachmentEntry(attachment: Json | null, at: number): AgentTraceEvent[] {
+        if (!attachment || this.actor) { return []; }
+        const servers: string[] = [];
+        const add = (name: unknown): void => { if (typeof name === 'string' && name && !servers.includes(name) && !this.mcpServers.has(name)) { servers.push(name); } };
+        if (attachment.type === 'mcp_instructions_delta' && Array.isArray(attachment.addedNames)) {
+            attachment.addedNames.forEach(add);
+        } else if (attachment.type === 'deferred_tools_delta' && Array.isArray(attachment.addedNames)) {
+            mcpServersOfToolNames(attachment.addedNames).forEach(add);
+        }
+        if (servers.length === 0) { return []; }
+        servers.forEach((server) => this.mcpServers.add(server));
+        return [{ type: 'mcp-servers', at, servers }];
     }
 
     private assignActor(events: AgentTraceEvent[], actor: string): void {
@@ -377,6 +411,7 @@ export class ClaudeCodeTranscriptParser {
         const step: StepEvent = {
             type: 'step', at, id, kind, tool: name, title, status: 'running', subagent,
         };
+        applyMcpTool(step, name);
         if (kind === 'delegate') {
             const label = str(input.description) ?? str(input.subagent_type);
             step.spawns = label ? { id, label } : { id };
