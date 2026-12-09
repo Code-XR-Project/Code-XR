@@ -414,6 +414,7 @@
       crowdGroups: crowdGroups,
       spreadGroup: spreadGroup,
       CROWD_GAP: CROWD_GAP,
+      crowdTagLayout: crowdTagLayout,
       leaderStart: leaderStart,
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
       MCP_SKY: MCP_SKY,

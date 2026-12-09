@@ -289,7 +289,7 @@
     tag.appendChild(text(label, (-width / 2 + 0.014) + ' 0 0.002', 0.36, '#f8fafc', 'left', 30));
     v.rootEl.appendChild(tag);
     return {
-      actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, beam: beam,
+      actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, tagWidth: width * 1.9, beam: beam,
       scale: scale, rest: null, hop: null, phase: lane.index * 1.7, present: false, docked: false, landing: false, route: null, pop: 1,
       props: [], propKey: '', spot: null, beamColor: lane.color, bank: { x: 0, z: 0 },
       materials: { paint: paint, glass: glass, under: under, ring: ringMaterial, lamp: lampMaterial, glow: glow.material }, skin: { key: '', color: lane.color, from: null, t: 1, outfits: {} }
@@ -398,8 +398,9 @@
    * actor order, a saucer's width apart, at one altitude; each keeps its
    * beam target. Returns the spots by actor.
    */
-  var CROWD_GAP = 0.1;
-  var CROWD_TAG_STEP = 0.085;
+  // A main saucer is 0.17 wide (0.036 ring radius x 2.3): a clear gap between rims.
+  var CROWD_GAP = 0.22;
+  var CROWD_TAG_GAP = 0.02;
 
   function crowdSpots(v, workers, memo) {
     var spots = {};
@@ -444,8 +445,33 @@
     group.forEach(function (actor, k) {
       var offset = (k - (n - 1) / 2) * CROWD_GAP;
       var spot = spots[actor];
-      spots[actor] = { x: cx + across.x * offset, y: cy, z: cz + across.z * offset, ground: spot.ground, crowded: true, crowdRank: k, laneActor: top };
+      spots[actor] = {
+        x: cx + across.x * offset, y: cy, z: cz + across.z * offset, ground: spot.ground,
+        crowded: true, crowdRank: k, laneActor: top, crowd: { actors: group.slice(), x: cx, z: cz, right: { x: across.x, z: across.z } },
+      };
     });
+  }
+
+  /**
+   * Where each name tag of a crowd goes: ranks alternate above and below the
+   * saucers (0 above, 1 below, 2 above...), and the tags of one row sit side
+   * by side in rank order round the crowd's centre, so no two texts cover each
+   * other. Stacking them upward climbed into the legend band (#609).
+   * Returns per rank { along, below }, `along` on the row's right axis.
+   */
+  function crowdTagLayout(widths) {
+    var rows = [[], []];
+    widths.forEach(function (width, rank) { rows[rank % 2].push(rank); });
+    var layout = [];
+    rows.forEach(function (ranks, row) {
+      var total = ranks.reduce(function (sum, rank) { return sum + widths[rank]; }, 0) + CROWD_TAG_GAP * Math.max(0, ranks.length - 1);
+      var cursor = -total / 2;
+      ranks.forEach(function (rank) {
+        layout[rank] = { along: cursor + widths[rank] / 2, below: row === 1 };
+        cursor += widths[rank] + CROWD_TAG_GAP;
+      });
+    });
+    return layout;
   }
 
   /** Shows a worker parked in its bay (docked: lit, no name tag) or hides it. */
@@ -733,9 +759,21 @@
       if (worker.tag?.object3D) {
         var p = worker.group.position;
         // Over the dome, still well under the legend layer.
-        // In a crowd the name tags step up one by one, so they do not cover each other (#609).
-        var rank = worker.rest?.crowdRank || 0;
-        worker.tag.object3D.position.set(p.x, p.y + 0.06 * worker.scale + rank * CROWD_TAG_STEP, p.z);
+        // In a crowd the name tags alternate above and below the saucers, side by side in each row (#609).
+        var crowd = worker.rest?.crowded ? worker.rest.crowd : null;
+        var tagX = p.x;
+        var tagY = p.y + 0.06 * worker.scale;
+        var tagZ = p.z;
+        if (crowd) {
+          var slot = crowdTagLayout(crowd.actors.map(function (actor) { return v.workers[actor]?.tagWidth || 0.3; }))[crowd.actors.indexOf(worker.actor)];
+          if (slot) {
+            tagX = crowd.x + crowd.right.x * slot.along;
+            tagZ = crowd.z + crowd.right.z * slot.along;
+            // Under the keel, as far below the saucer as the upper tag is above it.
+            if (slot.below) { tagY = p.y - 0.06 * worker.scale; }
+          }
+        }
+        worker.tag.object3D.position.set(tagX, tagY, tagZ);
         faceYaw(worker.tag, camera);
       }
       tickSkin(worker, dt, timeMs);
