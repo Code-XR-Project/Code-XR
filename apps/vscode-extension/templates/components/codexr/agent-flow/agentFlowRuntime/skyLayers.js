@@ -10,7 +10,10 @@
   // the playhead does; `v.skyExtra` lets a layer that lifts geometry above
   // the roofs (the floor accordion) push them up.
 
-  var SKY = { ufoLift: 0.12, legendLift: 0.3 };
+  //   planets    skyline + SKY.planetLift: the MCP servers' planets (mcpSky.js),
+  //              behind the city and above the legend cards
+
+  var SKY = { ufoLift: 0.12, legendLift: 0.3, planetLift: 0.72 };
 
   function skylineY(v) {
     var top = 0;
@@ -25,3 +28,5 @@
   function ufoAltitude(v) { return skylineY(v) + SKY.ufoLift; }
 
   function legendAltitude(v) { return skylineY(v) + SKY.legendLift; }
+
+  function planetAltitude(v) { return skylineY(v) + SKY.planetLift; }

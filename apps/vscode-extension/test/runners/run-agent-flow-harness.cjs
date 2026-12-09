@@ -7,6 +7,7 @@
  *
  *   node test/runners/run-agent-flow-harness.cjs            run the scenario
  *   node test/runners/run-agent-flow-harness.cjs --serve    only serve the page
+ *   node test/runners/run-agent-flow-harness.cjs --mcp      only the MCP planets section
  *
  * Screenshots go to $AGENT_FLOW_SHOT_DIR when set, else
  * output/agent-flow-harness/screenshots.
@@ -927,6 +928,87 @@ async function runScenario(browser, port) {
  * installed on the machine; when its own build is missing, fall back to the
  * newest headless shell under PLAYWRIGHT_BROWSERS_PATH.
  */
+/**
+ * MCP servers as planets (#601, docs/agent-flow/mcp-planets.md): the sample
+ * with five MCP servers (one loaded mid-session) and MCP calls by the main
+ * agent and a sub-agent.
+ */
+async function runMcpScenario(browser, port) {
+    const mcp = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'mcp-dataset.json'), 'utf8'));
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?dataset=mcp-dataset.json&bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    const late = mcp.mcpServers.find((server) => server.since > 0);
+    const calls = mcp.steps.filter((step) => step.kind === 'mcp');
+    const main = calls.find((step) => step.actor === 0);
+    const sub = calls.find((step) => step.actor > 0);
+    assert.ok(late && main && sub, 'the MCP sample has a late server and calls by the main agent and a sub-agent');
+    const sky = (index) => page.evaluate((i) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        runtime.seek(i);
+        runtime.__testing.settleView();
+        const view = runtime.__testing.getView();
+        const snap = runtime.__testing.mcpSkySnapshot();
+        const workers = runtime.__testing.sceneSnapshot().workers;
+        const plates = (view.mcpSky?.planets || []).map((planet) => planet.label.querySelectorAll('a-text')[1]?.getAttribute('value'));
+        return { snap, workers, plates };
+    }, index);
+
+    let state = await sky(main.seq);
+    assert.deepEqual(state.snap.planets.map((planet) => planet.name), mcp.mcpServers.map((server) => server.name), 'one planet per loaded server, in order');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.body), ['jupiter', 'saturn', 'mars', 'neptune', 'venus']);
+    assert.deepEqual(state.plates, mcp.mcpServers.map((server) => server.label), 'each planet carries its server name');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.shown), mcp.mcpServers.map((server) => server.since <= main.seq), 'a server loaded later has no planet yet');
+    assert.deepEqual(state.snap.links, [{ actor: 0, planet: main.mcp }], 'the main agent is linked to the planet it calls');
+    assert.equal(state.workers[0].skin, 'mcp', 'the calling UFO wears the mcp skin');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    await sleep(1500);
+    await shot(page, '24-mcp-planets-overview');
+    const planet = state.snap.planets[main.mcp].at;
+    await page.evaluate((p) => window.CodeXRAgentFlowHarness.lookAtLocal({ x: p[0] - 0.2, y: p[1] - 0.15, z: p[2] + 0.4 }, { x: 0.35, y: 0.12, z: 1.5 }), planet);
+    await sleep(1200);
+    await shot(page, '25-mcp-call-main');
+
+    state = await sky(sub.seq);
+    assert.ok(state.snap.links.some((link) => link.actor === sub.actor && link.planet === sub.mcp), 'a sub-agent links to its planet too');
+    assert.equal(state.workers[sub.actor].skin, 'mcp');
+    await sleep(1200);
+    await shot(page, '26-mcp-call-subagent');
+
+    state = await sky(late.since);
+    assert.equal(state.snap.planets[late.index].shown, true, 'the late server rises at its step');
+    state = await sky(late.since - 1);
+    assert.equal(state.snap.planets[late.index].shown, false, 'and seeking before it hides it again');
+
+    // Seek = play: stepping into the call gives the same sky as landing on it.
+    const played = await page.evaluate((i) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        runtime.seek(i - 1);
+        runtime.__testing.settleView();
+        runtime.stepForward();
+        runtime.__testing.settleView();
+        return runtime.__testing.mcpSkySnapshot();
+    }, main.seq);
+    const sought = (await sky(main.seq)).snap;
+    assert.deepEqual(played.links, sought.links);
+    assert.deepEqual(played.planets.map((p) => p.shown), sought.planets.map((p) => p.shown));
+
+    const card = await page.evaluate((i) => {
+        const t = window.CodeXRAgentFlowRuntime.__testing;
+        return t.planetCardModel(t.getView(), 'planet:' + i, false);
+    }, main.mcp);
+    assert.equal(card.title, mcp.mcpServers[main.mcp].label);
+    assert.match(card.subtitle, /MCP server/);
+    assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
+    await page.close();
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -968,7 +1050,9 @@ async function main() {
         }
         const browser = await launchChromium(chromium);
         try {
-            await runScenario(browser, port);
+            // --mcp runs only the MCP planets section (#601).
+            if (!process.argv.includes('--mcp')) { await runScenario(browser, port); }
+            await runMcpScenario(browser, port);
         } catch (error) {
             const logFile = path.join(outputRoot, 'browser-console.log');
             console.error(`[agent-flow-harness] failed; browser console in ${logFile}`);

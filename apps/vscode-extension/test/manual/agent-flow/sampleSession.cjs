@@ -193,9 +193,35 @@ function sampleBaseMetrics(root) {
     return out;
 }
 
-module.exports = { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 };
+/**
+ * The sample with MCP servers loaded and called (#601, docs/agent-flow/mcp-planets.md):
+ * four servers are there from the start, a fifth loads mid-session; the main
+ * agent calls GitHub and memory, a sub-agent calls the browser, and a call in
+ * the last turn reaches the late server. `mcp-dataset.json` is built from it.
+ */
+function sampleMcpEvents(root) {
+    const events = sampleEvents(root);
+    const at = (seqOfId) => events.find((event) => event.type === 'step' && event.id === seqOfId).at;
+    const call = (id, when, server, tool, actor) => [
+        { type: 'step', at: when, id, kind: 'mcp', tool: `mcp__${server}__${tool}`, title: `${server}: ${tool}`, status: 'running', mcp: { server, tool }, ...(actor ? { actor, subagent: true } : {}) },
+        { type: 'step', at: when + 1500, id, kind: 'mcp', status: 'done', ...(actor ? { actor, subagent: true } : {}) },
+    ];
+    const extra = [
+        { type: 'mcp-servers', at: T0, servers: ['github', 'memory', 'claude-in-chrome', 'plugin_pdf-viewer_pdf'] },
+        ...call('mcp-1', at('tool-1') + 1200, 'github', 'get_issue'),
+        ...call('mcp-2', at('tool-sub-b-7') + 1200, 'claude-in-chrome', 'navigate', 'tool-sub-b'),
+        ...call('mcp-3', at('tool-11') + 400, 'memory', 'memory_read'),
+        { type: 'mcp-servers', at: at('tool-14'), servers: ['figma'] },
+        ...call('mcp-4', at('tool-14') + 300, 'figma', 'get_design_context'),
+        ...call('mcp-5', at('tool-20') + 300, 'github', 'create_pull_request'),
+    ];
+    return [...events, ...extra];
+}
+
+module.exports = { sampleEvents, sampleMcpEvents, sampleBaseMetrics, EXT_ROOT, T0 };
 
 if (require.main === module) {
+    const withMcp = process.argv.includes('--mcp');
     const { buildAgentFlowDataset } = require(path.join(EXT_ROOT, 'out', 'core', 'agent-flow', 'agentFlowBuilder.js'));
     const base = sampleBaseMetrics(EXT_ROOT);
     const current = base.map((file) => ({ ...file }));
@@ -215,7 +241,7 @@ if (require.main === module) {
     const { dataset } = buildAgentFlowDataset({
         root: EXT_ROOT,
         session: { id: 'sample', source: 'fixture', agent: 'Claude Code', label: 'Fan-in/fan-out tooltip (sample)', startedAt: T0, updatedAt: T0 + 600000, live: false },
-        events: sampleEvents(EXT_ROOT),
+        events: withMcp ? sampleMcpEvents(EXT_ROOT) : sampleEvents(EXT_ROOT),
         baseMetrics: base,
         currentMetrics: current,
         dependencyEdges: edges,
@@ -223,7 +249,7 @@ if (require.main === module) {
         now: T0 + 600000,
         functions: sampleFunctions(EXT_ROOT, SAMPLE_FOLDERS),
     });
-    const out = path.join(__dirname, 'sample-dataset.json');
+    const out = path.join(__dirname, withMcp ? 'mcp-dataset.json' : 'sample-dataset.json');
     fs.writeFileSync(out, JSON.stringify(dataset, null, 1));
     console.log(`wrote ${out}: ${dataset.files.length} files, ${dataset.steps.length} steps, ${dataset.turns.length} turns`);
     console.log(JSON.stringify(dataset.metrics));

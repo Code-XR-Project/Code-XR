@@ -10,6 +10,7 @@
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
 import { touchFromCreatedContent } from './lineTouches';
 import { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
+import { parseMcpToolName } from './mcpServers';
 
 export type AcpToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other';
 export type AcpToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
@@ -41,6 +42,8 @@ export type AcpSessionEventLike =
     | { readonly type: 'permission'; readonly id: string; readonly toolCallId?: string; readonly title: string }
     | { readonly type: 'permission-resolved'; readonly id: string; readonly outcome: string }
     | { readonly type: 'turn-end'; readonly stopReason?: string; readonly at?: string }
+    /** The MCP servers the chat's agent was started with (the host's own configuration). */
+    | { readonly type: 'mcp-servers'; readonly servers: readonly string[] }
     | {
         readonly type: 'metric-delta';
         readonly delta: {
@@ -250,6 +253,7 @@ export class AcpSessionEventMapper {
             case 'permission-resolved': return [permissionResolvedEvent(event as AcpEventOf<'permission-resolved'>, at)];
             case 'turn-end': return [this.turnEnd(event as AcpEventOf<'turn-end'>, at)];
             case 'metric-delta': return [metricDeltaEvent(event as AcpEventOf<'metric-delta'>, at)];
+            case 'mcp-servers': return this.mcpServers(event as AcpEventOf<'mcp-servers'>, at);
             default: return [];
         }
     }
@@ -280,6 +284,11 @@ export class AcpSessionEventMapper {
         const owner = ask.toolCallId ? this.owners.get(ask.toolCallId) : undefined;
         if (owner) { step.actor = owner; step.subagent = true; }
         return step;
+    }
+
+    private mcpServers(event: AcpEventOf<'mcp-servers'>, at: number): AgentTraceEvent[] {
+        const servers = (event.servers ?? []).filter((name): name is string => typeof name === 'string' && name.length > 0);
+        return servers.length > 0 ? [{ type: 'mcp-servers', at, servers: [...servers] }] : [];
     }
 
     private turnEnd(end: AcpEventOf<'turn-end'>, at: number): AgentTraceEvent {
@@ -320,6 +329,14 @@ export class AcpSessionEventMapper {
             this.kinds.set(event.id, 'delegate');
             const label = spawnLabel(event.rawInput, event.title);
             step.spawns = label ? { id: event.id, label } : { id: event.id };
+        }
+        // Claude Code names an MCP tool `mcp__<server>__<tool>`: the step calls that server's planet.
+        const mcp = parseMcpToolName(toolName);
+        if (mcp) {
+            step.kind = 'mcp';
+            this.kinds.set(event.id, 'mcp');
+            step.mcp = mcp;
+            if (!event.title) { step.title = `${mcp.server}: ${mcp.tool}`; }
         }
         const owner = this.owners.get(event.id);
         if (owner) { step.actor = owner; step.subagent = true; }

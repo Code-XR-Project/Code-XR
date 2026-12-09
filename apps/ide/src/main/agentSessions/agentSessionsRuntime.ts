@@ -22,7 +22,7 @@ import { AgentSessionService, type WindowPort } from './agentSessionService.ts';
 import { SessionStore } from './sessionStore.ts';
 import { parseSystemNotice } from './systemNotices.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
-import { codexrMcpServerSpec } from './codexrMcpSpec.ts';
+import { CODEXR_MCP_SERVER_NAME, codexrMcpServerSpec } from './codexrMcpSpec.ts';
 import { ideContextSources } from './promptContext.ts';
 import { runGit } from '../git/gitRunner.ts';
 import { McpStateFiles, type FunctionMetricsInput } from './mcpStateFiles.ts';
@@ -259,7 +259,11 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
     });
 
     // Agent Flow (#319): every chat is a live trace source of the XR scene.
-    const agentFlow = new AgentFlowFeed(Date.now, { hiddenFile: path.join(dir, 'agent-flow-hidden-sessions.json') });
+    const agentFlow = new AgentFlowFeed(Date.now, {
+        hiddenFile: path.join(dir, 'agent-flow-hidden-sessions.json'),
+        // #601: the Code-XR MCP server every chat gets (AF10) is a planet of the scene from the chat's first event.
+        mcpServers: (root) => (root ? [CODEXR_MCP_SERVER_NAME] : []),
+    });
     const usage = options.usage;
     const service: AgentSessionService = new AgentSessionService({
         review: changes,

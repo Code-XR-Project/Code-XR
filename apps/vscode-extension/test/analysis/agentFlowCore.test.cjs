@@ -137,7 +137,7 @@ test('Claude Code tool names map onto the visual verbs, and project folders are 
     assert.equal(claudeToolKind('MultiEdit'), 'write');
     assert.equal(claudeToolKind('Glob'), 'search');
     assert.equal(claudeToolKind('WebFetch'), 'fetch');
-    assert.equal(claudeToolKind('mcp__code-xr__get_metrics'), 'fetch');
+    assert.equal(claudeToolKind('mcp__code-xr__get_metrics'), 'mcp', 'an MCP tool calls its server (a planet, #601)');
     assert.equal(claudeToolKind('Task'), 'delegate');
     assert.equal(claudeToolKind('Agent'), 'delegate');
     assert.equal(encodeClaudeProjectDir('/home/a/Code-XR'), '-home-a-Code-XR');

@@ -36,7 +36,7 @@
     // One swatch + label per verb, each label anchored at its own swatch.
     var legendItems = [
       ['read', COLORS.read], ['search', COLORS.search], ['write', COLORS.write],
-      ['run', COLORS.executeOk], ['wait', COLORS.unread], ['delegate', COLORS.think], ['failed', COLORS.failed]
+      ['run', COLORS.executeOk], ['wait', COLORS.unread], ['delegate', COLORS.think], ['mcp', COLORS.mcp], ['failed', COLORS.failed]
     ];
     legendItems.forEach(function (item, order) {
       var x = -W / 2 + 0.03 + order * 0.3;
