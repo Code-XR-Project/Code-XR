@@ -79,7 +79,8 @@
       halo.rotation.x = Math.PI / 2;
       halo.visible = false;
       group.add(halo);
-      var label = planetNameplate(server, spot.x + ' ' + (spot.y + model.radius * 1.45 + 0.05) + ' ' + spot.z);
+      var plateHome = { x: spot.x, y: spot.y + model.radius * 1.45 + 0.05, z: spot.z };
+      var label = planetNameplate(server, plateHome.x + ' ' + plateHome.y + ' ' + plateHome.z);
       setNodeVisible(label, false);
       v.rootEl.appendChild(label);
       var hit = new T.Mesh(sharedGeometry(v, 'planetHit', function () { return new T.SphereGeometry(1, 12, 8); }),
@@ -90,7 +91,7 @@
       hit.position.set(spot.x, spot.y, spot.z);
       hit.visible = false;
       hits.add(hit);
-      return { server: server, model: model, spot: spot, halo: halo, label: label, hit: hit, shown: false, grow: 0, pulse: 0, linked: false };
+      return { server: server, model: model, spot: spot, halo: halo, label: label, plateHome: plateHome, hit: hit, shown: false, grow: 0, pulse: 0, linked: false };
     });
     v.group.add(group);
     var attach = function () { v.buildingsEl?.setObject3D?.('planets', hits); };
@@ -112,6 +113,7 @@
     plate.appendChild(entity('a-plane', { width: 0.014, height: 0.1, position: (-width / 2 + 0.007) + ' 0 0.001', material: 'color: ' + COLORS.mcp + '; shader: flat' }));
     plate.appendChild(text('MCP SERVER', (-width / 2 + 0.03) + ' 0.03 0.002', cell * 0.55 * 24, COLORS.mcp, 'left', 24));
     plate.appendChild(text(name, (-width / 2 + 0.03) + ' -0.014 0.002', cell * 24, '#f1f5f9', 'left', 24));
+    plate.plateWidth = width;
     return plate;
   }
 
@@ -125,7 +127,10 @@
     var sky = v?.mcpSky;
     if (!sky) { return; }
     Object.keys(sky.links).forEach(function (key) { dropMcpLink(sky, key); });
-    sky.planets.forEach(function (planet) { planet.label?.parentNode?.removeChild?.(planet.label); });
+    sky.planets.forEach(function (planet, index) {
+      forgetLabel(v, 'planet-plate:' + index);
+      planet.label?.parentNode?.removeChild?.(planet.label);
+    });
     v.buildingsEl?.removeObject3D?.('planets');
     v.group?.remove(sky.group);
     releaseObject(v, sky.group);
@@ -235,7 +240,7 @@
   function tickMcpSky(v, dt, timeMs, camera) {
     var sky = v.mcpSky;
     if (!sky) { return; }
-    sky.planets.forEach(function (planet) {
+    sky.planets.forEach(function (planet, index) {
       planet.model.tick(timeMs);
       var target = planet.shown ? 1 : 0;
       if (planet.grow !== target) {
@@ -246,7 +251,13 @@
       // A linked planet leans in a little, answering.
       var answer = planet.linked && state.motion ? 1 + 0.04 * Math.sin(timeMs / 180) : 1;
       planet.model.group.scale.setScalar(Math.max(0.001, easeOutBack(planet.grow)) * answer);
-      if (planet.label.object3D?.visible) { faceYaw(planet.label, camera); }
+      if (planet.label.object3D?.visible) {
+        // Its home over the planet; the placer (#611) moves it off a planet or card in front.
+        placeLabel(v, 'planet-plate:' + index, planet.label, {
+          width: planet.label.plateWidth || 0.3, height: MCP_SKY.plateHalf * 2, priority: LABEL_PRIORITY.planetPlate
+        }, planet.plateHome);
+        faceYaw(planet.label, camera);
+      }
       tickPlanetHalo(planet, dt, timeMs);
     });
     Object.keys(sky.links).forEach(function (key) { tickMcpLink(v, sky.links[key], dt, timeMs); });

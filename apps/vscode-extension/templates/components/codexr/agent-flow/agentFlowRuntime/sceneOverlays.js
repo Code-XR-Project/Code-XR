@@ -668,6 +668,55 @@
     return { x: eye.z / length, z: -eye.x / length };
   }
 
+  // -- Readable labels (#611) ---------------------------------------------------
+  // Every floating text of the mode (step label, legends, UFO name tags,
+  // planet plates) goes through one shared placer (CodeXRCommonRuntime):
+  // its own layout gives the home spot, and the placer moves it to a nearby
+  // spot whenever a building, a UFO, a planet or another label covers it from
+  // where the viewer stands. Lower priority keeps its spot first.
+
+  // A UFO's name tag goes before the planet plates: it is nearer and stays
+  // beside its saucer (near candidates only); a far plate steps out instead.
+  var LABEL_PRIORITY = { pinned: 10, hover: 11, step: 12, ufoTag: 20, planetPlate: 30 };
+
+  /** The view's placer (null without the common runtime: labels stay at home). */
+  function labelPlacer(v) {
+    if (!v) { return null; }
+    if (v.placer !== undefined) { return v.placer; }
+    var common = root.CodeXRCommonRuntime;
+    v.placer = common?.createLabelPlacer ? common.createLabelPlacer({
+      camera: function () { return v.rootEl?.sceneEl?.camera; },
+      // The whole mode: city, UFOs, planets, airfield (labels are skipped by the placer).
+      occluders: function () { return v.rootEl?.object3D ? [v.rootEl.object3D] : []; }
+    }) : null;
+    return v.placer;
+  }
+
+  /**
+   * Puts a label at `home` (its parent's coordinates) through the placer,
+   * registering it on first use. spec: { width, height, pivot, priority,
+   * allowBelow, onPlace }. Without a placer it sits at home, as before.
+   */
+  function placeLabel(v, id, el, spec, home) {
+    if (!el || !home) { return; }
+    var placer = labelPlacer(v);
+    if (!placer || !el.object3D) {
+      el.setAttribute('position', home.x + ' ' + home.y + ' ' + home.z);
+      spec.onPlace?.(home);
+      return;
+    }
+    if (!placer.has(id)) {
+      placer.add(id, Object.assign({ el: el }, spec));
+    } else {
+      placer.setSize(id, spec.width, spec.height);
+    }
+    placer.setHome(id, home);
+    // What hangs off the label (a leader to a roof that grew) follows even when it did not move.
+    spec.onPlace?.(placer.positionOf(id) || home);
+  }
+
+  function forgetLabel(v, id) { v?.placer?.remove(id); }
+
   /**
    * Places the step label and the legends in the band above the skyline,
    * each over its own target (label first, then the pinned legend, then the
@@ -715,8 +764,14 @@
     if (label && label.target) {
       var spot = place(label.target.x, label.target.z, LABEL.width / 2, LABEL.height);
       label.anchor = { x: spot.x, y: spot.y + LABEL.height / 2, z: spot.z };
-      label.el.setAttribute('position', label.anchor.x + ' ' + label.anchor.y + ' ' + label.anchor.z);
-      setLeader(label.leader, label.target.y === null ? null : spot, label.target, label.color);
+      placeLabel(v, 'step-label', label.el, {
+        width: LABEL.width, height: LABEL.height, priority: LABEL_PRIORITY.step,
+        // The leader leaves the label's bottom edge wherever the placer put it.
+        onPlace: function (at) {
+          var target = v.label?.target;
+          setLeader(v.label?.leader, !target || target.y === null ? null : { x: at.x, y: at.y - LABEL.height / 2, z: at.z }, target, v.label?.color);
+        }
+      }, label.anchor);
     } else if (label) {
       setLeader(label.leader, null);
     }
@@ -726,15 +781,18 @@
       // A planet's card stands right over its name plate, out of the legend band:
       // down in the band it sat in front of the other planets (#604).
       var over = isPlanetStation(legend.station) ? planetCardSpot(v, legend.station) : null;
-      if (over) {
-        legend.wrap.setAttribute('position', over.x + ' ' + over.y + ' ' + over.z);
-        setLeader(legend.leader, null);
-        return;
-      }
-      var target = legend.station ? stationAnchor(v, legend.station) : legendTarget(v, legend.file, legend.floorIndex);
-      var at = place(target.x, target.z, (legend.width || LEGEND.width * LEGEND.scale) / 2, legend.height);
-      legend.wrap.setAttribute('position', at.x + ' ' + at.y + ' ' + at.z);
-      setLeader(legend.leader, leaderStart(at, legend.height, target), target, legend.color);
+      var target = over ? null : (legend.station ? stationAnchor(v, legend.station) : legendTarget(v, legend.file, legend.floorIndex));
+      var at = over || place(target.x, target.z, (legend.width || LEGEND.width * LEGEND.scale) / 2, legend.height);
+      legend.leaderTarget = target;
+      placeLabel(v, 'legend:' + role, legend.wrap, {
+        width: legend.width || LEGEND.width * LEGEND.scale, height: legend.height || 0.2,
+        pivot: { x: 0.5, y: 0 }, priority: LABEL_PRIORITY[role],
+        onPlace: function (spot) {
+          var shown = v.legends?.[role];
+          if (!shown) { return; }
+          setLeader(shown.leader, shown.leaderTarget ? leaderStart(spot, shown.height, shown.leaderTarget) : null, shown.leaderTarget, shown.color);
+        }
+      }, at);
     });
   }
 

@@ -26,6 +26,7 @@ its parts directory. Manual harnesses load assembled copies from
   - Global: `window.CodeXRCommonRuntime`.
   - Owns reusable UI helpers for CodeXR components: tooltip panels, camera-facing billboards, hitboxes, text compaction and entity creation.
   - Use this folder for logic that is useful to more than one component or future CodeXR graph.
+  - **Label placer** (`createLabelPlacer`, #611): any floating text (legend, tooltip, name tag, card) registers its home, size and priority; on a throttled check the placer looks at it from the viewer's eye (projected rectangles against the labels already placed, a few rays against the scene) and eases it to the nearest fully visible candidate spot when covered, back home when clear. Pure geometry in `solveLabelPlacements`. Agent Flow uses it for legends, the step label, UFO name tags and planet plates. Details: `docs/agent-flow/label-placement.md`.
 
 - `common/codexrGitRefPickerRuntime.js`
   - Global: `window.CodeXRGitRefPickerRuntime`.
