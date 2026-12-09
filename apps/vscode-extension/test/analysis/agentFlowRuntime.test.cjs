@@ -832,4 +832,9 @@ test('UFOs at one place share it side by side, never stacked (#609)', () => {
     const pair = { 0: { x: 0, y: 1, z: 0 }, 1: { x: 0, y: 0.97, z: 0 } };
     t.spreadGroup(pair, [0, 1], { x: 0, z: 1 });
     assert.ok(Math.abs(pair[1].z - pair[0].z - t.CROWD_GAP) < 1e-9 && Math.abs(pair[0].x - pair[1].x) < 1e-9, 'side by side across the viewer\'s line of sight');
+    assert.ok(t.CROWD_GAP >= 0.036 * 2.3 * 2, 'two main saucers never touch rims');
+    const tags = clone(t.crowdTagLayout([0.6, 0.4, 0.5]));
+    assert.deepEqual(tags.map((tag) => tag.below), [false, true, false], 'name tags alternate above and below');
+    assert.ok(Math.abs(tags[1].along) < 1e-9, 'a lone tag in its row sits at the centre');
+    assert.ok(tags[2].along - tags[0].along >= (0.6 + 0.5) / 2, 'tags in one row never overlap');
 });

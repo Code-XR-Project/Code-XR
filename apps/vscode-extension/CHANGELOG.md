@@ -47,7 +47,7 @@
     - It glides from file to file at its altitude; the trail draws the flight path in the sky.
     - Over the building it works on it lights a tractor beam and a halo on the roof (read colour on a read), following the building while it grows.
     - Subagents fly a little lower than the main agent; they are born from the main UFO and fly back to it when done.
-    - UFOs at the same building or spot share it side by side: a row across your line of sight, at one height, with their name tags stepped up so none covers another (#609).
+    - UFOs at the same building or spot share it side by side: a row across your line of sight, at one height and a clear gap apart, with their name tags alternating above and below the saucers so none covers another (#609).
     - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim ring and its lights change with it; the name tag keeps the agent's colour.
     - Each leg of the flight path is drawn in the colour of the action the UFO flew there to do.
     - A search the agent runs in the terminal (`grep -rn`, `rg`, `git grep`, `find`) lights the beacons on the files it found, as the Grep tool does; the pattern is no longer taken for a file (#457).
