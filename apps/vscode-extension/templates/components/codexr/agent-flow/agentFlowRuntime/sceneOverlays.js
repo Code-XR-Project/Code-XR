@@ -644,14 +644,24 @@
     return roof;
   }
 
-  /** The viewer's right, flat on the table (city-local), or +x without a camera. */
-  function viewerRight(v) {
-    var camera = v.rootEl?.sceneEl?.camera;
+  /** The camera in table-local coordinates, or null without one. */
+  function viewerEye(v) {
+    var camera = v?.rootEl?.sceneEl?.camera;
     var T = three();
-    if (!camera?.getWorldPosition || !v.rootEl.object3D || !T) { return { x: 1, z: 0 }; }
+    if (!camera?.getWorldPosition || !v.rootEl.object3D || !T) { return null; }
     var eye = camera.getWorldPosition(new T.Vector3());
     v.rootEl.object3D.updateWorldMatrix(true, false);
     v.rootEl.object3D.worldToLocal(eye);
+    return eye;
+  }
+
+  /** The viewer's right, flat on the table (city-local), or +x without a camera. */
+  function viewerRight(v, from) {
+    var eye = viewerEye(v);
+    if (!eye) { return { x: 1, z: 0 }; }
+    // Seen from `from` (a point on the table) when given, else from the table's centre.
+    eye.x -= from ? from.x : 0;
+    eye.z -= from ? from.z : 0;
     var length = Math.hypot(eye.x, eye.z);
     if (length < 1e-6) { return { x: 1, z: 0 }; }
     // Toward the eye is (eye.x, eye.z); its right-hand perpendicular.
