@@ -96,3 +96,19 @@ hang off the saucer's body, so they bank with it. The colour blends in
 `test/runners/run-agent-flow-harness.cjs` asserts three UFOs above the
 skyline and below the legend layer mid-session, and the beam of a UFO over a
 building; screenshots `17-ufo-beam.png` and `18-ufo-sky-layers.png`.
+
+## Sharing a spot (#609)
+
+UFOs whose spots fall within a saucer's gap (`CROWD_GAP`, 0.22 m: a main
+saucer is 0.17 m wide, so the rims never touch) of each
+other on the table form a group (`crowdGroups`, chained). A group lines up
+in a row across the line of sight from the viewer to it (`spreadGroup`,
+`viewerRight(v, from)`), one gap apart, at the altitude of its highest UFO
+(`laneActor` keeps that lane when a building opens underneath). Each keeps
+its beam target. The name tags alternate above and below the saucers
+(rank 0 above, 1 below, 2 above...) and the tags of one row sit side by
+side in rank order round the crowd's centre (`crowdTagLayout`), so no two
+texts cover each other. Stacking them upward, the first version, climbed
+into the legend band and covered the file card. Before this, a sub-agent only flew a 3 cm
+layer lower and 1.5-3 cm aside, less than a saucer's width: they stacked.
+

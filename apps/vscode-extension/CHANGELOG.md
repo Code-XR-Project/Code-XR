@@ -22,7 +22,9 @@
   - Open it from the AI Agents section of the sidebar or with **Code-XR: Watch an Agent in XR (Agent Flow)**.
   - MCP servers as planets: every MCP server the agent loaded is a planet in the sky behind the city (Jupiter, Saturn, Mars, Neptune, Venus, Uranus, Mercury and the Moon), with its name on a plate above it.
     - An MCP call by the agent or a sub-agent: the UFO turns magenta, raises a satellite dish and opens a link to the planet (signal rings up, data down, the planet pulses).
+    - A planet's card stands over its name plate, and its call total follows a live session (#604).
     - Hover or click a planet for its calls, tools used and last tool. A server loaded mid-session appears at that step.
+  - Legend cards that line up from the viewer's side no longer cover each other, whatever their depth; a leader to a target above its card leaves from the card's top (#604).
   - Function floors: each building is split into one floor per function of its file, bottom to top in source order, in two tones so neighbouring floors read apart.
     - Untouched floors keep the building's grey; a floor the agent read or edited keeps a soft tint of that action.
     - The floors the current step reads or edits light up in the action's colour, with an outline: exactly the functions it works on, not the whole file.
@@ -44,7 +46,8 @@
     - Buildings are at most 0.55 m tall, so the UFOs fly at the height of a standing viewer's eyes.
     - It glides from file to file at its altitude; the trail draws the flight path in the sky.
     - Over the building it works on it lights a tractor beam and a halo on the roof (read colour on a read), following the building while it grows.
-    - Subagents fly a little lower than the main agent, so several UFOs never overlap; they are born from the main UFO and fly back to it when done.
+    - Subagents fly a little lower than the main agent; they are born from the main UFO and fly back to it when done.
+    - UFOs at the same building or spot share it side by side: a row across your line of sight, at one height and a clear gap apart, with their name tags alternating above and below the saucers so none covers another (#609).
     - The UFO dresses for what it is doing: the action's colour plus an accessory. Reading glasses on a read, a magnifying glass on a search, a hard hat on an edit (green on a new file), a beacon on a run (red if it fails), thought orbs while thinking, an hourglass while waiting for permission, antennas on a delegate. The rim ring and its lights change with it; the name tag keeps the agent's colour.
     - Each leg of the flight path is drawn in the colour of the action the UFO flew there to do.
     - A search the agent runs in the terminal (`grep -rn`, `rg`, `git grep`, `find`) lights the beacons on the files it found, as the Grep tool does; the pattern is no longer taken for a file (#457).
@@ -94,6 +97,7 @@
 
 #### Changed
 
+- **The dependency graph and the project evolution are ready without opening their modes.** Every XR analysis keeps its dependency graph up to date in the background, as the LivePanel already did, and makes one project-evolution movie about half a minute after it opens when it has none (Git repositories only). Agents can read both from the first minute, and opening those modes is instant (#610).
 - **BabiaXR updated from 1.3.4 to 1.5.0** in every scene, example and test page, in the extension and the IDE.
 - **One realtime layer: live updates moved from Server-Sent Events to WebSocket.** Every realtime channel of an analysis server is now a WebSocket.
   - Live reload of XR scenes and DOM pages, and LivePanel updates, use the new live channel (`/codexr-live`). The collaboration room keeps `/codexr-room`.

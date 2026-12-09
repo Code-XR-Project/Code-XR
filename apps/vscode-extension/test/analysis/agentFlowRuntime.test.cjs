@@ -785,3 +785,56 @@ test('MCP planets: the mcp skin, and planets above the legends, behind the city'
     assert.ok(spots[0].x < spots[1].x && spots[1].x < spots[2].x, 'left to right in server order');
     assert.equal(t.mcpRelaySpot(v, 7, 0), null, 'no relay for a server that is not there');
 });
+
+test('MCP planet card (#604): live counts, never "5 of 2", readable subtitle, leader from the top', () => {
+    const { __testing: t } = loadPure();
+    const stale = { index: 0, name: 'code-xr', label: 'code-xr', since: 0, calls: 2, tools: ['get_metrics'] };
+    const fresh = { ...stale, calls: 5 };
+    const steps = [0, 1, 2, 3, 4].map((seq) => ({ seq, kind: 'mcp', mcp: 0, mcpTool: 'get_metrics', actor: 0, title: 'x' }));
+    const v = {
+        dataset: { mcpServers: [fresh] },
+        timeline: { count: 5, steps },
+        cityState: { stepIndex: 4 },
+        mcpSky: { signature: 'same', planets: [{ server: stale, model: { body: 'jupiter' }, linked: true }] },
+    };
+    // Same servers as the sky was built with: the records are swapped, nothing is rebuilt.
+    v.mcpSky.signature = 'code-xr@0#' + Math.round(t.planetAltitude(v) * 1000);
+    t.refreshMcpSky(v);
+    assert.equal(v.mcpSky.planets[0].server, fresh);
+    const card = t.planetCardModel(v, 'planet:0', true);
+    assert.equal(card.rows.find((row) => row.label === 'Calls').value, '5 of 5');
+    assert.equal(card.subtitle, 'Pinned - MCP server on Jupiter - calling now');
+    v.mcpSky.planets[0].server = stale;
+    assert.equal(t.planetCardModel(v, 'planet:0', false).rows[0].value, '5 of 5', 'the total is never below the calls shown');
+    assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 2, z: -1 })), { x: 0, y: 1.3, z: 0 });
+    assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 0.2, z: 0 })), { x: 0, y: 1, z: 0 });
+});
+
+test('UFOs at one place share it side by side, never stacked (#609)', () => {
+    const { __testing: t } = loadPure();
+    const ground = { x: 0.2, y: 0.3, z: 0.1, radius: 0.05, file: 3 };
+    const spots = {
+        0: { x: 0.2, y: 0.9, z: 0.1, ground },
+        1: { x: 0.21, y: 0.87, z: 0.1, ground },
+        2: { x: 0.24, y: 0.84, z: 0.12, ground },
+        3: { x: 0.9, y: 0.9, z: -0.4, ground: null },
+    };
+    const groups = t.crowdGroups(spots, [0, 1, 2, 3]);
+    assert.deepEqual(clone(groups), [[0, 1, 2]], 'the lone UFO far away is left alone');
+    t.spreadGroup(spots, groups[0], { x: 1, z: 0 });
+    for (const a of [0, 1, 2]) {
+        for (const b of [0, 1, 2]) {
+            if (a < b) { assert.ok(Math.hypot(spots[a].x - spots[b].x, spots[a].z - spots[b].z) >= t.CROWD_GAP - 1e-9, `${a} and ${b} apart`); }
+        }
+        assert.equal(spots[a].ground, ground, 'each keeps its beam target');
+    }
+    assert.deepEqual([spots[0].y, spots[1].y, spots[2].y], [0.9, 0.9, 0.9], 'one altitude: side by side, not stacked');
+    const pair = { 0: { x: 0, y: 1, z: 0 }, 1: { x: 0, y: 0.97, z: 0 } };
+    t.spreadGroup(pair, [0, 1], { x: 0, z: 1 });
+    assert.ok(Math.abs(pair[1].z - pair[0].z - t.CROWD_GAP) < 1e-9 && Math.abs(pair[0].x - pair[1].x) < 1e-9, 'side by side across the viewer\'s line of sight');
+    assert.ok(t.CROWD_GAP >= 0.036 * 2.3 * 2, 'two main saucers never touch rims');
+    const tags = clone(t.crowdTagLayout([0.6, 0.4, 0.5]));
+    assert.deepEqual(tags.map((tag) => tag.below), [false, true, false], 'name tags alternate above and below');
+    assert.ok(Math.abs(tags[1].along) < 1e-9, 'a lone tag in its row sits at the centre');
+    assert.ok(tags[2].along - tags[0].along >= (0.6 + 0.5) / 2, 'tags in one row never overlap');
+});
