@@ -344,7 +344,7 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
     {
         name: 'get_dependencies',
         title: 'Read the dependency graph',
-        description: 'From Code-XR\'s dependency graph: for a file, what it depends on and what uses it; without a file, the most connected files and any cycles. Needs the dependency graph mode to have run in the XR scene.',
+        description: 'From Code-XR\'s dependency graph: for a file, what it depends on and what uses it; without a file, the most connected files and any cycles. Kept up to date in the background while the analysis is open.',
         parameters: {
             type: 'object',
             properties: {
@@ -358,7 +358,7 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
             try {
                 graph = await readJson(path.join(root, 'dependency-graph.json'));
             } catch {
-                throw new Error('The dependency graph has not been computed for this analysis. Ask the person to open the Dependency graph mode in the XR scene once.');
+                throw new Error('The dependency graph is not ready yet: Code-XR computes it in the background once the analysis opens (opening the Dependency graph mode in the XR scene also does). Try again in a moment.');
             }
             return clip(dependenciesReport(graph, stringArg(args, 'path', false), Math.min(100, Math.max(1, numberArg(args, 'limit') ?? 20))));
         },
@@ -366,7 +366,7 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
     {
         name: 'get_evolution',
         title: 'Read the project\'s evolution',
-        description: 'How metrics changed across the Git history snapshots of Code-XR\'s last project-evolution movie: the whole project, or one metric for a file or folder. Needs the Project evolution mode to have run in the XR scene.',
+        description: 'How metrics changed across the Git history snapshots of Code-XR\'s last project-evolution movie: the whole project, or one metric for a file or folder. Code-XR makes a movie in the background when the analysis has none.',
         parameters: {
             type: 'object',
             properties: {
@@ -378,7 +378,7 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         async run(args, root) {
             const frames = await readEvolution(root);
             if (!frames || frames.length === 0) {
-                throw new Error('No project-evolution movie has been computed for this analysis. Ask the person to run Project evolution in the XR scene once.');
+                throw new Error('The project-evolution movie is not ready yet: Code-XR makes one in the background about half a minute after the analysis opens, in a Git repository (running Project evolution in the XR scene also does). Try again later.');
             }
             return clip(evolutionReport(frames, stringArg(args, 'path', false), stringArg(args, 'metric', false) ?? 'codeLines'));
         },
@@ -429,10 +429,10 @@ export async function analysisStatusReport(root: string, sources?: QuerySources)
         `Metrics (get_metrics, get_hotspots): ${records.length} files${languages.size ? ` in ${[...languages].sort().join(', ')}` : ''}.`,
         graph
             ? 'Dependency graph (get_dependencies): available.'
-            : 'Dependency graph (get_dependencies): not computed. The person computes it by opening the Dependency graph mode in the XR scene once.',
+            : 'Dependency graph (get_dependencies): not ready yet; Code-XR computes it in the background once the analysis opens.',
         frames && frames.length > 0
             ? `Project evolution (get_evolution): ${frames.length} snapshots.`
-            : 'Project evolution (get_evolution): not computed. The person computes it by running Project evolution in the XR scene once.',
+            : 'Project evolution (get_evolution): not ready yet; Code-XR makes it in the background shortly after the analysis opens (Git repositories only).',
         functions
             ? 'Per-function metrics (get_functions): available.'
             : 'Per-function metrics (get_functions): not measured yet; the IDE measures them after the analysis opens its scene.',
