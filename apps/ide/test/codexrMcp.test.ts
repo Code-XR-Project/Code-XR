@@ -78,6 +78,12 @@ describe('analysis queries (shared by the agent and the MCP server)', () => {
         assert.match(await query('get_metrics').run({ path: 'src' }, dir), /src: 2 analysed files[\s\S]*total codeLines: 140/);
         assert.match(await query('get_hotspots').run({ limit: '1' }, dir), /Top 1 files by maxComplexity:\n1\. src\/a\.ts/);
         await assert.rejects(query('get_dependencies').run({}, dir), /Dependency graph mode/);
+        // #606: one call says which of the others can answer.
+        const status = await query('get_analysis_status').run({}, dir);
+        assert.match(status, /Metrics \(get_metrics, get_hotspots\): \d+ files/);
+        assert.match(status, /Dependency graph \(get_dependencies\): not computed/);
+        assert.match(status, /Project evolution \(get_evolution\): 2 snapshots/);
+        assert.match(status, /Per-function metrics \(get_functions\): not measured yet/);
         assert.match(await query('get_evolution').run({ path: 'src/a.ts' }, dir), /2026-01-01: codeLines=100\n- 2026-02-01: codeLines=100/);
     });
     it('are exactly the built-in agent\'s analysis tools', () => {
@@ -92,7 +98,7 @@ describe('Code-XR MCP server (AF10)', () => {
         const client = await connect({ root: base, analysisDir: analysisFolder(true) });
         assert.equal(client.getServerVersion()?.name, 'code-xr');
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((tool) => tool.name), ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions']);
+        assert.deepEqual(tools.map((tool) => tool.name), ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']);
         for (const tool of tools) {
             const query = ANALYSIS_QUERIES.find((candidate) => candidate.name === tool.name)!;
             assert.equal(tool.description, `[Code-XR] ${query.description}`);
@@ -148,7 +154,7 @@ describe('Code-XR MCP server (AF10)', () => {
         });
         const client = new Client({ name: 'test', version: '0' });
         await client.connect(transport);
-        assert.equal((await client.listTools()).tools.length, 5);
+        assert.equal((await client.listTools()).tools.length, ANALYSIS_QUERIES.length);
         assert.match(text(await client.callTool({ name: 'get_metrics', arguments: { path: 'src/b.ts' } })), /^\[Code-XR analysis from [^\]]+\]\nsrc\/b\.ts \(TypeScript\): codeLines=40/);
         await client.close();
     });

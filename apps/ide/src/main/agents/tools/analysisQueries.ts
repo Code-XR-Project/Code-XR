@@ -406,4 +406,35 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
             return clip(functionsReport(snapshot, stringArg(args, 'path', false), metric, limit));
         },
     },
+    {
+        name: 'get_analysis_status',
+        title: 'Check what the analysis holds',
+        description: 'What the Code-XR analysis open in the IDE can answer right now: how many files it measured, and whether the dependency graph, the project-evolution movie and the per-function metrics exist yet. Call it first to know which other tools will work.',
+        parameters: { type: 'object', properties: {} },
+        summary: () => 'what the analysis holds',
+        async run(_args, root, sources) {
+            return clip(await analysisStatusReport(root, sources));
+        },
+    },
 ];
+
+/** #606: one line per part of the analysis, so an agent knows which tool can answer before calling it. */
+export async function analysisStatusReport(root: string, sources?: QuerySources): Promise<string> {
+    const records = await readMetrics(root);
+    const languages = new Set(records.map((record) => record.language).filter((language): language is string => typeof language === 'string' && !!language));
+    const graph = await fs.promises.stat(path.join(root, 'dependency-graph.json')).then((stat) => stat.isFile(), () => false);
+    const frames = await readEvolution(root).catch(() => null);
+    const functions = await sources?.functions?.().catch(() => null) ?? null;
+    return [
+        `Metrics (get_metrics, get_hotspots): ${records.length} files${languages.size ? ` in ${[...languages].sort().join(', ')}` : ''}.`,
+        graph
+            ? 'Dependency graph (get_dependencies): available.'
+            : 'Dependency graph (get_dependencies): not computed. The person computes it by opening the Dependency graph mode in the XR scene once.',
+        frames && frames.length > 0
+            ? `Project evolution (get_evolution): ${frames.length} snapshots.`
+            : 'Project evolution (get_evolution): not computed. The person computes it by running Project evolution in the XR scene once.',
+        functions
+            ? 'Per-function metrics (get_functions): available.'
+            : 'Per-function metrics (get_functions): not measured yet; the IDE measures them after the analysis opens its scene.',
+    ].join('\n');
+}

@@ -174,7 +174,7 @@ describe('AgentChat', () => {
         assert.deepEqual(stored.messages[1]?.usage, { inputTokens: 9, outputTokens: 2 });
         assert.equal(body['model'], 'gpt-test');
         assert.deepEqual((body['messages'] as unknown[])[0], { role: 'system', content: agent.instructions });
-        assert.deepEqual((body['tools'] as Array<{ function: { name: string } }>).map((tool) => tool.function.name), ['list_directory', 'read_file', 'find_files', 'search_text', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions']);
+        assert.deepEqual((body['tools'] as Array<{ function: { name: string } }>).map((tool) => tool.function.name), ['list_directory', 'read_file', 'find_files', 'search_text', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']);
         assert.equal((await sessions.list('/w'))[0]?.messageCount, 2);
     });
 
