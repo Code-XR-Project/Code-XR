@@ -706,7 +706,492 @@
     return result(start, false);
   }
 
+  // -- Label placement (#611) ---------------------------------------------------
+  // One engine for every floating text of a scene (legends, tooltips, name
+  // tags, cards): each label states where its own layout wants it (its home),
+  // and the engine checks it the way the viewer sees it. A label covered by
+  // scene geometry (a ray from the eye to one of its sample points hits
+  // something first) or overlapping a label already placed moves to the
+  // nearest candidate spot round its home that is fully visible, and back
+  // home once home is clear. Checks are throttled; moves are eased.
+  //
+  // The geometry below is plain {x, y, z} maths (testable without three.js);
+  // createLabelPlacer is the three.js adapter scenes use.
+
+  const LABEL_PLACEMENT = {
+    intervalMs: 150,
+    // Angular padding between two labels, in tan units (~0.6 degrees).
+    margin: 0.01,
+    near: 0.05,
+    // Samples are inset from the corners so a grazing ray does not count.
+    inset: 0.12,
+    easeMs: 180,
+    // Covers below this opacity do not hide text (see-through neighbours, pick shells).
+    minOccluderOpacity: 0.35,
+  };
+
+  // Offsets in label sizes (dx: widths along the viewer's right, dy: heights up),
+  // nearest first. Below the home comes last: under a label is usually what it describes.
+  const LABEL_CANDIDATES = [
+    [0, 0], [0, 0.6], [0.6, 0], [-0.6, 0], [0, 1.2], [0.6, 0.6], [-0.6, 0.6],
+    [1.15, 0], [-1.15, 0], [1.15, 0.6], [-1.15, 0.6], [0, 1.9], [0.6, 1.4], [-0.6, 1.4],
+    [1.15, 1.4], [-1.15, 1.4], [0, 2.7],
+    // A wide cover (a big card in front of a small plate) needs a longer step out.
+    [1.7, 0], [-1.7, 0], [1.7, 1.2], [-1.7, 1.2], [0, 3.6], [0, 4.8],
+  ];
+  const LABEL_CANDIDATES_BELOW = [[0, -0.6], [0.6, -0.6], [-0.6, -0.6], [0, -1.2]];
+
+  function vsub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+  function vdot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+  function vlen(a) { return Math.sqrt(vdot(a, a)); }
+
+  /** The viewer's frame from where it stands and where it looks (forward need not be normalised). */
+  function labelViewFrame(forward) {
+    const length = vlen(forward) || 1;
+    const f = { x: forward.x / length, y: forward.y / length, z: forward.z / length };
+    // right = f x worldUp; a viewer looking straight down keeps +x.
+    let right = { x: -f.z, y: 0, z: f.x };
+    const rightLength = Math.hypot(right.x, right.z);
+    right = rightLength < 1e-6 ? { x: 1, y: 0, z: 0 } : { x: right.x / rightLength, y: 0, z: right.z / rightLength };
+    const up = { x: right.y * f.z - right.z * f.y, y: right.z * f.x - right.x * f.z, z: right.x * f.y - right.y * f.x };
+    return { forward: f, right: right, up: up };
+  }
+
+  /** A yaw-facing label's own right axis (flat), seen from `eye`. */
+  function labelFacingRight(eye, center) {
+    const nx = eye.x - center.x;
+    const nz = eye.z - center.z;
+    const length = Math.hypot(nx, nz);
+    return length < 1e-6 ? { x: 1, y: 0, z: 0 } : { x: nz / length, y: 0, z: -nx / length };
+  }
+
+  /**
+   * The label's rectangle in world space: centre and corners, for a label
+   * whose origin sits at `origin` with `pivot` ({x, y} in 0..1 of its size,
+   * 0.5/0.5 = centre, 0.5/0 = bottom middle), facing the eye by yaw.
+   */
+  function labelWorldRect(eye, origin, width, height, pivot) {
+    const right = labelFacingRight(eye, origin);
+    const px = pivot && Number.isFinite(pivot.x) ? pivot.x : 0.5;
+    const py = pivot && Number.isFinite(pivot.y) ? pivot.y : 0.5;
+    const cx = (0.5 - px) * width;
+    const cy = (0.5 - py) * height;
+    const center = { x: origin.x + right.x * cx, y: origin.y + cy, z: origin.z + right.z * cx };
+    function at(u, v) {
+      return { x: center.x + right.x * u * width / 2, y: center.y + v * height / 2, z: center.z + right.z * u * width / 2 };
+    }
+    return { center: center, right: right, at: at };
+  }
+
+  /** Projected bounds (tan units, depth-divided) of a world rect, or null when behind the viewer. */
+  function labelScreenRect(eye, frame, rect) {
+    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+    const corners = [rect.at(-1, -1), rect.at(1, -1), rect.at(1, 1), rect.at(-1, 1)];
+    for (let i = 0; i < corners.length; i += 1) {
+      const d = vsub(corners[i], eye);
+      const depth = vdot(d, frame.forward);
+      if (depth < LABEL_PLACEMENT.near) {
+        return null;
+      }
+      const x = vdot(d, frame.right) / depth;
+      const y = vdot(d, frame.up) / depth;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY, depth: vdot(vsub(rect.center, eye), frame.forward) };
+  }
+
+  function screenRectsOverlap(a, b, margin) {
+    const pad = Number.isFinite(margin) ? margin : LABEL_PLACEMENT.margin;
+    return a.minX < b.maxX + pad && b.minX < a.maxX + pad && a.minY < b.maxY + pad && b.minY < a.maxY + pad;
+  }
+
+  /** Where the rays go: the centre, the four (inset) corners and the two side middles. */
+  function labelSamplePoints(rect) {
+    const k = 1 - 2 * LABEL_PLACEMENT.inset;
+    return [rect.at(0, 0), rect.at(-k, -k), rect.at(k, -k), rect.at(k, k), rect.at(-k, k), rect.at(-k, 0), rect.at(k, 0)];
+  }
+
+  /** The near ring only: for a label that must stay next to what it names (a name tag). */
+  const LABEL_CANDIDATES_NEAR = [[0, 0.6], [0.6, 0], [-0.6, 0], [0, 1.2], [0.6, 0.6], [-0.6, 0.6]];
+
+  function labelCandidateList(item) {
+    if (item.candidates === 'near') {
+      return item.allowBelow ? LABEL_CANDIDATES_NEAR.concat(LABEL_CANDIDATES_BELOW.slice(0, 3)) : LABEL_CANDIDATES_NEAR;
+    }
+    if (Array.isArray(item.candidates) && item.candidates.length) {
+      return item.candidates;
+    }
+    return item.allowBelow ? LABEL_CANDIDATES.concat(LABEL_CANDIDATES_BELOW) : LABEL_CANDIDATES;
+  }
+
+  /**
+   * solveLabelPlacements(items, context) -> [{ id, dx, dy, x, y, z, clear, blocked, overlaps }]
+   * items: { id, home {x,y,z} (world, at the label's pivot), width, height
+   *   (world), pivot, priority (lower places first and keeps its home),
+   *   current {dx, dy} (the spot it holds now), candidates, allowBelow, gap }
+   * context: { eye, forward, isBlocked(eye, point) -> bool, maxRays }
+   * Items are solved in priority order; each placed one reserves its screen
+   * rectangle. An item keeps home when home is clear, else keeps its current
+   * spot when that is clear (no jitter), else takes the first clear candidate,
+   * else stays where it is. `blocked` counts covered samples up to the first
+   * (a covered spot is settled by one); `unknown` means the ray budget ran out.
+   */
+  function solveLabelPlacements(items, context) {
+    const eye = context.eye;
+    const frame = labelViewFrame(context.forward);
+    const isBlocked = typeof context.isBlocked === 'function' ? context.isBlocked : function () { return false; };
+    let raysLeft = Number.isFinite(context.maxRays) ? context.maxRays : Infinity;
+    const placed = [];
+    const results = [];
+    const order = items.slice().sort(function (a, b) { return (a.priority || 0) - (b.priority || 0); });
+    order.forEach(function (item) {
+      const gap = Number.isFinite(item.gap) ? item.gap : 0.02;
+      const stepX = item.width + gap;
+      const stepY = item.height + gap;
+      const right = labelFacingRight(eye, item.home);
+      function originFor(dx, dy) {
+        return { x: item.home.x + right.x * dx * stepX, y: item.home.y + dy * stepY, z: item.home.z + right.z * dx * stepX };
+      }
+      function evaluate(dx, dy) {
+        const origin = originFor(dx, dy);
+        const rect = labelWorldRect(eye, origin, item.width, item.height, item.pivot);
+        const screen = labelScreenRect(eye, frame, rect);
+        if (!screen) {
+          return { dx: dx, dy: dy, origin: origin, screen: null, blocked: 0, overlaps: 0, offscreen: true };
+        }
+        let overlaps = 0;
+        for (let i = 0; i < placed.length; i += 1) {
+          if (screenRectsOverlap(screen, placed[i])) {
+            overlaps += 1;
+          }
+        }
+        let blocked = 0;
+        let unknown = false;
+        // A spot that already overlaps a label is rejected: no rays spent on it.
+        // The centre goes first and the first covered sample settles it, so a
+        // blocked candidate costs one or two rays.
+        if (!overlaps) {
+          const samples = labelSamplePoints(rect);
+          for (let i = 0; i < samples.length && !blocked; i += 1) {
+            if (raysLeft <= 0) {
+              unknown = true;
+              break;
+            }
+            raysLeft -= 1;
+            if (isBlocked(eye, samples[i])) {
+              blocked += 1;
+            }
+          }
+        }
+        return { dx: dx, dy: dy, origin: origin, screen: screen, blocked: blocked, overlaps: overlaps, offscreen: false, unknown: unknown };
+      }
+      function clear(entry) { return !entry.offscreen && !entry.unknown && !entry.blocked && !entry.overlaps; }
+      const home = evaluate(0, 0);
+      let chosen = home;
+      if (!clear(home) && !home.offscreen) {
+        const current = item.current;
+        const holding = current && (current.dx || current.dy);
+        const held = holding ? evaluate(current.dx, current.dy) : null;
+        let found = held && clear(held) ? held : null;
+        const list = labelCandidateList(item);
+        for (let i = 0; !found && i < list.length && raysLeft > 0; i += 1) {
+          if (!list[i][0] && !list[i][1]) {
+            continue;
+          }
+          const entry = evaluate(list[i][0], list[i][1]);
+          if (clear(entry)) {
+            found = entry;
+          }
+        }
+        // Nowhere better (or no rays left to know): stay where it is.
+        chosen = found || held || home;
+      }
+      if (chosen.screen) {
+        placed.push(chosen.screen);
+      }
+      results.push({
+        id: item.id, dx: chosen.dx, dy: chosen.dy,
+        x: chosen.origin.x, y: chosen.origin.y, z: chosen.origin.z,
+        clear: clear(chosen), blocked: chosen.blocked, overlaps: chosen.overlaps, unknown: !!chosen.unknown,
+      });
+    });
+    return results;
+  }
+
+  /** True when a hit on `object` should not count as covering a label. */
+  function ignoredOccluder(object, labelRoots) {
+    if (!object || object.isLine || object.isLineSegments || object.isPoints || object.isSprite) {
+      return true;
+    }
+    for (let node = object; node; node = node.parent) {
+      if (node.visible === false || labelRoots.has(node) || node.userData?.codexrLabelIgnore) {
+        return true;
+      }
+    }
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    return materials.every(function (material) {
+      // Additive glows, beams and halos are light, not matter: text reads through them.
+      return !material || material.visible === false || material.colorWrite === false || material.blending === 2
+        || (material.transparent && Number(material.opacity) < LABEL_PLACEMENT.minOccluderOpacity);
+    });
+  }
+
+  /**
+   * createLabelPlacer(options) -> placer
+   * options.camera(): the camera (default: the scene's), options.occluders():
+   *   the Object3D roots whose meshes can cover a label, options.intervalMs,
+   *   options.maxRays (per check, default 320), options.easeMs.
+   * placer.add(id, { el (an a-entity) or object3D, width, height (in the parent's units), pivot,
+   *   priority, allowBelow, candidates ([[dx, dy]...] in label sizes, or 'near'
+   *   to stay beside what it names), gap, onPlace(localPosition) })
+   * placer.setHome(id, {x, y, z}) in the label's parent coordinates: the label
+   *   is drawn at home plus the offset the engine chose (call it instead of
+   *   setting the position yourself); placer.positionOf(id) -> where it is drawn;
+   * placer.setSize(id, width, height);
+   * placer.remove(id); placer.tick(timeMs, dtMs) every frame (cheap: eases;
+   *   a check every intervalMs); placer.refresh() checks on the next tick;
+   * placer.snapshot() -> [{ id, dx, dy, clear, blocked, overlaps }].
+   */
+  function createLabelPlacer(options) {
+    const opts = options || {};
+    const T = root.THREE || root.AFRAME?.THREE;
+    const entries = new Map();
+    const labelRoots = new Set();
+    const interval = Number.isFinite(opts.intervalMs) ? opts.intervalMs : LABEL_PLACEMENT.intervalMs;
+    const easeMs = Number.isFinite(opts.easeMs) ? opts.easeMs : LABEL_PLACEMENT.easeMs;
+    let lastCheck = -Infinity;
+    let dirty = true;
+    let raycaster = null;
+    let hits = [];
+    let scratch = null;
+
+    function camera() {
+      return typeof opts.camera === 'function' ? opts.camera() : doc()?.querySelector?.('a-scene')?.camera;
+    }
+
+    function occluderRoots() {
+      const list = typeof opts.occluders === 'function' ? opts.occluders() : opts.occluders;
+      return (Array.isArray(list) ? list : [list]).filter(Boolean);
+    }
+
+    function blockedBy(roots) {
+      return function (eye, point) {
+        const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
+        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (distance < 1e-4) {
+          return false;
+        }
+        raycaster.ray.origin.set(eye.x, eye.y, eye.z);
+        raycaster.ray.direction.set(dx / distance, dy / distance, dz / distance);
+        raycaster.near = 0;
+        raycaster.far = distance - 0.005;
+        for (let r = 0; r < roots.length; r += 1) {
+          hits.length = 0;
+          raycaster.intersectObject(roots[r], true, hits);
+          for (let i = 0; i < hits.length; i += 1) {
+            if (!ignoredOccluder(hits[i].object, labelRoots)) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+    }
+
+    function parentOf(entry) {
+      return entry.object3D?.parent || null;
+    }
+
+    function worldScale(entry) {
+      const parent = parentOf(entry);
+      if (!parent?.getWorldScale) {
+        return 1;
+      }
+      const s = parent.getWorldScale(scratch.scale);
+      return (Math.abs(s.x) + Math.abs(s.y)) / 2 || 1;
+    }
+
+    function apply(entry) {
+      if (!entry.home || !entry.object3D) {
+        return;
+      }
+      const x = entry.home.x + entry.offset.x;
+      const y = entry.home.y + entry.offset.y;
+      const z = entry.home.z + entry.offset.z;
+      const last = entry.applied;
+      if (last && Math.abs(last.x - x) + Math.abs(last.y - y) + Math.abs(last.z - z) < 1e-6) {
+        return;
+      }
+      entry.applied = { x: x, y: y, z: z };
+      // Through the entity when there is one, so its position component agrees.
+      if (entry.el?.setAttribute) {
+        entry.el.setAttribute('position', { x: x, y: y, z: z });
+      } else {
+        entry.object3D.position.set(x, y, z);
+      }
+      if (typeof entry.onPlace === 'function') {
+        entry.onPlace({ x: x, y: y, z: z });
+      }
+    }
+
+    function check(cam) {
+      const parentItems = [];
+      cam.updateMatrixWorld?.();
+      const eye = cam.getWorldPosition(new T.Vector3());
+      const forward = cam.getWorldDirection(new T.Vector3());
+      entries.forEach(function (entry, id) {
+        const parent = parentOf(entry);
+        if (!entry.home || !parent || !isShownInScene(entry.object3D)) {
+          return;
+        }
+        parent.updateWorldMatrix?.(true, false);
+        const home = parent.localToWorld(new T.Vector3(entry.home.x, entry.home.y, entry.home.z));
+        const scale = worldScale(entry);
+        const current = entry.placed || { dx: 0, dy: 0 };
+        parentItems.push({
+          id: id, home: home, width: entry.width * scale, height: entry.height * scale, pivot: entry.pivot,
+          priority: entry.priority, allowBelow: entry.allowBelow, candidates: entry.candidates,
+          gap: (Number.isFinite(entry.gap) ? entry.gap : 0.02) * scale, current: current,
+        });
+      });
+      if (!parentItems.length) {
+        return;
+      }
+      const roots = occluderRoots();
+      const results = solveLabelPlacements(parentItems, {
+        eye: eye, forward: forward, maxRays: Number.isFinite(opts.maxRays) ? opts.maxRays : 320,
+        isBlocked: roots.length ? blockedBy(roots) : null,
+      });
+      results.forEach(function (result) {
+        const entry = entries.get(result.id);
+        const parent = parentOf(entry);
+        const local = parent.worldToLocal(new T.Vector3(result.x, result.y, result.z));
+        entry.placed = { dx: result.dx, dy: result.dy };
+        entry.status = result;
+        entry.target = { x: local.x - entry.home.x, y: local.y - entry.home.y, z: local.z - entry.home.z };
+      });
+    }
+
+    function ease(entry, dt) {
+      const target = entry.target || { x: 0, y: 0, z: 0 };
+      const o = entry.offset;
+      const dx = target.x - o.x; const dy = target.y - o.y; const dz = target.z - o.z;
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-5) {
+        return false;
+      }
+      const k = easeMs > 0 && Number.isFinite(dt) ? Math.min(1, dt / easeMs * 2.2) : 1;
+      if (k >= 1 || Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-3) {
+        o.x = target.x; o.y = target.y; o.z = target.z;
+      } else {
+        o.x += dx * k; o.y += dy * k; o.z += dz * k;
+      }
+      return true;
+    }
+
+    const placer = {
+      add(id, spec) {
+        const s = spec || {};
+        const object3D = s.object3D || s.el?.object3D || null;
+        const el = s.el || null;
+        const previous = entries.get(id);
+        if (previous?.object3D) {
+          labelRoots.delete(previous.object3D);
+        }
+        const entry = {
+          object3D: object3D, el: el, width: Number(s.width) || 0.1, height: Number(s.height) || 0.05,
+          pivot: s.pivot || { x: 0.5, y: 0.5 }, priority: Number(s.priority) || 0, allowBelow: !!s.allowBelow,
+          candidates: s.candidates || null, gap: s.gap, onPlace: s.onPlace || null,
+          home: previous?.home || null, offset: previous?.offset || { x: 0, y: 0, z: 0 },
+          target: previous?.target || null, placed: previous?.placed || null, status: previous?.status || null,
+        };
+        entries.set(id, entry);
+        if (object3D) {
+          labelRoots.add(object3D);
+        }
+        dirty = true;
+        return placer;
+      },
+      has(id) { return entries.has(id); },
+      remove(id) {
+        const entry = entries.get(id);
+        if (entry?.object3D) {
+          labelRoots.delete(entry.object3D);
+        }
+        entries.delete(id);
+      },
+      setHome(id, home) {
+        const entry = entries.get(id);
+        if (!entry || !home) {
+          return;
+        }
+        const moved = !entry.home || Math.abs(entry.home.x - home.x) + Math.abs(entry.home.y - home.y) + Math.abs(entry.home.z - home.z) > 0.05;
+        entry.home = { x: Number(home.x) || 0, y: Number(home.y) || 0, z: Number(home.z) || 0 };
+        // A jump (a legend moving to another building) is checked on the next
+        // tick; a label that drifts with what it follows waits for the interval.
+        if (moved) {
+          dirty = true;
+        }
+        apply(entry);
+      },
+      setSize(id, width, height) {
+        const entry = entries.get(id);
+        if (!entry) {
+          return;
+        }
+        if (Math.abs(entry.width - width) > 1e-4 || Math.abs(entry.height - height) > 1e-4) {
+          dirty = true;
+        }
+        entry.width = Number(width) || entry.width;
+        entry.height = Number(height) || entry.height;
+      },
+      refresh() { dirty = true; },
+      positionOf(id) {
+        const applied = entries.get(id)?.applied;
+        return applied ? { x: applied.x, y: applied.y, z: applied.z } : null;
+      },
+      tick(timeMs, dtMs) {
+        if (!T?.Vector3 || !entries.size) {
+          return;
+        }
+        const now = Number(timeMs) || 0;
+        if (dirty || now - lastCheck >= interval || now < lastCheck) {
+          const cam = camera();
+          if (cam?.getWorldPosition) {
+            raycaster = raycaster || new T.Raycaster();
+            raycaster.camera = cam;
+            scratch = scratch || { scale: new T.Vector3() };
+            check(cam);
+            lastCheck = now;
+            dirty = false;
+          }
+        }
+        const dt = Number.isFinite(dtMs) ? dtMs : 16;
+        entries.forEach(function (entry) {
+          ease(entry, dt);
+          apply(entry);
+        });
+      },
+      snapshot() {
+        const out = [];
+        entries.forEach(function (entry, id) {
+          const status = entry.status || {};
+          out.push({ id: id, dx: entry.placed?.dx || 0, dy: entry.placed?.dy || 0, clear: status.clear !== false, blocked: status.blocked || 0, overlaps: status.overlaps || 0 });
+        });
+        return out;
+      },
+      dispose() {
+        entries.clear();
+        labelRoots.clear();
+        hits = [];
+      },
+    };
+    return placer;
+  }
+
   const api = {
+    createLabelPlacer: createLabelPlacer,
+    solveLabelPlacements: solveLabelPlacements,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,
     updateTooltip: updateTooltip,

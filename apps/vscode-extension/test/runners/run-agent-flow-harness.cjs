@@ -1005,6 +1005,47 @@ async function runMcpScenario(browser, port) {
     }, main.mcp);
     assert.equal(card.title, mcp.mcpServers[main.mcp].label);
     assert.match(card.subtitle, /MCP server/);
+
+    // Readable labels (#611): a wall put between the eye and a planet's name
+    // plate makes the shared placer move the plate to a spot in sight; taken
+    // away, the plate goes back home.
+    await sky(main.seq);
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    await sleep(1200);
+    const plateId = 'planet-plate:' + main.mcp;
+    const plateOf = () => page.evaluate((id) => window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((entry) => entry.id === id) || null, plateId);
+    const homeBefore = await plateOf();
+    assert.ok(homeBefore, 'the planet plate is registered with the label placer');
+    await page.evaluate((i) => {
+        const T = window.AFRAME.THREE;
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const plate = view.mcpSky.planets[i].label.object3D;
+        const camera = document.querySelector('a-scene').camera;
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const at = plate.getWorldPosition(new T.Vector3());
+        // Halfway to the plate, just big enough to hide it (its own sizes, seen from halfway).
+        const wall = new T.Mesh(new T.BoxGeometry(0.2, 0.07, 0.01), new T.MeshBasicMaterial({ color: 0xff00ff }));
+        wall.position.copy(eye.clone().lerp(at, 0.5));
+        wall.lookAt(eye);
+        wall.name = 'labelPlacementWall';
+        view.rootEl.object3D.add(wall);
+        view.rootEl.object3D.worldToLocal(wall.position);
+        view.placer.refresh();
+    }, main.mcp);
+    await waitFor(page, (id) => {
+        const entry = window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((e) => e.id === id);
+        return entry && (entry.dx !== 0 || entry.dy !== 0) && entry.clear;
+    }, plateId, 20000);
+    await shot(page, '27-label-placement-moved');
+    await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        view.rootEl.object3D.remove(view.rootEl.object3D.getObjectByName('labelPlacementWall'));
+        view.placer.refresh();
+    });
+    await waitFor(page, (id) => {
+        const entry = window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((e) => e.id === id);
+        return entry && entry.dx === 0 && entry.dy === 0;
+    }, plateId, 20000);
     assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
     await page.close();
 }

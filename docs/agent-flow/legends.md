@@ -41,7 +41,7 @@ A pinned or hovered legend's building joins the see-through focus (`legendFocusF
 
 ## Layout
 
-`layoutLegends(v)` places, in order, the step label, the pinned legend and the hover legend, each over its own target at `legendAltitude`. One that would overlap an earlier item (horizontal distance under the two half widths) slides sideways, across the viewer's line of sight (right, left, then further), so the band stays one card high; it stacks upward only when no side slot is free. The leader then runs slanted from the card to its target. `followViewer` relayouts when the viewer walks round the table (about 10 degrees). Cards and label face the camera by yaw only.
+`layoutLegends(v)` places, in order, the step label, the pinned legend and the hover legend, each over its own target at `legendAltitude`. One that would overlap an earlier item (horizontal distance under the two half widths) slides sideways, across the viewer's line of sight (right, left, then further), so the band stays one card high; it stacks upward only when no side slot is free. The leader then runs slanted from the card to its target. `followViewer` relayouts when the viewer walks round the table (about 10 degrees). Cards and label face the camera by yaw only. That layout gives each card its home; the shared label placer (`label-placement.md`, #611) then moves a card off it only when a building, UFO, planet or another label covers it from the viewer's eye.
 
 ## Tests
 

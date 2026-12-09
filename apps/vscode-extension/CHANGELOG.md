@@ -25,6 +25,7 @@
     - A planet's card stands over its name plate, and its call total follows a live session (#604).
     - Hover or click a planet for its calls, tools used and last tool. A server loaded mid-session appears at that step.
   - Legend cards that line up from the viewer's side no longer cover each other, whatever their depth; a leader to a target above its card leaves from the card's top (#604).
+  - Readable labels: legends, the step label, UFO name tags and planet plates move by themselves to a nearby spot when a building, a roof, a UFO, a planet or another label covers them from where you stand, and back when it is clear. One shared placer that any Code-XR label can use (#611).
   - Function floors: each building is split into one floor per function of its file, bottom to top in source order, in two tones so neighbouring floors read apart.
     - Untouched floors keep the building's grey; a floor the agent read or edited keeps a soft tint of that action.
     - The floors the current step reads or edits light up in the action's colour, with an outline: exactly the functions it works on, not the whole file.
