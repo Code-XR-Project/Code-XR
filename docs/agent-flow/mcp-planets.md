@@ -49,6 +49,9 @@ mid-session appears at that step, so seeking back hides it again.
 Hover or click a planet: the station legend shows the server, its body, its
 calls up to the playhead (of its total), the tools used, the last tool, how
 many agents called it and when it was loaded (`planetCardModel`).
+The card stands right over the planet's name plate (`planetCardSpot`), out of
+the legend band: down in the band it sat in front of the other planets. A live
+session refreshes the servers' totals without rebuilding the sky (#604).
 
 ## An MCP call
 

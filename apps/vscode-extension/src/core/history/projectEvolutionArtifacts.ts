@@ -127,6 +127,11 @@ export async function listEvolutionRevisions(evolutionDirectory: string): Promis
         .filter((value) => Number.isSafeInteger(value) && value > 0);
 }
 
+/** Whether the analysis folder `staticRoot` already holds a project-evolution movie (#610). */
+export async function hasEvolutionMovie(staticRoot: string): Promise<boolean> {
+    return (await listEvolutionRevisions(path.resolve(staticRoot, 'evolution'))).length > 0;
+}
+
 /**
  * Removes every `revision-N` folder but `keep` (EVO-11): one movie on disk,
  * so an export can only ship the movie the room is looking at.

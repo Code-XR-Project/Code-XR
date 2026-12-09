@@ -410,6 +410,12 @@
       planetSpot: planetSpot,
       mcpRelaySpot: mcpRelaySpot,
       planetCardModel: planetCardModel,
+      refreshMcpSky: refreshMcpSky,
+      crowdGroups: crowdGroups,
+      spreadGroup: spreadGroup,
+      CROWD_GAP: CROWD_GAP,
+      crowdTagLayout: crowdTagLayout,
+      leaderStart: leaderStart,
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
       MCP_SKY: MCP_SKY,
       getView: function () { return view; }

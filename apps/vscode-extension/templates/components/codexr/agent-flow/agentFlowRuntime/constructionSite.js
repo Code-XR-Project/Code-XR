@@ -289,7 +289,7 @@
     tag.appendChild(text(label, (-width / 2 + 0.014) + ' 0 0.002', 0.36, '#f8fafc', 'left', 30));
     v.rootEl.appendChild(tag);
     return {
-      actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, beam: beam,
+      actor: lane.index, lane: lane, color: lane.color, group: group, body: body, ring: ring, lights: lights, glow: glow, tag: tag, tagWidth: width * 1.9, beam: beam,
       scale: scale, rest: null, hop: null, phase: lane.index * 1.7, present: false, docked: false, landing: false, route: null, pop: 1,
       props: [], propKey: '', spot: null, beamColor: lane.color, bank: { x: 0, z: 0 },
       materials: { paint: paint, glass: glass, under: under, ring: ringMaterial, lamp: lampMaterial, glow: glow.material }, skin: { key: '', color: lane.color, from: null, t: 1, outfits: {} }
@@ -391,6 +391,89 @@
     return info.step ? spotForStep(v, info.stepIndex, memo) : startSpot(v, info.actor);
   }
 
+  /**
+   * #609: UFOs at the same place share it side by side instead of stacking.
+   * Present workers whose spots fall within CROWD_GAP of each other (on the
+   * table plane) line up side by side across the viewer's line of sight, in
+   * actor order, a saucer's width apart, at one altitude; each keeps its
+   * beam target. Returns the spots by actor.
+   */
+  // A main saucer is 0.17 wide (0.036 ring radius x 2.3): a clear gap between rims.
+  var CROWD_GAP = 0.22;
+  var CROWD_TAG_GAP = 0.02;
+
+  function crowdSpots(v, workers, memo) {
+    var spots = {};
+    var free = [];
+    workers.forEach(function (info) {
+      if (!info || info.docked || !info.present) { return; }
+      var spot = workerSpot(v, info, memo);
+      spots[info.actor] = spot;
+      if (spot) { free.push(info.actor); }
+    });
+    crowdGroups(spots, free).forEach(function (group) {
+      // Across the line of sight from the viewer to this crowd, not to the table's centre.
+      spreadGroup(spots, group, viewerRight(v, spots[group[0]]));
+    });
+    return spots;
+  }
+
+  /** The actors whose spots touch, chained: a sees b, b sees c puts all three together. */
+  function crowdGroups(spots, actors) {
+    var groups = [];
+    actors.forEach(function (actor) {
+      var spot = spots[actor];
+      var home = groups.filter(function (group) {
+        return group.some(function (other) { return Math.hypot(spots[other].x - spot.x, spots[other].z - spot.z) < CROWD_GAP; });
+      });
+      var merged = [actor];
+      home.forEach(function (group) { merged = merged.concat(group); groups.splice(groups.indexOf(group), 1); });
+      groups.push(merged.sort(function (a, b) { return a - b; }));
+    });
+    return groups.filter(function (group) { return group.length > 1; });
+  }
+
+  /** In a row across the viewer's line of sight, a saucer's gap apart, round the group's centre. */
+  function spreadGroup(spots, group, right) {
+    var n = group.length;
+    var across = right || { x: 1, z: 0 };
+    var cx = group.reduce(function (sum, actor) { return sum + spots[actor].x; }, 0) / n;
+    var cz = group.reduce(function (sum, actor) { return sum + spots[actor].z; }, 0) / n;
+    // One altitude for the whole row (the highest of them): side by side, not a staircase.
+    var top = group.reduce(function (best, actor) { return spots[actor].y > spots[best].y ? actor : best; }, group[0]);
+    var cy = spots[top].y;
+    group.forEach(function (actor, k) {
+      var offset = (k - (n - 1) / 2) * CROWD_GAP;
+      var spot = spots[actor];
+      spots[actor] = {
+        x: cx + across.x * offset, y: cy, z: cz + across.z * offset, ground: spot.ground,
+        crowded: true, crowdRank: k, laneActor: top, crowd: { actors: group.slice(), x: cx, z: cz, right: { x: across.x, z: across.z } },
+      };
+    });
+  }
+
+  /**
+   * Where each name tag of a crowd goes: ranks alternate above and below the
+   * saucers (0 above, 1 below, 2 above...), and the tags of one row sit side
+   * by side in rank order round the crowd's centre, so no two texts cover each
+   * other. Stacking them upward climbed into the legend band (#609).
+   * Returns per rank { along, below }, `along` on the row's right axis.
+   */
+  function crowdTagLayout(widths) {
+    var rows = [[], []];
+    widths.forEach(function (width, rank) { rows[rank % 2].push(rank); });
+    var layout = [];
+    rows.forEach(function (ranks, row) {
+      var total = ranks.reduce(function (sum, rank) { return sum + widths[rank]; }, 0) + CROWD_TAG_GAP * Math.max(0, ranks.length - 1);
+      var cursor = -total / 2;
+      ranks.forEach(function (rank) {
+        layout[rank] = { along: cursor + widths[rank] / 2, below: row === 1 };
+        cursor += widths[rank] + CROWD_TAG_GAP;
+      });
+    });
+    return layout;
+  }
+
   /** Shows a worker parked in its bay (docked: lit, no name tag) or hides it. */
   function showDocked(v, worker, info) {
     worker.present = false;
@@ -410,6 +493,7 @@
   /** Seek: every worker straight to where the playhead puts it; trail rebuilt. */
   function placeWorkersAt(v, index, workers) {
     var memo = {};
+    var spots = crowdSpots(v, workers, memo);
     workers.forEach(function (info) {
       var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
       if (!worker) { return; }
@@ -424,7 +508,7 @@
       }
       worker.docked = false;
       worker.present = info.present;
-      var spot = workerSpot(v, info, memo);
+      var spot = spots[info.actor] || workerSpot(v, info, memo);
       if (spot) { worker.rest = spot; setWorkerPosition(worker, spot); }
       worker.group.scale.setScalar(worker.scale);
       worker.group.visible = info.present;
@@ -464,10 +548,11 @@
   function animateWorkers(v, index, workers, step, durationMs, onDone) {
     var memo = {};
     var waited = false;
+    var spots = crowdSpots(v, workers, memo);
     workers.forEach(function (info) {
       var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
       if (!worker) { return; }
-      var spot = workerSpot(v, info, memo);
+      var spot = spots[info.actor] || workerSpot(v, info, memo);
       var stepping = step && info.actor === step.actor;
       if (info.docked) {
         if (!worker.docked) {
@@ -642,7 +727,9 @@
       } else if (worker.rest && !worker.docked) {
         // A building opening as an accordion (#412) rises under a hovering
         // UFO: the UFO climbs with the sky lane so the stack never swallows it.
-        var lane = worker.rest.ground && worker.rest.ground.file >= 0 ? cruiseAltitude(v, worker.actor) : null;
+        // In a crowd (#609) it keeps the row's lane, not its own.
+        var laneOf = worker.rest.laneActor ?? worker.actor;
+        var lane = worker.rest.ground && worker.rest.ground.file >= 0 ? cruiseAltitude(v, laneOf) : null;
         if (lane !== null && Math.abs(lane - worker.rest.y) > 0.0005) {
           worker.rest = Object.assign({}, worker.rest, { y: lane });
           if (!state.motion) { setWorkerPosition(worker, worker.rest); }
@@ -672,7 +759,21 @@
       if (worker.tag?.object3D) {
         var p = worker.group.position;
         // Over the dome, still well under the legend layer.
-        worker.tag.object3D.position.set(p.x, p.y + 0.06 * worker.scale, p.z);
+        // In a crowd the name tags alternate above and below the saucers, side by side in each row (#609).
+        var crowd = worker.rest?.crowded ? worker.rest.crowd : null;
+        var tagX = p.x;
+        var tagY = p.y + 0.06 * worker.scale;
+        var tagZ = p.z;
+        if (crowd) {
+          var slot = crowdTagLayout(crowd.actors.map(function (actor) { return v.workers[actor]?.tagWidth || 0.3; }))[crowd.actors.indexOf(worker.actor)];
+          if (slot) {
+            tagX = crowd.x + crowd.right.x * slot.along;
+            tagZ = crowd.z + crowd.right.z * slot.along;
+            // Under the keel, as far below the saucer as the upper tag is above it.
+            if (slot.below) { tagY = p.y - 0.06 * worker.scale; }
+          }
+        }
+        worker.tag.object3D.position.set(tagX, tagY, tagZ);
         faceYaw(worker.tag, camera);
       }
       tickSkin(worker, dt, timeMs);

@@ -8,6 +8,7 @@ import { HISTORICAL_COMPARISON_CANCELLED_MESSAGE } from '../../history/historica
 import { JobCancelledError } from '../../analysis/launch/jobRunner';
 import { GitAnalysisSourceCatalog } from '../../history/gitAnalysisEligibility';
 import { ProjectEvolutionService } from '../../history/projectEvolutionService';
+import { hasEvolutionMovie } from '../../history/projectEvolutionArtifacts';
 import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
 import { DependencyGraphService } from '../../dependencies/dependencyGraphService';
 import { AGENT_FLOW_NOT_ATTACHED, agentFlowAvailability, releaseAgentFlow, wireAgentFlow, type AgentFlowWiringInput } from './agentFlowHostWiring';
@@ -22,6 +23,8 @@ import type { CoreContext } from '../../host/hostPaths';
 
 /** Debounce of a live refresh after a save; retries back off from it (HIST-1). */
 const HISTORICAL_REFRESH_DEBOUNCE_MS = 350;
+/** #610: the background evolution movie waits for the analysis and the scene to settle first. */
+const EVOLUTION_SEED_DELAY_MS = 30_000;
 const HISTORICAL_REFRESH_MAX_ATTEMPTS = 3;
 
 function describeHistoricalRefreshFailure(error: unknown): string {
@@ -115,20 +118,19 @@ export class AnalysisFeatureHost {
                     ),
                 );
 
-                if (this.analysisMode === 'LivePanel') {
-                    // The LivePanel dependency summary (file and directory sessions —
-                    // the service resolves the project root for file targets) shows
-                    // every metric at once, so it must stay in lockstep with the
-                    // classic re-analysis: recompute on every source change (incrementally,
-                    // changed files only) and seed the initial dataset now. The result is
-                    // pushed to the panel over the live channel by refreshDependencyGraph().
-                    const livePanelSessionId = this.config.analysisSessionId;
-                    analysisRefreshCoordinator.setBackgroundRefresh(livePanelSessionId, 'dependency-graph', true);
-                    this.refreshCoordinatorDisposables.push(
-                        () => analysisRefreshCoordinator.setBackgroundRefresh(livePanelSessionId, 'dependency-graph', false),
-                    );
-                    void analysisRefreshCoordinator.forceRefreshMode(livePanelSessionId, 'dependency-graph');
-                }
+                // The LivePanel dependency summary shows every metric at once, and
+                // agents read dependency-graph.json from the analysis folder (#610):
+                // the graph is kept in lockstep with the classic re-analysis in every
+                // mode, recomputed on every source change (incrementally, changed
+                // files only) and seeded now, whether or not the Dependency graph mode
+                // was ever opened. The LivePanel gets each result over its live
+                // channel, the XR scene as its dependency-graph entity.
+                const dependencySessionId = this.config.analysisSessionId;
+                analysisRefreshCoordinator.setBackgroundRefresh(dependencySessionId, 'dependency-graph', true);
+                this.refreshCoordinatorDisposables.push(
+                    () => analysisRefreshCoordinator.setBackgroundRefresh(dependencySessionId, 'dependency-graph', false),
+                );
+                void analysisRefreshCoordinator.forceRefreshMode(dependencySessionId, 'dependency-graph');
             }
 
             if (capabilities.historicalComparison) {
@@ -143,6 +145,7 @@ export class AnalysisFeatureHost {
                     this.gitAnalysisSourceCatalog ?? undefined,
                 );
             }
+            this.scheduleEvolutionSeed(this.config.staticRoot);
             this.agentFlow = wireAgentFlow(this.agentFlowWiring(capabilities.agentFlow, session, this.config.analysisSessionId, this.config.staticRoot));
             this.drillDown = wireDrillDown({
                 enabled: capabilities.drillDown,
@@ -165,6 +168,35 @@ export class AnalysisFeatureHost {
                     () => this.publishAnalysisViewState(),
                 ),
             );
+        }
+    }
+
+    /**
+     * #610: a project-evolution movie is made once in the background, a while
+     * after the analysis opens, when the folder has none yet: agents read its
+     * frames (evolution/revision-N) without the person ever opening Project
+     * evolution. It yields to the person: skipped while a movie is being made.
+     */
+    private scheduleEvolutionSeed(staticRoot: string): void {
+        if (!this.projectEvolutionService) {
+            return;
+        }
+        const timer = setTimeout(() => { void this.seedEvolution(staticRoot); }, EVOLUTION_SEED_DELAY_MS);
+        timer.unref?.();
+        this.refreshCoordinatorDisposables.push(() => clearTimeout(timer));
+    }
+
+    private async seedEvolution(staticRoot: string): Promise<void> {
+        const service = this.projectEvolutionService;
+        if (!service || service.isBusy() || await hasEvolutionMovie(staticRoot)) {
+            return;
+        }
+        try {
+            if ((await service.getAvailability()).enabled) {
+                await service.generate({ mode: 'auto' }, () => undefined);
+            }
+        } catch (error) {
+            logger.debug(() => `[Code-XR][Evolution] background movie skipped: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 

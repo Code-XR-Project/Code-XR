@@ -28,10 +28,11 @@ export function createSubagentStrip(deps: SubagentStripDeps): SubagentStrip {
     let drawn: readonly SubagentView[] | undefined;
 
     function row(child: SubagentView, index: number): HTMLElement {
-        const name = child.title ?? t('chat.subagent.untitled', { n: index + 1 });
+        // #605: a child announced without a title still has its task in the description.
+        const name = child.title ?? child.description ?? t('chat.subagent.untitled', { n: index + 1 });
         const stateText = t(subagentStateKey(child));
         const children: Node[] = [
-            el('span', { className: 'af-subagent-name', text: name, attrs: child.description ? { title: child.description } : {} }),
+            el('span', { className: 'af-subagent-name', text: name, attrs: child.description && child.description !== name ? { title: child.description } : {} }),
             el('span', { className: 'af-subagent-state', text: stateText, attrs: { 'data-tone': subagentTone(child), 'data-testid': 'af-subagent-state' } }),
         ];
         if (child.canCancel && (child.state === 'running' || child.state === 'requires_action')) {
