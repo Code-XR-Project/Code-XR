@@ -1,0 +1,113 @@
+{
+  "scenario": {
+    "id": "ide-analysis-ready-for-agents",
+    "title": "IDE: agents learn what the open analysis can answer (get_analysis_status); dependency graph and evolution are ready without opening their modes",
+    "issues": [
+      606,
+      610
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/analysisReadyForAgents.scenario.mjs"
+  },
+  "startedAt": "2026-12-09T14:04:41.592Z",
+  "durationMs": 73513,
+  "error": null,
+  "verdicts": {
+    "606": "pass",
+    "610": "fail"
+  },
+  "checks": [
+    {
+      "name": "The IDE writes the live state file the MCP server reads, pointing at the scene's analysis folder",
+      "issues": [
+        606
+      ],
+      "status": "pass",
+      "data": {
+        "stateFile": "agent-sessions/mcp-state/acd49c5132dce1d8.json",
+        "analysisDir": "core/workspaces/acd49c5132dce1d8/directoryAnalysis/codexr-demo-lab_XR_directory_3846aa2b27b8789e25e2de63f090a70f"
+      }
+    },
+    {
+      "name": "get_analysis_status is listed with the other analysis tools",
+      "issues": [
+        606
+      ],
+      "status": "pass",
+      "data": [
+        "get_metrics",
+        "get_hotspots",
+        "get_dependencies",
+        "get_evolution",
+        "get_functions",
+        "get_analysis_status"
+      ]
+    },
+    {
+      "name": "Right after opening, get_analysis_status names the files measured and their languages, and says what is still being prepared in the background instead of asking the person to open a mode",
+      "issues": [
+        606,
+        610
+      ],
+      "status": "pass",
+      "data": "[Code-XR analysis from 14:04; up to date]\nMetrics (get_metrics, get_hotspots): 24 files in C, Java, JavaScript, Python, TypeScript.\nDependency graph (get_dependencies): not ready yet; Code-XR computes it in the background once the analysis opens.\nProject evolution (get_evolution): not ready yet; Code-XR makes it in the background shortly after the analysis opens (Git repositories only).\nPer-function metrics (get_functions): available."
+    },
+    {
+      "name": "A project-evolution movie appears in the analysis folder in the background, without opening Project evolution",
+      "issues": [
+        610
+      ],
+      "status": "pass",
+      "data": {
+        "file": "evolution/revision-1/manifest.json",
+        "afterSeconds": 39
+      }
+    },
+    {
+      "name": "get_evolution then answers with the snapshots of the demo lab's history",
+      "issues": [
+        610
+      ],
+      "status": "pass",
+      "data": "[Code-XR analysis from 14:04; up to date]\nProject evolution, 7 snapshots (oldest first):\n- 2026-11-03 fd17fddb: files=21, codeLines=191, avg complexity=2.15, max complexity=9\n- 2026-11-08 53c8f987: files=23, codeLines=299, avg complexity=2.26, max complexity=11"
+    },
+    {
+      "name": "The dependency graph is seeded when the analysis opens (dependency-graph.json in the analysis folder) without opening the Dependency graph mode",
+      "issues": [
+        610
+      ],
+      "status": "fail",
+      "detail": "no dependency-graph.json 69 s after the analysis opened (the evolution movie was already there)"
+    },
+    {
+      "name": "After a source change the background refresh writes the graph and get_dependencies answers with it",
+      "issues": [
+        610
+      ],
+      "status": "pass",
+      "data": "[Code-XR analysis from 14:05; up to date]\n30 nodes, 17 edges.\nMost connected (fanIn/fanOut):\n- backend/utils/validation.py: fanIn=5, fanOut=1"
+    },
+    {
+      "name": "get_analysis_status then reports both as available",
+      "issues": [
+        606,
+        610
+      ],
+      "status": "pass",
+      "data": "[Code-XR analysis from 14:05; up to date]\nMetrics (get_metrics, get_hotspots): 24 files in C, Java, JavaScript, Python, TypeScript.\nDependency graph (get_dependencies): available.\nProject evolution (get_evolution): 7 snapshots.\nPer-function metrics (get_functions): available."
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The same background dependency graph and evolution movie in the VS Code extension",
+      "issues": [
+        610
+      ],
+      "why": "this run drives the IDE; the extension shares the core (analysisFeatureHost) but is not launched here"
+    }
+  ],
+  "screenshots": [],
+  "notes": [
+    "Seed missing: 69 s after opening, get_dependencies answered: \"The dependency graph is not ready yet: Code-XR computes it in the background once the analysis opens (opening the Dependency graph mode in the XR scene also does). Try again in a moment.\""
+  ]
+}
