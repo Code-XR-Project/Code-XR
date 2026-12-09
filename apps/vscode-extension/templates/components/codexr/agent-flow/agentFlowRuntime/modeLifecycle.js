@@ -414,6 +414,7 @@
       crowdTagLayout: crowdTagLayout,
       leaderStart: leaderStart,
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
+      labelPlacements: function () { return view?.placer?.snapshot() || []; },
       MCP_SKY: MCP_SKY,
       getView: function () { return view; }
     },
