@@ -1,0 +1,419 @@
+{
+  "scenario": {
+    "id": "ide-tauri-workspace",
+    "title": "IDE on Tauri: explorer, quick open, search, file operations and terminal from the Rust core, as on Electron",
+    "issues": [
+      485,
+      496
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/tauriWorkspace.scenario.mjs"
+  },
+  "startedAt": "2026-12-09T14:08:39.032Z",
+  "durationMs": 28913,
+  "error": null,
+  "verdicts": {
+    "485": "needs-human",
+    "496": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The explorer shows the same entries, in the same order, as the Electron build's implementation (accents folded, case, numbers, folders first)",
+      "issues": [
+        496,
+        485
+      ],
+      "status": "pass",
+      "data": [
+        "build",
+        "Dir2",
+        "dir9",
+        "dir10",
+        "src",
+        ".gitignore",
+        "a1.txt",
+        "a2.txt",
+        "a10.txt",
+        "b.md",
+        "B.txt",
+        "debug.log",
+        "e.txt",
+        "é.txt",
+        "f.txt",
+        "file02.txt",
+        "file2.txt",
+        "File3.txt",
+        "foobar.txt",
+        "keep.log",
+        "letters.txt",
+        "nu.txt",
+        "ñu.txt",
+        "Ölfass.txt",
+        "ou.txt",
+        "oz.txt",
+        "price.txt",
+        "unicode.txt",
+        "z.txt",
+        "Zeta.txt"
+      ]
+    },
+    {
+      "name": "Ignored entries are the same ones as on Electron and are shown dimmed",
+      "issues": [
+        496,
+        485
+      ],
+      "status": "pass",
+      "data": [
+        "build",
+        "debug.log"
+      ]
+    },
+    {
+      "name": "Listing src/ through the core matches the Electron build (names, kinds, ignored flags)",
+      "issues": [
+        496
+      ],
+      "status": "pass",
+      "data": [
+        [
+          "deep",
+          "directory",
+          false
+        ],
+        [
+          "gen",
+          "directory",
+          false
+        ],
+        [
+          "main.ts",
+          "file",
+          false
+        ]
+      ]
+    },
+    {
+      "name": "Listing src/gen/ through the core matches the Electron build (names, kinds, ignored flags)",
+      "issues": [
+        496
+      ],
+      "status": "pass",
+      "data": [
+        [
+          "drop.js",
+          "file",
+          true
+        ],
+        [
+          "keep.js",
+          "file",
+          false
+        ]
+      ]
+    },
+    {
+      "name": "Quick Open's file list (Rust) holds the same files as the Electron build's: ignored ones left out, negations kept",
+      "issues": [
+        496,
+        485
+      ],
+      "status": "pass",
+      "data": [
+        ".gitignore",
+        "B.txt",
+        "Dir2/x.txt",
+        "File3.txt",
+        "Zeta.txt",
+        "a1.txt",
+        "a10.txt",
+        "a2.txt",
+        "b.md",
+        "dir10/x.txt",
+        "dir9/x.txt",
+        "e.txt",
+        "f.txt",
+        "file02.txt",
+        "file2.txt",
+        "foobar.txt",
+        "keep.log",
+        "letters.txt",
+        "nu.txt",
+        "ou.txt",
+        "oz.txt",
+        "price.txt",
+        "src/gen/keep.js",
+        "src/main.ts",
+        "unicode.txt",
+        "z.txt",
+        "Ölfass.txt",
+        "é.txt",
+        "ñu.txt"
+      ]
+    },
+    {
+      "name": "Search look-ahead `foo(?=bar)`: the Search view lists the same files and match counts as the Electron build",
+      "issues": [
+        496
+      ],
+      "status": "pass",
+      "data": {
+        "files": 4,
+        "matches": 6,
+        "summary": "6 results in 4 files"
+      }
+    },
+    {
+      "name": "Search look-behind `(?<=USD)\\d+`: the Search view lists the same files and match counts as the Electron build",
+      "issues": [
+        496
+      ],
+      "status": "pass",
+      "data": {
+        "files": 1,
+        "matches": 2,
+        "summary": "2 results in 1 file"
+      }
+    },
+    {
+      "name": "Search negative look-ahead `foo(?!bar)`: the Search view lists the same files and match counts as the Electron build",
+      "issues": [
+        496
+      ],
+      "status": "pass",
+      "data": {
+        "files": 1,
+        "matches": 2,
+        "summary": "2 results in 1 file"
+      }
+    },
+    {
+      "name": "Search backreference `(\\w)\\1`: the Search view lists the same files and match counts as the Electron build",
+      "issues": [
+        496
+      ],
+      "status": "pass",
+      "data": {
+        "files": 9,
+        "matches": 22,
+        "summary": "22 results in 9 files"
+      }
+    },
+    {
+      "name": "Search ASCII \\w and \\b (JavaScript) `\\b\\w+\\b`: the Search view lists the same files and match counts as the Electron build",
+      "issues": [
+        496
+      ],
+      "status": "pass",
+      "data": {
+        "files": 15,
+        "matches": 57,
+        "summary": "57 results in 15 files"
+      }
+    },
+    {
+      "name": "New File in the explorer creates the file on disk and shows it",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": "made-in-ide.txt"
+    },
+    {
+      "name": "Rename (F2 in the explorer menu) renames it on disk and in the explorer",
+      "issues": [
+        485
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A file written by another program appears in the explorer by itself (the core's watcher)",
+      "issues": [
+        485
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "A file deleted by another program leaves the explorer by itself",
+      "issues": [
+        485
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Delete moves the file to the trash (gone from the folder, present in the XDG trash), not a permanent delete",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": "/tmp/codexr-acceptance-tauri-ws-home-rRx1mn/data/Trash/files"
+    },
+    {
+      "name": "The folder is recorded in the recent folders the core keeps",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": [
+        "/tmp/codexr-acceptance-tauri-ws-hIPNe3/parity-lab"
+      ]
+    },
+    {
+      "name": "Shell profiles are detected on this machine",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": [
+        "bash",
+        "sh"
+      ]
+    },
+    {
+      "name": "Ctrl+` opens a terminal; typed commands run and their output is drawn",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": {
+        "shellPid": "17900",
+        "size": "14x46"
+      }
+    },
+    {
+      "name": "Maximizing the panel resizes the pty: the shell sees more rows",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": {
+        "before": "14x46",
+        "after": "47x46"
+      }
+    },
+    {
+      "name": "A second terminal is an independent shell (its own process)",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": {
+        "first": "17900",
+        "second": "17914"
+      }
+    },
+    {
+      "name": "Rust unit tests exist for fs, watcher, search, trash, recent folders and the terminal; the TypeScript parity test runs both sides' fixtures",
+      "issues": [
+        485,
+        496
+      ],
+      "status": "pass",
+      "data": {
+        "rust": {
+          "workspace.rs": 14,
+          "watcher.rs": 4,
+          "search.rs": 11,
+          "recent.rs": 5,
+          "terminal.rs": 10,
+          "ignore_rules.rs": 3,
+          "collation.rs": 2,
+          "jsregex.rs": 2,
+          "parity.rs": 5
+        },
+        "ts": "47/47"
+      }
+    },
+    {
+      "name": "Closing the IDE kills its shells (no orphaned pty processes)",
+      "issues": [
+        485
+      ],
+      "status": "pass",
+      "data": [
+        17900,
+        17914
+      ]
+    },
+    {
+      "name": "The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension's typecheck, lint and tests)",
+      "issues": [
+        485,
+        496
+      ],
+      "status": "pass",
+      "data": {
+        "run": "https://github.com/Code-XR-Project/Code-XR/actions/runs/48307009228",
+        "sha": "2ad9920ea3178a6ab7389d2f1937c0fd27cc06da",
+        "jobs": [
+          "npm test (windows-latest)",
+          "npm test (macos-latest)",
+          "npm test (ubuntu-latest)"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Windows: a deleted file lands in the Recycle Bin; a case-only rename (readme.md -> README.md) works; PowerShell/cmd profiles start, resize and die with the app",
+      "issues": [
+        485,
+        496
+      ],
+      "why": "Windows only; this run is Linux"
+    },
+    {
+      "name": "macOS: the same explorer order, search results and terminal (zsh) as on Linux",
+      "issues": [
+        485,
+        496
+      ],
+      "why": "macOS only; CI runs the parity unit tests and cargo test there"
+    },
+    {
+      "name": "Typing in a terminal feels instant and colours look right",
+      "issues": [
+        485
+      ],
+      "why": "latency and colour are judged by eye"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "explorer-order",
+      "file": "01-explorer-order.png",
+      "caption": "The explorer on the parity folder: folders first (build/ dimmed as ignored, Dir2, dir9, dir10, src), then a1/a2/a10 in natural order, é.txt right after e.txt (accent folded), debug.log dimmed and keep.log not (negated rule)",
+      "issues": [
+        496,
+        485
+      ]
+    },
+    {
+      "name": "search-lookahead",
+      "file": "02-search-lookahead.png",
+      "caption": "The Search view with the regex foo(?=bar) (look-ahead, which plain Rust regex rejects): matches in the files a JavaScript search finds, none in debug.log, build/ or src/gen/drop.js",
+      "issues": [
+        496
+      ]
+    },
+    {
+      "name": "trash-confirm",
+      "file": "03-trash-confirm.png",
+      "caption": "Delete on a file asks first, in a native dialog: \"Move renamed.txt to the trash?\" with OK and Cancel",
+      "issues": [
+        485
+      ]
+    },
+    {
+      "name": "terminal-maximized",
+      "file": "04-terminal-maximized.png",
+      "caption": "The terminal maximized: stty size reports the new, taller size",
+      "issues": [
+        485
+      ]
+    }
+  ],
+  "notes": [
+    "\\b\\w+\\b in unicode.txt (Electron build): {\"unicode.txt\":8} matches; \"café naïve straße\" splits at the accented letters as JavaScript's ASCII \\w does."
+  ]
+}
