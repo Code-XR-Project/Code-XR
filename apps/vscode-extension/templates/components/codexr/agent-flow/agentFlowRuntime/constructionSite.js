@@ -391,6 +391,63 @@
     return info.step ? spotForStep(v, info.stepIndex, memo) : startSpot(v, info.actor);
   }
 
+  /**
+   * #609: UFOs at the same place share it side by side instead of stacking.
+   * Present workers whose spots fall within CROWD_GAP of each other (on the
+   * table plane) line up side by side across the viewer's line of sight, in
+   * actor order, a saucer's width apart, at one altitude; each keeps its
+   * beam target. Returns the spots by actor.
+   */
+  var CROWD_GAP = 0.1;
+  var CROWD_TAG_STEP = 0.085;
+
+  function crowdSpots(v, workers, memo) {
+    var spots = {};
+    var free = [];
+    workers.forEach(function (info) {
+      if (!info || info.docked || !info.present) { return; }
+      var spot = workerSpot(v, info, memo);
+      spots[info.actor] = spot;
+      if (spot) { free.push(info.actor); }
+    });
+    crowdGroups(spots, free).forEach(function (group) {
+      // Across the line of sight from the viewer to this crowd, not to the table's centre.
+      spreadGroup(spots, group, viewerRight(v, spots[group[0]]));
+    });
+    return spots;
+  }
+
+  /** The actors whose spots touch, chained: a sees b, b sees c puts all three together. */
+  function crowdGroups(spots, actors) {
+    var groups = [];
+    actors.forEach(function (actor) {
+      var spot = spots[actor];
+      var home = groups.filter(function (group) {
+        return group.some(function (other) { return Math.hypot(spots[other].x - spot.x, spots[other].z - spot.z) < CROWD_GAP; });
+      });
+      var merged = [actor];
+      home.forEach(function (group) { merged = merged.concat(group); groups.splice(groups.indexOf(group), 1); });
+      groups.push(merged.sort(function (a, b) { return a - b; }));
+    });
+    return groups.filter(function (group) { return group.length > 1; });
+  }
+
+  /** In a row across the viewer's line of sight, a saucer's gap apart, round the group's centre. */
+  function spreadGroup(spots, group, right) {
+    var n = group.length;
+    var across = right || { x: 1, z: 0 };
+    var cx = group.reduce(function (sum, actor) { return sum + spots[actor].x; }, 0) / n;
+    var cz = group.reduce(function (sum, actor) { return sum + spots[actor].z; }, 0) / n;
+    // One altitude for the whole row (the highest of them): side by side, not a staircase.
+    var top = group.reduce(function (best, actor) { return spots[actor].y > spots[best].y ? actor : best; }, group[0]);
+    var cy = spots[top].y;
+    group.forEach(function (actor, k) {
+      var offset = (k - (n - 1) / 2) * CROWD_GAP;
+      var spot = spots[actor];
+      spots[actor] = { x: cx + across.x * offset, y: cy, z: cz + across.z * offset, ground: spot.ground, crowded: true, crowdRank: k, laneActor: top };
+    });
+  }
+
   /** Shows a worker parked in its bay (docked: lit, no name tag) or hides it. */
   function showDocked(v, worker, info) {
     worker.present = false;
@@ -410,6 +467,7 @@
   /** Seek: every worker straight to where the playhead puts it; trail rebuilt. */
   function placeWorkersAt(v, index, workers) {
     var memo = {};
+    var spots = crowdSpots(v, workers, memo);
     workers.forEach(function (info) {
       var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
       if (!worker) { return; }
@@ -424,7 +482,7 @@
       }
       worker.docked = false;
       worker.present = info.present;
-      var spot = workerSpot(v, info, memo);
+      var spot = spots[info.actor] || workerSpot(v, info, memo);
       if (spot) { worker.rest = spot; setWorkerPosition(worker, spot); }
       worker.group.scale.setScalar(worker.scale);
       worker.group.visible = info.present;
@@ -464,10 +522,11 @@
   function animateWorkers(v, index, workers, step, durationMs, onDone) {
     var memo = {};
     var waited = false;
+    var spots = crowdSpots(v, workers, memo);
     workers.forEach(function (info) {
       var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
       if (!worker) { return; }
-      var spot = workerSpot(v, info, memo);
+      var spot = spots[info.actor] || workerSpot(v, info, memo);
       var stepping = step && info.actor === step.actor;
       if (info.docked) {
         if (!worker.docked) {
@@ -642,7 +701,9 @@
       } else if (worker.rest && !worker.docked) {
         // A building opening as an accordion (#412) rises under a hovering
         // UFO: the UFO climbs with the sky lane so the stack never swallows it.
-        var lane = worker.rest.ground && worker.rest.ground.file >= 0 ? cruiseAltitude(v, worker.actor) : null;
+        // In a crowd (#609) it keeps the row's lane, not its own.
+        var laneOf = worker.rest.laneActor ?? worker.actor;
+        var lane = worker.rest.ground && worker.rest.ground.file >= 0 ? cruiseAltitude(v, laneOf) : null;
         if (lane !== null && Math.abs(lane - worker.rest.y) > 0.0005) {
           worker.rest = Object.assign({}, worker.rest, { y: lane });
           if (!state.motion) { setWorkerPosition(worker, worker.rest); }
@@ -672,7 +733,9 @@
       if (worker.tag?.object3D) {
         var p = worker.group.position;
         // Over the dome, still well under the legend layer.
-        worker.tag.object3D.position.set(p.x, p.y + 0.06 * worker.scale, p.z);
+        // In a crowd the name tags step up one by one, so they do not cover each other (#609).
+        var rank = worker.rest?.crowdRank || 0;
+        worker.tag.object3D.position.set(p.x, p.y + 0.06 * worker.scale + rank * CROWD_TAG_STEP, p.z);
         faceYaw(worker.tag, camera);
       }
       tickSkin(worker, dt, timeMs);

@@ -809,3 +809,27 @@ test('MCP planet card (#604): live counts, never "5 of 2", readable subtitle, le
     assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 2, z: -1 })), { x: 0, y: 1.3, z: 0 });
     assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 0.2, z: 0 })), { x: 0, y: 1, z: 0 });
 });
+
+test('UFOs at one place share it side by side, never stacked (#609)', () => {
+    const { __testing: t } = loadPure();
+    const ground = { x: 0.2, y: 0.3, z: 0.1, radius: 0.05, file: 3 };
+    const spots = {
+        0: { x: 0.2, y: 0.9, z: 0.1, ground },
+        1: { x: 0.21, y: 0.87, z: 0.1, ground },
+        2: { x: 0.24, y: 0.84, z: 0.12, ground },
+        3: { x: 0.9, y: 0.9, z: -0.4, ground: null },
+    };
+    const groups = t.crowdGroups(spots, [0, 1, 2, 3]);
+    assert.deepEqual(clone(groups), [[0, 1, 2]], 'the lone UFO far away is left alone');
+    t.spreadGroup(spots, groups[0], { x: 1, z: 0 });
+    for (const a of [0, 1, 2]) {
+        for (const b of [0, 1, 2]) {
+            if (a < b) { assert.ok(Math.hypot(spots[a].x - spots[b].x, spots[a].z - spots[b].z) >= t.CROWD_GAP - 1e-9, `${a} and ${b} apart`); }
+        }
+        assert.equal(spots[a].ground, ground, 'each keeps its beam target');
+    }
+    assert.deepEqual([spots[0].y, spots[1].y, spots[2].y], [0.9, 0.9, 0.9], 'one altitude: side by side, not stacked');
+    const pair = { 0: { x: 0, y: 1, z: 0 }, 1: { x: 0, y: 0.97, z: 0 } };
+    t.spreadGroup(pair, [0, 1], { x: 0, z: 1 });
+    assert.ok(Math.abs(pair[1].z - pair[0].z - t.CROWD_GAP) < 1e-9 && Math.abs(pair[0].x - pair[1].x) < 1e-9, 'side by side across the viewer\'s line of sight');
+});
