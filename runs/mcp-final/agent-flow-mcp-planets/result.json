@@ -1,0 +1,546 @@
+{
+  "scenario": {
+    "id": "agent-flow-mcp-planets",
+    "title": "Agent Flow: MCP servers as planets, the planet card, UFOs sharing a roof and labels that move off what covers them",
+    "issues": [
+      601,
+      604,
+      609,
+      611
+    ],
+    "layer": "agent-flow",
+    "file": "acceptance/scenarios/agent-flow/mcpPlanets.scenario.mjs"
+  },
+  "startedAt": "2026-12-09T13:50:01.477Z",
+  "durationMs": 36892,
+  "error": null,
+  "verdicts": {
+    "601": "needs-human",
+    "604": "pass",
+    "609": "pass",
+    "611": "fail"
+  },
+  "checks": [
+    {
+      "name": "The IDE chat yields one MCP server per server used, in first-seen order: the IDE's own code-xr from the start, github and claude-in-chrome at their first call",
+      "issues": [
+        601
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "name": "code-xr",
+          "since": 0,
+          "calls": 2
+        },
+        {
+          "name": "github",
+          "since": 1,
+          "calls": 2
+        },
+        {
+          "name": "claude-in-chrome",
+          "since": 6,
+          "calls": 1
+        }
+      ]
+    },
+    {
+      "name": "Every `mcp__<server>__<tool>` call becomes an MCP step on its server, by the agent that made it",
+      "issues": [
+        601
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "id": "mcp-status",
+          "kind": "mcp",
+          "server": "code-xr",
+          "actor": 0
+        },
+        {
+          "id": "mcp-issue",
+          "kind": "mcp",
+          "server": "github",
+          "actor": 0
+        },
+        {
+          "id": "web-navigate",
+          "kind": "mcp",
+          "server": "claude-in-chrome",
+          "actor": 1
+        },
+        {
+          "id": "mcp-hotspots",
+          "kind": "mcp",
+          "server": "code-xr",
+          "actor": 0
+        },
+        {
+          "id": "mcp-pr",
+          "kind": "mcp",
+          "server": "github",
+          "actor": 0
+        }
+      ]
+    },
+    {
+      "name": "At the first GitHub call: three planets (Jupiter, Saturn, Mars), each with its server name; claude-in-chrome not risen yet",
+      "issues": [
+        601
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "name": "code-xr",
+          "body": "jupiter",
+          "shown": true,
+          "linked": false,
+          "at": [
+            -0.9,
+            1.368,
+            -1.55
+          ]
+        },
+        {
+          "name": "github",
+          "body": "saturn",
+          "shown": true,
+          "linked": true,
+          "at": [
+            0,
+            1.228,
+            -1.55
+          ]
+        },
+        {
+          "name": "claude-in-chrome",
+          "body": "mars",
+          "shown": false,
+          "linked": false,
+          "at": [
+            0.9,
+            1.368,
+            -1.55
+          ]
+        }
+      ]
+    },
+    {
+      "name": "The main UFO wears the mcp skin and is linked to the GitHub planet",
+      "issues": [
+        601
+      ],
+      "status": "pass",
+      "data": {
+        "links": [
+          {
+            "actor": 0,
+            "planet": 1
+          }
+        ],
+        "skin": "mcp"
+      }
+    },
+    {
+      "name": "The sub-agent's browser call raises the claude-in-chrome planet and links the sub-agent's UFO to it",
+      "issues": [
+        601
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "actor": 1,
+          "planet": 2
+        }
+      ]
+    },
+    {
+      "name": "Seeking back before the browser call hides its planet again",
+      "issues": [
+        601
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "Playing into the PR call and seeking straight to it give the same sky (planets, links)",
+      "issues": [
+        601
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "actor": 0,
+          "planet": 1
+        }
+      ]
+    },
+    {
+      "name": "Clicking the github planet pins its card: name, \"Pinned - MCP server on Saturn - calling now\", Calls 2 of 2",
+      "issues": [
+        604
+      ],
+      "status": "pass",
+      "data": {
+        "subtitle": "Pinned - MCP server on Saturn - calling now",
+        "text": [
+          "github",
+          "Pinned - MCP server on Saturn - calling now",
+          "Calls",
+          "2 of 2",
+          "Tools used",
+          "2",
+          "Last tool",
+          "create_pull_r...",
+          "Agents",
+          "1",
+          "Loaded",
+          "step 1",
+          "Server",
+          "github"
+        ]
+      }
+    },
+    {
+      "name": "The card stands over its own planet (above its name plate), not down in the legend band in front of the other planets",
+      "issues": [
+        604
+      ],
+      "status": "pass",
+      "data": {
+        "card": [
+          0,
+          1.5550500008642674,
+          -1.55
+        ],
+        "planet": [
+          0,
+          1.2280000008642673,
+          -1.55
+        ],
+        "legendBand": 0.8780000127851963
+      }
+    },
+    {
+      "name": "With the planet card pinned and a building hovered, both cards show and neither overlaps another label on screen",
+      "issues": [
+        604,
+        611
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "id": "legend:hover",
+          "dx": 0,
+          "dy": 0,
+          "clear": true,
+          "blocked": 0,
+          "overlaps": 0
+        },
+        {
+          "id": "legend:pinned",
+          "dx": 0,
+          "dy": 0,
+          "clear": true,
+          "blocked": 0,
+          "overlaps": 0
+        }
+      ]
+    },
+    {
+      "name": "Clicking the planet again unpins its card",
+      "issues": [
+        604
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "After a live append with a third GitHub call, the card at the PR step reads \"Calls 2 of 3\" (total refreshed, never below the calls shown)",
+      "issues": [
+        604
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "label": "Calls",
+          "value": "2 of 3"
+        },
+        {
+          "label": "Tools used",
+          "value": "2"
+        },
+        {
+          "label": "Last tool",
+          "value": "create_pull_r..."
+        },
+        {
+          "label": "Agents",
+          "value": "1"
+        },
+        {
+          "label": "Loaded",
+          "value": "step 1"
+        },
+        {
+          "label": "Server",
+          "value": "github"
+        }
+      ]
+    },
+    {
+      "name": "The main agent and the sub-agent read the same file (web/src/api.ts) back to back",
+      "issues": [
+        609
+      ],
+      "status": "pass"
+    },
+    {
+      "name": "The two UFOs over web/src/api.ts sit side by side a saucer's gap apart at one altitude, not on top of each other",
+      "issues": [
+        609
+      ],
+      "status": "pass",
+      "data": {
+        "across": 0.22,
+        "altitudes": [
+          0.704,
+          0.7
+        ]
+      }
+    },
+    {
+      "name": "Their name tags alternate: one above its saucer, the other below, so they do not cover each other",
+      "issues": [
+        609
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "actor": 0,
+          "tagAbove": true
+        },
+        {
+          "actor": 1,
+          "tagAbove": false
+        }
+      ]
+    },
+    {
+      "name": "Seen close up, no UFO name tag overlaps another label on screen",
+      "issues": [
+        609,
+        611
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "id": "ufo-tag:0",
+          "dx": 0,
+          "dy": -0.6,
+          "clear": true,
+          "blocked": 0,
+          "overlaps": 0
+        },
+        {
+          "id": "ufo-tag:1",
+          "dx": 0,
+          "dy": 0,
+          "clear": true,
+          "blocked": 0,
+          "overlaps": 0
+        }
+      ]
+    },
+    {
+      "name": "Seen from the overview, the two tags and the step label do not overlap on screen either",
+      "issues": [
+        611
+      ],
+      "status": "fail",
+      "detail": "[{\"id\":\"step-label\",\"dx\":0,\"dy\":0,\"clear\":true,\"blocked\":0,\"overlaps\":0},{\"id\":\"ufo-tag:0\",\"dx\":0,\"dy\":-0.6,\"clear\":false,\"blocked\":0,\"overlaps\":1},{\"id\":\"ufo-tag:1\",\"dx\":0.6,\"dy\":0,\"clear\":true,\"blocked\":0,\"overlaps\":0}]"
+    },
+    {
+      "name": "While the main agent edits reports.py (accordion open) and the sub-agent reads it, the two UFOs stay side by side, a saucer's gap apart, at one altitude (within 1 cm) above the opened stack",
+      "issues": [
+        609
+      ],
+      "status": "pass",
+      "data": {
+        "accordionTop": 0.678,
+        "altitudes": [
+          0.807,
+          0.805
+        ]
+      }
+    },
+    {
+      "name": "The planet name plates are registered with the shared label placer and sit at home when nothing covers them",
+      "issues": [
+        611
+      ],
+      "status": "pass",
+      "data": {
+        "id": "planet-plate:1",
+        "dx": 0,
+        "dy": 0,
+        "clear": true,
+        "blocked": 0,
+        "overlaps": 0
+      }
+    },
+    {
+      "name": "Put something between the eye and the github plate: the plate moves to a nearby spot where it is fully visible",
+      "issues": [
+        611
+      ],
+      "status": "pass",
+      "data": {
+        "id": "planet-plate:1",
+        "dx": 0,
+        "dy": 1.2,
+        "clear": true,
+        "blocked": 0,
+        "overlaps": 0
+      }
+    },
+    {
+      "name": "Take it away: the plate goes back home",
+      "issues": [
+        611
+      ],
+      "status": "pass",
+      "data": {
+        "id": "planet-plate:1",
+        "dx": 0,
+        "dy": 0,
+        "clear": true,
+        "blocked": 0,
+        "overlaps": 0
+      }
+    },
+    {
+      "name": "Across the scene, no registered label overlaps another on screen",
+      "issues": [
+        611
+      ],
+      "status": "fail",
+      "detail": "[{\"id\":\"ufo-tag:0\",\"dx\":0,\"dy\":-0.6,\"clear\":false,\"blocked\":0,\"overlaps\":1}]"
+    },
+    {
+      "name": "No errors in the page while the planets, links and labels run",
+      "issues": [
+        601,
+        604,
+        609,
+        611
+      ],
+      "status": "pass"
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The eight planet models (no Earth, plus the Moon) look right",
+      "issues": [
+        601
+      ],
+      "why": "the issue asks for Adrián's review of the models: taste"
+    },
+    {
+      "name": "A real Claude Code session in the VS Code extension (transcript source) shows the planets the same way",
+      "issues": [
+        601
+      ],
+      "why": "this run drives the IDE's ACP feed; the transcript path is covered by unit tests only"
+    },
+    {
+      "name": "No visible frame drop on Quest while labels are checked and eased",
+      "issues": [
+        611
+      ],
+      "why": "needs a headset; software GL here runs at a few frames a second"
+    },
+    {
+      "name": "Moves are eased, no jitter while the camera moves",
+      "issues": [
+        611
+      ],
+      "why": "motion is judged by eye"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "planets-overview",
+      "file": "01-planets-overview.png",
+      "caption": "Overview: the code-xr and github planets above the city, the main UFO linked to github",
+      "issues": [
+        601
+      ]
+    },
+    {
+      "name": "main-calls-github",
+      "file": "02-main-calls-github.png",
+      "caption": "The main UFO in its magenta mcp skin linked to the github planet (Saturn)",
+      "issues": [
+        601
+      ]
+    },
+    {
+      "name": "subagent-calls-chrome",
+      "file": "03-subagent-calls-chrome.png",
+      "caption": "The sub-agent linked to the claude-in-chrome planet (Mars)",
+      "issues": [
+        601
+      ]
+    },
+    {
+      "name": "planet-card",
+      "file": "04-planet-card.png",
+      "caption": "The github planet's card pinned over its name plate",
+      "issues": [
+        604
+      ]
+    },
+    {
+      "name": "planet-card-and-hover",
+      "file": "05-planet-card-and-hover.png",
+      "caption": "Planet card pinned and a building card on hover: side by side, not on top of each other",
+      "issues": [
+        604
+      ]
+    },
+    {
+      "name": "ufos-side-by-side",
+      "file": "06-ufos-side-by-side.png",
+      "caption": "Main UFO and sub-agent over web/src/api.ts: side by side, tags above and below",
+      "issues": [
+        609
+      ]
+    },
+    {
+      "name": "ufos-overview",
+      "file": "07-ufos-overview.png",
+      "caption": "The same moment from the overview",
+      "issues": [
+        609,
+        611
+      ]
+    },
+    {
+      "name": "ufos-over-accordion",
+      "file": "08-ufos-over-accordion.png",
+      "caption": "Both UFOs side by side above reports.py opened as an accordion",
+      "issues": [
+        609
+      ]
+    },
+    {
+      "name": "plate-moved",
+      "file": "09-plate-moved.png",
+      "caption": "A magenta wall in front of the github name plate: the plate moved beside it",
+      "issues": [
+        611
+      ]
+    }
+  ],
+  "notes": []
+}
