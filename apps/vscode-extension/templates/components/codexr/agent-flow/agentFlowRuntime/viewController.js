@@ -58,6 +58,8 @@
     updateUnreadHalos(v, []);
     clearTimelineGraphics(v);
     v.unbindLegendClicks?.();
+    v.placer?.dispose();
+    v.placer = null;
     v.pin = null;
     var legendParts = legendNodes(v);
     v.city?.dispose();
@@ -318,5 +320,7 @@
     }
     faceLegends(v, camera);
     followViewer(v);
+    // Last: every label has its home for this frame; the placer keeps them readable (#611).
+    guardTick(v, 'labels', function () { v.placer?.tick(time || 0, dt); });
     pollHover(v, time || 0);
   }

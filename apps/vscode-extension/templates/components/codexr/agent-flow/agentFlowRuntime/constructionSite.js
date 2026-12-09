@@ -314,6 +314,7 @@
       v.group.remove(worker.group);
       releaseObject(v, worker.group);
       if (worker.beam) { v.group.remove(worker.beam.group); releaseObject(v, worker.beam.group); }
+      forgetLabel(v, 'ufo-tag:' + worker.actor);
       worker.tag?.parentNode?.removeChild?.(worker.tag);
     });
     v.workers = [];
@@ -773,7 +774,10 @@
             if (slot.below) { tagY = p.y - 0.06 * worker.scale; }
           }
         }
-        worker.tag.object3D.position.set(tagX, tagY, tagZ);
+        // Its home; the placer (#611) nudges it aside when a roof, a saucer or a card covers it.
+        placeLabel(v, 'ufo-tag:' + worker.actor, worker.tag, {
+          width: worker.tagWidth || 0.3, height: 0.046 * 1.9, priority: LABEL_PRIORITY.ufoTag, allowBelow: true, candidates: 'near'
+        }, { x: tagX, y: tagY, z: tagZ });
         faceYaw(worker.tag, camera);
       }
       tickSkin(worker, dt, timeMs);

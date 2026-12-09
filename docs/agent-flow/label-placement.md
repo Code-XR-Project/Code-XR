@@ -1,0 +1,45 @@
+# Readable labels: the shared label placer (#611)
+
+Adrián (2026-12-09): a name tag under a UFO could graze a building, and every label had its own hand-made rule to avoid others. He asked for one general system that any legend, tooltip, name tag or card can use: detect whether the text is covered, from the viewer's point of view, by another label or by the scene, and if so move it by itself to a nearby spot where it reads fully, without covering another label.
+
+## Where it lives
+
+`CodeXRCommonRuntime.createLabelPlacer(options)` in `apps/vscode-extension/templates/components/common/codexrCommonRuntime.js`. The common runtime is loaded by every XR scene in both hosts (VS Code extension and Code-XR IDE), so any analysis can use it with no host code. The pure geometry (`solveLabelPlacements`) takes plain `{x, y, z}` and is unit tested without three.js (`test/analysis/labelPlacement.test.cjs`).
+
+## Contract
+
+```js
+const placer = CodeXRCommonRuntime.createLabelPlacer({
+  camera: () => sceneEl.camera,        // default: the a-scene camera
+  occluders: () => [root.object3D],    // what can cover a label (labels themselves are skipped)
+  intervalMs: 150, maxRays: 320, easeMs: 180,
+});
+placer.add('my-label', { el, width, height, pivot: { x: 0.5, y: 0 }, priority: 10,
+  allowBelow: false, candidates: null /* or 'near' or [[dx, dy], ...] */, onPlace: (at) => redrawLeader(at) });
+placer.setHome('my-label', { x, y, z });   // every time your layout moves it, instead of setting position
+placer.tick(timeMs, dtMs);                 // every frame
+placer.remove('my-label'); placer.dispose();
+```
+
+Sizes and home are in the label's parent coordinates. `pivot` says where the entity's origin sits in its rectangle (0.5/0.5 centre, 0.5/0 bottom middle).
+
+## How it decides
+
+Every `intervalMs` (or at once when a label is added or jumps more than 5 cm), in priority order (lower first):
+
+1. The label is seen as a rectangle facing the viewer by yaw, projected (depth-divided) onto the viewer's frame.
+2. Its spot is **taken** when that rectangle overlaps the rectangle of a label already placed (with a small angular margin), whatever their depths: two cards that line up from the eye cover each other.
+3. Its spot is **covered** when a ray from the eye to one of 7 sample points (centre, inset corners, side middles) hits scene geometry first. Ignored: hidden objects, lines, points, sprites, `colorWrite: false` pick shells, materials under 0.35 opacity (see-through ghosts) and additive glows, beams and halos (light, not matter), plus anything flagged `userData.codexrLabelIgnore`.
+4. Home clear: home. Else the spot it already holds, if clear (no jitter). Else the first clear candidate, nearest first: up, sideways, further up, a wider ring for big covers; below only with `allowBelow`. `candidates: 'near'` keeps a name tag next to what it names. Nothing clear (or the ray budget ran out): it stays where it is.
+5. The move is eased (about 180 ms); `onPlace` lets the caller redraw what hangs off it (leaders).
+
+Cost: the centre ray goes first and the first covered sample settles a spot, so a blocked candidate costs one or two rays, an overlapped one none. A check is capped at `maxRays`; the hot path between checks is three additions per label.
+
+## Agent Flow adoption
+
+`labelPlacer(v)` / `placeLabel(v, id, el, spec, home)` in `sceneOverlays.js`; occluders = the whole mode root (city, UFOs, planets, airfield). Priorities (`LABEL_PRIORITY`): pinned legend 10, hover legend 11, step label 12, UFO name tags 20 (near candidates, may go below), planet plates 30. The existing layouts still give the homes (legend band and sideways packing, crowd tags alternating above and below, planet card over its plate); the placer only moves a label when it is actually covered. Leaders follow the card through `onPlace`.
+
+## Tests
+
+- `test/analysis/labelPlacement.test.cjs`: clear home, covered home, below only when allowed, priority between labels, depth-independent overlap, hysteresis and return home, ray budget, behind the viewer, the three.js adapter on a stand-in (easing, `onPlace`, transparent covers, hidden labels).
+- `test/runners/run-agent-flow-harness.cjs` (MCP section): a wall put between the eye and a planet plate moves the plate to a clear spot (`27-label-placement-moved`), and it returns home when the wall goes.
