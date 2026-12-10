@@ -116,6 +116,19 @@ test('the risky-edit card and the controller line', () => {
     assert.equal(t.forecastPanelLine(null, null), '', 'no forecast on the server: no line');
 });
 
+test('v2 reasons get short names and readable values', () => {
+    const { data, timeline, forecast } = prepared();
+    const index = timeline.steps.findIndex((step) => step.seq === 15);
+    const risk = t.riskyEditAt(timeline, index, forecast);
+    risk.entry.reasons = [
+        { feature: 'fixDensity', label: 'share of its commits that were bug fixes', value: 0.42 },
+        { feature: 'churnTrend', label: 'churn trend', value: 1.234 },
+        { feature: 'isTest', label: 'is a test file', value: 0 },
+    ];
+    const rows = clone(t.riskCardModel(data.files, risk, null).rows.slice(4));
+    assert.deepEqual(rows, [{ label: 'Fix share', value: '42%' }, { label: 'Churn trend', value: '1.2' }, { label: 'Test file', value: 'no' }]);
+});
+
 test('the clouds fly in their own band, between the UFO lane and the legends', () => {
     assert.ok(t.SKY.cloudLift > t.SKY.ufoLift && t.SKY.cloudLift < t.SKY.legendLift);
     // The tallest puff (a storm's biggest, squashed) stays inside the band.
