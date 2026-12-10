@@ -31,6 +31,7 @@ import { contributions, fitLogistic, predictLogistic, sigmoid, type LogisticMode
 import { fitStumps, predictStumps, stumpBaseLogit, stumpContributions, type StumpOptions } from './forecastStumps';
 import { areaUnderCurve, precisionAtK, rankItems, recallAtK, type ScoredItem } from './forecastMetrics';
 import { buildForecastKnowledge, type KnowledgeOptions } from './forecastKnowledge';
+import { buildHealthTimeline } from './forecastHealth';
 
 /** The windows the forecast needs: two to train the back-test on, one to check it, the present. */
 export const MIN_FORECAST_WINDOWS = 4;
@@ -432,7 +433,8 @@ export function buildForecastDataset(input: ForecastBuildInput): ForecastDataset
         models: { change: change.summary, fix: fix.summary },
         files,
         top: { change: byRank('rankChange'), fix: byRank('rankFix') },
-        ...(knowledge ? { knowledge: knowledge.knowledge } : {}),
+        // The health timeline (#654) replays the same mining window by window, with the fix model chosen above.
+        ...(knowledge ? { knowledge: knowledge.knowledge, health: buildHealthTimeline({ commits: input.commits, mining, present, knowledge: input.knowledge || undefined, fixLearner: productLearners(input).find((entry) => entry.id === fix.summary.model)?.learner, weather: weatherFor }) } : {}),
     };
 }
 
