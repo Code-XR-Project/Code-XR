@@ -56,8 +56,8 @@ Which analysis covers a file: the same pick as the agents' state file (live fold
 | `src/core/agent-context/sessionStatePicker.ts` | `pickAnalysisForFile`. |
 | `src/features/ai-agents/services/riskLens.ts` | The VS Code `CodeLensProvider`, cache, watchers, setting. |
 | `src/features/ai-agents/commands/riskLensCommands.ts` | The quick pick and the three commands. |
-| `src/core/server/analysis/sceneReveal.ts`, `httpServer.ts` | `reveal-in-scene` carries an optional `mode: 'forecast'`. |
-| `templates/.../analysisTableRuntime/sceneReveal.js`, `forecastRuntime/modeLifecycle.js` | The scene hands a forecast reveal to `CodeXRForecastRuntime.reveal(path)`, which switches mode or refocuses. An older scene without it marks the file as before. |
+| `src/core/server/analysis/sceneReveal.ts`, `httpServer.ts` | `reveal-in-scene` carries an optional `mode`: `'forecast'` here; `'dependency-graph'` and `'evolution'` for the project briefing's cycle items and history events (#646). |
+| `templates/.../analysisTableRuntime/sceneReveal.js`, `forecastRuntime/modeLifecycle.js` | The scene hands a forecast reveal to `CodeXRForecastRuntime.reveal(path)`, which switches mode or refocuses. An older scene without it marks the file as before. `'dependency-graph'` switches through `CodeXRAnalysisModeRuntime.selectModeOption` (as a selector click) and marks the file's node once the graph draws it (polled every 250 ms, about 15 s at most; a newer reveal cancels the wait); `'evolution'` opens the project evolution (no per-file mark). A mode that cannot open (missing, disabled) falls back to marking the file in the analysis on show. Tests: `test/analysis/sceneReveal.test.cjs`, `test/servers/sceneReveal.test.cjs`. |
 
 ## The IDE (Monaco, branch `ide`)
 

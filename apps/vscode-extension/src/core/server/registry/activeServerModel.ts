@@ -73,9 +73,10 @@ export interface ActiveServerRuntime {
     createAuthenticatedBrowserUrl(baseUrl: string): string;
     /**
      * #178: asks the scene to reveal a file of its analysed folder; false when the file is not in it.
-     * #637: `mode: 'forecast'` switches the scene to the Code Forecast first and focuses the file there.
+     * #637: `mode: 'forecast'` switches the scene to the Code Forecast first and focuses the file there;
+     * #646: `'dependency-graph'` and `'evolution'` switch to those analyses first.
      */
-    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' }): boolean;
+    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution'; readonly fly?: boolean }): boolean;
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
     highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;
     /** #339: drills the scene's table into a file or folder; false when this server cannot reach it. */
