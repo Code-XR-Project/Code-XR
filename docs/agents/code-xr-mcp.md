@@ -108,6 +108,10 @@ paths.
 In Copilot Chat: open agent mode, the tools picker lists "Code-XR" under MCP
 servers (VS Code asks to trust it the first time it starts).
 
+### In the editor: the risk lens (#637)
+
+The same `get_file_risk` briefing is shown to the person on line 1 of every analysed file, as a CodeLens (forecast weather, cycle / hub, unusual history, with "Show in XR" and "Ask agent about this risk"). Details: [../editor/risk-lens.md](../editor/risk-lens.md).
+
 ## Running it by hand / other clients
 
 ```
