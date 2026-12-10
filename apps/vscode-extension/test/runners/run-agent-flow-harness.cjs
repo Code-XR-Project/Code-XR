@@ -475,6 +475,16 @@ async function runScenario(browser, port) {
     await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file === i, hover.index, 10000);
     let legend = await legendState('hover');
     assert.ok(legend.floor >= 0, 'the pointer is on a floor');
+    // The mouse hovered through the raycast budget (#621): gated checks and
+    // the instanced filter. (Skips are not asserted: under SwiftShader a frame
+    // takes longer than the idle interval, so every frame may check.)
+    const mouseBudget = await page.evaluate(() => ({
+        stats: window.CodeXRRaycastBudget?.stats?.() || [],
+        filter: !!window.AFRAME.THREE.InstancedMesh.prototype.codexrRaycastFilter,
+    }));
+    const mouseGate = mouseBudget.stats.find((entry) => entry.id === 'mouseCursor');
+    assert.ok(mouseBudget.filter && mouseGate && mouseGate.checks > 0,
+        `mouse hover goes through the raycast budget: ${JSON.stringify(mouseBudget)}`);
     assert.ok(legend.visible && legend.floorCard && legend.leader, 'hover card, floor card and leader shown');
     // Side by side, not stacked: building on the left, floor on the right, bottoms level.
     assert.ok(legend.cards.floor.x > legend.cards.building.x + 1, 'the floor card stands to the right of the building card');
