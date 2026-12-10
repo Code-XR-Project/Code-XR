@@ -105,6 +105,11 @@
         });
       }
     });
+    // A two-way pair (a -> b and b -> a) is drawn as two parallel lanes, so
+    // the loop reads as a loop instead of one line with pulses both ways.
+    model.cycleEdges.forEach(function (edge) {
+      edge.paired = !!seen['cycleEdges|' + edge.target + '|' + edge.source];
+    });
     model.cycleEdges = model.cycleEdges.slice(0, limits.cycleEdges);
     model.sdpEdges = model.sdpEdges.slice(0, limits.sdpEdges);
     model.rings = model.rings.slice(0, limits.rings);
@@ -138,7 +143,9 @@
   }
 
   function smellRowLabel(smell) {
-    return (SMELL_KIND_TAGS[smell.kind] || 'SMELL') + '  ' + truncateText(smell.title, 40);
+    // The tag already names the kind: drop the title's own "Hub: " prefix.
+    var title = String(smell.title || '').replace(/^(Hub|Unstable dependency): /, '');
+    return (SMELL_KIND_TAGS[smell.kind] || 'SMELL') + '   ' + truncateText(title, 44);
   }
 
   function setSmellsEnabled(enabled) {
@@ -264,7 +271,8 @@
       to: new THREE.Vector3(),
       direction: new THREE.Vector3(),
       up: new THREE.Vector3(0, 1, 0),
-      flat: new THREE.Euler(Math.PI / 2, 0, 0)
+      flat: new THREE.Euler(Math.PI / 2, 0, 0),
+      side: new THREE.Vector3()
     } : null;
     var overlay = {
       model: null,
@@ -349,6 +357,12 @@
         var length = Math.max(0.001, temp.direction.length());
         temp.direction.multiplyScalar(1 / length);
         object.position.copy(temp.from).add(temp.to).multiplyScalar(0.5);
+        if (edge.paired) {
+          // direction x up flips with the direction: each lane takes its own side.
+          temp.side.crossVectors(temp.direction, temp.up);
+          if (temp.side.lengthSq() < 1e-6) { temp.side.set(1, 0, 0); }
+          object.position.addScaledVector(temp.side.normalize(), 0.035);
+        }
         object.quaternion.setFromUnitVectors(temp.up, temp.direction);
         object.scale.set(width, length, width);
       }
@@ -377,8 +391,8 @@
       if (!record || !nodePosition(ring.nodeId, temp.from)) {
         object.scale.set(0, 0, 0);
       } else {
-        var base = Math.max(0.08, Number(record.radius || 0.1)) * (ring.kind === 'hub' ? 1.75 : 1.4);
-        var radius = ring.kind === 'hub' ? Math.min(0.55, base + 0.03 * Math.sqrt(ring.weight)) : base;
+        var base = Math.max(0.08, Number(record.radius || 0.1)) * (ring.kind === 'hub' ? 1.45 : 1.2);
+        var radius = ring.kind === 'hub' ? Math.min(0.42, base + 0.012 * Math.sqrt(ring.weight)) : base;
         object.position.copy(temp.from);
         if (ring.kind === 'cycle') { object.position.y -= 0.02; }
         object.quaternion.setFromEuler(temp.flat);
@@ -392,11 +406,11 @@
       var model = overlay.model;
       if (!model || !temp) { return; }
       model.cycleEdges.forEach(function (edge, index) {
-        writeEdge(overlay.cycle, index, edge, 0.014);
+        writeEdge(overlay.cycle, index, edge, 0.018);
         writeEdge(overlay.glow, index, edge, 0.04);
       });
       model.sdpEdges.forEach(function (edge, index) {
-        writeEdge(overlay.sdp, index, edge, 0.012);
+        writeEdge(overlay.sdp, index, edge, 0.018);
         writeArrow(index, edge);
       });
       model.rings.forEach(function (ring, index) { writeRing(index, ring); });

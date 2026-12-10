@@ -14,10 +14,10 @@
    "external": false,
    "metrics": {
     "totalLines": 58,
-    "degree": 0,
+    "degree": 3,
     "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "fanOut": 3,
+    "relationCount": 3,
     "cycleSize": 0
    }
   },
@@ -30,10 +30,10 @@
    "external": false,
    "metrics": {
     "totalLines": 79,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 6,
+    "fanIn": 4,
+    "fanOut": 2,
+    "relationCount": 6,
     "cycleSize": 0
    }
   },
@@ -46,10 +46,10 @@
    "external": false,
    "metrics": {
     "totalLines": 79,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 4,
+    "fanIn": 2,
+    "fanOut": 3,
+    "relationCount": 5,
     "cycleSize": 0
    }
   },
@@ -62,10 +62,10 @@
    "external": false,
    "metrics": {
     "totalLines": 82,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 2,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
     "cycleSize": 0
    }
   },
@@ -78,10 +78,10 @@
    "external": false,
    "metrics": {
     "totalLines": 73,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 5,
+    "fanIn": 3,
+    "fanOut": 3,
+    "relationCount": 6,
     "cycleSize": 0
    }
   },
@@ -94,10 +94,10 @@
    "external": false,
    "metrics": {
     "totalLines": 70,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 4,
+    "fanIn": 1,
+    "fanOut": 4,
+    "relationCount": 5,
     "cycleSize": 0
    }
   },
@@ -110,10 +110,10 @@
    "external": false,
    "metrics": {
     "totalLines": 73,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 3,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
     "cycleSize": 0
    }
   },
@@ -126,10 +126,10 @@
    "external": false,
    "metrics": {
     "totalLines": 79,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 5,
+    "fanIn": 2,
+    "fanOut": 3,
+    "relationCount": 5,
     "cycleSize": 0
    }
   },
@@ -142,10 +142,10 @@
    "external": false,
    "metrics": {
     "totalLines": 79,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 3,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
     "cycleSize": 0
    }
   },
@@ -158,10 +158,10 @@
    "external": false,
    "metrics": {
     "totalLines": 73,
-    "degree": 0,
-    "fanIn": 0,
+    "degree": 12,
+    "fanIn": 12,
     "fanOut": 0,
-    "relationCount": 0,
+    "relationCount": 12,
     "cycleSize": 0
    }
   },
@@ -174,10 +174,10 @@
    "external": false,
    "metrics": {
     "totalLines": 82,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 6,
+    "fanIn": 1,
+    "fanOut": 5,
+    "relationCount": 6,
     "cycleSize": 0
    }
   },
@@ -190,10 +190,10 @@
    "external": false,
    "metrics": {
     "totalLines": 79,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 3,
+    "fanIn": 2,
+    "fanOut": 1,
+    "relationCount": 3,
     "cycleSize": 0
    }
   },
@@ -206,10 +206,10 @@
    "external": false,
    "metrics": {
     "totalLines": 76,
-    "degree": 0,
-    "fanIn": 0,
+    "degree": 2,
+    "fanIn": 2,
     "fanOut": 0,
-    "relationCount": 0,
+    "relationCount": 2,
     "cycleSize": 0
    }
   },
@@ -222,10 +222,10 @@
    "external": false,
    "metrics": {
     "totalLines": 79,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 2,
+    "fanIn": 1,
+    "fanOut": 1,
+    "relationCount": 2,
     "cycleSize": 0
    }
   },
@@ -238,10 +238,10 @@
    "external": false,
    "metrics": {
     "totalLines": 91,
-    "degree": 0,
-    "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "degree": 3,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
     "cycleSize": 0
    }
   },
@@ -254,10 +254,10 @@
    "external": false,
    "metrics": {
     "totalLines": 91,
-    "degree": 0,
+    "degree": 2,
     "fanIn": 0,
-    "fanOut": 0,
-    "relationCount": 0,
+    "fanOut": 2,
+    "relationCount": 2,
     "cycleSize": 0
    }
   },
@@ -268,10 +268,10 @@
    "language": "JavaScript",
    "external": true,
    "metrics": {
-    "degree": 0,
-    "fanIn": 0,
+    "degree": 1,
+    "fanIn": 1,
     "fanOut": 0,
-    "relationCount": 0,
+    "relationCount": 1,
     "cycleSize": 0
    }
   }
