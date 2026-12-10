@@ -160,6 +160,8 @@ built-in agent read the same core as the extension:
 - The built-in agent's tools come from `ANALYSIS_QUERIES`, so it offers
   `get_file_risk`, `get_forecast`, `get_architecture_smells` and
   `get_evolution_anomalies` too (`READ_TOOLS` in `agentProfiles.ts`).
+  `get_knowledge` (#640) arrived the same way, with no IDE change: stored
+  profiles are offered it once by the same migration.
   Profiles saved before #641 list the six older tools explicitly; on first
   read they are given the four new ones once (`withNewAnalysisTools`, the
   offered set is remembered under `agents.profiles.analysisTools`, so a tool
