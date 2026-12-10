@@ -4,6 +4,7 @@ import * as crypto from 'crypto';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { ExecutePython } from '../analysis/python/executePython';
 import { DependencyGraphDataset, DependencyRefreshRequest } from './dependencyGraphModels';
+import { computeArchitectureSmells } from './architectureSmells';
 import { JobRunner } from '../analysis/launch/jobRunner';
 import { runWithLaunchSignal } from '../analysis/launch/launchControl';
 import { hostPathsFromContext, privateStorageRoot, type ExtensionContextPaths } from '../host/hostPaths';
@@ -227,6 +228,10 @@ export class DependencyGraphService {
             sourceRevision: refreshRequest.sourceRevision,
             generatedAt: new Date().toISOString(),
         };
+        // One source of truth for the scene, exports and the IDE (#624).
+        if (dataset.targetType === 'directory') {
+            dataset.architectureSmells = computeArchitectureSmells(dataset);
+        }
         this.generated = true;
         const outputDirectory = path.join(this.staticRoot, 'dependencies');
         await fs.promises.mkdir(outputDirectory, { recursive: true });
