@@ -183,11 +183,17 @@ export interface FileRiskInputs {
     readonly functions: FunctionsSnapshot | null;
 }
 
-interface Finding {
+/** What a finding is about: the editor's risk lens (#637) names each kind in a word. */
+export type RiskFindingKind = 'forecast' | 'cycle' | 'hub' | 'sdp' | 'complexity' | 'maintainability' | 'size' | 'anomaly';
+
+export interface RiskFinding {
+    readonly kind: RiskFindingKind;
     readonly weight: number;
     readonly why: string;
     readonly advice?: string;
 }
+
+type Finding = RiskFinding;
 
 function complexityFinding(record: FileMetrics): Finding | null {
     const maxComplexity = numeric(record, 'maxComplexity') ?? 0;
@@ -195,10 +201,10 @@ function complexityFinding(record: FileMetrics): Finding | null {
     const high = numeric(record, 'highComplexityFunctions') ?? 0;
     if (maxComplexity >= 20 || critical > 0) {
         const detail = critical ? ` (${critical} critical, ${high} high-complexity functions)` : '';
-        return { weight: 2, why: `its most complex function has cyclomatic complexity ${maxComplexity}${detail}`, advice: 'Keep the edit local and small inside the complex functions; add a test for each branch you touch.' };
+        return { kind: 'complexity', weight: 2, why: `its most complex function has cyclomatic complexity ${maxComplexity}${detail}`, advice: 'Keep the edit local and small inside the complex functions; add a test for each branch you touch.' };
     }
     if (maxComplexity >= 10 || high > 0) {
-        return { weight: 1, why: `it has complex functions (max cyclomatic complexity ${maxComplexity}${high ? `, ${high} high-complexity` : ''})` };
+        return { kind: 'complexity', weight: 1, why: `it has complex functions (max cyclomatic complexity ${maxComplexity}${high ? `, ${high} high-complexity` : ''})` };
     }
     return null;
 }
@@ -211,8 +217,8 @@ function metricFindings(record: FileMetrics | undefined): Finding[] {
     const lines = numeric(record, 'totalLines') ?? 0;
     return [
         complexityFinding(record),
-        maintainability < 50 ? { weight: 1, why: `its maintainability index is low (${maintainability} of 100)` } : null,
-        lines > 600 ? { weight: 1, why: `it is large (${lines} lines)` } : null,
+        maintainability < 50 ? { kind: 'maintainability', weight: 1, why: `its maintainability index is low (${maintainability} of 100)` } : null,
+        lines > 600 ? { kind: 'size', weight: 1, why: `it is large (${lines} lines)` } : null,
     ].filter((finding): finding is Finding => finding !== null);
 }
 
@@ -228,9 +234,9 @@ function forecastFindings(dataset: ForecastDataset | null, file: ForecastFile | 
         return reasons ? `, driven by ${reasons}` : '';
     };
     const byWeather: Partial<Record<ForecastFile['weather'], () => Finding>> = {
-        storm: () => ({ weight: weakFix ? 2 : 3, why: `Code Forecast storm: ${percent(file.pFix)} chance of needing a bug fix in the next window (rank ${file.rankFix} of ${total})${driven('fix')}${weakFix ? ' (the bug-fix model is weak on this history, so this weighs less)' : ''}`, advice: 'This file attracts bug fixes: run its tests before and after the edit, and check the recent fix commits (git log) for the failure modes it already had.' }),
-        rain: () => ({ weight: 2, why: `Code Forecast rain: ${percent(file.pChange)} chance of changing again soon (rank ${file.rankChange} of ${total})${driven('change')}`, advice: 'It is a busy file: expect concurrent edits and keep the diff focused to avoid merge conflicts.' }),
-        cloud: () => ({ weight: 1, why: `Code Forecast cloud: above-average change probability (${percent(file.pChange)})` }),
+        storm: () => ({ kind: 'forecast', weight: weakFix ? 2 : 3, why: `Code Forecast storm: ${percent(file.pFix)} chance of needing a bug fix in the next window (rank ${file.rankFix} of ${total})${driven('fix')}${weakFix ? ' (the bug-fix model is weak on this history, so this weighs less)' : ''}`, advice: 'This file attracts bug fixes: run its tests before and after the edit, and check the recent fix commits (git log) for the failure modes it already had.' }),
+        rain: () => ({ kind: 'forecast', weight: 2, why: `Code Forecast rain: ${percent(file.pChange)} chance of changing again soon (rank ${file.rankChange} of ${total})${driven('change')}`, advice: 'It is a busy file: expect concurrent edits and keep the diff focused to avoid merge conflicts.' }),
+        cloud: () => ({ kind: 'forecast', weight: 1, why: `Code Forecast cloud: above-average change probability (${percent(file.pChange)})` }),
     };
     const finding = byWeather[file.weather];
     return finding ? [finding()] : [];
@@ -247,7 +253,7 @@ function cycleFinding(graph: DependencyGraph, smells: readonly ArchitectureSmell
         return null;
     }
     const loop = cycle.loop && cycle.loop.length > 0 ? `: ${loopText(graph, cycle.loop)}` : '';
-    return { weight: cycle.severity === 'high' ? 3 : 2, why: `it is inside a dependency cycle of ${cycle.nodeIds.length} modules (${cycle.severity})${loop}`, advice: 'Do not add imports between the modules of the cycle; prefer breaking it (move the shared type out, or invert one dependency).' };
+    return { kind: 'cycle', weight: cycle.severity === 'high' ? 3 : 2, why: `it is inside a dependency cycle of ${cycle.nodeIds.length} modules (${cycle.severity})${loop}`, advice: 'Do not add imports between the modules of the cycle; prefer breaking it (move the shared type out, or invert one dependency).' };
 }
 
 function hubFinding(node: GraphNode, smells: readonly ArchitectureSmell[], relative: string): Finding | null {
@@ -256,7 +262,7 @@ function hubFinding(node: GraphNode, smells: readonly ArchitectureSmell[], relat
     if (!hub && fanIn < 10) {
         return null;
     }
-    return { weight: 2, why: `${fanIn} modules depend on it${hub ? ' (an architecture hub)' : ''}, so a change ripples`, advice: `Keep its exported API stable, or update every dependent: list them with get_dependencies path="${relative}".` };
+    return { kind: 'hub', weight: 2, why: `${fanIn} modules depend on it${hub ? ' (an architecture hub)' : ''}, so a change ripples`, advice: `Keep its exported API stable, or update every dependent: list them with get_dependencies path="${relative}".` };
 }
 
 function sdpFinding(graph: DependencyGraph, node: GraphNode, smells: readonly ArchitectureSmell[]): Finding | null {
@@ -265,7 +271,7 @@ function sdpFinding(graph: DependencyGraph, node: GraphNode, smells: readonly Ar
         return null;
     }
     const others = sdp.map((smell) => smell.nodeIds.filter((id) => id !== node.id).map((id) => nodePath(graph, id)).join(', ')).filter(Boolean);
-    return { weight: 1, why: `it is part of ${sdp.length} Stable Dependencies Principle violation${sdp.length > 1 ? 's' : ''} (with ${others.slice(0, 3).join('; ')})`, advice: 'Avoid deepening dependencies from stable modules onto less stable ones.' };
+    return { kind: 'sdp', weight: 1, why: `it is part of ${sdp.length} Stable Dependencies Principle violation${sdp.length > 1 ? 's' : ''} (with ${others.slice(0, 3).join('; ')})`, advice: 'Avoid deepening dependencies from stable modules onto less stable ones.' };
 }
 
 function smellFindings(graph: DependencyGraph, node: GraphNode, relative: string): Finding[] {
@@ -294,13 +300,16 @@ function anomalyFindings(movie: EvolutionMovie | null, records: readonly FileMet
     const strongest = hits.slice().sort((a, b) => b.severity - a.severity)[0];
     const when = frameWhen(movie.frames[strongest.frameIndex]);
     return [{
+        kind: 'anomaly',
         weight: hits.some((anomaly) => anomaly.level !== 'notable') ? 2 : 1,
         why: `it took part in ${hits.length} unusual history event${hits.length > 1 ? 's' : ''} (strongest: ${strongest.kind} at ${when}, ${strongest.explanation})`,
         advice: 'Recent bursts of churn or complexity are where regressions hide: read the commit around that snapshot before changing the same code.',
     }];
 }
 
-function riskLevel(score: number): string {
+export type RiskLevel = 'HIGH' | 'MEDIUM' | 'LOW';
+
+function riskLevel(score: number): RiskLevel {
     return score >= 6 ? 'HIGH' : score >= 3 ? 'MEDIUM' : 'LOW';
 }
 
@@ -333,7 +342,39 @@ function missingParts(inputs: FileRiskInputs): string[] {
     ].filter(Boolean);
 }
 
-export function fileRiskReport(inputs: FileRiskInputs): string {
+/** A file's forecast as the risk lens shows it, or null when the forecast does not cover the file. */
+export interface FileRiskForecast {
+    readonly weather: ForecastFile['weather'];
+    readonly pFix: number;
+    readonly pChange: number;
+    readonly rankFix: number;
+    readonly rankChange: number;
+    readonly total: number;
+}
+
+/**
+ * The structured get_file_risk briefing (#632, #637): what fileRiskReport
+ * writes as text for agents, and what the editors' risk lens summarises on
+ * line 1. One assessment, so the editor and the agents never disagree.
+ */
+export interface FileRiskAssessment {
+    readonly path: string;
+    readonly level: RiskLevel;
+    readonly score: number;
+    /** Heaviest first. */
+    readonly findings: readonly RiskFinding[];
+    /** The "before editing" precautions, without repeats. */
+    readonly advice: readonly string[];
+    readonly facts: readonly string[];
+    /** What the analysis does not have yet ("forecast (open the Forecast mode once)"). */
+    readonly missing: readonly string[];
+    readonly forecast: FileRiskForecast | null;
+    /** Whether the forecast exists at all (ready or not): a file it does not cover reads differently from no forecast. */
+    readonly hasForecast: boolean;
+}
+
+/** The assessment of one file; throws when the analysis does not know the file. */
+export function assessFileRisk(inputs: FileRiskInputs): FileRiskAssessment {
     const relative = normalize(inputs.path);
     const record = inputs.records.find((candidate) => candidate.relativePath === relative);
     const forecastFile = inputs.forecast?.files.find((file) => file.path === relative);
@@ -351,15 +392,35 @@ export function fileRiskReport(inputs: FileRiskInputs): string {
     const score = findings.reduce((sum, finding) => sum + finding.weight, 0);
     const facts = riskFacts(inputs, relative, record, forecastFile);
     facts.splice(record ? 1 : 0, 0, ...dependencies.facts);
-    const missing = missingParts(inputs);
-    const advice = [...new Set(findings.map((finding) => finding.advice).filter((text): text is string => !!text))];
+    const ready = inputs.forecast?.status === 'ready';
+    return {
+        path: relative,
+        level: riskLevel(score),
+        score,
+        findings,
+        advice: [...new Set(findings.map((finding) => finding.advice).filter((text): text is string => !!text))],
+        facts,
+        missing: missingParts(inputs),
+        forecast: forecastFile && ready && inputs.forecast
+            ? { weather: forecastFile.weather, pFix: forecastFile.pFix, pChange: forecastFile.pChange, rankFix: forecastFile.rankFix, rankChange: forecastFile.rankChange, total: inputs.forecast.files.length }
+            : null,
+        hasForecast: ready,
+    };
+}
+
+/** The briefing as text, the get_file_risk answer. */
+export function fileRiskText(risk: FileRiskAssessment): string {
     return [
-        `Risk briefing for ${relative}: ${riskLevel(score)} (score ${score}).`,
-        findings.length > 0 ? 'Be careful because:' : 'Nothing in the analysis flags this file: no forecast storm, smell, complexity outlier or unusual history.',
-        ...findings.map((finding) => `- ${finding.why}.`),
-        ...(advice.length > 0 ? ['Before editing:', ...advice.map((text) => `- ${text}`)] : []),
+        `Risk briefing for ${risk.path}: ${risk.level} (score ${risk.score}).`,
+        risk.findings.length > 0 ? 'Be careful because:' : 'Nothing in the analysis flags this file: no forecast storm, smell, complexity outlier or unusual history.',
+        ...risk.findings.map((finding) => `- ${finding.why}.`),
+        ...(risk.advice.length > 0 ? ['Before editing:', ...risk.advice.map((text) => `- ${text}`)] : []),
         'Facts:',
-        ...facts.map((fact) => `- ${fact}`),
-        ...(missing.length > 0 ? [`Not available yet: ${missing.join(', ')}.`] : []),
+        ...risk.facts.map((fact) => `- ${fact}`),
+        ...(risk.missing.length > 0 ? [`Not available yet: ${risk.missing.join(', ')}.`] : []),
     ].join('\n');
+}
+
+export function fileRiskReport(inputs: FileRiskInputs): string {
+    return fileRiskText(assessFileRisk(inputs));
 }

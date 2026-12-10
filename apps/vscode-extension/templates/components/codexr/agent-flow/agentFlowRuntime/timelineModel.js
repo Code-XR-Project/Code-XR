@@ -172,6 +172,8 @@
         return { file: Number(entry.file), dependents: (entry.dependents || []).map(Number).filter(validFile) };
       }),
       mcpServers: normalizeMcpServers(raw.mcpServers, steps),
+      // Code Forecast joined by the server (#633): checked by forecastWeather.js's normalizeForecast.
+      forecast: raw.forecast && typeof raw.forecast === 'object' ? raw.forecast : null,
       warnings: Array.isArray(raw.warnings) ? raw.warnings.slice() : []
     };
   }

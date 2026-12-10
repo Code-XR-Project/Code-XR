@@ -248,3 +248,29 @@ test('knowledge: the hover card lists owners with shares and the concentration; 
     assert.match(panel.backtestTitle, /^Truck factor \d+: /);
     assert.equal(panel.metrics[0].label, 'Truck factor');
 });
+
+test('#637 reveal (the editor\'s "Show in XR") switches to the forecast mode, or focuses the file when it is on show', () => {
+    const changes = [];
+    const sandbox = {
+        console, setTimeout() { return 1; }, clearTimeout() {},
+        CodeXRAnalysisModeRuntime: { changeAnalysis: (mode, options) => { changes.push([mode, options.reason]); return Promise.resolve(); } },
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(runtimeSource, sandbox, { filename: 'forecastRuntime.js' });
+    const runtime = sandbox.CodeXRForecastRuntime;
+    const { state } = runtime.__testing;
+
+    state.availability = 'disabled';
+    assert.equal(runtime.reveal('src/a.ts'), false, 'a scene without a forecast does not switch');
+    assert.deepEqual(changes, []);
+
+    state.availability = 'enabled';
+    assert.equal(runtime.reveal('src/a.ts'), true);
+    assert.deepEqual(plain(changes), [['forecast', 'local-forecast-mode-option']]);
+    assert.equal(state.focusPath, 'src/a.ts', 'the city opens with the file focused');
+
+    state.active = true;
+    assert.equal(runtime.reveal('src/b.ts'), true);
+    assert.equal(changes.length, 1, 'already on show: no second switch');
+    assert.equal(state.focusPath, 'src/b.ts');
+});

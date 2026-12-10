@@ -115,6 +115,8 @@
     }
     showHint('', '');
     view = createView(refs.root, state.dataset);
+    // #637: a file the editor asked to show before the city existed gets its tooltip now.
+    if (state.focusPath) { showTooltip(view, view.files.findIndex(function (file) { return file.path === state.focusPath; })); }
   }
 
   function tickView(timeMs) {
@@ -449,6 +451,21 @@
         showTooltip(view, index);
       }
       renderPanel();
+    },
+    /**
+     * #637: the editor's risk lens, "Show in XR": focus the file's building,
+     * switching the scene to the Code Forecast first when it shows another
+     * mode (the city then opens with the file focused).
+     */
+    reveal: function (path) {
+      state.focusPath = path || null;
+      if (state.active) {
+        root.CodeXRForecastRuntime.focusFile(path);
+        return true;
+      }
+      if (state.availability !== 'enabled') { return false; }
+      selectMode();
+      return true;
     },
     /** Hovers a file as the pointer would, and holds it until hoverFile(null) (harness, reveal). */
     hoverFile: function (path) {

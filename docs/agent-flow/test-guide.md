@@ -308,3 +308,19 @@ Design: [director.md](director.md). Desktop only.
 8. Enter VR (or AR) with the Director on: it turns off; `C` does nothing inside the headset.
 9. Reduced motion (OS setting): every new shot is a cut, nothing glides or drifts.
 10. Code-XR IDE: the same in the scene pane with a chat agent ("Watch in XR").
+
+## Code Forecast weather (#633)
+
+Design: [forecast-weather.md](forecast-weather.md).
+
+1. Open a Git project folder (with some history) in Agent Flow and open an agent session. The city appears at once; within seconds (the forecast reads the Git history in the background) clouds appear over some buildings: dark storm clouds with heavy rain, grey rain clouds, pale clouds. The controller line under the current step reads `Forecast: Reading the Git history...` first, then `Forecast: N storms`.
+2. The clouds float between the UFOs and the legend cards: no cloud covers a UFO, a card or a planet.
+3. Play the session. When the agent writes into a storm building, lightning strikes it, the roof flashes, and a yellow-framed card shows over it: the file name, `Risky edit: NN% bug-fix risk, N recent fixes`, then the risks, the fix rank, the storms touched this turn and three reasons. The card goes away on the next step.
+4. The controller line says `This turn touched N storm files (M written)` and turns amber once the turn wrote into one; a new turn starts again from zero.
+5. Seek straight onto a risky edit, and step into it from the step before: same card, same line.
+6. Toggle **Forecast** off: weather, card and line go ("Forecast hidden"); on again: back.
+7. Turn the Director on (`C`) and play: a risky edit cuts to a close-up of that building quickly, captioned `Risky edit → ... (NN% bug-fix risk)`.
+8. Reduced motion: still clouds and rain; a steady bolt over a risky edit, no flashing.
+9. A folder that is not a Git repository: no weather, the line says `Forecast unavailable: ...`, the Forecast toggle is drawn disabled. Agent Flow works as before.
+10. Shared room: a guest sees the same weather; a guest cannot start a forecast (only the host opens sessions).
+11. Code-XR IDE: the same with a chat agent ("Watch in XR").

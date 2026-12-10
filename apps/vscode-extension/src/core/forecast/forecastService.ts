@@ -102,6 +102,7 @@ export class ForecastService {
     private abort: AbortController | null = null;
     private revision = 0;
     private disposed = false;
+    private dataset: ForecastDataset | null = null;
 
     private readonly options: ForecastServiceOptions;
 
@@ -112,6 +113,11 @@ export class ForecastService {
 
     public getEntity(): ForecastEntity {
         return { ...this.entity };
+    }
+
+    /** The last forecast computed (Agent Flow joins it to its city, #633); null before the first. */
+    public getDataset(): ForecastDataset | null {
+        return this.dataset;
     }
 
     public onEntity(listener: (entity: ForecastEntity) => void): () => void {
@@ -160,6 +166,7 @@ export class ForecastService {
             await fs.promises.writeFile(path.join(folder, name), JSON.stringify(dataset));
             // A stable name too, for agents and exports reading the folder.
             await fs.promises.writeFile(path.join(folder, 'forecast.json'), JSON.stringify(dataset));
+            this.dataset = dataset;
             return this.setEntity({
                 status: 'ready',
                 revision: this.revision,

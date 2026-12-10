@@ -68,8 +68,11 @@ export interface ActiveServerRuntime {
     stop(): Promise<void>;
     forceStop(): void;
     createAuthenticatedBrowserUrl(baseUrl: string): string;
-    /** #178: asks the scene to reveal a file of its analysed folder; false when the file is not in it. */
-    revealInScene?(absolutePath: string): boolean;
+    /**
+     * #178: asks the scene to reveal a file of its analysed folder; false when the file is not in it.
+     * #637: `mode: 'forecast'` switches the scene to the Code Forecast first and focuses the file there.
+     */
+    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' }): boolean;
     /** #339: drills the scene's table into a file or folder; false when this server cannot reach it. */
     drillDownInScene?(absolutePath: string, kind: 'file' | 'directory'): boolean;
 }

@@ -13,7 +13,10 @@
   //   planets    skyline + SKY.planetLift: the MCP servers' planets (mcpSky.js),
   //              behind the city and above the legend cards
 
-  var SKY = { ufoLift: 0.12, legendLift: 0.3, planetLift: 0.72 };
+  //   clouds     skyline + SKY.cloudLift: Code Forecast's weather (forecastWeather.js),
+  //              flat puffs between the UFO lane and the legends (#633)
+
+  var SKY = { ufoLift: 0.12, cloudLift: 0.21, legendLift: 0.3, planetLift: 0.72 };
 
   function skylineY(v) {
     var top = 0;
@@ -26,6 +29,8 @@
   }
 
   function ufoAltitude(v) { return skylineY(v) + SKY.ufoLift; }
+
+  function cloudAltitude(v) { return skylineY(v) + SKY.cloudLift; }
 
   function legendAltitude(v) { return skylineY(v) + SKY.legendLift; }
 

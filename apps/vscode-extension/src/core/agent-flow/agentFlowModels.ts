@@ -412,6 +412,65 @@ export interface AgentFlowDataset {
     /** The MCP servers the agent had loaded (planets); empty when it used none. */
     mcpServers: AgentFlowMcpServer[];
     warnings: string[];
+    /** Code Forecast joined to the city (#633, docs/agent-flow/forecast-weather.md); absent without one. */
+    forecast?: AgentFlowForecast;
+}
+
+/** Code Forecast's sky over one building (forecastModels.ts ForecastWeather). */
+export type AgentFlowWeather = 'storm' | 'rain' | 'cloud' | 'clear';
+
+/** One reason of a forecast, as the card prints it ("3 bug-fix commits in the last 3 windows"). */
+export interface AgentFlowForecastReason {
+    /** The model feature (forecastModels.ts FORECAST_FEATURES id), for a short label. */
+    feature?: string;
+    label: string;
+    value: number;
+}
+
+/** The forecast of one building of the city (only files under a cloud are listed). */
+export interface AgentFlowForecastFile {
+    /** Index into `files`. */
+    file: number;
+    weather: Exclude<AgentFlowWeather, 'clear'>;
+    /** Probabilities of a bug-fix commit / any commit in the next window, 0..1. */
+    pFix: number;
+    pChange: number;
+    rankFix: number;
+    rankChange: number;
+    recentChanges: number;
+    recentFixes: number;
+    /** The strongest reasons of the fix risk (storm) or the change risk (rain, cloud). */
+    reasons: AgentFlowForecastReason[];
+    /** Set when the city's file is a rename (by the agent) of the forecast's path. */
+    forecastPath?: string;
+}
+
+/** A write step that landed on a storm building: a risky edit. */
+export interface AgentFlowRiskyEdit {
+    seq: number;
+    turn: number;
+    file: number;
+}
+
+/** What one turn did to the storm buildings: touched (any step), wrote into (indexes). */
+export interface AgentFlowForecastTurn {
+    turn: number;
+    stormFiles: number[];
+    riskyFiles: number[];
+}
+
+export interface AgentFlowForecast {
+    /** `loading`: the forecast is being computed; `unavailable`: none (message says why). */
+    status: 'ready' | 'loading' | 'unavailable';
+    message?: string;
+    /** The forecast dataset's revision and time (ms). */
+    revision: number;
+    generatedAt: number;
+    files: AgentFlowForecastFile[];
+    /** Storm buildings in the city. */
+    storms: number;
+    riskyEdits: AgentFlowRiskyEdit[];
+    turns: AgentFlowForecastTurn[];
 }
 
 /** The room entity that points the scene at the current dataset. */

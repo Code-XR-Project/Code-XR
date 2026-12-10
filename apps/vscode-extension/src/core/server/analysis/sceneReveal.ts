@@ -13,6 +13,22 @@ import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 
 export const REVEAL_IN_SCENE_MESSAGE = 'reveal-in-scene';
 
+/**
+ * #637: how to reveal. `mode: 'forecast'` (the editor's risk lens, "Show in
+ * XR") switches the scene to the Code Forecast and focuses the file's
+ * building; without it the scene marks the file in the mode on show.
+ */
+export interface RevealInSceneOptions {
+    readonly mode?: 'forecast';
+}
+
+/** The options a command argument carries, or none: menus pass other things (a group id, a list of URIs). */
+export function revealOptionsOf(value: unknown): RevealInSceneOptions {
+    return value && typeof value === 'object' && !Array.isArray(value) && (value as Record<string, unknown>)['mode'] === 'forecast'
+        ? { mode: 'forecast' }
+        : {};
+}
+
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */
 export function scenePathOf(analysisRoot: string, absolutePath: string): string | null {
     const relative = path.relative(path.resolve(analysisRoot), path.resolve(absolutePath));
@@ -27,10 +43,10 @@ export function scenePathOf(analysisRoot: string, absolutePath: string): string 
  * many were asked. The extension asks every one; the IDE names its window's
  * scene in `serverIds`.
  */
-export function revealInScene(absolutePath: string, serverIds?: readonly string[]): number {
+export function revealInScene(absolutePath: string, serverIds?: readonly string[], options: RevealInSceneOptions = {}): number {
     let asked = 0;
     for (const server of getActiveServerRegistry().getServersByStatus('running')) {
-        if ((!serverIds || serverIds.includes(server.id)) && server.serverInstance?.revealInScene?.(absolutePath)) {
+        if ((!serverIds || serverIds.includes(server.id)) && server.serverInstance?.revealInScene?.(absolutePath, options)) {
             asked++;
         }
     }
