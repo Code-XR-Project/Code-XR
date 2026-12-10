@@ -65,6 +65,10 @@
     - The animations keep pace with the playback speed.
   - While the agent works on with sub-agents out, the label of the current step says how many it is monitoring.
   - The session list in the controller updates by itself when a chat of the Code-XR IDE starts or is deleted; a deleted chat no longer comes back as its Claude Code transcript.
+- **Code forecast, the sixth analysis type (#618).** Which files will change next, and which will need a bug fix, learned from the project's own Git history and drawn as weather over a city on the XR analysis table.
+  - Storm clouds with lightning over the likeliest bug fixes, rain over the likeliest changes, a thin overcast over busy files, sun glints on calm ones. Buildings are coloured by bug-fix risk.
+  - A forecast panel with the top 10 (Bug-fix and Change tabs), the back-test beside a naive baseline (precision@10, AUC, recall@10, base rate) and "Trained on N commits". Hover a building for its probabilities and the three strongest reasons.
+  - A transparent model: an L2 logistic regression on 11 history features, deterministic, computed on your machine in seconds. Needs at least 75 non-merge commits; a folder outside Git says so. Pick **Code forecast** in the mode switcher of a folder or project analysis. Details and honest limitations: `docs/forecast/README.md`.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.
