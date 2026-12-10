@@ -1109,7 +1109,7 @@ async function runDirectorScenario(browser, port) {
     assert.equal(d.shot.kind, 'establishing', 'it opens on the wide shot');
     const badge = await page.evaluate(() => {
         const el = document.querySelector('[data-testid="agent-flow-director-badge"]');
-        return el && getComputedStyle(el).display !== 'none' ? el.textContent : null;
+        return el && window.getComputedStyle(el).display !== 'none' ? el.textContent : null;
     });
     assert.match(badge, /Director · Establishing shot/, 'the badge names the shot');
     await sleep(2600);
