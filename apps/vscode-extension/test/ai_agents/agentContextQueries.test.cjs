@@ -202,7 +202,7 @@ test('the preamble and the stale-file warning', () => {
 });
 
 test('the session picker chooses the widest live folder analysis inside the workspace folder', () => {
-    const has = (dir) => dir !== '/storage/no-data';
+    const has = (dir) => dir !== path.resolve('/storage/no-data') && dir !== '/storage/no-data';
     const sessions = [
         { targetPath: '/work/shop/src', targetType: 'directory', status: 'monitoring', staticDir: '/storage/src', startedAt: 3 },
         { targetPath: '/work/shop', targetType: 'directory', status: 'monitoring', staticDir: '/storage/root', startedAt: 1 },
@@ -210,9 +210,9 @@ test('the session picker chooses the widest live folder analysis inside the work
         { targetPath: '/work/other', targetType: 'directory', status: 'monitoring', staticDir: '/storage/other', startedAt: 9 },
     ];
     assert.deepEqual(pickAnalysisState('/work/shop', sessions, has, 7),
-        { analysisDir: '/storage/root', targetRoot: '/work/shop', refreshState: 'settled', revision: 7, following: true });
+        { analysisDir: path.resolve('/storage/root'), targetRoot: path.resolve('/work/shop'), refreshState: 'settled', revision: 7, following: true });
     const closed = sessions.map((session) => (session.targetPath === '/work/shop' ? { ...session, status: 'closed' } : session));
-    assert.equal(pickAnalysisState('/work/shop', closed, has, 8).analysisDir, '/storage/src');
+    assert.equal(pickAnalysisState('/work/shop', closed, has, 8).analysisDir, path.resolve('/storage/src'));
     assert.equal(pickAnalysisState('/work/shop', [{ ...sessions[1], staticDir: '/storage/no-data' }], has, 9).analysisDir, null);
     assert.equal(pickAnalysisState('/work/shop', [{ ...sessions[1], status: 'analyzing' }], has, 9).refreshState, 'pending');
     assert.deepEqual(pickAnalysisState('/elsewhere', sessions, has, 2), { analysisDir: null, refreshState: 'settled', revision: 2, following: true });
