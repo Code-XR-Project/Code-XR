@@ -1,6 +1,7 @@
 # Code forecast
 
-Story #618, part of epic #617. The sixth in-scene analysis (mode id `forecast`,
+Story #618, part of epic #617; v2 and the multi-repository evaluation are
+story #626. The sixth in-scene analysis (mode id `forecast`,
 controller view `forecast`, accent `#38bdf8`). It predicts **which files will
 change next** and **which will need a bug fix**. The model is trained on the
 project's own Git history, and the result is drawn as weather over a code city
@@ -55,11 +56,13 @@ classic data.json (loc, complexity) ──────────────�
 | Layer | Where | Notes |
 |---|---|---|
 | Dataset contract | `src/core/forecast/forecastModels.ts` | No imports. `schemaVersion` 1. `status` is `ready` or `insufficient-history` (with a message) |
-| Git log | `forecastGitLog.ts` | `git log --no-merges --numstat --summary -M --reverse`, capped at 5,000 commits. Follows renames (`a => b` and `dir/{a => b}/x`) and deletions. Fix commits are recognised by their subject |
+| Git log | `forecastGitLog.ts` | `git log --no-merges --numstat --summary -M --reverse`, capped at 5,000 commits (optionally pinned to a revision). Follows renames (`a => b` and `dir/{a => b}/x`) and deletions. Fix commits are recognised by their subject (v2: plus reverts) |
 | Miner | `forecastMiner.ts` | Sliding windows, features and labels. Renames carry a file's history and labels |
 | Model | `forecastModel.ts` | L2 logistic regression with standardisation, full-batch gradient descent, deterministic |
+| Model v2 | `forecastStumps.ts` | Gradient-boosted decision stumps on the logistic loss (Newton leaves, shrinkage), deterministic, additive (#626) |
 | Metrics | `forecastMetrics.ts` | precision@k, recall@k, AUC (Mann-Whitney, ties averaged) |
-| Builder | `forecastBuilder.ts` | Pure. Back-test, final fit, prediction, explanations, weather, ranks |
+| Builder | `forecastBuilder.ts` | Pure. Learners (v1, v2 and the evaluation ablations), back-test, model choice, final fit, prediction, explanations, weather, ranks |
+| Evaluation | `test/runners/run-forecast-eval.cjs` | `npm run forecast:eval`: the back-test over 8 pinned public repositories, results in `docs/forecast/eval/` (#626) |
 | Service | `forecastService.ts` | One per scene. Runs git, joins the classic metrics, writes `forecast/forecast-<rev>.json` and `forecast/forecast.json`, publishes the entity |
 | Room bridge | `src/core/server/analysis/forecastBridge.ts` | `forecast-run` {force}, `forecast-state-request` → `forecast-state`, `forecast-error`. Any peer may start the first run; only this machine may force a recompute |
 | Host wiring | `src/core/server/analysis/forecastHostWiring.ts` (`wireForecast`, one slot in `AnalysisFeatureHost`) | Folder and project analyses only. A file analysis gets *Code forecast needs a folder or project analysis.* |
@@ -131,39 +134,237 @@ baseline (change: most commits in the last window; fix: most fixes in the
 last 3 windows). The final model is trained on every labelled window and
 predicts the window after the present.
 
+## v2 (#626)
+
+v1 was close to its naive baseline on Code-XR and had only ever been measured
+there. v2 does three things: it measures every model on eight public
+repositories with one protocol, it adds features and a second model, and the
+product uses whichever model the project's own back-test prefers.
+
+### Fix labels
+
+v2 counts a commit as a fix when its subject has the v1 keywords **or it is a
+revert** (`Revert ...`, `rollback`): a revert undoes a change that turned out
+wrong. A first draft also counted `fixes #N` issue references in the message
+body; it was dropped after reading the commits it added on jsoup (382 extra
+"fixes", nearly all features such as *Added :has() selector ... Fixes #20*):
+GitHub closes any issue with that phrase, so without the issue tracker it
+does not mean "bug". The dataset says which labels it used (`fixLabels`:
+`subject-reverts`; absent in v1 datasets, meaning `subject`). On the eight
+evaluation repositories reverts add 1-6% fix commits, and their effect on the
+scores is as small (see the two fix tables below).
+
+### Features
+
+The eleven v1 features, plus nine (`FORECAST_FEATURES_V2_EXTRA` in
+`forecastModels.ts`). Every value is computed at the window boundary from
+commits up to that boundary; a unit test mines a history and the same history
+cut after a later window and checks that every feature of every earlier
+boundary is identical.
+
+| Id | Meaning | Model input |
+|---|---|---|
+| `recency` | Commits, exponentially decayed with a half-life of one window | log1p |
+| `fixDensity` | Fix commits / (commits + 1), ever | as is |
+| `ownership` | Share of its commits by its most frequent author | as is |
+| `authorsAll` | Distinct authors ever | log1p |
+| `churnTrend` | log1p(churn in the last window) - log1p(mean churn of the 2 before) | as is (signed) |
+| `coChangeMax` | Highest confidence P(this file changes / partner changed) over partners that changed in the last window and shared at least 2 commits with it | as is |
+| `coChangePartners` | How many such partners changed in the last window | log1p |
+| `dirActivity` | Changes to sibling files (same directory) in the last window | log1p |
+| `isTest` | Test file by directory or name convention | 0/1 |
+
+Co-change pairs are counted from non-bulk commits of at most 30 files. The
+dependency graph (fan-in, fan-out) is **not** a feature yet: it needs an
+import scan of every file's content at every window boundary (`git cat-file
+--batch` over ~10 x files blobs per run), which is the obvious next step but
+did not fit this iteration (follow-up).
+
+### Model
+
+`forecastStumps.ts`: gradient boosting of decision stumps on the logistic
+loss. Each round fits one stump (one threshold on one feature, two leaves)
+to the current gradients with a Newton step (`-G / (H + lambda)`) and adds it
+with shrinkage. Settings: 150 rounds, learning rate 0.1, lambda 1, at most
+24 candidate thresholds per feature (quantiles of the training values), a
+leaf needs a hessian sum of 3. Ties between splits go to the first feature
+and threshold, so it is deterministic. Because every stump uses one feature,
+the ensemble is **additive**: one step function per feature, and a file's
+log-odds is the intercept plus one number per feature. Those numbers,
+centred on the training average, are the reasons on the hover card.
+
+Alone, the stumps rank the very top worse than the logistic regression on
+some projects (on Code-XR the age stump learned a cohort of files created in
+the same period, a pattern that did not hold in the next window). **The v2
+model (`blend-v2`) is therefore the mean, in log-odds, of the v1 logistic
+regression and the stumps.** Both halves are additive, so the blend is too:
+the contribution of feature j is half the logistic one (for the v1 features)
+plus half the stump one. A unit test checks that intercept plus contributions
+equals the prediction.
+
+### Which model a forecast uses
+
+For each question the builder back-tests both candidates (`logistic-v1`,
+`blend-v2`) on the project's own last 3 windows, then uses the one with the
+higher back-test AUC; `blend-v2` is the default and keeps the job unless v1
+beats it by at least 0.005 AUC, or when nothing could be scored. The winner
+is refitted on every labelled window. The dataset adds, per question,
+`model`, `modelLabel`, `selection` (why), `candidates` (both back-tests) and
+`importance` (mean absolute contribution per feature over the forecast
+files); `backtest` is now the chosen model's. Nothing was renamed: `coefficients`
+are still the v1 logistic ones and `schemaVersion` stays 1, so the runtime
+reads old and new datasets alike. The panel adds one line, for instance
+*Model: logistic + boosted stumps (v2). AUC 0.67, v1 0.67*, or
+*Model: logistic regression (v1)* for a dataset written before #626.
+
+Choosing on the same folds the panel then reports makes the shown number
+slightly optimistic (a maximum of two noisy estimates). With two candidates
+and a margin the bias is small, but it is there.
+
+## Multi-repository evaluation (#626)
+
+```bash
+npm run forecast:eval                          # compile, then the 8 evaluation repositories
+cd apps/vscode-extension
+node test/runners/run-forecast-eval.cjs --dev  # also the 5 development repositories
+```
+
+Full, bare clones are cached in `~/.cache/codexr-forecast-eval`
+(`FORECAST_EVAL_CACHE` or `--cache` override it); network is needed only the
+first time. The whole run takes about one minute once cloned. Results:
+[`eval/results.md`](eval/results.md) and [`eval/results.json`](eval/results.json)
+(deterministic: two runs give the same file).
+
+### Protocol
+
+- **Repositories**, pinned on 2026-12-10 (SHAs in the script and in the
+  results): excalidraw (TypeScript), axios and fastify (JavaScript), flask and
+  requests (Python), gin (Go), gson and commons-lang (Java). 1.8k-10k
+  non-merge commits; like the product, the newest 5,000 are read.
+- **Development set**, kept apart: Code-XR, jsoup, cobra, httpx, ripgrep. v2
+  (features, stump settings, the blend, the label rule) was designed looking
+  only at these. The evaluation set was run once v2 was frozen and nothing
+  was changed after seeing it. Dev results are in the tables for reference
+  and never in a mean.
+- **Back-test**: exactly the product's. Rolling origin over the last 3
+  windows: train on every window before, score the files alive at the end of
+  the held-out window's predecessor, compare with the window. Metrics per
+  fold, averaged over folds, then over repositories (macro mean, each
+  repository weighs the same).
+- **Two horizons.** The product's (10 equal windows, so 164-454 commits per
+  window here) and a short one of **100 commits** (`windowSize` miner
+  option): on long histories the product horizon makes "will it change"
+  nearly a given (base rate 0.61) and saturates precision@10.
+- **Models**: the naive baseline (change: most commits in the last window;
+  fix: most fixes in the last 3 windows), v1, v2 (`blend-v2`), and two
+  ablations: the logistic regression on the v2 features (does the gain come
+  from the features?) and the stumps alone (from the model?).
+- **Labels**: v2 labels for both targets, plus the fix target again with the
+  v1 labels, so the label change is not mistaken for a model gain.
+
+### Results (mean of the 8 evaluation repositories; P@10 / R@10 / AUC)
+
+| Horizon, question | Base rate | Naive | v1 | v2 | Logistic, v2 features | Stumps alone |
+|---|---|---|---|---|---|---|
+| Product, change | 0.614 | 0.99 / 0.111 / 0.762 | 0.99 / 0.111 / 0.781 | **1.00 / 0.111 / 0.782** | 1.00 / 0.111 / 0.777 | 1.00 / 0.110 / 0.772 |
+| Product, fix | 0.261 | 0.82 / 0.219 / 0.802 | 0.85 / 0.228 / 0.813 | **0.86 / 0.233 / 0.816** | 0.85 / 0.224 / 0.809 | 0.84 / 0.226 / 0.804 |
+| Product, fix (v1 labels) | 0.258 | 0.82 / 0.221 / 0.803 | 0.85 / 0.232 / 0.814 | 0.85 / 0.228 / **0.817** | 0.84 / 0.220 / 0.806 | 0.84 / 0.224 / 0.805 |
+| Short (100 commits), change | 0.361 | 0.89 / 0.158 / 0.763 | **0.92** / 0.161 / 0.809 | 0.91 / 0.161 / **0.811** | 0.92 / 0.162 / 0.805 | 0.86 / 0.152 / 0.795 |
+| Short, fix | 0.166 | 0.63 / 0.280 / 0.804 | 0.68 / 0.299 / **0.839** | 0.68 / 0.302 / **0.839** | **0.69 / 0.312** / **0.839** | 0.67 / 0.286 / 0.826 |
+| Short, fix (v1 labels) | 0.166 | 0.63 / 0.281 / 0.804 | **0.68** / 0.297 / **0.838** | 0.67 / 0.300 / **0.838** | 0.67 / 0.300 / **0.838** | 0.66 / 0.302 / 0.829 |
+
+Per repository, AUC wins / losses of v2 against v1: product change 3 / 5,
+product fix 6 / 2, short change 7 / 1, short fix 4 / 4. Against the naive
+baseline: 6 / 2, 7 / 1, 8 / 0, 7 / 1. The per-repository tables are in
+`eval/results.md`.
+
+### Discussion
+
+- **Both models beat the naive baseline, clearly on AUC and modestly at the
+  top of the list.** On the short horizon the AUC gain is about +0.045 for
+  change and +0.035 for fix, in 7 or 8 of 8 repositories; precision@10 gains
+  +0.03 (change) and +0.05 (fix). "Busy files stay busy" is a strong
+  baseline, and a model that only reweights the same history cannot move far
+  from it.
+- **v2 does not meaningfully beat v1.** Its mean is higher in four of six
+  rows, by 0.001-0.003 AUC and at most 0.01 P@10, with mixed per-repository
+  wins. That is within fold-to-fold noise. The acceptance criterion asked
+  for v2 to beat v1 or for the docs to say it does not: **it does not, by
+  any margin worth claiming.** The product still defaults to v2 because it
+  is never worse on the mean and its choice is checked per project.
+- **The new features carry little that the v1 ones did not.** The logistic
+  regression on the v2 features is level with v1 (better P@10 for short-horizon
+  fixes, slightly worse AUC elsewhere). Ownership, co-change, sibling
+  activity and test flags are mostly redundant with recent activity at this
+  granularity.
+- **The stumps alone are worse than the logistic regression**, and the blend
+  only recovers v1's level: the extra flexibility mostly fits patterns that
+  do not survive into the next window (concept drift).
+- **Labels**: adding reverts changes nothing measurable; the `fixes #N` rule
+  would have labelled features as fixes (jsoup) and was dropped.
+- **Code-XR (dev) is the hardest project of all thirteen** (change AUC
+  0.58-0.67 depending on the model and the window boundaries; the evaluation
+  repositories range 0.67-0.95): a
+  young, fast-moving history whose structure changed under it (the monorepo
+  move, the IDE moved to its own branch). The naive baseline beats both
+  models there at the short horizon. A forecast is most useful on projects
+  whose past looks like their future.
+
+### Threats to validity
+
+- **Heuristic labels** (no SZZ blame, no issue tracker): a fix commit is
+  credited to every file it touches, including tests and docs-adjacent code.
+- **Few, small projects.** Eight repositories; requests has 42 source files,
+  so its top 10 is a quarter of the project. Precision@10 is saturated at the
+  product horizon (0.99-1.00 for change), which is why the short horizon is
+  reported.
+- **Three folds per project**: estimates are noisy; differences under ~0.01
+  AUC should be read as ties. No significance test is claimed.
+- **Sensitivity to window boundaries**: on Code-XR, three more commits
+  (952 to 955) moved the change AUC of v1 from 0.629 to 0.665, because the
+  windows shift. The tables are reproducible at the pinned SHAs, but a
+  single project's number is not a stable property of the project.
+- **Researcher degrees of freedom** were limited to the development set; the
+  label rule was decided from jsoup (dev). The evaluation set was run once
+  after v2 was frozen.
+- **Selection bias of the product's choice** (see above); the evaluation
+  reports each model separately, not the chosen one.
+- **Survivorship**: only files alive at a boundary are scored.
+
 ## Results on Code-XR itself
 
-Measured on 2026-12-10 on a full clone of `experimental/night-10dic`
-(the shared container clone is shallow): 952 non-merge commits, 10 windows
-of 86 commits after a warm-up of 92, 99 fix commits, 4 authors, 26 bulk
-commits skipped, 1,170 files forecast. About 10 seconds.
+v1 (#618), measured on 2026-12-10 on a full clone of `experimental/night-10dic`:
+952 non-merge commits, 10 windows of 86 after a warm-up of 92, 99 fix commits,
+1,170 files. Change P@10 0.667 (naive 0.600), AUC 0.629 (naive 0.634); fix
+P@10 0.167 (naive 0.233), AUC 0.585 (naive 0.576).
 
-| Target | Base rate | Precision@10 (naive) | Recall@10 | AUC (naive) |
-|---|---|---|---|---|
-| Change | 0.31 | **0.667** (0.600) | 0.026 | 0.629 (0.634) |
-| Bug fix | 0.095 | **0.167** (0.233) | 0.017 | 0.585 (0.576) |
+v2 (#626), on a full clone of `night/n1-forecast` (955 commits, 106 fix
+commits with reverts, 1,192 files, about 12 seconds), what the panel shows:
 
-3 folds, 2,494 file-windows scored, 772 changes. Weather: 10 storms, 84 rain,
-382 cloud, 694 clear. The top bug-fix file is
-`src/core/server/collaboration/collaborationRoomServer.ts` (53%).
+| Question | Model chosen | Base rate | Precision@10 (naive) | Recall@10 | AUC (naive) | Other candidate's AUC |
+|---|---|---|---|---|---|---|
+| Change | v2 blend | 0.31 | 0.667 (0.533) | 0.028 | 0.668 (0.642) | v1 0.665 |
+| Bug fix | v1 logistic | 0.096 | 0.167 (0.233) | 0.016 | 0.636 (0.557) | v2 0.624 |
 
-**Read honestly:** the change model is about as good as "the files that
-changed last window change again". The fix model is a weak signal: 1.8x the
-base rate in its top 10, slightly better than the naive baseline on AUC and
-worse on precision@10. These numbers are shown in the panel so nobody has to
-take the weather on trust.
+Weather: 10 storms, 86 rain, 389 cloud, 707 clear. The change model is now a
+little above the naive baseline; the fix model ranks better than the naive
+one overall (AUC) but not at its very top (P@10). The harness sample
+(`test/manual/forecast/sample-dataset.json`) is this run, trimmed.
 
 ## Limitations
 
 - **Heuristic labels.** A "fix" is a commit whose subject says fix, bug,
-  hotfix, regression, crash, broken or repair (an SZZ-like heuristic on the
-  subject only, without blame). Repositories that do not write subjects that
-  way get few or wrong fix labels.
+  hotfix, regression, crash, broken or repair, or a revert (an SZZ-like
+  heuristic on the subject only, without blame). Repositories that do not
+  write subjects that way get few or wrong fix labels.
+- **v2 is not better than v1 in a way that matters** (see the evaluation).
+  Both are modestly better than the naive baseline.
 - **Concept drift.** On Code-XR the IDE moved to another branch partway
   through the history; the last windows look different from the ones the model
-  learned on. A linear model trained on 10 windows cannot adapt quickly.
-- **Small, single-repository training.** Four authors and one project. No
-  model transfer between projects, no tuning per project.
+  learned on. Models trained on 10 windows cannot adapt quickly.
+- **No dependency-graph features yet** (fan-in, fan-out, centrality).
+- **Single-repository training.** No model transfer between projects, no
+  tuning per project beyond choosing between two models.
 - **Survivorship.** Only files that exist at the present are forecast; files
   deleted in a window still train the model but are never drawn.
 - **No automatic refresh on new commits.** The forecast is computed when the
@@ -182,8 +383,14 @@ the first of those with the simplest model that can be explained building by
 building. It gives the research three things: a dataset builder (windows,
 labels, features) that a stronger model can reuse, a back-test protocol with
 naive baselines that any new model has to beat, and an in-scene way to show a
-prediction together with its reasons. The obvious next features are from the
-dependency graph (fan-in, fan-out, centrality), which this version does not use.
+prediction together with its reasons. v2 adds the multi-repository
+evaluation harness, which is what a thesis chapter needs: a fixed corpus at
+pinned commits, a development/evaluation split, ablations and both horizons.
+Its main finding is negative and useful: richer history features and a more
+flexible additive model do not beat a regularised logistic regression on the
+same history by any meaningful margin. The obvious next features come from
+the dependency graph (fan-in, fan-out, centrality), which this version does
+not use yet.
 
 ## Test guide
 
@@ -197,6 +404,13 @@ dependency graph (fan-in, fan-out, centrality), which this version does not use.
 - `test/analysis/forecastRuntime.test.cjs`: the runtime in a vm (treemap,
   weather rule, panel model, tooltip model, entity normalisation, reduced
   motion), the room bridge and the host wiring.
+- `test/analysis/forecastV2.test.cjs` (#626): the v2 fix labels, pinned
+  git revisions, fixed-size windows, test-path detection, every v2 feature
+  on a crafted history, **no leakage** (features at every boundary identical
+  with and without the later history), stump thresholds and bins, the stump
+  ensemble (learns a threshold, ignores a constant feature, deterministic,
+  contributions add up), the additive blend, the model choice (margin,
+  fallback) and the dataset and panel fields.
 - `test/analysis/controllerViewMapSync.test.cjs` and
   `test/analysis/launchTransaction.test.cjs` carry the `forecast` rows.
 
@@ -228,7 +442,9 @@ generated from Code-XR's own history
 4. Expected: a city with a few storm clouds and lightning, rain over the busiest
    files, a thin overcast, sun glints on calm large files. The panel at the
    table's corner shows the Bug-fix top 10, the back-test beside the naive
-   baseline and *Trained on N commits*.
+   baseline, a *Model: ...* line naming the model in use and the other
+   candidate's AUC (#626), and *Trained on N commits*. Switch tabs: the two
+   questions may use different models.
 5. Rest the pointer on a storm building: the card shows both probabilities,
    ranks and the reasons (for instance *bug-fix commits ever* and *commits in
    the last 3 windows*).
