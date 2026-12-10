@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
+import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
+import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { initializePythonEnvOnStartup } from './features/python-env/commands/pythonEnvCommandRegistrations';
 import { XRFieldSchemaService } from './core/analysis/python/xrFieldSchemaService';
 import { ModularTreeDataProvider } from './app/sidebar/ModularTreeDataProvider';
@@ -65,6 +67,10 @@ export async function activate(context: vscode.ExtensionContext) {
         registerAllCommands(context, modularTreeDataProvider, undefined);
         // #173/#178: the Code-XR IDE's metric checks and lenses, from the same core.
         registerMetricsInEditor(context);
+        // #632: the Code-XR MCP server for AI agents (feature-detected; older VS Code gets nothing).
+        registerCodexrMcpProvider(context);
+        // #637: the same file-risk briefing as a CodeLens on line 1 of every analysed file.
+        registerRiskLens(context);
 
         const startupCoordinator = new StartupCoordinator(
             CodeXRLogger.getLogger('STARTUP_DEFERRED'),

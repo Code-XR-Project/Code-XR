@@ -11,6 +11,7 @@ import type { RemoteSessionAuthority } from '../remote-access/remoteSessionAutho
 import { getLogger } from '../../platform/logging/sink';
 import { resolveTemplatePath } from '../../platform/templatePaths';
 import type { CoreContext } from '../host/hostPaths';
+import type { RevealInSceneOptions } from './analysis/sceneReveal';
 
 const logger = getLogger('SERVER');
 
@@ -142,8 +143,8 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     }
 
     /** #178: the scene is served by the embedded HttpServer, which owns the room. */
-    public revealInScene(absolutePath: string): boolean {
-        return this.httpHandler.revealInScene(absolutePath);
+    public revealInScene(absolutePath: string, options?: RevealInSceneOptions): boolean {
+        return this.httpHandler.revealInScene(absolutePath, options);
     }
 
     /** #541: same room as #178. */

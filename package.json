@@ -22,6 +22,7 @@
     "test": "npm run test --workspace=code-xr && npm run test --workspace=code-xr-ide",
     "test:basic": "npm run test:basic --workspace=code-xr",
     "test:unit": "npm run test:unit --workspace=code-xr",
+    "forecast:eval": "npm run forecast:eval --workspace=code-xr",
     "test:python": "npm run test:python --workspace=code-xr",
     "test:all": "npm run test:all --workspace=code-xr",
     "package:vsix": "npm run package:vsix --workspace=code-xr",

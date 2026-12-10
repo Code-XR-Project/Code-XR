@@ -1,0 +1,312 @@
+{
+ "schemaVersion": 2,
+ "revision": 1,
+ "sourceRevision": 1,
+ "targetType": "directory",
+ "targetRelativePath": "",
+ "nodes": [
+  {
+   "id": "file:app.ts",
+   "kind": "file",
+   "label": "app.ts",
+   "relativePath": "app.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 80,
+    "fanIn": 0,
+    "fanOut": 3,
+    "degree": 3,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:core/cart.ts",
+   "kind": "file",
+   "label": "cart.ts",
+   "relativePath": "core/cart.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 720,
+    "fanIn": 2,
+    "fanOut": 3,
+    "degree": 5,
+    "cycleSize": 2
+   }
+  },
+  {
+   "id": "file:core/pricing.ts",
+   "kind": "file",
+   "label": "pricing.ts",
+   "relativePath": "core/pricing.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 260,
+    "fanIn": 1,
+    "fanOut": 2,
+    "degree": 3,
+    "cycleSize": 2
+   }
+  },
+  {
+   "id": "file:core/model.ts",
+   "kind": "file",
+   "label": "model.ts",
+   "relativePath": "core/model.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 120,
+    "fanIn": 5,
+    "fanOut": 0,
+    "degree": 5,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:util/log.ts",
+   "kind": "file",
+   "label": "log.ts",
+   "relativePath": "util/log.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 40,
+    "fanIn": 1,
+    "fanOut": 1,
+    "degree": 2,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:ui/view.ts",
+   "kind": "file",
+   "label": "view.ts",
+   "relativePath": "ui/view.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 150,
+    "fanIn": 1,
+    "fanOut": 1,
+    "degree": 2,
+    "cycleSize": 0
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "edge:0",
+   "source": "file:app.ts",
+   "target": "file:core/cart.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:1",
+   "source": "file:app.ts",
+   "target": "file:ui/view.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:2",
+   "source": "file:app.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:3",
+   "source": "file:core/cart.ts",
+   "target": "file:core/pricing.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:4",
+   "source": "file:core/pricing.ts",
+   "target": "file:core/cart.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:5",
+   "source": "file:core/cart.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:6",
+   "source": "file:core/pricing.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:7",
+   "source": "file:ui/view.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:8",
+   "source": "file:util/log.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:9",
+   "source": "file:core/cart.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  }
+ ],
+ "warnings": [],
+ "capabilities": {},
+ "generatedAt": "2026-12-10T10:00:00.000Z",
+ "architectureSmells": {
+  "version": 1,
+  "relationKinds": [
+   "import",
+   "include",
+   "require",
+   "inheritance",
+   "implementation"
+  ],
+  "thresholds": {
+   "hubFanIn": 5,
+   "sdpMinimumGap": 0.25
+  },
+  "summary": {
+   "modules": 6,
+   "dependencies": 10,
+   "cycles": 1,
+   "modulesInCycles": 2,
+   "hubs": 1,
+   "sdpViolations": 0,
+   "totalSmells": 2
+  },
+  "smells": [
+   {
+    "id": "cycle:1",
+    "kind": "cycle",
+    "severity": "medium",
+    "score": 22,
+    "title": "Cycle of 2 modules",
+    "explanation": "2 modules depend on each other in a loop (cart.ts → pricing.ts → cart.ts); none can change, test or be reused alone.",
+    "nodeIds": [
+     "file:core/cart.ts",
+     "file:core/pricing.ts"
+    ],
+    "edges": [
+     {
+      "source": "file:core/cart.ts",
+      "target": "file:core/pricing.ts"
+     },
+     {
+      "source": "file:core/pricing.ts",
+      "target": "file:core/cart.ts"
+     }
+    ],
+    "loop": [
+     "file:core/cart.ts",
+     "file:core/pricing.ts",
+     "file:core/cart.ts"
+    ],
+    "metrics": {
+     "size": 2,
+     "edges": 2,
+     "loopLength": 2
+    }
+   },
+   {
+    "id": "hub:file:core/model.ts",
+    "kind": "hub",
+    "severity": "low",
+    "score": 5,
+    "title": "Hub: model.ts",
+    "explanation": "5 modules depend on model.ts (I=0.00): load-bearing, so a change to it reaches all of them.",
+    "nodeIds": [
+     "file:core/model.ts"
+    ],
+    "edges": [
+     {
+      "source": "file:app.ts",
+      "target": "file:core/model.ts"
+     },
+     {
+      "source": "file:core/cart.ts",
+      "target": "file:core/model.ts"
+     },
+     {
+      "source": "file:core/pricing.ts",
+      "target": "file:core/model.ts"
+     },
+     {
+      "source": "file:ui/view.ts",
+      "target": "file:core/model.ts"
+     },
+     {
+      "source": "file:util/log.ts",
+      "target": "file:core/model.ts"
+     }
+    ],
+    "metrics": {
+     "fanIn": 5,
+     "fanOut": 0,
+     "instability": 0,
+     "threshold": 5
+    }
+   }
+  ],
+  "stability": {
+   "file:app.ts": {
+    "ca": 0,
+    "ce": 3,
+    "instability": 1
+   },
+   "file:core/cart.ts": {
+    "ca": 2,
+    "ce": 3,
+    "instability": 0.6
+   },
+   "file:core/model.ts": {
+    "ca": 5,
+    "ce": 0,
+    "instability": 0
+   },
+   "file:core/pricing.ts": {
+    "ca": 1,
+    "ce": 2,
+    "instability": 0.667
+   },
+   "file:ui/view.ts": {
+    "ca": 1,
+    "ce": 1,
+    "instability": 0.5
+   },
+   "file:util/log.ts": {
+    "ca": 1,
+    "ce": 1,
+    "instability": 0.5
+   }
+  }
+ }
+}

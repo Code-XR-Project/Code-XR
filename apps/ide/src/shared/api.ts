@@ -1,3 +1,4 @@
+import type { RevealInSceneRequestOptions, RiskLensInfo } from './riskLens.ts';
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
 import type { UserKeybinding } from './keybindings.ts';
 import type { AnalysisKind } from './analysisKinds.ts';
@@ -534,7 +535,15 @@ export interface CodeXRApi {
          * #178: marks a file of the open folder (a workspace path) in this
          * window's scene. Resolves false when no scene shows it.
          */
-        revealInScene(path: string): Promise<boolean>;
+        revealInScene(path: string, options?: RevealInSceneRequestOptions): Promise<boolean>;
+        /**
+         * #641: the Code-XR risk of a file of the open folder (a workspace
+         * path), from this window's analysis: the risk lens (#637) on line 1.
+         * Resolves null when no analysis knows the file.
+         */
+        riskOf(path: string): Promise<RiskLensInfo | null>;
+        /** #641: the analysis files the risk lens reads changed (a forecast, a graph, a movie, a refresh). */
+        onDidChangeRisk(listener: () => void): Unsubscribe;
         /**
          * #339: switches this window's scene to the analysis of a file or
          * folder of the open folder (a workspace path), in place (drill-down,
@@ -835,6 +844,7 @@ export const IPC_CHANNELS = {
     analysisStopSharingScene: 'codexr:analysis:stop-sharing-scene',
     analysisCopySceneAddress: 'codexr:analysis:copy-scene-address',
     analysisRevealInScene: 'codexr:analysis:reveal-in-scene',
+    analysisRiskOf: 'codexr:analysis:risk-of',
     analysisAnalyzeInScene: 'codexr:analysis:analyze-in-scene',
     analysisHighlightInScene: 'codexr:analysis:highlight-in-scene',
     analysisClearSceneHighlight: 'codexr:analysis:clear-scene-highlight',
@@ -888,6 +898,7 @@ export const IPC_EVENTS = {
     analysisSceneShareChanged: 'codexr:analysis:scene-share-changed',
     analysisSceneFilesChanged: 'codexr:analysis:scene-files-changed',
     analysisSceneUpdated: 'codexr:analysis:scene-updated',
+    analysisRiskChanged: 'codexr:analysis:risk-changed',
     analysisSceneLoad: 'codexr:analysis:scene-load',
     analysisOpenInEditor: 'codexr:analysis:open-in-editor',
     terminalData: 'codexr:terminal:data',

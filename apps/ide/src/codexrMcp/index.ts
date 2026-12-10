@@ -1,4 +1,4 @@
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { createStdioTransport } from '@codexr/core/agent-context/mcpStdioTransport';
 import { createCodexrMcpServer, parseArgs } from './server.ts';
 
 /**
@@ -9,12 +9,12 @@ import { createCodexrMcpServer, parseArgs } from './server.ts';
  *
  *   <the IDE's node> out/codexrMcp/index.cjs --root <project> --analysis <dir>  [--state <file>]
  *
- * stdout carries the protocol; diagnostics go to stderr only.
+ * stdout carries the protocol (newline-delimited JSON-RPC); diagnostics go to stderr only.
  */
 
 async function main(): Promise<void> {
     const server = createCodexrMcpServer(parseArgs(process.argv.slice(2)));
-    await server.connect(new StdioServerTransport());
+    await server.connect(createStdioTransport());
 }
 
 main().catch((error: unknown) => {

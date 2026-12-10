@@ -197,3 +197,19 @@ test('#178 the dependency graph pins the file card, or the deepest folder card h
     assert.equal(definition.revealFile.call(self, 'main.ts').id, 'f:main');
     assert.deepEqual(pinned, ['f:main', 'scope:directory:src/deep', 'scope:directory:src'], 'a pinned card is never unpinned');
 });
+
+test('#637 a reveal with mode "forecast" goes to the Code Forecast runtime, not the chart', () => {
+    const listeners = {};
+    const client = { onMessage(type, listener) { listeners[type] = listener; } };
+    const local = loadScene({ client });
+    const element = bar(local.chart, { raw: { relativePath: 'src/a.py' } });
+    const revealed = [];
+    local.sandbox.CodeXRForecastRuntime = { reveal: (file) => revealed.push(file) };
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: '.\\src\\a.py', mode: 'forecast' } });
+    assert.deepEqual(revealed, ['src/a.py']);
+    assert.deepEqual(element.events, [], 'the chart is not marked');
+    // Without the forecast runtime (an older scene), the plain reveal still marks the chart.
+    delete local.sandbox.CodeXRForecastRuntime;
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py', mode: 'forecast' } });
+    assert.deepEqual(element.events, ['mouseenter']);
+});
