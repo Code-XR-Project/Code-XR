@@ -1,0 +1,365 @@
+// == codexrVoiceRuntime.js | executor (assembled per manifest.json; see COMPONENTS.md) ==
+  // Carries out a parsed command through the SAME calls the controller makes:
+  // the analysis selector's option (CodeXRAnalysisModeRuntime.selectModeOption),
+  // the project evolution transport (togglePlay / setSpeed / nextFrame ...),
+  // the agent flow playback machine (play / pause / setSpeed / seek ...) and
+  // view toggles (setToggle), the editor's "Reveal in XR scene" marker
+  // (CodeXRSceneReveal.reveal) and the dependency graph's own reset. No
+  // command has logic of its own beyond choosing the call. Every result is
+  // { ok, message, intent } with the message in the language the command
+  // was spoken in.
+
+  var MESSAGES = {
+    en: {
+      modeOpening: 'Opening {label}',
+      modeAlready: 'Already showing {label}',
+      modeMissing: '{label} is not available in this scene',
+      modeDisabled: '{label} is not available: {detail}',
+      modeNoRuntime: 'The analysis selector is not ready yet',
+      noPlayback: 'Playback works in project evolution and agent flow',
+      noMovie: 'Generate a project evolution movie first',
+      noSession: 'Open an agent session first',
+      playing: 'Playing',
+      alreadyPlaying: 'Already playing',
+      paused: 'Paused',
+      alreadyPaused: 'Already paused',
+      speed: 'Speed {value}x',
+      speedLimit: 'Already at {value}x',
+      realTimeOn: 'Real time on',
+      realTimeOff: 'Real time off: fixed pace',
+      realTimeMissing: 'Real time is an agent flow setting',
+      toStart: 'Back to the start',
+      toEnd: 'Jumped to the end',
+      stepForward: 'Next step',
+      stepBack: 'Previous step',
+      focusMode: 'Focus works in the classic analysis and the dependency graph',
+      focusNoData: 'There are no file names on the table yet',
+      focusNotFound: 'No file or folder sounds like "{query}"',
+      focused: 'Focused on {path}',
+      focusedFolder: 'Folder {path}: showing {file}',
+      focusHidden: 'Found {path}, but it is not drawn in this view',
+      resetView: 'View reset',
+      legendsHidden: 'Labels hidden',
+      legendsHint: 'Point at an element to see its label',
+      overlayMode: '{name} is an agent flow view option',
+      overlayOn: '{name} on',
+      overlayOff: '{name} off',
+      helpOpen: 'Here is what you can say',
+      helpClosed: 'Help closed',
+      unknown: 'No command in "{heard}". Say "help" for examples',
+      failed: 'That did not work: {detail}'
+    },
+    es: {
+      modeOpening: 'Abriendo {label}',
+      modeAlready: 'Ya se muestra {label}',
+      modeMissing: '{label} no está disponible en esta escena',
+      modeDisabled: '{label} no está disponible: {detail}',
+      modeNoRuntime: 'El selector de análisis aún no está listo',
+      noPlayback: 'La reproducción funciona en la evolución del proyecto y en el flujo de agentes',
+      noMovie: 'Genera primero la película de la evolución',
+      noSession: 'Abre primero una sesión de agente',
+      playing: 'Reproduciendo',
+      alreadyPlaying: 'Ya se está reproduciendo',
+      paused: 'En pausa',
+      alreadyPaused: 'Ya está en pausa',
+      speed: 'Velocidad {value}x',
+      speedLimit: 'Ya está a {value}x',
+      realTimeOn: 'Tiempo real activado',
+      realTimeOff: 'Tiempo real desactivado: ritmo fijo',
+      realTimeMissing: 'El tiempo real es una opción del flujo de agentes',
+      toStart: 'Vuelta al principio',
+      toEnd: 'Salto al final',
+      stepForward: 'Paso siguiente',
+      stepBack: 'Paso anterior',
+      focusMode: 'Enfocar funciona en el análisis clásico y en el grafo de dependencias',
+      focusNoData: 'Aún no hay nombres de archivo en la mesa',
+      focusNotFound: 'Ningún archivo ni carpeta se parece a "{query}"',
+      focused: 'Enfocado {path}',
+      focusedFolder: 'Carpeta {path}: se muestra {file}',
+      focusHidden: 'Encontrado {path}, pero no se dibuja en esta vista',
+      resetView: 'Vista restablecida',
+      legendsHidden: 'Etiquetas ocultas',
+      legendsHint: 'Apunta a un elemento para ver su etiqueta',
+      overlayMode: '{name} es una opción de vista del flujo de agentes',
+      overlayOn: '{name} activado',
+      overlayOff: '{name} desactivado',
+      helpOpen: 'Esto es lo que puedes decir',
+      helpClosed: 'Ayuda cerrada',
+      unknown: 'No hay ninguna orden en "{heard}". Di "ayuda" para ver ejemplos',
+      failed: 'No ha funcionado: {detail}'
+    }
+  };
+
+  var MODE_LABELS = {
+    'single': { en: 'Normal analysis', es: 'el análisis normal' },
+    'dependency-graph': { en: 'Dependency graph', es: 'el grafo de dependencias' },
+    'historical-compare': { en: 'Historical comparison', es: 'la comparación histórica' },
+    'project-evolution': { en: 'Project evolution', es: 'la evolución del proyecto' },
+    'agent-flow': { en: 'Agent flow', es: 'el flujo de agentes' },
+    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' }
+  };
+  var OVERLAY_LABELS = {
+    trail: { en: 'Trail', es: 'Estela' },
+    heat: { en: 'Heat', es: 'Calor' },
+    blast: { en: 'Blast radius', es: 'Radio de impacto' },
+    rings: { en: 'Turn rings', es: 'Anillos de turno' },
+    seeThrough: { en: 'See-through', es: 'Transparencia' }
+  };
+  // The presets each panel offers; "faster"/"slower" walk them like the buttons.
+  var EVOLUTION_SPEEDS = [0.5, 1, 2];
+  var AGENT_FLOW_SPEEDS = [0.5, 1, 2, 4];
+
+  function say(lang, key, vars) {
+    var table = MESSAGES[lang] || MESSAGES.en;
+    var template = table[key] || MESSAGES.en[key] || key;
+    return template.replace(/\{(\w+)\}/g, function (all, name) { return vars && vars[name] !== undefined ? String(vars[name]) : all; });
+  }
+
+  function stepSpeed(presets, current, change) {
+    var value = Number(current) || 1;
+    if (change === 'faster') {
+      var up = presets.find(function (speed) { return speed > value + 1e-9; });
+      return up === undefined ? null : up;
+    }
+    var lower = presets.filter(function (speed) { return speed < value - 1e-9; });
+    return lower.length ? lower[lower.length - 1] : null;
+  }
+
+  function createVoiceExecutor(root, hooks) {
+    var helpHooks = hooks || {};
+    var initialPose = null;
+
+    function doc() { return root.document || null; }
+    function activeMode() { return root.CodeXRAnalysisModeRuntime?.getState?.()?.mode || 'single'; }
+    function done(intent, ok, message, extra) { return Object.assign({ ok: ok, intent: intent, message: message }, extra || {}); }
+
+    function captureInitialPose() {
+      var rig = doc()?.getElementById?.('rig');
+      if (!rig || initialPose) { return; }
+      var position = rig.getAttribute?.('position');
+      var rotation = rig.getAttribute?.('rotation');
+      if (position && typeof position === 'object') {
+        initialPose = {
+          position: { x: position.x, y: position.y, z: position.z },
+          rotation: rotation && typeof rotation === 'object' ? { x: rotation.x, y: rotation.y, z: rotation.z } : { x: 0, y: 0, z: 0 }
+        };
+      }
+    }
+
+    // ---- Modes --------------------------------------------------------------
+    function runMode(command) {
+      var lang = command.lang;
+      var label = MODE_LABELS[command.mode]?.[lang] || command.mode;
+      var runtime = root.CodeXRAnalysisModeRuntime;
+      if (typeof runtime?.selectModeOption !== 'function') { return done('mode', false, say(lang, 'modeNoRuntime')); }
+      var state = runtime.getState?.() || {};
+      if (state.mode === command.mode && !state.transitioning) {
+        return done('mode', true, say(lang, 'modeAlready', { label: label }), { mode: command.mode });
+      }
+      var result = runtime.selectModeOption(command.mode) || {};
+      if (result.ok) { return done('mode', true, say(lang, 'modeOpening', { label: label }), { mode: command.mode }); }
+      if (result.reason === 'disabled') { return done('mode', false, say(lang, 'modeDisabled', { label: label, detail: result.detail }), { mode: command.mode }); }
+      return done('mode', false, say(lang, 'modeMissing', { label: label }), { mode: command.mode });
+    }
+
+    // ---- Playback -----------------------------------------------------------
+    function playbackTarget(lang, intent) {
+      var mode = activeMode();
+      if (mode === 'project-evolution' && root.CodeXRProjectEvolutionRuntime) {
+        var evolution = root.CodeXRProjectEvolutionRuntime;
+        var evoState = evolution.getState?.() || {};
+        if (!(evoState.result?.frames || []).length) { return { error: done(intent, false, say(lang, 'noMovie')) }; }
+        return { kind: 'evolution', runtime: evolution, state: evoState, frames: evoState.result.frames.length };
+      }
+      if (mode === 'agent-flow' && root.CodeXRAgentFlowRuntime) {
+        var agent = root.CodeXRAgentFlowRuntime;
+        var agentState = agent.getState?.() || {};
+        if (!agentState.steps) { return { error: done(intent, false, say(lang, 'noSession')) }; }
+        return { kind: 'agent', runtime: agent, state: agentState };
+      }
+      return { error: done(intent, false, say(lang, 'noPlayback')) };
+    }
+
+    function runPlayback(command) {
+      var lang = command.lang;
+      var intent = command.intent;
+      var target = playbackTarget(lang, intent);
+      if (target.error) { return target.error; }
+      var runtime = target.runtime;
+      var state = target.state;
+      var evolution = target.kind === 'evolution';
+
+      if (intent === 'play' || intent === 'pause') {
+        var wantPlaying = intent === 'play';
+        if (!!state.playing === wantPlaying) { return done(intent, true, say(lang, wantPlaying ? 'alreadyPlaying' : 'alreadyPaused')); }
+        if (evolution) { runtime.togglePlay(); } else if (wantPlaying) { runtime.play(); } else { runtime.pause(); }
+        return done(intent, true, say(lang, wantPlaying ? 'playing' : 'paused'));
+      }
+      if (intent === 'speed') {
+        var presets = evolution ? EVOLUTION_SPEEDS : AGENT_FLOW_SPEEDS;
+        var next = command.change ? stepSpeed(presets, state.speed, command.change) : Number(command.value);
+        if (next === null) { return done(intent, true, say(lang, 'speedLimit', { value: state.speed })); }
+        next = Math.max(0.25, Math.min(evolution ? 4 : 8, next));
+        runtime.setSpeed(next);
+        return done(intent, true, say(lang, 'speed', { value: next }), { speed: next });
+      }
+      if (intent === 'real-time') {
+        if (evolution) { return done(intent, false, say(lang, 'realTimeMissing')); }
+        runtime.setRealTime(command.enabled !== false);
+        return done(intent, true, say(lang, command.enabled !== false ? 'realTimeOn' : 'realTimeOff'));
+      }
+      if (intent === 'seek') {
+        var toStart = command.to === 'start';
+        if (evolution) {
+          runtime.pause();
+          void runtime.seek(toStart ? 0 : target.frames - 1);
+        } else {
+          runtime.seek(toStart ? -1 : state.steps - 1);
+        }
+        return done(intent, true, say(lang, toStart ? 'toStart' : 'toEnd'));
+      }
+      if (intent === 'step') {
+        var forward = command.direction > 0;
+        if (evolution) { void (forward ? runtime.nextFrame() : runtime.previousFrame()); } else if (forward) { runtime.stepForward(); } else { runtime.stepBack(); }
+        return done(intent, true, say(lang, forward ? 'stepForward' : 'stepBack'));
+      }
+      return done(intent, false, say(lang, 'noPlayback'));
+    }
+
+    // ---- Focus by name ------------------------------------------------------
+    function dependencyComponent() {
+      var graph = doc()?.querySelector?.('[codexr-dependency-graph]');
+      return graph?.components?.['codexr-dependency-graph'] || null;
+    }
+
+    /** Relative paths of the files the current view draws. */
+    function currentFileNames(mode) {
+      var names = [];
+      if (mode === 'dependency-graph') {
+        // The loaded dataset, not the drawn (projected) nodes: a folder
+        // collapsed into one card still holds its files, and revealFile()
+        // marks that card for them.
+        var component = dependencyComponent();
+        var graphState = root.CodeXRDependencyGraphRuntime?.getState?.() || {};
+        var datasetNodes = graphState.dataset?.nodes || graphState.projectDataset?.nodes;
+        var records = Array.isArray(datasetNodes) ? datasetNodes
+          : Object.keys(component?.nodes || {}).map(function (key) { return component.nodes[key]?.data; });
+        records.forEach(function (data) {
+          if (data && !data.external && data.kind === 'file' && data.relativePath) { names.push(data.relativePath); }
+        });
+        return names;
+      }
+      var chart = doc()?.getElementById?.('chart');
+      var elements = chart?.querySelectorAll ? chart.querySelectorAll('*') : [];
+      for (var index = 0; index < elements.length; index++) {
+        var raw = elements[index].babiaRawData;
+        var label = elements[index].getAttribute?.('babia-name');
+        var name = raw && !Array.isArray(raw.children) ? (raw.relativePath || raw.fileName || raw.name) : label;
+        if (name && typeof name === 'string') { names.push(name); }
+      }
+      return names;
+    }
+
+    function runFocus(command) {
+      var lang = command.lang;
+      var mode = activeMode();
+      if (mode !== 'single' && mode !== 'dependency-graph') { return done('focus', false, say(lang, 'focusMode')); }
+      var files = currentFileNames(mode);
+      if (!files.length) { return done('focus', false, say(lang, 'focusNoData')); }
+      var candidates = grammar.buildNameCandidates(files);
+      var match = grammar.matchName(command.query, candidates, { kind: command.kind || undefined }).best;
+      if (!match) { return done('focus', false, say(lang, 'focusNotFound', { query: command.query })); }
+      var reveal = root.CodeXRSceneReveal?.reveal;
+      var file = match.kind === 'file' ? match.path
+        : candidates.find(function (candidate) { return candidate.kind === 'file' && candidate.path.indexOf(match.path + '/') === 0; })?.path;
+      var shown = typeof reveal === 'function' && !!file && reveal(file) === true;
+      if (!shown) { return done('focus', false, say(lang, 'focusHidden', { path: match.path }), { path: match.path }); }
+      return done('focus', true, match.kind === 'file'
+        ? say(lang, 'focused', { path: match.path })
+        : say(lang, 'focusedFolder', { path: match.path, file: file.split('/').pop() }), { path: match.path, kind: match.kind, revealed: file });
+    }
+
+    // ---- View ---------------------------------------------------------------
+    function resetLook() {
+      var look = doc()?.getElementById?.('head')?.components?.['look-controls'];
+      if (look?.pitchObject && look?.yawObject) {
+        look.pitchObject.rotation.x = 0;
+        look.yawObject.rotation.y = 0;
+      }
+    }
+
+    function runResetView(command) {
+      root.CodeXRSceneReveal?.clear?.();
+      resetLook();
+      if (activeMode() === 'dependency-graph' && typeof root.CodeXRDependencyGraphRuntime?.resetView === 'function') {
+        root.CodeXRDependencyGraphRuntime.resetView();
+      } else if (initialPose) {
+        var rig = doc()?.getElementById?.('rig');
+        var scene = doc()?.querySelector?.('a-scene');
+        var immersive = !!(scene?.is?.('vr-mode') || scene?.is?.('ar-mode'));
+        var current = rig?.getAttribute?.('position') || {};
+        // In a headset the device's floor pose owns the height: only x/z and heading return.
+        var y = immersive && typeof current.y === 'number' ? current.y : initialPose.position.y;
+        rig?.setAttribute?.('position', initialPose.position.x + ' ' + y + ' ' + initialPose.position.z);
+        rig?.setAttribute?.('rotation', initialPose.rotation.x + ' ' + initialPose.rotation.y + ' ' + initialPose.rotation.z);
+      }
+      return done('reset-view', true, say(command.lang, 'resetView'));
+    }
+
+    function runOverlay(command) {
+      var lang = command.lang;
+      if (command.target === 'legends') {
+        if (command.state === true) { return done('overlay', true, say(lang, 'legendsHint')); }
+        root.CodeXRSceneReveal?.clear?.();
+        dependencyComponent()?.hideAllLegends?.();
+        var legends = doc()?.querySelectorAll?.('.babiaxrLegend') || [];
+        Array.prototype.forEach.call(legends, function (legend) { legend.parentNode?.removeChild?.(legend); });
+        return done('overlay', true, say(lang, 'legendsHidden'));
+      }
+      var name = OVERLAY_LABELS[command.target]?.[lang] || command.target;
+      var agent = root.CodeXRAgentFlowRuntime;
+      if (activeMode() !== 'agent-flow' || typeof agent?.setToggle !== 'function') {
+        return done('overlay', false, say(lang, 'overlayMode', { name: name }));
+      }
+      var toggles = agent.getState?.()?.toggles || {};
+      var enabled = command.state === 'toggle' ? !toggles[command.target] : command.state === true;
+      agent.setToggle(command.target, enabled);
+      return done('overlay', true, say(lang, enabled ? 'overlayOn' : 'overlayOff', { name: name }), { target: command.target, enabled: enabled });
+    }
+
+    function runHelp(command) {
+      if (command.open === false) { helpHooks.hideHelp?.(); return done('help', true, say(command.lang, 'helpClosed')); }
+      helpHooks.showHelp?.(command.lang);
+      return done('help', true, say(command.lang, 'helpOpen'));
+    }
+
+    var HANDLERS = {
+      'mode': runMode,
+      'play': runPlayback,
+      'pause': runPlayback,
+      'speed': runPlayback,
+      'real-time': runPlayback,
+      'seek': runPlayback,
+      'step': runPlayback,
+      'focus': runFocus,
+      'reset-view': runResetView,
+      'overlay': runOverlay,
+      'help': runHelp
+    };
+
+    /** Runs one parsed command; never throws. */
+    function execute(command) {
+      if (!command) { return null; }
+      captureInitialPose();
+      var handler = HANDLERS[command.intent];
+      if (!handler) { return done('unknown', false, say(command.lang, 'unknown', { heard: command.heard })); }
+      try {
+        return handler(command);
+      } catch (error) {
+        root.console?.warn?.('[CodeXR][Voice] Command failed', command, error);
+        return done(command.intent, false, say(command.lang, 'failed', { detail: error?.message || String(error) }));
+      }
+    }
+
+    return { execute: execute, captureInitialPose: captureInitialPose, currentFileNames: currentFileNames };
+  }

@@ -72,6 +72,7 @@ const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'virtualScreenRuntime.js',
     'xrChartDebugRuntime.js',
     'xrChartMappingUiRuntime.js',
+    'codexrVoiceRuntime.js',
 ];
 
 // The whole asymmetry. Adding the picker to the guard is a behaviour change (a

@@ -260,6 +260,39 @@
     return { value: 'Choose how the analysis table represents the data.', color: '#cde7ff', tone: 'info' };
   }
 
+  /** The selector's options, in order: Normal analysis first, then every registered mode. */
+  function listSelectorOptions() {
+    return [{
+      id: 'single',
+      label: 'Normal analysis',
+      color: '#0e7490',
+      onSelect: function () {
+        void requestModeActivation('single');
+      }
+    }].concat(state.modeOptions);
+  }
+
+  /**
+   * Picks an analysis exactly as a click on its selector option does (voice
+   * commands, #619): a disabled option answers with its reason instead.
+   * Returns { ok, id, label, reason }.
+   */
+  function selectModeOption(id) {
+    var option = listSelectorOptions().find(function (candidate) { return candidate.id === id; });
+    if (!option) {
+      return { ok: false, id: id, label: getModeLabel(id), reason: 'missing' };
+    }
+    if (option.disabled === true) {
+      return {
+        ok: false, id: id, label: option.label, reason: 'disabled',
+        detail: String(option.disabledReason || 'This visualization mode is not available right now.')
+      };
+    }
+    debugLog('Visualization mode option selected by command', id);
+    option.onSelect?.();
+    return { ok: true, id: id, label: option.label };
+  }
+
   function renderModeOptions() {
     if (!state.panelRoot) { return; }
     while (state.panelRoot.firstChild) {
@@ -276,14 +309,7 @@
       'wrap-count': 52,
       'data-codexr-mode-selector-status': headline.tone
     }));
-    var options = [{
-      id: 'single',
-      label: 'Normal analysis',
-      color: '#0e7490',
-      onSelect: function () {
-        void requestModeActivation('single');
-      }
-    }].concat(state.modeOptions);
+    var options = listSelectorOptions();
     options.forEach(function (option, index) {
       var shown = option;
       if (state.lastError?.mode === option.id && option.disabled !== true) {
