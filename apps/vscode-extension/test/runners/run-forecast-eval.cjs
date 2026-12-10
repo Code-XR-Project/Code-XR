@@ -5,11 +5,11 @@
  * logistic regression, the v2 model (v1 logistic + boosted stumps on the v2
  * features) and two ablations (logistic on the v2 features, stumps alone). Writes Markdown + JSON.
  *
- *   npm run forecast:eval                       # compiles, then runs the eval set
- *   node test/runners/run-forecast-eval.cjs [--dev] [--only a,b] [--out dir] [--cache dir]
+ *   npm run forecast:eval                       # compiles, then regenerates docs/forecast/eval/
+ *   node test/runners/run-forecast-eval.cjs [--eval-only] [--only a,b] [--out dir] [--cache dir]
  *
- * --dev adds the development repositories (the ones the v2 settings were
- * tuned on; never part of the reported mean). Clones are full (no --depth:
+ * The development repositories (the ones v2 was designed on) are listed in
+ * the tables but never in a mean; --eval-only leaves them out. Clones are full (no --depth:
  * the history is the data) and bare, cached outside the repository in
  * ~/.cache/codexr-forecast-eval (or FORECAST_EVAL_CACHE / --cache). Needs
  * network only the first time, or when a pin is not in the cache yet.
@@ -62,10 +62,10 @@ const MODELS = [
 ];
 
 function parseArgs(argv) {
-    const options = { dev: false, only: null, out: path.join(repositoryRoot, 'docs', 'forecast', 'eval'), cache: process.env.FORECAST_EVAL_CACHE || path.join(os.homedir(), '.cache', 'codexr-forecast-eval') };
+    const options = { dev: true, only: null, out: path.join(repositoryRoot, 'docs', 'forecast', 'eval'), cache: process.env.FORECAST_EVAL_CACHE || path.join(os.homedir(), '.cache', 'codexr-forecast-eval') };
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i];
-        if (arg === '--dev') { options.dev = true; } else if (arg === '--only') { options.only = argv[++i].split(','); } else if (arg === '--out') { options.out = path.resolve(argv[++i]); } else if (arg === '--cache') { options.cache = path.resolve(argv[++i]); } else { throw new Error(`Unknown argument ${arg}`); }
+        if (arg === '--eval-only') { options.dev = false; } else if (arg === '--only') { options.only = argv[++i].split(','); } else if (arg === '--out') { options.out = path.resolve(argv[++i]); } else if (arg === '--cache') { options.cache = path.resolve(argv[++i]); } else { throw new Error(`Unknown argument ${arg}`); }
     }
     return options;
 }
