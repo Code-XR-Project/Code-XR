@@ -36,6 +36,8 @@ import { createAgentsView } from './agents/agentsView.ts';
 import { installAgentWorkbench } from './agentFirst/agentWorkbench.ts';
 import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
 import { openRiskPick, type RiskPickDeps } from './riskLensPick.ts';
+import { createBriefingInput } from './briefingView.ts';
+import { BRIEFING_TAB_ID } from '../shared/briefing.ts';
 import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
@@ -254,6 +256,8 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor(fileViewerResolver(api.workspace));
         // Epic #265 (AF3): chats are editor tabs too.
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
+        // #646: a restored Project Briefing tab reads the window's analysis again.
+        editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID ? briefingInput : null));
         // CI14 (#406): keybindings.json as text, and Monaco's own actions following the user's keys.
         const jsonInput = keybindingsJson.keybindingsJsonInput({
             api: api.keybindings,
@@ -1235,6 +1239,7 @@ registerWorkbenchCommands(registry, {
     },
     canAnalyse: (kind) => runView.canAnalyse() && paletteTarget(kind, activeFile) !== null,
     setUpPython: () => void api.python.setUp(),
+    showProjectBriefing: () => openProjectBriefing(),
     closeScene: () => {
         scenePanel.close();
         api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));
@@ -1463,6 +1468,23 @@ const riskPickDeps: RiskPickDeps = {
     draft: (text) => agentWorkbench.draftInChat(text),
     onStatus: (message) => workbench.setStatus(message),
 };
+// #646: the Project Briefing tab; its page's actions land on the editor, the scene and the chat.
+const briefingInput = createBriefingInput({
+    load: (theme) => api.analysis.projectBriefing(theme),
+    action: (message) => api.analysis.briefingAction(message),
+    open: (path) => void editorGroup().then((group) => group.open(path)),
+    reveal: (path, forecast) => api.analysis.revealInScene(path, forecast ? { mode: 'forecast' } : undefined),
+    draft: (text) => agentWorkbench.draftInChat(text),
+    copy: (text) => api.app.writeClipboard(text),
+    onStatus: (message) => workbench.setStatus(message),
+    onDidChangeScene: (listener) => {
+        const offs = [api.analysis.onDidOpenScene(listener), api.analysis.onDidUpdateScene(listener)];
+        return () => offs.forEach((off) => off());
+    },
+});
+function openProjectBriefing(): void {
+    void editorGroup().then((group) => group.openCustom(briefingInput, { preview: false }));
+}
 // #514 (O12): drafts about the measured functions in the active chat, never sent.
 const askAgent = createAskAgent({
     snapshot: () => metricSnapshot,

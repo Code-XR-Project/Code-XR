@@ -7,6 +7,7 @@ import type { SecretsMigrationHost, SecretsNotice } from './profileMigration.ts'
 import { handleWebviewRequest, startWebviewServing, wantsLoopbackWebviews } from './webviews.ts';
 import { webviewFrameSources } from '../shared/extensionWebviewProtocol.ts';
 import { APP_ORIGIN, buildContentSecurityPolicy, trustedOrigins } from '../main/security.ts';
+import { briefingScriptHash } from '../main/analysis/briefingService.ts';
 import { BENCH_FLAG } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
 import { log, startLogFile } from '../main/log.ts';
@@ -121,7 +122,8 @@ async function main(): Promise<void> {
     const win = TauriBrowserWindow.adopt(MAIN_WINDOW);
     // #484: extensions' webviews, on the core's scheme or (Windows) a loopback port; the page's frame-src follows.
     const webviewOrigins = await startWebviewServing(wantsLoopbackWebviews(process.platform, process.env), (message) => log.warn(message));
-    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS, frameSources: webviewFrameSources(webviewOrigins) });
+    // #646: the Project Briefing's sandboxed srcdoc page inherits this policy; its one script is allowed by hash.
+    const csp = buildContentSecurityPolicy({ extraConnectSources: TAURI_IPC_ORIGINS, frameSources: webviewFrameSources(webviewOrigins), scriptHashes: [briefingScriptHash()] });
     // #498: the keyring is asked in the background, never on the way to the window's folder: a Secret
     // Service that does not answer (25 s on D-Bus) held the sidecar back, so the folder was not set and
     // Search, Quick Open, the tab session and terminal links failed. #488: once the key is known, the

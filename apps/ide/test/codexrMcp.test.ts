@@ -85,7 +85,7 @@ describe('analysis queries (shared by the agent and the MCP server)', () => {
         await assert.rejects(query('get_dependencies').run({}, dir), /not ready yet[\s\S]*Dependency graph mode/);
         // #606: one call says which of the others can answer.
         const status = await query('get_analysis_status').run({}, dir);
-        assert.match(status, /Metrics \(get_metrics, get_hotspots, get_file_risk\): \d+ files/);
+        assert.match(status, /Metrics \(get_metrics, get_hotspots, get_file_risk, get_project_briefing\): \d+ files/);
         assert.match(status, /Dependency graph and architecture smells: The dependency graph is not ready yet/);
         assert.match(status, /Project evolution \(get_evolution\): 3 snapshots; anomalies \(get_evolution_anomalies\): 0/);
         assert.match(status, /Per-function metrics \(get_functions\): not measured by this host/);

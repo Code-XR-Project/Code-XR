@@ -74,6 +74,7 @@
       "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/agent-transcript/turnNavigator.ts",
       "src/core/analysis/session/activeAnalyses.ts",
+      "src/core/briefing/briefingPage.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
     "templates.consoleLog": 31,
@@ -85,10 +86,10 @@
     }
   },
   "informational": {
-    "src.files": 388,
-    "src.lines": 65434,
-    "src.functions": 4795,
-    "src.unreachableLines": 2281,
+    "src.files": 429,
+    "src.lines": 73801,
+    "src.functions": 5757,
+    "src.unreachableLines": 2563,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -426,6 +427,13 @@
       "to": 12,
       "reason": "#588, #589: core/agent-prompts/contextBudget and core/agent-transcript/turnNavigator are the IDE chat's shared core; the extension reaches them when its agent chat lands (#216)",
       "date": "2026-12-06"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 12,
+      "to": 13,
+      "reason": "core/briefing/briefingPage.ts is used by the Code-XR IDE's Project Briefing tab (#646); the VS Code panel that also imports it is not on this branch",
+      "date": "2026-12-10"
     }
   ]
 }

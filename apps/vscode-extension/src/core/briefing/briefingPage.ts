@@ -216,6 +216,12 @@ const SCRIPT = `
 })();
 `;
 
+/**
+ * The page's one inline script, verbatim. A host whose own CSP a `srcdoc`
+ * frame inherits (the Code-XR IDE, #646) allows exactly this script by its hash.
+ */
+export const BRIEFING_PAGE_SCRIPT = SCRIPT;
+
 export interface BriefingPageOptions {
     readonly nonce: string;
     /** When the briefing was built ("2026-12-10 08:14"); shown in the footer. */

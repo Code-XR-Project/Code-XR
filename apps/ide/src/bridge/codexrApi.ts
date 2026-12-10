@@ -1,4 +1,5 @@
 import type { RevealInSceneRequestOptions } from '../shared/riskLens.ts';
+import type { BriefingTheme } from '../shared/briefing.ts';
 import type { ColorTheme, SettingScope, SettingValue } from '../shared/settings.ts';
 import type { UserKeybinding } from '../shared/keybindings.ts';
 import type { OutputChannelId } from '../shared/output.ts';
@@ -306,6 +307,9 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             // #641: the risk lens of a file; main reads the window's analysis.
             riskOf: (path: string) => ipc.invoke(IPC_CHANNELS.analysisRiskOf, path),
             onDidChangeRisk: (listener: () => void) => ipc.on(IPC_EVENTS.analysisRiskChanged, listener),
+            // #646: main builds the briefing from the window's analysis.
+            projectBriefing: (theme: BriefingTheme) => ipc.invoke(IPC_CHANNELS.analysisProjectBriefing, theme),
+            briefingAction: (message: unknown) => ipc.invoke(IPC_CHANNELS.analysisBriefingAction, message),
             highlightInScene: (request: SceneHighlightRequest) => ipc.invoke(IPC_CHANNELS.analysisHighlightInScene, request),
             clearSceneHighlight: () => ipc.invoke(IPC_CHANNELS.analysisClearSceneHighlight),
             analyzeInScene: (path: string) => ipc.invoke(IPC_CHANNELS.analysisAnalyzeInScene, path),

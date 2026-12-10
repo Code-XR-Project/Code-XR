@@ -1,4 +1,5 @@
 import type { RevealInSceneRequestOptions, RiskLensInfo } from './riskLens.ts';
+import type { BriefingCommand, BriefingTheme, ProjectBriefingResult } from './briefing.ts';
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
 import type { UserKeybinding } from './keybindings.ts';
 import type { AnalysisKind } from './analysisKinds.ts';
@@ -544,6 +545,10 @@ export interface CodeXRApi {
         riskOf(path: string): Promise<RiskLensInfo | null>;
         /** #641: the analysis files the risk lens reads changed (a forecast, a graph, a movie, a refresh). */
         onDidChangeRisk(listener: () => void): Unsubscribe;
+        /** #646: the Project Briefing page of this window's analysis (the shared core's) in `theme`, or why there is none. */
+        projectBriefing(theme: BriefingTheme): Promise<ProjectBriefingResult>;
+        /** #646: what to do for a message the briefing page posted; null when it is not a valid action about the briefing shown. */
+        briefingAction(message: unknown): Promise<BriefingCommand | null>;
         /**
          * #339: switches this window's scene to the analysis of a file or
          * folder of the open folder (a workspace path), in place (drill-down,
@@ -845,6 +850,8 @@ export const IPC_CHANNELS = {
     analysisCopySceneAddress: 'codexr:analysis:copy-scene-address',
     analysisRevealInScene: 'codexr:analysis:reveal-in-scene',
     analysisRiskOf: 'codexr:analysis:risk-of',
+    analysisProjectBriefing: 'codexr:analysis:project-briefing',
+    analysisBriefingAction: 'codexr:analysis:briefing-action',
     analysisAnalyzeInScene: 'codexr:analysis:analyze-in-scene',
     analysisHighlightInScene: 'codexr:analysis:highlight-in-scene',
     analysisClearSceneHighlight: 'codexr:analysis:clear-scene-highlight',
