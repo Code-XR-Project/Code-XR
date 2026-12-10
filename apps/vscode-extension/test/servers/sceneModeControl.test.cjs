@@ -11,12 +11,12 @@ const { getActiveServerRegistry } = require('../../out/core/server/registry/acti
 
 const ON = { enabled: true, reason: null };
 const availability = (overrides = {}) => ({
-    historicalComparison: ON, projectEvolution: ON, dependencyGraph: ON, agentFlow: ON, drillDown: ON, ...overrides,
+    historicalComparison: ON, projectEvolution: ON, dependencyGraph: ON, agentFlow: ON, drillDown: ON, forecast: ON, ...overrides,
 });
 
 test('#399 an XR scene offers its menu\'s analyses, never the drill-down', () => {
     const ids = sceneModeOptions('XR', availability()).map((option) => option.id);
-    assert.deepEqual(ids, ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow']);
+    assert.deepEqual(ids, ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast']);
     assert.ok(sceneModeOptions('XR', availability()).every((option) => option.enabled && option.reason === null));
 });
 
@@ -29,11 +29,13 @@ test('#399 an analysis the server cannot open carries its reason', () => {
     const options = sceneModeOptions('XR', availability({
         historicalComparison: { enabled: false, reason: 'No Git history.' },
         agentFlow: { enabled: false },
+        forecast: { enabled: false, reason: 'Code forecast needs a folder or project analysis.' },
     }));
     const byId = Object.fromEntries(options.map((option) => [option.id, option]));
     assert.deepEqual(byId['historical-compare'], { id: 'historical-compare', label: 'Historical comparison', enabled: false, reason: 'No Git history.' });
     assert.equal(byId['agent-flow'].enabled, false);
     assert.equal(byId['agent-flow'].reason, 'Not available for this analysis.');
+    assert.deepEqual(byId.forecast, { id: 'forecast', label: 'Code forecast', enabled: false, reason: 'Code forecast needs a folder or project analysis.' }, '#631 the IDE side bar reads the forecast\'s own availability');
     assert.equal(byId.single.enabled, true, 'the classic analysis needs no server feature');
 });
 

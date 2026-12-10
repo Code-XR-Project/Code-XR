@@ -978,6 +978,7 @@ export const en = {
     'scene.mode.projectEvolution': 'project evolution',
     'scene.mode.agentFlow': 'agent flow',
     'scene.mode.drillDown': 'drill-down',
+    'scene.mode.forecast': 'code forecast',
     'scene.mode.selection': 'analyses menu',
     'scene.mode.other': 'another analysis',
     'scene.elapsed.seconds': '{count} s',

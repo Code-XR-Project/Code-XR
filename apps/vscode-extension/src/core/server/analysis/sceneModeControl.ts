@@ -7,7 +7,7 @@ import type { ActiveServerRuntime } from '../registry/activeServerModel';
 
 /**
  * #399 (CI7): switching a scene's analysis (classic, dependency graph,
- * historical comparison, project evolution, agent flow) from the host, the
+ * historical comparison, project evolution, agent flow, code forecast) from the host, the
  * Code-XR IDE's side bar today and the extension later. Host-neutral: the
  * host names a server, and the server routes the very room message its
  * in-scene Analyses menu sends (`analysis-mode-activate`, or
@@ -39,6 +39,7 @@ const AVAILABILITY_OF: Readonly<Record<AnalysisServerFeature, keyof AnalysisAvai
     projectEvolution: 'projectEvolution',
     agentFlow: 'agentFlow',
     drillDown: 'drillDown',
+    forecast: 'forecast',
 };
 
 /** The sender a host-sent message carries: the server itself, as in its own entity updates. */
