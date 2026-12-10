@@ -251,9 +251,9 @@ test('get_file_risk says when only one active person knows a file, and when nobo
     assert.match(app, /- Only Bob Diaz \(B\.D\.\) knows this file well: ask them to review the change\./);
     assert.match(app, /- Knowledge: Bob Diaz \(B\.D\.\) 70% of recent commits \(active, owner\); Ann Lee \(A\.L\.\) 30% of recent commits \(active, contributor\); 1 active owner\. Project truck factor 2/);
 
-    const model = await run('get_file_risk', { path: 'core/model.ts' });
-    assert.match(model, /- nobody active knows it: its owner \(Cy Old \(C\.O\.\)\) made no commit in the last 3 windows\./);
-    assert.match(model, /read its history \(git log -p\)/);
+    const view = await run('get_file_risk', { path: 'ui/view.ts' });
+    assert.match(view, /- nobody active knows it: its owner \(Cy Old \(C\.O\.\)\) made no commit in the last 3 windows\./);
+    assert.match(view, /read its history \(git log -p\)/);
 
     const calm = await run('get_file_risk', { path: 'util/log.ts' });
     assert.match(calm, /: LOW \(score 0\)/, 'two active owners: nothing to flag');
@@ -263,15 +263,15 @@ test('get_file_risk says when only one active person knows a file, and when nobo
 test('get_knowledge: truck factor, authors and the at-risk files, filtered', async () => {
     const all = await run('get_knowledge');
     assert.match(all, /^Knowledge of shop/);
-    assert.match(all, /Truck factor 2 \(all-time 2\): if Ann Lee \(A\.L\.\) and Bob Diaz \(B\.D\.\) left, 100% of the files would have no active owner\./);
+    assert.match(all, /Truck factor 2 \(all-time 2\): if Bob Diaz \(B\.D\.\) and Ann Lee \(A\.L\.\) left, 100% of the files would have no active owner\./);
     assert.match(all, /1 of 6 files \(17%\) are orphaned; 1 \(17%\) have exactly one active owner\./);
     assert.match(all, /- Cy Old \(C\.O\.\): main owner of 1 files, owner of 1, 30 commits, inactive/);
     assert.match(all, /1\. app\.ts: one active owner; change probability 20%/, 'busiest first');
     assert.doesNotMatch(all, /core\/cart\.ts:/, 'two active owners: not at risk');
-    assert.match(all, /core\/model\.ts: ORPHANED/);
+    assert.match(all, /ui\/view\.ts: ORPHANED/);
     const orphaned = await run('get_knowledge', { filter: 'orphaned' });
     assert.doesNotMatch(orphaned, /core\/cart\.ts/);
-    assert.match(orphaned, /1\. core\/model\.ts: ORPHANED/);
+    assert.match(orphaned, /1\. ui\/view\.ts: ORPHANED/);
     const scoped = await run('get_knowledge', { filter: 'single-owner', path: 'core' });
     assert.match(scoped, /Top 0 files only one active person knows under core/);
     assert.doesNotMatch(scoped, /app\.ts:/);

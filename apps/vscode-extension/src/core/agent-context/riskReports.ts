@@ -184,7 +184,7 @@ export interface FileRiskInputs {
 }
 
 /** What a finding is about: the editor's risk lens (#637) names each kind in a word. */
-export type RiskFindingKind = 'forecast' | 'cycle' | 'hub' | 'sdp' | 'complexity' | 'maintainability' | 'size' | 'anomaly';
+export type RiskFindingKind = 'forecast' | 'cycle' | 'hub' | 'sdp' | 'complexity' | 'maintainability' | 'size' | 'anomaly' | 'knowledge';
 
 export interface RiskFinding {
     readonly kind: RiskFindingKind;

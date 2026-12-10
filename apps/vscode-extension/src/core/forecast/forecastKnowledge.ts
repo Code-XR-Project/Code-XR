@@ -74,43 +74,69 @@ export interface AuthorIdentities {
     names: string[];
 }
 
+/** A union-find over string nodes (alias merging). */
+class AliasSets {
+    private readonly parent = new Map<string, string>();
+
+    public add(node: string): void {
+        if (!this.parent.has(node)) { this.parent.set(node, node); }
+    }
+
+    public find(node: string): string {
+        let current = node;
+        while (this.parent.get(current) !== current) { current = this.parent.get(current)!; }
+        this.parent.set(node, current);
+        return current;
+    }
+
+    public union(a: string, b: string): void {
+        this.add(a);
+        this.add(b);
+        this.parent.set(this.find(a), this.find(b));
+    }
+}
+
+/** The alias nodes of one identity: its normalised name, and its email when personal (or when there is no name). */
+function aliasNodes(commit: ForecastCommit, name: string): string[] {
+    const nodes: string[] = [];
+    if (name) { nodes.push(`n:${normaliseName(name)}`); }
+    if (isPersonalEmail(commit.author) || !name) { nodes.push(`e:${commit.author}`); }
+    return nodes;
+}
+
+/** A full name ("Ann Lee") reads better than a handle; then the most used spelling. */
+function displayName(counts: ReadonlyMap<string, number>): string {
+    const spaced = (name: string): number => Number(/\s/.test(name));
+    return [...counts.entries()]
+        .sort((a, b) => (spaced(b[0]) - spaced(a[0])) || (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? '?';
+}
+
 /**
  * Merges the aliases of one person: two identities are one author when they
  * share a name, or a personal email (a `noreply@` address shared by a bot and
  * a human proves nothing).
  */
 export function resolveAuthorIdentities(commits: ReadonlyArray<ForecastCommit>): AuthorIdentities {
-    const parent = new Map<string, string>();
-    const find = (node: string): string => {
-        let current = node;
-        while (parent.get(current) !== current) { current = parent.get(current)!; }
-        parent.set(node, current);
-        return current;
-    };
-    const add = (node: string): void => { if (!parent.has(node)) { parent.set(node, node); } };
-    const union = (a: string, b: string): void => { add(a); add(b); parent.set(find(a), find(b)); };
+    const sets = new AliasSets();
     const nodesOf = new Map<string, string[]>();
     const nameCounts = new Map<string, Map<string, number>>();
     for (const commit of commits) {
         const identity = authorIdentity(commit);
-        const name = (commit.name ?? '').trim();
+        const name = (commit.name ?? '').trim() || commit.author;
         if (!nodesOf.has(identity)) {
-            const nodes: string[] = [];
-            if (name) { nodes.push(`n:${normaliseName(name)}`); }
-            if (isPersonalEmail(commit.author) || !name) { nodes.push(`e:${commit.author}`); }
-            nodes.forEach(add);
-            for (let i = 1; i < nodes.length; i += 1) { union(nodes[0], nodes[i]); }
+            const nodes = aliasNodes(commit, (commit.name ?? '').trim());
+            nodes.forEach((node) => sets.union(nodes[0], node));
             nodesOf.set(identity, nodes);
         }
         const counts = nameCounts.get(identity) ?? new Map<string, number>();
-        counts.set(name || commit.author, (counts.get(name || commit.author) ?? 0) + 1);
+        counts.set(name, (counts.get(name) ?? 0) + 1);
         nameCounts.set(identity, counts);
     }
     const groups = new Map<string, number>();
     const groupNames: Array<Map<string, number>> = [];
     const identityGroup = new Map<string, number>();
     for (const [identity, nodes] of nodesOf) {
-        const rootNode = find(nodes[0]);
+        const rootNode = sets.find(nodes[0]);
         if (!groups.has(rootNode)) {
             groups.set(rootNode, groupNames.length);
             groupNames.push(new Map());
@@ -119,13 +145,7 @@ export function resolveAuthorIdentities(commits: ReadonlyArray<ForecastCommit>):
         identityGroup.set(identity, group);
         nameCounts.get(identity)?.forEach((count, name) => { groupNames[group].set(name, (groupNames[group].get(name) ?? 0) + count); });
     }
-    // A full name ("Ann Lee") reads better than a handle; then the most used spelling.
-    const names = groupNames.map((counts) => [...counts.entries()]
-        .sort((a, b) => (Number(/\s/.test(b[0])) - Number(/\s/.test(a[0]))) || (b[1] - a[1]) || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? '?');
-    return {
-        groupOf: (identity) => identityGroup.get(identity) ?? -1,
-        names,
-    };
+    return { groupOf: (identity) => identityGroup.get(identity) ?? -1, names: groupNames.map(displayName) };
 }
 
 /** Initials for a name: "Ann Lee" -> "A.L.", "aMonteSl" -> "A.M.", "ann@x.org" -> "A.". */
@@ -224,6 +244,36 @@ export function computeTruckFactor(
 
 // ------------------------------------------------------------------ the layer
 
+/** Commits per author group, and the index of each group's last commit (-1: none). */
+function authorActivity(commits: ReadonlyArray<ForecastCommit>, identities: AuthorIdentities): { commitCount: number[]; lastIndex: number[] } {
+    const commitCount = new Array<number>(identities.names.length).fill(0);
+    const lastIndex = new Array<number>(identities.names.length).fill(-1);
+    commits.forEach((commit, index) => {
+        const group = identities.groupOf(authorIdentity(commit));
+        if (group < 0) { return; }
+        commitCount[group] += 1;
+        lastIndex[group] = index;
+    });
+    return { commitCount, lastIndex };
+}
+
+/** Both truck factors, authors as indices into the dataset's author list. */
+function projectTruckFactor(
+    significant: ReadonlyArray<ReadonlyArray<number>>, candidates: ReadonlyArray<number>,
+    active: (group: number) => boolean, indexOf: ReadonlyMap<number, number>,
+): ForecastTruckFactor {
+    const inactive = new Set(candidates.filter((group) => !active(group)));
+    const truck = computeTruckFactor(significant, candidates.filter(active), inactive);
+    const classic = computeTruckFactor(significant, candidates);
+    const toIndex = (groups: number[]): number[] => groups.map((group) => indexOf.get(group) ?? -1);
+    return {
+        value: truck.value,
+        authors: toIndex(truck.authors),
+        orphanedShare: round3(truck.orphanedShare),
+        classic: { value: classic.value, authors: toIndex(classic.authors) },
+    };
+}
+
 export interface KnowledgeInput {
     commits: ReadonlyArray<ForecastCommit>;
     /** The miner's window plan. */
@@ -248,14 +298,7 @@ export function buildForecastKnowledge(input: KnowledgeInput): { knowledge: Fore
     const activeStart = plan.warmup + Math.max(0, plan.windows - inactiveWindows) * plan.windowSize;
 
     const groupCount = identities.names.length;
-    const commitCount = new Array<number>(groupCount).fill(0);
-    const lastIndex = new Array<number>(groupCount).fill(-1);
-    commits.forEach((commit, index) => {
-        const group = identities.groupOf(authorIdentity(commit));
-        if (group < 0) { return; }
-        commitCount[group] += 1;
-        lastIndex[group] = index;
-    });
+    const { commitCount, lastIndex } = authorActivity(commits, identities);
     const active = (group: number): boolean => lastIndex[group] >= activeStart;
 
     const scores = input.files.map((state) => fileAuthorship(state, identities.groupOf, weight, threshold));
@@ -296,18 +339,7 @@ export function buildForecastKnowledge(input: KnowledgeInput): { knowledge: Fore
         return { owners, main: owners[0]?.author ?? -1, orphaned: activeOwners === 0, activeOwners };
     });
 
-    const inactive = new Set<number>();
-    const candidates = [...referenced].sort(byWeight);
-    candidates.forEach((group) => { if (!active(group)) { inactive.add(group); } });
-    const truck = computeTruckFactor(significant, candidates.filter((group) => active(group)), inactive);
-    const classic = computeTruckFactor(significant, candidates);
-    const toIndex = (groups: number[]): number[] => groups.map((group) => indexOf.get(group) ?? -1);
-    const truckFactor: ForecastTruckFactor = {
-        value: truck.value,
-        authors: toIndex(truck.authors),
-        orphanedShare: round3(truck.orphanedShare),
-        classic: { value: classic.value, authors: toIndex(classic.authors) },
-    };
+    const truckFactor = projectTruckFactor(significant, [...referenced].sort(byWeight), active, indexOf);
     return {
         knowledge: {
             model: 'doa-recency',
