@@ -70,6 +70,16 @@ export interface ForecastFileState {
     /** Exponentially decayed commit count, as of commit `decayAt`. */
     decay: number;
     decayAt: number;
+    /** Who created the file (author identity, see `authorIdentity`): the Knowledge layer's first authorship (#640). */
+    creator: string;
+    /** Every counted change, in order: commit index and author identity (Knowledge layer, #640). */
+    touchIndex: number[];
+    touchWho: string[];
+}
+
+/** The identity the Knowledge layer tracks: email and name, so aliases can be merged later (#640). */
+export function authorIdentity(commit: ForecastCommit): string {
+    return commit.name === undefined ? commit.author : `${commit.author}\u001f${commit.name}`;
 }
 
 export interface ForecastSampleRow {
@@ -115,13 +125,14 @@ export function planWindows(count: number, options: ForecastMinerOptions = {}): 
     return { windows, windowSize, warmup: count - windows * windowSize };
 }
 
-function newState(path: string, index: number, slots: number, id: number): ForecastFileState {
+function newState(path: string, index: number, slots: number, id: number, creator: string): ForecastFileState {
     const zeros = () => new Array<number>(slots).fill(0);
     return {
         path, first: index, last: index, changesAll: 0, fixesAll: 0, net: 0, binary: false,
         changes: zeros(), churn: zeros(), fixes: zeros(), coupling: zeros(), authors: new Array(slots),
         changedIn: new Set(), fixedIn: new Set(),
         id, authorCommits: new Map(), decay: 0, decayAt: index,
+        creator, touchIndex: [], touchWho: [],
     };
 }
 
@@ -224,6 +235,8 @@ interface ChangeEvent {
     bulk: boolean;
     fix: boolean;
     author: string;
+    /** `authorIdentity` of the commit. */
+    identity: string;
     partners: number;
     tau: number;
 }
@@ -256,7 +269,7 @@ function recordChange(files: Map<string, ForecastFileState>, change: ForecastFil
     followRename(files, change);
     let state = files.get(change.path);
     if (!state) {
-        state = newState(change.path, event.index, slots, ids.next);
+        state = newState(change.path, event.index, slots, ids.next, event.identity);
         ids.next += 1;
         files.set(change.path, state);
     }
@@ -275,6 +288,8 @@ function recordChange(files: Map<string, ForecastFileState>, change: ForecastFil
     state.authorCommits.set(event.author, (state.authorCommits.get(event.author) ?? 0) + 1);
     state.decay = state.decay * Math.exp(-(event.index - state.decayAt) / event.tau) + 1;
     state.decayAt = event.index;
+    state.touchIndex.push(event.index);
+    state.touchWho.push(event.identity);
     if (event.fix) {
         state.fixesAll += 1;
         state.fixes[slot] += 1;
@@ -370,7 +385,7 @@ export function mineForecastHistory(commits: ReadonlyArray<ForecastCommit>, opti
         bulkCommits += bulk ? 1 : 0;
         fixCommits += fix && !bulk ? 1 : 0;
         authors.add(commit.author);
-        applyCommit(world, commit, { index, slot: window + 1, window, bulk, fix, author: commit.author, partners: Math.min(commit.files.length, COUPLING_CAP) - 1, tau });
+        applyCommit(world, commit, { index, slot: window + 1, window, bulk, fix, author: commit.author, identity: authorIdentity(commit), partners: Math.min(commit.files.length, COUPLING_CAP) - 1, tau });
         const closesWindow = window >= 0 && (index === commits.length - 1 || windowOf(index + 1) !== window);
         if (closesWindow) {
             takeSnapshot(world, window, index);
