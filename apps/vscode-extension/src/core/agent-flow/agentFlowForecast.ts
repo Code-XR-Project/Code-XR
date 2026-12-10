@@ -75,20 +75,34 @@ function round(value: number, digits: number): number {
     return Math.round((Number(value) || 0) * k) / k;
 }
 
+const FLAGGED: ReadonlySet<string> = new Set(['storm', 'rain', 'cloud']);
+
+function count(value: unknown): number {
+    return Math.max(0, Math.round(Number(value) || 0));
+}
+
+/** A storm is a fix risk; rain and clouds are change risks: the card explains the one it shows. */
+function cardReasons(file: ForecastFileLike): AgentFlowForecastReason[] {
+    const reasons = file.weather === 'storm' ? file.reasons?.fix : file.reasons?.change;
+    return (reasons ?? []).slice(0, AGENT_FLOW_FORECAST_REASONS).map((reason) => ({
+        ...(reason.feature ? { feature: String(reason.feature) } : {}),
+        label: String(reason.label),
+        value: Number(reason.value) || 0,
+    }));
+}
+
 function cityEntry(index: number, file: ForecastFileLike): AgentFlowForecastFile | null {
-    if (file.weather !== 'storm' && file.weather !== 'rain' && file.weather !== 'cloud') { return null; }
-    // A storm is a fix risk; rain and clouds are change risks: the card explains the one it shows.
-    const reasons = (file.weather === 'storm' ? file.reasons?.fix : file.reasons?.change) ?? [];
+    if (!FLAGGED.has(file.weather)) { return null; }
     return {
         file: index,
-        weather: file.weather,
+        weather: file.weather as AgentFlowForecastFile['weather'],
         pFix: round(file.pFix, 4),
         pChange: round(file.pChange, 4),
         rankFix: file.rankFix,
         rankChange: file.rankChange,
-        recentChanges: Math.max(0, Math.round(Number(file.recent?.changes) || 0)),
-        recentFixes: Math.max(0, Math.round(Number(file.recent?.fixes) || 0)),
-        reasons: reasons.slice(0, AGENT_FLOW_FORECAST_REASONS).map((reason) => ({ label: String(reason.label), value: Number(reason.value) || 0 })),
+        recentChanges: count(file.recent?.changes),
+        recentFixes: count(file.recent?.fixes),
+        reasons: cardReasons(file),
     };
 }
 
@@ -145,8 +159,8 @@ export function forecastTurns(dataset: Pick<AgentFlowDataset, 'steps' | 'turns'>
  * The `forecast` block of an Agent Flow dataset, or undefined when the
  * server has none to offer (never computed, no forecast on this server).
  */
-export function buildAgentFlowForecast(dataset: Pick<AgentFlowDataset, 'files' | 'steps' | 'turns'>, state: AgentFlowForecastState | null | undefined): AgentFlowForecast | undefined {
-    if (!state || state.status === 'idle') { return undefined; }
+/** The block for a forecast that is not (yet) there to draw, or null when there is one. */
+function pendingForecast(state: AgentFlowForecastState): AgentFlowForecast | null {
     const empty = { revision: 0, generatedAt: 0, files: [], storms: 0, riskyEdits: [], turns: [] };
     if (state.status === 'loading' && !state.dataset) {
         return { status: 'loading', message: state.message || 'Computing the code forecast...', ...empty };
@@ -158,6 +172,14 @@ export function buildAgentFlowForecast(dataset: Pick<AgentFlowDataset, 'files' |
     if (forecast.status !== 'ready') {
         return { status: 'unavailable', message: forecast.message || 'Not enough history for a forecast.', ...empty, revision: forecast.revision, generatedAt: forecast.generatedAt };
     }
+    return null;
+}
+
+export function buildAgentFlowForecast(dataset: Pick<AgentFlowDataset, 'files' | 'steps' | 'turns'>, state: AgentFlowForecastState | null | undefined): AgentFlowForecast | undefined {
+    if (!state || state.status === 'idle') { return undefined; }
+    const pending = pendingForecast(state);
+    if (pending || !state.dataset) { return pending ?? undefined; }
+    const forecast = state.dataset;
     const files = joinForecastFiles(dataset, forecast);
     const { riskyEdits, turns } = forecastTurns(dataset, files);
     return {

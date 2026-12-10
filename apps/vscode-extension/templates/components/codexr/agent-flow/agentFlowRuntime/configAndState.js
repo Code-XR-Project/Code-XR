@@ -101,7 +101,7 @@
     activeSourceId: null,
     sourcePage: 0,
     sourcesRequested: false,
-    toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true },
+    toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
     motion: true,
     status: '',
     statusError: false,

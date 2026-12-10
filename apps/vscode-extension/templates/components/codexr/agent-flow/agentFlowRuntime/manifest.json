@@ -15,6 +15,7 @@
     "airfield.js",
     "planets.js",
     "mcpSky.js",
+    "forecastWeather.js",
     "sceneOverlays.js",
     "seeThrough.js",
     "floorAccordion.js",
