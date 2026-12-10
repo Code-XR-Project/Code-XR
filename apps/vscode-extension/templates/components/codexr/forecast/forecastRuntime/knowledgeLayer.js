@@ -13,7 +13,7 @@
   // Okabe & Ito, the order chosen so the first two owners never pair red with green.
   var OWNER_PALETTE = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#CC79A7', '#0072B2', '#D55E00'];
   var OWNER_OTHER = '#7d8796';
-  var GHOST = { color: '#dbe4f0', opacity: 0.17, grow: 1.14, lift: 0.012, tint: '#4a5566', tintMix: 0.8, swatch: '#66727f' };
+  var GHOST = { color: '#dbe4f0', opacity: 0.26, grow: 1.14, lift: 0.012, tint: '#4a5566', tintMix: 0.8, swatch: '#66727f' };
   var DIM = { color: '#151d29', mix: 0.78 };
   var BANNER = { y: 1.2, width: 4.6, height: 0.5 };
   var LEGEND_OWNERS = 5;
@@ -88,7 +88,12 @@
   function authorLabel(knowledge, index, showNames) {
     var author = knowledge?.authors?.[index];
     if (!author) { return '?'; }
-    return showNames ? author.name : author.initials;
+    // The scene font has no accented glyphs: "Adrián" would print as "Adrin".
+    return plainText(showNames ? author.name : author.initials);
+  }
+
+  function plainText(value) {
+    return String(value).normalize ? String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '') : String(value);
   }
 
   function listNames(names) {
@@ -296,7 +301,7 @@
       setNodeVisible(item.label, shown);
       if (!shown) { return; }
       item.swatch.setAttribute('material', 'color', author >= 0 ? ownerColor(author) : GHOST.swatch);
-      setText(item.label, author >= 0 ? compact(authorLabel(knowledge, author, state.showNames), 22) : 'Orphaned');
+      setText(item.label, author >= 0 ? compact(authorLabel(knowledge, author, state.showNames), 20) + (knowledge.authors[author].active ? '' : ' (inactive)') : 'Orphaned');
     });
   }
 
