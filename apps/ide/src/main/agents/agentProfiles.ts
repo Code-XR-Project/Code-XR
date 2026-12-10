@@ -1,11 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentProfile, AgentProfileInput } from '../../shared/agents.ts';
 import type { JsonKeyValueStore } from '../core/jsonStore.ts';
+import { ANALYSIS_QUERIES } from './tools/analysisQueries.ts';
 
 const STORE_KEY = 'agents.profiles';
+/** #641: the Code-XR analysis tools the stored profiles have already been offered (see `withNewAnalysisTools`). */
+const ANALYSIS_TOOLS_KEY = 'agents.profiles.analysisTools';
+
+/** The Code-XR analysis tools (A10), in the shared queries' order: a query added to the core reaches the agents with no change here. */
+export const ANALYSIS_TOOL_NAMES: readonly string[] = ANALYSIS_QUERIES.map((query) => query.name);
 
 /** The read-only tools every starter gets: workspace (A7) and Code-XR analyses (A10). Risky tools are opt-in. */
-export const READ_TOOLS: readonly string[] = ['list_directory', 'read_file', 'find_files', 'search_text', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status'];
+export const READ_TOOLS: readonly string[] = ['list_directory', 'read_file', 'find_files', 'search_text', ...ANALYSIS_TOOL_NAMES];
+
+/**
+ * #641: a profile stored before an analysis tool existed gets it once, when
+ * it already uses Code-XR's analyses (it has `get_metrics`); a tool the
+ * person removed afterwards is not given back, because `known` remembers it
+ * was offered.
+ */
+export function withNewAnalysisTools(profiles: readonly AgentProfile[], known: readonly string[]): AgentProfile[] {
+    const added = ANALYSIS_TOOL_NAMES.filter((name) => !known.includes(name));
+    return profiles.map((profile) => (added.length > 0 && profile.tools.includes('get_metrics')
+        ? { ...profile, tools: [...profile.tools, ...added.filter((name) => !profile.tools.includes(name))] }
+        : profile));
+}
+
+/** The analysis tools the IDE offered before #641 shared the queries with the extension. */
+const LEGACY_ANALYSIS_TOOLS: readonly string[] = ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status'];
 
 /** The starters every installation begins with (A4); all editable. */
 export const STARTER_AGENTS: readonly Omit<AgentProfile, 'id' | 'providerId' | 'model'>[] = [
@@ -43,9 +65,20 @@ export class AgentProfiles {
         if (raw === undefined) {
             const seeded = STARTER_AGENTS.map((starter) => ({ ...starter, id: randomUUID(), providerId: '', model: '' }));
             await this.store.update(STORE_KEY, seeded);
+            await this.store.update(ANALYSIS_TOOLS_KEY, [...ANALYSIS_TOOL_NAMES]);
             return seeded;
         }
-        return Array.isArray(raw) ? raw.filter(isProfile) : [];
+        const profiles = Array.isArray(raw) ? raw.filter(isProfile) : [];
+        const known = this.store.get<unknown>(ANALYSIS_TOOLS_KEY);
+        // Stores from before #641 have no list: they knew the first six analysis tools.
+        const offered = Array.isArray(known) ? known.filter((name): name is string => typeof name === 'string') : LEGACY_ANALYSIS_TOOLS;
+        if (ANALYSIS_TOOL_NAMES.every((name) => offered.includes(name))) {
+            return profiles;
+        }
+        const upgraded = withNewAnalysisTools(profiles, offered);
+        await this.store.update(STORE_KEY, upgraded);
+        await this.store.update(ANALYSIS_TOOLS_KEY, [...new Set([...offered, ...ANALYSIS_TOOL_NAMES])]);
+        return upgraded;
     }
 
     async get(id: string): Promise<AgentProfile | undefined> {

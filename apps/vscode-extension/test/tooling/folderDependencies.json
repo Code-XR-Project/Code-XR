@@ -140,7 +140,6 @@
       "core/agent-prompts",
       "core/agent-review",
       "core/analysis",
-      "core/claude-sessions",
       "core/metrics",
       "platform"
     ],

@@ -52,7 +52,12 @@ function analysisFolder(withGraph: boolean): string {
 
 async function connect(options: CodexrMcpOptions): Promise<Client> {
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-    await createCodexrMcpServer(options).connect(serverSide);
+    // #641: the shared core server, driven by the official SDK client (the interoperability the IDE's agents rely on).
+    await createCodexrMcpServer(options).connect({
+        send: (message) => serverSide.send(message as Parameters<typeof serverSide.send>[0]),
+        onMessage: (handler) => { serverSide.onmessage = (message) => handler(message); void serverSide.start(); },
+        close: () => serverSide.close(),
+    });
     const client = new Client({ name: 'test', version: '0' });
     await client.connect(clientSide);
     return client;
@@ -80,31 +85,35 @@ describe('analysis queries (shared by the agent and the MCP server)', () => {
         await assert.rejects(query('get_dependencies').run({}, dir), /not ready yet[\s\S]*Dependency graph mode/);
         // #606: one call says which of the others can answer.
         const status = await query('get_analysis_status').run({}, dir);
-        assert.match(status, /Metrics \(get_metrics, get_hotspots\): \d+ files/);
-        assert.match(status, /Dependency graph \(get_dependencies\): not ready yet/);
-        assert.match(status, /Project evolution \(get_evolution\): 2 snapshots/);
-        assert.match(status, /Per-function metrics \(get_functions\): not measured yet/);
+        assert.match(status, /Metrics \(get_metrics, get_hotspots, get_file_risk\): \d+ files/);
+        assert.match(status, /Dependency graph and architecture smells: The dependency graph is not ready yet/);
+        assert.match(status, /Project evolution \(get_evolution\): 3 snapshots; anomalies \(get_evolution_anomalies\): 0/);
+        assert.match(status, /Per-function metrics \(get_functions\): not measured by this host/);
+        assert.match(status, /No Code Forecast yet/);
         assert.match(await query('get_evolution').run({ path: 'src/a.ts' }, dir), /2026-01-01: codeLines=100\n- 2026-02-01: codeLines=100/);
     });
     it('are exactly the built-in agent\'s analysis tools', () => {
         assert.deepEqual(ANALYSIS_TOOLS.map((tool) => [tool.name, tool.title, tool.description, tool.parameters, tool.risk]),
             ANALYSIS_QUERIES.map((query) => [query.name, query.title, query.description, query.parameters, 'read']));
-        assert.equal(ANALYSIS_TOOLS[1]!.preview({ metric: 'codeLines' }).summary, 'top files by codeLines');
+        assert.equal(ANALYSIS_TOOLS.find((tool) => tool.name === 'get_hotspots')!.preview({ metric: 'codeLines' }).summary, 'top files by codeLines');
     });
 });
 
 describe('Code-XR MCP server (AF10)', () => {
-    it('lists the four read-only tools with the agent\'s names and argument schemas', async () => {
+    it('lists the shared read-only tools with the agent\'s names and argument schemas (#641: forecast, smells, anomalies, file risk)', async () => {
         const client = await connect({ root: base, analysisDir: analysisFolder(true) });
         assert.equal(client.getServerVersion()?.name, 'code-xr');
         const { tools } = await client.listTools();
-        assert.deepEqual(tools.map((tool) => tool.name), ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']);
+        assert.deepEqual(tools.map((tool) => tool.name), ANALYSIS_QUERIES.map((query) => query.name));
+        for (const name of ['get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk']) {
+            assert.ok(tools.some((tool) => tool.name === name), name);
+        }
         for (const tool of tools) {
             const query = ANALYSIS_QUERIES.find((candidate) => candidate.name === tool.name)!;
             assert.equal(tool.description, `[Code-XR] ${query.description}`);
             assert.equal(tool.annotations?.readOnlyHint, true);
             assert.equal(tool.annotations?.openWorldHint, false);
-            assert.deepEqual(tool.inputSchema.required ?? [], []);
+            assert.deepEqual(tool.inputSchema.required ?? [], query.parameters.required ?? []);
             for (const [key, property] of Object.entries(query.parameters.properties)) {
                 assert.equal((tool.inputSchema.properties?.[key] as { type?: string }).type, property.type, `${tool.name}.${key}`);
                 assert.equal((tool.inputSchema.properties?.[key] as { description?: string }).description, property.description);
@@ -149,7 +158,7 @@ describe('Code-XR MCP server (AF10)', () => {
         const entry = fileURLToPath(new URL('../src/codexrMcp/index.ts', import.meta.url));
         const transport = new StdioClientTransport({
             command: process.execPath,
-            args: ['--experimental-strip-types', '--no-warnings', entry, '--root', base, '--analysis', analysisFolder(false)],
+            args: ['--import', fileURLToPath(new URL('../scripts/testCoreAlias.mjs', import.meta.url)), '--experimental-strip-types', '--no-warnings', entry, '--root', base, '--analysis', analysisFolder(false)],
             stderr: 'pipe',
         });
         const client = new Client({ name: 'test', version: '0' });
