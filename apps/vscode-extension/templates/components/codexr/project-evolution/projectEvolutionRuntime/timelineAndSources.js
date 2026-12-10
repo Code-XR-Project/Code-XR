@@ -404,13 +404,13 @@
     // to the next frame and the lock hint, spread around the centre of
     // whatever space is free between the two anchored groups.
     var midCentre = (topGroupBottom + bottomGroupTop) / 2;
-    refs.companionBar?.setAttribute?.('position', '0 ' + (midCentre + 1.4) + ' 0.02');
-    refs.companionTransport?.setAttribute?.('position', '0 ' + (midCentre + 0.92) + ' 0.02');
-    refs.companionAnomalyNav?.setAttribute?.('position', '0 ' + (midCentre + 0.48) + ' 0.02');
-    refs.companionAnomaly?.setAttribute?.('position', '0 ' + (midCentre + 0.1) + ' 0.01');
-    refs.companionSpeedRoot?.setAttribute?.('position', '0 ' + (midCentre - 0.3) + ' 0.02');
-    refs.companionCountdown?.setAttribute?.('position', '0 ' + (midCentre - 0.75) + ' 0.01');
-    refs.companionHint?.setAttribute?.('position', '0 ' + (midCentre - 1.15) + ' 0.01');
+    refs.companionBar?.setAttribute?.('position', '0 ' + (midCentre + 1.52) + ' 0.02');
+    refs.companionTransport?.setAttribute?.('position', '0 ' + (midCentre + 1.06) + ' 0.02');
+    refs.companionAnomalyNav?.setAttribute?.('position', '0 ' + (midCentre + 0.62) + ' 0.02');
+    refs.companionAnomaly?.setAttribute?.('position', '0 ' + (midCentre + 0.28) + ' 0.01');
+    refs.companionSpeedRoot?.setAttribute?.('position', '0 ' + midCentre + ' 0.02');
+    refs.companionCountdown?.setAttribute?.('position', '0 ' + (midCentre - 0.52) + ' 0.01');
+    refs.companionHint?.setAttribute?.('position', '0 ' + (midCentre - 1.0) + ' 0.01');
     // Visibility is NOT touched here: the mapping-ui's syncMappingCompanion is
     // the only owner. Forcing it visible from the layout leaked this section
     // into every other analysis' mapping view.

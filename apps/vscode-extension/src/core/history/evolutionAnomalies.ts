@@ -66,6 +66,10 @@ export interface EvolutionAnomalyOptions {
     maxFiles?: number;
 }
 
+import { baseName, compareText, describeMove, formatInt, plural, ratioText } from './evolutionAnomalyText';
+
+export { formatInt } from './evolutionAnomalyText';
+
 export const EVOLUTION_ANOMALY_DEFAULTS = Object.freeze({
     threshold: 3.5,
     minTransitions: 4,
@@ -125,111 +129,176 @@ interface RobustScale {
     typical: number;
 }
 
+interface Finding {
+    files: string[];
+    explanation: string;
+}
+
+/**
+ * One signal: its value per transition, its absolute floor, and how a
+ * transition that passed is explained. `stats` is that signal's robust scale
+ * over the whole movie.
+ */
+interface SignalDetector {
+    kind: EvolutionAnomalyKind;
+    floor: number;
+    value: (t: Transition) => number;
+    describe: (t: Transition, stats: RobustScale) => Finding | null;
+}
+
+const byLines = (files: Map<string, FileMetrics>) => (a: string, b: string) =>
+    (files.get(b)?.lines ?? 0) - (files.get(a)?.lines ?? 0) || compareText(a, b);
+
+// The biggest single-file growth of a transition: a file growing is measured
+// against how much the biggest file usually grows in one frame — the same
+// frame-level scale as the other signals, not the population of every file
+// edit (mostly tiny, which made any real growth look extreme).
+const largestGrowth = (t: Transition) => t.growth.reduce((most, g) => Math.max(most, g.after - g.before), 0);
+
+const DETECTORS: SignalDetector[] = [
+    {
+        kind: 'churn-burst',
+        floor: FLOORS.churnLines,
+        value: (t) => t.churn,
+        describe: (t, stats) => ({
+            // Only the files that carry the burst, not every small edit that
+            // happened to land in the same frame.
+            files: topKeys(t.churnByFile)
+                .filter((key) => (t.churnByFile.get(key) ?? 0) >= Math.max(FLOORS.churnLines / 5, t.churn * SHARE_OF_CHANGE)),
+            explanation: `+${formatInt(t.linesAdded)} / -${formatInt(t.linesRemoved)} LOC across `
+                + `${plural(t.churnByFile.size, 'file')}${ratioText(t.churn, stats.typical, 'frame')}`,
+        }),
+    },
+    {
+        kind: 'complexity-spike',
+        floor: FLOORS.complexity,
+        value: (t) => t.complexityDelta,
+        describe: (t, stats) => {
+            const risers = topKeys(t.complexityByFile)
+                .filter((file) => (t.complexityByFile.get(file) ?? 0) >= Math.max(1, t.complexityDelta * SHARE_OF_CHANGE));
+            const top = risers.length ? ` (top: ${baseName(risers[0])})` : '';
+            return {
+                files: risers,
+                explanation: `Complexity +${formatInt(t.complexityDelta)}, mostly in ${plural(risers.length, 'file')}${top}${
+                    ratioText(t.complexityDelta, stats.typical, 'rise')}`,
+            };
+        },
+    },
+    {
+        kind: 'file-growth',
+        floor: FLOORS.growthLines,
+        value: largestGrowth,
+        describe: (t, stats) => {
+            const grown = t.growth
+                .map((entry) => ({ ...entry, delta: entry.after - entry.before }))
+                .filter((entry) => entry.delta >= Math.max(FLOORS.growthLines, stats.typical * MIN_RATIO)
+                    && entry.after >= entry.before * MIN_GROWTH_FACTOR)
+                .sort((a, b) => b.delta - a.delta || compareText(a.path, b.path));
+            if (!grown.length) {
+                return null;
+            }
+            const top = grown[0];
+            const more = grown.length > 1 ? `, and ${plural(grown.length - 1, 'more file')}` : '';
+            return {
+                files: grown.map((entry) => entry.path),
+                explanation: `${baseName(top.path)} grew ${formatInt(top.before)} -> ${formatInt(top.after)} LOC (+${formatInt(top.delta)})${more}`,
+            };
+        },
+    },
+    {
+        kind: 'file-count-jump',
+        floor: FLOORS.fileCount,
+        value: (t) => t.added.length,
+        describe: (t, stats) => ({
+            files: [...t.added].sort(byLines(t.after)),
+            explanation: `+${plural(t.added.length, 'new file')} (${formatInt(t.filesBefore)} -> ${formatInt(t.filesAfter)} in total)${
+                ratioText(t.added.length, stats.typical, 'frame')}`,
+        }),
+    },
+    {
+        kind: 'mass-delete',
+        floor: FLOORS.fileCount,
+        value: (t) => t.removed.length,
+        describe: (t) => {
+            const removed = [...t.removed].sort(byLines(t.before));
+            const lines = removed.reduce((total, file) => total + (t.before.get(file)?.lines ?? 0), 0);
+            return { files: removed, explanation: `${plural(removed.length, 'file')} deleted (-${formatInt(lines)} LOC)` };
+        },
+    },
+    {
+        kind: 'mass-rename',
+        floor: FLOORS.fileCount,
+        value: (t) => t.moved.length,
+        describe: (t) => ({
+            files: t.moved.map((move) => move.to),
+            explanation: `${plural(t.moved.length, 'file')} moved or renamed (e.g. ${describeMove(t.moved[0].from, t.moved[0].to)})`,
+        }),
+    },
+];
+
 export function detectEvolutionAnomalies(
     frames: ReadonlyArray<EvolutionAnomalyFrameInput>,
     options: EvolutionAnomalyOptions = {},
 ): EvolutionAnomaly[] {
-    const threshold = positive(options.threshold, EVOLUTION_ANOMALY_DEFAULTS.threshold);
-    const minTransitions = Math.max(2, Math.floor(positive(options.minTransitions, EVOLUTION_ANOMALY_DEFAULTS.minTransitions)));
-    const maxAnomalies = Math.max(1, Math.floor(positive(options.maxAnomalies, EVOLUTION_ANOMALY_DEFAULTS.maxAnomalies)));
-    const maxFiles = Math.max(1, Math.floor(positive(options.maxFiles, EVOLUTION_ANOMALY_DEFAULTS.maxFiles)));
+    const { threshold, minTransitions, maxAnomalies, maxFiles } = resolveOptions(options);
     if (!Array.isArray(frames) || frames.length - 1 < minTransitions) {
         return [];
     }
 
-    const snapshots = frames.map((frame) => snapshotOf(frame?.rows));
-    const transitions: Transition[] = [];
-    for (let index = 1; index < snapshots.length; index += 1) {
-        transitions.push(compare(index, String(frames[index]?.commit || ''), snapshots[index - 1], snapshots[index]));
-    }
-
-    const churn = robustScale(transitions.map((t) => t.churn));
-    const complexity = robustScale(transitions.map((t) => t.complexityDelta));
-    const addedCount = robustScale(transitions.map((t) => t.added.length));
-    const removedCount = robustScale(transitions.map((t) => t.removed.length));
-    const movedCount = robustScale(transitions.map((t) => t.moved.length));
-    // The biggest single-file growth of each transition, so a file growing is
-    // measured against how much the biggest file usually grows in one frame:
-    // the same frame-level scale as the other signals, not the population of
-    // every file edit (mostly tiny, which made any real growth look extreme).
-    const largestGrowth = (t: Transition) => t.growth.reduce((most, g) => Math.max(most, g.after - g.before), 0);
-    const growth = robustScale(transitions.map(largestGrowth));
-
+    const transitions = buildTransitions(frames);
     const found: EvolutionAnomaly[] = [];
-    const push = (t: Transition, kind: EvolutionAnomalyKind, z: number, files: string[], explanation: string) => {
-        const severity = Math.min(99, Math.round(z * 10) / 10);
-        found.push({
-            frameIndex: t.frameIndex,
-            commit: t.commit,
-            kind,
-            severity,
-            level: severity >= 8 ? 'extreme' : severity >= 5 ? 'strong' : 'notable',
-            files: files.slice(0, maxFiles),
-            explanation,
-        });
-    };
-
-    for (const t of transitions) {
-        const churnZ = passes(t.churn, churn, threshold, FLOORS.churnLines);
-        if (churnZ !== null) {
-            // Only the files that carry the burst, not every small edit that
-            // happened to land in the same frame.
-            const touched = topKeys(t.churnByFile, (value) => value)
-                .filter((key) => (t.churnByFile.get(key) || 0) >= Math.max(FLOORS.churnLines / 5, t.churn * SHARE_OF_CHANGE));
-            push(t, 'churn-burst', churnZ, touched,
-                `+${formatInt(t.linesAdded)} / -${formatInt(t.linesRemoved)} LOC across ${plural(t.churnByFile.size, 'file')}${ratioText(t.churn, churn.typical, 'frame')}`);
-        }
-
-        const complexityZ = passes(t.complexityDelta, complexity, threshold, FLOORS.complexity);
-        if (complexityZ !== null) {
-            const risers = topKeys(t.complexityByFile, (value) => value)
-                .filter((file) => (t.complexityByFile.get(file) || 0) >= Math.max(1, t.complexityDelta * SHARE_OF_CHANGE));
-            push(t, 'complexity-spike', complexityZ, risers,
-                `Complexity +${formatInt(t.complexityDelta)}, mostly in ${plural(risers.length, 'file')}`
-                + (risers.length ? ` (top: ${baseName(risers[0])})` : '')
-                + ratioText(t.complexityDelta, complexity.typical, 'rise'));
-        }
-
-        const growthZ = passes(largestGrowth(t), growth, threshold, FLOORS.growthLines);
-        const grown = growthZ === null ? [] : t.growth
-            .map((entry) => ({ ...entry, delta: entry.after - entry.before }))
-            .filter((entry) => entry.delta >= Math.max(FLOORS.growthLines, growth.typical * MIN_RATIO)
-                && entry.after >= entry.before * MIN_GROWTH_FACTOR)
-            .sort((a, b) => b.delta - a.delta || compareText(a.path, b.path));
-        if (growthZ !== null && grown.length) {
-            const top = grown[0];
-            push(t, 'file-growth', growthZ, grown.map((entry) => entry.path),
-                `${baseName(top.path)} grew ${formatInt(top.before)} -> ${formatInt(top.after)} LOC (+${formatInt(top.delta)})`
-                + (grown.length > 1 ? `, and ${plural(grown.length - 1, 'more file')}` : ''));
-        }
-
-        const addedZ = passes(t.added.length, addedCount, threshold, FLOORS.fileCount);
-        if (addedZ !== null) {
-            const added = [...t.added].sort((a, b) => (t.after.get(b)?.lines || 0) - (t.after.get(a)?.lines || 0) || compareText(a, b));
-            push(t, 'file-count-jump', addedZ, added,
-                `+${plural(t.added.length, 'new file')} (${formatInt(t.filesBefore)} -> ${formatInt(t.filesAfter)} in total)${ratioText(t.added.length, addedCount.typical, 'frame')}`);
-        }
-
-        const removedZ = passes(t.removed.length, removedCount, threshold, FLOORS.fileCount);
-        if (removedZ !== null) {
-            const removed = [...t.removed].sort((a, b) => (t.before.get(b)?.lines || 0) - (t.before.get(a)?.lines || 0) || compareText(a, b));
-            const lines = removed.reduce((sum, file) => sum + (t.before.get(file)?.lines || 0), 0);
-            push(t, 'mass-delete', removedZ, removed,
-                `${plural(t.removed.length, 'file')} deleted (-${formatInt(lines)} LOC)`);
-        }
-
-        const movedZ = passes(t.moved.length, movedCount, threshold, FLOORS.fileCount);
-        if (movedZ !== null) {
-            const example = t.moved[0];
-            push(t, 'mass-rename', movedZ, t.moved.map((move) => move.to),
-                `${plural(t.moved.length, 'file')} moved or renamed (e.g. ${describeMove(example.from, example.to)})`);
+    for (const detector of DETECTORS) {
+        const stats = robustScale(transitions.map(detector.value));
+        for (const t of transitions) {
+            const z = passes(detector.value(t), stats, threshold, detector.floor);
+            const finding = z === null ? null : detector.describe(t, stats);
+            if (z !== null && finding) {
+                found.push(toAnomaly(t, detector.kind, z, finding, maxFiles));
+            }
         }
     }
 
+    const kindOrder = (anomaly: EvolutionAnomaly) => KIND_ORDER.indexOf(anomaly.kind);
     return found
-        .sort((a, b) => b.severity - a.severity || a.frameIndex - b.frameIndex || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind))
+        .sort((a, b) => b.severity - a.severity || a.frameIndex - b.frameIndex || kindOrder(a) - kindOrder(b))
         .slice(0, maxAnomalies)
-        .sort((a, b) => a.frameIndex - b.frameIndex || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+        .sort((a, b) => a.frameIndex - b.frameIndex || kindOrder(a) - kindOrder(b));
+}
+
+/** Frame i - 1 against frame i, for every i >= 1. */
+function buildTransitions(frames: ReadonlyArray<EvolutionAnomalyFrameInput>): Transition[] {
+    const snapshots = frames.map((frame) => snapshotOf(frame?.rows));
+    return snapshots.slice(1).map((snapshot, offset) =>
+        compare(offset + 1, String(frames[offset + 1]?.commit ?? ''), snapshots[offset], snapshot));
+}
+
+function resolveOptions(options: EvolutionAnomalyOptions): Required<EvolutionAnomalyOptions> {
+    const whole = (value: number | undefined, fallback: number, least: number) => Math.max(least, Math.floor(positive(value, fallback)));
+    return {
+        threshold: positive(options.threshold, EVOLUTION_ANOMALY_DEFAULTS.threshold),
+        minTransitions: whole(options.minTransitions, EVOLUTION_ANOMALY_DEFAULTS.minTransitions, 2),
+        maxAnomalies: whole(options.maxAnomalies, EVOLUTION_ANOMALY_DEFAULTS.maxAnomalies, 1),
+        maxFiles: whole(options.maxFiles, EVOLUTION_ANOMALY_DEFAULTS.maxFiles, 1),
+    };
+}
+
+function toAnomaly(t: Transition, kind: EvolutionAnomalyKind, z: number, finding: Finding, maxFiles: number): EvolutionAnomaly {
+    const severity = Math.min(99, Math.round(z * 10) / 10);
+    let level: EvolutionAnomalyLevel = 'notable';
+    if (severity >= 8) {
+        level = 'extreme';
+    } else if (severity >= 5) {
+        level = 'strong';
+    }
+    return {
+        frameIndex: t.frameIndex,
+        commit: t.commit,
+        kind,
+        severity,
+        level,
+        files: finding.files.slice(0, maxFiles),
+        explanation: finding.explanation,
+    };
 }
 
 /** Median and robust spread of a series, plus its median absolute value. */
@@ -276,117 +345,126 @@ function median(values: ReadonlyArray<number>): number {
 function snapshotOf(rows: ReadonlyArray<Record<string, unknown>> | undefined): Map<string, FileMetrics> {
     const files = new Map<string, FileMetrics>();
     for (const row of Array.isArray(rows) ? rows : []) {
-        if (!row || typeof row !== 'object') {
-            continue;
+        const key = row && typeof row === 'object' ? String(row.filePath || row.relativePath || row.fileName || '') : '';
+        if (key) {
+            const entry = files.get(key) ?? { lines: 0, complexity: 0 };
+            entry.lines += rowLines(row);
+            entry.complexity += rowComplexity(row);
+            files.set(key, entry);
         }
-        const key = String(row.filePath || row.relativePath || row.fileName || '');
-        if (!key) {
-            continue;
-        }
-        const lines = num(row.totalLines) || num(row.lineCount) || num(row.codeLines);
-        // The backend's cyclomaticComplexityNumber is the file's MEAN per
-        // function, so mean x functions approximates the file's total.
-        const meanComplexity = num(row.cyclomaticComplexityNumber);
-        const complexity = meanComplexity
-            ? meanComplexity * Math.max(1, num(row.functionCount))
-            : num(row.complexity) || num(row.maxComplexity);
-        const entry = files.get(key) || { lines: 0, complexity: 0 };
-        entry.lines += lines;
-        entry.complexity += complexity;
-        files.set(key, entry);
     }
     return files;
 }
 
+function rowLines(row: Record<string, unknown>): number {
+    return num(row.totalLines) || num(row.lineCount) || num(row.codeLines);
+}
+
+/**
+ * The backend's cyclomaticComplexityNumber is the file's MEAN per function,
+ * so mean x functions approximates the file's total.
+ */
+function rowComplexity(row: Record<string, unknown>): number {
+    const meanComplexity = num(row.cyclomaticComplexityNumber);
+    return meanComplexity
+        ? meanComplexity * Math.max(1, num(row.functionCount))
+        : num(row.complexity) || num(row.maxComplexity);
+}
+
 function compare(frameIndex: number, commit: string, before: Map<string, FileMetrics>, after: Map<string, FileMetrics>): Transition {
-    const added: string[] = [];
-    const removed: string[] = [];
-    for (const key of after.keys()) {
-        if (!before.has(key)) { added.push(key); }
-    }
-    for (const key of before.keys()) {
-        if (!after.has(key)) { removed.push(key); }
-    }
-    added.sort(compareText);
-    removed.sort(compareText);
+    const added = [...after.keys()].filter((key) => !before.has(key)).sort(compareText);
+    const removed = [...before.keys()].filter((key) => !after.has(key)).sort(compareText);
+    const moved = pairMoves(added, removed, before, after);
+    const movedFrom = new Set(moved.map((move) => move.from));
+    const movedTo = new Map(moved.map((move) => [move.to, move.from]));
 
-    // A removed file and an added one with the same name and about the same
-    // size are one file that moved: a directory rename is not a mass delete
-    // plus a burst of new files.
-    const moved: Array<{ from: string; to: string }> = [];
-    const removedByName = new Map<string, string[]>();
-    for (const file of removed) {
-        const name = baseName(file);
-        removedByName.set(name, [...(removedByName.get(name) || []), file]);
-    }
-    const movedFrom = new Set<string>();
-    const movedTo = new Set<string>();
-    for (const file of added) {
-        const candidates = removedByName.get(baseName(file)) || [];
-        const size = after.get(file)?.lines || 0;
-        const match = candidates.find((candidate) => {
-            if (movedFrom.has(candidate)) { return false; }
-            const previous = before.get(candidate)?.lines || 0;
-            return Math.abs(previous - size) <= Math.max(5, 0.2 * Math.max(previous, size));
-        });
-        if (match) {
-            moved.push({ from: match, to: file });
-            movedFrom.add(match);
-            movedTo.add(file);
-        }
-    }
-
-    const churnByFile = new Map<string, number>();
-    const complexityByFile = new Map<string, number>();
-    const growth: Transition['growth'] = [];
-    let linesAdded = 0;
-    let linesRemoved = 0;
-    const record = (file: string, previous: FileMetrics | undefined, next: FileMetrics | undefined) => {
-        const delta = (next?.lines || 0) - (previous?.lines || 0);
-        if (delta > 0) { linesAdded += delta; }
-        if (delta < 0) { linesRemoved -= delta; }
-        if (delta !== 0) { churnByFile.set(file, Math.abs(delta)); }
-        const complexityDelta = (next?.complexity || 0) - (previous?.complexity || 0);
-        if (complexityDelta !== 0) { complexityByFile.set(file, complexityDelta); }
-        if (previous && next && previous.lines > 0 && next.lines > previous.lines) {
-            growth.push({ path: file, before: previous.lines, after: next.lines });
-        }
-    };
+    const changes = new ChangeTally();
     for (const [file, next] of after) {
-        if (before.has(file)) {
-            record(file, before.get(file), next);
-        } else if (movedTo.has(file)) {
-            const origin = moved.find((move) => move.to === file)?.from as string;
-            record(file, before.get(origin), next);
-        } else {
-            record(file, undefined, next);
-        }
+        // A moved file is compared with its old self, not counted as new.
+        const origin = before.has(file) ? file : movedTo.get(file);
+        changes.record(file, origin === undefined ? undefined : before.get(origin), next);
     }
     for (const file of removed) {
         if (!movedFrom.has(file)) {
-            record(file, before.get(file), undefined);
+            changes.record(file, before.get(file), undefined);
         }
     }
 
-    const complexityDelta = sum(after) - sum(before);
     return {
         frameIndex,
         commit,
-        linesAdded,
-        linesRemoved,
-        churn: linesAdded + linesRemoved,
-        churnByFile,
-        complexityDelta: Math.round(complexityDelta * 10) / 10,
-        complexityByFile,
+        linesAdded: changes.linesAdded,
+        linesRemoved: changes.linesRemoved,
+        churn: changes.linesAdded + changes.linesRemoved,
+        churnByFile: changes.churnByFile,
+        complexityDelta: Math.round((sum(after) - sum(before)) * 10) / 10,
+        complexityByFile: changes.complexityByFile,
         added: added.filter((file) => !movedTo.has(file)),
         removed: removed.filter((file) => !movedFrom.has(file)),
         moved,
-        growth,
+        growth: changes.growth,
         filesBefore: before.size,
         filesAfter: after.size,
         after,
         before,
     };
+}
+
+/**
+ * A removed file and an added one with the same name and about the same size
+ * are one file that moved: a directory rename is not a mass delete plus a
+ * burst of new files.
+ */
+function pairMoves(
+    added: string[],
+    removed: string[],
+    before: Map<string, FileMetrics>,
+    after: Map<string, FileMetrics>,
+): Array<{ from: string; to: string }> {
+    const removedByName = new Map<string, string[]>();
+    for (const file of removed) {
+        const name = baseName(file);
+        removedByName.set(name, [...(removedByName.get(name) ?? []), file]);
+    }
+    const taken = new Set<string>();
+    const moved: Array<{ from: string; to: string }> = [];
+    for (const file of added) {
+        const size = after.get(file)?.lines ?? 0;
+        const match = (removedByName.get(baseName(file)) ?? []).find((candidate) => {
+            const previous = before.get(candidate)?.lines ?? 0;
+            return !taken.has(candidate) && Math.abs(previous - size) <= Math.max(5, 0.2 * Math.max(previous, size));
+        });
+        if (match) {
+            taken.add(match);
+            moved.push({ from: match, to: file });
+        }
+    }
+    return moved;
+}
+
+const EMPTY_FILE: FileMetrics = Object.freeze({ lines: 0, complexity: 0 });
+
+/** Per-file line and complexity deltas of one transition. */
+class ChangeTally {
+    linesAdded = 0;
+    linesRemoved = 0;
+    readonly churnByFile = new Map<string, number>();
+    readonly complexityByFile = new Map<string, number>();
+    readonly growth: Transition['growth'] = [];
+
+    record(file: string, previous: FileMetrics | undefined, next: FileMetrics | undefined): void {
+        const before = previous ?? EMPTY_FILE;
+        const after = next ?? EMPTY_FILE;
+        const delta = after.lines - before.lines;
+        this.linesAdded += Math.max(0, delta);
+        this.linesRemoved += Math.max(0, -delta);
+        if (delta !== 0) { this.churnByFile.set(file, Math.abs(delta)); }
+        const complexityDelta = after.complexity - before.complexity;
+        if (complexityDelta !== 0) { this.complexityByFile.set(file, complexityDelta); }
+        if (before.lines > 0 && delta > 0) {
+            this.growth.push({ path: file, before: before.lines, after: after.lines });
+        }
+    }
 }
 
 function sum(files: Map<string, FileMetrics>): number {
@@ -395,16 +473,10 @@ function sum(files: Map<string, FileMetrics>): number {
     return total;
 }
 
-function topKeys(values: Map<string, number>, weight: (value: number) => number): string[] {
+function topKeys(values: Map<string, number>): string[] {
     return [...values.entries()]
-        .sort((a, b) => weight(b[1]) - weight(a[1]) || compareText(a[0], b[0]))
+        .sort((a, b) => b[1] - a[1] || compareText(a[0], b[0]))
         .map(([key]) => key);
-}
-
-function ratioText(value: number, typical: number, noun: string): string {
-    if (!(typical > 0)) { return ''; }
-    const ratio = value / typical;
-    return ratio >= 1.5 ? `, ${ratio.toFixed(1)}x the usual ${noun}` : '';
 }
 
 function num(value: unknown): number {
@@ -416,41 +488,3 @@ function positive(value: number | undefined, fallback: number): number {
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-/** 1240 -> "1,240", independent of the host's locale. */
-export function formatInt(value: number): string {
-    const rounded = Math.round(Math.abs(value));
-    const digits = String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-    return value < 0 && rounded ? `-${digits}` : digits;
-}
-
-function plural(count: number, noun: string): string {
-    return `${formatInt(count)} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-function baseName(file: string): string {
-    const parts = String(file).split('/');
-    return parts[parts.length - 1] || file;
-}
-
-/**
- * "code_analysis/commands/.../a.ts -> features/commands/.../a.ts": up to two
- * folders where the paths differ, then the file name (the shared folders in
- * between collapse to "...").
- */
-function describeMove(from: string, to: string): string {
-    const a = String(from).split('/').filter(Boolean);
-    const b = String(to).split('/').filter(Boolean);
-    let shared = 1;
-    while (shared < a.length && shared < b.length && a[a.length - 1 - shared] === b[b.length - 1 - shared]) {
-        shared += 1;
-    }
-    const side = (parts: string[]) => {
-        const differing = parts.slice(0, parts.length - shared).slice(-2);
-        return differing.concat(shared > 1 ? ['...'] : [], parts.slice(-1)).join('/');
-    };
-    return `${side(a)} -> ${side(b)}`;
-}
-
-function compareText(a: string, b: string): number {
-    return a < b ? -1 : a > b ? 1 : 0;
-}
