@@ -1,0 +1,117 @@
+{
+ "revision": 2,
+ "mode": "project-evolution",
+ "generatedAt": "2026-12-10T10:00:00.000Z",
+ "manifestUrl": "/evolution/revision-2/manifest.json",
+ "excludedSources": [],
+ "frames": [
+  {
+   "index": 0,
+   "label": "c0ffee1",
+   "date": "2026-11-01",
+   "url": "/evolution/revision-2/data1.json",
+   "itemCount": 6,
+   "missingTarget": false,
+   "warnings": [],
+   "source": {
+    "kind": "gitRef",
+    "commitSha": "c0ffee1",
+    "description": "2026-11-01 commit 1"
+   }
+  },
+  {
+   "index": 1,
+   "label": "c0ffee2",
+   "date": "2026-11-02",
+   "url": "/evolution/revision-2/data2.json",
+   "itemCount": 6,
+   "missingTarget": false,
+   "warnings": [],
+   "source": {
+    "kind": "gitRef",
+    "commitSha": "c0ffee2",
+    "description": "2026-11-02 commit 2"
+   }
+  },
+  {
+   "index": 2,
+   "label": "c0ffee3",
+   "date": "2026-11-03",
+   "url": "/evolution/revision-2/data3.json",
+   "itemCount": 6,
+   "missingTarget": false,
+   "warnings": [],
+   "source": {
+    "kind": "gitRef",
+    "commitSha": "c0ffee3",
+    "description": "2026-11-03 commit 3"
+   }
+  },
+  {
+   "index": 3,
+   "label": "c0ffee4",
+   "date": "2026-11-04",
+   "url": "/evolution/revision-2/data4.json",
+   "itemCount": 6,
+   "missingTarget": false,
+   "warnings": [],
+   "source": {
+    "kind": "gitRef",
+    "commitSha": "c0ffee4",
+    "description": "2026-11-04 commit 4"
+   }
+  },
+  {
+   "index": 4,
+   "label": "c0ffee5",
+   "date": "2026-11-05",
+   "url": "/evolution/revision-2/data5.json",
+   "itemCount": 6,
+   "missingTarget": false,
+   "warnings": [],
+   "source": {
+    "kind": "gitRef",
+    "commitSha": "c0ffee5",
+    "description": "2026-11-05 commit 5"
+   }
+  },
+  {
+   "index": 5,
+   "label": "c0ffee6",
+   "date": "2026-11-06",
+   "url": "/evolution/revision-2/data6.json",
+   "itemCount": 6,
+   "missingTarget": false,
+   "warnings": [],
+   "source": {
+    "kind": "gitRef",
+    "commitSha": "c0ffee6",
+    "description": "2026-11-06 commit 6"
+   }
+  }
+ ],
+ "anomalies": [
+  {
+   "frameIndex": 4,
+   "commit": "c0ffee5",
+   "kind": "churn-burst",
+   "severity": 17.4,
+   "level": "extreme",
+   "files": [
+    "/shop/src/core/cart.ts"
+   ],
+   "explanation": "+1,072 / -0 LOC across 6 files, 15.8x the usual frame"
+  },
+  {
+   "frameIndex": 4,
+   "commit": "c0ffee5",
+   "kind": "file-growth",
+   "severity": 52.7,
+   "level": "extreme",
+   "files": [
+    "/shop/src/core/cart.ts"
+   ],
+   "explanation": "cart.ts grew 446 -> 1,498 LOC (+1,052)"
+  }
+ ]
+}
