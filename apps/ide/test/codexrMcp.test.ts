@@ -158,7 +158,8 @@ describe('Code-XR MCP server (AF10)', () => {
         const entry = fileURLToPath(new URL('../src/codexrMcp/index.ts', import.meta.url));
         const transport = new StdioClientTransport({
             command: process.execPath,
-            args: ['--import', fileURLToPath(new URL('../scripts/testCoreAlias.mjs', import.meta.url)), '--experimental-strip-types', '--no-warnings', entry, '--root', base, '--analysis', analysisFolder(false)],
+            // `--import` takes a specifier, not a path: on Windows `C:\...` would read as a URL with the scheme `c:`.
+            args: ['--import', new URL('../scripts/testCoreAlias.mjs', import.meta.url).href, '--experimental-strip-types', '--no-warnings', entry, '--root', base, '--analysis', analysisFolder(false)],
             stderr: 'pipe',
         });
         const client = new Client({ name: 'test', version: '0' });
