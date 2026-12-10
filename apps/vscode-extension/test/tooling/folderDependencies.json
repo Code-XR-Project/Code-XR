@@ -24,12 +24,14 @@
       "core/remote-access",
       "core/server",
       "features/active-servers",
+      "features/ai-agents",
       "features/analysis",
       "features/metrics-in-editor",
       "features/python-env",
       "platform"
     ],
     "app": [
+      "core/agent-context",
       "core/host",
       "core/python-env",
       "core/server",
@@ -47,13 +49,17 @@
       "platform"
     ],
     "core/agent-board": [],
+    "core/agent-context": [
+      "core/dependencies",
+      "core/forecast",
+      "core/history"
+    ],
     "core/agent-flow": [],
-    "core/agent-review": [],
-    "core/agent-transcript": [],
     "core/agent-prompts": [
       "core/metrics"
     ],
-    "core/claude-sessions": [],
+    "core/agent-review": [],
+    "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
       "core/history",
@@ -68,6 +74,7 @@
       "platform",
       "shared"
     ],
+    "core/claude-sessions": [],
     "core/collaboration": [
       "core/host",
       "platform"
@@ -128,9 +135,11 @@
       "platform"
     ],
     "features/ai-agents": [
+      "core/agent-context",
       "core/agent-flow",
-      "core/claude-sessions",
       "core/agent-prompts",
+      "core/analysis",
+      "core/claude-sessions",
       "core/metrics",
       "platform"
     ],

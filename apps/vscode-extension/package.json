@@ -868,6 +868,12 @@
         "id": "codeXR.analysis.contextMenu",
         "label": "Code-XR: Analysis"
       }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "codeXR.mcpServers",
+        "label": "Code-XR"
+      }
     ]
   },
   "scripts": {
@@ -883,6 +889,7 @@
     "test": "npm run test:basic",
     "test:basic": "npm run typecheck && npm run lint && npm run compile-tests && npm run test:unit",
     "test:unit": "node test/runners/run-node-tests.cjs",
+    "forecast:eval": "npm run compile-tests && node test/runners/run-forecast-eval.cjs",
     "test:python": "node ../../backend/scripts/run-python-tests.cjs",
     "test:all": "npm run test:basic && npm run test:python",
     "package:vsix": "npm run package && node scripts/package-vsix.mjs",

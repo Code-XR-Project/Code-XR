@@ -14,8 +14,9 @@
     backtestY: -1.5,
     metricsTopY: -1.86,
     metricsGap: 0.3,
-    trainedY: -2.86,
-    statusY: -3.4
+    modelY: -2.74,
+    trainedY: -3.0,
+    statusY: -3.48
   };
   var BUTTON_IDLE = '#334155';
   var BUTTON_ACTIVE = '#0369a1';
@@ -81,6 +82,8 @@
       panel.appendChild(value);
       refs.metricCells.push({ label: label, value: value });
     }
+    refs.modelLine = text('', PANEL.left + ' ' + PANEL.modelY + ' 0.02', 5.7, '#bae6fd', 'left', 66);
+    panel.appendChild(refs.modelLine);
     refs.trained = text('', PANEL.left + ' ' + PANEL.trainedY + ' 0.02', 5.7, '#94a3b8', 'left', 66);
     panel.appendChild(refs.trained);
     refs.panelStatus = text('', PANEL.left + ' ' + PANEL.statusY + ' 0.02', 5.7, '#fde68a', 'left', 62);
@@ -117,7 +120,7 @@
   /** The panel's numbers for the selected target (pure: tests read it). */
   function panelModel(dataset, target) {
     if (!dataset || dataset.status !== 'ready' || !dataset.models) {
-      return { rows: [], metrics: [], backtestTitle: '', trained: '', subtitle: dataset?.message || '' };
+      return { rows: [], metrics: [], backtestTitle: '', modelLine: '', trained: '', subtitle: dataset?.message || '' };
     }
     var key = target === 'change' ? 'rankChange' : 'rankFix';
     var prob = target === 'change' ? 'pChange' : 'pFix';
@@ -142,10 +145,26 @@
       backtestTitle: bt
         ? 'Back-test: last ' + bt.folds + ' windows held out, ' + bt.positives + ' real ' + (target === 'change' ? 'changes' : 'fixes')
         : 'Back-test: not enough history to check the model.',
+      modelLine: modelLine(model),
       trained: 'Trained on ' + (history.commits || 0) + ' commits (' + (history.windows || 0) + ' windows of ' + (history.windowSize || 0)
         + '), ' + (history.fixCommits || 0) + ' bug-fix commits, ' + (history.authors || 0) + ' authors.',
       subtitle: (target === 'change' ? 'Most likely to change' : 'Most likely to need a bug fix') + ' in the next ~' + (history.windowSize || 0) + ' commits'
     };
+  }
+
+  /**
+   * Which model the probabilities come from, and the runner-up's back-test
+   * AUC beside it (#626). A dataset from before #626 has no `model`: v1.
+   */
+  function modelLine(model) {
+    if (!model) { return ''; }
+    var label = model.modelLabel || 'logistic regression (v1)';
+    var candidates = Array.isArray(model.candidates) ? model.candidates : [];
+    var chosen = candidates.find(function (candidate) { return candidate.id === model.model; });
+    var other = candidates.find(function (candidate) { return candidate.id !== model.model; });
+    if (!chosen || !other) { return 'Model: ' + label; }
+    var shortName = { 'logistic-v1': 'v1', 'blend-v2': 'v2' }[other.id] || other.id;
+    return 'Model: ' + label + '. AUC ' + fixed(chosen.auc, 2) + ', ' + shortName + ' ' + fixed(other.auc, 2);
   }
 
   function renderPanel() {
@@ -176,6 +195,7 @@
       setText(cell.label, model.metrics[index]?.label || '');
       setText(cell.value, model.metrics[index]?.value || '');
     });
+    setText(refs.modelLine, model.modelLine);
     setText(refs.trained, model.trained);
     setStatus(state.status, state.statusError);
   }

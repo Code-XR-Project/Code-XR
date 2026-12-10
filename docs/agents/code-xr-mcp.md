@@ -1,0 +1,183 @@
+# Code-XR context for AI agents (MCP)
+
+Story #632 (epic #617). AI agents (Copilot agent mode in VS Code, Claude Code,
+Codex, Gemini CLI in the Code-XR IDE) can ask Code-XR for the project's
+measurements and predictions through the **Model Context Protocol**, so they
+reason with the same context the person sees in XR: they are extra careful in
+a file with a forecast storm, inside a dependency cycle, or one that took part
+in an unusual burst of history.
+
+One implementation serves both hosts:
+
+| Piece | Where | What |
+|---|---|---|
+| Queries | `apps/vscode-extension/src/core/agent-context/analysisQueries.ts` (+ `analysisFiles.ts`, `metricReports.ts`, `riskReports.ts`, `queryArgs.ts`) | One definition per tool: name, description, JSON Schema, `run(args, analysisDir, sources)`. vscode-free, erasable TypeScript. |
+| Live state | `core/agent-context/analysisState.ts` | The state file a host rewrites when an analysis opens, refreshes or closes (IDE design O22, #524), the answer preamble and the staleness warning. |
+| MCP server | `core/agent-context/codexrMcpServer.ts`, `mcpProtocol.ts`, `mcpStdioTransport.ts` | A dependency-free MCP server (JSON-RPC 2.0: `initialize`, `ping`, `tools/list`, `tools/call`), newline-delimited JSON over stdio. |
+| Stdio entry | `src/app/mcp/codexrMcpMain.ts` → `dist/codexr-mcp.js` | Its own webpack bundle (~85 KB, no vscode, no third-party code). |
+| VS Code registration | `src/features/ai-agents/services/codexrMcpProvider.ts`, `contributes.mcpServerDefinitionProviders` | Offers "Code-XR" to the agents of the window, one server per workspace folder. |
+| Session picker | `core/agent-context/sessionStatePicker.ts` | Which open analysis a folder's server reads. |
+
+## The tools
+
+Every answer starts with `[Code-XR analysis from 14:02; up to date]` (age of
+the analysis and, when the host gives a state file, whether a refresh is
+pending). A call about one file that was edited after the analysis measured it
+adds `Warning: <file> changed at …, after this analysis`. Paths may be
+relative to the project root, relative to the analysed folder, or absolute.
+
+| Tool | Arguments | Answers |
+|---|---|---|
+| `get_analysis_status` | none | Which parts exist yet (metrics, dependency graph and smells, forecast, evolution movie and anomalies, per-function metrics). Call it first. |
+| `get_file_risk` | `path` (required) | **The one to call before editing a file.** Joins the Code Forecast, architecture smells, metrics, per-function metrics (where measured) and history anomalies into a `HIGH / MEDIUM / LOW` level, "Be careful because" reasons, "Before editing" precautions and the facts behind them. |
+| `get_forecast` | `target` (`fix` default, or `change`), `path`, `limit` | Top files by bug-fix or change probability for the next window, with weather, the history features that drive each, and the back-test quality of both models against their naive baselines, plus a verdict on how far to trust the ranking. |
+| `get_architecture_smells` | `kind` (`cycle`, `hub`, `sdp-violation`), `path`, `limit` | The `architectureSmells` report of `dependency-graph.json` (#624): cycles with one concrete loop, hubs, Stable Dependencies Principle violations, ranked by severity. |
+| `get_evolution_anomalies` | `path`, `kind`, `limit` | The `anomalies` of the last project-evolution manifest (#622): churn bursts, complexity spikes, file growth, file-count jumps, mass deletes/renames, with commit, date, z-score and the files responsible. |
+| `get_metrics` | `path` | One file's metrics, or totals and averages for a folder / the project. |
+| `get_hotspots` | `metric`, `path`, `limit` | Files ranked by a metric (default `maxComplexity`). |
+| `get_dependencies` | `path`, `limit` | A file's dependencies and dependents, or the most connected files and cycles. |
+| `get_evolution` | `path`, `metric` | A metric across the Git snapshots of the evolution movie. |
+| `get_functions` | `path`, `metric`, `limit` | Per-function CCN/NLOC/parameters, where the host measures them (the IDE does; VS Code answers that it has none). |
+
+All tools are annotated `readOnlyHint: true, destructiveHint: false,
+idempotentHint: true, openWorldHint: false`.
+
+### What each tool reads
+
+Only what an analysis already wrote into its static folder:
+
+| File | Written by | Read by |
+|---|---|---|
+| `data.json` | every analysis | metrics, hot spots, file risk, status |
+| `dependency-graph.json` (+ `architectureSmells`) | the dependency service, in the background once the analysis opens | dependencies, smells, file risk |
+| `forecast/forecast.json` | the Forecast service, **when the person opens the Forecast mode** (not in the background) | forecast, file risk |
+| `evolution/revision-N/manifest.json` (+ `dataN.json`) | the project-evolution service, in the background shortly after the analysis opens (Git repositories) | evolution, anomalies, file risk |
+
+A missing part never fails `get_file_risk`: the briefing ends with
+`Not available yet: …` naming what is missing and how to get it.
+
+### Safety
+
+The server is read-only by construction: it opens the state file and the
+files above, nothing else. It never starts an analysis, never runs Git, never
+writes a file and has **no network listener** (stdio only). The forecast is
+deliberately not computed on demand: mining the history is the Forecast
+mode's job, started by the person.
+
+## Example prompts
+
+- "Before editing `src/core/server/collaboration/roomSharedState.ts`, ask Code-XR for its risk."
+- "I want to refactor `functionMetrics.ts`. Is it in a dependency cycle? What depends on it?"
+- "Which files are most likely to need a bug fix next, and how reliable is that forecast?"
+- "Show me the architecture smells under `core/export`."
+- "What were the strangest moments in this project's history, and which files were involved?"
+- "Find the three most complex files and tell me which of them is also forecast as a storm."
+
+A useful standing instruction for an agent (e.g. in `AGENTS.md` /
+`.github/copilot-instructions.md`): *"Before editing a file, call the Code-XR
+`get_file_risk` tool with its path and follow its 'Before editing' advice."*
+
+## VS Code
+
+`registerCodexrMcpProvider` (called from `extension.ts`) feature-detects
+`vscode.lm.registerMcpServerDefinitionProvider` and `vscode.McpStdioServerDefinition`
+(VS Code 1.101+). The extension's `engines.vscode` floor is 1.98 and it compiles
+against `@types/vscode` 1.98, which lacks those typings, so they are reached
+through a local type; on an older VS Code nothing is registered and nothing
+else changes. A registration error is logged, never thrown into activation.
+
+For each workspace folder it offers a stdio server definition **"Code-XR"**
+(`Code-XR (<folder>)` in a multi-root window), run by VS Code's own runtime as
+plain Node (`process.execPath` with `ELECTRON_RUN_AS_NODE=1`, so no system Node
+is needed):
+
+```
+<VS Code runtime> <extension>/dist/codexr-mcp.js --root <folder> --state <workspaceStorage>/agent-context/folder-<n>-<name>.json
+```
+
+The state file is rewritten (atomically) on every change of the analysis
+session registry and on workspace-folder changes. `sessionStatePicker` picks,
+for the folder, the widest live (`analyzing` / `monitoring`) **folder** analysis
+whose target is the folder or inside it and whose static folder has a
+`data.json`; `analyzing` is reported as `refresh pending`. A closed analysis
+writes `analysisDir: null`, and every tool then answers that no analysis is
+open. The state carries `targetRoot` (the analysed folder), so an analysis of
+`apps/vscode-extension/src` still answers to `apps/vscode-extension/src/…`
+paths.
+
+In Copilot Chat: open agent mode, the tools picker lists "Code-XR" under MCP
+servers (VS Code asks to trust it the first time it starts).
+
+## Running it by hand / other clients
+
+```
+node apps/vscode-extension/dist/codexr-mcp.js --root <project> --analysis <analysis static folder>
+```
+
+`--state <file>` instead of (or beside) `--analysis` makes the folder follow
+the host. For Claude Code: `claude mcp add code-xr -- node <…>/dist/codexr-mcp.js --root "$PWD" --analysis <dir>`.
+
+To build a real analysis folder without VS Code (used for the showcase):
+
+```
+cd apps/vscode-extension && npm run compile-tests && npm run compile
+node test/manual/agent-context/buildDemoAnalysis.cjs --target "$PWD/src" --out /tmp/codexr-demo
+node test/manual/buildEvolutionAnomalyShowcase.cjs --repo ../.. --out /tmp/codexr-demo --frames 24
+node dist/codexr-mcp.js --root ../.. --analysis /tmp/codexr-demo
+```
+
+### Interoperability
+
+The protocol is implemented in-tree (about 300 lines) rather than taken from
+`@modelcontextprotocol/sdk`, which is not in the extension's dependency tree
+and would bring the SDK and zod into the VSIX. It speaks the protocol's
+versions `2025-11-25`, `2025-06-18` (default), `2025-03-26` and `2024-11-05`.
+Verified with the official SDK client (`Client` + `StdioClientTransport`,
+SDK 1.32, the IDE's) driving `dist/codexr-mcp.js` over stdio: connect,
+`tools/list`, every tool call.
+
+## The IDE (branch `ide`)
+
+The IDE's `apps/ide/src/codexrMcp` server and its built-in agent's analysis
+tools use the same queries:
+
+- `apps/ide/src/main/agents/tools/analysisQueries.ts` → re-export or import
+  from `@codexr/core/agent-context/analysisQueries` (`ANALYSIS_QUERIES`,
+  `AnalysisQuery`, `QuerySources`, `analysisStatusReport`) and
+  `@codexr/core/agent-context/analysisFiles` (`NO_ANALYSIS`, `normalize`).
+  The `run(args, root, sources)` contract is unchanged; `QueryParameter` adds
+  an optional `enum` and the schema an optional `required`.
+- `apps/ide/src/main/agents/tools/analysisState.ts` →
+  `@codexr/core/agent-context/analysisState` (same file format; `targetRoot`
+  is optional and the IDE may keep omitting it: the analysed folder is then
+  derived from `data.json`).
+- `apps/ide/src/codexrMcp/server.ts`: either keep the SDK `McpServer` and
+  register `ANALYSIS_QUERIES` (its `inputShape` must map `enum` to
+  `z.enum(...)` and honour `required`), or replace it with
+  `createCodexrMcpServer` from `@codexr/core/agent-context/codexrMcpServer`,
+  which also maps project-relative paths. `index.ts` can then use
+  `createStdioTransport` from `@codexr/core/agent-context/mcpStdioTransport`
+  (or keep the SDK's `StdioServerTransport`: both accept the same server
+  through `connect`, as long as the IDE keeps one of the two).
+- The built-in agent's `analysisTools.ts` gets the four new tools for free
+  from `ANALYSIS_QUERIES`.
+
+## Manual test guide
+
+1. VS Code ≥ 1.101 with Copilot Chat. Open this repository, F5 "Run CodeXR
+   Extension".
+2. Before any analysis: Copilot agent mode → tools picker shows **Code-XR**
+   with 10 tools. Ask "Ask Code-XR what the analysis holds" → it answers that
+   no analysis is open.
+3. Run an XR analysis of `apps/vscode-extension/src` (or the whole folder).
+   Without restarting the chat, ask again → metrics are available; a few
+   seconds later the dependency graph and smells too.
+4. In the scene, open the **Forecast** mode once. Ask "Which files are most
+   likely to need a bug fix next?" → `get_forecast` with the back-test line.
+5. Ask "Before editing `core/server/collaboration/roomSharedState.ts`, ask
+   Code-XR for its risk" → a `get_file_risk` briefing with a level, reasons
+   and "Before editing" advice. Edit and save the file, ask again → the
+   staleness warning appears until the analysis refreshes.
+6. Close the analysis server → the tools answer "No Code-XR analysis is open".
+7. VS Code < 1.101 (e.g. 1.98): the extension activates normally and no MCP
+   server is offered.
