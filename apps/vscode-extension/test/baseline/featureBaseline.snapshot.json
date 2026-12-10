@@ -173,6 +173,7 @@
     "compile",
     "compile-tests",
     "compile:dev-host",
+    "forecast:eval",
     "guardrails:measure",
     "guardrails:update",
     "lint",

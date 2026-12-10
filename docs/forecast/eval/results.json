@@ -1,0 +1,3307 @@
+{
+  "protocol": {
+    "folds": 3,
+    "topK": 10,
+    "maxCommits": 5000,
+    "horizons": [
+      {
+        "id": "product",
+        "label": "product horizon (10 equal windows)",
+        "miner": {}
+      },
+      {
+        "id": "short",
+        "label": "short horizon (windows of 100 commits)",
+        "miner": {
+          "windowSize": 100
+        }
+      }
+    ],
+    "fixLabels": {
+      "fix": "subject-reverts",
+      "fixSubject": "subject"
+    }
+  },
+  "repositories": [
+    {
+      "id": "excalidraw",
+      "url": "https://github.com/excalidraw/excalidraw",
+      "sha": "02fbf77ded170d9405ca7c4b94f30c4652d8278a",
+      "language": "TypeScript",
+      "role": "eval",
+      "commits": 4161,
+      "authors": 402,
+      "bulkCommits": 11,
+      "fixCommits_v2": 1318,
+      "fixCommits_subject": 1300,
+      "product": {
+        "windows": 10,
+        "windowSize": 378,
+        "files": 927,
+        "change": {
+          "folds": 3,
+          "samples": 1549,
+          "positives": 1083,
+          "baseRate": 0.6992,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0286,
+              "auc": 0.7418
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0286,
+              "auc": 0.7812
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0286,
+              "auc": 0.7819
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0286,
+              "auc": 0.7741
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0286,
+              "auc": 0.7804
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 1549,
+          "positives": 601,
+          "baseRate": 0.388,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.05,
+              "auc": 0.7863
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.052,
+              "auc": 0.8087
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.052,
+              "auc": 0.8076
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.052,
+              "auc": 0.8048
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.052,
+              "auc": 0.809
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 1549,
+          "positives": 588,
+          "baseRate": 0.3796,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0516,
+              "auc": 0.7893
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0538,
+              "auc": 0.8154
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0538,
+              "auc": 0.8145
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0538,
+              "auc": 0.8102
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0538,
+              "auc": 0.8153
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 927,
+        "change": {
+          "folds": 3,
+          "samples": 2180,
+          "positives": 793,
+          "baseRate": 0.3638,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0388,
+              "auc": 0.7215
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0388,
+              "auc": 0.7824
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0388,
+              "auc": 0.7836
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0388,
+              "auc": 0.7807
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0388,
+              "auc": 0.7846
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 2180,
+          "positives": 400,
+          "baseRate": 0.1835,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.068,
+              "auc": 0.7695
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0742,
+              "auc": 0.8149
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0742,
+              "auc": 0.8169
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.0711,
+              "auc": 0.8109
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0735,
+              "auc": 0.8152
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 2180,
+          "positives": 398,
+          "baseRate": 0.1826,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.0684,
+              "auc": 0.7689
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0745,
+              "auc": 0.8159
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0745,
+              "auc": 0.8176
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.0714,
+              "auc": 0.8142
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0739,
+              "auc": 0.8176
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "axios",
+      "url": "https://github.com/axios/axios",
+      "sha": "26fd9fd43a0c8690341a4254abcd60649c27e9c2",
+      "language": "JavaScript",
+      "role": "eval",
+      "commits": 2104,
+      "authors": 718,
+      "bulkCommits": 4,
+      "fixCommits_v2": 636,
+      "fixCommits_subject": 627,
+      "product": {
+        "windows": 10,
+        "windowSize": 191,
+        "files": 310,
+        "change": {
+          "folds": 3,
+          "samples": 653,
+          "positives": 280,
+          "baseRate": 0.4288,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1093,
+              "auc": 0.6788
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1093,
+              "auc": 0.7109
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1093,
+              "auc": 0.7035
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1093,
+              "auc": 0.686
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1093,
+              "auc": 0.707
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 653,
+          "positives": 173,
+          "baseRate": 0.2649,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.1782,
+              "auc": 0.7584
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.1782,
+              "auc": 0.7692
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1946,
+              "auc": 0.7713
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1946,
+              "auc": 0.7438
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1946,
+              "auc": 0.7703
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 653,
+          "positives": 173,
+          "baseRate": 0.2649,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.1901,
+              "auc": 0.7596
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.1782,
+              "auc": 0.7726
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1946,
+              "auc": 0.7762
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1946,
+              "auc": 0.7508
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1946,
+              "auc": 0.7755
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 310,
+        "change": {
+          "folds": 3,
+          "samples": 752,
+          "positives": 201,
+          "baseRate": 0.2673,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1415,
+              "auc": 0.8097
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1507,
+              "auc": 0.7987
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.145,
+              "auc": 0.812
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.1357,
+              "auc": 0.824
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1403,
+              "auc": 0.817
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 752,
+          "positives": 166,
+          "baseRate": 0.2207,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1683,
+              "auc": 0.82
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.1632,
+              "auc": 0.8267
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1689,
+              "auc": 0.8248
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1695,
+              "auc": 0.8397
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.1754,
+              "auc": 0.8375
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 752,
+          "positives": 166,
+          "baseRate": 0.2207,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1683,
+              "auc": 0.8217
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.1632,
+              "auc": 0.8274
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.1629,
+              "auc": 0.8221
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1695,
+              "auc": 0.8359
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1695,
+              "auc": 0.8365
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "fastify",
+      "url": "https://github.com/fastify/fastify",
+      "sha": "7beeccfb44f6608aeb21e307e29acbb2a80c8504",
+      "language": "JavaScript",
+      "role": "eval",
+      "commits": 4528,
+      "authors": 983,
+      "bulkCommits": 0,
+      "fixCommits_v2": 904,
+      "fixCommits_subject": 886,
+      "product": {
+        "windows": 10,
+        "windowSize": 411,
+        "files": 318,
+        "change": {
+          "folds": 3,
+          "samples": 828,
+          "positives": 565,
+          "baseRate": 0.6824,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0554,
+              "auc": 0.7521
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0554,
+              "auc": 0.7919
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0554,
+              "auc": 0.7825
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0554,
+              "auc": 0.7833
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0554,
+              "auc": 0.7917
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 828,
+          "positives": 223,
+          "baseRate": 0.2693,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.1301,
+              "auc": 0.7956
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1254,
+              "auc": 0.807
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1254,
+              "auc": 0.8083
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1254,
+              "auc": 0.8107
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.1301,
+              "auc": 0.8116
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 828,
+          "positives": 223,
+          "baseRate": 0.2693,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.1301,
+              "auc": 0.7947
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1254,
+              "auc": 0.8054
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1254,
+              "auc": 0.8073
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1254,
+              "auc": 0.8079
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.1301,
+              "auc": 0.81
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 318,
+        "change": {
+          "folds": 3,
+          "samples": 929,
+          "positives": 241,
+          "baseRate": 0.2594,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.1131,
+              "auc": 0.7685
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.1123,
+              "auc": 0.8182
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.1079,
+              "auc": 0.8237
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0999,
+              "auc": 0.8031
+            },
+            "blend-v2": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.1079,
+              "auc": 0.8205
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 929,
+          "positives": 118,
+          "baseRate": 0.127,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.1381,
+              "auc": 0.8111
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.1809,
+              "auc": 0.8565
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.1744,
+              "auc": 0.856
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.1744,
+              "auc": 0.8397
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.1744,
+              "auc": 0.8523
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 929,
+          "positives": 118,
+          "baseRate": 0.127,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.1381,
+              "auc": 0.8111
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.1809,
+              "auc": 0.856
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.1744,
+              "auc": 0.8567
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.1643,
+              "auc": 0.8384
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.1744,
+              "auc": 0.8514
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "flask",
+      "url": "https://github.com/pallets/flask",
+      "sha": "49943b5a94413a530761350f04e896f76e8d620e",
+      "language": "Python",
+      "role": "eval",
+      "commits": 3832,
+      "authors": 871,
+      "bulkCommits": 1,
+      "fixCommits_v2": 823,
+      "fixCommits_subject": 808,
+      "product": {
+        "windows": 10,
+        "windowSize": 348,
+        "files": 132,
+        "change": {
+          "folds": 3,
+          "samples": 370,
+          "positives": 160,
+          "baseRate": 0.4324,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1878,
+              "auc": 0.9449
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1878,
+              "auc": 0.9389
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1878,
+              "auc": 0.9138
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1878,
+              "auc": 0.9353
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1878,
+              "auc": 0.9406
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 370,
+          "positives": 44,
+          "baseRate": 0.1189,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.4167,
+              "auc": 0.9086
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.4444,
+              "auc": 0.8997
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.4167,
+              "auc": 0.909
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.4375,
+              "auc": 0.9064
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.4653,
+              "auc": 0.9146
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 370,
+          "positives": 44,
+          "baseRate": 0.1189,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.4167,
+              "auc": 0.9055
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.4653,
+              "auc": 0.8944
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.3819,
+              "auc": 0.8715
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.4236,
+              "auc": 0.8936
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.4306,
+              "auc": 0.9063
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 132,
+        "change": {
+          "folds": 3,
+          "samples": 392,
+          "positives": 104,
+          "baseRate": 0.2653,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.2632,
+              "auc": 0.8929
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.2722,
+              "auc": 0.9224
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.2722,
+              "auc": 0.9232
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.2632,
+              "auc": 0.9131
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.2722,
+              "auc": 0.9225
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 392,
+          "positives": 28,
+          "baseRate": 0.0714,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.5,
+              "recallAt10": 0.6056,
+              "auc": 0.9316
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.7481,
+              "auc": 0.9677
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.7111,
+              "auc": 0.9633
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.5667,
+              "auc": 0.9465
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.7704,
+              "auc": 0.9615
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 392,
+          "positives": 28,
+          "baseRate": 0.0714,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.5,
+              "recallAt10": 0.6056,
+              "auc": 0.9316
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.7481,
+              "auc": 0.9677
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.7111,
+              "auc": 0.9642
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.7556,
+              "auc": 0.9527
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.7704,
+              "auc": 0.9605
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "requests",
+      "url": "https://github.com/psf/requests",
+      "sha": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+      "language": "Python",
+      "role": "eval",
+      "commits": 4885,
+      "authors": 794,
+      "bulkCommits": 0,
+      "fixCommits_v2": 675,
+      "fixCommits_subject": 639,
+      "product": {
+        "windows": 10,
+        "windowSize": 444,
+        "files": 42,
+        "change": {
+          "folds": 3,
+          "samples": 203,
+          "positives": 167,
+          "baseRate": 0.8227,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2439,
+              "auc": 0.8109
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2439,
+              "auc": 0.7709
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2439,
+              "auc": 0.7808
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.2315,
+              "auc": 0.7431
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2439,
+              "auc": 0.763
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 203,
+          "positives": 56,
+          "baseRate": 0.2759,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.4682,
+              "auc": 0.8777
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.4682,
+              "auc": 0.879
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.4444,
+              "auc": 0.866
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.453,
+              "auc": 0.8774
+            },
+            "blend-v2": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.4682,
+              "auc": 0.884
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 203,
+          "positives": 54,
+          "baseRate": 0.266,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.4663,
+              "auc": 0.8874
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.4848,
+              "auc": 0.8835
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.461,
+              "auc": 0.8743
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.461,
+              "auc": 0.8875
+            },
+            "blend-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.461,
+              "auc": 0.8879
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 42,
+        "change": {
+          "folds": 3,
+          "samples": 127,
+          "positives": 74,
+          "baseRate": 0.5827,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3671,
+              "auc": 0.8128
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.3392,
+              "auc": 0.8169
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.352,
+              "auc": 0.8122
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.324,
+              "auc": 0.7734
+            },
+            "blend-v2": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.352,
+              "auc": 0.8196
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 127,
+          "positives": 34,
+          "baseRate": 0.2677,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.5896,
+              "auc": 0.8903
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.5955,
+              "auc": 0.851
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.6759,
+              "auc": 0.8621
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.6034,
+              "auc": 0.8416
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.6092,
+              "auc": 0.8601
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 127,
+          "positives": 34,
+          "baseRate": 0.2677,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.5896,
+              "auc": 0.8858
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.5759,
+              "auc": 0.845
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.5896,
+              "auc": 0.8544
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.57,
+              "auc": 0.847
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.5896,
+              "auc": 0.8504
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "gin",
+      "url": "https://github.com/gin-gonic/gin",
+      "sha": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+      "language": "Go",
+      "role": "eval",
+      "commits": 1808,
+      "authors": 553,
+      "bulkCommits": 0,
+      "fixCommits_v2": 398,
+      "fixCommits_subject": 394,
+      "product": {
+        "windows": 10,
+        "windowSize": 164,
+        "files": 100,
+        "change": {
+          "folds": 3,
+          "samples": 276,
+          "positives": 192,
+          "baseRate": 0.6957,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1677,
+              "auc": 0.7739
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1677,
+              "auc": 0.8044
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1677,
+              "auc": 0.8059
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1677,
+              "auc": 0.7883
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1677,
+              "auc": 0.7998
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 276,
+          "positives": 84,
+          "baseRate": 0.3043,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3351,
+              "auc": 0.8341
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.3443,
+              "auc": 0.8334
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3292,
+              "auc": 0.8312
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.342,
+              "auc": 0.8082
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.3443,
+              "auc": 0.8255
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 276,
+          "positives": 84,
+          "baseRate": 0.3043,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3351,
+              "auc": 0.8341
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3351,
+              "auc": 0.8343
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3292,
+              "auc": 0.8334
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.342,
+              "auc": 0.813
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.3443,
+              "auc": 0.8271
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 100,
+        "change": {
+          "folds": 3,
+          "samples": 283,
+          "positives": 149,
+          "baseRate": 0.5265,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.2006,
+              "auc": 0.7328
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2068,
+              "auc": 0.802
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2068,
+              "auc": 0.7706
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2068,
+              "auc": 0.7459
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2068,
+              "auc": 0.7842
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 283,
+          "positives": 71,
+          "baseRate": 0.2509,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.3956,
+              "auc": 0.7851
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.3705,
+              "auc": 0.8043
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.3539,
+              "auc": 0.8025
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.3872,
+              "auc": 0.7842
+            },
+            "blend-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.3705,
+              "auc": 0.8009
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 283,
+          "positives": 71,
+          "baseRate": 0.2509,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.3956,
+              "auc": 0.7851
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.3705,
+              "auc": 0.8041
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.3539,
+              "auc": 0.8004
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.3705,
+              "auc": 0.7898
+            },
+            "blend-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.3705,
+              "auc": 0.7989
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "gson",
+      "url": "https://github.com/google/gson",
+      "sha": "b222bd63834fe33649c621ecf25b8b1d1f9b0640",
+      "language": "Java",
+      "role": "eval",
+      "commits": 2149,
+      "authors": 213,
+      "bulkCommits": 5,
+      "fixCommits_v2": 336,
+      "fixCommits_subject": 329,
+      "product": {
+        "windows": 10,
+        "windowSize": 195,
+        "files": 271,
+        "change": {
+          "folds": 3,
+          "samples": 731,
+          "positives": 540,
+          "baseRate": 0.7387,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.054,
+              "auc": 0.6852
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.054,
+              "auc": 0.6811
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0562,
+              "auc": 0.6696
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0562,
+              "auc": 0.7031
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0562,
+              "auc": 0.6994
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 731,
+          "positives": 258,
+          "baseRate": 0.3529,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0921,
+              "auc": 0.6548
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.0965,
+              "auc": 0.6934
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0925,
+              "auc": 0.6858
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.7667,
+              "recallAt10": 0.0896,
+              "auc": 0.6788
+            },
+            "blend-v2": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0925,
+              "auc": 0.6912
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 731,
+          "positives": 258,
+          "baseRate": 0.3529,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0921,
+              "auc": 0.6548
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0925,
+              "auc": 0.696
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0925,
+              "auc": 0.6888
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.7667,
+              "recallAt10": 0.0896,
+              "auc": 0.678
+            },
+            "blend-v2": {
+              "precisionAt10": 0.7667,
+              "recallAt10": 0.0891,
+              "auc": 0.6926
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 271,
+        "change": {
+          "folds": 3,
+          "samples": 772,
+          "positives": 371,
+          "baseRate": 0.4806,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.081,
+              "auc": 0.6291
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.0765,
+              "auc": 0.6873
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0805,
+              "auc": 0.6902
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.0687,
+              "auc": 0.6858
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.0765,
+              "auc": 0.6946
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 772,
+          "positives": 118,
+          "baseRate": 0.1528,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.4333,
+              "recallAt10": 0.1354,
+              "auc": 0.6722
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.1654,
+              "auc": 0.7619
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.1654,
+              "auc": 0.7571
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.4333,
+              "recallAt10": 0.143,
+              "auc": 0.7315
+            },
+            "blend-v2": {
+              "precisionAt10": 0.4,
+              "recallAt10": 0.1123,
+              "auc": 0.758
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 772,
+          "positives": 118,
+          "baseRate": 0.1528,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.4333,
+              "recallAt10": 0.1354,
+              "auc": 0.6722
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.1654,
+              "auc": 0.7627
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.1654,
+              "auc": 0.7574
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.4333,
+              "recallAt10": 0.143,
+              "auc": 0.7328
+            },
+            "blend-v2": {
+              "precisionAt10": 0.4333,
+              "recallAt10": 0.1251,
+              "auc": 0.7588
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "commons-lang",
+      "url": "https://github.com/apache/commons-lang",
+      "sha": "30975d5750c33b38b6bf19d7c2d129360416fff5",
+      "language": "Java",
+      "role": "eval",
+      "commits": 5000,
+      "authors": 230,
+      "bulkCommits": 11,
+      "fixCommits_v2": 549,
+      "fixCommits_subject": 528,
+      "product": {
+        "windows": 10,
+        "windowSize": 454,
+        "files": 664,
+        "change": {
+          "folds": 3,
+          "samples": 1767,
+          "positives": 721,
+          "baseRate": 0.408,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0405,
+              "auc": 0.7066
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.0403,
+              "auc": 0.7729
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0418,
+              "auc": 0.7782
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0418,
+              "auc": 0.763
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0418,
+              "auc": 0.7751
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 1767,
+          "positives": 197,
+          "baseRate": 0.1115,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.0833,
+              "auc": 0.7991
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.1129,
+              "auc": 0.8159
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.1351,
+              "auc": 0.7895
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.1106,
+              "auc": 0.8053
+            },
+            "blend-v2": {
+              "precisionAt10": 0.7333,
+              "recallAt10": 0.1166,
+              "auc": 0.8229
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 1767,
+          "positives": 197,
+          "baseRate": 0.1115,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.0857,
+              "auc": 0.8005
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.7333,
+              "recallAt10": 0.1166,
+              "auc": 0.8083
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.7667,
+              "recallAt10": 0.1227,
+              "auc": 0.7814
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.1017,
+              "auc": 0.8017
+            },
+            "blend-v2": {
+              "precisionAt10": 0.7333,
+              "recallAt10": 0.1166,
+              "auc": 0.817
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 664,
+        "change": {
+          "folds": 3,
+          "samples": 1901,
+          "positives": 269,
+          "baseRate": 0.1415,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.0622,
+              "auc": 0.7358
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.7333,
+              "recallAt10": 0.0903,
+              "auc": 0.8472
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.7667,
+              "recallAt10": 0.0934,
+              "auc": 0.8286
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.0811,
+              "auc": 0.8339
+            },
+            "blend-v2": {
+              "precisionAt10": 0.7333,
+              "recallAt10": 0.0903,
+              "auc": 0.8493
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 1901,
+          "positives": 98,
+          "baseRate": 0.0516,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.3,
+              "recallAt10": 0.1429,
+              "auc": 0.7523
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.0981,
+              "auc": 0.8265
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.3333,
+              "recallAt10": 0.1696,
+              "auc": 0.8309
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.3667,
+              "recallAt10": 0.1746,
+              "auc": 0.816
+            },
+            "blend-v2": {
+              "precisionAt10": 0.3,
+              "recallAt10": 0.1284,
+              "auc": 0.8293
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 1901,
+          "positives": 98,
+          "baseRate": 0.0516,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.3,
+              "recallAt10": 0.1429,
+              "auc": 0.7523
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.0981,
+              "auc": 0.8262
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.3333,
+              "recallAt10": 0.1696,
+              "auc": 0.8316
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.3333,
+              "recallAt10": 0.1696,
+              "auc": 0.8183
+            },
+            "blend-v2": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.1234,
+              "auc": 0.8307
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "code-xr",
+      "url": "https://github.com/Code-XR-Project/Code-XR",
+      "sha": "e86c25f3f412256922f6aaca4e128112f6dde7b1",
+      "language": "TypeScript",
+      "role": "dev",
+      "commits": 864,
+      "authors": 4,
+      "bulkCommits": 26,
+      "fixCommits_v2": 98,
+      "fixCommits_subject": 91,
+      "product": {
+        "windows": 10,
+        "windowSize": 78,
+        "files": 1043,
+        "change": {
+          "folds": 3,
+          "samples": 2160,
+          "positives": 754,
+          "baseRate": 0.3491,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.0357,
+              "auc": 0.6184
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.0364,
+              "auc": 0.5791
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.0305,
+              "auc": 0.5818
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.4667,
+              "recallAt10": 0.0184,
+              "auc": 0.6241
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.0288,
+              "auc": 0.6268
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 2160,
+          "positives": 214,
+          "baseRate": 0.0991,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2,
+              "recallAt10": 0.0182,
+              "auc": 0.5359
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.1667,
+              "recallAt10": 0.0164,
+              "auc": 0.5331
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.1667,
+              "recallAt10": 0.0164,
+              "auc": 0.5275
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.0137,
+              "auc": 0.5507
+            },
+            "blend-v2": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.0147,
+              "auc": 0.5458
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 2160,
+          "positives": 214,
+          "baseRate": 0.0991,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2,
+              "recallAt10": 0.0182,
+              "auc": 0.5359
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.3333,
+              "recallAt10": 0.0338,
+              "auc": 0.5529
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.0264,
+              "auc": 0.5489
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.1,
+              "recallAt10": 0.0091,
+              "auc": 0.5936
+            },
+            "blend-v2": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.0264,
+              "auc": 0.5842
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 7,
+        "windowSize": 100,
+        "files": 1043,
+        "change": {
+          "folds": 3,
+          "samples": 2108,
+          "positives": 831,
+          "baseRate": 0.3942,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.7667,
+              "recallAt10": 0.0302,
+              "auc": 0.6572
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.4667,
+              "recallAt10": 0.02,
+              "auc": 0.5912
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.0206,
+              "auc": 0.6068
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.027,
+              "auc": 0.5674
+            },
+            "blend-v2": {
+              "precisionAt10": 0.5,
+              "recallAt10": 0.0175,
+              "auc": 0.5858
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 2108,
+          "positives": 214,
+          "baseRate": 0.1015,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.0236,
+              "auc": 0.5326
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.0218,
+              "auc": 0.5771
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.1667,
+              "recallAt10": 0.0145,
+              "auc": 0.5498
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.0127,
+              "auc": 0.5884
+            },
+            "blend-v2": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.0228,
+              "auc": 0.5864
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 2108,
+          "positives": 214,
+          "baseRate": 0.1015,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.0236,
+              "auc": 0.5326
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.0218,
+              "auc": 0.5733
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.1667,
+              "recallAt10": 0.0145,
+              "auc": 0.5505
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.0127,
+              "auc": 0.5945
+            },
+            "blend-v2": {
+              "precisionAt10": 0.2,
+              "recallAt10": 0.0191,
+              "auc": 0.5892
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "jsoup",
+      "url": "https://github.com/jhy/jsoup",
+      "sha": "d90d57521d931db7bf7ee464a4c0a1a9293db088",
+      "language": "Java",
+      "role": "dev",
+      "commits": 2488,
+      "authors": 144,
+      "bulkCommits": 0,
+      "fixCommits_v2": 212,
+      "fixCommits_subject": 209,
+      "product": {
+        "windows": 10,
+        "windowSize": 226,
+        "files": 241,
+        "change": {
+          "folds": 3,
+          "samples": 558,
+          "positives": 332,
+          "baseRate": 0.595,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0913,
+              "auc": 0.83
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0913,
+              "auc": 0.8623
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0913,
+              "auc": 0.857
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0913,
+              "auc": 0.8693
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.0913,
+              "auc": 0.8699
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 558,
+          "positives": 43,
+          "baseRate": 0.0771,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.21,
+              "auc": 0.718
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.1775,
+              "auc": 0.7024
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.1465,
+              "auc": 0.7068
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.142,
+              "auc": 0.6599
+            },
+            "blend-v2": {
+              "precisionAt10": 0.3,
+              "recallAt10": 0.2047,
+              "auc": 0.6857
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 558,
+          "positives": 41,
+          "baseRate": 0.0735,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.2418,
+              "auc": 0.7465
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.188,
+              "auc": 0.7333
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.1783,
+              "auc": 0.7296
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.2,
+              "recallAt10": 0.1368,
+              "auc": 0.6956
+            },
+            "blend-v2": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.1783,
+              "auc": 0.7216
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 241,
+        "change": {
+          "folds": 3,
+          "samples": 630,
+          "positives": 233,
+          "baseRate": 0.3698,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.114,
+              "auc": 0.7369
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1241,
+              "auc": 0.8066
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.114,
+              "auc": 0.7954
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.114,
+              "auc": 0.7995
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1241,
+              "auc": 0.8085
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 630,
+          "positives": 33,
+          "baseRate": 0.0524,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.1101,
+              "auc": 0.7062
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.1,
+              "recallAt10": 0.0625,
+              "auc": 0.6374
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.1,
+              "recallAt10": 0.0625,
+              "auc": 0.5983
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.1667,
+              "recallAt10": 0.1167,
+              "auc": 0.6362
+            },
+            "blend-v2": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.0833,
+              "auc": 0.6463
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 630,
+          "positives": 33,
+          "baseRate": 0.0524,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.1101,
+              "auc": 0.7084
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.1,
+              "recallAt10": 0.0625,
+              "auc": 0.6627
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.1333,
+              "recallAt10": 0.0958,
+              "auc": 0.6089
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.1667,
+              "recallAt10": 0.131,
+              "auc": 0.6635
+            },
+            "blend-v2": {
+              "precisionAt10": 0.1,
+              "recallAt10": 0.0625,
+              "auc": 0.6787
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "cobra",
+      "url": "https://github.com/spf13/cobra",
+      "sha": "adbc8813901bba65827259daa8e22ff94ec1f30e",
+      "language": "Go",
+      "role": "dev",
+      "commits": 992,
+      "authors": 345,
+      "bulkCommits": 0,
+      "fixCommits_v2": 200,
+      "fixCommits_subject": 195,
+      "product": {
+        "windows": 10,
+        "windowSize": 90,
+        "files": 36,
+        "change": {
+          "folds": 3,
+          "samples": 122,
+          "positives": 98,
+          "baseRate": 0.8033,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.323,
+              "auc": 0.6894
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.3085,
+              "auc": 0.7995
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.3085,
+              "auc": 0.7857
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.3085,
+              "auc": 0.7224
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.3085,
+              "auc": 0.8081
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 122,
+          "positives": 30,
+          "baseRate": 0.2459,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.6444,
+              "auc": 0.8503
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.6286,
+              "auc": 0.8191
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.6429,
+              "auc": 0.8307
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.6778,
+              "auc": 0.8438
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.7,
+              "auc": 0.8431
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 122,
+          "positives": 30,
+          "baseRate": 0.2459,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.7,
+              "auc": 0.8567
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.6286,
+              "auc": 0.8246
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.6762,
+              "auc": 0.8381
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.6778,
+              "auc": 0.8368
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.7333,
+              "auc": 0.8518
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 8,
+        "windowSize": 100,
+        "files": 36,
+        "change": {
+          "folds": 3,
+          "samples": 116,
+          "positives": 88,
+          "baseRate": 0.7586,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.3262,
+              "auc": 0.6406
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3164,
+              "auc": 0.7187
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.2921,
+              "auc": 0.5937
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8,
+              "recallAt10": 0.287,
+              "auc": 0.6169
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.3164,
+              "auc": 0.69
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 116,
+          "positives": 32,
+          "baseRate": 0.2759,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.6039,
+              "auc": 0.8107
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.6104,
+              "auc": 0.8413
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.5563,
+              "auc": 0.8044
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.658,
+              "auc": 0.8359
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.658,
+              "auc": 0.8493
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 116,
+          "positives": 32,
+          "baseRate": 0.2759,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.6039,
+              "auc": 0.8124
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.5866,
+              "auc": 0.8385
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.6169,
+              "auc": 0.8142
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.6407,
+              "auc": 0.8153
+            },
+            "blend-v2": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.6883,
+              "auc": 0.8361
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "httpx",
+      "url": "https://github.com/encode/httpx",
+      "sha": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+      "language": "Python",
+      "role": "dev",
+      "commits": 1488,
+      "authors": 261,
+      "bulkCommits": 0,
+      "fixCommits_v2": 142,
+      "fixCommits_subject": 138,
+      "product": {
+        "windows": 10,
+        "windowSize": 135,
+        "files": 62,
+        "change": {
+          "folds": 3,
+          "samples": 190,
+          "positives": 144,
+          "baseRate": 0.7579,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.2015,
+              "auc": 0.8969
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2091,
+              "auc": 0.9021
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2091,
+              "auc": 0.896
+            },
+            "stumps-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2091,
+              "auc": 0.9043
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.2091,
+              "auc": 0.9092
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 190,
+          "positives": 28,
+          "baseRate": 0.1474,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.2643,
+              "auc": 0.6359
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.4,
+              "recallAt10": 0.4429,
+              "auc": 0.7116
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.3333,
+              "recallAt10": 0.3857,
+              "auc": 0.7117
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.4,
+              "recallAt10": 0.4524,
+              "auc": 0.7846
+            },
+            "blend-v2": {
+              "precisionAt10": 0.3667,
+              "recallAt10": 0.419,
+              "auc": 0.7541
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 190,
+          "positives": 27,
+          "baseRate": 0.1421,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.2143,
+              "auc": 0.5962
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.3333,
+              "recallAt10": 0.3635,
+              "auc": 0.6813
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.3063,
+              "auc": 0.6832
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.3667,
+              "recallAt10": 0.3968,
+              "auc": 0.7585
+            },
+            "blend-v2": {
+              "precisionAt10": 0.3667,
+              "recallAt10": 0.3968,
+              "auc": 0.7166
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 62,
+        "change": {
+          "folds": 3,
+          "samples": 189,
+          "positives": 129,
+          "baseRate": 0.6825,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.2095,
+              "auc": 0.7928
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.2095,
+              "auc": 0.8215
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.2169,
+              "auc": 0.7955
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.2095,
+              "auc": 0.8164
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.2095,
+              "auc": 0.8185
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 189,
+          "positives": 25,
+          "baseRate": 0.1323,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2,
+              "recallAt10": 0.2407,
+              "auc": 0.6487
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.3074,
+              "auc": 0.6955
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.3074,
+              "auc": 0.7071
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.3111,
+              "auc": 0.699
+            },
+            "blend-v2": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.3074,
+              "auc": 0.7024
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 189,
+          "positives": 24,
+          "baseRate": 0.127,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.2,
+              "recallAt10": 0.2407,
+              "auc": 0.6444
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.3148,
+              "auc": 0.7205
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.2667,
+              "recallAt10": 0.3704,
+              "auc": 0.7306
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.2,
+              "recallAt10": 0.2778,
+              "auc": 0.7057
+            },
+            "blend-v2": {
+              "precisionAt10": 0.2333,
+              "recallAt10": 0.3148,
+              "auc": 0.7279
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ripgrep",
+      "url": "https://github.com/BurntSushi/ripgrep",
+      "sha": "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+      "language": "Rust",
+      "role": "dev",
+      "commits": 2319,
+      "authors": 556,
+      "bulkCommits": 1,
+      "fixCommits_v2": 327,
+      "fixCommits_subject": 325,
+      "product": {
+        "windows": 10,
+        "windowSize": 210,
+        "files": 109,
+        "change": {
+          "folds": 3,
+          "samples": 289,
+          "positives": 196,
+          "baseRate": 0.6782,
+          "models": {
+            "naive": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1544,
+              "auc": 0.8358
+            },
+            "logistic-v1": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1544,
+              "auc": 0.8404
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1544,
+              "auc": 0.8611
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.9667,
+              "recallAt10": 0.1487,
+              "auc": 0.8428
+            },
+            "blend-v2": {
+              "precisionAt10": 1,
+              "recallAt10": 0.1544,
+              "auc": 0.8492
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 289,
+          "positives": 80,
+          "baseRate": 0.2768,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.7333,
+              "recallAt10": 0.2812,
+              "auc": 0.7569
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.2191,
+              "auc": 0.8131
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.2206,
+              "auc": 0.7783
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.2555,
+              "auc": 0.8006
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.2191,
+              "auc": 0.815
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 289,
+          "positives": 80,
+          "baseRate": 0.2768,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.7333,
+              "recallAt10": 0.2812,
+              "auc": 0.7569
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.2191,
+              "auc": 0.8131
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.2206,
+              "auc": 0.7783
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.7,
+              "recallAt10": 0.2555,
+              "auc": 0.8006
+            },
+            "blend-v2": {
+              "precisionAt10": 0.6333,
+              "recallAt10": 0.2191,
+              "auc": 0.815
+            }
+          }
+        }
+      },
+      "short": {
+        "windows": 10,
+        "windowSize": 100,
+        "files": 109,
+        "change": {
+          "folds": 3,
+          "samples": 320,
+          "positives": 149,
+          "baseRate": 0.4656,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.8667,
+              "recallAt10": 0.1799,
+              "auc": 0.7872
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.9333,
+              "recallAt10": 0.1961,
+              "auc": 0.7814
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.19,
+              "auc": 0.7688
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.8333,
+              "recallAt10": 0.1738,
+              "auc": 0.7894
+            },
+            "blend-v2": {
+              "precisionAt10": 0.9,
+              "recallAt10": 0.19,
+              "auc": 0.7907
+            }
+          }
+        },
+        "fix": {
+          "folds": 3,
+          "samples": 320,
+          "positives": 65,
+          "baseRate": 0.2031,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.3244,
+              "auc": 0.8289
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.2672,
+              "auc": 0.7946
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.2611,
+              "auc": 0.7686
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.2403,
+              "auc": 0.7411
+            },
+            "blend-v2": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.2302,
+              "auc": 0.7724
+            }
+          }
+        },
+        "fixSubject": {
+          "folds": 3,
+          "samples": 320,
+          "positives": 65,
+          "baseRate": 0.2031,
+          "models": {
+            "naive": {
+              "precisionAt10": 0.6667,
+              "recallAt10": 0.3244,
+              "auc": 0.8289
+            },
+            "logistic-v1": {
+              "precisionAt10": 0.6,
+              "recallAt10": 0.2672,
+              "auc": 0.7946
+            },
+            "logistic-v2-features": {
+              "precisionAt10": 0.5667,
+              "recallAt10": 0.2611,
+              "auc": 0.7686
+            },
+            "stumps-v2": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.2403,
+              "auc": 0.7411
+            },
+            "blend-v2": {
+              "precisionAt10": 0.5333,
+              "recallAt10": 0.2302,
+              "auc": 0.7724
+            }
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "product": {
+      "change": {
+        "repositories": 8,
+        "baseRate": 0.6135,
+        "mean": {
+          "naive": {
+            "precisionAt10": 0.9917,
+            "recallAt10": 0.1109,
+            "auc": 0.7618
+          },
+          "logistic-v1": {
+            "precisionAt10": 0.9917,
+            "recallAt10": 0.1109,
+            "auc": 0.7815
+          },
+          "logistic-v2-features": {
+            "precisionAt10": 1,
+            "recallAt10": 0.1113,
+            "auc": 0.777
+          },
+          "stumps-v2": {
+            "precisionAt10": 0.9958,
+            "recallAt10": 0.1098,
+            "auc": 0.772
+          },
+          "blend-v2": {
+            "precisionAt10": 1,
+            "recallAt10": 0.1113,
+            "auc": 0.7821
+          }
+        },
+        "wins": {
+          "blend-v2 vs logistic-v1": {
+            "precisionAt10": {
+              "win": 2,
+              "tie": 6,
+              "loss": 0
+            },
+            "auc": {
+              "win": 3,
+              "tie": 0,
+              "loss": 5
+            }
+          },
+          "blend-v2 vs naive": {
+            "precisionAt10": {
+              "win": 2,
+              "tie": 6,
+              "loss": 0
+            },
+            "auc": {
+              "win": 6,
+              "tie": 0,
+              "loss": 2
+            }
+          },
+          "logistic-v1 vs naive": {
+            "precisionAt10": {
+              "win": 0,
+              "tie": 8,
+              "loss": 0
+            },
+            "auc": {
+              "win": 5,
+              "tie": 0,
+              "loss": 3
+            }
+          }
+        }
+      },
+      "fix": {
+        "repositories": 8,
+        "baseRate": 0.2607,
+        "mean": {
+          "naive": {
+            "precisionAt10": 0.8167,
+            "recallAt10": 0.2192,
+            "auc": 0.8018
+          },
+          "logistic-v1": {
+            "precisionAt10": 0.8458,
+            "recallAt10": 0.2277,
+            "auc": 0.8133
+          },
+          "logistic-v2-features": {
+            "precisionAt10": 0.8542,
+            "recallAt10": 0.2237,
+            "auc": 0.8086
+          },
+          "stumps-v2": {
+            "precisionAt10": 0.8417,
+            "recallAt10": 0.2256,
+            "auc": 0.8044
+          },
+          "blend-v2": {
+            "precisionAt10": 0.8625,
+            "recallAt10": 0.233,
+            "auc": 0.8161
+          }
+        },
+        "wins": {
+          "blend-v2 vs logistic-v1": {
+            "precisionAt10": {
+              "win": 4,
+              "tie": 3,
+              "loss": 1
+            },
+            "auc": {
+              "win": 6,
+              "tie": 0,
+              "loss": 2
+            }
+          },
+          "blend-v2 vs naive": {
+            "precisionAt10": {
+              "win": 5,
+              "tie": 3,
+              "loss": 0
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          },
+          "logistic-v1 vs naive": {
+            "precisionAt10": {
+              "win": 5,
+              "tie": 2,
+              "loss": 1
+            },
+            "auc": {
+              "win": 6,
+              "tie": 0,
+              "loss": 2
+            }
+          }
+        }
+      },
+      "fixSubject": {
+        "repositories": 8,
+        "baseRate": 0.2584,
+        "mean": {
+          "naive": {
+            "precisionAt10": 0.8167,
+            "recallAt10": 0.221,
+            "auc": 0.8032
+          },
+          "logistic-v1": {
+            "precisionAt10": 0.8458,
+            "recallAt10": 0.2315,
+            "auc": 0.8137
+          },
+          "logistic-v2-features": {
+            "precisionAt10": 0.8417,
+            "recallAt10": 0.2201,
+            "auc": 0.8059
+          },
+          "stumps-v2": {
+            "precisionAt10": 0.8375,
+            "recallAt10": 0.224,
+            "auc": 0.8053
+          },
+          "blend-v2": {
+            "precisionAt10": 0.85,
+            "recallAt10": 0.2275,
+            "auc": 0.8165
+          }
+        },
+        "wins": {
+          "blend-v2 vs logistic-v1": {
+            "precisionAt10": {
+              "win": 3,
+              "tie": 2,
+              "loss": 3
+            },
+            "auc": {
+              "win": 5,
+              "tie": 0,
+              "loss": 3
+            }
+          },
+          "blend-v2 vs naive": {
+            "precisionAt10": {
+              "win": 5,
+              "tie": 2,
+              "loss": 1
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          },
+          "logistic-v1 vs naive": {
+            "precisionAt10": {
+              "win": 4,
+              "tie": 2,
+              "loss": 2
+            },
+            "auc": {
+              "win": 6,
+              "tie": 0,
+              "loss": 2
+            }
+          }
+        }
+      }
+    },
+    "short": {
+      "change": {
+        "repositories": 8,
+        "baseRate": 0.3609,
+        "mean": {
+          "naive": {
+            "precisionAt10": 0.8875,
+            "recallAt10": 0.1584,
+            "auc": 0.7629
+          },
+          "logistic-v1": {
+            "precisionAt10": 0.9167,
+            "recallAt10": 0.1609,
+            "auc": 0.8094
+          },
+          "logistic-v2-features": {
+            "precisionAt10": 0.9209,
+            "recallAt10": 0.1621,
+            "auc": 0.8055
+          },
+          "stumps-v2": {
+            "precisionAt10": 0.8583,
+            "recallAt10": 0.1523,
+            "auc": 0.795
+          },
+          "blend-v2": {
+            "precisionAt10": 0.9083,
+            "recallAt10": 0.1606,
+            "auc": 0.8115
+          }
+        },
+        "wins": {
+          "blend-v2 vs logistic-v1": {
+            "precisionAt10": {
+              "win": 1,
+              "tie": 5,
+              "loss": 2
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          },
+          "blend-v2 vs naive": {
+            "precisionAt10": {
+              "win": 3,
+              "tie": 2,
+              "loss": 3
+            },
+            "auc": {
+              "win": 8,
+              "tie": 0,
+              "loss": 0
+            }
+          },
+          "logistic-v1 vs naive": {
+            "precisionAt10": {
+              "win": 4,
+              "tie": 2,
+              "loss": 2
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          }
+        }
+      },
+      "fix": {
+        "repositories": 8,
+        "baseRate": 0.1657,
+        "mean": {
+          "naive": {
+            "precisionAt10": 0.6333,
+            "recallAt10": 0.2804,
+            "auc": 0.804
+          },
+          "logistic-v1": {
+            "precisionAt10": 0.6792,
+            "recallAt10": 0.2995,
+            "auc": 0.8387
+          },
+          "logistic-v2-features": {
+            "precisionAt10": 0.6875,
+            "recallAt10": 0.3117,
+            "auc": 0.8392
+          },
+          "stumps-v2": {
+            "precisionAt10": 0.6667,
+            "recallAt10": 0.2862,
+            "auc": 0.8263
+          },
+          "blend-v2": {
+            "precisionAt10": 0.675,
+            "recallAt10": 0.3018,
+            "auc": 0.8394
+          }
+        },
+        "wins": {
+          "blend-v2 vs logistic-v1": {
+            "precisionAt10": {
+              "win": 3,
+              "tie": 3,
+              "loss": 2
+            },
+            "auc": {
+              "win": 4,
+              "tie": 0,
+              "loss": 4
+            }
+          },
+          "blend-v2 vs naive": {
+            "precisionAt10": {
+              "win": 5,
+              "tie": 1,
+              "loss": 2
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          },
+          "logistic-v1 vs naive": {
+            "precisionAt10": {
+              "win": 5,
+              "tie": 0,
+              "loss": 3
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          }
+        }
+      },
+      "fixSubject": {
+        "repositories": 8,
+        "baseRate": 0.1656,
+        "mean": {
+          "naive": {
+            "precisionAt10": 0.6333,
+            "recallAt10": 0.2805,
+            "auc": 0.8036
+          },
+          "logistic-v1": {
+            "precisionAt10": 0.675,
+            "recallAt10": 0.2971,
+            "auc": 0.8381
+          },
+          "logistic-v2-features": {
+            "precisionAt10": 0.6708,
+            "recallAt10": 0.3002,
+            "auc": 0.838
+          },
+          "stumps-v2": {
+            "precisionAt10": 0.6625,
+            "recallAt10": 0.3017,
+            "auc": 0.8286
+          },
+          "blend-v2": {
+            "precisionAt10": 0.6667,
+            "recallAt10": 0.2996,
+            "auc": 0.8381
+          }
+        },
+        "wins": {
+          "blend-v2 vs logistic-v1": {
+            "precisionAt10": {
+              "win": 2,
+              "tie": 4,
+              "loss": 2
+            },
+            "auc": {
+              "win": 4,
+              "tie": 0,
+              "loss": 4
+            }
+          },
+          "blend-v2 vs naive": {
+            "precisionAt10": {
+              "win": 3,
+              "tie": 3,
+              "loss": 2
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          },
+          "logistic-v1 vs naive": {
+            "precisionAt10": {
+              "win": 4,
+              "tie": 1,
+              "loss": 3
+            },
+            "auc": {
+              "win": 7,
+              "tie": 0,
+              "loss": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}
