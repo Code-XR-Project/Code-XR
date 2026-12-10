@@ -68,7 +68,7 @@ test('tools/list offers every query as a read-only tool with its JSON Schema', a
     const { client } = await initialized({ root: '/work/shop', analysisDir: FIXTURE });
     const { result } = await client.request('tools/list');
     const names = result.tools.map((tool) => tool.name);
-    for (const name of ['get_file_risk', 'get_knowledge', 'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
+    for (const name of ['get_project_briefing', 'get_file_risk', 'get_knowledge', 'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
         assert.ok(names.includes(name), name);
     }
     const risk = result.tools.find((tool) => tool.name === 'get_file_risk');
@@ -78,6 +78,16 @@ test('tools/list offers every query as a read-only tool with its JSON Schema', a
     for (const tool of result.tools) {
         assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     }
+});
+
+test('#646 tools/call get_project_briefing answers with the preamble and the ranked list', async () => {
+    const { client } = await initialized({ root: '/work/shop/src', analysisDir: FIXTURE });
+    const response = await client.request('tools/call', { name: 'get_project_briefing', arguments: { limit: 4 } });
+    assert.equal(response.result.isError, undefined);
+    const text = textOf(response);
+    assert.match(text, /^\[Code-XR analysis from [\d:\- ]+\]\nProject briefing of shop at abc1234: /);
+    assert.match(text, /1\. \[HIGH, score [\d.]+\] core\/cart\.ts \(file; /);
+    assert.match(text, /Ranked items \(4 of /);
 });
 
 test('tools/call get_file_risk answers with the preamble and the briefing', async () => {
