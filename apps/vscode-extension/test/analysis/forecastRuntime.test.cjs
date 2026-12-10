@@ -188,6 +188,67 @@ test('the host wiring gives a file analysis the reason, and a folder a service',
     assert.equal(releaseForecast(folder), FORECAST_NOT_ATTACHED);
 });
 
+// ---- Knowledge layer (#640) -------------------------------------------------
+
+test('knowledge: the sample carries owners; an older dataset has no layer and says so', () => {
+    const t = loadRuntime().__testing;
+    const dataset = t.normalizeDataset(sample);
+    assert.ok(dataset.knowledge && dataset.knowledge.authors.length > 0);
+    assert.ok(dataset.files.every((file) => file.knowledge && file.knowledge.main >= 0 && file.knowledge.main < dataset.knowledge.authors.length));
+    const old = JSON.parse(JSON.stringify(sample));
+    delete old.knowledge;
+    old.files.forEach((file) => { delete file.knowledge; });
+    const legacy = t.normalizeDataset(old);
+    assert.equal(legacy.knowledge, null);
+    assert.equal(legacy.files[0].knowledge, null);
+    assert.match(t.knowledgePanelModel(legacy, false, null).subtitle, /predates the Knowledge layer/);
+    assert.equal(t.knowledgeColor(legacy.files[0], null), '#334155');
+});
+
+test('knowledge: banner text, initials by default, names on request', () => {
+    const t = loadRuntime().__testing;
+    const knowledge = {
+        authors: [{ name: 'Ann Lee', initials: 'A.L.' }, { name: 'Jo Diaz', initials: 'J.D.' }, { name: 'Kim Wu', initials: 'K.W.' }],
+        inactiveWindows: 3,
+        truckFactor: { value: 2, authors: [0, 1], orphanedShare: 0.634 },
+    };
+    assert.deepEqual(plain(t.truckFactorText(knowledge, false)), { title: 'Truck factor 2', detail: 'If A.L. and J.D. left, 63% of files would have no active owner.' });
+    assert.match(t.truckFactorText(knowledge, true).detail, /^If Ann Lee and Jo Diaz left/);
+    knowledge.truckFactor = { value: 3, authors: [0, 1, 2], orphanedShare: 0.7 };
+    assert.match(t.truckFactorText(knowledge, false).detail, /^If A\.L\., J\.D\. and K\.W\. left, 70%/);
+    knowledge.truckFactor = { value: 0, authors: [], orphanedShare: 0.58 };
+    assert.match(t.truckFactorText(knowledge, false).detail, /^58% of files already have no active owner/);
+});
+
+test('knowledge: colour by main owner (colour-blind-safe palette), ghosts greyed, a highlighted author dims the rest', () => {
+    const t = loadRuntime().__testing;
+    assert.equal(t.OWNER_PALETTE.length, 7);
+    assert.equal(t.ownerColor(0), t.OWNER_PALETTE[0]);
+    assert.equal(t.ownerColor(12), t.ownerColor(30), 'authors past the palette share one neutral colour');
+    const file = { knowledge: { main: 1, orphaned: false, activeOwners: 1, owners: [{ author: 1, share: 1, doa: 1, significant: true }] } };
+    assert.equal(t.knowledgeColor(file, null), t.OWNER_PALETTE[1]);
+    assert.equal(t.knowledgeColor(file, 1), t.OWNER_PALETTE[1], 'the highlighted author keeps their colour');
+    assert.notEqual(t.knowledgeColor(file, 0), t.OWNER_PALETTE[1], 'files the highlighted author does not know are dimmed');
+    const ghost = { knowledge: { ...file.knowledge, orphaned: true } };
+    assert.notEqual(t.knowledgeColor(ghost, null), t.OWNER_PALETTE[1]);
+});
+
+test('knowledge: the hover card lists owners with shares and the concentration; the panel ranks owners', () => {
+    const t = loadRuntime().__testing;
+    const dataset = t.normalizeDataset(sample);
+    const file = dataset.files.find((candidate) => candidate.knowledge.owners.length >= 2);
+    const card = t.knowledgeTooltipModel(file, dataset.knowledge, false);
+    assert.equal(card.rows[0].label, 'Owners');
+    assert.ok(card.rows[0].value.startsWith(dataset.knowledge.authors[file.knowledge.owners[0].author].initials));
+    assert.ok(card.rows.some((row) => row.label === 'Knowledge'));
+    const panel = t.knowledgePanelModel(dataset, false, 0);
+    assert.equal(panel.rows[0].name, dataset.knowledge.authors[0].initials);
+    assert.equal(panel.rows[0].focused, true);
+    assert.equal(panel.rows[0].value, String(dataset.knowledge.authors[0].owned));
+    assert.match(panel.backtestTitle, /^Truck factor \d+: /);
+    assert.equal(panel.metrics[0].label, 'Truck factor');
+});
+
 test('#637 reveal (the editor\'s "Show in XR") switches to the forecast mode, or focuses the file when it is on show', () => {
     const changes = [];
     const sandbox = {

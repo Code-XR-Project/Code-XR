@@ -4,8 +4,9 @@
   // what it was trained on. Built once; renderPanel() rewrites labels only.
 
   var PANEL = {
-    height: 7.6,
+    height: 8.4,
     left: -2.85,
+    layerY: 3.78,
     headerY: 3.3,
     subtitleY: 2.86,
     rowsTopY: 2.42,
@@ -39,7 +40,7 @@
 
   function buildRow(panel, index) {
     var y = PANEL.rowsTopY - index * PANEL.rowGap;
-    var row = panelButton('', 0, y, 5.9, function () { focusRow(index); }, '#111c2d');
+    var row = panelButton('', 0, y, 5.9, function () { if (state.layer === 'knowledge') { focusAuthorRow(index); } else { focusRow(index); } }, '#111c2d');
     row.label.setAttribute('visible', 'false');
     row.rank = text('', (PANEL.left + 0.05) + ' 0 0.02', 0.8, '#94a3b8', 'left', 6);
     row.name = text('', (PANEL.left + 0.52) + ' 0 0.02', 3.4, '#f1f5f9', 'left', 40);
@@ -59,6 +60,7 @@
     refs.tabChange = panelButton('Change risk', 1.0, PANEL.headerY, 1.5, function () { setTarget('change'); });
     refs.recompute = panelButton('Recompute', 2.4, PANEL.headerY, 1.1, function () { requestRun(true); });
     [refs.tabFix, refs.tabChange, refs.recompute].forEach(function (button) { panel.appendChild(button.el); });
+    buildLayerControls(panel);
     refs.subtitle = text('', PANEL.left + ' ' + PANEL.subtitleY + ' 0.02', 5.7, '#94a3b8', 'left', 64);
     panel.appendChild(refs.subtitle);
     refs.rows = [];
@@ -169,7 +171,9 @@
 
   function renderPanel() {
     if (!refs.panel) { return; }
-    var model = panelModel(state.dataset, state.target);
+    var knowledgeLayer = state.layer === 'knowledge';
+    var model = knowledgeLayer ? knowledgePanelModel(state.dataset, state.showNames, state.focusAuthor) : panelModel(state.dataset, state.target);
+    renderLayerControls();
     refs.tabFix.el.setAttribute('material', 'color', state.target === 'fix' ? BUTTON_ACTIVE : BUTTON_IDLE);
     refs.tabChange.el.setAttribute('material', 'color', state.target === 'change' ? BUTTON_ACTIVE : BUTTON_IDLE);
     setText(refs.subtitle, model.subtitle);
@@ -179,17 +183,18 @@
       setNodeVisible(row.el, !!entry);
       if (!entry) { return; }
       setText(row.rank, String(index + 1));
-      setText(row.name, entry.name, entry.path === state.focusPath ? '#fde68a' : '#f1f5f9');
+      var focused = knowledgeLayer ? entry.focused : entry.path === state.focusPath;
+      setText(row.name, entry.name, focused ? '#fde68a' : '#f1f5f9');
       var width = Math.max(0.001, BAR.width * Math.max(0, Math.min(1, entry.p)));
       row.fill.setAttribute('width', width);
       row.fill.setAttribute('position', (BAR.x + width / 2) + ' 0 0.02');
-      row.fill.setAttribute('material', 'color', riskColor(1 - index / (TOP_LIST * 2)));
-      row.weather.setAttribute('material', 'color', WEATHER_COLOR[entry.weather] || '#fbbf24');
-      setText(row.value, percent(entry.p));
-      row.el.setAttribute('material', 'color', entry.path === state.focusPath ? '#1e3a5f' : '#111c2d');
+      row.fill.setAttribute('material', 'color', entry.color || riskColor(1 - index / (TOP_LIST * 2)));
+      row.weather.setAttribute('material', 'color', entry.color || WEATHER_COLOR[entry.weather] || '#fbbf24');
+      setText(row.value, entry.value || percent(entry.p));
+      row.el.setAttribute('material', 'color', focused ? '#1e3a5f' : '#111c2d');
     });
     var loading = state.entity?.status === 'loading';
-    setText(refs.empty, model.rows.length ? '' : (loading ? 'Reading the Git history and training the model...' : (state.dataset?.message || 'No forecast yet: press Recompute.')));
+    setText(refs.empty, model.rows.length ? '' : (loading ? 'Reading the Git history and training the model...' : (knowledgeLayer && state.dataset ? model.subtitle : state.dataset?.message || 'No forecast yet: press Recompute.')));
     setText(refs.backtestTitle, model.backtestTitle);
     refs.metricCells.forEach(function (cell, index) {
       setText(cell.label, model.metrics[index]?.label || '');

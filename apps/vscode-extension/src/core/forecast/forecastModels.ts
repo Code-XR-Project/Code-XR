@@ -14,6 +14,8 @@ export interface ForecastCommit {
     /** Unix seconds (author time). */
     time: number;
     author: string;
+    /** The author's name as Git records it (%an); absent in logs parsed before the Knowledge layer (#640). */
+    name?: string;
     subject: string;
     files: ForecastFileChange[];
     /** Paths the commit deleted (from `--summary`). */
@@ -156,6 +158,80 @@ export interface ForecastFile {
     weather: ForecastWeather;
     recent: { changes: number; fixes: number; authors: number; churn: number; idle: number };
     reasons: { change: ForecastReason[]; fix: ForecastReason[] };
+    /** Who knows the file (#640); absent in datasets written before the Knowledge layer. */
+    knowledge?: ForecastFileKnowledge;
+}
+
+/**
+ * The Knowledge layer (#640): who knows each file, from the same mining as
+ * the forecast (docs/forecast/README.md, "Knowledge layer"). Authors are
+ * referenced by their index in `ForecastKnowledge.authors`.
+ */
+export interface ForecastFileOwner {
+    author: number;
+    /** Share of the file's recency-weighted commits made by this author (0..1). */
+    share: number;
+    /** Degree of authorship, normalised by the file's best author (0..1]. */
+    doa: number;
+    /** A significant author (normalised DOA above the threshold): counts for orphaning and the truck factor. */
+    significant: boolean;
+}
+
+export interface ForecastFileKnowledge {
+    /** Significant authors first (by DOA), then the next contributors; at most four. */
+    owners: ForecastFileOwner[];
+    /** The main owner (highest DOA). */
+    main: number;
+    /** No significant author was active in the last `inactiveWindows` windows. */
+    orphaned: boolean;
+    /** Significant authors still active. */
+    activeOwners: number;
+}
+
+export interface ForecastAuthor {
+    /** The name Git records (aliases merged); stays local: the scene shows initials by default. */
+    name: string;
+    /** Short, unique within the dataset (e.g. "A.M."). */
+    initials: string;
+    commits: number;
+    /** Author time of the author's last commit (ms). */
+    lastCommitAt: number | null;
+    /** Committed in the last `inactiveWindows` windows. */
+    active: boolean;
+    /** Files of the city this author is a significant author of. */
+    files: number;
+    /** Files of the city this author is the main owner of. */
+    owned: number;
+}
+
+export interface ForecastTruckFactor {
+    /** Active authors to remove before more than half of the files have no active significant author. */
+    value: number;
+    /** Those authors, in removal order (indices into `authors`). */
+    authors: number[];
+    /** Share of files orphaned once they are gone. */
+    orphanedShare: number;
+    /** Avelino et al.'s truck factor on all authors, active or not. */
+    classic: { value: number; authors: number[] };
+}
+
+export interface ForecastKnowledge {
+    model: 'doa-recency';
+    /** An author with no commit in this many trailing windows is inactive. */
+    inactiveWindows: number;
+    /** Half-life of a commit's weight, in windows. */
+    halfLifeWindows: number;
+    /** Normalised DOA a significant author needs. */
+    threshold: number;
+    /** Author time of the first commit of the activity span (ms), or null. */
+    activeSince: number | null;
+    /** Sorted by files owned (the palette follows this order). */
+    authors: ForecastAuthor[];
+    files: number;
+    orphaned: number;
+    /** Files exactly one active person knows. */
+    singleOwner: number;
+    truckFactor: ForecastTruckFactor;
 }
 
 export interface ForecastHistorySummary {
@@ -190,6 +266,8 @@ export interface ForecastDataset {
     metricsSource: 'analysis' | 'git';
     /** How fix commits were recognised (#626; absent means 'subject'). */
     fixLabels?: ForecastFixLabels;
+    /** Who knows the files and the truck factor (#640); absent in older datasets. */
+    knowledge?: ForecastKnowledge;
 }
 
 /** The room entity the runtime follows. */
