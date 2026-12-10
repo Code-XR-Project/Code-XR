@@ -36,8 +36,8 @@
     follow: { back: 1.5, up: 0.65, aim: -0.1, splay: 0.35 },
     closeup: { back: 0.95, up: 0.5, aim: -0.04, splay: 0.45 },
     demolition: { back: 1.25, up: 0.75, aim: 0, splay: 0.45 },
-    hangar: { back: 1.0, up: 0.5, aim: 0.05, splay: 0.6 },
-    tower: { back: 1.05, up: 0.42, aim: 0.02, splay: 0.6 },
+    hangar: { back: 1.6, up: 0.85, aim: 0.05, splay: 0.25 },
+    tower: { back: 1.5, up: 0.65, aim: 0.02, splay: 0.25 },
     planet: { back: 0, up: 0, aim: 0, splay: 0 }
   };
 
