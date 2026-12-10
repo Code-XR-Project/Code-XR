@@ -103,6 +103,25 @@
       "contribution": 0.6
      }
     ]
+   },
+   "knowledge": {
+    "owners": [
+     {
+      "author": 0,
+      "share": 0.6,
+      "doa": 1,
+      "significant": true
+     },
+     {
+      "author": 1,
+      "share": 0.4,
+      "doa": 0.8,
+      "significant": true
+     }
+    ],
+    "main": 0,
+    "orphaned": false,
+    "activeOwners": 2
    }
   },
   {
@@ -137,6 +156,25 @@
      }
     ],
     "fix": []
+   },
+   "knowledge": {
+    "owners": [
+     {
+      "author": 0,
+      "share": 0.5,
+      "doa": 1,
+      "significant": true
+     },
+     {
+      "author": 1,
+      "share": 0.5,
+      "doa": 0.9,
+      "significant": true
+     }
+    ],
+    "main": 0,
+    "orphaned": false,
+    "activeOwners": 2
    }
   },
   {
@@ -158,6 +196,25 @@
    "reasons": {
     "change": [],
     "fix": []
+   },
+   "knowledge": {
+    "owners": [
+     {
+      "author": 1,
+      "share": 0.7,
+      "doa": 1,
+      "significant": true
+     },
+     {
+      "author": 0,
+      "share": 0.3,
+      "doa": 0.6,
+      "significant": false
+     }
+    ],
+    "main": 1,
+    "orphaned": false,
+    "activeOwners": 1
    }
   },
   {
@@ -179,6 +236,25 @@
    "reasons": {
     "change": [],
     "fix": []
+   },
+   "knowledge": {
+    "owners": [
+     {
+      "author": 0,
+      "share": 0.6,
+      "doa": 1,
+      "significant": true
+     },
+     {
+      "author": 1,
+      "share": 0.4,
+      "doa": 0.8,
+      "significant": true
+     }
+    ],
+    "main": 0,
+    "orphaned": false,
+    "activeOwners": 2
    }
   },
   {
@@ -200,6 +276,25 @@
    "reasons": {
     "change": [],
     "fix": []
+   },
+   "knowledge": {
+    "owners": [
+     {
+      "author": 0,
+      "share": 0.5,
+      "doa": 1,
+      "significant": true
+     },
+     {
+      "author": 1,
+      "share": 0.5,
+      "doa": 1,
+      "significant": true
+     }
+    ],
+    "main": 0,
+    "orphaned": false,
+    "activeOwners": 2
    }
   },
   {
@@ -221,6 +316,25 @@
    "reasons": {
     "change": [],
     "fix": []
+   },
+   "knowledge": {
+    "owners": [
+     {
+      "author": 2,
+      "share": 0.8,
+      "doa": 1,
+      "significant": true
+     },
+     {
+      "author": 0,
+      "share": 0.2,
+      "doa": 0.5,
+      "significant": false
+     }
+    ],
+    "main": 2,
+    "orphaned": true,
+    "activeOwners": 0
    }
   }
  ],
@@ -236,5 +350,59 @@
    "app.ts"
   ]
  },
- "metricsSource": "analysis"
+ "metricsSource": "analysis",
+ "knowledge": {
+  "model": "doa-recency",
+  "inactiveWindows": 3,
+  "halfLifeWindows": 3,
+  "threshold": 0.75,
+  "activeSince": 1790000000000,
+  "authors": [
+   {
+    "name": "Ann Lee",
+    "initials": "A.L.",
+    "commits": 120,
+    "lastCommitAt": 1796900000000,
+    "active": true,
+    "files": 4,
+    "owned": 4
+   },
+   {
+    "name": "Bob Diaz",
+    "initials": "B.D.",
+    "commits": 90,
+    "lastCommitAt": 1796800000000,
+    "active": true,
+    "files": 5,
+    "owned": 1
+   },
+   {
+    "name": "Cy Old",
+    "initials": "C.O.",
+    "commits": 30,
+    "lastCommitAt": 1720000000000,
+    "active": false,
+    "files": 1,
+    "owned": 1
+   }
+  ],
+  "files": 6,
+  "orphaned": 1,
+  "singleOwner": 1,
+  "truckFactor": {
+   "value": 2,
+   "authors": [
+    1,
+    0
+   ],
+   "orphanedShare": 1,
+   "classic": {
+    "value": 2,
+    "authors": [
+     1,
+     0
+    ]
+   }
+  }
+ }
 }

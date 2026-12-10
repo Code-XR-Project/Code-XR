@@ -533,6 +533,7 @@
     "components/codexr/forecast/forecastRuntime/cityScene.js",
     "components/codexr/forecast/forecastRuntime/configAndState.js",
     "components/codexr/forecast/forecastRuntime/controllerPanel.js",
+    "components/codexr/forecast/forecastRuntime/knowledgeLayer.js",
     "components/codexr/forecast/forecastRuntime/manifest.json",
     "components/codexr/forecast/forecastRuntime/modeLifecycle.js",
     "components/codexr/forecast/forecastRuntime/sceneOverlays.js",

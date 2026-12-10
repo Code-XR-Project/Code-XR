@@ -66,11 +66,14 @@
     v.captionSub = text('', (-CAPTION.width / 2 + 0.12) + ' 0.025 0.002', 2.5, '#94a3b8', 'left', 120);
     caption.appendChild(v.captionTitle);
     caption.appendChild(v.captionSub);
+    var weatherLegend = entity('a-entity', {});
     ['storm', 'rain', 'cloud', 'clear'].forEach(function (kind, order) {
       var x = -CAPTION.width / 2 + 0.16 + order * 1.12;
-      caption.appendChild(entity('a-circle', { position: x + ' -0.085 0.002', radius: 0.03, material: 'color: ' + WEATHER_COLOR[kind] + '; shader: flat' }));
-      caption.appendChild(text(WEATHER_LABEL[kind], (x + 0.06) + ' -0.085 0.002', 1.0, '#cbd5e1', 'left', 30));
+      weatherLegend.appendChild(entity('a-circle', { position: x + ' -0.085 0.002', radius: 0.03, material: 'color: ' + WEATHER_COLOR[kind] + '; shader: flat' }));
+      weatherLegend.appendChild(text(WEATHER_LABEL[kind], (x + 0.06) + ' -0.085 0.002', 1.0, '#cbd5e1', 'left', 30));
     });
+    caption.appendChild(weatherLegend);
+    v.weatherLegend = weatherLegend;
     rootEl.appendChild(caption);
     v.overlayEls.push(caption);
     v.caption = caption;
@@ -92,6 +95,7 @@
   /** Name plates and caption for the selected target. */
   function renderOverlays(v) {
     if (!v?.labels) { return; }
+    if (state.layer === 'knowledge') { renderKnowledgeOverlays(v); return; }
     var key = state.target === 'change' ? 'rankChange' : 'rankFix';
     var ranked = v.files.map(function (file, index) { return { file: file, index: index }; })
       .sort(function (a, b) { return a.file[key] - b.file[key]; })
@@ -174,7 +178,9 @@
     v.cardIndex = file ? index : -1;
     setNodeVisible(card.el, !!file);
     if (!file) { return; }
-    fillCard(card, tooltipModel(file, v.files.length, state.target));
+    fillCard(card, state.layer === 'knowledge'
+      ? knowledgeTooltipModel(file, v.dataset.knowledge, state.showNames)
+      : tooltipModel(file, v.files.length, state.target));
     var anchor = labelAnchor(v, index);
     var top = buildingTop(v, index);
     // Above the building's sky, clamped inside the table so it never hangs off an edge.

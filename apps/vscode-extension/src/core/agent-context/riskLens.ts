@@ -44,6 +44,7 @@ export const FINDING_LABELS: Readonly<Record<RiskFindingKind, string>> = {
     maintainability: 'low maintainability',
     size: 'large file',
     anomaly: 'unusual history',
+    knowledge: 'few people know it',
 };
 
 const FINDING_ICONS: Readonly<Record<RiskFindingKind, string>> = {
@@ -55,6 +56,7 @@ const FINDING_ICONS: Readonly<Record<RiskFindingKind, string>> = {
     maintainability: '$(tools)',
     size: '$(file-code)',
     anomaly: '$(pulse)',
+    knowledge: '$(person)',
 };
 
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

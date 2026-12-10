@@ -5,7 +5,8 @@
 //  - the Code-XR MCP server the IDE hands every chat (out/codexrMcp/index.cjs,
 //    now the shared core server) lists and answers the four new tools
 //    (get_file_risk, get_forecast, get_architecture_smells,
-//    get_evolution_anomalies) on the IDE's own analysis folder;
+//    get_evolution_anomalies, and get_knowledge from #640) on the IDE's own
+//    analysis folder;
 //  - a risky file opened in the editor carries the risk lens on line 1, the
 //    lens opens the IDE's quick input with the reasons, "Show in XR" and
 //    "Ask agent about this risk", and Ask agent drafts the briefing in a chat;
@@ -66,7 +67,7 @@ export default {
     id: 'ide-agent-context',
     title: 'IDE: the Code-XR MCP server and the built-in agent offer the risk, forecast, smells and anomaly tools; the risk lens in Monaco with Show in XR and Ask agent',
     layer: 'ide',
-    issues: [641],
+    issues: [641, 640],
     manual: [
         { name: '"Show in XR" visibly flies the IDE\'s scene pane to the file in the Code forecast', why: 'the native scene pane is captured black under Xvfb; the run checks the switch through the scene\'s runtime state instead' },
         { name: 'The built-in agent (Claude Code) uses get_file_risk in a real conversation before editing a risky file', why: 'no AI account in the container; a local mock model shows the tools are offered, not how a model uses them' },
@@ -167,6 +168,14 @@ export default {
                     assert.ok(text.length > 20, text);
                     return text.slice(0, 600);
                 });
+                await evidence.check('get_knowledge (#640) names the project\'s truck factor and who owns the files, from the forecast the IDE computed', async () => {
+                    assert.ok(tools.includes('get_knowledge'), tools.join(', '));
+                    const text = await mcp.call('get_knowledge');
+                    assert.match(text, /truck factor/i, text);
+                    assert.match(text, /(Ada|Linus|Code-XR) Demo|A\.D\.|L\.D\./, text);
+                    assert.doesNotMatch(text, /@code-xr\.invalid/, 'no e-mail addresses');
+                    return text.slice(0, 900);
+                }, { issues: [640] });
             } finally {
                 mcp.close();
             }
@@ -221,6 +230,35 @@ export default {
             });
             await page.waitForTimeout(1500);
             await evidence.shot(page, 'show-in-xr-forecast', 'The scene after "Show in XR": the Code forecast, focused on billing.py (the IDE\'s scene opened in a browser)');
+
+            // --- #640: the same forecast, switched to its Knowledge layer (who knows each file).
+            const knowledge = await evidence.check('The forecast\'s Knowledge layer: buildings coloured by owner, the truck-factor banner, no weather', async () => {
+                await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+                await page.waitForTimeout(1500);
+                const state = await page.evaluate(() => window.CodeXRForecastRuntime.getState());
+                assert.equal(state.layer, 'knowledge');
+                assert.equal(state.knowledge.available, true, JSON.stringify(state.knowledge));
+                assert.equal(state.knowledge.weatherVisible, false, 'the weather is hidden');
+                assert.match(state.knowledge.banner, /^Truck factor \d+ \| /);
+                assert.ok(!/@/.test(state.knowledge.banner), 'no e-mail in the scene');
+                return { banner: state.knowledge.banner, legend: state.knowledge.legend, ghosts: state.knowledge.ghosts };
+            }, { issues: [640] });
+            if (knowledge) {
+                await page.evaluate(() => window.CodeXRForecastRuntime.hoverFile?.(null));
+                // Closer, as a person walking up to the table (the same framing as ide-night-features' forecast city).
+                await page.evaluate(([p, t]) => {
+                    const rig = document.getElementById('rig');
+                    const look = document.getElementById('head')?.components['look-controls'];
+                    if (!rig || !look) { return; }
+                    rig.object3D.rotation.set(0, 0, 0);
+                    rig.object3D.position.set(p.x, p.y, p.z);
+                    look.yawObject.rotation.y = Math.atan2(-(t.x - p.x), -(t.z - p.z));
+                    look.pitchObject.rotation.x = Math.atan2(t.y - p.y, Math.hypot(t.x - p.x, t.z - p.z));
+                }, [{ x: 0.25, y: 2.55, z: -14.1 }, { x: 0.25, y: 0.95, z: -18 }]);
+                await page.waitForTimeout(1500);
+                await evidence.shot(page, 'knowledge-layer', 'The Code forecast\'s Knowledge layer in the IDE\'s scene: the city by main owner, ghosts for orphaned files and the truck-factor banner', { issues: [640] });
+                await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('weather'));
+            }
 
             const drafted = await evidence.check('"Ask agent about this risk" drafts the briefing in a chat composer, unsent', async () => {
                 const reopened = await openPick();

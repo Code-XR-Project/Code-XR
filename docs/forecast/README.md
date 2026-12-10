@@ -35,6 +35,9 @@ be measured against.
   a Recompute button. Choosing a row focuses its building.
 - **Hover** a building: a card with the path, both probabilities, both ranks,
   the recent activity, and the three strongest reasons for each model.
+- **The Knowledge layer** (#640): the same city coloured by who knows each
+  file, with orphaned files as grey ghosts and the truck factor; see
+  [Knowledge layer](#knowledge-layer-640).
 
 Reduced motion (`prefers-reduced-motion`) draws the same clouds standing still,
 the rain frozen and a steady, dim bolt instead of flashes. Draw calls stay flat whatever the city size: one
@@ -61,6 +64,7 @@ classic data.json (loc, complexity) ──────────────�
 | Model | `forecastModel.ts` | L2 logistic regression with standardisation, full-batch gradient descent, deterministic |
 | Model v2 | `forecastStumps.ts` | Gradient-boosted decision stumps on the logistic loss (Newton leaves, shrinkage), deterministic, additive (#626) |
 | Metrics | `forecastMetrics.ts` | precision@k, recall@k, AUC (Mann-Whitney, ties averaged) |
+| Knowledge | `forecastKnowledge.ts` | Pure. Degree of authorship with recency, aliases, orphans, truck factor (#640) |
 | Builder | `forecastBuilder.ts` | Pure. Learners (v1, v2 and the evaluation ablations), back-test, model choice, final fit, prediction, explanations, weather, ranks |
 | Evaluation | `test/runners/run-forecast-eval.cjs` | `npm run forecast:eval`: the back-test over 8 pinned public repositories, results in `docs/forecast/eval/` (#626) |
 | Service | `forecastService.ts` | One per scene. Runs git, joins the classic metrics, writes `forecast/forecast-<rev>.json` and `forecast/forecast.json`, publishes the entity |
@@ -351,6 +355,146 @@ little above the naive baseline; the fix model ranks better than the naive
 one overall (AUC) but not at its very top (P@10). The harness sample
 (`test/manual/forecast/sample-dataset.json`) is this run, trimmed.
 
+## Knowledge layer (#640)
+
+A second layer of the same city: **who knows each file**, which files nobody
+active knows any more, and the project's **truck factor**. The panel's
+**Layer** row switches between *Weather* and *Knowledge*.
+
+### What you see
+
+- **Colour = main owner.** Each building takes the colour of the author with
+  the highest degree of authorship over it. The palette is Okabe & Ito's
+  colour-blind-safe set, assigned in the order of files owned (the first
+  seven authors; the rest share a neutral grey), so it is stable for a given
+  history. The caption's legend names the first five, with *(inactive)* for
+  those who left.
+- **Grey ghosts = orphaned files.** A file is orphaned when none of its
+  significant authors committed anything in the last `inactiveWindows` (3)
+  windows. Its building is desaturated and wrapped in one translucent shell
+  (all shells are one instanced mesh).
+- **The truck-factor banner** behind the city: *Truck factor 2: If A.M. and
+  J.D. left, 63% of files would have no active owner.* With truck factor 0 it
+  says how many files already have no active owner.
+- **Hover**: the owners with their share of the file's recent commits,
+  whether each is an owner (significant) or a contributor, who is inactive,
+  and *Orphaned*, *Only one active person knows this file* or *N active
+  owners*.
+- **The panel** in Knowledge: authors by files owned (bars and counts, a
+  colour dot each), the truck factor beside Avelino's all-time value, orphaned
+  files, files with exactly one active owner, active authors, and the method.
+  *Show names* toggles initials and names. Selecting an author highlights the
+  files they are a significant author of and dims the rest.
+- The weather (clouds, rain, bolts, glints, sun, flash light) is hidden and not
+  ticked in Knowledge; the layer has no animation, so reduced motion needs no
+  special case. It adds one draw call (the ghost shells) and a handful of
+  a-text entities (banner, legend), none per building.
+
+**Privacy.** Authors are referenced by index; the dataset stores each one's
+display name and initials, never an email. The scene shows **initials by
+default** (names on request). Names never leave the machine: the dataset
+lives in the analysis folder and the scene is local. The A-Frame font has no
+accented glyphs, so names are shown without accents in the scene.
+
+### Method
+
+All of it is computed from the **same mining** as the forecast
+(`src/core/forecast/forecastKnowledge.ts`): the miner now also records, per
+file, who created it and every counted change (commit index and author), so
+renames, deletions and the bulk-commit rule are exactly the forecast's. There
+is no second `git log`. The log format gains `%an` as its last field
+(`forecastGitArgs`); a log without it still parses.
+
+- **Aliases.** Identities (email + name) are merged when they share a
+  normalised name or a personal email. Shared robot addresses
+  (`noreply@...`, `[bot]`) never merge two names. The display name prefers a
+  full name ("Adrián Montes Linares") over a handle ("aMonteSl"). On Code-XR
+  this turns four identities into the right two authors.
+- **Degree of authorship** (Fritz et al. 2014, as used by Avelino et al. 2016):
+  `DOA = 3.293 + 1.098 FA + 0.164 DL − 0.321 ln(1 + AC)`, with FA = created the
+  file, DL = the author's changes, AC = everyone else's. **Recency:** each
+  change weighs `2^(−age / halfLife)`, age in commits from the present,
+  half-life `halfLifeWindows` (3) windows, so DL and AC are decayed counts.
+  An author is **significant** when their DOA is above `threshold` (0.75) of
+  the file's best; the best is always significant (the absolute 3.293 floor of
+  Avelino et al. is dropped so every file has an owner). The **share** shown is
+  the author's part of the file's decayed commits.
+- **Active**: at least one commit (any file, bulk included) in the last
+  `inactiveWindows` windows.
+- **Truck factor** (Avelino et al.'s greedy algorithm): authors are ranked by
+  the number of files they are significant for; remove them one by one until
+  more than 50% of the files have no significant author left. The headline
+  value treats inactive authors as already gone and removes only active ones
+  (so it answers "who must stay"); `classic` is Avelino's value with everyone
+  present. Files are the city's files (the analysed folder, code files only).
+
+### Dataset fields (schemaVersion stays 1)
+
+`ForecastDataset.knowledge`: `model` (`doa-recency`), `inactiveWindows`,
+`halfLifeWindows`, `threshold`, `activeSince` (ms), `authors[]` (`name`,
+`initials`, `commits`, `lastCommitAt`, `active`, `files`, `owned`), `files`,
+`orphaned`, `singleOwner`, `truckFactor` (`value`, `authors[]`,
+`orphanedShare`, `classic {value, authors}`). Each `ForecastFile.knowledge`:
+`owners[]` (`author`, `share`, `doa` normalised, `significant`, at most four
+listed), `main`, `orphaned`, `activeOwners`. Both are optional: a dataset from
+before #640 still draws, and the Knowledge layer then asks for a Recompute.
+`buildForecastDataset({ knowledge: false })` skips the layer (the forecast is
+unchanged either way; a test pins it).
+
+### Results
+
+| Repository | Commits | Files | Truck factor (all-time) | Orphaned | One active owner |
+|---|---|---|---|---|---|
+| Code-XR (this repository, full clone) | 988 | 1239 | 1 (1): Claude | 0 | 759 (61%) |
+| axios | 2104 | 308 | 1 (2) | 19 (6%) | 231 (75%) |
+| flask | 3832 | 108 | 1 (2) | 2 (2%) | 82 (76%) |
+
+Truck factors of 1 and 2 are what Avelino et al. found for most of the
+popular GitHub projects they studied. On Code-XR the answer is literal: two
+authors, and the one with most recent commits owns 53% of the files.
+
+### For agents
+
+`get_knowledge` (filter `all` / `orphaned` / `single-owner`, `path`, `limit`)
+and two findings in `get_file_risk`: *nobody active knows it* (weight 2) and
+*only one active person knows it* (weight 1, with "ask them to review"). See
+[../agents/code-xr-mcp.md](../agents/code-xr-mcp.md).
+
+### Limitations
+
+- Commits are counted, not lines: a one-line fix counts as much as a rewrite
+  (as in Fritz et al.'s model).
+- Alias merging is a heuristic (name or personal email); two people with the
+  same name merge, one person with two unrelated names and emails does not.
+- Co-authors (`Co-authored-by:` trailers) are not credited; only the commit
+  author is.
+- `inactiveWindows` is in commits, not days: on a slow project three windows
+  can span years.
+
+### Test guide
+
+- `test/analysis/forecastKnowledge.test.cjs`: DOA (coefficients, recency
+  overtaking the creator), alias merging (names, personal emails, a shared
+  `noreply@`), initials, the greedy truck factor (thresholds, authors already
+  gone, empty city), a synthetic team history (owners, the departed author's
+  orphaned files, single owners, truck factor 1 and all-time 2), the inactive
+  window, the dataset fields (deterministic, no email, the forecast
+  untouched) and the log name field.
+- `test/analysis/forecastRuntime.test.cjs`: normalisation (and older
+  datasets), banner sentences, owner colours, ghosts and dimming, the hover
+  card and the panel model.
+- `test/ai_agents/agentContextQueries.test.cjs`: `get_knowledge` and the
+  knowledge findings of `get_file_risk`.
+- Harness: `node test/runners/run-forecast-harness.cjs` runs a Knowledge
+  scenario (screenshots `09`–`13`): weather hidden, owner colours, banner,
+  hover rows, panel, names toggle, author highlight, synthetic orphans
+  (ghost count), and back to the weather with the rain falling again.
+- Manual (2 minutes, after the steps below): in the panel press
+  **Knowledge**. Expected: no clouds, buildings in a few strong colours, the
+  truck-factor banner behind the city, owner initials in the caption. Hover a
+  building: owners and shares. Press **Show names**, then select an author:
+  their files stay lit. Press **Weather**: the sky comes back.
+
 ## Limitations
 
 - **Heuristic labels.** A "fix" is a commit whose subject says fix, bug,
@@ -426,7 +570,7 @@ node test/runners/run-forecast-harness.cjs --serve    # leaves the page open
 ```
 
 The harness loads `test/manual/forecast-harness.html` with
-`test/manual/forecast/sample-dataset.json`, a trimmed real dataset of 403 files
+`test/manual/forecast/sample-dataset.json`, a trimmed real dataset of 410 files (with its Knowledge layer)
 generated from Code-XR's own history
 (`node test/manual/forecast/buildSampleDataset.cjs <repo>`). Screenshots go to
 `output/forecast-harness/screenshots/` (`FORECAST_SHOT_DIR` overrides it).

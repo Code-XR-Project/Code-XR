@@ -98,9 +98,40 @@ function forecast() {
         schemaVersion: 1, status: 'ready', generatedAt: 1796900000000, rootName: 'shop', revision: 1,
         history: { commits: 240, windowedCommits: 200, windows: 10, windowSize: 20, fixCommits: 41, authors: 4, bulkCommits: 1, firstCommitAt: 1700000000, lastCommitAt: 1796900000, head: 'abc1234' },
         features: [], models: { change: model('change', backtest(0.6, 0.79)), fix: model('fix', backtest(0.5, 0.74)) },
-        files: files.map((file) => ({ loc: FILES[file.path].codeLines, complexity: FILES[file.path].maxComplexity, rankChange: byChange.indexOf(file.path) + 1, rankFix: byFix.indexOf(file.path) + 1, ...file })),
+        files: files.map((file) => ({ loc: FILES[file.path].codeLines, complexity: FILES[file.path].maxComplexity, rankChange: byChange.indexOf(file.path) + 1, rankFix: byFix.indexOf(file.path) + 1, ...file, knowledge: fileKnowledge(file.path) })),
         top: { change: byChange.slice(0, 3), fix: byFix.slice(0, 3) },
         metricsSource: 'analysis',
+        knowledge: knowledge(),
+    };
+}
+
+/** The Knowledge layer (#640): Ann and Bob are active, Cy left; app.ts has one active owner, ui/view.ts none. */
+const KNOWLEDGE_FILES = {
+    'core/cart.ts': [[0, 0.6, 1, true], [1, 0.4, 0.8, true]],
+    'core/pricing.ts': [[0, 0.5, 1, true], [1, 0.5, 0.9, true]],
+    'app.ts': [[1, 0.7, 1, true], [0, 0.3, 0.6, false]],
+    'core/model.ts': [[0, 0.6, 1, true], [1, 0.4, 0.8, true]],
+    'util/log.ts': [[0, 0.5, 1, true], [1, 0.5, 1, true]],
+    'ui/view.ts': [[2, 0.8, 1, true], [0, 0.2, 0.5, false]],
+};
+const ACTIVE = [true, true, false];
+
+function fileKnowledge(path) {
+    const owners = KNOWLEDGE_FILES[path].map(([author, share, doa, significant]) => ({ author, share, doa, significant }));
+    const activeOwners = owners.filter((owner) => owner.significant && ACTIVE[owner.author]).length;
+    return { owners, main: owners[0].author, orphaned: activeOwners === 0, activeOwners };
+}
+
+function knowledge() {
+    return {
+        model: 'doa-recency', inactiveWindows: 3, halfLifeWindows: 3, threshold: 0.75, activeSince: 1790000000000,
+        authors: [
+            { name: 'Ann Lee', initials: 'A.L.', commits: 120, lastCommitAt: 1796900000000, active: true, files: 4, owned: 4 },
+            { name: 'Bob Diaz', initials: 'B.D.', commits: 90, lastCommitAt: 1796800000000, active: true, files: 5, owned: 1 },
+            { name: 'Cy Old', initials: 'C.O.', commits: 30, lastCommitAt: 1720000000000, active: false, files: 1, owned: 1 },
+        ],
+        files: 6, orphaned: 1, singleOwner: 1,
+        truckFactor: { value: 2, authors: [1, 0], orphanedShare: 1, classic: { value: 2, authors: [1, 0] } },
     };
 }
 

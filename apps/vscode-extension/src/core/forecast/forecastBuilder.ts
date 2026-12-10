@@ -30,6 +30,7 @@ import { mineForecastHistory, samplesFor, type ForecastMinerOptions, type Foreca
 import { contributions, fitLogistic, predictLogistic, sigmoid, type LogisticModel, type LogisticOptions } from './forecastModel';
 import { fitStumps, predictStumps, stumpBaseLogit, stumpContributions, type StumpOptions } from './forecastStumps';
 import { areaUnderCurve, precisionAtK, rankItems, recallAtK, type ScoredItem } from './forecastMetrics';
+import { buildForecastKnowledge, type KnowledgeOptions } from './forecastKnowledge';
 
 /** The windows the forecast needs: two to train the back-test on, one to check it, the present. */
 export const MIN_FORECAST_WINDOWS = 4;
@@ -76,6 +77,8 @@ export interface ForecastBuildInput {
     miner?: ForecastMinerOptions;
     model?: LogisticOptions;
     stumps?: StumpOptions;
+    /** The Knowledge layer's parameters (#640); `false` skips it (the evaluation harness). */
+    knowledge?: KnowledgeOptions | false;
     /** Restrict the candidates (tests, evaluation); default: every product model. */
     candidates?: ReadonlyArray<ForecastModelId>;
 }
@@ -420,12 +423,16 @@ export function buildForecastDataset(input: ForecastBuildInput): ForecastDataset
         file.weather = weatherFor(file, { meanChange, meanFix, fileCount: files.length });
     }
     const byRank = (key: 'rankChange' | 'rankFix') => files.slice().sort((a, b) => a[key] - b[key]).slice(0, TOP_K).map((file) => file.path);
+    // Who knows the files (#640): the same mined history, nothing re-read.
+    const knowledge = input.knowledge === false ? null : buildForecastKnowledge({ commits: input.commits, plan: mining, files: present.map((row) => row.state), options: input.knowledge });
+    knowledge?.files.forEach((entry, index) => { files[index].knowledge = entry; });
     return {
         ...datasetHeader(input, mining),
         status: 'ready',
         models: { change: change.summary, fix: fix.summary },
         files,
         top: { change: byRank('rankChange'), fix: byRank('rankFix') },
+        ...(knowledge ? { knowledge: knowledge.knowledge } : {}),
     };
 }
 

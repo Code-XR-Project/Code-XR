@@ -22,7 +22,8 @@ export function forecastGitArgs(maxCommits: number, revision?: string): string[]
         '-c', `diff.renameLimit=${RENAME_LIMIT}`, '-c', 'core.quotePath=false',
         'log', '--no-merges', '--numstat', '--summary', '-M', '--reverse',
         `--max-count=${Math.max(1, Math.floor(maxCommits))}`,
-        `--format=${RECORD}%H${FIELD}%at${FIELD}%ae${FIELD}%s`,
+        // The name goes last so logs written without it (tests, older fixtures) still parse.
+        `--format=${RECORD}%H${FIELD}%at${FIELD}%ae${FIELD}%s${FIELD}%an`,
         ...(revision ? [revision, '--'] : []),
     ];
 }
@@ -70,8 +71,12 @@ export function parseRenamePath(raw: string): { path: string; previousPath?: str
 }
 
 function parseHeader(line: string): ForecastCommit {
-    const [hash, time, author, ...subject] = line.slice(1).split(FIELD);
-    return { hash: hash ?? '', time: Number(time) || 0, author: (author ?? '').toLowerCase(), subject: subject.join(FIELD), files: [], deleted: [] };
+    const [hash, time, author, ...rest] = line.slice(1).split(FIELD);
+    // Five fields: the author name (#640) follows the subject.
+    const name = rest.length >= 2 ? rest.pop() : undefined;
+    const commit: ForecastCommit = { hash: hash ?? '', time: Number(time) || 0, author: (author ?? '').toLowerCase(), subject: rest.join(FIELD), files: [], deleted: [] };
+    if (name !== undefined) { commit.name = name.trim(); }
+    return commit;
 }
 
 /** Incremental parser: feed lines (as streamed), then `finish()`. */

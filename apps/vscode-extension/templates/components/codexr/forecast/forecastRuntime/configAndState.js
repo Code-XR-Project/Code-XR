@@ -66,6 +66,10 @@
     loadGeneration: 0,
     target: 'fix',
     focusPath: null,
+    // The Knowledge layer (#640): which layer, names or initials, the highlighted author.
+    layer: 'weather',
+    showNames: false,
+    focusAuthor: null,
     motion: true,
     status: '',
     statusError: false,
