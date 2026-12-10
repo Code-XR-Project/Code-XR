@@ -325,6 +325,11 @@
     play: play,
     pause: stop,
     seek: seek,
+    // The panel's own transport, for voice commands (#619): the same calls its buttons make.
+    togglePlay: togglePlay,
+    nextFrame: nextFrame,
+    previousFrame: previousFrame,
+    setSpeed: setSpeed,
     __testing: {
       isHierarchicalBoatsChart: isHierarchicalBoatsChart,
       frameUrlWithCache: frameUrlWithCache,
