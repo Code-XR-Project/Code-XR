@@ -1100,7 +1100,8 @@ async function runDirectorScenario(browser, port) {
         // A THREE camera's getWorldDirection is where it looks (-z).
         const forward = camera.getWorldDirection(new T.Vector3());
         const toAim = aim.clone().sub(eye).normalize();
-        return { distance: eye.distanceTo(goal), degrees: Math.acos(Math.min(1, forward.dot(toAim))) * 180 / Math.PI, kind: d.shot?.kind, label: d.shot?.label };
+        // flat: the same distance over the ground (x/z only), without the flight's arc.
+        return { distance: eye.distanceTo(goal), flat: Math.hypot(eye.x - goal.x, eye.z - goal.z), degrees: Math.acos(Math.min(1, forward.dot(toAim))) * 180 / Math.PI, kind: d.shot?.kind, label: d.shot?.label };
     });
 
     let d = await director();
@@ -1148,7 +1149,18 @@ async function runDirectorScenario(browser, port) {
         await sleep(150);
     }
     assert.ok(approach, 'a flight to an action shot was observed');
-    assert.ok(approach.b.distance < approach.a.distance, `the camera moves towards the active target: ${JSON.stringify(approach)}`);
+    // Over the ground, not in 3D (#648): a flight is an eased path towards the
+    // goal PLUS an arc that lifts the camera by sin(pi t) x arc (up to 0.6 m).
+    // Early in a flight the ease-in has barely started while the lift is
+    // rising fastest, so the 3D eye-to-goal distance first GROWS by a few
+    // centimetres before it shrinks: the old 3D check failed whenever the
+    // sample landed in that window (e.g. 4.835 -> 4.844 m while the ground
+    // distance went 4.543 -> 4.502 m), which a slow software renderer makes
+    // likely in the full run. The ground distance is monotonic for a goal that
+    // holds still (the first action flight of this sample is the hangar
+    // shot, whose goal is fixed), so it is the honest
+    // "moves towards" measure; the 3D framing is still asserted at landing.
+    assert.ok(approach.b.flat < approach.a.flat, `the camera moves towards the active target: ${JSON.stringify(approach)}`);
     assert.ok(d.cuts >= 3, `several cuts during the replay: ${d.cuts}`);
     for (const kind of ['hangar', 'follow']) { assert.ok(seen.has(kind), `a ${kind} shot during the replay (${[...seen]})`); }
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.pause());
