@@ -25,6 +25,16 @@
   var CITY_COMPONENT = 'codexr-city';
   var HAZARD_CAP = 80;
 
+  var NO_KEYS = [];
+
+  /** True when `object` has an own enumerable key, without building the key list. */
+  function hasOwnKeys(object) {
+    for (var key in object) {
+      if (Object.prototype.hasOwnProperty.call(object, key)) { return true; }
+    }
+    return false;
+  }
+
   function track(owner, resource) {
     if (resource) { owner.disposables.push(resource); }
     return resource;
@@ -545,7 +555,7 @@
     var file = c.files[index];
     var material = cachedMaterial(c, 'hazard:' + kind, function () {
       var texture = stripeTexture(c, kind, style.a, style.b);
-      return new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide, transparent: true, opacity: 1 });
+      return new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide, forceSinglePass: true, transparent: true, opacity: 1 });
     });
     var band = new T.Mesh(bandGeometry(c), material);
     band.scale.set(file.w * FOOTPRINT_FILL + style.pad, style.height, file.d * FOOTPRINT_FILL + style.pad);
@@ -623,7 +633,7 @@
     geometry.setAttribute('codexrAlpha', c.ghostAlpha);
     var material = track(c, patchInstanceAlpha(new T.MeshStandardMaterial({
       color: '#ffffff', roughness: 0.35, metalness: 0.05, flatShading: true,
-      transparent: true, depthWrite: false, side: T.DoubleSide
+      transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true
     })));
     var ghosts = new T.InstancedMesh(geometry, material, count);
     ghosts.name = 'agentFlowGhostBuildings';
@@ -867,10 +877,11 @@
     setHazard: setHazard,
     clearHazards: clearHazards,
     hazardIndexes: hazardIndexes,
-    isAnimating: function (c) { return Object.keys(c.heightAnims).length > 0; },
+    isAnimating: function (c) { return hasOwnKeys(c.heightAnims); },
     /** Per-frame: height tweens, crumbling, crane swing, tape pulse. Returns true while heights move. */
     tick: function (c, dt, timeMs) {
-      var keys = Object.keys(c.heightAnims);
+      // An idle city allocated two empty arrays a frame here (#475).
+      var keys = hasOwnKeys(c.heightAnims) ? Object.keys(c.heightAnims) : NO_KEYS;
       keys.forEach(function (key) {
         var anim = c.heightAnims[key];
         anim.t = Math.min(1, anim.t + dt / anim.dur);
@@ -883,7 +894,7 @@
           if (anim.demolish) { delete c.demolitions[key]; c.heights[key] = 0; writeBuildingMatrix(c, Number(key)); }
         }
       });
-      var fading = Object.keys(c.fadeTargets);
+      var fading = hasOwnKeys(c.fadeTargets) ? Object.keys(c.fadeTargets) : NO_KEYS;
       fading.forEach(function (key) { stepFade(c, Number(key), dt); });
       if (keys.length || fading.length) { markBuildingsDirty(c); }
       tickScaffolds(c, dt);
@@ -916,7 +927,9 @@
   function bindCityApi(c) {
     var bound = {};
     Object.keys(cityApi).forEach(function (name) {
-      bound[name] = function () { return cityApi[name].apply(null, [c].concat(Array.prototype.slice.call(arguments))); };
+      // Called many times per frame: forwarding through apply + concat built two arrays a call (#475).
+      var method = cityApi[name];
+      bound[name] = function (a, b, d, e, f, g) { return method(c, a, b, d, e, f, g); };
     });
     bound.state = c;
     return bound;
