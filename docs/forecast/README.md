@@ -464,3 +464,7 @@ generated from Code-XR's own history
     entity `forecast`). The host's Recompute refreshes it for both; a remote
     guest's Recompute is refused with *Only the person hosting this room can
     recompute the forecast.*
+
+## In Agent Flow
+
+Agent Flow joins the latest forecast to the agent's city: storms over the flagged buildings and a "Risky edit" alert when the agent writes into one. See [../agent-flow/forecast-weather.md](../agent-flow/forecast-weather.md) (#633).

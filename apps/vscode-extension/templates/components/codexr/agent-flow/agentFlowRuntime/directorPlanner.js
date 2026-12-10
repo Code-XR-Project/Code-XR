@@ -67,9 +67,11 @@
   /**
    * The shot for the step at `index`: { key, kind, subject: { type, index },
    * priority (0-3), label }. Shots with the same `key` look at the same thing,
-   * so moving between them is a relabel, not a cut.
+   * so moving between them is a relabel, not a cut. `storms` (file index ->
+   * forecast entry, forecastWeather.js) makes a write on a storm building a
+   * risky edit: an urgent close-up (#633).
    */
-  function directorShotForStep(timeline, index, files, mcpServers) {
+  function directorShotForStep(timeline, index, files, mcpServers, storms) {
     var step = timeline?.steps?.[index];
     if (!step) { return establishingShot('start'); }
     var who = directorWho(timeline, step.actor);
@@ -100,6 +102,11 @@
       var command = step.command || step.title || 'a command';
       return shot('tower', 'tower', 'tower', -1, step.failed ? 3 : 1,
         'Test tower → ' + compact(command, 40) + (step.failed ? ' (failed)' : ''), { actor: step.actor });
+    }
+    var risky = step.kind === 'write' && storms ? step.files.find(function (index) { return !!storms[index]; }) : undefined;
+    if (risky !== undefined) {
+      return shot('building:' + risky, 'closeup', 'building', risky, 3,
+        'Risky edit → ' + who + ' writing ' + directorFileName(files, risky) + ' (' + Math.round((Number(storms[risky].pFix) || 0) * 100) + '% bug-fix risk)', { actor: step.actor, risky: true });
     }
     if (step.kind === 'write' && step.files.length) {
       var file = step.files[0];
