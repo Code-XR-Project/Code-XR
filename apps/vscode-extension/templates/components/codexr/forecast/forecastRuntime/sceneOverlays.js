@@ -186,7 +186,58 @@
     // Above the building's sky, clamped inside the table so it never hangs off an edge.
     var x = Math.max(-CITY.width / 2 + CARD.width / 2, Math.min(CITY.width / 2 - CARD.width / 2, top.x));
     v.cardPosition = { x: x, y: Math.max(anchor.y, top.y + 0.1) + card.height / 2 + 0.12, z: CITY.z + top.z + 0.1 };
-    card.el.setAttribute('position', v.cardPosition.x + ' ' + v.cardPosition.y + ' ' + v.cardPosition.z);
+    placeOverlay(v, 'card', card.el, { width: CARD.width + 0.02, height: card.height + 0.02, priority: OVERLAY_PRIORITY.card }, v.cardPosition);
+  }
+
+  // #651: the file card (hovered or pinned from "Show in XR") and the
+  // Knowledge layer's truck-factor banner are placed independently, so from
+  // some angles the card covered the banner. Both now go through the shared
+  // label placer (CodeXRCommonRuntime.createLabelPlacer, #611): the banner
+  // keeps its spot, and the card steps to the nearest spot round its home
+  // where the two do not overlap as the viewer sees them. No occluders: only
+  // the overlays are kept apart (the card already floats over the skyline).
+  var OVERLAY_PRIORITY = { banner: 0, card: 10 };
+
+  /** The view's overlay placer (null without the common runtime: overlays stay at home). */
+  function overlayPlacer(v) {
+    if (!v) { return null; }
+    if (v.placer !== undefined) { return v.placer; }
+    var common = root.CodeXRCommonRuntime;
+    v.placer = common?.createLabelPlacer ? common.createLabelPlacer({
+      camera: function () { return refs.root?.sceneEl?.camera; },
+      occluders: []
+    }) : null;
+    return v.placer;
+  }
+
+  /** Puts an overlay at `home` (root coordinates) through the placer; without one, at home. */
+  function placeOverlay(v, id, el, spec, home) {
+    if (!el || !home) { return; }
+    var placer = overlayPlacer(v);
+    if (!placer || !el.object3D) {
+      el.setAttribute('position', home.x + ' ' + home.y + ' ' + home.z);
+      return;
+    }
+    if (!placer.has(id)) {
+      placer.add(id, Object.assign({ el: el }, spec));
+    } else {
+      placer.setSize(id, spec.width, spec.height);
+    }
+    placer.setHome(id, home);
+    placer.refresh();
+  }
+
+  /** Eases the overlays towards their spots; a check runs every interval or after a change. */
+  function tickOverlays(v, timeMs) {
+    if (!v?.placer) { return; }
+    var dt = v.lastOverlayTick !== undefined ? Math.max(0, timeMs - v.lastOverlayTick) : 16;
+    v.lastOverlayTick = timeMs;
+    v.placer.tick(timeMs, dt);
+  }
+
+  /** Where the card and the banner are now and whether the placer found them a clear spot (harness). */
+  function overlaySnapshot(v) {
+    return v?.placer ? v.placer.snapshot() : [];
   }
 
   /** Polls the active pointer: instanced buildings emit no per-instance mouseenter. */

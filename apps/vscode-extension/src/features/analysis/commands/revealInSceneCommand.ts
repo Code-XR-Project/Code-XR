@@ -31,7 +31,8 @@ export function getRevealInSceneRegistrations(context: vscode.ExtensionContext):
         id: REVEAL_IN_SCENE_COMMAND,
         module: 'ANALYSIS',
         description: 'Mark a file in the running XR scenes',
-        // #637: the risk lens passes `{ mode: 'forecast' }` to show the file in the Code Forecast.
+        // #637: the risk lens passes `{ mode: 'forecast' }` to show the file in the Code Forecast;
+        // #646: the briefing also passes `'dependency-graph'` (cycles) and `'evolution'` (history events).
         handler: async (resource?: unknown, options?: unknown) => {
             const file = targetPath(resource);
             if (!file || revealInScene(file, undefined, revealOptionsOf(options)) === 0) {

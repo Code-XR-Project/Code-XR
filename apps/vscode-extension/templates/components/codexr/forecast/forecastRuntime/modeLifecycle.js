@@ -98,6 +98,7 @@
   function disposeCurrentView() {
     if (!view) { return; }
     view.unbind?.();
+    view.placer?.dispose();
     (view.overlayEls || []).forEach(function (node) { node.parentNode?.removeChild?.(node); });
     view.buildingsEl?.parentNode?.removeChild?.(view.buildingsEl);
     refs.root?.removeObject3D?.('forecastCity');
@@ -124,6 +125,7 @@
     // The Knowledge layer hides the weather: nothing to animate (#640).
     if (state.layer !== 'knowledge') { tickWeather(view, timeMs); }
     pollHover(view, timeMs);
+    tickOverlays(view, timeMs);
   }
 
   function registerComponent() {
@@ -486,6 +488,7 @@
     __testing: {
       MODE: MODE,
       CITY: CITY,
+      CARD: CARD,
       ROOT_POSITION: ROOT_POSITION,
       state: state,
       normalizeDataset: normalizeDataset,
@@ -515,6 +518,14 @@
       selectMode: selectMode,
       getView: function () { return view; },
       tick: tickView,
+      /** #651: runs the overlay placer's check now and jumps to its result (harness). */
+      settleOverlays: function () {
+        if (!view?.placer) { return []; }
+        view.placer.refresh();
+        view.placer.tick(Date.now(), 1e6);
+        return overlaySnapshot(view);
+      },
+      overlaySnapshot: function () { return overlaySnapshot(view); },
       setMotion: function (motion) { state.motion = !!motion; if (!state.motion) { settleWeather(view); } }
     },
     destroy: function () {

@@ -309,6 +309,13 @@ test('#646 the VS Code command picks the live analysis, shows the shared page an
         await panels[0].send({ type: 'briefing-action', action: 'xr', itemId: 'file:core/cart.ts' });
         const reveal = fake.executedCommands.find((call) => call.id === 'codeXR.analysis.revealInScene');
         assert.deepEqual(reveal.args[1], { mode: 'forecast' });
+        // #646: a cycle item opens the dependency graph, a history event the project evolution.
+        for (const [kind, mode] of [['cycle', 'dependency-graph'], ['event', 'evolution']]) {
+            const itemId = panels[0].webview.html.match(new RegExp(`data-item="(${kind}:[^"]*)"`))?.[1];
+            assert.ok(itemId, `the fixture briefing has a ${kind} item`);
+            await panels[0].send({ type: 'briefing-action', action: 'xr', itemId });
+            assert.deepEqual(fake.executedCommands.filter((call) => call.id === 'codeXR.analysis.revealInScene').at(-1).args[1], { mode });
+        }
         await panels[0].send({ type: 'briefing-action', action: 'agent', itemId: 'file:core/cart.ts' });
         assert.match(drafts[0].text, /core\/cart\.ts/);
         assert.equal(drafts[0].what, 'briefing item #1');
