@@ -412,11 +412,7 @@ export interface AgentFlowDataset {
     /** The MCP servers the agent had loaded (planets); empty when it used none. */
     mcpServers: AgentFlowMcpServer[];
     warnings: string[];
-    /**
-     * Code Forecast joined to the city (#633, docs/agent-flow/forecast-weather.md):
-     * which buildings the project's forecast flags, and which steps wrote into
-     * them. Absent when the server has no forecast for this folder.
-     */
+    /** Code Forecast joined to the city (#633, docs/agent-flow/forecast-weather.md); absent without one. */
     forecast?: AgentFlowForecast;
 }
 
@@ -425,6 +421,8 @@ export type AgentFlowWeather = 'storm' | 'rain' | 'cloud' | 'clear';
 
 /** One reason of a forecast, as the card prints it ("3 bug-fix commits in the last 3 windows"). */
 export interface AgentFlowForecastReason {
+    /** The model feature (forecastModels.ts FORECAST_FEATURES id), for a short label. */
+    feature?: string;
     label: string;
     value: number;
 }
@@ -434,9 +432,8 @@ export interface AgentFlowForecastFile {
     /** Index into `files`. */
     file: number;
     weather: Exclude<AgentFlowWeather, 'clear'>;
-    /** Probability of a bug-fix commit in the next window, 0..1. */
+    /** Probabilities of a bug-fix commit / any commit in the next window, 0..1. */
     pFix: number;
-    /** Probability of any commit in the next window, 0..1. */
     pChange: number;
     rankFix: number;
     rankChange: number;
@@ -455,12 +452,10 @@ export interface AgentFlowRiskyEdit {
     file: number;
 }
 
-/** What one turn did to the storm buildings. */
+/** What one turn did to the storm buildings: touched (any step), wrote into (indexes). */
 export interface AgentFlowForecastTurn {
     turn: number;
-    /** Storm buildings the turn touched (read, searched, wrote...), indexes. */
     stormFiles: number[];
-    /** Storm buildings it wrote into. */
     riskyFiles: number[];
 }
 

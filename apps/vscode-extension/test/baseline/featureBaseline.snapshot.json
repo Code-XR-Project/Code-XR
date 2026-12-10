@@ -458,6 +458,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/directorPlanner.js",
     "components/codexr/agent-flow/agentFlowRuntime/floorAccordion.js",
     "components/codexr/agent-flow/agentFlowRuntime/floorModel.js",
+    "components/codexr/agent-flow/agentFlowRuntime/forecastWeather.js",
     "components/codexr/agent-flow/agentFlowRuntime/manifest.json",
     "components/codexr/agent-flow/agentFlowRuntime/mcpSky.js",
     "components/codexr/agent-flow/agentFlowRuntime/modeLifecycle.js",
