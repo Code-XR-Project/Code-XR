@@ -9,7 +9,7 @@ import { CollaborationProfileManager } from '../collaboration/collaborationProfi
 import { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
-import { REVEAL_IN_SCENE_MESSAGE, scenePathOf } from './analysis/sceneReveal';
+import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
@@ -353,8 +353,8 @@ export class HttpServer {
         this.remotePublicUrl = publicUrl;
     }
 
-    /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder. */
-    public revealInScene(absolutePath: string): boolean {
+    /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
+    public revealInScene(absolutePath: string, options: RevealInSceneOptions = {}): boolean {
         const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
         const scenePath = root === null ? null : scenePathOf(root, absolutePath);
         if (scenePath === null || !this.collaborationRoomServer) {
@@ -362,7 +362,7 @@ export class HttpServer {
         }
         this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
             type: REVEAL_IN_SCENE_MESSAGE,
-            payload: { path: scenePath },
+            payload: { path: scenePath, ...(options.mode ? { mode: options.mode } : {}) },
         });
         return true;
     }

@@ -128,6 +128,11 @@
     }
     revealState.registered = true;
     client.onMessage(REVEAL_MESSAGE, function (message) {
+      // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
+      if (message?.payload?.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {
+        root.CodeXRForecastRuntime.reveal(normalizeRevealPath(message.payload.path));
+        return;
+      }
       revealInScene(message?.payload?.path);
     });
   }
