@@ -1,7 +1,6 @@
 import type { RiskLensInfo } from '../shared/riskLens.ts';
 import { t } from '../shared/i18n/i18n.ts';
-import { pickListView, type PickItem } from './commands/paletteModel.ts';
-import type { QuickInputProvider } from './commands/quickInput.ts';
+import { pickListView, type PaletteAction, type PaletteView, type PickItem } from './commands/paletteModel.ts';
 
 /**
  * #641: what the risk lens (#637) opens, in the IDE's own quick input: the
@@ -14,8 +13,20 @@ import type { QuickInputProvider } from './commands/quickInput.ts';
 export const SHOW_IN_XR_ID = 'risk:show-in-xr';
 export const ASK_AGENT_ID = 'risk:ask-agent';
 
+/**
+ * The part of the quick input's provider (commands/quickInput.ts) the pick fills.
+ * Restated here because quickInput.ts is DOM code, and this module is checked
+ * and tested under the Node config.
+ */
+export interface RiskPickProvider {
+    view(value: string): PaletteView;
+    accept(action: PaletteAction): void;
+    readonly label?: string;
+    readonly placeholder?: string;
+}
+
 export interface RiskPickDeps {
-    openQuickInput(provider: QuickInputProvider): void;
+    openQuickInput(provider: RiskPickProvider): void;
     /** Reveals a workspace path in the window's scene, in the Code Forecast; false when no scene shows it. */
     revealInForecast(path: string): Promise<boolean>;
     /** Inserts the text in the active (or a new) chat without sending it; false when no chat opened. */
