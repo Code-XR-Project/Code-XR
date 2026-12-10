@@ -32,14 +32,15 @@ export function backtestText(backtest: ForecastBacktest | null | undefined): str
 
 /** Whether the model beat its naive baseline in the back-test: what an agent should make of the ranking. */
 export function backtestVerdict(backtest: ForecastBacktest | null | undefined): string {
-    if (!backtest || backtest.auc === null) {
+    const auc = backtest?.auc;
+    if (!backtest || typeof auc !== 'number') {
         return 'unverified: treat the ranking as a hint';
     }
     const baseline = backtest.baseline.auc ?? 0.5;
-    if (backtest.auc >= baseline + 0.02 && backtest.precisionAt10 >= backtest.baseline.precisionAt10) {
+    if (auc >= baseline + 0.02 && backtest.precisionAt10 >= backtest.baseline.precisionAt10) {
         return 'beats the naive baseline: the ranking is informative';
     }
-    if (backtest.auc >= 0.6) {
+    if (auc >= 0.6) {
         return 'about as good as the naive baseline: use the ranking together with the reasons';
     }
     return 'weaker than the naive baseline on this history: treat the ranking as a weak hint and lean on the reasons';
