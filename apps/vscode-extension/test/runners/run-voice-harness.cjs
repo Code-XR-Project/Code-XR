@@ -119,7 +119,7 @@ async function hideHarnessChrome(page) {
 async function runModeScenario(browser, server) {
     const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
         // Clean slate: no stored consent, English.
-        initScript: () => { try { localStorage.removeItem('codexr:voice:consent'); localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ } },
+        initScript: () => { try { globalThis.localStorage.removeItem('codexr:voice:consent'); globalThis.localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ } },
     });
     await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
     await page.waitForFunction(() => !!window.CodeXRAnalysisModeRuntime?.selectModeOption, null, { timeout: 10000 });
@@ -145,7 +145,7 @@ async function runModeScenario(browser, server) {
     await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === true, null, { timeout: 5000 });
     await page.evaluate(() => window.__voiceFake.current.abort());
     await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === false);
-    assert.equal(await page.evaluate(() => localStorage.getItem('codexr:voice:consent')), 'granted');
+    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:consent')), 'granted');
 
     // "show dependency graph" switches the analysis through the selector option.
     const last = await speak(page, 'show dependency graph', {
@@ -217,7 +217,7 @@ async function runModeScenario(browser, server) {
 async function runAgentFlowScenario(browser, server) {
     const page = await openPage(browser, server.url('test/manual/agent-flow-harness.html'), {
         initScript: () => {
-            try { localStorage.setItem('codexr:voice:consent', 'granted'); localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ }
+            try { globalThis.localStorage.setItem('codexr:voice:consent', 'granted'); globalThis.localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ }
             const subscribers = new Set();
             const snapshot = { quality: 'full', averageFps: 60, frameTimeP95: 16.7, targetFps: 60, xrSession: false };
             window.CodeXRRenderBudgetRuntime = {
