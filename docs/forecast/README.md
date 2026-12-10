@@ -45,6 +45,13 @@ instanced mesh for the plates, one for the buildings, one for the clouds, one
 line-segment buffer for all the rain, a small fixed pool of bolts, one point
 light and one sun sprite.
 
+### Briefing tour (#646)
+
+The panel's **Briefing tour** button (and voice "start the briefing") walks
+the camera through the Project briefing's top items with a caption card per
+stop; the server attaches the briefing to the forecast entity
+(`briefingUrl`). See [docs/briefing/tour.md](../briefing/tour.md).
+
 ### Fly to (#635)
 
 Clicking a row of the top 10 pins its file and, on a desktop screen, flies the camera to that building (from higher up and farther back than the other fly-tos, so the street around it stays in the picture; the hover card shows above it). Clicking the pinned row again unpins it without moving the camera; clicking a building pins it without flying (it is already under the pointer). Voice "focus on <file>" uses `CodeXRForecastRuntime.flyToFile(path)`. Never in VR / AR; a cut under reduced motion; any movement key, the wheel or a drag hands the camera back. Details: [docs/xr/fly-to.md](../xr/fly-to.md). Harness: `run-forecast-harness.cjs` checks the landing (camera on the framing pose, looking at the building's box centre), the hand-back, that unpinning does not fly, `flyToFile` and the reduced-motion cut; stills `07-fly-before.png` / `08-fly-after.png`.
@@ -571,6 +578,7 @@ node test/manual/buildAssembledRuntimes.cjs
 node test/runners/run-forecast-harness.cjs            # assertions + screenshots
 node test/runners/run-forecast-harness.cjs --video    # also records 08-weather.webm
 node test/runners/run-forecast-harness.cjs --serve    # leaves the page open
+node test/runners/run-forecast-harness.cjs --tour     # only the Briefing tour (#646, docs/briefing/tour.md)
 ```
 
 The harness loads `test/manual/forecast-harness.html` with

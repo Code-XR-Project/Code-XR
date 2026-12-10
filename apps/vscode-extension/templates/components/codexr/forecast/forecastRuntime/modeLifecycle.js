@@ -16,6 +16,7 @@
       status: status,
       revision: finiteOr(payload.revision, 0),
       datasetUrl: typeof payload.datasetUrl === 'string' && payload.datasetUrl ? payload.datasetUrl : null,
+      briefingUrl: typeof payload.briefingUrl === 'string' && payload.briefingUrl ? payload.briefingUrl : null,
       message: typeof payload.message === 'string' ? payload.message : ''
     };
   }
@@ -97,6 +98,7 @@
 
   function disposeCurrentView() {
     if (!view) { return; }
+    stopTour('view');
     view.unbind?.();
     (view.overlayEls || []).forEach(function (node) { node.parentNode?.removeChild?.(node); });
     view.buildingsEl?.parentNode?.removeChild?.(view.buildingsEl);
@@ -117,6 +119,7 @@
     view = createView(refs.root, state.dataset);
     // #637: a file the editor asked to show before the city existed gets its tooltip now.
     if (state.focusPath) { showTooltip(view, view.files.findIndex(function (file) { return file.path === state.focusPath; })); }
+    maybeStartPendingTour();
   }
 
   function tickView(timeMs) {
@@ -124,6 +127,7 @@
     // The Knowledge layer hides the weather: nothing to animate (#640).
     if (state.layer !== 'knowledge') { tickWeather(view, timeMs); }
     pollHover(view, timeMs);
+    tickTour(timeMs);
   }
 
   function registerComponent() {
@@ -196,6 +200,7 @@
       renderPanel();
       return Promise.resolve(false);
     }
+    syncBriefing(shared);
     if (shared.datasetUrl && state.loadedKey !== shared.datasetUrl + '#' + shared.revision) {
       return loadDataset(shared, options);
     }
@@ -425,7 +430,8 @@
       focusAuthor: state.focusAuthor,
       knowledge: knowledgeSnapshot(view),
       labels: view ? view.labels.filter(function (label) { return label.el.getAttribute('visible') !== 'false'; }).map(function (label) { return label.text.getAttribute('value'); }) : [],
-      hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : ''
+      hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
+      tour: getTourState()
     };
   }
 
@@ -483,6 +489,18 @@
       setHover(view, path ? view.files.findIndex(function (file) { return file.path === path; }) : -1);
     },
     getState: debugSnapshot,
+    /**
+     * The Briefing tour (#646, docs/briefing/tour.md): walks the camera through
+     * the Project briefing's top items. startTour() switches to this mode first
+     * when another is on the table; { started, reason, stops }.
+     */
+    startTour: startTour,
+    stopTour: function () { return stopTour('stopped'); },
+    nextStop: nextStop,
+    previousStop: previousStop,
+    pauseTour: pauseTour,
+    resumeTour: resumeTour,
+    getTourState: getTourState,
     __testing: {
       MODE: MODE,
       CITY: CITY,
@@ -508,6 +526,13 @@
       ownerColor: ownerColor,
       OWNER_PALETTE: OWNER_PALETTE,
       describeReason: describeReason,
+      normalizeBriefing: normalizeBriefing,
+      tourStops: tourStops,
+      tourCardModel: tourCardModel,
+      wrapText: wrapText,
+      shortenPaths: shortenPaths,
+      cityIndexOf: cityIndexOf,
+      TOUR: TOUR,
       shortPath: shortPath,
       seededRandom: seededRandom,
       activate: activate,
@@ -530,6 +555,7 @@
       state.unregisterLifecycle = null;
       state.collaborationRegistered = false;
       removeRoot();
+      removeTourHud();
       refs.panel = null;
       state.initialized = false;
     }

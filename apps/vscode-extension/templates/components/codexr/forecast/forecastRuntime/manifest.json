@@ -8,6 +8,7 @@
     "sceneOverlays.js",
     "controllerPanel.js",
     "knowledgeLayer.js",
+    "briefingTour.js",
     "modeLifecycle.js"
   ]
 }
