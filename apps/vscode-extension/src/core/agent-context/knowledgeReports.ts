@@ -16,6 +16,7 @@ export const NO_KNOWLEDGE = 'The Code Forecast was computed before the Knowledge
 
 /** A file-level finding, in the shape fileRiskReport sorts and prints. */
 export interface KnowledgeFinding {
+    readonly kind: 'knowledge';
     readonly weight: number;
     readonly why: string;
     readonly advice?: string;
@@ -58,6 +59,7 @@ export function knowledgeFindings(dataset: ForecastDataset | null, file: Forecas
     if (k.orphaned) {
         const owners = k.owners.filter((owner) => owner.significant).map((owner) => authorName(knowledge, owner.author));
         return [{
+            kind: 'knowledge',
             weight: 2,
             why: `nobody active knows it: its owner${owners.length > 1 ? 's' : ''} (${joinNames(owners)}) made no commit in the last ${knowledge.inactiveWindows} windows`,
             advice: 'Nobody who wrote this file is around: read its history (git log -p) and its tests before changing behaviour, and keep the change small and well explained.',
@@ -67,6 +69,7 @@ export function knowledgeFindings(dataset: ForecastDataset | null, file: Forecas
         const owner = k.owners.find((candidate) => candidate.significant && knowledge.authors[candidate.author]?.active) ?? k.owners[0];
         const name = authorName(knowledge, owner.author);
         return [{
+            kind: 'knowledge',
             weight: 1,
             why: `only one active person knows it: ${name}, ${percent(owner.share)} of its recent commits`,
             advice: `Only ${name} knows this file well: ask them to review the change.`,

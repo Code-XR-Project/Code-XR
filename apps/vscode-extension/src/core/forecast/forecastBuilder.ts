@@ -424,9 +424,7 @@ export function buildForecastDataset(input: ForecastBuildInput): ForecastDataset
     }
     const byRank = (key: 'rankChange' | 'rankFix') => files.slice().sort((a, b) => a[key] - b[key]).slice(0, TOP_K).map((file) => file.path);
     // Who knows the files (#640): the same mined history, nothing re-read.
-    const knowledge = input.knowledge === false ? null : buildForecastKnowledge({
-        commits: input.commits, plan: mining, files: present.map((row) => row.state), options: input.knowledge,
-    });
+    const knowledge = input.knowledge === false ? null : buildForecastKnowledge({ commits: input.commits, plan: mining, files: present.map((row) => row.state), options: input.knowledge });
     knowledge?.files.forEach((entry, index) => { files[index].knowledge = entry; });
     return {
         ...datasetHeader(input, mining),

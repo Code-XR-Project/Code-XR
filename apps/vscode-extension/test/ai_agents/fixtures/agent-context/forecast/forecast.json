@@ -240,21 +240,21 @@
    "knowledge": {
     "owners": [
      {
-      "author": 2,
-      "share": 0.8,
+      "author": 0,
+      "share": 0.6,
       "doa": 1,
       "significant": true
      },
      {
-      "author": 0,
-      "share": 0.2,
-      "doa": 0.5,
-      "significant": false
+      "author": 1,
+      "share": 0.4,
+      "doa": 0.8,
+      "significant": true
      }
     ],
-    "main": 2,
-    "orphaned": true,
-    "activeOwners": 0
+    "main": 0,
+    "orphaned": false,
+    "activeOwners": 2
    }
   },
   {
@@ -320,21 +320,21 @@
    "knowledge": {
     "owners": [
      {
-      "author": 1,
-      "share": 0.6,
+      "author": 2,
+      "share": 0.8,
       "doa": 1,
       "significant": true
      },
      {
       "author": 0,
-      "share": 0.4,
-      "doa": 0.8,
-      "significant": true
+      "share": 0.2,
+      "doa": 0.5,
+      "significant": false
      }
     ],
-    "main": 1,
-    "orphaned": false,
-    "activeOwners": 2
+    "main": 2,
+    "orphaned": true,
+    "activeOwners": 0
    }
   }
  ],
@@ -365,7 +365,7 @@
     "lastCommitAt": 1796900000000,
     "active": true,
     "files": 4,
-    "owned": 3
+    "owned": 4
    },
    {
     "name": "Bob Diaz",
@@ -374,7 +374,7 @@
     "lastCommitAt": 1796800000000,
     "active": true,
     "files": 5,
-    "owned": 2
+    "owned": 1
    },
    {
     "name": "Cy Old",
@@ -392,15 +392,15 @@
   "truckFactor": {
    "value": 2,
    "authors": [
-    0,
-    1
+    1,
+    0
    ],
    "orphanedShare": 1,
    "classic": {
     "value": 2,
     "authors": [
-     0,
-     1
+     1,
+     0
     ]
    }
   }

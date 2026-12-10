@@ -105,14 +105,14 @@ function forecast() {
     };
 }
 
-/** The Knowledge layer (#640): Ann and Bob are active, Cy left; app.ts has one active owner, model.ts none. */
+/** The Knowledge layer (#640): Ann and Bob are active, Cy left; app.ts has one active owner, ui/view.ts none. */
 const KNOWLEDGE_FILES = {
     'core/cart.ts': [[0, 0.6, 1, true], [1, 0.4, 0.8, true]],
     'core/pricing.ts': [[0, 0.5, 1, true], [1, 0.5, 0.9, true]],
     'app.ts': [[1, 0.7, 1, true], [0, 0.3, 0.6, false]],
-    'core/model.ts': [[2, 0.8, 1, true], [0, 0.2, 0.5, false]],
+    'core/model.ts': [[0, 0.6, 1, true], [1, 0.4, 0.8, true]],
     'util/log.ts': [[0, 0.5, 1, true], [1, 0.5, 1, true]],
-    'ui/view.ts': [[1, 0.6, 1, true], [0, 0.4, 0.8, true]],
+    'ui/view.ts': [[2, 0.8, 1, true], [0, 0.2, 0.5, false]],
 };
 const ACTIVE = [true, true, false];
 
@@ -126,12 +126,12 @@ function knowledge() {
     return {
         model: 'doa-recency', inactiveWindows: 3, halfLifeWindows: 3, threshold: 0.75, activeSince: 1790000000000,
         authors: [
-            { name: 'Ann Lee', initials: 'A.L.', commits: 120, lastCommitAt: 1796900000000, active: true, files: 4, owned: 3 },
-            { name: 'Bob Diaz', initials: 'B.D.', commits: 90, lastCommitAt: 1796800000000, active: true, files: 5, owned: 2 },
+            { name: 'Ann Lee', initials: 'A.L.', commits: 120, lastCommitAt: 1796900000000, active: true, files: 4, owned: 4 },
+            { name: 'Bob Diaz', initials: 'B.D.', commits: 90, lastCommitAt: 1796800000000, active: true, files: 5, owned: 1 },
             { name: 'Cy Old', initials: 'C.O.', commits: 30, lastCommitAt: 1720000000000, active: false, files: 1, owned: 1 },
         ],
         files: 6, orphaned: 1, singleOwner: 1,
-        truckFactor: { value: 2, authors: [0, 1], orphanedShare: 1, classic: { value: 2, authors: [0, 1] } },
+        truckFactor: { value: 2, authors: [1, 0], orphanedShare: 1, classic: { value: 2, authors: [1, 0] } },
     };
 }
 
