@@ -49,6 +49,7 @@ const DIRECTORY_XR_PARSER = 'src/core/analysis/parsers/directoryXRParser.ts';
 const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'agentFlowRuntime.js',
     'drillDownRuntime.js',
+    'forecastRuntime.js',
     'analysisModeRuntime.js',
     'analysisTableRuntime.js',
     'codexrAvatarRuntime.js',
