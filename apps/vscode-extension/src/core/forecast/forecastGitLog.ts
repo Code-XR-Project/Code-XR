@@ -12,13 +12,18 @@ const FIELD = '\x1f';
 /** Rename detection is skipped silently past this many candidates; the monorepo move alone needs ~4,400. */
 const RENAME_LIMIT = 10000;
 
-/** The `git log` arguments, oldest commit first. */
-export function forecastGitArgs(maxCommits: number): string[] {
+/**
+ * The `git log` arguments, oldest commit first. `revision` pins the history
+ * (the evaluation harness reads repositories at fixed commits); the service
+ * reads HEAD.
+ */
+export function forecastGitArgs(maxCommits: number, revision?: string): string[] {
     return [
         '-c', `diff.renameLimit=${RENAME_LIMIT}`, '-c', 'core.quotePath=false',
         'log', '--no-merges', '--numstat', '--summary', '-M', '--reverse',
         `--max-count=${Math.max(1, Math.floor(maxCommits))}`,
         `--format=${RECORD}%H${FIELD}%at${FIELD}%ae${FIELD}%s`,
+        ...(revision ? [revision, '--'] : []),
     ];
 }
 
@@ -31,6 +36,19 @@ const FIX_PATTERN = /\b(fix(e[sd]|ing)?|bug(s|fix(es)?)?|hotfix(es)?|regression|
 
 export function isFixMessage(subject: string): boolean {
     return FIX_PATTERN.test(subject);
+}
+
+/** A revert undoes a change that turned out wrong: the files it touches needed repair. */
+const REVERT_PATTERN = /^\s*(revert|roll(ing)? ?back)\b/i;
+
+/**
+ * The v2 fix label (#626): the subject keywords, plus reverts. A "fixes #N"
+ * issue reference is deliberately NOT a fix: GitHub closes any issue with
+ * it, and on jsoup two thirds of such commits add features
+ * (docs/forecast/README.md, threats to validity).
+ */
+export function isFixCommit(subject: string): boolean {
+    return FIX_PATTERN.test(subject) || REVERT_PATTERN.test(subject);
 }
 
 /**
