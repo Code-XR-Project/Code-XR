@@ -49,7 +49,7 @@
     geometry.setIndex(indices);
     geometry.setDrawRange(0, 0);
     var mesh = new T.Mesh(geometry, track(v, new T.MeshBasicMaterial({
-      vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide
+      vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true
     })));
     mesh.frustumCulled = false;
     mesh.name = 'agentFlowTrail';
@@ -58,16 +58,30 @@
   }
 
   /** Writes the tube rings around `points`; thicker and brighter toward the head. A null colour is a gap. */
+  var trailScratch = null;
+
+  /** A colour parsed once per hex (THREE.Color.set parses the string on every call). */
+  function trailColor(v, T, hex) {
+    var cache = v.trail.colors || (v.trail.colors = new Map());
+    var color = cache.get(hex);
+    if (!color) {
+      color = new T.Color(hex);
+      cache.set(hex, color);
+    }
+    return color;
+  }
+
   function writeTrailTube(v, points, colors) {
     var T = three();
     var count = points.length;
     var position = v.trail.geometry.attributes.position;
     var colorAttr = v.trail.geometry.attributes.color;
-    var color = new T.Color();
-    var tangent = new T.Vector3();
-    var normal = new T.Vector3();
-    var binormal = new T.Vector3();
-    var up = new T.Vector3(0, 1, 0);
+    // Scratch vectors, reused: this runs every frame a UFO flies (#475).
+    var scratch = trailScratch || (trailScratch = { tangent: new T.Vector3(), normal: new T.Vector3(), binormal: new T.Vector3(), up: new T.Vector3(0, 1, 0) });
+    var tangent = scratch.tangent;
+    var normal = scratch.normal;
+    var binormal = scratch.binormal;
+    var up = scratch.up;
     for (var i = 0; i < count; i += 1) {
       var previous = points[Math.max(0, i - 1)];
       var next = points[Math.min(count - 1, i + 1)];
@@ -81,7 +95,7 @@
       var share = (i + 1) / count;
       var radius = 0.0022 + 0.0058 * Math.pow(share, 1.2);
       var alpha = colors[i] ? 0.12 + 0.8 * Math.pow(share, 1.3) : 0;
-      color.set(colors[i] || '#000000');
+      var color = trailColor(v, T, colors[i] || '#000000');
       for (var side = 0; side < TRAIL_SIDES; side += 1) {
         var angle = (side / TRAIL_SIDES) * Math.PI * 2;
         var cos = Math.cos(angle) * radius;
@@ -134,12 +148,36 @@
   /** Rewrites the trail buffer: completed hops of every worker plus the hops in flight. */
   function refreshTrail(v) {
     if (!v.trail) { return; }
-    var points = [];
-    var colors = [];
+    // Runs every frame a UFO flies: the finished hops are sampled once per
+    // change of the hop list, only the hops in flight are sampled again (#475).
+    var finished = finishedTrail(v);
+    var points = finished.points.slice();
+    var colors = finished.colors.slice();
     var live = (v.workers || []).filter(function (worker) { return worker?.hop && !worker.hop.silent; }).map(function (worker) {
       return { from: worker.hop.from, to: worker.hop.to, color: worker.hop.color || worker.color, upTo: worker.hop.eased };
     });
-    v.trail.hops.slice(-TRAIL_HOPS).concat(live).forEach(function (hop) {
+    appendTrailHops(points, colors, live);
+    var count = Math.min(points.length, v.trail.capacity);
+    var offset = points.length - count;
+    writeTrailTube(v, offset ? points.slice(offset) : points, offset ? colors.slice(offset) : colors);
+    v.trail.points = count;
+    syncTrailVisibility(v);
+  }
+
+  /** The sampled points of the finished hops, rebuilt only when the hop list changed. */
+  function finishedTrail(v) {
+    var hops = v.trail.hops;
+    var cache = v.trail.finished;
+    if (cache && cache.hops === hops && cache.length === hops.length && cache.last === hops[hops.length - 1]) { return cache; }
+    var points = [];
+    var colors = [];
+    appendTrailHops(points, colors, hops.slice(-TRAIL_HOPS));
+    v.trail.finished = { hops: hops, length: hops.length, last: hops[hops.length - 1], points: points, colors: colors };
+    return v.trail.finished;
+  }
+
+  function appendTrailHops(points, colors, hops) {
+    hops.forEach(function (hop) {
       var last = points[points.length - 1];
       if (!samePoint(last, hop.from)) {
         // A jump to another worker's path: a transparent gap, no bridge.
@@ -156,11 +194,6 @@
         colors.push(hop.color);
       }
     });
-    var count = Math.min(points.length, v.trail.capacity);
-    var offset = points.length - count;
-    writeTrailTube(v, points.slice(offset), colors.slice(offset));
-    v.trail.points = count;
-    syncTrailVisibility(v);
   }
 
   /**
@@ -261,7 +294,7 @@
   function pulseRing(v, point, color, fromRadius, toRadius, durationMs, delayShare) {
     var T = three();
     var ring = new T.Mesh(sharedRingGeometry(v), new T.MeshBasicMaterial({
-      color: color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending
+      color: color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, blending: T.AdditiveBlending
     }));
     ring.position.set(point.x, point.y + 0.004, point.z);
     ring.scale.setScalar(fromRadius);

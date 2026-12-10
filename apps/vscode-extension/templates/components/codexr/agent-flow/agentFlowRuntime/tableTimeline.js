@@ -16,7 +16,9 @@
     var lectern = entity('a-entity', {
       position: TIMELINE.x + ' ' + TIMELINE.y + ' ' + TIMELINE.z,
       rotation: TIMELINE.tilt + ' 0 0',
-      'data-codexr-role': 'agent-flow timeline'
+      'data-codexr-role': 'agent-flow timeline',
+      // Header, counter, legend and turn labels in one draw call (#473).
+      'codexr-text-batch': ''
     });
     lectern.appendChild(entity('a-plane', {
       position: '0 0 -0.004', width: W + 0.24, height: TIMELINE.height,
