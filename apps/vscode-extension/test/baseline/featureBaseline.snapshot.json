@@ -447,6 +447,8 @@
     "components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
     "components/codexr/agent-flow/agentFlowRuntime/controllerPanel.js",
     "components/codexr/agent-flow/agentFlowRuntime/datasetAndProtocol.js",
+    "components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+    "components/codexr/agent-flow/agentFlowRuntime/directorPlanner.js",
     "components/codexr/agent-flow/agentFlowRuntime/floorAccordion.js",
     "components/codexr/agent-flow/agentFlowRuntime/floorModel.js",
     "components/codexr/agent-flow/agentFlowRuntime/highlightBoxes.js",
