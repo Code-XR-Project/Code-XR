@@ -1,0 +1,286 @@
+import type { FunctionsSnapshot } from './analysisState';
+import {
+    NO_EVOLUTION, NO_FORECAST, NO_GRAPH, normalize, readDependencyGraph, readEvolution, readEvolutionManifest, readForecast, readMetrics,
+} from './analysisFiles';
+import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS } from './metricReports';
+import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
+import { clip, limitArg, stringArg } from './queryArgs';
+
+/**
+ * Code-XR's analysis queries for AI agents (#632): one definition per query
+ * (name, description, JSON Schema, run), shared by every surface that offers
+ * them — the Code-XR MCP server the VS Code extension registers
+ * (core/agent-context/mcpServer.ts), and the IDE's built-in agent and MCP
+ * server (apps/ide, branch `ide`), which import this module as
+ * `@codexr/core/agent-context/analysisQueries`. Each query only reads what an
+ * analysis already wrote into its static folder; none starts an analysis,
+ * runs Git or opens a socket.
+ *
+ * Paths in arguments are relative to the analysed folder; the MCP server
+ * maps project-relative and absolute paths onto it before `run`.
+ */
+
+/** Where a query finds what is not in the analysis folder (IDE O22, #524). */
+export interface QuerySources {
+    /** The project's per-function metrics, or null while they are not measured. */
+    functions?(): Promise<FunctionsSnapshot | null>;
+}
+
+export interface QueryParameter {
+    readonly type: 'string' | 'integer';
+    readonly description: string;
+    readonly enum?: readonly string[];
+}
+
+/** One read-only analysis query: what a tool needs, minus how it finds the analysis folder. */
+export interface AnalysisQuery {
+    readonly name: string;
+    readonly title: string;
+    readonly description: string;
+    /** JSON Schema of the arguments: strings and integers only. */
+    readonly parameters: {
+        readonly type: 'object';
+        readonly properties: Readonly<Record<string, QueryParameter>>;
+        readonly required?: readonly string[];
+    };
+    /** One line for a chat: what the call asks. */
+    summary(args: Record<string, unknown>): string;
+    /** The answer as text (clipped), from the analysis folder `root`; throws a readable Error. */
+    run(args: Record<string, unknown>, root: string, sources?: QuerySources): Promise<string>;
+}
+
+const metricDescription = `Metric name, e.g. ${KEY_METRICS.slice(0, 7).join(', ')}.`;
+const pathOf = (args: Record<string, unknown>): string => normalize(args['path'] as string | undefined);
+const pathProperty = (description: string): QueryParameter => ({ type: 'string', description });
+const limitProperty = (fallback: number, max: number): QueryParameter => ({ type: 'integer', description: `How many entries (default ${fallback}, max ${max}).` });
+
+async function functionsOf(sources: QuerySources | undefined): Promise<FunctionsSnapshot | null> {
+    return (await sources?.functions?.().catch(() => null)) ?? null;
+}
+
+export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
+    {
+        name: 'get_analysis_status',
+        title: 'Check what the analysis holds',
+        description: 'What the Code-XR analysis of this project can answer right now: how many files it measured, and whether the dependency graph (with architecture smells), the Code Forecast, the project-evolution movie (with anomalies) and per-function metrics exist yet. Call it first to know which other tools will work.',
+        parameters: { type: 'object', properties: {} },
+        summary: () => 'what the analysis holds',
+        async run(_args, root, sources) {
+            return clip(await analysisStatusReport(root, sources));
+        },
+    },
+    {
+        name: 'get_file_risk',
+        title: 'Brief me on one file before editing',
+        description: 'A one-file risk briefing to read BEFORE editing a file: joins the Code Forecast (bug-fix and change probability with reasons), the architecture smells (dependency cycles, hubs), the code metrics (complexity, size, maintainability) and unusual Git history events into a HIGH/MEDIUM/LOW level, "be careful because" reasons and concrete precautions.',
+        parameters: { type: 'object', properties: { path: pathProperty('The file, relative to the project root (or absolute).') }, required: ['path'] },
+        summary: (args) => `risk of ${pathOf(args)}`,
+        async run(args, root, sources) {
+            const file = stringArg(args, 'path', true) ?? '';
+            const [records, forecast, graph, movie, functions] = await Promise.all([
+                readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root), functionsOf(sources),
+            ]);
+            return clip(fileRiskReport({ path: file, records, forecast, graph, movie, functions }));
+        },
+    },
+    {
+        name: 'get_forecast',
+        title: 'Read the Code Forecast',
+        description: 'Code-XR\'s Code Forecast, learned from the project\'s own Git history: the files most likely to need a bug fix (target "fix", default) or to change (target "change") in the next stretch of commits, each with its probability, weather (storm, rain, cloud, clear) and the history features that drive it, plus how well the model did in its back-test against a naive baseline.',
+        parameters: {
+            type: 'object',
+            properties: {
+                target: { type: 'string', description: 'fix (default): bug-fix probability; change: change probability.', enum: ['fix', 'change'] },
+                path: pathProperty('Only files under this folder.'),
+                limit: limitProperty(10, 50),
+            },
+        },
+        summary: (args) => `forecast (${String(args['target'] ?? 'fix')})`,
+        async run(args, root) {
+            const target = stringArg(args, 'target', false) ?? 'fix';
+            if (target !== 'fix' && target !== 'change') {
+                throw new Error('Argument "target" must be "fix" or "change".');
+            }
+            const dataset = await readForecast(root);
+            if (!dataset) {
+                throw new Error(NO_FORECAST);
+            }
+            return clip(forecastReport(dataset, target, limitArg(args, 10, 50), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_architecture_smells',
+        title: 'Read the architecture smells',
+        description: 'Architecture smells of the project\'s dependency graph: dependency cycles (with one concrete loop), hub modules many others depend on, and violations of the Stable Dependencies Principle (instability I = Ce / (Ca + Ce)), ranked by severity, optionally only those involving a file or folder.',
+        parameters: {
+            type: 'object',
+            properties: {
+                kind: { type: 'string', description: 'Only this kind: cycle, hub or sdp-violation.', enum: ['cycle', 'hub', 'sdp-violation'] },
+                path: pathProperty('Only smells involving this file or folder.'),
+                limit: limitProperty(15, 60),
+            },
+        },
+        summary: (args) => `architecture smells${args['path'] ? ` of ${pathOf(args)}` : ''}`,
+        async run(args, root) {
+            const graph = await readDependencyGraph(root);
+            if (!graph) {
+                throw new Error(NO_GRAPH);
+            }
+            return clip(smellsReport(graph, smellKindOf(stringArg(args, 'kind', false)), stringArg(args, 'path', false), limitArg(args, 15, 60)));
+        },
+    },
+    {
+        name: 'get_evolution_anomalies',
+        title: 'Read unusual history events',
+        description: 'Unusual transitions in the project\'s Git history, detected over Code-XR\'s project-evolution movie with robust z-scores: churn bursts, complexity spikes, file growth, file-count jumps, mass deletes and renames, each with its commit, date, strength and the files responsible.',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: pathProperty('Only events involving this file or folder.'),
+                kind: { type: 'string', description: 'Only this kind.', enum: ['churn-burst', 'complexity-spike', 'file-growth', 'file-count-jump', 'mass-delete', 'mass-rename'] },
+                limit: limitProperty(10, 24),
+            },
+        },
+        summary: (args) => `history anomalies${args['path'] ? ` of ${pathOf(args)}` : ''}`,
+        async run(args, root) {
+            const [movie, records] = await Promise.all([readEvolutionManifest(root), readMetrics(root)]);
+            if (!movie || movie.frames.length === 0) {
+                throw new Error(NO_EVOLUTION);
+            }
+            return clip(anomaliesReport(movie, records, stringArg(args, 'path', false), stringArg(args, 'kind', false), limitArg(args, 10, 24)));
+        },
+    },
+    {
+        name: 'get_metrics',
+        title: 'Read Code-XR metrics',
+        description: 'Code-XR metrics (lines, functions, complexity, cognitive complexity, maintainability, parameters, nesting) for one file, or totals and averages for a folder or the whole project.',
+        parameters: { type: 'object', properties: { path: pathProperty('A file or folder relative to the project root; omit for the whole project.') } },
+        summary: (args) => `metrics of ${pathOf(args) || 'the project'}`,
+        async run(args, root) {
+            return clip(metricsReport(await readMetrics(root), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_hotspots',
+        title: 'Find complexity hot spots',
+        description: 'The files that rank highest on a Code-XR metric (default maxComplexity), optionally under a folder: where to look first for risky code.',
+        parameters: {
+            type: 'object',
+            properties: {
+                metric: { type: 'string', description: metricDescription },
+                limit: limitProperty(10, 50),
+                path: pathProperty('Only files under this folder.'),
+            },
+        },
+        summary: (args) => `top files by ${String(args['metric'] ?? 'maxComplexity')}`,
+        async run(args, root) {
+            const metric = stringArg(args, 'metric', false) ?? 'maxComplexity';
+            return clip(hotspotsReport(await readMetrics(root), metric, limitArg(args, 10, 50), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_dependencies',
+        title: 'Read the dependency graph',
+        description: 'From Code-XR\'s dependency graph: for a file, what it depends on and what uses it; without a file, the most connected files and any cycles.',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: pathProperty('A file relative to the project root; omit for the overview.'),
+                limit: limitProperty(20, 100),
+            },
+        },
+        summary: (args) => `dependencies of ${pathOf(args) || 'the project'}`,
+        async run(args, root) {
+            const graph = await readDependencyGraph(root);
+            if (!graph) {
+                throw new Error(NO_GRAPH);
+            }
+            return clip(dependenciesReport(graph, stringArg(args, 'path', false), limitArg(args, 20, 100)));
+        },
+    },
+    {
+        name: 'get_evolution',
+        title: 'Read the project\'s evolution',
+        description: 'How metrics changed across the Git history snapshots of Code-XR\'s project-evolution movie: the whole project, or one metric for a file or folder.',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: pathProperty('A file or folder; omit for project totals.'),
+                metric: { type: 'string', description: `${metricDescription} Used with path; default codeLines.` },
+            },
+        },
+        summary: (args) => `evolution of ${pathOf(args) || 'the project'}`,
+        async run(args, root) {
+            const frames = await readEvolution(root);
+            if (!frames || frames.length === 0) {
+                throw new Error(NO_EVOLUTION);
+            }
+            return clip(evolutionReport(frames, stringArg(args, 'path', false), stringArg(args, 'metric', false) ?? 'codeLines'));
+        },
+    },
+    {
+        name: 'get_functions',
+        title: 'Read per-function metrics',
+        description: 'Per-function Code-XR metrics (cyclomatic complexity CCN, lines of code NLOC, parameters, line range): every function of one file, or the top functions under a folder ranked by a metric. Only where the host measures them (the Code-XR IDE).',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: pathProperty('A file (all its functions) or a folder (its top functions); omit for the whole project.'),
+                metric: { type: 'string', description: 'Ranking for a folder: complexity (default), lines or parameters.' },
+                limit: limitProperty(10, 100),
+            },
+        },
+        summary: (args) => `functions of ${pathOf(args) || 'the project'}`,
+        async run(args, _root, sources) {
+            const metric = functionMetricOf(stringArg(args, 'metric', false));
+            const snapshot = await functionsOf(sources);
+            if (!snapshot) {
+                throw new Error(NO_FUNCTION_METRICS);
+            }
+            return clip(functionsReport(snapshot, stringArg(args, 'path', false), metric, limitArg(args, 10, 100)));
+        },
+    },
+];
+
+function graphStatus(graph: Awaited<ReturnType<typeof readDependencyGraph>>): string {
+    if (!graph) {
+        return `Dependency graph and architecture smells: ${NO_GRAPH}`;
+    }
+    const smells = graph.architectureSmells ? `${graph.architectureSmells.summary.totalSmells} found` : 'none computed';
+    return `Dependency graph (get_dependencies): ${graph.nodes.length} nodes. Architecture smells (get_architecture_smells): ${smells}.`;
+}
+
+function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): string {
+    if (!forecast) {
+        return `Code Forecast: ${NO_FORECAST}`;
+    }
+    const detail = forecast.status === 'ready' ? `${forecast.files.length} files forecast from ${forecast.history.commits} commits` : forecast.message ?? 'not enough history';
+    return `Code Forecast (get_forecast): ${detail}.`;
+}
+
+function evolutionStatus(movie: Awaited<ReturnType<typeof readEvolutionManifest>>): string {
+    return movie && movie.frames.length > 0
+        ? `Project evolution (get_evolution): ${movie.frames.length} snapshots; anomalies (get_evolution_anomalies): ${movie.anomalies.length}.`
+        : `Project evolution and anomalies: ${NO_EVOLUTION}`;
+}
+
+/** One line per part of the analysis, so an agent knows which tool can answer before calling it. */
+export async function analysisStatusReport(root: string, sources?: QuerySources): Promise<string> {
+    const records = await readMetrics(root);
+    const languages = [...new Set(records.map((record) => record.language).filter((language): language is string => typeof language === 'string' && !!language))].sort();
+    const [graph, forecast, movie, functions] = await Promise.all([
+        readDependencyGraph(root), readForecast(root), readEvolutionManifest(root), functionsOf(sources),
+    ]);
+    return [
+        `Metrics (get_metrics, get_hotspots, get_file_risk): ${records.length} files${languages.length ? ` in ${languages.join(', ')}` : ''}.`,
+        graphStatus(graph),
+        forecastStatus(forecast),
+        evolutionStatus(movie),
+        functions ? 'Per-function metrics (get_functions): available.' : 'Per-function metrics (get_functions): not measured by this host.',
+    ].join('\n');
+}
+
+/** The query called `name`, or undefined. */
+export function findQuery(name: string): AnalysisQuery | undefined {
+    return ANALYSIS_QUERIES.find((query) => query.name === name);
+}

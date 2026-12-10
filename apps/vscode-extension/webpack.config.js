@@ -9,10 +9,17 @@ const CopyPlugin = require('copy-webpack-plugin');
 const config = {
   target: 'node',
   mode: 'none',
-  entry: './src/extension.ts',
+  // Two bundles: the extension, and the Code-XR MCP server agents run as a
+  // separate stdio process (#632, src/app/mcp/codexrMcpMain.ts; no vscode).
+  entry: {
+    extension: './src/extension.ts',
+    'codexr-mcp': './src/app/mcp/codexrMcpMain.ts',
+  },
   output: {
     path: path.resolve(__dirname, 'dist'),
-    filename: 'extension.js',
+    filename: '[name].js',
+    // The lazy chunks keep the name they had with a single bundle.
+    chunkFilename: '[id].extension.js',
     libraryTarget: 'commonjs2',
     clean: true
   },
