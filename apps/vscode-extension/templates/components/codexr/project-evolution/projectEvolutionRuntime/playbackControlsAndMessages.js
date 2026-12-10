@@ -8,6 +8,7 @@
     updateNowShowing(frame, frames.length);
     renderTimelineBar(refs.timeline);
     renderSparkline();
+    renderAnomalySection();
     renderMovieCompanion();
     // The chart/axis controls follow playback: usable only when stopped.
     syncMappingControlsLock();

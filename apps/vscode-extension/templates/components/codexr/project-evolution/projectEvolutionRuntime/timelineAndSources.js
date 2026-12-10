@@ -129,6 +129,7 @@
       barRoot.appendChild(tick);
       store.ticks.push(tick);
     }
+    buildAnomalyMarkers(store, barRoot);
     store.cursor = entity('a-plane', {
       position: '0 0 0.003',
       width: 0.07,
@@ -156,6 +157,7 @@
     var count = frames.length;
     var barWidth = store.width || TIMELINE_WIDTH;
     setNodeVisible(store.root, count > 0);
+    renderAnomalyMarkers(store);
     if (!count) { return; }
     var shown = Math.min(count, TIMELINE_MAX_TICKS);
     store.ticks.forEach(function (tick, index) {
@@ -343,6 +345,13 @@
     refs.companionSpeedRoot.appendChild(speedButton('1x', '0 0 0', 1, COMPANION_SPEED_W));
     refs.companionSpeedRoot.appendChild(speedButton('2x', '0.9 0 0', 2, COMPANION_SPEED_W));
     refs.companionRoot.appendChild(refs.companionSpeedRoot);
+    // Anomaly jumps (#622): same atoms as the transport, one row below it.
+    refs.companionAnomalyNav = entity('a-entity', { position: '0 0 0.02' });
+    refs.companionAnomalyNav.appendChild(button('< Anomaly', '-0.7 0 0', 1.3, previousAnomaly, '#7c2d12', { height: 0.32, textWidth: 1.6, wrapCount: 14 }));
+    refs.companionAnomalyNav.appendChild(button('Anomaly >', '0.7 0 0', 1.3, nextAnomaly, '#7c2d12', { height: 0.32, textWidth: 1.6, wrapCount: 14 }));
+    refs.companionRoot.appendChild(refs.companionAnomalyNav);
+    refs.companionAnomaly = smallText('', '0 0 0.01', 2.75, '#fdba74', 'center', 40);
+    refs.companionRoot.appendChild(refs.companionAnomaly);
     refs.companionCountdown = smallText('', '0 0 0.01', 2.7, '#67e8f9', 'center', 30);
     refs.companionRoot.appendChild(refs.companionCountdown);
     refs.companionHint = smallText('', '0 0 0.01', 2.7, '#fde68a', 'center', 34);
@@ -395,11 +404,13 @@
     // to the next frame and the lock hint, spread around the centre of
     // whatever space is free between the two anchored groups.
     var midCentre = (topGroupBottom + bottomGroupTop) / 2;
-    refs.companionBar?.setAttribute?.('position', '0 ' + (midCentre + 1.04) + ' 0.02');
-    refs.companionTransport?.setAttribute?.('position', '0 ' + (midCentre + 0.52) + ' 0.02');
-    refs.companionSpeedRoot?.setAttribute?.('position', '0 ' + midCentre + ' 0.02');
-    refs.companionCountdown?.setAttribute?.('position', '0 ' + (midCentre - 0.52) + ' 0.01');
-    refs.companionHint?.setAttribute?.('position', '0 ' + (midCentre - 1.04) + ' 0.01');
+    refs.companionBar?.setAttribute?.('position', '0 ' + (midCentre + 1.4) + ' 0.02');
+    refs.companionTransport?.setAttribute?.('position', '0 ' + (midCentre + 0.92) + ' 0.02');
+    refs.companionAnomalyNav?.setAttribute?.('position', '0 ' + (midCentre + 0.48) + ' 0.02');
+    refs.companionAnomaly?.setAttribute?.('position', '0 ' + (midCentre + 0.1) + ' 0.01');
+    refs.companionSpeedRoot?.setAttribute?.('position', '0 ' + (midCentre - 0.3) + ' 0.02');
+    refs.companionCountdown?.setAttribute?.('position', '0 ' + (midCentre - 0.75) + ' 0.01');
+    refs.companionHint?.setAttribute?.('position', '0 ' + (midCentre - 1.15) + ' 0.01');
     // Visibility is NOT touched here: the mapping-ui's syncMappingCompanion is
     // the only owner. Forcing it visible from the layout leaked this section
     // into every other analysis' mapping view.
@@ -420,6 +431,12 @@
       ? compact(parts.date + ' | ' + parts.label + (parts.subject ? ' - ' + parts.subject : ''), 44)
       : '');
     renderTimelineBar(refs.companionTimeline);
+    var anomalyHere = anomaliesAtFrame(state.frameIndex)[0];
+    refs.companionAnomaly?.setAttribute('value', anomalyHere
+      ? compact(anomalyStyle(anomalyHere.kind).label + ': ' + anomalyHere.explanation, 80)
+      : (getAnomalies().length ? getAnomalies().length + ' anomalies in this movie' : ''));
+    refs.companionAnomaly?.setAttribute('color', anomalyHere ? anomalyStyle(anomalyHere.kind).color : '#94a3b8');
+    setNodeVisible(refs.companionAnomalyNav, getAnomalies().length > 0);
     setButtonText(refs.companionPlay, state.playing ? 'Pause' : 'Play');
     paintSpeedRow(refs.companionSpeedRoot);
     refs.companionCountdown?.setAttribute('value', playbackCountdownText());
