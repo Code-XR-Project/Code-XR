@@ -23,6 +23,8 @@ import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sce
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
+import { BriefingPages } from './analysis/briefingService.ts';
+import { toBriefingTheme } from '../shared/briefing.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
 import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
@@ -329,6 +331,31 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         }
         return riskLens.riskOf(contents.id, workspaceOf(contents).displayPath(path, 'absolute'));
     });
+    // #646: the Project Briefing of the calling window's analysis.
+    const briefingSenders = new Map<number, WebContents>();
+    const briefingPages = new BriefingPages({
+        analysisDir: (id) => {
+            const contents = briefingSenders.get(id);
+            return contents && !contents.isDestroyed() ? core.analysis.outputDirectory(contents) : null;
+        },
+        workspaceRoot: (id) => {
+            const contents = briefingSenders.get(id);
+            return contents && !contents.isDestroyed() ? currentWorkspaceInfo(contents)?.root ?? null : null;
+        },
+    });
+    handle(IPC_CHANNELS.analysisProjectBriefing, (event, theme) => {
+        const contents = event.sender;
+        if (!briefingSenders.has(contents.id)) {
+            briefingSenders.set(contents.id, contents);
+            contents.once('destroyed', () => {
+                briefingPages.forget(contents.id);
+                briefingSenders.delete(contents.id);
+            });
+        }
+        return briefingPages.page(contents.id, toBriefingTheme(theme));
+    });
+    // The page's actions are checked here, against the briefing this window shows.
+    handle(IPC_CHANNELS.analysisBriefingAction, (event, message) => briefingPages.action(event.sender.id, message));
     // #541: an agent turn's files, each a workspace path resolved inside the calling window's folder.
     handle(IPC_CHANNELS.analysisHighlightInScene, (event, request) => {
         const checked = toSceneHighlightRequest(request);
