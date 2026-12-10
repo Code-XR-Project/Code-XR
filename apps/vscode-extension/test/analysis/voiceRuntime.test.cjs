@@ -63,6 +63,9 @@ test('mode switches, English and Spanish, with and without a trigger', () => {
         ['vuelve al análisis clásico', 'single', 'es'],
         ['flujo de agentes', 'agent-flow', 'es'],
         ['abre la película', 'project-evolution', 'es'],
+        ['show the code forecast', 'forecast', 'en'],
+        ['open the risk map', 'forecast', 'en'],
+        ['muestra el pronóstico', 'forecast', 'es'],
     ];
     for (const [text, mode, lang] of cases) {
         assert.deepEqual(parse(text), { intent: 'mode', lang, mode }, text);

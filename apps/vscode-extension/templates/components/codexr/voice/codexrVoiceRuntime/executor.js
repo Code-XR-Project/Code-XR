@@ -95,7 +95,8 @@
     'dependency-graph': { en: 'Dependency graph', es: 'el grafo de dependencias' },
     'historical-compare': { en: 'Historical comparison', es: 'la comparación histórica' },
     'project-evolution': { en: 'Project evolution', es: 'la evolución del proyecto' },
-    'agent-flow': { en: 'Agent flow', es: 'el flujo de agentes' }
+    'agent-flow': { en: 'Agent flow', es: 'el flujo de agentes' },
+    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' }
   };
   var OVERLAY_LABELS = {
     trail: { en: 'Trail', es: 'Estela' },
