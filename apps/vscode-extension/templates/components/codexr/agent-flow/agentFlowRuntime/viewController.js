@@ -318,6 +318,8 @@
       faceYaw(v.label.el, camera);
       if ((followRoofs || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
+    // Before the camera-facing passes: they turn to where the director put the camera this frame.
+    guardTick(v, 'director', function () { tickDirector(v, dt, time || 0); });
     faceLegends(v, camera);
     followViewer(v);
     // Last: every label has its home for this frame; the placer keeps them readable (#611).

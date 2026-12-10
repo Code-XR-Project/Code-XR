@@ -6,6 +6,7 @@
     "timelineModel.js",
     "floorModel.js",
     "playbackMachine.js",
+    "directorPlanner.js",
     "cityScene.js",
     "cityFloors.js",
     "skyLayers.js",
@@ -19,6 +20,7 @@
     "floorAccordion.js",
     "tableTimeline.js",
     "viewController.js",
+    "directorCamera.js",
     "controllerPanel.js",
     "datasetAndProtocol.js",
     "modeLifecycle.js"
