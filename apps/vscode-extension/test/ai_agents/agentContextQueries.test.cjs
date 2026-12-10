@@ -37,7 +37,7 @@ test('every query has a unique snake_case name, a description and a flat string/
     const names = ANALYSIS_QUERIES.map((query) => query.name);
     assert.equal(new Set(names).size, names.length);
     for (const name of ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status',
-        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge', 'get_project_briefing']) {
+        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge', 'get_project_briefing', 'get_health_timeline']) {
         assert.ok(names.includes(name), `missing ${name}`);
     }
     for (const query of ANALYSIS_QUERIES) {
@@ -291,6 +291,55 @@ test('get_knowledge on a forecast from before the Knowledge layer asks for a rec
         assert.match(await run('get_knowledge', {}, dir), /computed before the Knowledge layer existed/);
         const risk = await run('get_file_risk', { path: 'app.ts' }, dir);
         assert.doesNotMatch(risk, /active person/);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+// ---- Health timeline (#654) -------------------------------------------------
+
+/** The fixture analysis with a health block: the truck factor falls 3 -> 1, the orphans grow. */
+function withHealth(dir) {
+    const file = path.join(dir, 'forecast', 'forecast.json');
+    const dataset = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const day = (n) => Date.parse(`2026-10-${String(n).padStart(2, '0')}T12:00:00Z`);
+    dataset.health = {
+        model: 'replay-v1',
+        windows: [3, 3, 2, 2, 2, 1, 1].map((truckFactor, window) => ({
+            window, startAt: day(1 + window * 4), endAt: window === 6 ? Date.parse('2026-11-30T12:00:00Z') : day(4 + window * 4), endCommit: `c${window}`,
+            files: 6, truckFactor, truckFactorClassic: 3, orphaned: Math.floor(window / 2), singleOwner: 2, singleOwnerShare: 0.333,
+            storms: window < 2 ? null : 1,
+        })),
+    };
+    fs.writeFileSync(file, JSON.stringify(dataset));
+}
+
+test('get_health_timeline: headline trend, the series per window and the movie\'s anomalies on their window', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-agent-health-'));
+    try {
+        fs.cpSync(FIXTURE, dir, { recursive: true });
+        withHealth(dir);
+        const text = await run('get_health_timeline', {}, dir);
+        assert.match(text, /^Health timeline of shop: 7 windows of history \(20 commits each\)/);
+        assert.match(text, /Headline: Truck factor went 3 -> 1 in the last 6 windows \(worse\)\./);
+        assert.match(text, /- Orphaned files: 0 -> 3 over the last 6 windows \(worse\)\./);
+        assert.match(text, /- Single-owner files: 2 -> 2 over the last 6 windows \(same\)\./);
+        assert.match(text, /- Storms: 1 -> 1 over the last 4 windows \(same\)\./, 'only the windows with a model');
+        assert.match(text, /\| W1 \| 2026-10-01 \.\. 2026-10-04 \| 6 \| 3 \(3\) \| 0 \| 2 \| - \| 0 \|/);
+        assert.match(text, /\| W7 \| 2026-10-25 \.\. 2026-11-30 \| 6 \| 1 \(3\) \| 3 \| 2 \| 1 \| 2 \|/, 'both anomalies of frame 5 (2026-11-05) land on the last window');
+        assert.match(text, /- W7, frame 5: churn-burst/);
+        assert.match(await run('get_health_timeline', { span: 1 }, dir), /Headline: Orphaned files went 2 -> 3 in the last 1 window \(worse\)/, 'the truck factor held');
+        assert.match(await run('get_analysis_status', {}, dir), /Health timeline \(get_health_timeline\): 7 windows\./);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('get_health_timeline on a forecast from before the timeline asks for a recompute; no forecast fails', async () => {
+    assert.match(await run('get_health_timeline'), /computed before the health timeline existed/);
+    const dir = bareAnalysis();
+    try {
+        await assert.rejects(run('get_health_timeline', {}, dir), /forecast/i);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

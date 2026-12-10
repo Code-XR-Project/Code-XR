@@ -183,7 +183,7 @@ export function healthTrendSentence(health: ForecastHealth | null | undefined, s
 
 /** The parts of an evolution movie (#622) the timeline reads. */
 export interface HealthMovie {
-    readonly frames: ReadonlyArray<{ readonly date?: string; readonly source?: { readonly timestamp?: number } }>;
+    readonly frames: ReadonlyArray<{ readonly date?: string; readonly source?: { readonly timestamp?: number; readonly commitSha?: string } }>;
     readonly anomalies: ReadonlyArray<{ readonly frameIndex: number; readonly kind: string; readonly level: string; readonly explanation: string; readonly commit?: string }>;
 }
 
