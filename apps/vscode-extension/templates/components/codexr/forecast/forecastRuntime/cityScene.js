@@ -112,6 +112,34 @@
     return { x: lot.x, y: v.tops[index], z: lot.z };
   }
 
+  /** World bounds ({ minX .. maxZ }) of a building, for the shared "fly to" (#635); null when it is not drawn. */
+  function buildingWorldBounds(v, index) {
+    var lot = v?.lots?.[index];
+    var T = three();
+    if (!lot || !T || !v.group) { return null; }
+    v.group.updateMatrixWorld?.(true);
+    var box = new T.Box3();
+    var corner = new T.Vector3();
+    for (var i = 0; i < 8; i += 1) {
+      corner.set(lot.x + (i & 1 ? 0.5 : -0.5) * lot.w, i & 2 ? v.tops[index] : v.baseY[index], lot.z + (i & 4 ? 0.5 : -0.5) * lot.d);
+      box.expandByPoint(v.group.localToWorld(corner));
+    }
+    return { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y, maxZ: box.max.z };
+  }
+
+  /** Flies the desktop camera to a building (CodeXRCommonRuntime.flyCameraTo, docs/xr/fly-to.md); null when it cannot. */
+  function flyToBuilding(v, index) {
+    var flyTo = root.CodeXRCommonRuntime?.flyCameraTo;
+    var bounds = buildingWorldBounds(v, index);
+    if (typeof flyTo !== 'function' || !bounds) { return null; }
+    // A building among its neighbours: from higher up and farther back than
+    // the default, so the street around it stays in the picture.
+    return flyTo(bounds, {
+      label: v.files[index]?.path || '', elevation: 0.85, margin: 3.2, minDistance: 2.4,
+      reduced: !state.motion ? true : undefined
+    });
+  }
+
   /** The building under a raycaster intersection, or -1. */
   function fileFromIntersection(intersection) {
     if (!intersection?.object || intersection.object.name !== 'forecastBuildings') { return -1; }

@@ -28,13 +28,13 @@ The help card ("help", "what can I say", "ayuda", "qué puedo decir") lists exam
 | Real time (agent flow) | real time, turn off real time, fixed pace | tiempo real, desactiva el tiempo real | `setRealTime` |
 | Jump | jump to start, rewind, go to the end | al principio, rebobina, salta al final | Evolution: `pause` + `seek`. Agent flow: `seek(-1)` / `seek(last)` |
 | Step | next, next frame, step back, previous | siguiente, anterior, atrás | Evolution: `nextFrame` / `previousFrame`. Agent flow: `stepForward` / `stepBack` |
-| Focus | focus on parser, fly to analysis mode runtime, go to parser dot ts, find the src folder | enfoca parser, vuela a analysis mode runtime, busca la carpeta core, llévame a main | `CodeXRSceneReveal.reveal(path)`: the "Reveal in XR scene" marker and legend (#178); in the dependency graph it pins the node's card (or its collapsed folder card) |
+| Focus | focus on parser, fly to analysis mode runtime, go to parser dot ts, find the src folder | enfoca parser, vuela a analysis mode runtime, busca la carpeta core, llévame a main | Classic analysis and dependency graph: `CodeXRSceneReveal.focus(path)`, the "Reveal in XR scene" marker and legend (#178) (in the dependency graph the node's card, or its collapsed folder card, is pinned) plus the desktop camera flight (#635). Code forecast: `CodeXRForecastRuntime.flyToFile`. Project evolution: `CodeXRProjectEvolutionRuntime.flyToFiles` |
 | Reset view | reset view, recenter, home view | restablece la vista, centra la cámara | Dependency graph: its own `resetView()`. Elsewhere: the rig back to its starting pose (in a headset x/z and heading only), look-controls levelled, reveal marker cleared |
 | Labels | hide labels / legends / tooltips | oculta las etiquetas | Clears the reveal marker, the dependency graph's legends and any open Babia legend. "show labels" answers with a hint (labels appear on hover) |
 | Agent flow overlays | show heat map, hide trail, toggle rings, blast radius on, see through off | muestra el mapa de calor, quita la estela | `CodeXRAgentFlowRuntime.setToggle(key, on)`: the panel's toggle buttons |
 | Help | help, what can I say, close help | ayuda, qué puedo decir, cierra la ayuda | The help card |
 
-Commands that do not apply to the current analysis say so ("Playback works in project evolution and agent flow", "Generate a project evolution movie first", "Focus works in the classic analysis and the dependency graph") instead of failing silently.
+Commands that do not apply to the current analysis say so ("Playback works in project evolution and agent flow", "Generate a project evolution movie first", "Focus works in the classic analysis, the dependency graph, the forecast and project evolution") instead of failing silently.
 
 ### Matching
 
@@ -72,7 +72,11 @@ Two small public additions were needed so the voice path calls the same code as 
 
 ## Known limits
 
-- Focus does not move the camera: it marks the element (cone + ring + legend) the way "Reveal in XR scene" does. Flying the rig to the target is a follow-up.
-- Focus works in the classic analysis and the dependency graph (the modes `CodeXRSceneReveal` supports); not yet in agent flow, historical comparison or the evolution movie.
+- Focus works in the classic analysis, the dependency graph, the Code forecast and the evolution movie; not yet in agent flow or historical comparison.
+- In a headset focus only marks (the flight is desktop-only, see below).
 - Historical comparison has no voice control beyond switching to it (picking the two revisions is still done in the panel).
 - In a headset the consent is a double press, and recognition depends on the headset browser: whether Quest Browser exposes a working `webkitSpeechRecognition` is not verified yet (step 7 of the test guide). Where it does not, the panel says voice is not available.
+
+## Fly to (#635)
+
+On a desktop screen "focus on", "fly to", "take me to", "vuela a", "llévame a"... also fly the camera to the target with the shared flight of [docs/xr/fly-to.md](../xr/fly-to.md): an eased arc that ends framing the file's element, node or building, in front of it and looking at it. The toast says "Flying to <path>" (Spanish: "Volando a <path>"); a folder flies to the file shown for it ("Folder src/app: flying to main.ts"). Any movement key, the wheel or a drag hands the camera back at once; "reset view" cancels a flight. In VR / AR the camera never moves: the marker alone stays and the toast keeps "Focused on <path>". Under reduced motion the camera cuts there. The result carries `flown: true|false`. Checked by `run-voice-harness.cjs` (lands within 2 cm of the framing pose looking at `src/server.ts`; W mid-flight hands back).
