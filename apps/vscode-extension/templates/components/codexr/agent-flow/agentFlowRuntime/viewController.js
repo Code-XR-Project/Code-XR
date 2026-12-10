@@ -37,6 +37,7 @@
     buildTestTower(v);
     buildAirfield(v);
     buildMcpSky(v);
+    buildForecastWeather(v);
     buildTrail(v);
     buildFloatingLabel(v);
     bindLegendClicks(v);
@@ -51,6 +52,7 @@
 
   function destroyView(v) {
     if (!v) { return; }
+    destroyForecastWeather(v);
     closeAccordionNow(v);
     clearEffects(v);
     destroyWorkers(v);
@@ -112,6 +114,8 @@
     }
     // New MCP servers loaded (a live session): their planets join the sky.
     refreshMcpSky(view);
+    // The forecast landed (or changed): its weather is rebuilt, the same one kept.
+    refreshForecastWeather(view);
     replaceArcLines(view, 'pathLines', []);
     buildTimelineGraphics(view);
     // The swapped-in floors start in one neutral tone: paint them now, not at the
@@ -121,6 +125,7 @@
       view.cityState = stateAt(dataset, index, view.timeline);
       view.workerInfo = workersAt(view.timeline, view.cityState.stepIndex);
       applyColors(view, view.cityState);
+      updateForecastWeather(view, view.cityState);
     }
     return kept;
   }
@@ -132,6 +137,7 @@
     updateBlastRadius(v, cityState);
     updateAgentPath(v, cityState);
     syncTrailVisibility(v);
+    updateForecastWeather(v, cityState);
   }
 
   function updatePillarIdle(v, index) {
@@ -190,6 +196,7 @@
         }
       });
       updateFloatingLabel(v, cityState);
+      forecastHopStarted(v, cityState);
     } else {
       applyHeights(v, cityState, false);
       placeWorkersAt(v, cityState.stepIndex, workers);
@@ -320,6 +327,7 @@
     guardTick(v, 'workers', tickWorkers, dt, now, camera);
     guardTick(v, 'airfield', tickAirfield, dt, now);
     guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
+    guardTick(v, 'forecast', tickForecastWeather, dt, now);
     guardTick(v, 'effects', tickEffects, dt);
     guardTick(v, 'pillar', tickPillar, dt);
     guardTick(v, 'tower', tickTower, dt);

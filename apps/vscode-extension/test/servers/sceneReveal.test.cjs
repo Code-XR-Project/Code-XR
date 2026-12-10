@@ -38,3 +38,26 @@ test('#178 every running scene that holds the file is asked, the others are not'
     }
     assert.equal(revealInScene('/work/project/src/a.py'), 0, 'no running server');
 });
+
+test('#637 the risk lens asks for the forecast mode; menu arguments carry no options', () => {
+    const { revealOptionsOf } = require('../../out/core/server/analysis/sceneReveal.js');
+    assert.deepEqual(revealOptionsOf({ mode: 'forecast' }), { mode: 'forecast' });
+    assert.deepEqual(revealOptionsOf({ groupId: 0 }), {}, 'the editor tab menu passes a group id');
+    assert.deepEqual(revealOptionsOf([{ fsPath: '/a' }]), {}, 'the explorer passes the selected URIs');
+    assert.deepEqual(revealOptionsOf({ mode: 'other' }), {});
+    assert.deepEqual(revealOptionsOf(undefined), {});
+
+    const registry = getActiveServerRegistry();
+    const original = registry.getServersByStatus;
+    const asked = [];
+    registry.getServersByStatus = (status) => (status === 'running'
+        ? [{ id: 's', serverInstance: { revealInScene: (file, options) => { asked.push([file, options]); return true; } } }]
+        : []);
+    try {
+        assert.equal(revealInScene('/p/a.ts', undefined, { mode: 'forecast' }), 1);
+        assert.equal(revealInScene('/p/b.ts'), 1);
+        assert.deepEqual(asked, [['/p/a.ts', { mode: 'forecast' }], ['/p/b.ts', {}]]);
+    } finally {
+        registry.getServersByStatus = original;
+    }
+});

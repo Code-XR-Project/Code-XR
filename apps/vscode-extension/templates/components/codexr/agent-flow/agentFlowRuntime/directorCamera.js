@@ -321,7 +321,7 @@
       var first = director.seenIndex === null;
       director.seenIndex = index;
       // The opening wide shot stays: the playhead the session opened on is not news.
-      if (!first) { director.planner.observe(clock, directorShotForStep(v.timeline, index, v.files, v.dataset?.mcpServers)); }
+      if (!first) { director.planner.observe(clock, directorShotForStep(v.timeline, index, v.files, v.dataset?.mcpServers, forecastStorms(v.forecastWeather?.forecast))); }
     }
     var decision = director.planner.update(clock);
     director.shot = decision.shot;

@@ -470,3 +470,7 @@ generated from Code-XR's own history
     recompute the forecast.*
 
 Manual check for the fly-to: open the panel, click row 1 of the top 10; the camera flies to that building and stops in front of it with its card above. Press W during a flight: it stops there. Click the same row again: the pin goes, the camera stays.
+
+## In Agent Flow
+
+Agent Flow joins the latest forecast to the agent's city: storms over the flagged buildings and a "Risky edit" alert when the agent writes into one. See [../agent-flow/forecast-weather.md](../agent-flow/forecast-weather.md) (#633).

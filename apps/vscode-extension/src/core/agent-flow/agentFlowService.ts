@@ -15,6 +15,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentFlowDataset, AgentFlowEntity, AgentFlowFileFunctions, AgentFlowFileMetrics, AgentTraceEvent, AgentTraceSourceSummary } from './agentFlowModels';
 import { buildAgentFlowDataset } from './agentFlowBuilder';
+import { buildAgentFlowForecast, type AgentFlowForecastState } from './agentFlowForecast';
 import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
 
@@ -30,6 +31,19 @@ const MAX_JSON_BYTES = 64 * 1024 * 1024;
  * list for those root-relative files only. One floor per function.
  */
 export type AgentFlowFunctionProvider = (paths: string[] | null) => Promise<AgentFlowFileFunctions[]>;
+
+/**
+ * The analysed folder's Code Forecast as Agent Flow reads it (#633): its
+ * current state, a way to have it computed once in the background, and a
+ * change notification. The host wires the forecast service in
+ * (agentFlowHostWiring.ts); without one the city has no weather.
+ */
+export interface AgentFlowForecastSource {
+    state(): AgentFlowForecastState;
+    /** Starts the first computation when there is none; never waits for it. */
+    ensure(): void;
+    onChange(listener: () => void): () => void;
+}
 
 export interface AgentFlowServiceOptions {
     /** The analysed folder (absolute). */
@@ -149,6 +163,8 @@ export class AgentFlowService {
     private functionsRun: Promise<void> | null = null;
     private functionsQueued: Set<string> | null = null;
     private functionsAll = false;
+    private forecastSource: AgentFlowForecastSource | null = null;
+    private stopForecast: (() => void) | null = null;
 
     private readonly options: AgentFlowServiceOptions;
     private readonly stopSourcesWatch: () => void;
@@ -174,6 +190,22 @@ export class AgentFlowService {
         return () => this.listeners.delete(listener);
     }
 
+    /**
+     * Joins the folder's forecast to every dataset from now on (null: none).
+     * A new forecast rebuilds the open session's dataset.
+     */
+    public setForecastSource(source: AgentFlowForecastSource | null): void {
+        this.stopForecast?.();
+        this.stopForecast = null;
+        this.forecastSource = source;
+        if (!source) { return; }
+        this.stopForecast = source.onChange(() => { if (this.source) { this.schedule(); } });
+        if (this.source) {
+            source.ensure();
+            this.schedule();
+        }
+    }
+
     public listSources(): AgentTraceSourceSummary[] {
         return listAgentTraceSources(this.options.root, this.options.discovery).map(summarizeSource);
     }
@@ -196,6 +228,8 @@ export class AgentFlowService {
         this.baseMetrics = readAnalysisMetrics(this.options.staticRoot);
         this.functions = new Map();
         this.requestFunctions(null);
+        // Only this machine opens a session (agentFlowBridge.ts): a guest never starts a git run.
+        this.forecastSource?.ensure();
         this.setEntity({ status: 'loading', sourceId: source.id, live: source.isLive(), datasetUrl: null, message: undefined });
         this.stopFollow = source.follow((events) => {
             this.events.push(...events);
@@ -221,6 +255,8 @@ export class AgentFlowService {
     public dispose(): void {
         this.close(false);
         this.disposed = true;
+        this.stopForecast?.();
+        this.stopForecast = null;
         this.stopSourcesWatch();
         this.listeners.clear();
     }
@@ -321,6 +357,7 @@ export class AgentFlowService {
                 layout: this.layout,
                 functions: [...this.functions.values()],
             });
+            this.attachForecast(dataset);
             if (this.baseMetrics.length === 0 && dataset.files.length === 0) {
                 dataset.warnings.push('No classic analysis data was found: the city only shows the files the agent touches.');
             }
@@ -337,6 +374,17 @@ export class AgentFlowService {
         } catch (error) {
             this.setEntity({ status: 'error', message: `Agent flow could not be built: ${error instanceof Error ? error.message : String(error)}` });
             return null;
+        }
+    }
+
+    /** The forecast's weather over this city; a forecast that cannot be joined leaves the city without it. */
+    private attachForecast(dataset: AgentFlowDataset): void {
+        if (!this.forecastSource) { return; }
+        try {
+            const forecast = buildAgentFlowForecast(dataset, this.forecastSource.state());
+            if (forecast) { dataset.forecast = forecast; }
+        } catch {
+            // The weather is an extra: Agent Flow never fails because of it.
         }
     }
 
