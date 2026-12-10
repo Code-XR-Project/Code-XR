@@ -76,6 +76,8 @@
     status: '',
     statusLevel: 'info',
     activeChartId: 'boats',
+    // Files whose buildings carry the anomaly highlight right now (#622).
+    highlightedFiles: [],
     unregisterPanelView: null,
     unregisterModeOption: null,
     unregisterLifecycle: null,
@@ -109,6 +111,10 @@
     speedHeight: 0.32,
     timelineBarHeight: 0.3,
     sparklineHeight: 0.5,
+    // Anomaly section (#622): header row with the jump buttons, then the list.
+    anomalyHeaderHeight: 0.32,
+    anomalyRowHeight: 0.28,
+    anomalyRowGap: 0.32,
     statusHeight: 0.3,
     bottomPadding: 0.34
   };

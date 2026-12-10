@@ -74,7 +74,7 @@
     var sirenGlow = new T.Sprite(new T.SpriteMaterial({ map: glowTexture(v), color: COLORS.executeFailed, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
     sirenGlow.scale.set(0.16, 0.16, 0.16);
     var sirenBeam = new T.Mesh(track(v, new T.ConeGeometry(0.05, 0.22, 16, 1, true)), new T.MeshBasicMaterial({
-      color: COLORS.executeFailed, transparent: true, opacity: 0.3, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending
+      color: COLORS.executeFailed, transparent: true, opacity: 0.3, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, blending: T.AdditiveBlending
     }));
     sirenBeam.rotation.z = Math.PI / 2;
     sirenBeam.position.x = 0.11;
@@ -272,8 +272,8 @@
     // The tractor beam: a cone from under the saucer down to the roof and a
     // halo on the roof. In the table group (not the saucer's), so it stays
     // upright while the saucer banks and does not scale with its pop-in.
-    var beamMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
-    var haloMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+    var beamMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, blending: T.AdditiveBlending }));
+    var haloMaterial = track(v, new T.MeshBasicMaterial({ color: lane.color, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, blending: T.AdditiveBlending }));
     var beam = { group: new T.Group(), cone: new T.Mesh(g.beam, beamMaterial), halo: new T.Mesh(g.halo, haloMaterial), pulse: new T.Mesh(g.halo, haloMaterial.clone()), level: 0, color: lane.color };
     track(v, beam.pulse.material);
     beam.group.name = 'agentFlowUfoBeam-' + lane.index;
@@ -692,11 +692,12 @@
         hop.t = Math.min(1, hop.t + dt / hop.dur);
         hop.eased = easeInOutCubic(hop.t);
         var point = bezierPoint(hop.from, hop.control || hopControl(hop.from, hop.to), hop.to, hop.eased);
-        var before = worker.group.position.clone();
+        var beforeX = worker.group.position.x;
+        var beforeZ = worker.group.position.z;
         setWorkerPosition(worker, point);
         // Bank into the flight: tilt towards the direction of travel, by speed.
-        var dx = worker.group.position.x - before.x;
-        var dz = worker.group.position.z - before.z;
+        var dx = worker.group.position.x - beforeX;
+        var dz = worker.group.position.z - beforeZ;
         var speed = dt > 0 ? Math.hypot(dx, dz) / dt * 1000 : 0;
         var lean = Math.min(0.32, speed * 0.35);
         if (speed > 1e-4) {
@@ -865,7 +866,7 @@
 
   function glowMaterial(color, opacity) {
     var T = three();
-    return new T.MeshBasicMaterial({ color: color, transparent: true, opacity: opacity, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending });
+    return new T.MeshBasicMaterial({ color: color, transparent: true, opacity: opacity, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, blending: T.AdditiveBlending });
   }
 
   /** Height of a file before and after one write step (for the new-floor stack). */
@@ -1154,7 +1155,7 @@
       // A magnifying glass held out to the side, sweeping.
       var holder = new T.Group();
       var ring = new T.Mesh(track(v, new T.TorusGeometry(0.0085, 0.0016, 8, 24)), skinMaterial(v, '#e2e8f0', { metalness: 0.7, roughness: 0.25 }));
-      var glassFace = new T.Mesh(track(v, new T.CircleGeometry(0.0085, 24)), track(v, new T.MeshBasicMaterial({ color: '#ede9fe', transparent: true, opacity: 0.4, side: T.DoubleSide, depthWrite: false })));
+      var glassFace = new T.Mesh(track(v, new T.CircleGeometry(0.0085, 24)), track(v, new T.MeshBasicMaterial({ color: '#ede9fe', transparent: true, opacity: 0.4, side: T.DoubleSide, forceSinglePass: true, depthWrite: false })));
       var handle = new T.Mesh(track(v, new T.CylinderGeometry(0.0014, 0.0018, 0.014, 8)), dark);
       handle.position.y = -0.0155;
       holder.add(ring, glassFace, handle);
@@ -1179,7 +1180,7 @@
       var bulbMaterial = track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }));
       var bulb = new T.Mesh(track(v, new T.SphereGeometry(0.0042, 12, 8)), bulbMaterial);
       bulb.position.y = 0.0255;
-      var flare = new T.Mesh(track(v, new T.ConeGeometry(0.009, 0.03, 10, 1, true)), track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending })));
+      var flare = new T.Mesh(track(v, new T.ConeGeometry(0.009, 0.03, 10, 1, true)), track(v, new T.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.35, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, blending: T.AdditiveBlending })));
       flare.rotation.z = Math.PI / 2;
       flare.position.set(0.015, 0, 0);
       var spinner = new T.Group();

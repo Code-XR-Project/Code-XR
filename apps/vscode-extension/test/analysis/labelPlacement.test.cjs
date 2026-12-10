@@ -138,27 +138,31 @@ class Vector3 {
 }
 
 function node(extra) {
-    return {
-        visible: true, parent: null, userData: {}, position: new Vector3(),
+    const created = {
+        visible: true, parent: null, children: [], userData: {}, position: new Vector3(),
         updateWorldMatrix() {}, getWorldScale(target) { return target.set(1, 1, 1); },
         localToWorld(v) { return v; }, worldToLocal(v) { return v; },
         ...extra,
     };
+    if (created.parent) { created.parent.children.push(created); }
+    return created;
 }
 
+// The placer walks the occluder roots itself and calls each mesh's own
+// raycast (#621), so a wall is a mesh whose raycast tests its box.
 function fakeThree(walls) {
     class Raycaster {
         constructor() { this.ray = { origin: new Vector3(), direction: new Vector3() }; this.near = 0; this.far = Infinity; }
-        intersectObject(root, recursive, hits) {
-            const o = this.ray.origin;
-            const d = this.ray.direction;
-            const point = { x: o.x + d.x * this.far, y: o.y + d.y * this.far, z: o.z + d.z * this.far };
-            walls.forEach((wall) => {
-                if (boxBlocker(wall.box)(o, point)) { hits.push({ object: wall.mesh }); }
-            });
-            return hits;
-        }
     }
+    walls.forEach((wall) => {
+        wall.mesh.raycast = function (raycaster, hits) {
+            wall.rays = (wall.rays || 0) + 1;
+            const o = raycaster.ray.origin;
+            const d = raycaster.ray.direction;
+            const point = { x: o.x + d.x * raycaster.far, y: o.y + d.y * raycaster.far, z: o.z + d.z * raycaster.far };
+            if (boxBlocker(wall.box)(o, point)) { hits.push({ object: wall.mesh }); }
+        };
+    });
     return { Vector3, Raycaster };
 }
 
@@ -222,4 +226,27 @@ test('out of rays a covered label stays where it is instead of trusting an unche
     });
     assert.deepEqual({ dx: result.dx, dy: result.dy }, { dx: 0.6, dy: 0 });
     assert.equal(result.clear, false);
+});
+
+test('the placer never ray-tests what could not cover a label: hidden subtrees, lines, glows', () => {
+    const sceneRoot = node();
+    const hiddenGroup = node({ parent: sceneRoot, visible: false });
+    const hiddenWall = node({ parent: hiddenGroup, material: { opacity: 1, transparent: false } });
+    const glow = node({ parent: sceneRoot, material: { opacity: 1, transparent: true, blending: 2 } });
+    const line = node({ parent: sceneRoot, isLine: true, material: { opacity: 1 } });
+    const wall = node({ parent: sceneRoot, material: { opacity: 1, transparent: false } });
+    const box = { min: { x: -0.4, y: 0.85, z: 1.9 }, max: { x: 0.4, y: 1.12, z: 2.1 } };
+    const walls = [hiddenWall, glow, line, wall].map((mesh) => ({ box, mesh }));
+    const camera = node({
+        getWorldPosition: (target) => target.set(EYE.x, EYE.y, EYE.z),
+        getWorldDirection: (target) => target.set(FORWARD.x, FORWARD.y, FORWARD.z),
+    });
+    const labelObject = node({ parent: sceneRoot });
+    const placer = placerWith(fakeThree(walls), { camera: () => camera, occluders: () => [sceneRoot] });
+    placer.add('legend', { object3D: labelObject, width: 0.6, height: 0.2 });
+    placer.setHome('legend', { x: 0, y: 1, z: 0 });
+    placer.tick(0, 16);
+    assert.ok(walls[3].rays > 0, 'the opaque wall is tested');
+    assert.ok(placer.snapshot()[0].dx !== 0 || placer.snapshot()[0].dy !== 0, 'and it still moves the label');
+    assert.deepEqual(walls.slice(0, 3).map((w) => w.rays || 0), [0, 0, 0], 'hidden, additive and line objects are skipped');
 });

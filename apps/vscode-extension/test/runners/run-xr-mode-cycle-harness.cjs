@@ -317,6 +317,7 @@ async function runComparisonScenarios(browser) {
 // window.__DEP_STATE, like a participant joining at that moment.
 const DEPENDENCY_SCOPE = './xr-mode-dependency-scope.json';
 const BIG_DATASET = './__generated/big-dependency-data.json';
+const SMELLS_DATASET = './xr-mode-dependency-smells.json';
 
 function bigDependencyDataset(nodeCount = 900, edgeCount = 2400) {
   const nodes = Array.from({ length: nodeCount }, (_, index) => ({
@@ -469,7 +470,44 @@ async function runDependencyScenarios(browser) {
   await waitForGraph(page, hasNodes, 'graph after the running refresh finished');
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry).');
+  // 5. Architecture smells overlay (#624): the toggle draws cycle edges with
+  //    moving pulses, hub/cycle rings and amber SDP edges from the report the
+  //    host shipped in the dataset; the list hovers and focuses.
+  ({ page, errors } = await openDependencyPage(browser, { datasetUrl: SMELLS_DATASET, projectDatasetUrl: SMELLS_DATASET }));
+  await enterDependencies(page);
+  await waitForGraph(page, hasNodes, 'smells graph');
+  await page.evaluate(() => document.querySelector('[data-codexr-smells-toggle]').dispatchEvent(new Event('click')));
+  const debug = () => document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'].getDebugSnapshot().smells;
+  await page.waitForFunction((fn) => {
+    const smells = new Function(`return (${fn})()`)();
+    return smells.enabled && smells.cycleEdges > 0 && smells.rings > 0;
+  }, debug.toString(), { timeout: 10000 });
+  const first = await page.evaluate(debug);
+  assert.ok(first.sdpEdges >= 1, `an amber SDP edge between two folders: ${JSON.stringify(first)}`);
+  const rows = await page.evaluate(() => [...document.querySelectorAll('[data-codexr-smells-board] [data-smell-id]')]
+    .map((row) => row.getAttribute('data-smell-id')));
+  assert.deepEqual(rows, ['cycle:1', 'cycle:2', 'hub:file:util/log.ts', 'sdp:file:core/model.ts|file:util/format.ts'],
+    'the board lists the host ranking unchanged');
+  await page.waitForTimeout(400);
+  assert.notEqual((await page.evaluate(debug)).pulseClock, first.pulseClock, 'cycle pulses travel');
+  const footer = await page.evaluate(() => {
+    document.querySelector('[data-smell-id="hub:file:util/log.ts"]').dispatchEvent(new Event('mouseenter'));
+    return [...document.querySelectorAll('[data-codexr-smells-board] a-text')].map((t) => t.getAttribute('value')).pop();
+  });
+  assert.match(footer, /modules depend on log\.ts/, 'hovering a row explains the smell');
+  // log.ts is folded into the util/ box at the root: focusing opens the folder and pins it.
+  await page.evaluate(() => document.querySelector('[data-smell-id="hub:file:util/log.ts"]').dispatchEvent(new Event('click')));
+  await waitForGraph(page, () => {
+    const component = document.getElementById('codexrDependencyGraph')?.components?.['codexr-dependency-graph'];
+    return window.CodeXRDependencyGraphRuntime.getState().snapshot?.scope?.relativePath === 'util'
+      && (component?.pinnedSelections || []).some((pin) => pin.id === 'file:util/log.ts');
+  }, 'focus opens util and pins log.ts');
+  const focused = await page.evaluate(debug);
+  assert.equal(focused.focusId, 'hub:file:util/log.ts');
+  assert.equal(focused.cycleEdges, 0, 'a focus shows only its own smell');
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry, smells overlay).');
 }
 
 runPlaywrightIfAvailable().catch((error) => {

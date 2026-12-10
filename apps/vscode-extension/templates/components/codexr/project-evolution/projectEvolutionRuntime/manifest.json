@@ -3,6 +3,7 @@
   "parts": [
     "stateAndUiAtoms.js",
     "timelineAndSources.js",
+    "anomalyMarkers.js",
     "overlayAndPanel.js",
     "offlineGitData.js",
     "playbackControlsAndMessages.js",

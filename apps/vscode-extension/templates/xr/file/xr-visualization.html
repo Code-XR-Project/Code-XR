@@ -22,7 +22,11 @@
     <link rel="icon" type="image/x-icon" href="./favicon.ico">
 </head>
 <body>
+    <!-- multiviewStereo: both eyes in one pass where the browser has
+         OCULUS_multiview (Quest), halving the CPU cost of every draw call in a
+         headset; three falls back to two passes elsewhere (#472). -->
     <a-scene id="scene"
+    renderer="multiviewStereo: true"
     light="defaultLightsEnabled: false"
     background="color: ${BACKGROUND_COLOR}"
     xr-mode-ui="enabled: true; XRMode: xr"

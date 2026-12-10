@@ -216,6 +216,10 @@
         this.transition = null;
         this.transitionFrame = null;
         this.el.removeAttribute('data-codexr-transition-progress');
+        // Removed nodes are gone now: re-project the smells, then land a
+        // focus that had to open a folder first (#624).
+        this.smellOverlay?.rebuild();
+        settleSmellFocus();
       },
       clearAxes: function () {
         (this.axisObjects || []).forEach(function (object) {

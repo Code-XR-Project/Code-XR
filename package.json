@@ -36,6 +36,7 @@
     "test:project-evolution-harness": "npm run test:project-evolution-harness --workspace=code-xr",
     "test:xr-panel-placement-harness": "npm run test:xr-panel-placement-harness --workspace=code-xr",
     "test:harnesses": "npm run test:harnesses --workspace=code-xr",
+    "bench:xr": "npm run bench:xr --workspace=code-xr",
     "report:manual-metrics": "npm run report:manual-metrics --workspace=code-xr",
     "guardrails:measure": "npm run guardrails:measure --workspace=code-xr",
     "guardrails:update": "npm run guardrails:update --workspace=code-xr",
