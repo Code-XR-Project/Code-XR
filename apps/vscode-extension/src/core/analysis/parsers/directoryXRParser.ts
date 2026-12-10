@@ -22,6 +22,7 @@ import { PROJECT_EVOLUTION_RUNTIME_OUTPUT_NAME, readProjectEvolutionRuntimeConte
 import { AGENT_FLOW_RUNTIME_OUTPUT_NAME, readAgentFlowRuntimeContent } from '../scene-assets/agentFlowComponentAsset';
 import { FORECAST_RUNTIME_OUTPUT_NAME, readForecastRuntimeContent } from '../scene-assets/forecastComponentAsset';
 import { DRILL_DOWN_RUNTIME_OUTPUT_NAME, readDrillDownRuntimeContent } from '../scene-assets/drillDownComponentAsset';
+import { VOICE_RUNTIME_OUTPUT_NAME, readVoiceRuntimeContent } from '../scene-assets/voiceComponentAsset';
 import { DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME, readDependencyGraphRuntimeContent } from '../scene-assets/dependencyGraphComponentAsset';
 import { GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, GUIDE_PAGE_OUTPUT_NAME, readGuideScreenRuntimeContent, readGuidePageContent } from '../scene-assets/guideScreenComponentAsset';
 import { LOGO_RUNTIME_OUTPUT_NAME, readLogoRuntimeContent } from '../scene-assets/logoComponentAsset';
@@ -67,6 +68,7 @@ export const DIRECTORY_XR_RUNTIME_ASSETS: ReadonlyArray<readonly [string, (exten
     [AGENT_FLOW_RUNTIME_OUTPUT_NAME, readAgentFlowRuntimeContent],
     [FORECAST_RUNTIME_OUTPUT_NAME, readForecastRuntimeContent],
     [DRILL_DOWN_RUNTIME_OUTPUT_NAME, readDrillDownRuntimeContent],
+    [VOICE_RUNTIME_OUTPUT_NAME, readVoiceRuntimeContent],
     [GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, readGuideScreenRuntimeContent],
     [GUIDE_PAGE_OUTPUT_NAME, readGuidePageContent],
     [LOGO_RUNTIME_OUTPUT_NAME, readLogoRuntimeContent],
