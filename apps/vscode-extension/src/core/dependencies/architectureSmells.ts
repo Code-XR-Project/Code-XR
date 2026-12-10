@@ -166,49 +166,47 @@ export function stronglyConnectedComponents(ids: readonly string[], out: Readonl
     const onStack = new Set<string>();
     const stack: string[] = [];
     const components: string[][] = [];
-    let counter = 0;
+    const frames: Array<{ id: string; next: number }> = [];
+    const open = (id: string) => {
+        index.set(id, index.size);
+        low.set(id, index.get(id)!);
+        stack.push(id);
+        onStack.add(id);
+        frames.push({ id, next: 0 });
+    };
+    const close = (id: string) => {
+        frames.pop();
+        const parent = frames[frames.length - 1];
+        if (parent) {
+            low.set(parent.id, Math.min(low.get(parent.id)!, low.get(id)!));
+        }
+        if (low.get(id) !== index.get(id)) {
+            return;
+        }
+        const component: string[] = [];
+        let member: string;
+        do {
+            member = stack.pop()!;
+            onStack.delete(member);
+            component.push(member);
+        } while (member !== id);
+        components.push(component.sort(compareText));
+    };
     for (const start of ids) {
         if (index.has(start)) {
             continue;
         }
-        const frames: Array<{ id: string; next: number }> = [{ id: start, next: 0 }];
-        index.set(start, counter);
-        low.set(start, counter);
-        counter += 1;
-        stack.push(start);
-        onStack.add(start);
+        open(start);
         while (frames.length) {
             const frame = frames[frames.length - 1];
-            const neighbours = out.get(frame.id) || [];
-            if (frame.next < neighbours.length) {
-                const next = neighbours[frame.next];
-                frame.next += 1;
-                if (!index.has(next)) {
-                    index.set(next, counter);
-                    low.set(next, counter);
-                    counter += 1;
-                    stack.push(next);
-                    onStack.add(next);
-                    frames.push({ id: next, next: 0 });
-                } else if (onStack.has(next)) {
-                    low.set(frame.id, Math.min(low.get(frame.id)!, index.get(next)!));
-                }
-                continue;
-            }
-            frames.pop();
-            if (frames.length) {
-                const parent = frames[frames.length - 1].id;
-                low.set(parent, Math.min(low.get(parent)!, low.get(frame.id)!));
-            }
-            if (low.get(frame.id) === index.get(frame.id)) {
-                const component: string[] = [];
-                let member: string;
-                do {
-                    member = stack.pop()!;
-                    onStack.delete(member);
-                    component.push(member);
-                } while (member !== frame.id);
-                components.push(component.sort(compareText));
+            const next = (out.get(frame.id) ?? [])[frame.next];
+            frame.next += 1;
+            if (next === undefined) {
+                close(frame.id);
+            } else if (!index.has(next)) {
+                open(next);
+            } else if (onStack.has(next)) {
+                low.set(frame.id, Math.min(low.get(frame.id)!, index.get(next)!));
             }
         }
     }
@@ -238,7 +236,7 @@ export function shortestLoop(start: string, members: ReadonlySet<string>, out: R
     const queue = [start];
     for (let head = 0; head < queue.length; head += 1) {
         const current = queue[head];
-        for (const next of out.get(current) || []) {
+        for (const next of out.get(current) ?? []) {
             if (!members.has(next)) {
                 continue;
             }

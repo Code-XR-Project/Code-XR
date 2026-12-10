@@ -498,6 +498,7 @@
     "components/codexr/collaboration/codexrCollaborationRuntime/publicApi.js",
     "components/codexr/collaboration/codexrCollaborationRuntime/selfView.js",
     "components/codexr/debug/codexrDebugRuntime.js",
+    "components/codexr/dependency-graph/dependencyGraphRuntime/architectureSmells.js",
     "components/codexr/dependency-graph/dependencyGraphRuntime/componentCore.js",
     "components/codexr/dependency-graph/dependencyGraphRuntime/configAndStatus.js",
     "components/codexr/dependency-graph/dependencyGraphRuntime/datasetProjection.js",

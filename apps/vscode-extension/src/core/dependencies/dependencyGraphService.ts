@@ -228,10 +228,7 @@ export class DependencyGraphService {
             sourceRevision: refreshRequest.sourceRevision,
             generatedAt: new Date().toISOString(),
         };
-        // One source of truth for the scene, exports and the IDE (#624).
-        if (dataset.targetType === 'directory') {
-            dataset.architectureSmells = computeArchitectureSmells(dataset);
-        }
+        attachArchitectureSmells(dataset);
         this.generated = true;
         const outputDirectory = path.join(this.staticRoot, 'dependencies');
         await fs.promises.mkdir(outputDirectory, { recursive: true });
@@ -279,6 +276,17 @@ export class DependencyGraphService {
             }
             current = parent;
         }
+    }
+}
+
+/**
+ * A project dataset carries its architecture smells (#624): computed once on
+ * the host, they are the one source of truth for the scene, an export and the
+ * IDE. A file-scope dataset (symbols) has none.
+ */
+export function attachArchitectureSmells(dataset: DependencyGraphDataset): void {
+    if (dataset.targetType === 'directory') {
+        dataset.architectureSmells = computeArchitectureSmells(dataset);
     }
 }
 
