@@ -83,6 +83,11 @@ its parts directory. Manual harnesses load assembled copies from
   - Owns the drill-down navigation (#333): pick a building or a district of a boats chart, choose Analyze, and the table switches in place to the analysis of that file or folder, on the same server. See `docs/features/DRILL_DOWN_XR.md`.
   - Draws the inspector card (Analyze file / Analyze folder / Open in editor), the breadcrumb bar on the table's front edge (Back, Forward, Home, `project > folder > ... > current`, one status line) and the loading card; the drilled chart has its own root and namespaced tree uids, the classic chart is parked, never removed.
   - Room messages: `drilldown-open`, `drilldown-goto`, `drilldown-back`, `drilldown-forward`, `drilldown-home`, `drilldown-state-request` -> `drilldown-error`; shared entity `drill-down` (passive: it draws while the `drill-down` table mode is active). Pinned by `test/analysis/drillDownRuntime.test.cjs`.
+- `codexr/voice/codexrVoiceRuntime.js` (loads right after the drill-down runtime, before the debug runtime)
+  - Voice commands (#619): push-to-talk (hold V, the microphone button, Y/B on a controller), the typed command box (`/`), the EN/ES grammar and the HUD (listening ring, live caption, result toast, help card, in-headset caption panel). See `docs/voice/README.md`.
+  - Owns no scene state: every command calls the public API the controller already uses (`CodeXRAnalysisModeRuntime.selectModeOption`, the project evolution transport, the agent flow playback machine and `setToggle`, `CodeXRSceneReveal.reveal`, `CodeXRDependencyGraphRuntime.resetView`), looked up at command time, so it depends on nothing at load.
+  - `grammar.js` and `nameMatcher.js` are pure (no DOM); the runtime loads in a bare `vm` sandbox without a document and mounts nothing there. Pinned by `test/analysis/voiceRuntime.test.cjs`; browser path `test/runners/run-voice-harness.cjs`.
+  - Uses the browser's Web Speech engine only after an explicit consent card (stored as `codexr:voice:consent`); unsupported browsers get the typed box.
 - `codexr/historical-comparison/historicalComparisonRuntime.js`
   - Owns historical Git source selection and two-zone comparison rendering.
 - `codexr/project-evolution/projectEvolutionRuntime.js`
@@ -192,7 +197,7 @@ its parts directory. Manual harnesses load assembled copies from
 4. CodeXR charts, mapping UI, chart debug and analysis table.
 5. Analysis mode and mode-specific runtimes (historical comparison, then project evolution).
 6. Render budgets before visualizations that consume them.
-7. Dependency graph and other CodeXR graphs.
+7. Dependency graph and other CodeXR graphs (agent flow, drill-down), then `codexr/voice` (calls the others' APIs only at command time).
 8. Debug runtimes last.
 
 Generated scene filenames are intentionally flat (`codexrCommonRuntime.js`, `dependencyGraphRuntime.js`, etc.) so existing analysis output remains simple and self-contained — multi-part runtimes are assembled back into these flat names at injection time.
