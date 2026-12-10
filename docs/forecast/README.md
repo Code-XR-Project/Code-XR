@@ -224,9 +224,9 @@ and a margin the bias is small, but it is there.
 ## Multi-repository evaluation (#626)
 
 ```bash
-npm run forecast:eval                          # compile, then the 8 evaluation repositories
+npm run forecast:eval    # compile, then all 13 repositories -> docs/forecast/eval/
 cd apps/vscode-extension
-node test/runners/run-forecast-eval.cjs --dev  # also the 5 development repositories
+node test/runners/run-forecast-eval.cjs --eval-only --out /tmp/eval   # the 8 evaluation repositories only
 ```
 
 Full, bare clones are cached in `~/.cache/codexr-forecast-eval`
