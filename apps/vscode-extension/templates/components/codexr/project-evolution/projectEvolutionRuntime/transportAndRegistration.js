@@ -368,6 +368,11 @@
         appliedResultRevision: state.appliedResultRevision
       };
     },
+    // Anomaly markers (#622): detected on the host, shipped in result.anomalies.
+    nextAnomaly: nextAnomaly,
+    previousAnomaly: previousAnomaly,
+    jumpToAnomalyFrame: jumpToAnomalyFrame,
+    getAnomalyState: getAnomalyState,
     destroy: function () {
       stop();
       releaseEvolutionVisualization();
