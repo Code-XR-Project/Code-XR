@@ -35,8 +35,22 @@
     changesRecent: 'Commits 1w', changes3w: 'Commits 3w', churn3w: 'Churn 3w',
     authors3w: 'Authors 3w', fixes3w: 'Fixes 3w', fixesAll: 'Fixes ever',
     changesAll: 'Commits ever', age: 'Age', idle: 'Idle',
-    size: 'Lines', coupling: 'Co-changed'
+    size: 'Lines', coupling: 'Co-changed',
+    // The v2 features (#626).
+    recency: 'Recency', fixDensity: 'Fix share', ownership: 'Top author', authorsAll: 'Authors ever',
+    churnTrend: 'Churn trend', coChangeMax: 'Co-change', coChangePartners: 'Co-partners',
+    dirActivity: 'Sibling edits', isTest: 'Test file'
   };
+  // Features whose value is a share (0..1): printed as a percentage.
+  var FORECAST_SHARE_FEATURES = { fixDensity: true, ownership: true, coChangeMax: true };
+
+  /** A reason's raw value as the card prints it: counts whole, shares in %, the rest to one decimal. */
+  function reasonValue(reason) {
+    var value = Number(reason.value) || 0;
+    if (FORECAST_SHARE_FEATURES[reason.feature]) { return Math.round(value * 100) + '%'; }
+    if (reason.feature === 'isTest') { return value ? 'yes' : 'no'; }
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  }
 
   // -- Pure model (the tests and the harness read these) ------------------------
 
@@ -142,7 +156,7 @@
       { label: 'This turn', value: summary ? summary.touched + ' storm' + (summary.touched === 1 ? '' : 's') : '-' }
     ];
     entry.reasons.forEach(function (reason) {
-      rows.push({ label: FORECAST_FEATURE_NAMES[reason.feature] || compact(reason.label, 12), value: String(Math.round(reason.value)) });
+      rows.push({ label: FORECAST_FEATURE_NAMES[reason.feature] || compact(reason.label, 12), value: reasonValue(reason) });
     });
     return {
       title: file.name,
