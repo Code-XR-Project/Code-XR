@@ -20,6 +20,10 @@
  * - tickMs is the JavaScript of every A-Frame tick handler per frame. It is
  *   real CPU time on this machine; a Quest is roughly 3-4x slower.
  * - uploadKBPerFrame is buffer data sent to the GPU per frame.
+ * - frameMs is tick + renderer.render + tock: the main-thread CPU of one
+ *   frame (tock is where A-Frame runs the raycasters, after the render).
+ * - raycastMs / raycastsPerFrame time every raycaster component check
+ *   (object refresh, intersection test, hover events) per frame.
  * The headless browser renders with SwiftShader (on the CPU), so frame rate
  * and draw time are NOT reported: they would measure the emulator.
  */
@@ -68,31 +72,58 @@ function instrument() {
     window.__xrPerf = bench;
     (function hook() {
         const scene = document.querySelector('a-scene');
-        if (!scene || !scene.renderer || !scene.tick) { setTimeout(hook, 30); return; }
+        if (!scene || !scene.renderer || !scene.tick || !window.AFRAME) { setTimeout(hook, 30); return; }
         const renderer = scene.renderer;
         renderer.info.autoReset = false;
+        // One frame is tick -> render -> tock (A-Frame runs the raycasters in
+        // tock, after the render). The frame is pushed when the next tick starts.
+        let frame = null;
+        const flush = () => {
+            if (frame && bench.recording) {
+                frame.frameMs = frame.tickMs + frame.renderMs + frame.tockMs;
+                bench.frames.push(frame);
+            }
+            frame = { tickMs: 0, renderMs: 0, tockMs: 0, raycastMs: 0, raycasts: 0, drawCalls: 0, triangles: 0, allocBytes: 0, uploadBytes: 0 };
+        };
         const tick = scene.tick.bind(scene);
-        let tickMs = 0;
         scene.tick = function (time, delta) {
+            flush();
             const start = performance.now();
             tick(time, delta);
-            tickMs = performance.now() - start;
+            frame.tickMs = performance.now() - start;
         };
+        const tock = scene.tock.bind(scene);
+        scene.tock = function (time, delta, camera) {
+            const start = performance.now();
+            tock(time, delta, camera);
+            if (frame) { frame.tockMs += performance.now() - start; }
+        };
+        // Every raycaster component check (cursor, laser, gaze): refresh of
+        // its object list, the intersection test and the hover events.
+        const raycasterProto = window.AFRAME.components.raycaster?.Component?.prototype;
+        if (raycasterProto?.checkIntersections) {
+            const check = raycasterProto.checkIntersections;
+            raycasterProto.checkIntersections = function () {
+                const start = performance.now();
+                const result = check.apply(this, arguments);
+                if (frame) { frame.raycastMs += performance.now() - start; frame.raycasts += 1; }
+                return result;
+            };
+        }
         const render = renderer.render.bind(renderer);
         let lastHeap = performance.memory ? performance.memory.usedJSHeapSize : 0;
         let lastUpload = 0;
         renderer.render = function (sceneObject, camera) {
             renderer.info.reset();
+            const start = performance.now();
             render(sceneObject, camera);
             const heap = performance.memory ? performance.memory.usedJSHeapSize : 0;
-            if (bench.recording) {
-                bench.frames.push({
-                    tickMs,
-                    drawCalls: renderer.info.render.calls,
-                    triangles: renderer.info.render.triangles,
-                    allocBytes: Math.max(0, heap - lastHeap),
-                    uploadBytes: counters.uploadBytes - lastUpload,
-                });
+            if (frame) {
+                frame.renderMs += performance.now() - start;
+                frame.drawCalls += renderer.info.render.calls;
+                frame.triangles += renderer.info.render.triangles;
+                frame.allocBytes += Math.max(0, heap - lastHeap);
+                frame.uploadBytes += counters.uploadBytes - lastUpload;
             }
             lastHeap = heap;
             lastUpload = counters.uploadBytes;
@@ -133,6 +164,8 @@ const round = (value, digits = 2) => Math.round(value * 10 ** digits) / 10 ** di
 function summarize(frames, counts, programsCompiled, seconds) {
     const avg = (key) => frames.reduce((sum, f) => sum + f[key], 0) / Math.max(1, frames.length);
     const ticks = frames.map((f) => f.tickMs);
+    const frameTimes = frames.map((f) => f.frameMs || 0);
+    const raycasts = frames.map((f) => f.raycastMs || 0);
     return {
         frames: frames.length,
         drawCallsAvg: round(avg('drawCalls'), 1),
@@ -147,6 +180,11 @@ function summarize(frames, counts, programsCompiled, seconds) {
         tickMsP50: round(percentile(ticks, 0.5)),
         tickMsP95: round(percentile(ticks, 0.95)),
         tickMsMax: round(Math.max(0, ...ticks)),
+        frameMsP50: round(percentile(frameTimes, 0.5)),
+        frameMsP95: round(percentile(frameTimes, 0.95)),
+        raycastMsAvg: round(avg('raycastMs'), 3),
+        raycastMsP95: round(percentile(raycasts, 0.95), 3),
+        raycastsPerFrame: round(avg('raycasts'), 2),
         allocKBPerFrame: round(avg('allocBytes') / 1024, 1),
         allocMBPerSecond: round(frames.reduce((s, f) => s + f.allocBytes, 0) / 1e6 / seconds),
         uploadKBPerFrame: round(avg('uploadBytes') / 1024, 1),
@@ -224,6 +262,11 @@ const METRICS = [
     ['tickMsP50', 'JS tick p50 (ms)'],
     ['tickMsP95', 'JS tick p95 (ms)'],
     ['tickMsMax', 'JS tick max (ms)'],
+    ['frameMsP50', 'Frame CPU p50 (tick + render + tock, ms)'],
+    ['frameMsP95', 'Frame CPU p95 (tick + render + tock, ms)'],
+    ['raycastMsAvg', 'Raycast / frame (avg ms)'],
+    ['raycastMsP95', 'Raycast / frame (p95 ms)'],
+    ['raycastsPerFrame', 'Raycaster checks / frame'],
     ['allocKBPerFrame', 'JS garbage / frame (KB)'],
     ['allocMBPerSecond', 'JS garbage / second (MB)'],
     ['uploadKBPerFrame', 'GPU buffer upload / frame (KB)'],
