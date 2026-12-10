@@ -141,3 +141,13 @@ All of it is shared: core (`agent-flow/agentFlowForecast.ts`,
 `agentFlowService.ts`, `forecast/forecastService.ts`,
 `server/analysis/agentFlowHostWiring.ts`, `analysisFeatureHost.ts`) and the
 runtime. The IDE gets it with the same files.
+
+In the IDE (#633 port, branch `night/n15-ide-flow-forecast`) nothing is wired
+by hand: the IDE's analysis servers are the core's `httpServer`, whose
+`AnalysisFeatureHost` calls `linkAgentFlowForecast` after wiring both slots, and
+every IDE chat is an Agent Flow source (`apps/ide/src/main/agentSessions/agentFlowFeed.ts`),
+so "Watch in XR" on a chat shows the weather. Acceptance:
+`acceptance/scenarios/ide/ideFlowForecast.scenario.mjs` (`ide-flow-forecast`):
+a local mock agent edits the demo lab's hottest file, Watch in XR, then the
+joined forecast, the weather, the strike, the card, the turn line and the
+Director's urgent close-up are checked in the scene served by the IDE.
