@@ -50,6 +50,7 @@
     ],
     "core/agent-board": [],
     "core/agent-context": [
+      "core/briefing",
       "core/dependencies",
       "core/forecast",
       "core/history"
@@ -68,6 +69,11 @@
       "core/server",
       "platform",
       "shared"
+    ],
+    "core/briefing": [
+      "core/dependencies",
+      "core/forecast",
+      "core/history"
     ],
     "core/charts": [
       "core/host",
