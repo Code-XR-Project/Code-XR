@@ -1,3 +1,5 @@
+import type { EvolutionAnomaly } from './evolutionAnomalies';
+
 export type AnalysisTableMode =
     | 'selection'
     | 'single'
@@ -188,6 +190,11 @@ export interface ProjectEvolutionResult {
      */
     bridgeUrl?: string;
     excludedSources: GitAnalysisExclusion[];
+    /**
+     * Unusual transitions between frames (#622), computed once on the host
+     * when the movie is written. Optional: movies from older versions have none.
+     */
+    anomalies?: EvolutionAnomaly[];
 }
 
 export interface ProjectEvolutionReferences extends Omit<HistoricalComparisonReferences, 'activeRequest'> {

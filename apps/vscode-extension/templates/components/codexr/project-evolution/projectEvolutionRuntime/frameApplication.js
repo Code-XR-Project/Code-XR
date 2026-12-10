@@ -107,6 +107,7 @@
   }
 
   function releaseEvolutionVisualization() {
+    clearAnomalyHighlight();
     state.dataRefreshGeneration += 1;
     releaseEvolutionChart();
     root.CodeXRMappingUiRuntime?.releaseChartEntity?.(refs.evolutionTreeBuilder);
