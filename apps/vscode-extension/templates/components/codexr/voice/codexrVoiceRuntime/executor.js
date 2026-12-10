@@ -32,11 +32,13 @@
       toEnd: 'Jumped to the end',
       stepForward: 'Next step',
       stepBack: 'Previous step',
-      focusMode: 'Focus works in the classic analysis and the dependency graph',
+      focusMode: 'Focus works in the classic analysis, the dependency graph, the forecast and project evolution',
       focusNoData: 'There are no file names on the table yet',
       focusNotFound: 'No file or folder sounds like "{query}"',
       focused: 'Focused on {path}',
+      flying: 'Flying to {path}',
       focusedFolder: 'Folder {path}: showing {file}',
+      flyingFolder: 'Folder {path}: flying to {file}',
       focusHidden: 'Found {path}, but it is not drawn in this view',
       resetView: 'View reset',
       legendsHidden: 'Labels hidden',
@@ -71,11 +73,13 @@
       toEnd: 'Salto al final',
       stepForward: 'Paso siguiente',
       stepBack: 'Paso anterior',
-      focusMode: 'Enfocar funciona en el análisis clásico y en el grafo de dependencias',
+      focusMode: 'Enfocar funciona en el análisis clásico, el grafo de dependencias, el pronóstico y la evolución del proyecto',
       focusNoData: 'Aún no hay nombres de archivo en la mesa',
       focusNotFound: 'Ningún archivo ni carpeta se parece a "{query}"',
       focused: 'Enfocado {path}',
+      flying: 'Volando a {path}',
       focusedFolder: 'Carpeta {path}: se muestra {file}',
+      flyingFolder: 'Carpeta {path}: volando a {file}',
       focusHidden: 'Encontrado {path}, pero no se dibuja en esta vista',
       resetView: 'Vista restablecida',
       legendsHidden: 'Etiquetas ocultas',
@@ -130,6 +134,7 @@
     var initialPose = null;
 
     function doc() { return root.document || null; }
+    var FOCUS_MODES = ['single', 'dependency-graph', 'forecast', 'project-evolution'];
     function activeMode() { return root.CodeXRAnalysisModeRuntime?.getState?.()?.mode || 'single'; }
     function done(intent, ok, message, extra) { return Object.assign({ ok: ok, intent: intent, message: message }, extra || {}); }
 
@@ -235,6 +240,10 @@
     /** Relative paths of the files the current view draws. */
     function currentFileNames(mode) {
       var names = [];
+      if (mode === 'forecast' || mode === 'project-evolution') {
+        var listed = (mode === 'forecast' ? root.CodeXRForecastRuntime : root.CodeXRProjectEvolutionRuntime)?.listFiles?.();
+        return Array.isArray(listed) ? listed.filter(function (name) { return typeof name === 'string' && name; }) : [];
+      }
       if (mode === 'dependency-graph') {
         // The loaded dataset, not the drawn (projected) nodes: a folder
         // collapsed into one card still holds its files, and revealFile()
@@ -260,23 +269,46 @@
       return names;
     }
 
+    // Marks the file and, on a desktop screen, flies the camera to it (#635,
+    // docs/xr/fly-to.md): the table runtime's reveal in the classic analysis
+    // and the dependency graph, the runtime's own pin + flight in the
+    // forecast city and the evolution movie. In a headset the flight
+    // declines and the mark alone stays. { shown, flown }.
+    function showFile(mode, file) {
+      if (mode === 'forecast') {
+        var forecast = root.CodeXRForecastRuntime?.flyToFile?.(file);
+        return { shown: !!forecast?.shown, flown: !!forecast?.flight?.flown };
+      }
+      if (mode === 'project-evolution') {
+        var evolution = root.CodeXRProjectEvolutionRuntime?.flyToFiles?.([file], file);
+        // The building is there whether or not the camera may fly (a headset).
+        return { shown: !!evolution && evolution.files > 0, flown: !!evolution?.flown };
+      }
+      var sceneReveal = root.CodeXRSceneReveal;
+      if (typeof sceneReveal?.focus === 'function') {
+        var focused = sceneReveal.focus(file);
+        return { shown: focused?.shown === true, flown: !!focused?.flight?.flown };
+      }
+      return { shown: typeof sceneReveal?.reveal === 'function' && sceneReveal.reveal(file) === true, flown: false };
+    }
+
     function runFocus(command) {
       var lang = command.lang;
       var mode = activeMode();
-      if (mode !== 'single' && mode !== 'dependency-graph') { return done('focus', false, say(lang, 'focusMode')); }
+      if (FOCUS_MODES.indexOf(mode) === -1) { return done('focus', false, say(lang, 'focusMode')); }
       var files = currentFileNames(mode);
       if (!files.length) { return done('focus', false, say(lang, 'focusNoData')); }
       var candidates = grammar.buildNameCandidates(files);
       var match = grammar.matchName(command.query, candidates, { kind: command.kind || undefined }).best;
       if (!match) { return done('focus', false, say(lang, 'focusNotFound', { query: command.query })); }
-      var reveal = root.CodeXRSceneReveal?.reveal;
       var file = match.kind === 'file' ? match.path
         : candidates.find(function (candidate) { return candidate.kind === 'file' && candidate.path.indexOf(match.path + '/') === 0; })?.path;
-      var shown = typeof reveal === 'function' && !!file && reveal(file) === true;
-      if (!shown) { return done('focus', false, say(lang, 'focusHidden', { path: match.path }), { path: match.path }); }
-      return done('focus', true, match.kind === 'file'
-        ? say(lang, 'focused', { path: match.path })
-        : say(lang, 'focusedFolder', { path: match.path, file: file.split('/').pop() }), { path: match.path, kind: match.kind, revealed: file });
+      var outcome = file ? showFile(mode, file) : { shown: false, flown: false };
+      if (!outcome.shown) { return done('focus', false, say(lang, 'focusHidden', { path: match.path }), { path: match.path }); }
+      var message = match.kind === 'file'
+        ? say(lang, outcome.flown ? 'flying' : 'focused', { path: match.path })
+        : say(lang, outcome.flown ? 'flyingFolder' : 'focusedFolder', { path: match.path, file: file.split('/').pop() });
+      return done('focus', true, message, { path: match.path, kind: match.kind, revealed: file, flown: outcome.flown });
     }
 
     // ---- View ---------------------------------------------------------------
@@ -289,6 +321,7 @@
     }
 
     function runResetView(command) {
+      root.CodeXRCommonRuntime?.cancelCameraFlight?.();
       root.CodeXRSceneReveal?.clear?.();
       resetLook();
       if (activeMode() === 'dependency-graph' && typeof root.CodeXRDependencyGraphRuntime?.resetView === 'function') {

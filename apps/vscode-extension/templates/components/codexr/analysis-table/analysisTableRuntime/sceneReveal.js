@@ -10,7 +10,7 @@
   var REVEAL_MARKER_ID = 'codexr-reveal-marker';
   var REVEAL_DURATION_MS = 8000;
   var REVEAL_COLOR = '#2fb0ff';
-  var revealState = { marker: null, target: null, timer: null, registered: false };
+  var revealState = { marker: null, target: null, timer: null, registered: false, bounds: null };
 
   function revealIsLocalPage() {
     var host = String(root.location?.hostname || '');
@@ -80,6 +80,8 @@
     var size = box.getSize(new THREE.Vector3());
     var span = Math.min(Math.max(Math.max(size.x, size.z), 0.25), 3);
     var lift = Math.min(Math.max(span * 0.6, 0.35), 1.5);
+    // What a fly-to frames (#635): the element and the cone hanging over it.
+    revealState.bounds = { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y + lift, maxZ: box.max.z };
     clearRevealMarker();
     var marker = doc.createElement('a-entity');
     marker.id = REVEAL_MARKER_ID;
@@ -117,6 +119,21 @@
     return !!target && showRevealMarker(target);
   }
 
+  /**
+   * #635: marks the file like revealInScene and, on a desktop screen, flies
+   * the camera to it (CodeXRCommonRuntime.flyCameraTo, docs/xr/fly-to.md).
+   * In a headset the marker alone stays, as before. Returns { shown, flight }.
+   */
+  function focusInScene(path, options) {
+    revealState.bounds = null;
+    var shown = revealInScene(path);
+    var flyTo = root.CodeXRCommonRuntime?.flyCameraTo;
+    var flight = shown && revealState.bounds && typeof flyTo === 'function'
+      ? flyTo(revealState.bounds, Object.assign({ label: normalizeRevealPath(path) }, options || {}))
+      : { flown: false, reason: shown ? 'no-camera' : 'no-target' };
+    return { shown: shown, flight: flight };
+  }
+
   function registerSceneReveal(attempt) {
     if (revealState.registered || !revealIsLocalPage()) { return; }
     var client = root.CodeXRCollaborationRuntime?.getClient?.(root);
@@ -139,6 +156,7 @@
 
   root.CodeXRSceneReveal = {
     reveal: revealInScene,
+    focus: focusInScene,
     clear: clearRevealMarker,
     __testing: {
       chartElementForPath: chartElementForPath,

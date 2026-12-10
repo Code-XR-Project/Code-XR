@@ -82,6 +82,13 @@ including a fast replay that never cuts faster than the interrupt hold.
   look-controls (the harness) the rig itself is turned.
 - No allocations per frame: poses are plain reused objects, two reused
   `THREE.Vector3`s do the table-to-world conversions.
+- Since #635 the mover itself (reading the camera, the flight, the follow,
+  the look-controls write, telling its own writes from the viewer's) is the
+  shared `CodeXRCommonRuntime.createCameraMover`, also used by every "fly
+  to" ([docs/xr/fly-to.md](../xr/fly-to.md)). The Director passes it its own
+  `directorEase`, `directorFlightMs` and 420 ms follow, so its behaviour is
+  unchanged; `directorCamera.js` keeps the subjects, the badge and the
+  on/off rules.
 - **Reduced motion** (`prefers-reduced-motion` through the render budget):
   every cut is a jump to the new shot, and the camera stays still between
   cuts. No drift.

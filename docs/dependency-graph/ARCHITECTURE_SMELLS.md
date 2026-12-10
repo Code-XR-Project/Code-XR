@@ -95,6 +95,10 @@ Budget and comfort: the instance caps come from `CodeXRDependencyVisualBudgetRun
 a `static` render quality or `prefers-reduced-motion` freezes the pulses (the overlay stays,
 only the motion stops).
 
+## Fly to (#635)
+
+A row click also flies the desktop camera to the smell, through the shared `CodeXRCommonRuntime.flyCameraToObjects` ([docs/xr/fly-to.md](../xr/fly-to.md)): the bounds of every module of the smell as drawn (projected onto folder boxes), so a cycle is framed as a whole loop and an SDP violation with both ends. Never in VR / AR (the reveal marker and pinned card stay), a cut under reduced motion, and any movement key, the wheel or a drag hands the camera back. Checked in scenario 5 of the mode-cycle harness (the `log.ts` hub row frames `log.ts`).
+
 ## Public runtime API
 
 `CodeXRDependencyGraphRuntime.setSmellsEnabled(bool)`, `.focusSmell(id)`,
