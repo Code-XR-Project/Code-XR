@@ -1142,8 +1142,12 @@ async function runDirectorScenario(browser, port) {
     for (const kind of ['hangar', 'follow']) { assert.ok(seen.has(kind), `a ${kind} shot during the replay (${[...seen]})`); }
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.pause());
     await landed();
-    await sleep(1500);
-    f = await framing();
+    // The follow converges per frame: give a slow renderer the frames it needs.
+    for (let tries = 0; tries < 40; tries += 1) {
+        f = await framing();
+        if (f.distance < 0.2 && f.degrees < 6) { break; }
+        await sleep(500);
+    }
     assert.ok(f.distance < 0.2 && f.degrees < 6, `paused, the camera settles on its shot: ${JSON.stringify(f)}`);
     await shot(page, '41-director-action');
 
