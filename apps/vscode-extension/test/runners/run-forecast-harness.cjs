@@ -4,7 +4,9 @@
  * the weather city builds from the sample forecast (the real forecast of the
  * Code-XR repository, trimmed): one building per file, storms with bolts
  * that flash, rain that falls, the top-10 plates, the hover card, the panel,
- * reduced motion and the error path. Takes screenshots on the way.
+ * reduced motion, the Knowledge layer (#640) and the error path. Takes
+ * screenshots on the way. FORECAST_DATASET=<file>.json (under
+ * test/manual/forecast/) runs the Knowledge scenario on another dataset.
  *
  *   node test/runners/run-forecast-harness.cjs            run the scenario
  *   node test/runners/run-forecast-harness.cjs --serve    only serve the page
@@ -193,6 +195,139 @@ async function runScenario(browser, port) {
     await context.close();
 }
 
+/** Colour of building `index` as the instanced mesh holds it (hex). */
+async function buildingColor(page, index) {
+    return page.evaluate((i) => {
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        const color = view.color.clone();
+        view.buildings.getColorAt(i, color);
+        return '#' + color.getHexString();
+    }, index);
+}
+
+/**
+ * The Knowledge layer (#640): owner colours, the truck-factor banner, the
+ * hover card with owners and shares, the panel, the author highlight, the
+ * ghosts of orphaned files (synthetic: the Code-XR sample has none), and
+ * the way back to the weather.
+ */
+async function runKnowledgeScenario(browser, port) {
+    const sample = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+    const knowledge = sample.knowledge;
+    assert.ok(knowledge && knowledge.authors.length > 0, 'the sample carries the Knowledge layer');
+    const { page, context } = await openPage(browser, port, process.env.FORECAST_DATASET ? `&dataset=${process.env.FORECAST_DATASET}` : '');
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    await sleep(700);
+    let state = await snapshot(page);
+    assert.equal(state.layer, 'knowledge');
+    assert.equal(state.knowledge.available, true);
+    assert.equal(state.knowledge.weatherVisible, false, 'the weather is hidden');
+    assert.equal(state.knowledge.ghostsVisible, true);
+    const dataset = process.env.FORECAST_DATASET ? null : sample;
+    if (dataset) {
+        assert.equal(state.knowledge.ghosts, sample.files.filter((file) => file.knowledge.orphaned).length, 'one ghost per orphaned file');
+        assert.ok(state.knowledge.legend.includes(knowledge.authors[0].initials), 'the legend names owners by initials');
+        const first = sample.files.findIndex((file) => !file.knowledge.orphaned && file.knowledge.main === 0);
+        assert.equal(await buildingColor(page, first), (await page.evaluate(() => window.CodeXRForecastRuntime.__testing.OWNER_PALETTE[0])).toLowerCase(), 'owner colour');
+    }
+    assert.match(state.knowledge.banner, /^Truck factor \d+ \| (If .+ left, \d+% of files would have no active owner\.|\d+% of files already have no active owner)/);
+    assert.ok(!/@/.test(state.knowledge.banner), 'no email in the scene');
+    await page.evaluate(() => {
+        // Frame the city and the banner behind it.
+        window.CodeXRForecastHarness.lookAt({ x: 0.2, y: 3.0, z: -12.9 }, { x: 0.15, y: 1.45, z: -18.2 });
+    });
+    await sleep(500);
+    await shot(page, '09-knowledge-city');
+
+    // Hover: owners and shares.
+    const shared = (dataset || { files: [] }).files.find((file) => file.knowledge && file.knowledge.owners.length >= 2 && file.knowledge.owners[1].share >= 0.2 && file.loc > 120)
+        || (dataset || { files: [] }).files.find((file) => file.knowledge && file.knowledge.owners.length >= 2);
+    const hoverPath = shared ? shared.path : await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().files.find((file) => file.knowledge && file.knowledge.owners.length >= 2)?.path);
+    if (hoverPath) {
+        await page.evaluate((file) => window.CodeXRForecastRuntime.hoverFile(file), hoverPath);
+        await sleep(400);
+        const card = await page.evaluate(() => {
+            const view = window.CodeXRForecastRuntime.__testing.getView();
+            return view.card.rows.filter((row) => String(row.value.getAttribute('visible')) !== 'false').map((row) => [row.label.getAttribute('value'), row.value.getAttribute('value')]);
+        });
+        assert.equal(card[0][0], 'Owners');
+        assert.match(card[0][1], /^\S+\s+(\d+%|<1%) of recent commits|no recent commits/);
+        assert.ok(card.some(([label]) => label === 'Knowledge'), 'the card says how concentrated the knowledge is');
+        await page.evaluate(() => {
+            const view = window.CodeXRForecastRuntime.__testing.getView();
+            const pos = view.cardPosition;
+            const target = { x: pos.x, y: 0.935 + pos.y - 0.25, z: -18 + pos.z };
+            window.CodeXRForecastHarness.lookAt({ x: target.x + 0.3, y: target.y + 0.35, z: target.z + 2.3 }, target);
+        });
+        await sleep(500);
+        await shot(page, '10-knowledge-hover');
+        await page.evaluate(() => window.CodeXRForecastRuntime.hoverFile(null));
+    }
+
+    // The panel: owners by files, the truck factor, the method.
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('panel'));
+    await sleep(600);
+    const panelText = await page.evaluate(() => Array.from(document.querySelectorAll('#harnessControllerPanel a-text')).map((node) => node.getAttribute('value')).filter(Boolean));
+    assert.ok(panelText.some((line) => /^Truck factor \d+: /.test(line)), 'the truck factor is in the panel');
+    assert.ok(panelText.includes('One active owner') && panelText.includes('Orphaned files'));
+    assert.ok(panelText.some((line) => /^Degree of authorship/.test(line)));
+    await shot(page, '11-knowledge-panel');
+
+    // Names on request; an author highlighted.
+    await page.evaluate(() => window.CodeXRForecastRuntime.setShowNames(true));
+    state = await snapshot(page);
+    assert.equal(state.showNames, true);
+    if (dataset) { assert.ok(state.knowledge.legend.includes(knowledge.authors[0].name.slice(0, 22))); }
+    await page.evaluate(() => window.CodeXRForecastRuntime.setShowNames(false));
+    await page.evaluate(() => window.CodeXRForecastRuntime.focusAuthor(1));
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    await sleep(500);
+    if (dataset && knowledge.authors.length > 1) {
+        const other = sample.files.findIndex((file) => !file.knowledge.owners.some((owner) => owner.author === 1 && owner.significant));
+        assert.notEqual(await buildingColor(page, other), (await page.evaluate(() => window.CodeXRForecastRuntime.__testing.OWNER_PALETTE[0])).toLowerCase(), 'files the author does not know are dimmed');
+    }
+    await shot(page, '12-knowledge-focus-author');
+    await page.evaluate(() => window.CodeXRForecastRuntime.focusAuthor(null));
+
+    if (dataset && knowledge.authors.length > 1) {
+        // Synthetic departure: the second author left, the files they own are orphaned.
+        const orphaned = await page.evaluate((raw) => {
+            const copy = JSON.parse(JSON.stringify(raw));
+            copy.knowledge.authors[1].active = false;
+            let count = 0;
+            copy.files.forEach((file) => {
+                if (file.knowledge.main === 1) { file.knowledge.orphaned = true; count += 1; }
+            });
+            copy.knowledge.truckFactor = { value: 0, authors: [], orphanedShare: count / copy.files.length, classic: { value: 1, authors: [0] } };
+            window.CodeXRForecastRuntime.applyDataset(window.CodeXRForecastRuntime.__testing.normalizeDataset(copy));
+            return count;
+        }, sample);
+        await sleep(600);
+        state = await snapshot(page);
+        assert.equal(state.layer, 'knowledge', 'a new dataset keeps the layer');
+        assert.equal(state.knowledge.ghosts, orphaned);
+        assert.ok(orphaned > 0);
+        assert.match(state.knowledge.banner, /^Truck factor 0 \| \d+% of files already have no active owner/);
+        await shot(page, '13-knowledge-ghosts-synthetic');
+    }
+
+    // Back to the weather: the sky returns, the ghosts and the banner go.
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('weather'));
+    await sleep(400);
+    state = await snapshot(page);
+    assert.equal(state.knowledge.weatherVisible, true);
+    assert.equal(state.knowledge.ghostsVisible, false);
+    assert.equal(state.knowledge.banner, '');
+    const before = await page.evaluate(() => Array.from(window.CodeXRForecastRuntime.__testing.getView().rainPositions.slice(0, 12)));
+    await sleep(250);
+    const after = await page.evaluate(() => Array.from(window.CodeXRForecastRuntime.__testing.getView().rainPositions.slice(0, 12)));
+    assert.notDeepEqual(before, after, 'the rain falls again');
+    await context.close();
+}
+
 async function runErrorScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '&fail=' + encodeURIComponent('Code forecast learns from Git history, and this folder is not inside a Git repository.'));
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().hint === 'No forecast');
@@ -248,6 +383,7 @@ async function main() {
         const browser = await launchHarnessChromium(chromium);
         try {
             await runScenario(browser, port);
+            await runKnowledgeScenario(browser, port);
             await runErrorScenario(browser, port);
             if (process.argv.includes('--video')) { await recordVideo(browser, port); }
         } catch (error) {

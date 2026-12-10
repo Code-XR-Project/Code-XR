@@ -40,7 +40,9 @@
         }
       };
     });
+    var knowledge = normalizeKnowledge(raw.knowledge, raw.files, files);
     return {
+      knowledge: knowledge,
       status: raw.status === 'ready' ? 'ready' : 'insufficient-history',
       message: typeof raw.message === 'string' ? raw.message : '',
       rootName: String(raw.rootName || ''),
@@ -74,6 +76,8 @@
     buildCity(v);
     buildWeather(v);
     buildOverlays(v);
+    buildKnowledge(v);
+    applyLayer(v);
     // Clicks pin a file (same as a row of the panel).
     var onClick = function (event) {
       var index = fileFromIntersection(event?.detail?.intersection);
@@ -115,7 +119,8 @@
 
   function tickView(timeMs) {
     if (!view || !state.active) { return; }
-    tickWeather(view, timeMs);
+    // The Knowledge layer hides the weather: nothing to animate (#640).
+    if (state.layer !== 'knowledge') { tickWeather(view, timeMs); }
     pollHover(view, timeMs);
   }
 
@@ -346,10 +351,12 @@
       activateTimeoutMs: 120000,
       activate: activate,
       deactivate: deactivate,
-      captureState: function () { return { target: state.target, focusPath: state.focusPath }; },
+      captureState: function () { return { target: state.target, focusPath: state.focusPath, layer: state.layer, showNames: state.showNames }; },
       restoreState: function (activation) {
         var saved = activation?.savedState;
         if (saved && (saved.target === 'fix' || saved.target === 'change')) { state.target = saved.target; }
+        if (saved && LAYERS.indexOf(saved.layer) >= 0) { state.layer = saved.layer; }
+        if (saved && typeof saved.showNames === 'boolean') { state.showNames = saved.showNames; }
       },
       resolveControllerView: function () { return MODE; }
     }) || null;
@@ -411,6 +418,10 @@
       heightMetric: view ? view.heightMetric : null,
       hoverIndex: view ? view.hoverIndex : -1,
       weather: weatherSnapshot(view),
+      layer: state.layer,
+      showNames: state.showNames,
+      focusAuthor: state.focusAuthor,
+      knowledge: knowledgeSnapshot(view),
       labels: view ? view.labels.filter(function (label) { return label.el.getAttribute('visible') !== 'false'; }).map(function (label) { return label.text.getAttribute('value'); }) : [],
       hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : ''
     };
@@ -422,6 +433,14 @@
     applyDataset: applyDataset,
     requestRun: requestRun,
     setTarget: setTarget,
+    setLayer: setLayer,
+    setShowNames: setShowNames,
+    /** Highlights the files an author knows (index into dataset.knowledge.authors), or clears it with null. */
+    focusAuthor: function (index) {
+      state.focusAuthor = Number.isInteger(index) ? index : null;
+      if (view) { paintCity(view); }
+      renderPanel();
+    },
     focusFile: function (path) {
       state.focusPath = path || null;
       if (view) {
@@ -454,6 +473,13 @@
       weatherCells: weatherCells,
       tooltipModel: tooltipModel,
       panelModel: panelModel,
+      normalizeKnowledge: normalizeKnowledge,
+      knowledgePanelModel: knowledgePanelModel,
+      knowledgeTooltipModel: knowledgeTooltipModel,
+      knowledgeColor: knowledgeColor,
+      truckFactorText: truckFactorText,
+      ownerColor: ownerColor,
+      OWNER_PALETTE: OWNER_PALETTE,
       describeReason: describeReason,
       shortPath: shortPath,
       seededRandom: seededRandom,
