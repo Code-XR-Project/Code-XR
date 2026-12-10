@@ -31,7 +31,8 @@ const { grammar } = runtime;
 function parse(text) {
     const result = grammar.parseCommand(text);
     if (!result) { return result; }
-    const { heard, text: normalized, match, corrected, score, ...rest } = result;
+    const rest = { ...result };
+    for (const key of ['heard', 'text', 'match', 'corrected', 'score']) { delete rest[key]; }
     return JSON.parse(JSON.stringify(rest));
 }
 
