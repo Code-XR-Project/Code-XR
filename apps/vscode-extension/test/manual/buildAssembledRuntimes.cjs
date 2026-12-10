@@ -21,6 +21,7 @@ const HARNESS_RUNTIMES = [
     ['virtual-screen', 'virtualScreenRuntime.js'],
     ['guide-screen', 'guideScreenRuntime.js'],
     ['agent-flow', 'agentFlowRuntime.js'],
+    ['forecast', 'forecastRuntime.js'],
     ['drill-down', 'drillDownRuntime.js'],
     ['voice', 'codexrVoiceRuntime.js'],
 ];

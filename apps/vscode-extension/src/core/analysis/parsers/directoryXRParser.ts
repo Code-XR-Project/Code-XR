@@ -20,6 +20,7 @@ import { ANALYSIS_MODE_RUNTIME_OUTPUT_NAME, readAnalysisModeRuntimeContent } fro
 import { HISTORICAL_COMPARISON_RUNTIME_OUTPUT_NAME, readHistoricalComparisonRuntimeContent } from '../scene-assets/historicalComparisonComponentAsset';
 import { PROJECT_EVOLUTION_RUNTIME_OUTPUT_NAME, readProjectEvolutionRuntimeContent } from '../scene-assets/projectEvolutionComponentAsset';
 import { AGENT_FLOW_RUNTIME_OUTPUT_NAME, readAgentFlowRuntimeContent } from '../scene-assets/agentFlowComponentAsset';
+import { FORECAST_RUNTIME_OUTPUT_NAME, readForecastRuntimeContent } from '../scene-assets/forecastComponentAsset';
 import { DRILL_DOWN_RUNTIME_OUTPUT_NAME, readDrillDownRuntimeContent } from '../scene-assets/drillDownComponentAsset';
 import { VOICE_RUNTIME_OUTPUT_NAME, readVoiceRuntimeContent } from '../scene-assets/voiceComponentAsset';
 import { DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME, readDependencyGraphRuntimeContent } from '../scene-assets/dependencyGraphComponentAsset';
@@ -65,6 +66,7 @@ export const DIRECTORY_XR_RUNTIME_ASSETS: ReadonlyArray<readonly [string, (exten
     [DEPENDENCY_VISUAL_BUDGET_RUNTIME_OUTPUT_NAME, readDependencyVisualBudgetRuntimeContent],
     [DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME, readDependencyGraphRuntimeContent],
     [AGENT_FLOW_RUNTIME_OUTPUT_NAME, readAgentFlowRuntimeContent],
+    [FORECAST_RUNTIME_OUTPUT_NAME, readForecastRuntimeContent],
     [DRILL_DOWN_RUNTIME_OUTPUT_NAME, readDrillDownRuntimeContent],
     [VOICE_RUNTIME_OUTPUT_NAME, readVoiceRuntimeContent],
     [GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, readGuideScreenRuntimeContent],

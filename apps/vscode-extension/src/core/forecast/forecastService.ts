@@ -1,0 +1,215 @@
+/**
+ * Code Forecast on one analysed folder: reads its Git history, builds the
+ * dataset (forecastBuilder.ts), writes it under the static root and keeps
+ * the `forecast` room entity current. vscode-free: the IDE runs the same
+ * service through the shared core.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+import { streamGitLines } from '../history/gitLineStream';
+import { ForecastLogParser, forecastGitArgs } from './forecastGitLog';
+import { buildForecastDataset, isForecastCodePath, type ForecastFileMetrics } from './forecastBuilder';
+import { FORECAST_FOLDER, type ForecastCommit, type ForecastDataset, type ForecastEntity } from './forecastModels';
+
+/** The newest commits read; older history adds little and costs a full log pass. */
+export const FORECAST_MAX_COMMITS = 5000;
+const GIT_TIMEOUT_MS = 120_000;
+/** Files larger than this are not line-counted (generated bundles, data). */
+const MAX_COUNTED_BYTES = 2 * 1024 * 1024;
+const MAX_DATA_JSON_BYTES = 64 * 1024 * 1024;
+
+export const FORECAST_NO_GIT_MESSAGE = 'Code forecast learns from Git history, and this folder is not inside a Git repository.';
+
+/** The git plumbing the service needs; tests replace it. */
+export interface ForecastGit {
+    lines(cwd: string, args: string[], onLine: (line: string) => void, signal?: AbortSignal): Promise<void>;
+}
+
+export const SYSTEM_GIT: ForecastGit = {
+    lines: (cwd, args, onLine, signal) => streamGitLines(cwd, args, onLine, {
+        timeoutMs: GIT_TIMEOUT_MS,
+        signal,
+        describeFailure: (error) => (error instanceof Error ? error : new Error(String(error))),
+    }),
+};
+
+export interface ForecastServiceOptions {
+    /** The analysed folder. */
+    root: string;
+    staticRoot: string;
+    git?: ForecastGit;
+    now?: () => number;
+}
+
+function readMetrics(staticRoot: string, root: string): Map<string, ForecastFileMetrics> {
+    const metrics = new Map<string, ForecastFileMetrics>();
+    const file = path.join(staticRoot, 'data.json');
+    let rows: unknown;
+    try {
+        if (fs.statSync(file).size > MAX_DATA_JSON_BYTES) { return metrics; }
+        rows = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+        return metrics;
+    }
+    for (const row of Array.isArray(rows) ? rows : []) {
+        const entry = recordMetrics(row, root);
+        if (entry) { metrics.set(entry[0], entry[1]); }
+    }
+    return metrics;
+}
+
+/** One classic analysis row as [path relative to the root, metrics], or null. */
+function recordMetrics(row: unknown, root: string): [string, ForecastFileMetrics] | null {
+    if (!row || typeof row !== 'object') { return null; }
+    const record = row as Record<string, unknown>;
+    const raw = [record.relativePath, record.filePath].find((value) => typeof value === 'string') as string | undefined;
+    if (!raw) { return null; }
+    const relative = (path.isAbsolute(raw) ? path.relative(root, raw) : raw).replace(/\\/g, '/').replace(/^\.?\/+/, '');
+    const loc = [record.codeLines, record.totalLines].find((value) => typeof value === 'number') as number | undefined;
+    const complexity = [record.cyclomaticComplexityNumber, record.maxComplexity].find((value) => typeof value === 'number') as number | undefined;
+    return [relative, { loc: loc ?? 0, ...(complexity !== undefined ? { complexity } : {}) }];
+}
+
+/** Line counts of the scope's source files the analysis does not cover. */
+function lineCountsFor(tracked: ReadonlySet<string>, prefix: string, metrics: ReadonlyMap<string, ForecastFileMetrics>, repositoryRoot: string): Map<string, number> {
+    const lineCounts = new Map<string, number>();
+    for (const file of tracked) {
+        const relative = file.slice(prefix.length);
+        if (!file.startsWith(prefix) || !isForecastCodePath(file) || metrics.has(relative)) { continue; }
+        const lines = countLines(path.join(repositoryRoot, file));
+        if (lines !== undefined) { lineCounts.set(relative, lines); }
+    }
+    return lineCounts;
+}
+
+function countLines(file: string): number | undefined {
+    try {
+        const stat = fs.statSync(file);
+        if (!stat.isFile() || stat.size > MAX_COUNTED_BYTES) { return undefined; }
+        const content = fs.readFileSync(file);
+        let lines = 0;
+        for (const byte of content) { if (byte === 10) { lines += 1; } }
+        return content.length && content[content.length - 1] !== 10 ? lines + 1 : lines;
+    } catch {
+        return undefined;
+    }
+}
+
+export class ForecastService {
+    private entity: ForecastEntity = { entityKind: 'forecast', entityId: 'main', status: 'idle', revision: 0, datasetUrl: null };
+    private readonly listeners = new Set<(entity: ForecastEntity) => void>();
+    private running: Promise<ForecastEntity> | null = null;
+    private abort: AbortController | null = null;
+    private revision = 0;
+    private disposed = false;
+
+    private readonly options: ForecastServiceOptions;
+
+    // A plain field, not a parameter property: core/ stays erasable TypeScript for the IDE.
+    public constructor(options: ForecastServiceOptions) {
+        this.options = options;
+    }
+
+    public getEntity(): ForecastEntity {
+        return { ...this.entity };
+    }
+
+    public onEntity(listener: (entity: ForecastEntity) => void): () => void {
+        this.listeners.add(listener);
+        return () => { this.listeners.delete(listener); };
+    }
+
+    public isBusy(): boolean {
+        return !!this.running;
+    }
+
+    /** Computes the forecast (once at a time: a second call joins the first). */
+    public run(): Promise<ForecastEntity> {
+        if (!this.running) {
+            this.running = this.compute().finally(() => { this.running = null; });
+        }
+        return this.running;
+    }
+
+    public dispose(): void {
+        this.disposed = true;
+        this.abort?.abort();
+        this.listeners.clear();
+    }
+
+    private setEntity(patch: Partial<ForecastEntity>): ForecastEntity {
+        this.entity = { ...this.entity, ...patch };
+        if (!this.disposed) {
+            for (const listener of this.listeners) { listener(this.getEntity()); }
+        }
+        return this.getEntity();
+    }
+
+    private async compute(): Promise<ForecastEntity> {
+        this.abort = new AbortController();
+        const signal = this.abort.signal;
+        this.setEntity({ status: 'loading', message: 'Reading the Git history...' });
+        try {
+            const dataset = await this.buildDataset(signal);
+            if (this.disposed) { return this.getEntity(); }
+            this.revision += 1;
+            dataset.revision = this.revision;
+            const folder = path.join(this.options.staticRoot, FORECAST_FOLDER);
+            await fs.promises.mkdir(folder, { recursive: true });
+            const name = `forecast-${this.revision}.json`;
+            await fs.promises.writeFile(path.join(folder, name), JSON.stringify(dataset));
+            // A stable name too, for agents and exports reading the folder.
+            await fs.promises.writeFile(path.join(folder, 'forecast.json'), JSON.stringify(dataset));
+            return this.setEntity({
+                status: 'ready',
+                revision: this.revision,
+                datasetUrl: `/${FORECAST_FOLDER}/${name}`,
+                message: dataset.status === 'ready' ? undefined : dataset.message,
+            });
+        } catch (error) {
+            return this.setEntity({ status: 'error', datasetUrl: null, message: error instanceof Error ? error.message : String(error) });
+        } finally {
+            this.abort = null;
+        }
+    }
+
+    private async gitLines(cwd: string, args: string[], signal: AbortSignal): Promise<string[]> {
+        const lines: string[] = [];
+        await (this.options.git ?? SYSTEM_GIT).lines(cwd, args, (line) => { lines.push(line); }, signal);
+        return lines;
+    }
+
+    private async repositoryRoot(root: string, signal: AbortSignal): Promise<string> {
+        try {
+            return path.resolve((await this.gitLines(root, ['rev-parse', '--show-toplevel'], signal))[0] ?? '');
+        } catch {
+            throw new Error(FORECAST_NO_GIT_MESSAGE);
+        }
+    }
+
+    /** Reads the history and the working tree, then builds the dataset. */
+    public async buildDataset(signal?: AbortSignal): Promise<ForecastDataset> {
+        const root = path.resolve(this.options.root);
+        const git = this.options.git ?? SYSTEM_GIT;
+        const abortSignal = signal ?? new AbortController().signal;
+        const repositoryRoot = await this.repositoryRoot(root, abortSignal);
+        const scopePrefix = path.relative(repositoryRoot, root).replace(/\\/g, '/');
+        const head = (await this.gitLines(root, ['rev-parse', 'HEAD'], abortSignal).catch(() => []))[0] ?? null;
+        const parser = new ForecastLogParser();
+        await git.lines(repositoryRoot, forecastGitArgs(FORECAST_MAX_COMMITS), (line) => parser.push(line), abortSignal);
+        const commits: ForecastCommit[] = parser.finish();
+        const tracked = new Set(await this.gitLines(repositoryRoot, ['-c', 'core.quotePath=false', 'ls-files'], abortSignal));
+        const metrics = readMetrics(this.options.staticRoot, root);
+        const lineCounts = lineCountsFor(tracked, scopePrefix ? `${scopePrefix}/` : '', metrics, repositoryRoot);
+        return buildForecastDataset({
+            commits,
+            rootName: path.basename(root),
+            scopePrefix,
+            trackedFiles: tracked,
+            metrics,
+            lineCounts,
+            head,
+            now: (this.options.now ?? Date.now)(),
+        });
+    }
+}

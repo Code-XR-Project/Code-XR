@@ -90,6 +90,12 @@
       trim: 'color: #34d399; metalness: 0.3; roughness: 0.4',
       base: 'color: #064e3b; metalness: 0.26; roughness: 0.64'
     },
+    // Code forecast: a night-slate top so the risk colours and the weather carry the scene; sky-blue trim.
+    forecast: {
+      top: 'color: #1b2433; metalness: 0.12; roughness: 0.78',
+      trim: 'color: #7dd3fc; metalness: 0.3; roughness: 0.4',
+      base: 'color: #1e3a5f; metalness: 0.26; roughness: 0.64'
+    },
     'project-evolution': {
       top: 'color: #f59e0b; metalness: 0.14; roughness: 0.72',
       trim: 'color: #fde68a; metalness: 0.28; roughness: 0.42',
@@ -228,7 +234,7 @@
     }
 
     var profileId = String(profileOrMode || 'default');
-    if (profileId === 'single' || profileId === 'dependency-graph' || profileId === 'project-evolution' || profileId === 'agent-flow' || profileId === 'drill-down') {
+    if (profileId === 'single' || profileId === 'dependency-graph' || profileId === 'project-evolution' || profileId === 'agent-flow' || profileId === 'drill-down' || profileId === 'forecast') {
       return createContainmentProfile(profileId, FULL_TABLE_ZONE);
     }
 
