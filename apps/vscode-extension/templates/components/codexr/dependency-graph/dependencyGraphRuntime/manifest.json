@@ -5,6 +5,7 @@
     "edgeEncoding.js",
     "datasetProjection.js",
     "scalesAndControls.js",
+    "architectureSmells.js",
     "componentCore.js",
     "edgesAndHighlights.js",
     "flowAndAxes.js",

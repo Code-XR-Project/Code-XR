@@ -438,6 +438,9 @@
     resetView: resetView,
     openDirectory: openDirectory,
     openFile: openFile,
+    setSmellsEnabled: setSmellsEnabled,
+    focusSmell: focusSmell,
+    getSmellsState: function () { return Object.assign({ report: currentSmellReport() }, smellState); },
     getState: function () { return state; },
     __testing: {
       computeNiceScale: computeNiceScale,
@@ -467,7 +470,11 @@
       state: state,
       normalizeRelativePath: normalizeRelativePath,
       symbolVisual: symbolVisual,
-      selectDependencyMode: selectDependencyMode
+      selectDependencyMode: selectDependencyMode,
+      smellProjector: smellProjector,
+      projectSmells: projectSmells,
+      commonDirectory: commonDirectory,
+      smellPrimaryNode: smellPrimaryNode
     },
     destroy: function () {
       state.disposables.forEach(function (dispose) { dispose?.(); });
