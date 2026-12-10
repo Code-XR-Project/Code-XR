@@ -11,7 +11,7 @@
 (function registerCodeXRVoiceRuntime(root) {
   'use strict';
 
-  var MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow'];
+  var MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast'];
   var OVERLAYS = ['legends', 'trail', 'heat', 'blast', 'rings', 'seeThrough'];
 
   // ---- Normalisation ------------------------------------------------------
@@ -78,6 +78,10 @@
     'agent-flow': {
       en: '(?:the )?agents?(?: ?flow| city| view| session| replay)?',
       es: '(?:el )?flujo de(?:l| los)? agentes?|(?:los )?agentes|(?:la )?ciudad de(?: los)? agentes'
+    },
+    'forecast': {
+      en: '(?:the )?(?:code )?(?:forecast|weather|prediction|predictions)(?: view| map)?|(?:the )?risk(?: map| forecast)?',
+      es: '(?:el )?pronostico(?: del codigo)?|(?:el )?tiempo del codigo|(?:la |las )?predicci(?:on|ones)|(?:el )?mapa de riesgo|(?:el )?riesgo'
     }
   };
 
@@ -259,12 +263,12 @@
   // targets of the whole-phrase pass.
   var CANONICAL = [
     ['show dependency graph', 'en'], ['dependency graph', 'en'], ['classic analysis', 'en'], ['normal analysis', 'en'],
-    ['historical comparison', 'en'], ['project evolution', 'en'], ['agent flow', 'en'],
+    ['historical comparison', 'en'], ['project evolution', 'en'], ['agent flow', 'en'], ['code forecast', 'en'],
     ['play', 'en'], ['pause', 'en'], ['faster', 'en'], ['slower', 'en'], ['real time', 'en'], ['jump to start', 'en'],
     ['jump to end', 'en'], ['next frame', 'en'], ['previous frame', 'en'], ['reset view', 'en'], ['hide labels', 'en'],
     ['show labels', 'en'], ['what can i say', 'en'], ['help', 'en'], ['show heat map', 'en'], ['hide trail', 'en'],
     ['muestra el grafo de dependencias', 'es'], ['grafo de dependencias', 'es'], ['analisis clasico', 'es'],
-    ['comparacion historica', 'es'], ['evolucion del proyecto', 'es'], ['flujo de agentes', 'es'], ['reproduce', 'es'],
+    ['comparacion historica', 'es'], ['evolucion del proyecto', 'es'], ['flujo de agentes', 'es'], ['pronostico', 'es'], ['reproduce', 'es'],
     ['pausa', 'es'], ['mas rapido', 'es'], ['mas lento', 'es'], ['tiempo real', 'es'], ['al principio', 'es'], ['al final', 'es'],
     ['siguiente', 'es'], ['anterior', 'es'], ['restablece la vista', 'es'], ['oculta las etiquetas', 'es'],
     ['muestra las etiquetas', 'es'], ['que puedo decir', 'es'], ['ayuda', 'es']
@@ -367,7 +371,7 @@
 
   /** Example phrases for the help overlay, per intent, in both languages. */
   var HELP_SECTIONS = [
-    { title: { en: 'Switch analysis', es: 'Cambiar de análisis' }, en: ['show dependency graph', 'classic analysis', 'historical comparison', 'project evolution', 'agent flow'], es: ['muestra el grafo de dependencias', 'análisis clásico', 'comparación histórica', 'evolución del proyecto', 'flujo de agentes'] },
+    { title: { en: 'Switch analysis', es: 'Cambiar de análisis' }, en: ['show dependency graph', 'classic analysis', 'historical comparison', 'project evolution', 'agent flow', 'code forecast'], es: ['muestra el grafo de dependencias', 'análisis clásico', 'comparación histórica', 'evolución del proyecto', 'flujo de agentes', 'pronóstico'] },
     { title: { en: 'Playback', es: 'Reproducción' }, en: ['play', 'pause', 'faster', 'slower', 'speed two', 'real time', 'jump to start', 'jump to end', 'next'], es: ['reproduce', 'pausa', 'más rápido', 'más lento', 'velocidad dos', 'tiempo real', 'al principio', 'al final', 'siguiente'] },
     { title: { en: 'Find things', es: 'Encontrar' }, en: ['focus on parser', 'fly to analysis mode runtime', 'find the src folder'], es: ['enfoca parser', 'vuela a analysis mode runtime', 'busca la carpeta src'] },
     { title: { en: 'View', es: 'Vista' }, en: ['reset view', 'hide labels', 'show heat map', 'hide trail'], es: ['restablece la vista', 'oculta las etiquetas', 'muestra el mapa de calor', 'quita la estela'] },
