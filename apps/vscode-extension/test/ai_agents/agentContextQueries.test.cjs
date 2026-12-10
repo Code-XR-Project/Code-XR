@@ -37,7 +37,7 @@ test('every query has a unique snake_case name, a description and a flat string/
     const names = ANALYSIS_QUERIES.map((query) => query.name);
     assert.equal(new Set(names).size, names.length);
     for (const name of ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status',
-        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge']) {
+        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge', 'get_project_briefing']) {
         assert.ok(names.includes(name), `missing ${name}`);
     }
     for (const query of ANALYSIS_QUERIES) {
