@@ -269,6 +269,11 @@
       if (!file) { return false; }
       out.x = file.x; out.z = file.z;
       out.y = (c.baseY[subject.index] || 0) + Math.max(c.heights[subject.index] || 0, c.heightAnims[subject.index]?.to || 0, CITY.minHeight);
+      // Its floors pulled out above the city (floorAccordion.js): frame the middle of the stack.
+      var open = v.accordion;
+      if (open && open.file === subject.index && open.layout && open.t > 0.05) {
+        out.y = Math.max(out.y, ((c.baseY[subject.index] || 0) + open.layout.top) * 0.5);
+      }
       return true;
     }
     if (subject.type === 'planet') {
