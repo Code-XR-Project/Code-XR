@@ -37,6 +37,7 @@ The Code-XR IDE now runs on Tauri 2 (a Rust core and one Node sidecar) instead o
 | 3.2 | #482 | Open a Claude Code chat and ask something small about the project. | The agent answers and edits as before; the same session is visible from Claude Code. |
 | 3.3 | #484 | Install an extension from a `.vsix` (Extensions view) that has a webview, for example the Code-XR extension. | It installs, activates and its panel shows. |
 | 3.4 | #489 | Leave the IDE open and idle for a few minutes with a terminal open. | No fan or CPU activity from it (Task Manager: a few % at most). |
+| 3.5 | #631 | In a Git project with some history, open the Code-XR view, pick **Code forecast** in the scene's Analysis list; then Dependency graph (turn on Smells in its panel), then Project evolution; in the scene press `/` and type `show the code forecast`. | The forecast city with its weather and panel appears; the smells overlay marks cycles and hubs; the evolution timeline shows anomaly markers; the typed box (no microphone in the IDE's webview) switches back to the forecast. See `docs/ide/night-features-parity.md`. |
 
 ## 4. Close
 
