@@ -41,11 +41,15 @@
     if (!isEvolutionViewCurrent(viewGeneration)) {
       return;
     }
+    if (frameIndex !== state.appliedFrameIndex) {
+      clearAnomalyHighlight();
+    }
     void applyBridgeFrameToChart(frames[state.frameIndex], payload.frameUrl || payload.bridgeUrl, viewGeneration).then(function (applied) {
       if (!applied || !isEvolutionViewCurrent(viewGeneration)) {
         return;
       }
       render();
+      refreshAnomalyHighlight();
       updatePlaybackOverlay(frames[state.frameIndex], frames.length, state.playing);
     });
   }

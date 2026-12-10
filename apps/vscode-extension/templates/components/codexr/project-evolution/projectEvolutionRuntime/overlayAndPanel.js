@@ -25,7 +25,7 @@
     refs.overlayTitle = text('', '0 0.3 0.02', 5.8, '#fde68a');
     refs.overlayDetail = smallText('', '-2.7 0.02 0.02', 5.4, '#e0f2fe', 'left', 52);
     // The frame's strongest anomaly, in its kind's colour (#622).
-    refs.overlayAnomaly = smallText('', '-2.7 -0.28 0.02', 5.4, '#fdba74', 'left', 52);
+    refs.overlayAnomaly = smallText('', '-2.7 -0.28 0.02', 5.4, '#fdba74', 'left', 64);
     overlay.appendChild(refs.overlayTitle);
     overlay.appendChild(refs.overlayDetail);
     overlay.appendChild(refs.overlayAnomaly);
@@ -50,7 +50,7 @@
     refs.overlayDetail?.setAttribute('value', compact(parts.label + (parts.subject ? ' - ' + parts.subject : ''), 86));
     var anomaly = anomaliesAtFrame(state.frameIndex)[0];
     refs.overlayAnomaly?.setAttribute('value', anomaly
-      ? compact('Anomaly - ' + anomalyStyle(anomaly.kind).label + ': ' + anomaly.explanation, 86)
+      ? compact(anomalyStyle(anomaly.kind).label + ': ' + anomaly.explanation, 64)
       : '');
     refs.overlayAnomaly?.setAttribute('color', anomaly ? anomalyStyle(anomaly.kind).color : '#fdba74');
   }
