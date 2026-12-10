@@ -68,7 +68,7 @@ test('tools/list offers every query as a read-only tool with its JSON Schema', a
     const { client } = await initialized({ root: '/work/shop', analysisDir: FIXTURE });
     const { result } = await client.request('tools/list');
     const names = result.tools.map((tool) => tool.name);
-    for (const name of ['get_file_risk', 'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
+    for (const name of ['get_file_risk', 'get_knowledge', 'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
         assert.ok(names.includes(name), name);
     }
     const risk = result.tools.find((tool) => tool.name === 'get_file_risk');
