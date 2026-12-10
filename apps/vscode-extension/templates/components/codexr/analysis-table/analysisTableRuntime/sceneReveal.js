@@ -79,8 +79,9 @@
     var center = box.getCenter(new THREE.Vector3());
     var size = box.getSize(new THREE.Vector3());
     var span = Math.min(Math.max(Math.max(size.x, size.z), 0.25), 3);
-    revealState.bounds = { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y, maxZ: box.max.z };
     var lift = Math.min(Math.max(span * 0.6, 0.35), 1.5);
+    // What a fly-to frames (#635): the element and the cone hanging over it.
+    revealState.bounds = { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y + lift, maxZ: box.max.z };
     clearRevealMarker();
     var marker = doc.createElement('a-entity');
     marker.id = REVEAL_MARKER_ID;
