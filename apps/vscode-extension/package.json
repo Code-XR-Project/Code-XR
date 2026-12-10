@@ -395,6 +395,19 @@
         "title": "Code-XR: Suggest Next Prompts"
       },
       {
+        "command": "codeXR.agents.askAboutFileRisk",
+        "title": "Code-XR: Ask Agent About This File's Risk"
+      },
+      {
+        "command": "codeXR.editor.riskLens.show",
+        "title": "Code-XR: Show the Risk of This File"
+      },
+      {
+        "command": "codeXR.editor.riskLens.showInXR",
+        "title": "Code-XR: Show This File in the XR Code Forecast",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
         "command": "codeXR.analysis.analyzeProjectXRDeep",
         "title": "Code-XR: Analyze Project (XR Deep)",
         "icon": "$(layers-dot)",
@@ -539,6 +552,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "After an analysis, show each function's complexity, lines of code and parameters above it (CodeLens), and mark the functions the scene draws as high or critical complexity beside the code."
+        },
+        "codeXR.editor.riskLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "While an XR analysis of a folder is open, show the risk of each of its files on line 1 (CodeLens): the Code Forecast weather and probability, dependency cycles and hubs, unusual history. It is the briefing AI agents get from the Code-XR MCP tool `get_file_risk`; click it for the reasons, the precautions, *Show in XR* and *Ask agent*. Also hidden while `#codeXR.problems.metrics.showInEditor#` is off."
         }
       }
     },

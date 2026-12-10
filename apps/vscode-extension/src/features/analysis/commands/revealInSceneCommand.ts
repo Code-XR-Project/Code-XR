@@ -5,7 +5,7 @@
  * asks every running scene whose analysed folder holds the file to mark it.
  */
 import * as vscode from 'vscode';
-import { revealInScene } from '../../../core/server/analysis/sceneReveal';
+import { revealInScene, revealOptionsOf } from '../../../core/server/analysis/sceneReveal';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 
@@ -31,9 +31,10 @@ export function getRevealInSceneRegistrations(context: vscode.ExtensionContext):
         id: REVEAL_IN_SCENE_COMMAND,
         module: 'ANALYSIS',
         description: 'Mark a file in the running XR scenes',
-        handler: async (resource?: unknown) => {
+        // #637: the risk lens passes `{ mode: 'forecast' }` to show the file in the Code Forecast.
+        handler: async (resource?: unknown, options?: unknown) => {
             const file = targetPath(resource);
-            if (!file || revealInScene(file) === 0) {
+            if (!file || revealInScene(file, undefined, revealOptionsOf(options)) === 0) {
                 void vscode.window.showInformationMessage(NO_SCENE_MESSAGE);
             }
         },
