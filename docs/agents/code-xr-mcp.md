@@ -142,29 +142,35 @@ SDK 1.32, the IDE's) driving `dist/codexr-mcp.js` over stdio: connect,
 
 ## The IDE (branch `ide`)
 
-The IDE's `apps/ide/src/codexrMcp` server and its built-in agent's analysis
-tools use the same queries:
+Since #641 the IDE has no query code of its own; its MCP server and its
+built-in agent read the same core as the extension:
 
-- `apps/ide/src/main/agents/tools/analysisQueries.ts` → re-export or import
-  from `@codexr/core/agent-context/analysisQueries` (`ANALYSIS_QUERIES`,
-  `AnalysisQuery`, `QuerySources`, `analysisStatusReport`) and
-  `@codexr/core/agent-context/analysisFiles` (`NO_ANALYSIS`, `normalize`).
-  The `run(args, root, sources)` contract is unchanged; `QueryParameter` adds
-  an optional `enum` and the schema an optional `required`.
-- `apps/ide/src/main/agents/tools/analysisState.ts` →
-  `@codexr/core/agent-context/analysisState` (same file format; `targetRoot`
-  is optional and the IDE may keep omitting it: the analysed folder is then
-  derived from `data.json`).
-- `apps/ide/src/codexrMcp/server.ts`: either keep the SDK `McpServer` and
-  register `ANALYSIS_QUERIES` (its `inputShape` must map `enum` to
-  `z.enum(...)` and honour `required`), or replace it with
-  `createCodexrMcpServer` from `@codexr/core/agent-context/codexrMcpServer`,
-  which also maps project-relative paths. `index.ts` can then use
-  `createStdioTransport` from `@codexr/core/agent-context/mcpStdioTransport`
-  (or keep the SDK's `StdioServerTransport`: both accept the same server
-  through `connect`, as long as the IDE keeps one of the two).
-- The built-in agent's `analysisTools.ts` gets the four new tools for free
-  from `ANALYSIS_QUERIES`.
+- `apps/ide/src/main/agents/tools/analysisQueries.ts` only re-exports
+  `@codexr/core/agent-context/analysisQueries`, `.../analysisFiles` and
+  `.../metricReports`; `analysisState.ts` re-exports
+  `@codexr/core/agent-context/analysisState` (the IDE keeps omitting
+  `targetRoot`: the analysed folder comes from `data.json`).
+- `apps/ide/src/codexrMcp/server.ts` re-exports `createCodexrMcpServer` (the
+  dependency-free server, which maps project-relative paths and the schemas'
+  `enum`/`required`), and `index.ts` connects it to `createStdioTransport`.
+  The MCP SDK is no longer used by the server; the IDE's test still uses the
+  SDK's client and `InMemoryTransport` against it, as an interoperability
+  proof (`apps/ide/test/codexrMcp.test.ts`).
+- The built-in agent's tools come from `ANALYSIS_QUERIES`, so it offers
+  `get_file_risk`, `get_forecast`, `get_architecture_smells` and
+  `get_evolution_anomalies` too (`READ_TOOLS` in `agentProfiles.ts`).
+  Profiles saved before #641 list the six older tools explicitly; on first
+  read they are given the four new ones once (`withNewAnalysisTools`, the
+  offered set is remembered under `agents.profiles.analysisTools`, so a tool
+  the person later removes is not added back).
+- The risk lens in Monaco is described in `docs/editor/risk-lens.md`
+  ("The IDE").
+
+Acceptance: `acceptance/scenarios/ide/ideAgentContext.scenario.mjs`
+(`ide-agent-context`) starts `out/codexrMcp/index.cjs` with the command the
+IDE hands every chat, on the IDE's own analysis folder of a long-history
+project, and checks the tools list and the answers of the four new tools;
+then it drives the lens in the real IDE window.
 
 ## Manual test guide
 

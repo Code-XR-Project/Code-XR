@@ -171,6 +171,7 @@ The skill `.claude/skills/acceptance/SKILL.md` has the same steps.
 - No real headset: WebXR, controllers, hand tracking and comfort stay for a person.
 - No accounts: real Claude Code / Codex sign-in, claude.ai sharing, Marketplace, Cloudflare tunnels.
 - In the IDE layer the scene pane is a native child webview that Xvfb captures black; the scenario opens the same scene from the IDE's server in Chromium instead (`ide-open-project-scene`). Where the engine matters (no speech recognition in WebKitGTK), `ide-night-features` opens the scene in WebKitGTK's MiniBrowser through WebKitWebDriver (`CODEXR_ACCEPTANCE_MINIBROWSER` overrides its path).
+- The Code-XR MCP server is checked as an agent sees it: `acceptance/lib/mcpClient.mjs` (`McpStdioClient`) starts `apps/ide/out/codexrMcp/index.cjs` with the command the IDE hands every chat (`--root`, `--analysis`, `--state` from `<profile>/agent-sessions/mcp-state/`) and lists and calls its tools over stdio (`ide-agent-context`, #641). That scenario also drives Monaco's risk lens in the IDE window itself: the editor is part of the main webview, which the screen capture shows.
 - Windows/macOS specifics (WebView2, installers, SmartScreen, single-instance on Windows) are not covered; the IDE layer is Linux only.
 - Animations are checked at their settled state per step (`settleView`), not frame by frame.
 
