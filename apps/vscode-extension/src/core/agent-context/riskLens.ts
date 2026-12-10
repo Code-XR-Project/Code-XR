@@ -30,7 +30,7 @@ export function fileRiskOrNull(sources: RiskSources, relativePath: string): File
     }
 }
 
-const WEATHER_ICONS: Readonly<Record<string, string>> = { storm: '$(zap)', rain: '$(sync)', cloud: '$(cloud)', clear: '$(pass)' };
+const WEATHER_ICONS: Readonly<Record<string, string>> = { storm: '$(zap)', rain: '$(sync)', cloud: '$(cloud)' };
 const LEVEL_ICONS: Readonly<Record<string, string>> = { HIGH: '$(warning)', MEDIUM: '$(info)', LOW: '$(pass)' };
 const LEVEL_WORDS: Readonly<Record<string, string>> = { HIGH: 'High risk', MEDIUM: 'Medium risk', LOW: 'Low risk' };
 
@@ -69,9 +69,10 @@ export function weatherText(risk: FileRiskAssessment): string {
     return `${capitalize(forecast.weather)}: ${changeLed ? `${percent(forecast.pChange)} change` : `${percent(forecast.pFix)} bug-fix`}`;
 }
 
-/** The lens icon: the forecast weather when there is one, else the level. */
+/** The lens icon: the forecast weather when it warns (storm, rain, cloud), else the level (a clear sky over a cycle is no "pass"). */
 export function lensIcon(risk: FileRiskAssessment): string {
-    return (risk.forecast && WEATHER_ICONS[risk.forecast.weather]) || LEVEL_ICONS[risk.level];
+    const weather = risk.forecast?.weather;
+    return weather && weather !== 'clear' ? WEATHER_ICONS[weather] : LEVEL_ICONS[risk.level];
 }
 
 /** The non-forecast findings that make the title, at most three, heaviest first, one word each. */
@@ -99,7 +100,8 @@ export function riskLensTooltip(risk: FileRiskAssessment): string {
 /** A finding's short label for a list: "Code Forecast storm", "In a dependency cycle (high)". */
 export function findingLabel(finding: RiskFinding): string {
     if (finding.kind === 'forecast') {
-        return `${FINDING_ICONS.forecast} ${finding.why.split(':')[0]}`;
+        const weather = /^Code Forecast (\w+)/.exec(finding.why)?.[1] ?? '';
+        return `${WEATHER_ICONS[weather] ?? FINDING_ICONS.forecast} ${finding.why.split(':')[0]}`;
     }
     return `${FINDING_ICONS[finding.kind]} ${capitalize(FINDING_LABELS[finding.kind])}`;
 }

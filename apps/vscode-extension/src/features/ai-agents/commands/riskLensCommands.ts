@@ -49,6 +49,12 @@ async function riskOf(value: unknown): Promise<FileRisk | null> {
 
 const separator = (label: string): RiskPickItem => ({ label, kind: vscode.QuickPickItemKind.Separator });
 
+/** A precaution: its first clause as the label, the whole text below it when there is more. */
+function adviceItem(text: string): RiskPickItem {
+    const head = text.split(/[:;]/)[0].trim();
+    return { label: `$(lightbulb) ${head}`, ...(head.replace(/\.$/, '') !== text.replace(/\.$/, '') ? { detail: text } : {}), action: 'briefing' };
+}
+
 /** The quick pick of a file's risk: reasons, precautions, then the actions. */
 export function riskPickItems(found: FileRisk): RiskPickItem[] {
     const { risk } = found;
@@ -56,7 +62,7 @@ export function riskPickItems(found: FileRisk): RiskPickItem[] {
         ? [separator('Be careful because'), ...risk.findings.map((finding) => ({ label: findingLabel(finding), detail: finding.why, action: 'briefing' as const }))]
         : [{ label: '$(pass) Nothing in the analysis flags this file', detail: 'No forecast storm, smell, complexity outlier or unusual history.', action: 'briefing' }];
     const advice: RiskPickItem[] = risk.advice.length > 0
-        ? [separator('Before editing'), ...risk.advice.map((text) => ({ label: `$(lightbulb) ${text.split(/[:;]/)[0]}`, detail: text, action: 'briefing' as const }))]
+        ? [separator('Before editing'), ...risk.advice.map(adviceItem)]
         : [];
     return [
         ...reasons,

@@ -60,6 +60,7 @@ test('#637 without a forecast the lens says so and falls back to the level icon'
     assert.match(lens.riskBriefingMarkdown(risk), /Not available yet: forecast \(open the Forecast mode once\)/);
     const medium = await riskOf('core/pricing.ts', { forecast: null, movie: null });
     assert.equal(lens.lensIcon(medium), '$(info)');
+    assert.equal(lens.lensIcon({ forecast: { weather: 'clear' }, level: 'MEDIUM' }), '$(info)', 'a clear sky over a cycle is no "pass"');
     assert.equal(lens.riskLensTitle(await riskOf('util/log.ts', { forecast: null, graph: null, movie: null })), '$(pass) Low risk · no forecast yet · details');
 });
 
@@ -77,7 +78,7 @@ test('#637 tooltip, Markdown briefing and the agent prompt carry the reasons and
     assert.match(prompt, /^I am about to edit `core\/cart\.ts`\. Code-XR rates its risk HIGH/);
     assert.ok(prompt.includes(fileRiskText(risk)), 'the prompt embeds the briefing verbatim');
     assert.match(prompt, /Do not edit files yet\./);
-    assert.equal(lens.findingLabel(risk.findings[0]), '$(cloud) Code Forecast storm');
+    assert.equal(lens.findingLabel(risk.findings[0]), '$(zap) Code Forecast storm');
     assert.equal(lens.findingLabel(risk.findings.find((finding) => finding.kind === 'cycle')), '$(sync) In a dependency cycle');
 });
 
@@ -235,7 +236,7 @@ test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, 
         const pick = fake.dialogs.at(-1).options;
         assert.match(pick.options.title, /^Code-XR risk of core\/cart\.ts: HIGH · Storm: 41% bug-fix$/);
         const labels = pick.items.map((item) => item.label);
-        assert.deepEqual(labels.slice(0, 2), ['Be careful because', '$(cloud) Code Forecast storm']);
+        assert.deepEqual(labels.slice(0, 2), ['Be careful because', '$(zap) Code Forecast storm']);
         assert.ok(labels.includes('Before editing'));
         assert.deepEqual(labels.slice(-4), ['Actions', '$(eye) Show in XR', '$(sparkle) Ask agent about this risk', '$(book) Open the full briefing']);
         assert.match(pick.items[1].detail, /41% chance of needing a bug fix/);
