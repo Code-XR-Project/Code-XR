@@ -58,7 +58,7 @@ function stateFileFor(storage: string, folder: vscode.WorkspaceFolder): string {
     return path.join(storage, 'agent-context', `folder-${folder.index}-${path.basename(folder.uri.fsPath).replace(/[^\w.-]/g, '_')}.json`);
 }
 
-function sessionSummaries(registry: UnifiedSessionRegistry): SessionSummary[] {
+export function sessionSummaries(registry: UnifiedSessionRegistry): SessionSummary[] {
     return registry.getAllSessions().map((session) => ({
         targetPath: session.targetPath,
         targetType: session.targetType,
