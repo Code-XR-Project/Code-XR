@@ -70,12 +70,7 @@
       }
     }
     await waitForEvolutionContainmentStable(viewGeneration);
-    if (!isEvolutionViewCurrent(viewGeneration)) {
-      return false;
-    }
-    // A new chart (or a re-mapped one) redrew the buildings: highlight again.
-    refreshAnomalyHighlight();
-    return true;
+    return isEvolutionViewCurrent(viewGeneration);
   }
 
   async function applyBridgeFrameToChart(frame, appliedBridgeUrl) {

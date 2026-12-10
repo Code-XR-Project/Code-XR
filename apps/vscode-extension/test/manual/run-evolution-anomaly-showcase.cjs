@@ -1,4 +1,5 @@
 'use strict';
+/* global window, document */
 
 /**
  * Plays a real project-evolution movie, anomalies included, in the full
@@ -161,11 +162,11 @@ async function main() {
 }
 
 // Camera poses for the shots: a fixed pose, or `frame` = put the camera in
-// front of an element so its visible bounds fill `fill` of the view height.
+// front of an element, facing it, so its visible bounds fill `fill` of the view.
 const POSES = {
     panel: { frame: '.codexr-mapping-ui-panel', fill: 0.94 },
     city: { rig: '0 3.6 -13.4', rotation: { x: -32, y: 0 } },
-    overview: { frame: '.codexr-mapping-ui-panel', fill: 0.62, shift: { x: -2.2, y: -0.6 } },
+    overview: { frame: '.codexr-mapping-ui-panel', fill: 0.8 },
     overlay: { rig: '0 3.3 -11.2', rotation: { x: -10, y: 0 } },
 };
 
@@ -199,10 +200,6 @@ async function aimAt(page, name) {
             const height = Math.max(size.y, Math.hypot(size.x, size.z) / camera.aspect);
             const distance = (height / target.fill) / (2 * Math.tan(fov / 2));
             const eye = center.clone().add(normal.clone().multiplyScalar(distance));
-            if (target.shift) {
-                const right = new THREE.Vector3(normal.z, 0, -normal.x).normalize();
-                eye.add(right.multiplyScalar(target.shift.x)).add(new THREE.Vector3(0, target.shift.y, 0));
-            }
             const head0 = head.object3D.position;
             position = `${eye.x - head0.x} ${eye.y - head0.y} ${eye.z - head0.z}`;
             const look = center.clone().sub(eye);

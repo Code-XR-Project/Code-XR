@@ -534,6 +534,7 @@
     "components/codexr/logo/codexrLogoRuntime/logoContours.js",
     "components/codexr/logo/codexrLogoRuntime/manifest.json",
     "components/codexr/pointer-policy/codexrPointerPolicyRuntime.js",
+    "components/codexr/project-evolution/projectEvolutionRuntime/anomalyMarkers.js",
     "components/codexr/project-evolution/projectEvolutionRuntime/declarativePipeline.js",
     "components/codexr/project-evolution/projectEvolutionRuntime/frameApplication.js",
     "components/codexr/project-evolution/projectEvolutionRuntime/framePlaybackEngine.js",

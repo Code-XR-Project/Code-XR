@@ -261,6 +261,8 @@
       .then(function (applied) {
         if (applied) {
           state.playbackMappingSnapshot = root.CodeXRMappingUiRuntime?.getState?.() || null;
+          // A new chart (or a re-mapped one) redrew the buildings (#622).
+          refreshAnomalyHighlight();
         }
         setMappingApplying(false);
         if (state.mappingChangeQueued) {
