@@ -84,6 +84,8 @@ const FLOORS = Object.freeze({
 const MIN_RATIO = 2;
 /** A grown file must end at least this many times its previous size. */
 const MIN_GROWTH_FACTOR = 1.5;
+/** A file is "responsible" for a burst when it carries at least this share of it. */
+const SHARE_OF_CHANGE = 0.02;
 const KIND_ORDER: EvolutionAnomalyKind[] = [
     'churn-burst',
     'complexity-spike',
@@ -146,7 +148,12 @@ export function detectEvolutionAnomalies(
     const addedCount = robustScale(transitions.map((t) => t.added.length));
     const removedCount = robustScale(transitions.map((t) => t.removed.length));
     const movedCount = robustScale(transitions.map((t) => t.moved.length));
-    const growth = robustScale(transitions.flatMap((t) => t.growth.map((g) => g.after - g.before)));
+    // The biggest single-file growth of each transition, so a file growing is
+    // measured against how much the biggest file usually grows in one frame:
+    // the same frame-level scale as the other signals, not the population of
+    // every file edit (mostly tiny, which made any real growth look extreme).
+    const largestGrowth = (t: Transition) => t.growth.reduce((most, g) => Math.max(most, g.after - g.before), 0);
+    const growth = robustScale(transitions.map(largestGrowth));
 
     const found: EvolutionAnomaly[] = [];
     const push = (t: Transition, kind: EvolutionAnomalyKind, z: number, files: string[], explanation: string) => {
@@ -165,31 +172,33 @@ export function detectEvolutionAnomalies(
     for (const t of transitions) {
         const churnZ = passes(t.churn, churn, threshold, FLOORS.churnLines);
         if (churnZ !== null) {
-            const touched = topKeys(t.churnByFile, (value) => value);
+            // Only the files that carry the burst, not every small edit that
+            // happened to land in the same frame.
+            const touched = topKeys(t.churnByFile, (value) => value)
+                .filter((key) => (t.churnByFile.get(key) || 0) >= Math.max(FLOORS.churnLines / 5, t.churn * SHARE_OF_CHANGE));
             push(t, 'churn-burst', churnZ, touched,
                 `+${formatInt(t.linesAdded)} / -${formatInt(t.linesRemoved)} LOC across ${plural(t.churnByFile.size, 'file')}${ratioText(t.churn, churn.typical, 'frame')}`);
         }
 
         const complexityZ = passes(t.complexityDelta, complexity, threshold, FLOORS.complexity);
         if (complexityZ !== null) {
-            const risers = topKeys(t.complexityByFile, (value) => value).filter((file) => (t.complexityByFile.get(file) || 0) > 0);
+            const risers = topKeys(t.complexityByFile, (value) => value)
+                .filter((file) => (t.complexityByFile.get(file) || 0) >= Math.max(1, t.complexityDelta * SHARE_OF_CHANGE));
             push(t, 'complexity-spike', complexityZ, risers,
-                `Complexity +${formatInt(t.complexityDelta)} across ${plural(risers.length, 'file')}`
-                + (risers.length ? ` (most in ${baseName(risers[0])})` : '')
+                `Complexity +${formatInt(t.complexityDelta)}, mostly in ${plural(risers.length, 'file')}`
+                + (risers.length ? ` (top: ${baseName(risers[0])})` : '')
                 + ratioText(t.complexityDelta, complexity.typical, 'rise'));
         }
 
-        const grown = t.growth
+        const growthZ = passes(largestGrowth(t), growth, threshold, FLOORS.growthLines);
+        const grown = growthZ === null ? [] : t.growth
             .map((entry) => ({ ...entry, delta: entry.after - entry.before }))
-            .map((entry) => ({ ...entry, z: zScore(entry.delta, growth) }))
-            .filter((entry) => entry.delta >= FLOORS.growthLines
-                && entry.after >= entry.before * MIN_GROWTH_FACTOR
-                && entry.z >= threshold
-                && (growth.typical <= 0 || entry.delta >= growth.typical * MIN_RATIO))
+            .filter((entry) => entry.delta >= Math.max(FLOORS.growthLines, growth.typical * MIN_RATIO)
+                && entry.after >= entry.before * MIN_GROWTH_FACTOR)
             .sort((a, b) => b.delta - a.delta || compareText(a.path, b.path));
-        if (grown.length) {
+        if (growthZ !== null && grown.length) {
             const top = grown[0];
-            push(t, 'file-growth', Math.max(...grown.map((entry) => entry.z)), grown.map((entry) => entry.path),
+            push(t, 'file-growth', growthZ, grown.map((entry) => entry.path),
                 `${baseName(top.path)} grew ${formatInt(top.before)} -> ${formatInt(top.after)} LOC (+${formatInt(top.delta)})`
                 + (grown.length > 1 ? `, and ${plural(grown.length - 1, 'more file')}` : ''));
         }
@@ -198,7 +207,7 @@ export function detectEvolutionAnomalies(
         if (addedZ !== null) {
             const added = [...t.added].sort((a, b) => (t.after.get(b)?.lines || 0) - (t.after.get(a)?.lines || 0) || compareText(a, b));
             push(t, 'file-count-jump', addedZ, added,
-                `+${plural(t.added.length, 'file')} (${formatInt(t.filesBefore)} -> ${formatInt(t.filesAfter)})${ratioText(t.added.length, addedCount.typical, 'frame')}`);
+                `+${plural(t.added.length, 'new file')} (${formatInt(t.filesBefore)} -> ${formatInt(t.filesAfter)} in total)${ratioText(t.added.length, addedCount.typical, 'frame')}`);
         }
 
         const removedZ = passes(t.removed.length, removedCount, threshold, FLOORS.fileCount);
@@ -213,7 +222,7 @@ export function detectEvolutionAnomalies(
         if (movedZ !== null) {
             const example = t.moved[0];
             push(t, 'mass-rename', movedZ, t.moved.map((move) => move.to),
-                `${plural(t.moved.length, 'file')} moved or renamed (e.g. ${tail(example.from)} -> ${tail(example.to)})`);
+                `${plural(t.moved.length, 'file')} moved or renamed (e.g. ${describeMove(example.from, example.to)})`);
         }
     }
 
@@ -423,8 +432,23 @@ function baseName(file: string): string {
     return parts[parts.length - 1] || file;
 }
 
-function tail(file: string): string {
-    return String(file).split('/').filter(Boolean).slice(-3).join('/');
+/**
+ * "code_analysis/commands/.../a.ts -> features/commands/.../a.ts": up to two
+ * folders where the paths differ, then the file name (the shared folders in
+ * between collapse to "...").
+ */
+function describeMove(from: string, to: string): string {
+    const a = String(from).split('/').filter(Boolean);
+    const b = String(to).split('/').filter(Boolean);
+    let shared = 1;
+    while (shared < a.length && shared < b.length && a[a.length - 1 - shared] === b[b.length - 1 - shared]) {
+        shared += 1;
+    }
+    const side = (parts: string[]) => {
+        const differing = parts.slice(0, parts.length - shared).slice(-2);
+        return differing.concat(shared > 1 ? ['...'] : [], parts.slice(-1)).join('/');
+    };
+    return `${side(a)} -> ${side(b)}`;
 }
 
 function compareText(a: string, b: string): number {

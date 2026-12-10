@@ -84,6 +84,61 @@ function writeFixtureFiles() {
   );
 }
 
+// #622: a second movie, written by the REAL writeEvolutionRevision so its
+// manifest carries the anomalies the host detector finds. Eight frames of a
+// steady project; frame 6 (index 5) plants a spike: one file grows by 1,800
+// lines and three large files appear.
+const ANOMALY_FRAME = 5;
+const GROWN_FILE = 'pkg3/pkg4/pkg5/pkg0/module_3.py';
+
+function loadArtifactsModule() {
+  const ts = require('typescript');
+  const previous = require.extensions['.ts'];
+  require.extensions['.ts'] = function compile(module, filename) {
+    module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+      fileName: filename,
+    }).outputText, filename);
+  };
+  try {
+    return require(path.join(projectRoot, 'src', 'core', 'history', 'projectEvolutionArtifacts.ts'));
+  } finally {
+    if (previous) { require.extensions['.ts'] = previous; } else { delete require.extensions['.ts']; }
+  }
+}
+
+async function writeAnomalyFixture() {
+  const base = generateFrame(40, 1, 4, 'pkg');
+  assert.ok(base.some((row) => row.filePath === GROWN_FILE), 'the grown file exists in the fixture');
+  const valid = [];
+  for (let index = 0; index < 8; index += 1) {
+    let rows = base.map((row, position) => {
+      const steady = position % 9 === index % 9 ? 6 : 0;
+      const grown = row.filePath === GROWN_FILE && index >= ANOMALY_FRAME ? 1800 : 0;
+      return file(row.filePath, row.functionCount + (grown ? 30 : 0), row.totalLines + (index * 2) + steady + grown, row.cyclomaticComplexityNumber + (grown ? 6 : 0));
+    });
+    if (index >= ANOMALY_FRAME) {
+      rows = rows.concat([0, 1, 2].map((n) => file(`pkg1/generated/schema_${n}.py`, 12, 900 + n * 50, 5)));
+    }
+    valid.push({
+      payload: { payload: rows, missingTarget: false, warnings: [] },
+      source: {
+        id: `a${index}`, kind: 'gitRef', refType: 'commit', refName: `a${index}`, commitSha: `anomaly${index}`,
+        label: `a${index}`, description: `2024-0${index + 1}-01 Anomaly fixture ${index + 1}`, live: false,
+        revisionType: 'commit', parentCount: 1,
+      },
+    });
+  }
+  const directory = path.join(outputRoot, 'evolution', 'revision-2');
+  const result = await loadArtifactsModule().writeEvolutionRevision(2, directory, valid, []);
+  const manifest = {
+    ...result,
+    frames: result.frames.map((frame) => ({ ...frame, url: `/output/project-evolution-harness${frame.url}` })),
+  };
+  fs.writeFileSync(path.join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  return manifest;
+}
+
 // EVO-5: each frame is loaded from its own immutable dataN.json; there is no
 // shared data.json bridge left to read back.
 function assertFrameLoaded(metrics, frameNumber, message) {
@@ -105,16 +160,17 @@ function createServer() {
     const requestUrl = new URL(request.url || '/', 'http://127.0.0.1');
     if (requestUrl.pathname === '/__project_evolution_apply_frame') {
       const frameIndex = Number(requestUrl.searchParams.get('frameIndex') || 0);
-      const sourcePath = path.join(revisionRoot, `data${frameIndex + 1}.json`);
+      const revision = Number(requestUrl.searchParams.get('revision') || 1) === 2 ? 2 : 1;
+      const sourcePath = path.join(outputRoot, 'evolution', `revision-${revision}`, `data${frameIndex + 1}.json`);
       if (!Number.isInteger(frameIndex) || frameIndex < 0 || !fs.existsSync(sourcePath)) {
         response.writeHead(400, { 'content-type': 'application/json' });
         response.end(JSON.stringify({ error: 'invalid-frame' }));
         return;
       }
       // Like ProjectEvolutionService.resolveFrame: validate, copy nothing.
-      const frameUrl = `/output/project-evolution-harness/evolution/revision-1/data${frameIndex + 1}.json`;
+      const frameUrl = `/output/project-evolution-harness/evolution/revision-${revision}/data${frameIndex + 1}.json`;
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      response.end(JSON.stringify({ revision: 1, frameIndex, frameUrl, bridgeUrl: frameUrl }));
+      response.end(JSON.stringify({ revision, frameIndex, frameUrl, bridgeUrl: frameUrl }));
       return;
     }
 
@@ -167,6 +223,7 @@ async function runPlaywrightIfAvailable(port) {
   const browser = await launchHarnessChromium(chromium);
   try {
     await runScenario(browser, port);
+    await runAnomalyScenario(browser, port);
   } finally {
     await browser.close();
   }
@@ -519,6 +576,74 @@ async function runScenario(browser, port) {
   fs.writeFileSync(path.join(outputRoot, 'browser-console.log'), `${logs.join('\n')}\n`, 'utf8');
   fs.writeFileSync(path.join(outputRoot, 'final-metrics.json'), `${JSON.stringify(metrics, null, 2)}\n`, 'utf8');
   console.log(`[project-evolution-harness] screenshots: ${screenshotRoot}`);
+}
+
+// #622: the markers' data path end to end — host detection in the manifest,
+// jumps between anomaly frames, and the highlight on the responsible
+// buildings, which must appear on the anomaly frame and nowhere else.
+async function runAnomalyScenario(browser, port) {
+  const manifest = await writeAnomalyFixture();
+  const kinds = manifest.anomalies.map((anomaly) => anomaly.kind);
+  assert.ok(manifest.anomalies.length > 0 && manifest.anomalies.every((anomaly) => anomaly.frameIndex === ANOMALY_FRAME),
+    `the planted spike is the only anomaly: ${JSON.stringify(manifest.anomalies)}`);
+  assert.ok(kinds.includes('file-growth') && kinds.includes('file-count-jump'), `planted kinds found: ${kinds.join(', ')}`);
+
+  const page = await browser.newPage({ viewport: { width: 1440, height: 920 } });
+  const manifestUrl = '/output/project-evolution-harness/evolution/revision-2/manifest.json';
+  await page.goto(`http://127.0.0.1:${port}/test/manual/project-evolution-playback-harness.html?manifest=${encodeURIComponent(manifestUrl)}&bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => {
+    const state = window.CodeXRProjectEvolutionRuntime?.getState?.();
+    return state?.result?.revision === 2 && state.appliedFrameIndex === 0;
+  }, null, { timeout: 20000 });
+  await page.waitForTimeout(1500);
+  const anomalyState = () => page.evaluate(() => {
+    const chart = document.getElementById('codexrProjectEvolutionChart');
+    let beacons = 0;
+    let outlines = 0;
+    chart?.object3D?.traverse((node) => {
+      if (node.name === 'codexr-anomaly-beacon') { beacons += 1; }
+      if (node.name === 'codexr-anomaly-outline') { outlines += 1; }
+    });
+    const runtime = window.CodeXRProjectEvolutionRuntime;
+    return { ...runtime.getAnomalyState(), beacons, outlines, frameIndex: runtime.getState().frameIndex, status: runtime.getState().status };
+  });
+  const waitForApplied = (frameIndex) => page.waitForFunction((index) => {
+    const state = window.CodeXRProjectEvolutionRuntime.getState();
+    return state.frameIndex === index && state.appliedFrameIndex === index;
+  }, frameIndex, { timeout: 20000 });
+
+  let state = await anomalyState();
+  assert.equal(state.count, manifest.anomalies.length);
+  assert.deepEqual(state.frames, [ANOMALY_FRAME]);
+  assert.deepEqual(state.highlightedFiles, [], 'frame 1 has no anomaly, so nothing is highlighted');
+  assert.equal(state.beacons, 0);
+
+  assert.equal(await page.evaluate(() => window.CodeXRProjectEvolutionRuntime.nextAnomaly()), true);
+  await waitForApplied(ANOMALY_FRAME);
+  await page.waitForTimeout(800);
+  state = await anomalyState();
+  assert.ok(state.atFrame.includes('file-growth'));
+  assert.ok(state.highlightedFiles.includes(GROWN_FILE), `the grown file is highlighted: ${state.highlightedFiles.join(', ')}`);
+  assert.ok(state.highlightedFiles.some((name) => name.startsWith('pkg1/generated/')), 'the new files are highlighted');
+  assert.equal(state.beacons, state.highlightedFiles.length, 'one beacon per highlighted building');
+  assert.equal(state.outlines, state.highlightedFiles.length, 'one outline per highlighted building');
+  await page.screenshot({ path: path.join(screenshotRoot, 'anomaly-frame.png') });
+
+  assert.equal(await page.evaluate(() => window.CodeXRProjectEvolutionRuntime.nextAnomaly()), false);
+  assert.match((await anomalyState()).status, /No later anomaly/);
+
+  await page.evaluate(() => window.CodeXRProjectEvolutionRuntime.seek(7));
+  await waitForApplied(7);
+  state = await anomalyState();
+  assert.deepEqual(state.highlightedFiles, [], 'leaving the anomaly frame removes the highlight');
+  assert.equal(state.beacons + state.outlines, 0);
+
+  assert.equal(await page.evaluate(() => window.CodeXRProjectEvolutionRuntime.previousAnomaly()), true);
+  await waitForApplied(ANOMALY_FRAME);
+  await page.waitForTimeout(800);
+  state = await anomalyState();
+  assert.ok(state.highlightedFiles.includes(GROWN_FILE), 'jumping back restores the highlight');
+  await page.close();
 }
 
 async function main() {

@@ -52,9 +52,20 @@
       .sort(function (a, b) { return a - b; });
   }
 
+  // The strongest anomaly of each frame, strongest frames first: the list
+  // is for jumping, so one row per frame (a big refactor trips several
+  // signals at once and would otherwise fill the list with one commit).
   function topAnomalies(limit) {
-    return getAnomalies()
-      .slice()
+    var byFrame = {};
+    getAnomalies().forEach(function (anomaly) {
+      var key = String(anomaly.frameIndex);
+      var best = byFrame[key];
+      if (!best || (Number(anomaly.severity) || 0) > (Number(best.severity) || 0)) {
+        byFrame[key] = anomaly;
+      }
+    });
+    return Object.keys(byFrame)
+      .map(function (key) { return byFrame[key]; })
       .sort(function (a, b) {
         return (Number(b.severity) || 0) - (Number(a.severity) || 0)
           || Number(a.frameIndex) - Number(b.frameIndex);
@@ -64,7 +75,9 @@
 
   function describeAnomaly(anomaly, limit) {
     if (!anomaly) { return ''; }
+    var others = anomaliesAtFrame(anomaly.frameIndex).length - 1;
     return compact('F' + (Number(anomaly.frameIndex) + 1) + '  ' + anomalyStyle(anomaly.kind).label
+      + (others > 0 ? ' (+' + others + ' more)' : '')
       + ': ' + String(anomaly.explanation || ''), limit || 70);
   }
 
@@ -151,7 +164,7 @@
   function buildAnomalySection() {
     var sectionRoot = entity('a-entity', { position: '0 0 0.02', visible: 'false' });
     var top = PANEL_LAYOUT.anomalyHeaderHeight / 2;
-    refs.anomalyHeader = smallText('Anomalies', (PANEL_LAYOUT.left + 0.15 - PANEL_LAYOUT.centerX) + ' ' + (-top) + ' 0.01', 2.6, '#fdba74', 'left', 26);
+    refs.anomalyHeader = smallText('Anomalies', (PANEL_LAYOUT.left + 0.15 - PANEL_LAYOUT.centerX) + ' ' + (-top) + ' 0.01', 2.7, '#fdba74', 'left', 38);
     sectionRoot.appendChild(refs.anomalyHeader);
     refs.anomalyNav = entity('a-entity', { position: '1.45 ' + (-top) + ' 0.01' });
     refs.anomalyNav.appendChild(button('< Anomaly', '-0.62 0 0', 1.16, previousAnomaly, '#7c2d12', { height: 0.3, textWidth: 1.5, wrapCount: 14 }));
@@ -195,7 +208,7 @@
   }
 
   function anomalySectionHeight() {
-    var rows = Math.min(ANOMALY_LIST_ROWS, getAnomalies().length);
+    var rows = topAnomalies(ANOMALY_LIST_ROWS).length;
     return PANEL_LAYOUT.anomalyHeaderHeight + (rows ? PANEL_LAYOUT.gap + (rows * PANEL_LAYOUT.anomalyRowGap) : 0);
   }
 
@@ -204,7 +217,7 @@
     var all = getAnomalies();
     var here = anomaliesAtFrame(state.frameIndex);
     refs.anomalyHeader?.setAttribute('value', all.length
-      ? 'Anomalies (' + all.length + ')' + (here.length ? '  |  this frame: ' + anomalyStyle(here[0].kind).label : '')
+      ? 'Anomalies (' + all.length + ')' + (here.length ? ' | here: ' + anomalyStyle(here[0].kind).label : '')
       : 'No anomalies detected');
     setNodeVisible(refs.anomalyNav, all.length > 0);
     var top = topAnomalies(ANOMALY_LIST_ROWS);
@@ -292,6 +305,8 @@
     return highlighted.length;
   }
 
+  function ignoreRaycast() {}
+
   function highlightBuilding(THREE, mesh, color) {
     mesh.geometry.computeBoundingBox?.();
     var box = mesh.geometry.boundingBox;
@@ -306,6 +321,9 @@
     outline.position.copy(center);
     outline.renderOrder = 999;
     outline.name = 'codexr-anomaly-outline';
+    // Decoration only: the building stays the pick target. A Sprite also
+    // throws inside the cursor's raycaster, which sets no camera on it.
+    outline.raycast = ignoreRaycast;
     mesh.add(outline);
     entry.objects.push(outline);
 
@@ -322,6 +340,7 @@
       beacon.position.set(center.x, box.max.y + ((HIGHLIGHT_BEACON_SIZE * 0.9) / (worldScale.y || 1)), center.z);
       beacon.renderOrder = 999;
       beacon.name = 'codexr-anomaly-beacon';
+      beacon.raycast = ignoreRaycast;
       mesh.add(beacon);
       entry.objects.push(beacon);
     }

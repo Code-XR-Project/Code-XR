@@ -110,7 +110,7 @@ test('mass delete, file-count jump and a directory rename are told apart', () =>
     const removed = anomalies.find((a) => a.kind === 'mass-delete');
     assert.match(removed.explanation, /^10 files deleted \(-[\d,]+ LOC\)$/);
     const jump = anomalies.find((a) => a.kind === 'file-count-jump');
-    assert.match(jump.explanation, /^\+12 files \(20 -> 32\)/);
+    assert.match(jump.explanation, /^\+12 new files \(20 -> 32 in total\)/);
 });
 
 test('detection is deterministic and capped', () => {
