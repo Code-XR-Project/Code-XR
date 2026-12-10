@@ -4,6 +4,7 @@ import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
 import type { FunctionsSnapshot } from './analysisState';
 import { frameWhen, inScope, nodePath, normalize, samePath, type DependencyGraph, type EvolutionMovie, type FileMetrics, type GraphNode } from './analysisFiles';
 import { formatFunction, numeric } from './metricReports';
+import { knowledgeFact, knowledgeFindings } from './knowledgeReports';
 import { percent, round } from './queryArgs';
 
 /**
@@ -312,6 +313,10 @@ function riskFacts(inputs: FileRiskInputs, relative: string, record: FileMetrics
     if (forecastFile && inputs.forecast) {
         facts.push(`Forecast: bug-fix ${percent(forecastFile.pFix)} (rank ${forecastFile.rankFix}), change ${percent(forecastFile.pChange)} (rank ${forecastFile.rankChange}) of ${inputs.forecast.files.length} files; ${forecastFile.recent.changes} recent changes, ${forecastFile.recent.fixes} recent fixes, ${forecastFile.recent.authors} authors. Bug-fix model back-test: ${backtestVerdict(inputs.forecast.models?.fix.backtest)} (${backtestText(inputs.forecast.models?.fix.backtest)}).`);
     }
+    const knowledge = knowledgeFact(inputs.forecast, forecastFile);
+    if (knowledge) {
+        facts.push(knowledge);
+    }
     const file = inputs.functions?.files.find((candidate) => normalize(candidate.path) === relative);
     const riskiest = file ? file.functions.slice().sort((a, b) => b.complexity - a.complexity).slice(0, 3) : [];
     if (riskiest.length > 0) {
@@ -338,6 +343,7 @@ export function fileRiskReport(inputs: FileRiskInputs): string {
     }
     const findings = [
         ...forecastFindings(inputs.forecast, forecastFile),
+        ...knowledgeFindings(inputs.forecast, forecastFile),
         ...dependencies.findings,
         ...metricFindings(record),
         ...anomalyFindings(inputs.movie, inputs.records, relative),

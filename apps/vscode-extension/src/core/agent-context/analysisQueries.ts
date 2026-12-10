@@ -4,6 +4,7 @@ import {
 } from './analysisFiles';
 import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS } from './metricReports';
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
+import { knowledgeFilterOf, knowledgeReport } from './knowledgeReports';
 import { clip, limitArg, stringArg } from './queryArgs';
 
 /**
@@ -72,7 +73,7 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
     {
         name: 'get_file_risk',
         title: 'Brief me on one file before editing',
-        description: 'A one-file risk briefing to read BEFORE editing a file: joins the Code Forecast (bug-fix and change probability with reasons), the architecture smells (dependency cycles, hubs), the code metrics (complexity, size, maintainability) and unusual Git history events into a HIGH/MEDIUM/LOW level, "be careful because" reasons and concrete precautions.',
+        description: 'A one-file risk briefing to read BEFORE editing a file: joins the Code Forecast (bug-fix and change probability with reasons, and who knows the file: orphaned files and files only one active person knows), the architecture smells (dependency cycles, hubs), the code metrics (complexity, size, maintainability) and unusual Git history events into a HIGH/MEDIUM/LOW level, "be careful because" reasons and concrete precautions.',
         parameters: { type: 'object', properties: { path: pathProperty('The file, relative to the project root (or absolute).') }, required: ['path'] },
         summary: (args) => `risk of ${pathOf(args)}`,
         async run(args, root, sources) {
@@ -106,6 +107,28 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 throw new Error(NO_FORECAST);
             }
             return clip(forecastReport(dataset, target, limitArg(args, 10, 50), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_knowledge',
+        title: 'Who knows the code',
+        description: 'The Knowledge layer of Code-XR\'s Code Forecast, from the project\'s Git history: each file\'s owners by degree of authorship (recent commits weigh more), the project\'s truck factor (how many active people would have to leave before more than half of the files have no active owner), and the files nobody active knows (orphaned) or only one active person knows, busiest first. Use it to pick a reviewer or to know when a change touches code nobody remembers.',
+        parameters: {
+            type: 'object',
+            properties: {
+                filter: { type: 'string', description: 'all (default): orphaned and single-owner files; orphaned; single-owner.', enum: ['all', 'orphaned', 'single-owner'] },
+                path: pathProperty('Only files under this folder.'),
+                limit: limitProperty(15, 60),
+            },
+        },
+        summary: (args) => `who knows ${args['path'] ? pathOf(args) : 'the code'}`,
+        async run(args, root) {
+            const filter = knowledgeFilterOf(stringArg(args, 'filter', false));
+            const dataset = await readForecast(root);
+            if (!dataset) {
+                throw new Error(NO_FORECAST);
+            }
+            return clip(knowledgeReport(dataset, filter, limitArg(args, 15, 60), stringArg(args, 'path', false)));
         },
     },
     {
@@ -255,7 +278,10 @@ function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): str
         return `Code Forecast: ${NO_FORECAST}`;
     }
     const detail = forecast.status === 'ready' ? `${forecast.files.length} files forecast from ${forecast.history.commits} commits` : forecast.message ?? 'not enough history';
-    return `Code Forecast (get_forecast): ${detail}.`;
+    const knowledge = forecast.knowledge
+        ? ` Knowledge (get_knowledge): truck factor ${forecast.knowledge.truckFactor.value}, ${forecast.knowledge.orphaned} orphaned files.`
+        : '';
+    return `Code Forecast (get_forecast): ${detail}.${knowledge}`;
 }
 
 function evolutionStatus(movie: Awaited<ReturnType<typeof readEvolutionManifest>>): string {
