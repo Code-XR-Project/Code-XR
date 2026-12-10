@@ -21,6 +21,8 @@ import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
 import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
+import { toRevealOptions } from '../shared/riskLens.ts';
+import { RiskLensService } from './analysis/riskLensService.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
 import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
@@ -297,7 +299,36 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         core.analysis.copySceneAddress(ownerOf(event), which as SceneAddress);
     });
     // #178: a workspace path only, resolved inside the calling window's folder.
-    handle(IPC_CHANNELS.analysisRevealInScene, (event, path) => core.analysis.revealInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute')));
+    handle(IPC_CHANNELS.analysisRevealInScene, (event, path, options) => core.analysis.revealInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute'), toRevealOptions(options)));
+    // #641: the risk lens (#637), read from the calling window's analysis; its folder watcher says when to ask again.
+    const riskSenders = new Map<number, WebContents>();
+    const riskLens = new RiskLensService({
+        analysisDir: (id) => {
+            const contents = riskSenders.get(id);
+            return contents && !contents.isDestroyed() ? core.analysis.outputDirectory(contents) : null;
+        },
+        workspaceRoot: (id) => {
+            const contents = riskSenders.get(id);
+            return contents && !contents.isDestroyed() ? currentWorkspaceInfo(contents)?.root ?? null : null;
+        },
+        notify: (id) => {
+            const contents = riskSenders.get(id);
+            if (contents && !contents.isDestroyed()) {
+                contents.send(IPC_EVENTS.analysisRiskChanged);
+            }
+        },
+    });
+    handle(IPC_CHANNELS.analysisRiskOf, (event, path) => {
+        const contents = event.sender;
+        if (!riskSenders.has(contents.id)) {
+            riskSenders.set(contents.id, contents);
+            contents.once('destroyed', () => {
+                riskLens.forget(contents.id);
+                riskSenders.delete(contents.id);
+            });
+        }
+        return riskLens.riskOf(contents.id, workspaceOf(contents).displayPath(path, 'absolute'));
+    });
     // #541: an agent turn's files, each a workspace path resolved inside the calling window's folder.
     handle(IPC_CHANNELS.analysisHighlightInScene, (event, request) => {
         const checked = toSceneHighlightRequest(request);

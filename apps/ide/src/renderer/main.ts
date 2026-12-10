@@ -35,6 +35,7 @@ import { createPanelHost } from './panel/panelHost.ts';
 import { createAgentsView } from './agents/agentsView.ts';
 import { installAgentWorkbench } from './agentFirst/agentWorkbench.ts';
 import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
+import { openRiskPick, type RiskPickDeps } from './riskLensPick.ts';
 import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
@@ -231,6 +232,15 @@ function editorGroup(): Promise<EditorGroup> {
             analysis: {
                 state: () => ({ enabled: runView.canAnalyse(), lastKind: runView.lastKind() }),
                 run: (kind, path) => { runView.analyse(kind, path); },
+            },
+            // #641: the risk lens (#637): read in main from the window's analysis, opened in the quick input.
+            riskLens: {
+                riskOf: (path) => api.analysis.riskOf(path),
+                open: (path, risk) => openRiskPick(riskPickDeps, path, risk),
+                onDidChange: (listener) => {
+                    const offs = [api.analysis.onDidChangeRisk(listener), api.analysis.onDidOpenScene(listener), api.analysis.onDidUpdateScene(listener), api.codexr.onDidCloseScene(listener)];
+                    return () => { for (const off of offs) { off(); } };
+                },
             },
             // #514: "Ask agent" from a function's lens and the editor's context menu.
             askAgent: {
@@ -1446,6 +1456,13 @@ const agentWorkbench = installAgentWorkbench({
     onChatClosed: (sessionId) => chatFootprints.chatClosed(sessionId),
     sceneHighlight,
 });
+// #641: the risk lens' quick pick: Show in XR (the Code forecast) and Ask agent (drafted, never sent).
+const riskPickDeps: RiskPickDeps = {
+    openQuickInput: (provider) => quickInput.open('', provider),
+    revealInForecast: (path) => api.analysis.revealInScene(path, { mode: 'forecast' }),
+    draft: (text) => agentWorkbench.draftInChat(text),
+    onStatus: (message) => workbench.setStatus(message),
+};
 // #514 (O12): drafts about the measured functions in the active chat, never sent.
 const askAgent = createAskAgent({
     snapshot: () => metricSnapshot,
