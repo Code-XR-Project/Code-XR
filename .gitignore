@@ -42,3 +42,6 @@ media/v1.2.0/xr_experiences/ar-development.png
 
 # #20: IDE installers built by electron-builder
 apps/ide/release/
+
+# Workspace node_modules, also when they are symlinks (a self-referencing symlink was committed by mistake in 911b472e and broke every `npm run`)
+node_modules
