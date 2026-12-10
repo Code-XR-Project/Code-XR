@@ -868,6 +868,12 @@
         "id": "codeXR.analysis.contextMenu",
         "label": "Code-XR: Analysis"
       }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "codeXR.mcpServers",
+        "label": "Code-XR"
+      }
     ]
   },
   "scripts": {

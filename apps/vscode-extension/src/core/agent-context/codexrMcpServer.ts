@@ -1,0 +1,199 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { ANALYSIS_QUERIES, type AnalysisQuery } from './analysisQueries';
+import { analysedFolderOf, NO_ANALYSIS, normalize, readMetrics } from './analysisFiles';
+import { analysisPreamble, functionsFileOf, readFunctionsSnapshot, readLiveState, staleFileWarning, type AnalysisLiveState } from './analysisState';
+import { McpToolServer, type McpTool, type McpToolHandler } from './mcpProtocol';
+
+/**
+ * The Code-XR MCP server (#632; IDE AF10/O22): the analysis queries offered
+ * over the Model Context Protocol to external agents (Copilot agent mode in
+ * VS Code, Claude Code, Codex, Gemini CLI), so they reason over the same
+ * measurements and predictions the person sees in XR.
+ *
+ * Read-only by construction: the only files it opens are the state file and
+ * what the shared queries read inside the analysis folder; it never starts
+ * an analysis, runs Git, writes a file or listens on a socket.
+ *
+ * With `--state <file>` the analysis folder is not fixed at start-up: the
+ * host rewrites that file when an analysis opens, refreshes or closes, and
+ * every call reads it. Every answer starts with the analysis' age and
+ * refresh state, and a call about one file warns when the file changed after
+ * it was measured. `--analysis <dir>` alone fixes the folder.
+ */
+
+export const CODEXR_MCP_NAME = 'code-xr';
+export const CODEXR_MCP_VERSION = '0.2.0';
+
+export interface CodexrMcpOptions {
+    /** The project (absolute). Paths in the tools' arguments may be relative to it. */
+    readonly root: string;
+    /** The static folder of the project's analysis (absolute), or null when none has run yet. */
+    readonly analysisDir: string | null;
+    /** The host's live state file (absolute); when it reads, it wins over `analysisDir`. */
+    readonly stateFile?: string | null;
+}
+
+/** The descriptions external agents see: the query's, saying where it comes from. */
+export function mcpDescription(query: AnalysisQuery): string {
+    return `[Code-XR] ${query.description}`;
+}
+
+export function mcpToolOf(query: AnalysisQuery): McpTool {
+    return {
+        name: query.name,
+        title: query.title,
+        description: mcpDescription(query),
+        inputSchema: {
+            type: 'object',
+            properties: query.parameters.properties,
+            ...(query.parameters.required ? { required: query.parameters.required } : {}),
+        },
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    };
+}
+
+/** An optional absolute path argument, resolved; null when absent or empty. */
+function optionalAbsolute(value: string | undefined, message: string): string | null {
+    if (!value) {
+        return null;
+    }
+    if (!path.isAbsolute(value)) {
+        throw new Error(message);
+    }
+    return path.resolve(value);
+}
+
+/**
+ * Parses `--root <dir> [--analysis <dir>] [--state <file>]`; an empty
+ * analysis argument means "no analysis yet" (until the state file says otherwise).
+ */
+export function parseArgs(argv: readonly string[]): CodexrMcpOptions {
+    const value = (flag: string): string | undefined => {
+        const index = argv.indexOf(flag);
+        return index >= 0 ? argv[index + 1] : undefined;
+    };
+    const root = value('--root');
+    if (!root || !path.isAbsolute(root)) {
+        throw new Error('--root must be an absolute path.');
+    }
+    const analysis = optionalAbsolute(value('--analysis'), '--analysis must be an absolute path or empty.');
+    const state = optionalAbsolute(value('--state'), '--state must be an absolute path.');
+    return { root: path.resolve(root), analysisDir: analysis, ...(state ? { stateFile: state } : {}) };
+}
+
+const isInside = (parent: string, child: string): boolean => {
+    const relative = path.relative(parent, child);
+    return !relative.startsWith('..') && !path.isAbsolute(relative);
+};
+
+/**
+ * A `path` argument as the analysis spells it (relative to the analysed
+ * folder): agents pass project-relative or absolute paths, and the analysed
+ * folder may be a sub-folder of the project.
+ */
+export function toAnalysisPath(value: string, projectRoot: string, targetRoot: string | null): string {
+    const target = targetRoot ?? projectRoot;
+    if (path.isAbsolute(value)) {
+        const absolute = path.resolve(value);
+        return isInside(target, absolute) ? normalize(path.relative(target, absolute)) : normalize(value);
+    }
+    const relative = normalize(value);
+    const prefix = isInside(projectRoot, target) ? normalize(path.relative(projectRoot, target)) : '';
+    if (prefix && (relative === prefix || relative.startsWith(`${prefix}/`))) {
+        return relative.slice(prefix.length + 1);
+    }
+    return relative;
+}
+
+async function modifiedAt(file: string): Promise<Date | null> {
+    try {
+        return (await fs.promises.stat(file)).mtime;
+    } catch {
+        return null;
+    }
+}
+
+async function fileModifiedAt(target: string, relative: string): Promise<Date | null> {
+    if (!relative) {
+        return null;
+    }
+    const absolute = path.resolve(target, relative);
+    if (!isInside(target, absolute)) {
+        return null;
+    }
+    try {
+        const stat = await fs.promises.stat(absolute);
+        return stat.isFile() ? stat.mtime : null;
+    } catch {
+        return null;
+    }
+}
+
+interface CurrentAnalysis {
+    readonly dir: string | null;
+    readonly state: AnalysisLiveState | null;
+}
+
+/** The analysis a call reads: the state file's when it reads, else the command line's. */
+async function currentAnalysis(options: CodexrMcpOptions): Promise<CurrentAnalysis> {
+    const state = options.stateFile ? await readLiveState(options.stateFile) : null;
+    return { dir: state ? state.analysisDir : options.analysisDir, state };
+}
+
+async function targetRootOf(dir: string, state: AnalysisLiveState | null): Promise<string | null> {
+    if (state?.targetRoot) {
+        return state.targetRoot;
+    }
+    return analysedFolderOf(await readMetrics(dir).catch(() => []));
+}
+
+/** The warning for a call about one file edited after it was measured, or null. */
+async function stalenessOf(query: AnalysisQuery, dir: string, functionsFile: string | null, target: string, relative: string): Promise<{ analysedAt: Date | null; warning: string | null }> {
+    const analysedAt = await modifiedAt(path.join(dir, 'data.json'));
+    // get_functions is re-measured file by file on save: its own snapshot time is what a file is compared with.
+    const functionsAt = query.name === 'get_functions' && functionsFile ? await modifiedAt(functionsFile) : null;
+    const measuredAt = functionsAt ?? analysedAt;
+    const fileTime = await fileModifiedAt(target, relative);
+    return { analysedAt, warning: fileTime && measuredAt ? staleFileWarning(relative, fileTime, measuredAt) : null };
+}
+
+async function answer(query: AnalysisQuery, options: CodexrMcpOptions, rawArgs: Record<string, unknown>): Promise<string> {
+    const { dir, state } = await currentAnalysis(options);
+    if (!dir) {
+        throw new Error(NO_ANALYSIS);
+    }
+    const target = (await targetRootOf(dir, state)) ?? options.root;
+    const relative = typeof rawArgs['path'] === 'string' && rawArgs['path'] ? toAnalysisPath(rawArgs['path'], options.root, target) : '';
+    const args = relative ? { ...rawArgs, path: relative } : rawArgs;
+    const functionsFile = options.stateFile ? functionsFileOf(options.stateFile) : null;
+    const text = await query.run(args, dir, { functions: () => (functionsFile ? readFunctionsSnapshot(functionsFile) : Promise.resolve(null)) });
+    const { analysedAt, warning } = await stalenessOf(query, dir, functionsFile, target, relative);
+    return [analysisPreamble(analysedAt, state), ...(warning ? [warning] : []), text].join('\n');
+}
+
+/** One query as an MCP tool handler, with the preamble, path mapping and staleness warning around it. */
+export function queryHandler(query: AnalysisQuery, options: CodexrMcpOptions): McpToolHandler {
+    return {
+        tool: mcpToolOf(query),
+        async call(rawArgs) {
+            try {
+                return { content: [{ type: 'text', text: await answer(query, options, rawArgs) }] };
+            } catch (error) {
+                return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
+            }
+        },
+    };
+}
+
+export function createCodexrMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES): McpToolServer {
+    return new McpToolServer(
+        {
+            name: CODEXR_MCP_NAME,
+            title: 'Code-XR analysis',
+            version: CODEXR_MCP_VERSION,
+            instructions: `Read-only Code-XR context of the project at ${options.root}: code metrics, complexity hot spots, the dependency graph and its architecture smells, the Code Forecast (which files are likely to need a bug fix or change next, learned from Git history) and unusual events in the Git evolution. Before editing a file, call get_file_risk with its path. Paths may be relative to the project root. Each answer starts with the age of the analysis.`,
+        },
+        queries.map((query) => queryHandler(query, options)),
+    );
+}
