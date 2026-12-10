@@ -9,12 +9,15 @@
   // wheel, a movement key, anything that moved the rig) hands the camera
   // back at once, and it is never on inside an immersive session. Reduced
   // motion cuts instead of flying. Nothing here allocates per frame.
+  // The mover itself (reading the camera, the eased arc, the soft follow,
+  // writing the pose into look-controls, telling its writes from the
+  // viewer's) is the shared one of CodeXRCommonRuntime.createCameraMover
+  // (#635, docs/xr/fly-to.md), the same one every "fly to" uses.
 
   var DIRECTOR_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
   var DIRECTOR_FOLLOW_MS = 420;
   var DIRECTOR_DRAG_PX = 4;
   var DIRECTOR_NOTICE_MS = 2600;
-  var DIRECTOR_EPSILON = 1e-4;
 
   var director = {
     enabled: false,
@@ -23,37 +26,41 @@
     seenIndex: null,
     shot: null,
     reason: '',
-    // Table-local poses: where the camera is (cur), where the flight left
-    // (from) and where the shot wants it (goal).
+    // Table-local poses: where the camera is (cur), where the shot wants it
+    // (goal), and the flight between them. Once the shared mover exists
+    // these are its own objects (directorMover()).
     cur: { px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0 },
-    from: { px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0 },
     goal: { px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0 },
     subject: { x: 0, y: 0, z: 0 },
     flight: { t: 1, ms: 0, lift: 0, arc: 0 },
     placed: false,
-    // What the director last wrote, to tell its own moves from the viewer's.
     written: { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, valid: false },
-    vecA: null,
-    vecB: null,
+    mover: null,
     drag: null,
     badge: null,
     badgeLabel: null,
     badgeText: '',
     noticeUntil: 0,
-    listening: false,
-    moves: 0
+    listening: false
   };
 
-  function directorVectors() {
-    var T = three();
-    if (!director.vecA && T) {
-      director.vecA = new T.Vector3();
-      director.vecB = new T.Vector3();
+  /** The shared camera mover (CodeXRCommonRuntime), created on first use with the Director's own pacing; null without the common runtime. */
+  function directorMover() {
+    var common = root.CodeXRCommonRuntime;
+    if (!director.mover && typeof common?.createCameraMover === 'function') {
+      var mover = common.createCameraMover({ ease: directorEase, flightMs: directorFlightMs, followMs: DIRECTOR_FOLLOW_MS });
+      director.mover = mover;
+      director.cur = mover.cur;
+      director.goal = mover.goal;
+      director.flight = mover.flight;
+      director.written = mover.written;
     }
-    return !!director.vecA;
+    return director.mover;
   }
 
   function isImmersiveScene() {
+    var common = root.CodeXRCommonRuntime;
+    if (typeof common?.isImmersiveScene === 'function') { return common.isImmersiveScene(sceneEl()); }
     var scene = sceneEl();
     return scene?.is?.('vr-mode') === true || scene?.is?.('ar-mode') === true || scene?.renderer?.xr?.isPresenting === true;
   }
@@ -64,13 +71,7 @@
 
   /** The camera entity, the entity the director moves (its rig, or itself) and its look-controls when they drive it. */
   function directorRig() {
-    var scene = sceneEl();
-    var head = scene?.camera?.el || doc()?.querySelector?.('[camera]') || null;
-    if (!head?.object3D) { return null; }
-    var parent = head.parentEl && head.parentEl !== scene && head.parentEl.object3D ? head.parentEl : null;
-    var look = head.components?.['look-controls'];
-    var lookOn = !!(look?.pitchObject && look?.yawObject && look.data?.enabled !== false);
-    return { head: head, body: parent || head, look: lookOn ? look : null };
+    return root.CodeXRCommonRuntime?.cameraRig?.(sceneEl()) || null;
   }
 
   // ---- badge --------------------------------------------------------------
@@ -299,135 +300,6 @@
     return false;
   }
 
-  function copyPose(to, from) {
-    to.px = from.px; to.py = from.py; to.pz = from.pz;
-    to.tx = from.tx; to.ty = from.ty; to.tz = from.tz;
-  }
-
-  /** Reads the camera's current world pose into director.cur (table-local), so the first flight leaves from where the viewer is. */
-  function readCameraPose(v, rig) {
-    var a = director.vecA;
-    var b = director.vecB;
-    var camera = rig.head.object3D;
-    camera.updateMatrixWorld?.(true);
-    camera.getWorldPosition(a);
-    camera.getWorldDirection(b);
-    // getWorldDirection is the camera's +z; it looks down -z.
-    b.multiplyScalar(-2).add(a);
-    v.group.worldToLocal(a);
-    v.group.worldToLocal(b);
-    var cur = director.cur;
-    cur.px = a.x; cur.py = a.y; cur.pz = a.z;
-    cur.tx = b.x; cur.ty = b.y; cur.tz = b.z;
-  }
-
-  /** Writes director.cur onto the rig (position) and the look-controls or the rig (orientation). */
-  function applyDirectorPose(v, rig) {
-    var a = director.vecA;
-    var b = director.vecB;
-    var cur = director.cur;
-    v.group.updateMatrixWorld?.(true);
-    a.set(cur.px, cur.py + director.flight.lift, cur.pz);
-    b.set(cur.tx, cur.ty, cur.tz);
-    v.group.localToWorld(a);
-    v.group.localToWorld(b);
-    var dx = b.x - a.x;
-    var dy = b.y - a.y;
-    var dz = b.z - a.z;
-    var yaw = Math.atan2(-dx, -dz);
-    var pitch = Math.max(-1.45, Math.min(1.45, Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
-    var body = rig.body.object3D;
-    var head = rig.head.object3D;
-    if (rig.look) {
-      // The rig keeps its own (yaw-only) turn; look-controls carry the rest,
-      // so handing back is seamless: the viewer's next drag starts here.
-      var lookYaw = yaw - (rig.body === rig.head ? 0 : body.rotation.y);
-      rig.look.pitchObject.rotation.x = pitch;
-      rig.look.yawObject.rotation.y = lookYaw;
-      head.rotation.x = pitch;
-      head.rotation.y = lookYaw;
-      director.written.pitch = pitch;
-      director.written.yaw = lookYaw;
-    } else {
-      body.rotation.order = 'YXZ';
-      body.rotation.set(pitch, yaw, 0);
-      if (rig.body !== rig.head) { head.rotation.set(0, 0, 0); }
-      director.written.pitch = pitch;
-      director.written.yaw = yaw;
-    }
-    // The camera stands at the eye: the rig sits that far below/behind it.
-    if (rig.body !== rig.head) {
-      body.updateMatrix?.();
-      director.vecB.copy(head.position).applyEuler(body.rotation);
-      a.sub(director.vecB);
-    }
-    if (body.parent && body.parent !== body.el?.sceneEl?.object3D) { body.parent.worldToLocal(a); }
-    body.position.set(a.x, a.y, a.z);
-    director.written.x = a.x; director.written.y = a.y; director.written.z = a.z;
-    director.written.valid = true;
-    director.moves += 1;
-  }
-
-  /** True when something other than the director moved the camera since its last write. */
-  function cameraMovedByViewer(rig) {
-    var w = director.written;
-    if (!w.valid) { return false; }
-    var p = rig.body.object3D.position;
-    if (Math.abs(p.x - w.x) > DIRECTOR_EPSILON || Math.abs(p.y - w.y) > DIRECTOR_EPSILON || Math.abs(p.z - w.z) > DIRECTOR_EPSILON) { return true; }
-    if (rig.look) {
-      return Math.abs(rig.look.pitchObject.rotation.x - w.pitch) > DIRECTOR_EPSILON || Math.abs(rig.look.yawObject.rotation.y - w.yaw) > DIRECTOR_EPSILON;
-    }
-    var r = rig.body.object3D.rotation;
-    return Math.abs(r.x - w.pitch) > DIRECTOR_EPSILON || Math.abs(r.y - w.yaw) > DIRECTOR_EPSILON;
-  }
-
-  function startFlight(reduced) {
-    var cur = director.cur;
-    var goal = director.goal;
-    if (reduced) {
-      copyPose(cur, goal);
-      director.flight.t = 1;
-      director.flight.lift = 0;
-      return;
-    }
-    copyPose(director.from, cur);
-    var dx = goal.px - cur.px;
-    var dy = goal.py - cur.py;
-    var dz = goal.pz - cur.pz;
-    var distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    director.flight.t = 0;
-    director.flight.ms = directorFlightMs(distance);
-    director.flight.arc = Math.min(0.6, distance * 0.18);
-  }
-
-  function advanceFlight(dt) {
-    var flight = director.flight;
-    var cur = director.cur;
-    var goal = director.goal;
-    if (flight.t < 1) {
-      flight.t = Math.min(1, flight.t + dt / flight.ms);
-      var e = directorEase(flight.t);
-      var from = director.from;
-      // Towards the LIVE goal: a UFO that moves on during the flight is still met.
-      cur.px = from.px + (goal.px - from.px) * e;
-      cur.py = from.py + (goal.py - from.py) * e;
-      cur.pz = from.pz + (goal.pz - from.pz) * e;
-      cur.tx = from.tx + (goal.tx - from.tx) * e;
-      cur.ty = from.ty + (goal.ty - from.ty) * e;
-      cur.tz = from.tz + (goal.tz - from.tz) * e;
-      flight.lift = Math.sin(Math.PI * flight.t) * (flight.arc || 0);
-      return;
-    }
-    flight.lift = 0;
-    var k = 1 - Math.exp(-dt / DIRECTOR_FOLLOW_MS);
-    cur.px += (goal.px - cur.px) * k;
-    cur.py += (goal.py - cur.py) * k;
-    cur.pz += (goal.pz - cur.pz) * k;
-    cur.tx += (goal.tx - cur.tx) * k;
-    cur.ty += (goal.ty - cur.ty) * k;
-    cur.tz += (goal.tz - cur.tz) * k;
-  }
-
   /** One frame of the director (from tickView). */
   function tickDirector(v, dt, time) {
     if (!director.enabled) {
@@ -436,8 +308,9 @@
     }
     if (isImmersiveScene()) { setDirector(false, 'immersive'); return; }
     var rig = directorRig();
-    if (!rig || !directorVectors()) { return; }
-    if (cameraMovedByViewer(rig)) { setDirector(false, 'manual'); return; }
+    var mover = directorMover();
+    if (!rig || !mover) { return; }
+    if (mover.movedByViewer(rig)) { setDirector(false, 'manual'); return; }
     var clock = now();
     if (director.view !== v || !director.planner) {
       director.view = v;
@@ -457,15 +330,15 @@
     var drift = reduced || decision.shot.kind !== 'establishing' ? 0 : Math.sin((time || clock) * 0.00011) * 0.3;
     directorPose(decision.shot.kind, director.subject.x, director.subject.y, director.subject.z, drift, director.goal);
     if (!director.placed) {
-      readCameraPose(v, rig);
+      mover.read(rig, v.group);
       director.placed = true;
-      startFlight(reduced);
+      mover.start(reduced);
     } else if (decision.changed) {
-      startFlight(reduced);
+      mover.start(reduced);
     }
     // Reduced motion: the camera only moves on a cut, and then it jumps.
-    if (!reduced) { advanceFlight(dt); }
-    applyDirectorPose(v, rig);
+    if (!reduced) { mover.advance(dt); }
+    mover.apply(rig, v.group);
     refreshBadge(clock);
   }
 
@@ -476,7 +349,7 @@
       shot: director.shot ? { key: director.shot.key, kind: director.shot.kind, label: director.shot.label } : null,
       cuts: director.planner ? director.planner.snapshot().cuts : 0,
       flying: director.flight.t < 1,
-      moves: director.moves,
+      moves: director.mover ? director.mover.moves : 0,
       badge: director.badgeText,
       // Table-local metres: where the camera is and where the shot wants it.
       cur: Object.assign({}, director.cur),

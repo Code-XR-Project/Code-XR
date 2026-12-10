@@ -373,6 +373,10 @@
     previousAnomaly: previousAnomaly,
     jumpToAnomalyFrame: jumpToAnomalyFrame,
     getAnomalyState: getAnomalyState,
+    // Fly to (#635): voice "focus on" and the anomaly list.
+    flyToFiles: flyToEvolutionFiles,
+    focusAnomaly: focusAnomaly,
+    listFiles: evolutionFileNames,
     destroy: function () {
       stop();
       releaseEvolutionVisualization();

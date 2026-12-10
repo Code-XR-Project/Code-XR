@@ -29,7 +29,8 @@ Each step says what to do and what you should see. About 10 minutes.
 3. Click a row. Expected:
    - playback stops and the movie jumps to that frame;
    - the row is highlighted and the header adds *here: <kind>*;
-   - the status line shows the explanation.
+   - the status line shows the explanation;
+   - on a desktop screen, once the frame is drawn, the camera flies to the responsible buildings and stops framing all of them (#635, [docs/xr/fly-to.md](../xr/fly-to.md)). Press W or drag during the flight: it stops at once and the camera is yours. In VR the camera does not move; the highlight alone shows the buildings.
 
 ## 3. Jump between anomalies
 
@@ -61,3 +62,5 @@ From `apps/vscode-extension`, with Node 24:
 - `node --test test/analysis/projectEvolutionRuntime.test.cjs`: the runtime holds no statistics and drops invalid anomalies.
 - `node test/runners/run-project-evolution-harness.cjs`: browser harness. It plants a spike in frame 5, then checks the jumps, the highlight and the clear on seek, and writes `output/project-evolution-harness/screenshots/anomaly-frame.png`.
 - Real showcase: `node test/manual/buildEvolutionAnomalyShowcase.cjs --repo <path-to-a-full-clone>`, then `node test/manual/run-evolution-anomaly-showcase.cjs`. The screenshots go to `output/evolution-anomaly-showcase/screenshots/`.
+
+Fly to (#635): `run-project-evolution-harness.cjs` clicks the first row (`CodeXRProjectEvolutionRuntime.focusAnomaly(0)`, the row's own handler, when the page has no controller panel) and checks that the camera lands on the framing pose looking at the centre of the responsible buildings' boxes, that `getAnomalyState().lastFlight` reports every building, and that W mid-flight hands the camera back. Stills: `anomaly-fly-before.png`, `anomaly-fly-after.png`.

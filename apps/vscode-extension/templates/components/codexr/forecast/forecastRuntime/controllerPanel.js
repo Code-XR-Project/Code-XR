@@ -188,6 +188,8 @@
       paintCity(view);
       var focus = state.focusPath ? view.files.findIndex(function (file) { return file.path === state.focusPath; }) : -1;
       showTooltip(view, view.hoverIndex >= 0 ? view.hoverIndex : focus);
+      // #635: picking a row of the top 10 also flies there (desktop only).
+      if (focus >= 0) { flyToBuilding(view, focus); }
     }
     renderPanel();
   }

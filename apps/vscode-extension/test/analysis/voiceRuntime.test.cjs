@@ -316,6 +316,34 @@ test('focus finds the file among the chart names and reveals it like the editor 
     assert.equal(run(executorFor(fakeScene({ mode: 'project-evolution' })), 'focus on parser').ok, false);
 });
 
+test('focus flies the camera where the runtime can (#635): reveal + flight, forecast city, evolution movie', () => {
+    const scene = fakeScene({ chartNames: ['src/core/parser.ts', 'src/app/main.ts'] });
+    scene.globals.CodeXRSceneReveal.focus = (p) => { scene.calls.push(['focus', p]); return { shown: true, flight: { flown: true, reason: 'flying' } }; };
+    const flying = run(executorFor(scene), 'fly to parser');
+    assert.equal(flying.message, 'Flying to src/core/parser.ts');
+    assert.equal(flying.flown, true);
+    assert.deepEqual(scene.calls.at(-1), ['focus', 'src/core/parser.ts']);
+    // In a headset the flight declines: the marker alone, the old message.
+    scene.globals.CodeXRSceneReveal.focus = () => ({ shown: true, flight: { flown: false, reason: 'immersive' } });
+    assert.equal(run(executorFor(scene), 'vuela a la carpeta app').message, 'Carpeta src/app: se muestra main.ts');
+
+    const forecast = fakeScene({ mode: 'forecast' });
+    forecast.globals.CodeXRForecastRuntime = {
+        listFiles: () => ['src/risky/engine.ts', 'src/ok.ts'],
+        flyToFile: (p) => { forecast.calls.push(['forecast.flyToFile', p]); return { shown: true, flight: { flown: true } }; },
+    };
+    assert.equal(run(executorFor(forecast), 'focus on engine').message, 'Flying to src/risky/engine.ts');
+    assert.deepEqual(forecast.calls.at(-1), ['forecast.flyToFile', 'src/risky/engine.ts']);
+
+    const evolution = fakeScene({ mode: 'project-evolution', evolution: { result: { frames: [{}] } } });
+    evolution.globals.CodeXRProjectEvolutionRuntime.listFiles = () => ['lib/core/store.js'];
+    evolution.globals.CodeXRProjectEvolutionRuntime.flyToFiles = (files) => { evolution.calls.push(['evo.flyToFiles', files]); return { flown: true, files: 1 }; };
+    assert.equal(run(executorFor(evolution), 'llévame a store').message, 'Volando a lib/core/store.js');
+    assert.equal(JSON.stringify(evolution.calls.at(-1)), JSON.stringify(['evo.flyToFiles', ['lib/core/store.js']]));
+    assert.equal(run(executorFor(fakeScene({ mode: 'agent-flow', agent: { steps: 1 } })), 'focus on parser').message,
+        'Focus works in the classic analysis, the dependency graph, the forecast and project evolution');
+});
+
 test('help and unknown commands', () => {
     let shown = null;
     const executor = executorFor(fakeScene(), { showHelp: (lang) => { shown = lang; }, hideHelp: () => { shown = 'closed'; } });
