@@ -1333,7 +1333,7 @@
    * distance where the box's bounding sphere fills `1 / margin` of the
    * narrower field of view, clamped to [minDistance, maxDistance].
    * Options: fov (vertical degrees, 80), aspect (16/9), margin (2),
-   * elevation (0.6), minDistance (0.8), maxDistance (14), minRadius (0.12),
+   * elevation (0.6), minDistance (1.2), maxDistance (14), minRadius (0.12),
    * minY (none: lowest camera height).
    */
   function frameBoundsPose(bounds, eye, options, out) {
@@ -1351,7 +1351,7 @@
     const halfH = Math.atan(Math.tan(halfV) * aspect);
     const half = Math.min(halfV, halfH);
     const margin = Number(o.margin) > 0 ? Number(o.margin) : 2;
-    const minDistance = Number.isFinite(o.minDistance) ? o.minDistance : 0.8;
+    const minDistance = Number.isFinite(o.minDistance) ? o.minDistance : 1.2;
     const maxDistance = Number.isFinite(o.maxDistance) ? o.maxDistance : 14;
     const distance = Math.max(minDistance, Math.min(maxDistance, (radius * margin) / Math.sin(half)));
     const elevation = Math.max(0, Math.min(1.4, Number.isFinite(o.elevation) ? o.elevation : 0.6));

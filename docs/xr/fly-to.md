@@ -30,7 +30,7 @@ Given world bounds `{ minX..maxZ }` and the viewer's eye:
 - aim at the box's centre;
 - keep the viewer's horizontal heading towards it (come in from the side the viewer is already on, never swing round the target); a viewer straight above it comes in from +z;
 - stand `elevation` radians above the horizon (default 0.6, forecast 0.85);
-- at the distance where the box's bounding sphere, times `margin` (default 2, forecast 3.2), fills the narrower of the vertical and horizontal fields of view: `distance = radius x margin / sin(half fov)`, clamped to `[minDistance, maxDistance]` (0.8 to 14 m; forecast 2.4 minimum);
+- at the distance where the box's bounding sphere, times `margin` (default 2, forecast 3.2), fills the narrower of the vertical and horizontal fields of view: `distance = radius x margin / sin(half fov)`, clamped to `[minDistance, maxDistance]` (1.2 to 14 m; forecast 2.4 minimum);
 - never lower than `minY` (0.3 m, or 15 cm above the box's floor).
 
 ## Where it lives
@@ -51,7 +51,7 @@ Given world bounds `{ minX..maxZ }` and the viewer's eye:
 
 Entry points:
 
-- `CodeXRSceneReveal.focus(path)` (analysis-table runtime, `sceneReveal.js`): the "Reveal in XR scene" marker plus the flight; `{ shown, flight }`. The editor's own "Reveal in XR scene" (`reveal-in-scene`) still only marks.
+- `CodeXRSceneReveal.focus(path)` (analysis-table runtime, `sceneReveal.js`): the "Reveal in XR scene" marker plus the flight, framing the element together with the cone over it; `{ shown, flight }`. The editor's own "Reveal in XR scene" (`reveal-in-scene`) still only marks.
 - `architectureSmells.js` `flyToSmell` (dependency-graph runtime), after the row's reveal.
 - `CodeXRForecastRuntime.flyToFile(path)` / `listFiles()` and the top-10 row click (`controllerPanel.js` `focusRow`; unpinning a row does not fly). A click on a building does not fly: the building is already under the pointer.
 - `CodeXRProjectEvolutionRuntime.focusAnomaly(anomalyOrRank)` (the row click), `flyToFiles(paths, label)`, `listFiles()`; `getAnomalyState().lastFlight`.

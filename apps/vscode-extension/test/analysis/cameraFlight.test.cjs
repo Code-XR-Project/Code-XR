@@ -143,7 +143,7 @@ test('the bounding sphere fits the narrower field of view, with the margin', () 
 
 test('framing clamps the distance and the height, and survives a viewer straight above', () => {
     const tiny = api.frameBoundsPose(box(0, 0, 0, 0.001), { x: 0, y: 1, z: 3 }, {});
-    near(dist(tiny), 0.8, 1e-9, 'a tiny box is seen from the minimum distance, never from inside it');
+    near(dist(tiny), 1.2, 1e-9, 'a tiny box is seen from the minimum distance, never from inside it');
     const huge = api.frameBoundsPose(box(0, 0, 0, 50), { x: 0, y: 1, z: 3 }, {});
     near(dist(huge), 14, 1e-9, 'a huge box from the maximum distance');
     const low = api.frameBoundsPose(box(0, 0, 0, 0.2), { x: 0, y: 1, z: 3 }, { elevation: 0, minY: 0.8 });
