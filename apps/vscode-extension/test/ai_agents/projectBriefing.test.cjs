@@ -1,0 +1,320 @@
+'use strict';
+
+/**
+ * The Project briefing (#646, docs/briefing/README.md): core/briefing merges
+ * the Code Forecast, its Knowledge layer, the architecture smells and the
+ * evolution anomalies into one ranked list. Scoring, de-duplication and
+ * missing analyses run over the agent-context fixture analysis
+ * (test/ai_agents/fixtures/agent-context) and small synthetic inputs; the
+ * panel page, `get_project_briefing` and the VS Code command run here too.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createFakeVscode, withFakeVscode } = require('../helpers/fakeVscode.cjs');
+
+const projectRoot = path.resolve(__dirname, '..', '..');
+const core = (folder, name) => require(path.join(projectRoot, 'out', 'core', folder, name));
+const { buildProjectBriefing } = core('briefing', 'projectBriefing.js');
+const { briefingLevel, singleOwnerIsNews } = core('briefing', 'briefingShared.js');
+const { briefingText, briefingAgentPrompt } = core('briefing', 'briefingText.js');
+const { briefingPageHtml, isBriefingAction, escapeHtml } = core('briefing', 'briefingPage.js');
+const { readRiskSources } = core('agent-context', 'riskLens.js');
+const { findQuery } = core('agent-context', 'analysisQueries.js');
+
+const FIXTURE = path.join(__dirname, 'fixtures', 'agent-context');
+const sourcesPromise = readRiskSources(FIXTURE);
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+// ------------------------------------------------------------------ synthetic inputs
+
+function forecastFile(file, weather, extra = {}) {
+    return {
+        path: file, loc: 100, complexity: 5, pChange: weather === 'clear' ? 0.02 : 0.3, pFix: weather === 'storm' ? 0.4 : 0.05,
+        rankChange: 1, rankFix: 1, weather, recent: { changes: 1, fixes: 0, authors: 1, churn: 10, idle: 0 },
+        reasons: { change: [], fix: [] }, ...extra,
+    };
+}
+
+function forecastOf(files, knowledge) {
+    return {
+        schemaVersion: 1, status: 'ready', generatedAt: 0, rootName: 'demo', revision: 1,
+        history: { commits: 100, windowedCommits: 90, windows: 9, windowSize: 10, fixCommits: 20, authors: 3, bulkCommits: 0, firstCommitAt: null, lastCommitAt: null, head: 'abcdef1234' },
+        features: [], models: null, files, top: { change: [], fix: [] }, metricsSource: 'analysis',
+        ...(knowledge ? { knowledge } : {}),
+    };
+}
+
+const singleOwner = { owners: [{ author: 0, share: 0.9, doa: 1, significant: true }], main: 0, orphaned: false, activeOwners: 1 };
+const twoOwners = { owners: [{ author: 0, share: 0.5, doa: 1, significant: true }, { author: 1, share: 0.5, doa: 1, significant: true }], main: 0, orphaned: false, activeOwners: 2 };
+
+function knowledgeOf(files, singleOwnerCount, truck = 3) {
+    return {
+        model: 'doa-recency', inactiveWindows: 3, halfLifeWindows: 3, threshold: 0.75, activeSince: null,
+        authors: [{ name: 'Ann Lee', initials: 'A.L.', commits: 50, lastCommitAt: 1, active: true, files: 3, owned: 3 }, { name: 'Bob Diaz', initials: 'B.D.', commits: 40, lastCommitAt: 1, active: true, files: 3, owned: 1 }],
+        files, orphaned: 0, singleOwner: singleOwnerCount,
+        truckFactor: { value: truck, authors: [0], orphanedShare: 0.6, classic: { value: truck, authors: [0] } },
+    };
+}
+
+function cycleGraph(members, severity = 'high') {
+    return {
+        nodes: members.map((file) => ({ id: `n:${file}`, relativePath: file })),
+        architectureSmells: {
+            version: 1, relationKinds: ['import'], thresholds: { hubFanIn: 5, sdpMinimumGap: 0.2 },
+            summary: { modules: members.length, dependencies: members.length, cycles: 1, modulesInCycles: members.length, hubs: 0, sdpViolations: 0, totalSmells: 1 },
+            smells: [{ id: 'cycle:1', kind: 'cycle', severity, score: 1, title: 'Cycle', explanation: 'loop', nodeIds: members.map((file) => `n:${file}`), edges: [], loop: members.map((file) => `n:${file}`), metrics: {} }],
+            stability: {},
+        },
+    };
+}
+
+// ------------------------------------------------------------------ scoring and de-duplication
+
+test('#646 the fixture briefing: one card per file with every reason, worst first, a headline that leads with it', async () => {
+    const briefing = buildProjectBriefing(await sourcesPromise);
+    const cart = briefing.items.filter((item) => item.title === 'core/cart.ts');
+    assert.equal(cart.length, 1, 'a file several analyses point at is ONE item');
+    assert.equal(briefing.items[0].id, 'file:core/cart.ts');
+    assert.equal(briefing.items[0].level, 'HIGH');
+    assert.deepEqual([...briefing.items[0].sources].sort(), ['forecast', 'history', 'metrics', 'smells']);
+    assert.deepEqual(briefing.items[0].reasons.map((reason) => reason.label).slice(0, 2), ['storm', 'in a cycle']);
+    assert.equal(briefing.items[0].xrMode, 'forecast');
+    assert.equal(briefing.items[0].path, 'core/cart.ts');
+    assert.ok(briefing.items.some((item) => item.kind === 'cycle' && item.related.includes('core/pricing.ts')), 'the cycle is an item of its own');
+    assert.ok(briefing.items.some((item) => item.kind === 'event' && item.xrMode === 'evolution'));
+    assert.ok(briefing.items.some((item) => item.kind === 'author' && /Truck factor 2/.test(item.title)));
+    assert.deepEqual(briefing.items.map((item) => item.rank), briefing.items.map((_, index) => index + 1));
+    for (let index = 1; index < briefing.items.length; index++) {
+        assert.ok(briefing.items[index - 1].score >= briefing.items[index].score, 'sorted by score');
+    }
+    assert.equal(briefing.headline.health, 'act');
+    assert.match(briefing.headline.title, /^\d+ things? needs? attention today$/);
+    assert.match(briefing.headline.summary, /^Start with core\/cart\.ts: storm, in a cycle/);
+    assert.deepEqual(briefing.missing, []);
+    assert.equal(briefing.projectName, 'shop');
+    assert.equal(briefing.analyses.length, 4);
+    assert.ok(briefing.analyses.every((line) => line.available));
+});
+
+test('#646 convergence: a storm in a cycle that one person knows outranks a storm alone', () => {
+    const files = [
+        forecastFile('a/converged.ts', 'storm', { knowledge: singleOwner }),
+        forecastFile('b/alone.ts', 'storm', { knowledge: twoOwners }),
+        forecastFile('c/other.ts', 'clear', { knowledge: twoOwners }),
+        forecastFile('c/more.ts', 'clear', { knowledge: twoOwners }),
+    ];
+    const briefing = buildProjectBriefing({
+        records: [], forecast: forecastOf(files, knowledgeOf(4, 1)), graph: cycleGraph(['a/converged.ts', 'c/other.ts'], 'medium'), movie: null,
+    });
+    const converged = briefing.items.find((item) => item.id === 'file:a/converged.ts');
+    const alone = briefing.items.find((item) => item.id === 'file:b/alone.ts');
+    assert.ok(converged.rank < alone.rank);
+    assert.deepEqual([...converged.sources].sort(), ['forecast', 'knowledge', 'smells']);
+    // storm 3 + cycle (medium) 2 + one owner 1 + 2 extra analyses = 8; the lone storm is 3.
+    assert.equal(converged.score, 8);
+    assert.equal(alone.score, 3);
+    assert.equal(converged.level, 'HIGH');
+    assert.equal(alone.level, 'MEDIUM');
+    assert.match(converged.reasons.find((reason) => reason.source === 'knowledge').text, /Only one active person knows it: Ann Lee \(A\.L\.\), 90%/);
+});
+
+test('#646 on a one-person project "one owner" is not repeated on every card: the truck factor says it once', () => {
+    const files = ['a.ts', 'b.ts', 'c.ts'].map((file) => forecastFile(file, 'rain', { knowledge: singleOwner }));
+    const knowledge = knowledgeOf(3, 3, 1);
+    assert.equal(singleOwnerIsNews(knowledge), false);
+    const briefing = buildProjectBriefing({ records: [], forecast: forecastOf(files, knowledge), graph: null, movie: null });
+    assert.ok(briefing.items.every((item) => item.kind !== 'file' || item.reasons.every((reason) => reason.label !== 'one owner')));
+    const truck = briefing.items.find((item) => item.kind === 'author');
+    assert.equal(truck.score, 5);
+    assert.match(truck.reasons[0].text, /Truck factor 1: if Ann Lee \(A\.L\.\) left, 60% of the files would have no active owner/);
+});
+
+test('#646 orphaned knowledge counts half on a quiet file, a weak bug-fix model makes a storm weigh less', () => {
+    const orphaned = { owners: [{ author: 1, share: 1, doa: 1, significant: true }], main: 1, orphaned: true, activeOwners: 0 };
+    const forecast = forecastOf([forecastFile('busy.ts', 'rain', { knowledge: orphaned }), forecastFile('quiet.ts', 'clear', { knowledge: orphaned })], knowledgeOf(2, 0));
+    const briefing = buildProjectBriefing({ records: [], forecast, graph: null, movie: null });
+    const busy = briefing.items.find((item) => item.id === 'file:busy.ts');
+    assert.equal(busy.reasons.find((reason) => reason.label === 'orphaned').weight, 2);
+    assert.equal(busy.score, 5, 'rain 2 + orphaned 2 + one extra analysis');
+    assert.equal(briefing.items.find((item) => item.id === 'file:quiet.ts'), undefined, 'a quiet orphan alone stays under the bar');
+    const weak = forecastOf([forecastFile('s.ts', 'storm')]);
+    weak.models = { fix: { backtest: { auc: 0.5, precisionAt10: 0.1, baseline: { name: 'recent', auc: 0.7, precisionAt10: 0.3 } } }, change: { backtest: null } };
+    const storm = buildProjectBriefing({ records: [], forecast: weak, graph: null, movie: null }).analyses[0];
+    assert.match(storm.text, /the bug-fix model is weak/);
+});
+
+test('#646 the metrics only amplify a file another analysis flagged', async () => {
+    const sources = await sourcesPromise;
+    const briefing = buildProjectBriefing({ ...sources, forecast: null, graph: null, movie: null });
+    assert.deepEqual(briefing.items, [], 'complexity alone is get_hotspots, not a briefing card');
+    assert.equal(briefing.headline.health, 'calm');
+    assert.equal(briefing.headline.title, 'No analysis to brief from yet');
+});
+
+// ------------------------------------------------------------------ missing analyses
+
+test('#646 every analysis is optional: each missing one is named, the rest still briefs', async () => {
+    const sources = await sourcesPromise;
+    const noForecast = buildProjectBriefing({ ...sources, forecast: null });
+    assert.deepEqual(noForecast.missing, ['Code Forecast and Knowledge (open the Forecast mode once)']);
+    assert.ok(noForecast.items.length > 0);
+    assert.ok(noForecast.items.every((item) => !item.sources.includes('forecast') && !item.sources.includes('knowledge')));
+    assert.equal(noForecast.analyses.find((line) => line.source === 'forecast').available, false);
+    const onlyHistory = buildProjectBriefing({ records: sources.records, forecast: null, graph: null, movie: sources.movie });
+    assert.equal(onlyHistory.missing.length, 2);
+    assert.ok(onlyHistory.items.every((item) => item.sources.every((source) => source === 'history' || source === 'metrics')));
+    const old = clone(sources.forecast);
+    delete old.knowledge;
+    const preKnowledge = buildProjectBriefing({ ...sources, forecast: old });
+    assert.match(preKnowledge.analyses.find((line) => line.source === 'knowledge').text, /predates the Knowledge layer/);
+    assert.ok(!preKnowledge.items.some((item) => item.kind === 'author'));
+    const insufficient = buildProjectBriefing({ ...sources, forecast: { ...clone(sources.forecast), status: 'insufficient-history', message: 'Only 3 commits.' } });
+    assert.equal(insufficient.analyses[0].text, 'Only 3 commits.');
+    const nothing = buildProjectBriefing({ records: [], forecast: null, graph: null, movie: null });
+    assert.deepEqual(nothing.items, []);
+    assert.equal(nothing.missing.length, 3);
+});
+
+// ------------------------------------------------------------------ determinism, limit, diversity
+
+test('#646 deterministic, limited, and a project-level item is never crowded out by files', async () => {
+    const sources = await sourcesPromise;
+    assert.deepEqual(buildProjectBriefing(sources), buildProjectBriefing(clone(sources)));
+    const one = buildProjectBriefing(sources, { limit: 1 });
+    assert.ok(one.items.length >= 1);
+    assert.equal(one.items[0].id, 'file:core/cart.ts');
+    assert.equal(buildProjectBriefing(sources, { limit: 999 }).items.length, buildProjectBriefing(sources).candidates);
+    const files = Array.from({ length: 12 }, (_, index) => forecastFile(`f${String(index).padStart(2, '0')}.ts`, 'storm'));
+    const busy = buildProjectBriefing({ records: [], forecast: forecastOf(files), graph: cycleGraph(['x.ts', 'y.ts']), movie: null }, { limit: 5 });
+    assert.equal(busy.items.length, 5);
+    assert.ok(busy.items.some((item) => item.kind === 'cycle'), 'the best cycle takes the last file\'s place');
+    assert.deepEqual(busy.items.filter((item) => item.kind === 'file').map((item) => item.id), ['file:f00.ts', 'file:f01.ts', 'file:f02.ts', 'file:f03.ts'], 'ties broken by id');
+    assert.equal(briefingLevel(6), 'HIGH');
+    assert.equal(briefingLevel(3), 'MEDIUM');
+    assert.equal(briefingLevel(2.5), 'LOW');
+});
+
+// ------------------------------------------------------------------ text, page, query
+
+test('#646 the agent text and the per-card prompt say what the panel shows', async () => {
+    const briefing = buildProjectBriefing(await sourcesPromise);
+    const text = briefingText(briefing);
+    assert.match(text, /^Project briefing of shop at abc1234: \d+ things? needs? attention today\./);
+    assert.match(text, /- Forecast: 1 storm and 1 rain among 6 files/);
+    assert.match(text, /1\. \[HIGH, score \d+(\.\d)?\] core\/cart\.ts \(file; Forecast \+ /);
+    assert.match(text, /Today: It attracts bug fixes/);
+    assert.match(text, /call get_file_risk with its path/);
+    const cycle = briefing.items.find((item) => item.kind === 'cycle');
+    const prompt = briefingAgentPrompt(cycle, briefing);
+    assert.match(prompt, /ranks this #\d+ \(HIGH|MEDIUM\)/);
+    assert.match(prompt, /Files: core\/cart\.ts, core\/pricing\.ts\./);
+    assert.match(prompt, /get_architecture_smells kind="cycle"/);
+    assert.match(briefingAgentPrompt(briefing.items[0], briefing), /Call get_file_risk for it first\./);
+});
+
+test('#646 the panel page: nonce CSP, no inline styles, escaped text, one card per item, valid actions only', async () => {
+    const sources = await sourcesPromise;
+    const forecast = clone(sources.forecast);
+    forecast.rootName = '<shop & co>';
+    const briefing = buildProjectBriefing({ ...sources, forecast });
+    const html = briefingPageHtml(briefing, { nonce: 'abc123', builtAt: '2026-12-10 08:00' });
+    assert.match(html, /^<!DOCTYPE html>/);
+    assert.match(html, /content="default-src 'none'; style-src 'nonce-abc123'; script-src 'nonce-abc123';"/);
+    assert.doesNotMatch(html, /\sstyle="/, 'the CSP refuses style attributes');
+    assert.doesNotMatch(html, /<shop & co>/);
+    assert.ok(html.includes(escapeHtml('<shop & co>')));
+    assert.equal((html.match(/<li class="card /g) ?? []).length, briefing.items.length);
+    assert.match(html, /data-action="open" data-item="file:core\/cart\.ts"/);
+    assert.match(html, /data-action="xr" data-item="cycle:/);
+    assert.match(html, /var\(--vscode-editor-background, var\(--bf-bg\)\)/, 'VS Code theme first, own light/dark fallbacks');
+    assert.match(html, /prefers-color-scheme: dark/);
+    assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u, 'no emoji (uiPolicy)');
+    assert.ok(isBriefingAction({ type: 'briefing-action', action: 'open', itemId: 'file:core/cart.ts' }, briefing));
+    assert.ok(isBriefingAction({ type: 'briefing-action', action: 'refresh' }, briefing));
+    assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'open', itemId: 'file:not-there.ts' }, briefing));
+    assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'rm -rf' }, briefing));
+    assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'open' }, briefing), 'open needs an item');
+    assert.ok(!isBriefingAction(null));
+    const empty = briefingPageHtml(buildProjectBriefing({ records: [], forecast: null, graph: null, movie: null }), { nonce: 'n' });
+    assert.match(empty, /Nothing crosses the briefing's bar/);
+    assert.match(empty, /Not available yet:/);
+});
+
+test('#646 get_project_briefing: the same briefing for agents, through the shared queries', async () => {
+    const query = findQuery('get_project_briefing');
+    assert.ok(query);
+    assert.equal(query.parameters.properties.limit.type, 'integer');
+    const text = await query.run({ limit: 3 }, FIXTURE);
+    assert.equal(text, briefingText(buildProjectBriefing(await sourcesPromise, { limit: 3 })));
+    assert.match(text, /Ranked items \(3 of \d+ above the bar/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-briefing-'));
+    try {
+        fs.copyFileSync(path.join(FIXTURE, 'data.json'), path.join(dir, 'data.json'));
+        const bare = await query.run({}, dir);
+        assert.match(bare, /No analysis to brief from yet/);
+        assert.match(bare, /Not available yet: Code Forecast and Knowledge/);
+        await assert.rejects(query.run({}, path.join(dir, 'nothing')), /No Code-XR analysis is open/);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+// ------------------------------------------------------------------ VS Code command
+
+test('#646 the VS Code command picks the live analysis, shows the shared page and maps its actions', async () => {
+    const panels = [];
+    const opened = [];
+    const drafts = [];
+    const fake = createFakeVscode({
+        overrides: {
+            ViewColumn: { One: 1, Active: -1, Beside: -2 },
+            window: {
+                createWebviewPanel: (viewType, title) => {
+                    const listeners = [];
+                    const panel = {
+                        viewType, title,
+                        webview: { html: '', onDidReceiveMessage: (listener) => { listeners.push(listener); return { dispose() {} }; } },
+                        reveal() {}, onDidDispose() { return { dispose() {} }; },
+                        send: async (message) => { listeners.forEach((listener) => listener(message)); await new Promise((resolve) => setImmediate(resolve)); },
+                    };
+                    panels.push(panel);
+                    return panel;
+                },
+                showTextDocument: async (uri) => { opened.push(uri.fsPath); },
+            },
+            workspace: { workspaceFolders: [] },
+        },
+    });
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const { showProjectBriefing, pickBriefingTarget } = requireOut('features/ai-agents/services/briefingPanel.js');
+        const root = path.resolve('/work/shop/src');
+        const sessions = [{ targetPath: root, targetType: 'directory', status: 'monitoring', staticDir: FIXTURE, startedAt: 1 }];
+        assert.deepEqual(pickBriefingTarget([path.resolve('/work/shop')], sessions, () => true), { analysisDir: path.resolve(FIXTURE), targetRoot: root });
+        assert.equal(pickBriefingTarget([path.resolve('/elsewhere')], sessions, () => true)?.targetRoot, root, 'any live analysis when no workspace folder has one');
+        assert.equal(pickBriefingTarget([path.resolve('/work/shop')], [], () => true), null);
+
+        await showProjectBriefing({ sessions: () => [], deliverDraft: async () => undefined });
+        assert.equal(panels.length, 0);
+        assert.match(fake.messages.at(-1).message, /nothing to brief from/);
+
+        await showProjectBriefing({ sessions: () => sessions, deliverDraft: async (text, what) => { drafts.push({ text, what }); } });
+        assert.equal(panels.length, 1);
+        assert.equal(panels[0].title, 'Project Briefing');
+        assert.match(panels[0].webview.html, /data-item="file:core\/cart\.ts"/);
+        await panels[0].send({ type: 'briefing-action', action: 'open', itemId: 'file:core/cart.ts' });
+        assert.deepEqual(opened, [path.join(root, 'core', 'cart.ts')]);
+        await panels[0].send({ type: 'briefing-action', action: 'xr', itemId: 'file:core/cart.ts' });
+        const reveal = fake.executedCommands.find((call) => call.id === 'codeXR.analysis.revealInScene');
+        assert.deepEqual(reveal.args[1], { mode: 'forecast' });
+        await panels[0].send({ type: 'briefing-action', action: 'agent', itemId: 'file:core/cart.ts' });
+        assert.match(drafts[0].text, /core\/cart\.ts/);
+        assert.equal(drafts[0].what, 'briefing item #1');
+        await panels[0].send({ type: 'briefing-action', action: 'copy' });
+        assert.match(fake.clipboard, /^Project briefing of shop/);
+        await panels[0].send({ type: 'briefing-action', action: 'unknown' });
+        assert.equal(drafts.length, 1);
+    });
+});
