@@ -21,6 +21,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
+const { readFlight, waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const samplePath = path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-dataset.json');
@@ -182,6 +183,38 @@ async function runScenario(browser, port) {
     assert.ok(panelText.includes('Precision@10') && panelText.includes('AUC'), 'precision@10 and AUC are shown');
     await shot(page, '05-panel');
 
+    // #635: a row of the top 10 flies the desktop camera to its building.
+    const clickRow = (index) => page.evaluate((i) => {
+        const rows = Array.from(document.querySelectorAll('.codexr-forecast-button')).filter((el) => Number(el.getAttribute('width')) === 5.9);
+        rows[i].emit('click');
+        return window.CodeXRForecastRuntime.getState().focusPath;
+    }, index);
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    await sleep(300);
+    await shot(page, '07-fly-before');
+    let flights = (await readFlight(page)).flights;
+    const focused = await clickRow(0);
+    assert.ok(focused, 'the row pins its file');
+    const landed = await waitForFlightEnd(page, flights);
+    assertFramed(landed, 'forecast top-10 row');
+    const expected = await page.evaluate((file) => {
+        const index = window.CodeXRForecastRuntime.__testing.getView().files.findIndex((f) => f.path === file);
+        const b = window.CodeXRForecastRuntime.__testing.buildingWorldBounds(index);
+        return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, z: (b.minZ + b.maxZ) / 2 };
+    }, focused);
+    assert.ok(Math.hypot(landed.target.x - expected.x, landed.target.y - expected.y, landed.target.z - expected.z) < 1e-6, 'the target is the pinned building');
+    await sleep(400);
+    await shot(page, '08-fly-after');
+    await assertHandBack(page, () => clickRow(1), 'forecast row');
+    // Unpinning a row (a second click on the row just pinned) does not fly anywhere.
+    flights = (await readFlight(page)).flights;
+    assert.equal(await clickRow(1), null, 'a second click unpins');
+    assert.equal((await readFlight(page)).flights, flights, 'unpinning does not fly');
+    // The voice / API entry point flies too.
+    const viaApi = await page.evaluate((file) => window.CodeXRForecastRuntime.flyToFile(file), focused);
+    assert.equal(viaApi.shown, true);
+    assertFramed(await waitForFlightEnd(page, flights), 'forecast flyToFile');
+
     // Reduced motion: still rain, steady dim bolts.
     await page.evaluate(() => window.CodeXRForecastRuntime.__testing.setMotion(false));
     await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
@@ -193,6 +226,13 @@ async function runScenario(browser, port) {
     assert.ok(bolts, 'reduced motion: every bolt stays lit, dim');
     await sleep(300);
     await shot(page, '06-reduced-motion');
+    // Reduced motion: a row click cuts straight to the building.
+    const cutFlights = (await readFlight(page)).flights;
+    await clickRow(2);
+    const cut = await readFlight(page);
+    assert.equal(cut.flights, cutFlights + 1);
+    assert.equal(cut.reason, 'cut', 'reduced motion: a cut, not a flight');
+    assert.ok(Math.hypot(cut.eye.x - cut.goal.px, cut.eye.y - cut.goal.py, cut.eye.z - cut.goal.pz) < 0.02, 'already there');
     await context.close();
 }
 

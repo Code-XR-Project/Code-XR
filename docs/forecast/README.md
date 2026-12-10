@@ -45,6 +45,10 @@ instanced mesh for the plates, one for the buildings, one for the clouds, one
 line-segment buffer for all the rain, a small fixed pool of bolts, one point
 light and one sun sprite.
 
+### Fly to (#635)
+
+Clicking a row of the top 10 pins its file and, on a desktop screen, flies the camera to that building (from higher up and farther back than the other fly-tos, so the street around it stays in the picture; the hover card shows above it). Clicking the pinned row again unpins it without moving the camera; clicking a building pins it without flying (it is already under the pointer). Voice "focus on <file>" uses `CodeXRForecastRuntime.flyToFile(path)`. Never in VR / AR; a cut under reduced motion; any movement key, the wheel or a drag hands the camera back. Details: [docs/xr/fly-to.md](../xr/fly-to.md). Harness: `run-forecast-harness.cjs` checks the landing (camera on the framing pose, looking at the building's box centre), the hand-back, that unpinning does not fly, `flyToFile` and the reduced-motion cut; stills `07-fly-before.png` / `08-fly-after.png`.
+
 ## Pipeline
 
 ```
@@ -617,6 +621,8 @@ generated from Code-XR's own history
     entity `forecast`). The host's Recompute refreshes it for both; a remote
     guest's Recompute is refused with *Only the person hosting this room can
     recompute the forecast.*
+
+Manual check for the fly-to: open the panel, click row 1 of the top 10; the camera flies to that building and stops in front of it with its card above. Press W during a flight: it stops there. Click the same row again: the pin goes, the camera stays.
 
 ## In Agent Flow
 

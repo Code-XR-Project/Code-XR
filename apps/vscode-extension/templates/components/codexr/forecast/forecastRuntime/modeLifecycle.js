@@ -454,6 +454,15 @@
       }
       renderPanel();
     },
+    /** #635: pins a file and flies the desktop camera to its building (voice "fly to"); { shown, flight }. */
+    flyToFile: function (path) {
+      var index = view ? view.files.findIndex(function (file) { return file.path === path; }) : -1;
+      if (index < 0) { return { shown: false, flight: null }; }
+      root.CodeXRForecastRuntime.focusFile(path);
+      return { shown: true, flight: flyToBuilding(view, index) };
+    },
+    /** Relative paths of the files the city draws (voice "focus on"). */
+    listFiles: function () { return view ? view.files.map(function (file) { return file.path; }) : []; },
     /**
      * #637: the editor's risk lens, "Show in XR": focus the file's building,
      * switching the scene to the Code Forecast first when it shows another
@@ -492,6 +501,7 @@
       heightModel: heightModel,
       weatherCells: weatherCells,
       tooltipModel: tooltipModel,
+      buildingWorldBounds: function (index) { return buildingWorldBounds(view, index); },
       panelModel: panelModel,
       normalizeKnowledge: normalizeKnowledge,
       knowledgePanelModel: knowledgePanelModel,

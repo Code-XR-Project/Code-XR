@@ -6,6 +6,8 @@ import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport,
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
 import { knowledgeFilterOf, knowledgeReport } from './knowledgeReports';
 import { clip, limitArg, stringArg } from './queryArgs';
+import { buildProjectBriefing } from '../briefing/projectBriefing';
+import { briefingText } from '../briefing/briefingText';
 
 /**
  * Code-XR's analysis queries for AI agents (#632): one definition per query
@@ -68,6 +70,17 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         summary: () => 'what the analysis holds',
         async run(_args, root, sources) {
             return clip(await analysisStatusReport(root, sources));
+        },
+    },
+    {
+        name: 'get_project_briefing',
+        title: 'Brief me on the whole project',
+        description: 'The Code-XR project briefing, the morning "what to look at today" list: merges the Code Forecast (storm and rain files), its Knowledge layer (orphaned and single-owner files, truck factor), the architecture smells (dependency cycles, hubs) and recent unusual Git history events into one ranked list. A file several analyses point at is one item with every reason, ranked higher. Each item has a HIGH/MEDIUM/LOW level, its reasons and what to do today. Works with whatever analyses exist and says which are missing. Call it at the start of a session; then get_file_risk for one file in depth.',
+        parameters: { type: 'object', properties: { limit: limitProperty(8, 30) } },
+        summary: () => 'the project briefing',
+        async run(args, root) {
+            const [records, forecast, graph, movie] = await Promise.all([readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root)]);
+            return clip(briefingText(buildProjectBriefing({ records, forecast, graph, movie }, { limit: limitArg(args, 8, 30) })));
         },
     },
     {
@@ -298,7 +311,7 @@ export async function analysisStatusReport(root: string, sources?: QuerySources)
         readDependencyGraph(root), readForecast(root), readEvolutionManifest(root), functionsOf(sources),
     ]);
     return [
-        `Metrics (get_metrics, get_hotspots, get_file_risk): ${records.length} files${languages.length ? ` in ${languages.join(', ')}` : ''}.`,
+        `Metrics (get_metrics, get_hotspots, get_file_risk, get_project_briefing): ${records.length} files${languages.length ? ` in ${languages.join(', ')}` : ''}.`,
         graphStatus(graph),
         forecastStatus(forecast),
         evolutionStatus(movie),

@@ -29,6 +29,7 @@ relative to the project root, relative to the analysed folder, or absolute.
 | Tool | Arguments | Answers |
 |---|---|---|
 | `get_analysis_status` | none | Which parts exist yet (metrics, dependency graph and smells, forecast, evolution movie and anomalies, per-function metrics). Call it first. |
+| `get_project_briefing` | `limit` (default 8, max 30) | **The one to call at the start of a session** (#646, [docs/briefing](../briefing/README.md)): the morning "what to look at today" list. Merges the forecast, the Knowledge layer, the smells and recent history anomalies into ranked items (files, cycles, the truck factor, history events); a file several analyses point at is one item with every reason. Names the analyses that are missing. |
 | `get_file_risk` | `path` (required) | **The one to call before editing a file.** Joins the Code Forecast, architecture smells, metrics, per-function metrics (where measured) and history anomalies into a `HIGH / MEDIUM / LOW` level, "Be careful because" reasons, "Before editing" precautions and the facts behind them. |
 | `get_forecast` | `target` (`fix` default, or `change`), `path`, `limit` | Top files by bug-fix or change probability for the next window, with weather, the history features that drive each, and the back-test quality of both models against their naive baselines, plus a verdict on how far to trust the ranking. |
 | `get_knowledge` | `filter` (`all` default, `orphaned`, `single-owner`), `path`, `limit` | The Knowledge layer of the forecast (#640): the truck factor, the authors (name, initials, files owned, active or not) and the files nobody active knows or only one active person knows, busiest first. `get_file_risk` adds *nobody active knows it* / *only one active person knows it (ask them to review)* from the same data. |
@@ -49,7 +50,7 @@ Only what an analysis already wrote into its static folder:
 
 | File | Written by | Read by |
 |---|---|---|
-| `data.json` | every analysis | metrics, hot spots, file risk, status |
+| `data.json` | every analysis | metrics, hot spots, file risk, project briefing, status |
 | `dependency-graph.json` (+ `architectureSmells`) | the dependency service, in the background once the analysis opens | dependencies, smells, file risk |
 | `forecast/forecast.json` | the Forecast service, **when the person opens the Forecast mode** (not in the background) | forecast, file risk |
 | `evolution/revision-N/manifest.json` (+ `dataN.json`) | the project-evolution service, in the background shortly after the analysis opens (Git repositories) | evolution, anomalies, file risk |
@@ -67,6 +68,7 @@ mode's job, started by the person.
 
 ## Example prompts
 
+- "Ask Code-XR for the project briefing: what should I look at today?"
 - "Before editing `src/core/server/collaboration/roomSharedState.ts`, ask Code-XR for its risk."
 - "I want to refactor `functionMetrics.ts`. Is it in a dependency cycle? What depends on it?"
 - "Which files are most likely to need a bug fix next, and how reliable is that forecast?"
@@ -172,7 +174,7 @@ tools use the same queries:
 1. VS Code ≥ 1.101 with Copilot Chat. Open this repository, F5 "Run CodeXR
    Extension".
 2. Before any analysis: Copilot agent mode → tools picker shows **Code-XR**
-   with 10 tools. Ask "Ask Code-XR what the analysis holds" → it answers that
+   with 12 tools. Ask "Ask Code-XR what the analysis holds" → it answers that
    no analysis is open.
 3. Run an XR analysis of `apps/vscode-extension/src` (or the whole folder).
    Without restarting the chat, ask again → metrics are available; a few
@@ -183,6 +185,9 @@ tools use the same queries:
    Code-XR for its risk" → a `get_file_risk` briefing with a level, reasons
    and "Before editing" advice. Edit and save the file, ask again → the
    staleness warning appears until the analysis refreshes.
-6. Close the analysis server → the tools answer "No Code-XR analysis is open".
-7. VS Code < 1.101 (e.g. 1.98): the extension activates normally and no MCP
+6. Ask "Ask Code-XR for the project briefing" → `get_project_briefing`
+   returns the ranked list (the same as the **Code-XR: Project Briefing**
+   panel, docs/briefing/README.md).
+7. Close the analysis server → the tools answer "No Code-XR analysis is open".
+8. VS Code < 1.101 (e.g. 1.98): the extension activates normally and no MCP
    server is offered.

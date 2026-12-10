@@ -53,3 +53,12 @@ Story #619. Design: [README.md](README.md). About 10 minutes with a real microph
 ## Reduced motion
 
 With the OS "reduce motion" setting on, the listening ring is a steady ring instead of a pulse.
+
+## 8. Fly to (#635)
+
+1. Desktop, dependency graph: say "fly to server". The camera flies in a smooth arc and stops in front of `server.ts`, looking at it, with the marker over it; the toast says *Flying to src/server.ts*.
+2. Say "fly to analysis" and press **W** while the camera is still moving: it stops at once and you walk from there. Drag the view: it turns from where the flight left it, no jump.
+3. Code forecast: say "focus on <a file of the top 10>": the camera flies to that building, which turns white with its card.
+4. Project evolution with a movie: say "take me to <a file>": the camera flies to its building in the current frame.
+5. In the headset (Quest Browser): "focus on server" only marks it; nothing moves your head. The toast says *Focused on ...*.
+6. With reduced motion on (OS setting), the camera jumps there instead of flying.
