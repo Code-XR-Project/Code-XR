@@ -1112,7 +1112,10 @@ async function runDirectorScenario(browser, port) {
         return el && window.getComputedStyle(el).display !== 'none' ? el.textContent : null;
     });
     assert.match(badge, /Director · Establishing shot/, 'the badge names the shot');
-    await sleep(2600);
+    // Flights advance per frame: on a slow software renderer they take longer in wall time.
+    const landed = () => waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.flying, undefined, 30000);
+    await landed();
+    await sleep(600);
     let f = await framing();
     assert.ok(f.distance < 0.25 && f.degrees < 4, `the wide shot is framed: ${JSON.stringify(f)}`);
     await shot(page, '40-director-establishing');
@@ -1138,7 +1141,8 @@ async function runDirectorScenario(browser, port) {
     assert.ok(d.cuts >= 3, `several cuts during the replay: ${d.cuts}`);
     for (const kind of ['hangar', 'follow']) { assert.ok(seen.has(kind), `a ${kind} shot during the replay (${[...seen]})`); }
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.pause());
-    await sleep(2800);
+    await landed();
+    await sleep(1500);
     f = await framing();
     assert.ok(f.distance < 0.2 && f.degrees < 6, `paused, the camera settles on its shot: ${JSON.stringify(f)}`);
     await shot(page, '41-director-action');
