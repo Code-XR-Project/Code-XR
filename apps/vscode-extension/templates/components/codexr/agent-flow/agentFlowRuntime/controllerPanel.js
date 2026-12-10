@@ -159,10 +159,14 @@
   }
 
   function buildPanelContent() {
-    var panel = entity('a-entity', { position: '0 0 0.04' });
+    // Every label of the panel in one draw call (#473).
+    var panel = entity('a-entity', { position: '0 0 0.04', 'codexr-text-batch': '' });
     panel.appendChild(text('Agent sessions', PANEL.left + ' ' + PANEL.sectionY + ' 0.02', 2.6, '#a7f3d0', 'left', 30));
     refs.refreshButton = panelButton('Refresh', 1.55, PANEL.sectionY, 1.2, requestSources);
     refs.closeButton = panelButton('Close', 2.5, PANEL.sectionY, 0.62, closeSession, '#7f1d1d');
+    // The Director camera (#620): desktop only, also on the C key.
+    refs.directorButton = panelButton('Director (C)', 0.2, PANEL.sectionY, 1.3, toggleDirector);
+    panel.appendChild(refs.directorButton.el);
     panel.appendChild(refs.refreshButton.el);
     panel.appendChild(refs.closeButton.el);
     refs.sourceRows = [];
@@ -260,6 +264,7 @@
     refs.toggleButtons.forEach(function (button) {
       paintButton(button, state.toggles[button.key] ? BUTTON_ACTIVE : BUTTON_IDLE);
     });
+    paintButton(refs.directorButton, director.enabled ? BUTTON_ACTIVE : BUTTON_IDLE);
   }
 
   function renderPanel() {

@@ -19,6 +19,7 @@ acceptance/
     ideDriver.mjs            IdeDriver: the real Tauri IDE window through WebDriver (Linux)
   fixtures/
     createDemoLab.mjs        the deterministic demo project (also a CLI)
+    extendDemoHistory.mjs    ~300 more deterministic commits on a demo lab, for the analyses that learn from history (also a CLI)
     sessions/acpWire.mjs     builders for the ACP updates Claude Code's adapter sends
     sessions/demoPromptSession.mjs   the 16-step live demo used in the manual tests (6-dic-2026)
   scenarios/
@@ -169,7 +170,7 @@ The skill `.claude/skills/acceptance/SKILL.md` has the same steps.
 
 - No real headset: WebXR, controllers, hand tracking and comfort stay for a person.
 - No accounts: real Claude Code / Codex sign-in, claude.ai sharing, Marketplace, Cloudflare tunnels.
-- In the IDE layer the scene pane is a native child webview that Xvfb captures black; the scenario opens the same scene from the IDE's server in Chromium instead (`ide-open-project-scene`).
+- In the IDE layer the scene pane is a native child webview that Xvfb captures black; the scenario opens the same scene from the IDE's server in Chromium instead (`ide-open-project-scene`). Where the engine matters (no speech recognition in WebKitGTK), `ide-night-features` opens the scene in WebKitGTK's MiniBrowser through WebKitWebDriver (`CODEXR_ACCEPTANCE_MINIBROWSER` overrides its path).
 - Windows/macOS specifics (WebView2, installers, SmartScreen, single-instance on Windows) are not covered; the IDE layer is Linux only.
 - Animations are checked at their settled state per step (`settleView`), not frame by frame.
 

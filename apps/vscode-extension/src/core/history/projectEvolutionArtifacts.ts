@@ -11,6 +11,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { detectEvolutionAnomalies } from './evolutionAnomalies';
 import { CachedPayload } from './gitAnalysisSessionContext';
 import {
     ComparisonSource,
@@ -60,6 +61,12 @@ export async function writeEvolutionRevision(
         generatedAt: new Date().toISOString(),
         manifestUrl: `/evolution/revision-${revision}/manifest.json`,
         excludedSources,
+        // Detected here, once, from the payloads just written (#622): the scene
+        // only draws them, so there is a single implementation.
+        anomalies: detectEvolutionAnomalies(valid.map((entry) => ({
+            commit: entry.source.kind === 'gitRef' ? entry.source.commitSha : entry.source.label,
+            rows: entry.payload.payload,
+        }))),
     };
     await fs.promises.writeFile(
         path.join(revisionDirectory, 'manifest.json'),

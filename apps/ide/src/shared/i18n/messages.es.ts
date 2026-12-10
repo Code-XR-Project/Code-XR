@@ -981,6 +981,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'scene.mode.projectEvolution': 'la evolución del proyecto',
     'scene.mode.agentFlow': 'el flujo del agente',
     'scene.mode.drillDown': 'el detalle',
+    'scene.mode.forecast': 'el pronóstico del código',
     'scene.mode.selection': 'el menú de análisis',
     'scene.mode.other': 'otro análisis',
     'scene.elapsed.seconds': '{count} s',

@@ -1,0 +1,11 @@
+{
+  "output": "codexrVoiceRuntime.js",
+  "parts": [
+    "grammar.js",
+    "nameMatcher.js",
+    "executor.js",
+    "recognition.js",
+    "hud.js",
+    "registration.js"
+  ]
+}

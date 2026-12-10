@@ -1,3 +1,5 @@
+import type { ArchitectureSmellsReport } from './architectureSmells';
+
 type DependencyRelationKind =
     | 'import'
     | 'include'
@@ -64,6 +66,8 @@ export interface DependencyGraphDataset {
     warnings: string[];
     capabilities: Record<string, Record<DependencyRelationKind, DependencyCapability>>;
     generatedAt: string;
+    /** Project datasets only (#624): cycles, hubs, instability and SDP violations. */
+    architectureSmells?: ArchitectureSmellsReport;
 }
 
 export interface DependencyRefreshRequest {

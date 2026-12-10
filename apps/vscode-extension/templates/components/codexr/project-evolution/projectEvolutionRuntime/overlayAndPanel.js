@@ -3,7 +3,7 @@
   // shared placement registry moves the overlay off the charts' volume, off
   // screens and tagged panels, and out of their line of sight (PANELS-9).
   var OVERLAY_PREFERRED_POSITION = { x: 0, y: 3.35, z: -18 };
-  var OVERLAY_SIZE = { x: 6.2, y: 0.72, z: 0.05 };
+  var OVERLAY_SIZE = { x: 6.2, y: 1.0, z: 0.05 };
 
   function ensurePlaybackOverlay() {
     if (refs.playbackOverlay && refs.playbackOverlay?.isConnected !== false) {
@@ -19,13 +19,16 @@
     });
     overlay.appendChild(entity('a-plane', {
       width: 6.2,
-      height: 0.72,
+      height: 1.0,
       material: 'color: #111827; shader: flat'
     }));
-    refs.overlayTitle = text('', '0 0.17 0.02', 5.8, '#fde68a');
-    refs.overlayDetail = smallText('', '-2.7 -0.15 0.02', 5.4, '#e0f2fe', 'left', 52);
+    refs.overlayTitle = text('', '0 0.3 0.02', 5.8, '#fde68a');
+    refs.overlayDetail = smallText('', '-2.7 0.02 0.02', 5.4, '#e0f2fe', 'left', 52);
+    // The frame's strongest anomaly, in its kind's colour (#622).
+    refs.overlayAnomaly = smallText('', '-2.7 -0.28 0.02', 5.4, '#fdba74', 'left', 64);
     overlay.appendChild(refs.overlayTitle);
     overlay.appendChild(refs.overlayDetail);
+    overlay.appendChild(refs.overlayAnomaly);
     sceneEl().appendChild?.(overlay);
     refs.playbackOverlay = overlay;
     return overlay;
@@ -45,6 +48,11 @@
     var parts = splitSourceDescription(frame.source || frame);
     refs.overlayTitle?.setAttribute('value', 'Project evolution  ' + (state.frameIndex + 1) + ' / ' + frameCount + '  |  ' + parts.date);
     refs.overlayDetail?.setAttribute('value', compact(parts.label + (parts.subject ? ' - ' + parts.subject : ''), 86));
+    var anomaly = anomaliesAtFrame(state.frameIndex)[0];
+    refs.overlayAnomaly?.setAttribute('value', anomaly
+      ? compact(anomalyStyle(anomaly.kind).label + ': ' + anomaly.explanation, 64)
+      : '');
+    refs.overlayAnomaly?.setAttribute('color', anomaly ? anomalyStyle(anomaly.kind).color : '#fdba74');
   }
 
   function placePlaybackOverlay(overlay) {
@@ -181,6 +189,8 @@
     refs.panel.appendChild(refs.timelineBar);
     refs.sparkline = buildSparkline();
     refs.panel.appendChild(refs.sparkline);
+    refs.anomalySection = buildAnomalySection();
+    refs.panel.appendChild(refs.anomalySection);
     refs.status = smallText('', PANEL_LAYOUT.left + ' 0 0.02', 5.7, '#fde68a', 'left', 54);
     refs.panel.appendChild(refs.status);
     state.unregisterPanelView = root.CodeXRMappingUiRuntime?.registerPanelView({
@@ -222,6 +232,7 @@
       { node: refs.speedRoot, height: L.speedHeight, show: true },
       { node: refs.timelineBar, height: L.timelineBarHeight, show: hasMovie },
       { node: refs.sparkline, height: L.sparklineHeight, show: hasMovie },
+      { node: refs.anomalySection, height: anomalySectionHeight(), show: hasMovie, anchorTop: true },
       { node: refs.status, height: L.statusHeight, show: true, alignLeft: true }
     ];
     var visible = sections.filter(function (section) { return section.show; });

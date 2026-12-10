@@ -27,6 +27,7 @@
     - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
+  - Director camera: on a desktop screen, press **C** (or **Director** in the controller) and the camera flies on its own to wherever the action is while a session replays or runs live: the UFO at work, the building being written or demolished, the planet being called, sub-agents taking off from the hangar, the control tower on a run, and a wide shot at the start and when nothing happens. Smooth eased moves, a minimum time per shot so it never jitters, a badge naming the shot. Off by default; any camera move of yours (wheel, drag, movement keys) hands the camera back at once; never in VR or AR; reduced motion cuts instead of flying (#620).
   - Sub-agent hangar: when the agent delegates, its UFO docks on the control tower and coordinates; each sub-agent waits in a hangar beside it, takes off on its first step, stays linked to the tower by a radio line and lands back in its bay when done. The hangar and the tower have their own pinnable cards. In the IDE, Claude Code chats draw their sub-agents too (the Agent call and the tools each sub-agent runs are read from the chat itself). When the main agent keeps working while its sub-agents are out, it flies to its work and monitors them on the fly: a turning radar dish and a radar ring on its UFO, with the radio links following it.
   - The timeline is time travel: at any step the city shows the project as it was then, and playing forward builds each change.
     - Files created, deleted, moved or renamed appear and disappear in their step, whatever tool did it: shell commands (`rm`, `git rm`, `mv`, `git mv`, `cp`, `touch`, `> file`, `tee`, `sed -i` and their PowerShell and cmd forms), Codex patches (including moves) and the IDE's agents.
@@ -64,6 +65,10 @@
     - The animations keep pace with the playback speed.
   - While the agent works on with sub-agents out, the label of the current step says how many it is monitoring.
   - The session list in the controller updates by itself when a chat of the Code-XR IDE starts or is deleted; a deleted chat no longer comes back as its Claude Code transcript.
+- **Code forecast, the sixth analysis type (#618).** Which files will change next, and which will need a bug fix, learned from the project's own Git history and drawn as weather over a city on the XR analysis table.
+  - Storm clouds with lightning over the likeliest bug fixes, rain over the likeliest changes, a thin overcast over busy files, sun glints on calm ones. Buildings are coloured by bug-fix risk.
+  - A forecast panel with the top 10 (Bug-fix and Change tabs), the back-test beside a naive baseline (precision@10, AUC, recall@10, base rate) and "Trained on N commits". Hover a building for its probabilities and the three strongest reasons.
+  - A transparent model: an L2 logistic regression on 11 history features, deterministic, computed on your machine in seconds. Needs at least 75 non-merge commits; a folder outside Git says so. Pick **Code forecast** in the mode switcher of a folder or project analysis. Details and honest limitations: `docs/forecast/README.md`.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.
@@ -115,6 +120,15 @@
   - One room connection per page (pages used to open about fifteen).
   - Project evolution: people seeking at the same time end on the same frame. A chart mapping change made while you play the movie is applied when you pause.
   - Avatars no longer flicker between two views of the same person and turn the short way round.
+- **Smoother XR scenes, especially Agent Flow.**
+  - The render budget follows the headset's own frame loop, so it keeps adapting inside VR (Meta Browser stops the page's frame loop there).
+  - XR scenes render both eyes in one pass (multiview) where the headset supports it.
+  - Agent Flow compiles its shaders when a session opens, instead of stalling mid-replay the first time an effect appears.
+  - Agent Flow draws the controller panel and timeline texts in one call (79 text meshes to 6), creates about half the garbage per frame and no longer draws transparent double-sided parts twice.
+  - `npm run bench:xr` measures the scene (draw calls, shader compiles, frame time, garbage) and compares it with an earlier run.
+  - Pointers (mouse, gaze, both lasers) are no longer re-tested against the scene every frame: a still pointer about ten times a second, a moving one every other frame, and a click always lands on what the pointer showed. Instanced objects (Agent Flow's buildings and floors) skip the instances a ray cannot reach.
+  - The label placer (Agent Flow's floating cards and plates) only ray-tests what can actually hide a label, the largest JavaScript cost of an Agent Flow replay.
+  - `npm run bench:xr` also reports the CPU time of a whole frame and the pointer raycasting per frame.
 
 #### Removed
 

@@ -84,6 +84,9 @@
       "core/python-env",
       "platform"
     ],
+    "core/forecast": [
+      "core/history"
+    ],
     "core/history": [
       "core/analysis",
       "core/host"
@@ -107,6 +110,7 @@
       "core/collaboration",
       "core/dependencies",
       "core/drilldown",
+      "core/forecast",
       "core/history",
       "core/host",
       "core/metrics",

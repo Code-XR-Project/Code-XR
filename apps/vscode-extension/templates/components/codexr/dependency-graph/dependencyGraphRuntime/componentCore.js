@@ -51,6 +51,7 @@
         this.transition = null;
         this.transitionFrame = null;
         this.transitionDuration = root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 0 : 600;
+        this.smellOverlay = createSmellOverlay(this);
         this.ensureWorker();
         var self = this;
         this.disposeRenderBudget = root.CodeXRRenderBudgetRuntime?.subscribe?.(function (budget) {
@@ -73,6 +74,7 @@
         this.updateSelectionHalo(time || 0);
         this.updateFocusEdges();
         this.updateFlow(timeDelta);
+        this.smellOverlay?.tick(timeDelta);
         this.updateScopeLabelDock(timeDelta);
       },
       remove: function () {
@@ -117,6 +119,7 @@
         }
       },
       clear: function (preserveSelection) {
+        this.smellOverlay?.dispose();
         (this.edgeObjects || []).forEach(function (line) {
           line.parent?.remove?.(line);
           line.geometry?.dispose?.();
@@ -419,6 +422,7 @@
         // were just recreated with seeded (white) instance colours, and the real
         // colours must not depend on the transition loop getting its first frame.
         this.refreshEdgeColors(this.hasActiveSelection());
+        this.smellOverlay?.rebuild();
         this.scheduleTransitionFrame();
       },
       refreshVisualBudget: function () {
@@ -441,6 +445,7 @@
         this.refreshEdgeColors(this.hasActiveSelection());
         this.rebuildFocusEdges();
         this.updateFlowVisibility();
+        this.smellOverlay?.rebuild();
       },
       scheduleTransitionFrame: function () {
         if (!this.transition) { return; }

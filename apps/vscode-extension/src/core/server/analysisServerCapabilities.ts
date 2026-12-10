@@ -34,6 +34,8 @@ export interface AnalysisServerCapabilities {
     agentFlow: boolean;
     /** Drill-down: analyse a file or folder of the analysis in place (XR only). */
     drillDown: boolean;
+    /** Code forecast: change and bug-fix risk learned from Git history (XR only). */
+    forecast: boolean;
 }
 
 /**
@@ -55,5 +57,6 @@ export function resolveAnalysisServerCapabilities(
         projectEvolution: features.has('projectEvolution'),
         agentFlow: features.has('agentFlow'),
         drillDown: features.has('drillDown'),
+        forecast: features.has('forecast'),
     };
 }

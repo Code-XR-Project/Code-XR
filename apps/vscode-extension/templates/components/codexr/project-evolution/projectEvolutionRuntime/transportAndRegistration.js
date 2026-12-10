@@ -325,6 +325,11 @@
     play: play,
     pause: stop,
     seek: seek,
+    // The panel's own transport, for voice commands (#619): the same calls its buttons make.
+    togglePlay: togglePlay,
+    nextFrame: nextFrame,
+    previousFrame: previousFrame,
+    setSpeed: setSpeed,
     __testing: {
       isHierarchicalBoatsChart: isHierarchicalBoatsChart,
       frameUrlWithCache: frameUrlWithCache,
@@ -363,6 +368,11 @@
         appliedResultRevision: state.appliedResultRevision
       };
     },
+    // Anomaly markers (#622): detected on the host, shipped in result.anomalies.
+    nextAnomaly: nextAnomaly,
+    previousAnomaly: previousAnomaly,
+    jumpToAnomalyFrame: jumpToAnomalyFrame,
+    getAnomalyState: getAnomalyState,
     destroy: function () {
       stop();
       releaseEvolutionVisualization();

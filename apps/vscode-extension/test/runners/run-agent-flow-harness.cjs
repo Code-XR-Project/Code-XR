@@ -8,6 +8,7 @@
  *   node test/runners/run-agent-flow-harness.cjs            run the scenario
  *   node test/runners/run-agent-flow-harness.cjs --serve    only serve the page
  *   node test/runners/run-agent-flow-harness.cjs --mcp      only the MCP planets section
+ *   node test/runners/run-agent-flow-harness.cjs --director only the Director camera section
  *
  * Screenshots go to $AGENT_FLOW_SHOT_DIR when set, else
  * output/agent-flow-harness/screenshots.
@@ -475,6 +476,16 @@ async function runScenario(browser, port) {
     await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file === i, hover.index, 10000);
     let legend = await legendState('hover');
     assert.ok(legend.floor >= 0, 'the pointer is on a floor');
+    // The mouse hovered through the raycast budget (#621): gated checks and
+    // the instanced filter. (Skips are not asserted: under SwiftShader a frame
+    // takes longer than the idle interval, so every frame may check.)
+    const mouseBudget = await page.evaluate(() => ({
+        stats: window.CodeXRRaycastBudget?.stats?.() || [],
+        filter: !!window.AFRAME.THREE.InstancedMesh.prototype.codexrRaycastFilter,
+    }));
+    const mouseGate = mouseBudget.stats.find((entry) => entry.id === 'mouseCursor');
+    assert.ok(mouseBudget.filter && mouseGate && mouseGate.checks > 0,
+        `mouse hover goes through the raycast budget: ${JSON.stringify(mouseBudget)}`);
     assert.ok(legend.visible && legend.floorCard && legend.leader, 'hover card, floor card and leader shown');
     // Side by side, not stacked: building on the left, floor on the right, bottoms level.
     assert.ok(legend.cards.floor.x > legend.cards.building.x + 1, 'the floor card stands to the right of the building card');
@@ -1050,6 +1061,167 @@ async function runMcpScenario(browser, port) {
     await page.close();
 }
 
+/**
+ * The Director camera (#620, docs/agent-flow/director.md): off by default,
+ * the C key turns it on; during a replay the camera flies to the action and
+ * ends up framing the shot's subject; any manual camera input (the wheel, a
+ * drag, a movement key, the rig moved by someone else) hands it back at
+ * once; it never runs in an immersive session; reduced motion cuts.
+ */
+async function runDirectorScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.seek(-1); r.__testing.settleView(); window.CodeXRAgentFlowHarness.camera('overview'); });
+    await sleep(600);
+    const director = () => page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().director);
+    const rigPose = () => page.evaluate(() => {
+        const rig = document.getElementById('rig').object3D;
+        return { x: rig.position.x, y: rig.position.y, z: rig.position.z, pitch: rig.rotation.x, yaw: rig.rotation.y };
+    });
+    /** How well the camera frames the shot: metres from the goal spot, degrees off the subject. */
+    const framing = () => page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const d = runtime.getState().director;
+        const group = runtime.__testing.getView().group;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const goal = group.localToWorld(new T.Vector3(d.goal.px, d.goal.py, d.goal.pz));
+        const aim = group.localToWorld(new T.Vector3(d.goal.tx, d.goal.ty, d.goal.tz));
+        // A THREE camera's getWorldDirection is where it looks (-z).
+        const forward = camera.getWorldDirection(new T.Vector3());
+        const toAim = aim.clone().sub(eye).normalize();
+        return { distance: eye.distanceTo(goal), degrees: Math.acos(Math.min(1, forward.dot(toAim))) * 180 / Math.PI, kind: d.shot?.kind, label: d.shot?.label };
+    });
+
+    let d = await director();
+    assert.equal(d.enabled, false, 'the director is off by default');
+    const before = await rigPose();
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.stepForward());
+    await sleep(500);
+    assert.deepEqual(await rigPose(), before, 'off, it never touches the camera');
+
+    // The C key turns it on: the opening wide shot, the badge.
+    await page.mouse.move(640, 360);
+    await page.keyboard.press('c');
+    d = await director();
+    assert.equal(d.enabled, true, 'C turns the director on');
+    await sleep(300);
+    d = await director();
+    assert.equal(d.shot.kind, 'establishing', 'it opens on the wide shot');
+    const badge = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="agent-flow-director-badge"]');
+        return el && window.getComputedStyle(el).display !== 'none' ? el.textContent : null;
+    });
+    assert.match(badge, /Director · Establishing shot/, 'the badge names the shot');
+    // Flights advance per frame: on a slow software renderer they take longer in wall time.
+    const landed = () => waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.flying, undefined, 30000);
+    await landed();
+    await sleep(600);
+    let f = await framing();
+    assert.ok(f.distance < 0.25 && f.degrees < 4, `the wide shot is framed: ${JSON.stringify(f)}`);
+    await shot(page, '40-director-establishing');
+
+    // Play: the camera cuts to the action and frames it.
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.setRealTime(false); r.setSpeed(1); r.play(); });
+    const seen = new Set();
+    const t0 = Date.now();
+    let approach = null;
+    while (Date.now() - t0 < 16000) {
+        d = await director();
+        if (d.shot) { seen.add(d.shot.kind); }
+        if (d.flying && d.shot.kind !== 'establishing' && !approach) {
+            const a = await framing();
+            await sleep(400);
+            const b = await framing();
+            if (a.kind === b.kind && a.label === b.label) { approach = { a, b }; }
+        }
+        await sleep(150);
+    }
+    assert.ok(approach, 'a flight to an action shot was observed');
+    assert.ok(approach.b.distance < approach.a.distance, `the camera moves towards the active target: ${JSON.stringify(approach)}`);
+    assert.ok(d.cuts >= 3, `several cuts during the replay: ${d.cuts}`);
+    for (const kind of ['hangar', 'follow']) { assert.ok(seen.has(kind), `a ${kind} shot during the replay (${[...seen]})`); }
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.pause());
+    await landed();
+    // The follow converges per frame: give a slow renderer the frames it needs.
+    for (let tries = 0; tries < 40; tries += 1) {
+        f = await framing();
+        if (f.distance < 0.2 && f.degrees < 6) { break; }
+        await sleep(500);
+    }
+    assert.ok(f.distance < 0.2 && f.degrees < 6, `paused, the camera settles on its shot: ${JSON.stringify(f)}`);
+    await shot(page, '41-director-action');
+
+    // Manual input: the wheel hands the camera back at once, and it stays where it was.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.play());
+    await sleep(500);
+    await page.mouse.move(640, 360);
+    await page.mouse.wheel(0, 120);
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.enabled, undefined, 3000).catch(() => {});
+    d = await director();
+    assert.equal(d.enabled, false, 'the wheel hands the camera back');
+    assert.equal(d.reason, 'manual');
+    assert.match(await page.evaluate(() => document.querySelector('[data-testid="agent-flow-director-badge"]').textContent), /you have the camera/);
+    const handed = await rigPose();
+    await sleep(1500);
+    assert.deepEqual(await rigPose(), handed, 'after the hand-back the director does not move the camera');
+
+    // A drag on the canvas, a movement key, or the rig moved by anyone else: the same.
+    for (const [name, act] of [
+        ['drag', async () => { await page.mouse.move(600, 400); await page.mouse.down(); await page.mouse.move(660, 420, { steps: 4 }); await page.mouse.up(); }],
+        ['key', async () => { await page.keyboard.press('w'); }],
+        ['rig', async () => { await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('front')); }],
+    ]) {
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+        await sleep(600);
+        assert.equal((await director()).enabled, true);
+        await act();
+        await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.enabled, undefined, 3000).catch(() => {});
+        d = await director();
+        assert.equal(d.enabled, false, `${name}: hands the camera back`);
+        assert.equal(d.reason, 'manual', name);
+    }
+
+    // Immersive: entering VR turns it off, and it cannot be turned on there.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+    await sleep(400);
+    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.addState('vr-mode'); scene.emit('enter-vr'); });
+    await sleep(100);
+    d = await director();
+    assert.equal(d.enabled, false, 'entering VR turns the director off');
+    assert.equal(d.reason, 'immersive');
+    const inVr = await rigPose();
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true)), false, 'it refuses to start in VR');
+    await page.keyboard.press('c');
+    await sleep(800);
+    assert.equal((await director()).enabled, false, 'C does nothing in VR');
+    assert.deepEqual(await rigPose(), inVr, 'the camera is untouched in VR');
+    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); });
+
+    // Reduced motion: cuts, no flights.
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.__testing.settleView(); r.__testing.state.motion = false; r.setDirector(true); });
+    await sleep(200);
+    d = await director();
+    assert.equal(d.flying, false, 'reduced motion: the first shot is a cut');
+    f = await framing();
+    assert.ok(f.distance < 0.01, `reduced motion: on the spot at once: ${JSON.stringify(f)}`);
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.setDirector(false); r.__testing.state.motion = true; });
+
+    const real = errors.filter((line) => !/GL Driver|GPU stall/.test(line));
+    assert.deepEqual(real, [], `no errors while the director runs: ${real.join(' | ')}`);
+    console.log(`[agent-flow-harness] OK: director, ${seen.size} shot kinds (${[...seen].join(', ')})`);
+    await page.close();
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -1091,9 +1263,11 @@ async function main() {
         }
         const browser = await launchChromium(chromium);
         try {
-            // --mcp runs only the MCP planets section (#601).
-            if (!process.argv.includes('--mcp')) { await runScenario(browser, port); }
-            await runMcpScenario(browser, port);
+            // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620).
+            const only = ['--mcp', '--director'].find((flag) => process.argv.includes(flag));
+            if (!only) { await runScenario(browser, port); }
+            if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
+            if (!only || only === '--director') { await runDirectorScenario(browser, port); }
         } catch (error) {
             const logFile = path.join(outputRoot, 'browser-console.log');
             console.error(`[agent-flow-harness] failed; browser console in ${logFile}`);

@@ -975,7 +975,88 @@
       return (Array.isArray(list) ? list : [list]).filter(Boolean);
     }
 
+    /**
+     * The meshes that can cover a label, gathered once per check: what
+     * ignoredOccluder would discard for every hit (hidden subtrees, the labels
+     * themselves, lines, glows, see-through materials) is never ray-tested.
+     * Visibility and materials do not change while a check runs, so a ray
+     * finds the same blocker it found when every object was tested (#621).
+     */
+    function collectOccluders(roots) {
+      const list = [];
+      function hiddenAbove(node) {
+        for (let up = node.parent; up; up = up.parent) {
+          if (up.visible === false || labelRoots.has(up) || up.userData?.codexrLabelIgnore) {
+            return true;
+          }
+        }
+        return false;
+      }
+      function visit(node) {
+        if (node.visible === false || labelRoots.has(node) || node.userData?.codexrLabelIgnore) {
+          return;
+        }
+        if (typeof node.raycast === 'function' && !ignoredOccluder(node, labelRoots)) {
+          list.push(node);
+        }
+        const children = node.children || [];
+        for (let i = 0; i < children.length; i += 1) {
+          visit(children[i]);
+        }
+      }
+      roots.forEach(function (rootObject) {
+        if (rootObject && !hiddenAbove(rootObject)) {
+          visit(rootObject);
+        }
+      });
+      return list;
+    }
+
+    /**
+     * World bounding sphere of a plain mesh, as Mesh.raycast computes it, or
+     * null when three's own test should run (instanced, skinned, batched or
+     * custom raycast objects).
+     */
+    function meshWorldSphere(object) {
+      if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || object.isBatchedMesh
+        || object.raycast !== T.Mesh?.prototype?.raycast || !object.geometry || !T.Sphere) {
+        return null;
+      }
+      // A sphere three has not computed yet is left to three: computing it
+      // here would touch geometries the renderer never bounds (and log
+      // three's NaN warning for scratch buffers).
+      const geometry = object.geometry;
+      if (!geometry.boundingSphere || !Number.isFinite(geometry.boundingSphere.radius)) {
+        return null;
+      }
+      return new T.Sphere().copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
+    }
+
+    /**
+     * True when the segment from `origin` along the unit `direction` up to
+     * `far` cannot touch the sphere: Mesh.raycast would return at its own
+     * sphere test (it uses the same sphere and a shorter ray).
+     */
+    function sphereOffRay(origin, direction, far, sphere) {
+      const c = sphere.center;
+      const vx = c.x - origin.x;
+      const vy = c.y - origin.y;
+      const vz = c.z - origin.z;
+      const reach = sphere.radius * 1.0001 + 1e-6;
+      const toCentreSq = vx * vx + vy * vy + vz * vz;
+      if (toCentreSq <= reach * reach) {
+        return false;
+      }
+      if (Math.sqrt(toCentreSq) - reach > far) {
+        return true;
+      }
+      const along = vx * direction.x + vy * direction.y + vz * direction.z;
+      return along <= 0 || toCentreSq - along * along > reach * reach;
+    }
+
     function blockedBy(roots) {
+      let occluders = null;
+      let spheres = null;
       return function (eye, point) {
         const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -986,9 +1067,24 @@
         raycaster.ray.direction.set(dx / distance, dy / distance, dz / distance);
         raycaster.near = 0;
         raycaster.far = distance - 0.005;
-        for (let r = 0; r < roots.length; r += 1) {
+        if (!occluders) {
+          occluders = collectOccluders(roots);
+          // One sphere per mesh per check, instead of one per mesh per ray.
+          spheres = occluders.map(meshWorldSphere);
+        }
+        const origin = raycaster.ray.origin;
+        const direction = raycaster.ray.direction;
+        for (let r = 0; r < occluders.length; r += 1) {
+          const object = occluders[r];
+          // Raycaster.intersectObject's own layer test, kept.
+          if (object.layers && !object.layers.test(raycaster.layers)) {
+            continue;
+          }
+          if (spheres[r] && sphereOffRay(origin, direction, raycaster.far, spheres[r])) {
+            continue;
+          }
           hits.length = 0;
-          raycaster.intersectObject(roots[r], true, hits);
+          object.raycast(raycaster, hits);
           for (let i = 0; i < hits.length; i += 1) {
             if (!ignoredOccluder(hits[i].object, labelRoots)) {
               return true;

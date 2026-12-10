@@ -287,16 +287,17 @@
         reason: 'selection-mode'
       };
     }
-    if (mode === 'agent-flow') {
-      // Agent Flow draws its own city and its own empty-state hint; it has no
-      // containment chart, so "No chart detected" would always be wrong here.
+    if (mode === 'agent-flow' || mode === 'forecast') {
+      // Agent Flow and the forecast draw their own city and their own
+      // empty-state hint; they have no containment chart, so "No chart
+      // detected" would always be wrong here.
       return {
         level: 'ok',
         mode: mode,
         chartCount: 0,
-        visualCount: getVisibleModeRoots(doc, 'agent-flow').length,
+        visualCount: getVisibleModeRoots(doc, mode).length,
         statuses: [],
-        reason: 'agent-flow-owns-table'
+        reason: mode + '-owns-table'
       };
     }
     var charts = resolveDiagnosticTargets(targets, doc);

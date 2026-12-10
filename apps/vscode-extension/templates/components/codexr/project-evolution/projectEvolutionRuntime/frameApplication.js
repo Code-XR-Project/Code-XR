@@ -41,11 +41,15 @@
     if (!isEvolutionViewCurrent(viewGeneration)) {
       return;
     }
+    if (frameIndex !== state.appliedFrameIndex) {
+      clearAnomalyHighlight();
+    }
     void applyBridgeFrameToChart(frames[state.frameIndex], payload.frameUrl || payload.bridgeUrl, viewGeneration).then(function (applied) {
       if (!applied || !isEvolutionViewCurrent(viewGeneration)) {
         return;
       }
       render();
+      refreshAnomalyHighlight();
       updatePlaybackOverlay(frames[state.frameIndex], frames.length, state.playing);
     });
   }
@@ -107,6 +111,7 @@
   }
 
   function releaseEvolutionVisualization() {
+    clearAnomalyHighlight();
     state.dataRefreshGeneration += 1;
     releaseEvolutionChart();
     root.CodeXRMappingUiRuntime?.releaseChartEntity?.(refs.evolutionTreeBuilder);
@@ -256,6 +261,8 @@
       .then(function (applied) {
         if (applied) {
           state.playbackMappingSnapshot = root.CodeXRMappingUiRuntime?.getState?.() || null;
+          // A new chart (or a re-mapped one) redrew the buildings (#622).
+          refreshAnomalyHighlight();
         }
         setMappingApplying(false);
         if (state.mappingChangeQueued) {

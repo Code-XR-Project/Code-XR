@@ -147,8 +147,12 @@ browser console (F12) usually names the cause.
 - `apps/vscode-extension/test/analysis/agentFlowRuntime.test.cjs`: the browser
   runtime (playback, timeline, overlays) against a scripted session.
 - `apps/ide/test/agentFlowFeed.test.ts`: the IDE feed and Watch in XR.
+- `apps/vscode-extension/test/analysis/agentFlowDirector.test.cjs`: the
+  Director camera's shot planner (step -> shot, hold, hysteresis, interrupts,
+  idle) and its poses.
 - `apps/vscode-extension/test/manual/agent-flow-harness.html`: the scene alone,
-  on the scripted session, for screenshots.
+  on the scripted session, for screenshots. Its runner's `--director` section
+  checks the Director camera in the real scene.
 
 ## Function floors (one floor per function)
 
@@ -288,3 +292,18 @@ Design: [mcp-planets.md](mcp-planets.md).
 7. Seek straight onto an MCP step and play into it: same planets, same link.
 8. Reduced motion: no turning planets, no moving waves; the link and the skin still show.
 9. Code-XR IDE: the same with a Claude Code chat that calls an MCP tool ("Watch in XR").
+
+## Director camera (#620)
+
+Design: [director.md](director.md). Desktop only.
+
+1. Open the sample in a desktop browser. The camera does not move on its own (the Director is off by default).
+2. Press `C` (or the `Director (C)` button in the Agent flow controller, which turns green): the camera flies to a wide shot of the whole city and a badge at the bottom reads `Director · Establishing shot → the whole city`.
+3. Press Play: the camera follows the action with smooth moves: the main UFO while it reads, the hangar when sub-agents take off, a close-up of the building being written, the control tower on a run (a failed run cuts in quickly), the planet on an MCP call (MCP sample). The badge names every shot.
+4. Play at 4x: the camera never cuts more often than about every 1-3 s and never jitters between two subjects.
+5. Pause and wait 7 s: it goes back to the wide shot.
+6. Scroll the wheel, drag the scene, or press W: the Director turns off at once, the camera stays where it is, the badge says `Director off · you have the camera (C to resume)`. `C` turns it back on.
+7. Click a controller button with the Director on: it stays on (a click is not a camera move).
+8. Enter VR (or AR) with the Director on: it turns off; `C` does nothing inside the headset.
+9. Reduced motion (OS setting): every new shot is a cut, nothing glides or drifts.
+10. Code-XR IDE: the same in the scene pane with a chat agent ("Watch in XR").

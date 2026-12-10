@@ -333,6 +333,7 @@
       state.selectionPanelView = String(viewId || 'visualization-mode');
     },
     changeAnalysis: changeAnalysis,
+    selectModeOption: selectModeOption,
     deactivate: deactivate,
     getState: function () {
       return {
