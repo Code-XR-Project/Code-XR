@@ -407,6 +407,10 @@
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
       {
+        "command": "codeXR.agents.showProjectBriefing",
+        "title": "Code-XR: Project Briefing"
+      },
+      {
         "command": "codeXR.editor.riskLens.show",
         "title": "Code-XR: Show the Risk of This File"
       },
