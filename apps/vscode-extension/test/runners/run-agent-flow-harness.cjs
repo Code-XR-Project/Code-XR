@@ -1137,7 +1137,12 @@ async function runDirectorScenario(browser, port) {
     const seen = new Set();
     const t0 = Date.now();
     let approach = null;
-    while (Date.now() - t0 < 16000) {
+    // 16 s of wall clock, longer (up to 40 s) until the third cut: the replay's
+    // step timers and the director share the main thread with SwiftShader's
+    // frames, and late in the full run they fell far enough behind that 16 s
+    // held only two cuts (#660; the --director section alone passes). The cut
+    // count asserted below is unchanged.
+    while (Date.now() - t0 < 16000 || ((d?.cuts || 0) < 3 && Date.now() - t0 < 40000)) {
         d = await director();
         if (d.shot) { seen.add(d.shot.kind); }
         if (d.flying && d.shot.kind !== 'establishing' && !approach) {
