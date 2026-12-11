@@ -1,6 +1,7 @@
 import type { ArchitectureSmellsReport } from '../dependencies/architectureSmells';
 import type { ForecastDataset } from '../forecast/forecastModels';
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
+import type { BriefingLocale, BriefingReasonKey, BriefingTrendDirection } from './briefingLocale';
 
 /**
  * The Project briefing (#646): one ranked morning list merging the night's
@@ -58,6 +59,8 @@ export interface BriefingOptions {
     readonly limit?: number;
     /** Snapshots at the end of the evolution movie that count as "recent" (default 5). */
     readonly recentFrames?: number;
+    /** The language of every word a person reads (N29); default 'en'. Paths and identifiers stay as they are. */
+    readonly locale?: BriefingLocale;
 }
 
 /** The analysis a reason comes from. */
@@ -73,7 +76,9 @@ export type BriefingXrMode = 'forecast' | 'dependency-graph' | 'evolution';
 
 export interface BriefingReason {
     readonly source: BriefingSource;
-    /** Two or three words for a chip ("storm", "in a cycle", "one owner"). */
+    /** The reason's stable id, the same in every locale ("storm", "in a cycle"): what the ranking and the advice read. */
+    readonly key: BriefingReasonKey;
+    /** Two or three words for a chip ("storm", "in a cycle", "one owner"), in the briefing's locale. */
     readonly label: string;
     /** One sentence, no trailing period. */
     readonly text: string;
@@ -120,9 +125,13 @@ export interface BriefingHeadline {
     readonly summary: string;
     /** #654: how the project's health moved ("Truck factor went 3 -> 1 in the last 6 windows (worse)"), when the forecast has a health timeline. */
     readonly trend?: string | null;
+    /** Whether that trend is good or bad news (null without one): the page colours it, the tour card too. */
+    readonly trendDirection?: BriefingTrendDirection | null;
 }
 
 export interface ProjectBriefing {
+    /** The language the briefing was written in (N29). */
+    readonly locale: BriefingLocale;
     readonly projectName: string;
     /** The forecast's head commit (short), when known. */
     readonly head: string | null;

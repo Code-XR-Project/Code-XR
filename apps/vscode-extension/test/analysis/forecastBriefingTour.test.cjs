@@ -18,8 +18,7 @@ const vm = require('node:vm');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const sample = require(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-dataset.json'));
-const sampleBriefingPath = path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.json');
-const { buildSampleBriefing } = require(path.join(projectRoot, 'test', 'manual', 'forecast', 'buildSampleBriefing.cjs'));
+const { buildSampleBriefing, sampleBriefingPath, SAMPLE_LOCALES } = require(path.join(projectRoot, 'test', 'manual', 'forecast', 'buildSampleBriefing.cjs'));
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', ...parts));
 const { writeForecastBriefing, buildForecastBriefing, TOUR_BRIEFING_LIMIT } = out('server', 'analysis', 'forecastBriefing.js');
 const { wireForecast } = out('server', 'analysis', 'forecastHostWiring.js');
@@ -36,14 +35,16 @@ function loadTesting() {
 
 const runtime = loadTesting();
 const t = runtime.__testing;
-const briefing = t.normalizeBriefing(JSON.parse(fs.readFileSync(sampleBriefingPath, 'utf8')));
+const briefing = t.normalizeBriefing(JSON.parse(fs.readFileSync(sampleBriefingPath('en'), 'utf8')));
 const files = t.normalizeDataset(sample).files;
 
 // ---- Server side -----------------------------------------------------------------
 
-test('the committed harness briefing is exactly what the core builds from the sample', () => {
-    assert.deepEqual(JSON.parse(fs.readFileSync(sampleBriefingPath, 'utf8')), plain(buildSampleBriefing()),
-        'regenerate it: node test/manual/forecast/buildSampleBriefing.cjs');
+test('the committed harness briefings (English and Spanish) are exactly what the core builds from the sample', () => {
+    for (const locale of SAMPLE_LOCALES) {
+        assert.deepEqual(JSON.parse(fs.readFileSync(sampleBriefingPath(locale), 'utf8')), plain(buildSampleBriefing(locale)),
+            `regenerate ${locale}: node test/manual/forecast/buildSampleBriefing.cjs`);
+    }
 });
 
 test('writeForecastBriefing writes the briefing next to the datasets and returns its URL', async () => {
@@ -56,6 +57,13 @@ test('writeForecastBriefing writes the briefing next to the datasets and returns
         assert.ok(written.items.length > 0 && written.items.length <= TOUR_BRIEFING_LIMIT);
         assert.equal(written.projectName, 'Code-XR');
         assert.ok(written.items.some((item) => item.kind === 'file'));
+        // N29: the Spanish twin next to it, the same items in Spanish words.
+        const spanish = JSON.parse(fs.readFileSync(path.join(root, 'forecast', 'briefing-3.es.json'), 'utf8'));
+        assert.equal(written.locale, 'en');
+        assert.equal(spanish.locale, 'es');
+        assert.deepEqual(spanish.items.map((item) => [item.id, item.rank, item.score, item.path]), written.items.map((item) => [item.id, item.rank, item.score, item.path]));
+        assert.notEqual(spanish.headline.title, written.headline.title);
+        assert.equal((await buildForecastBriefing(root, sample, 'es')).locale, 'es');
         // Nothing at all: an empty briefing, never a throw.
         const empty = await buildForecastBriefing(root, null);
         assert.equal(empty.items.length, 0);
@@ -163,7 +171,10 @@ test('caption cards: rank badge, level and sources, reasons with short names, th
     assert.equal(intro.title, briefing.headline.title);
     assert.equal(intro.badge, '8');
     assert.equal(intro.footer, 'Stop 1 of 9  -  the whole city');
-    assert.match(intro.rows[1].lines.join(' '), /^8 stops: 5 files, 1 cycle, 1 knowledge risk, 1 history event/);
+    assert.deepEqual(intro.rows.map((row) => row.label), ['Today', 'Trend', 'Tour'], 'N29: #654\'s health trend on the opening card');
+    assert.equal(intro.rows[1].lines.join(' '), briefing.headline.trend);
+    assert.equal(intro.rows[1].color, '#f97316', 'a worsening trend in the warning colour');
+    assert.match(intro.rows[2].lines.join(' '), /^8 stops: 5 files, 1 cycle, 1 knowledge risk, 1 history event/);
     const file = plain(t.tourCardModel(stops[2], 2, stops.length, briefing));
     assert.equal(file.badge, '#2');
     assert.equal(file.title, 'agent-context/riskReports.ts');
@@ -227,4 +238,81 @@ test('narration is off by default and needs a local voice', () => {
     const state = runtime.getTourState();
     assert.equal(state.narrate, false);
     assert.equal(state.narrationAvailable, false, 'no speechSynthesis in a bare vm');
+});
+
+// ---- N29: the tour in Spanish ----------------------------------------------------------
+
+/** `path -> typeof` (and the arity of a function) of every leaf. */
+function shapeOf(value, prefix = '') {
+    if (typeof value === 'function') { return { [prefix]: `function/${value.length}` }; }
+    if (value && typeof value === 'object') {
+        return Object.assign({}, ...Object.keys(value).sort().map((key) => shapeOf(value[key], prefix ? `${prefix}.${key}` : key)));
+    }
+    return { [prefix]: typeof value };
+}
+
+test('N29 TOUR_TEXT: English and Spanish have the same keys and arities, and a word for every kind, level and source', () => {
+    const text = plain(Object.keys(t.TOUR_TEXT));
+    assert.deepEqual(text, ['en', 'es']);
+    assert.deepEqual(shapeOf(t.TOUR_TEXT.es), shapeOf(t.TOUR_TEXT.en));
+    for (const locale of ['en', 'es']) {
+        const words = t.TOUR_TEXT[locale];
+        assert.deepEqual(Object.keys(words.kinds).sort(), ['author', 'cycle', 'event', 'file']);
+        assert.deepEqual(Object.keys(words.levels).sort(), ['HIGH', 'LOW', 'MEDIUM']);
+        assert.deepEqual(Object.keys(words.framing).sort(), ['building', 'group', 'wide']);
+        assert.deepEqual(Object.keys(words.health).sort(), ['act', 'calm', 'watch']);
+        assert.deepEqual(Object.keys(words.sources).sort(), ['forecast', 'history', 'knowledge', 'metrics', 'smells']);
+    }
+    for (const [value, locale] of [['es-ES', 'es'], ['es', 'es'], ['ES_mx', 'es'], ['en-US', 'en'], ['et', 'en'], ['', 'en'], [undefined, 'en']]) {
+        assert.equal(t.tourLocaleOf(value), locale, String(value));
+    }
+});
+
+test('N29 the Spanish briefing file: the URL next to the English one, with a fallback when an older server has none', () => {
+    assert.equal(t.localizedBriefingUrl('/forecast/briefing-3.json', 'es'), '/forecast/briefing-3.es.json');
+    assert.equal(t.localizedBriefingUrl('forecast/sample-briefing.json?x=1', 'es'), 'forecast/sample-briefing.es.json?x=1');
+    assert.equal(t.localizedBriefingUrl('/forecast/briefing-3.json', 'en'), '/forecast/briefing-3.json');
+    assert.equal(t.localizedBriefingUrl('/forecast/briefing', 'es'), '/forecast/briefing', 'not a .json: left alone');
+    const raw = JSON.parse(fs.readFileSync(sampleBriefingPath('es'), 'utf8'));
+    assert.equal(t.normalizeBriefing(raw).locale, 'es');
+    assert.equal(t.normalizeBriefing({ ...raw, locale: 'fr' }).locale, null, 'an unknown locale: the page language decides');
+});
+
+test('N29 Spanish caption cards: the frame, the chips and the rows in Spanish, file names untouched, the trend on the opening card', () => {
+    const es = t.normalizeBriefing(JSON.parse(fs.readFileSync(sampleBriefingPath('es'), 'utf8')));
+    const stops = t.tourStops(es, files);
+    assert.equal(stops.length, t.tourStops(briefing, files).length, 'the same stops in both languages');
+    const intro = plain(t.tourCardModel(stops[0], 0, stops.length, es));
+    assert.equal(intro.footer, 'Parada 1 de 9  -  toda la ciudad');
+    assert.deepEqual(intro.rows.map((row) => row.label), ['Hoy', 'Tendencia', 'Recorrido']);
+    assert.equal(intro.rows[1].lines.join(' '), es.headline.trend);
+    assert.match(intro.rows[1].lines.join(' '), /^Archivos huérfanos: de 0 a 10 en las últimas 6 ventanas \(peor\)$/);
+    assert.match(intro.rows[2].lines.join(' '), /^8 paradas: 5 archivos, 1 ciclo, 1 riesgo de conocimiento, 1 evento del historial\. Di "siguiente"/);
+    assert.equal(intro.chips[0].text, 'ACTÚA HOY');
+    assert.match(intro.subtitle, /^Informe del proyecto Code-XR/);
+    const file = plain(t.tourCardModel(stops[2], 2, stops.length, es));
+    assert.equal(file.title, 'agent-context/riskReports.ts', 'paths are never translated');
+    assert.equal(file.chips[0].text, 'ALTO  6.0');
+    assert.ok(file.chips.slice(1).every((chip) => ['pronóstico', 'conocimiento', 'arquitectura', 'historial', 'métricas'].includes(chip.text)), JSON.stringify(file.chips));
+    assert.equal(file.rows.at(-1).label, 'Hoy');
+    assert.equal(file.footer, 'Parada 3 de 9  -  su edificio');
+    const truck = plain(t.tourCardModel(stops[7], 7, stops.length, es));
+    assert.match(truck.subtitle, /^Riesgo de conocimiento  -  \d+ archivos? iluminados? en la ciudad$/);
+    const english = /\b(?:Stop|Today|Tour|stops|files|lit|Say|the)\b/;
+    for (const card of [intro, file, truck]) {
+        const words = [card.footer, card.subtitle, ...card.chips.map((chip) => chip.text), ...card.rows.flatMap((row) => [row.label, ...row.lines])].join(' | ');
+        assert.doesNotMatch(words, english, words);
+    }
+    // The briefing's own language wins over the page's: narration reads the Spanish file in Spanish.
+    assert.ok(t.narrationText(stops[0], 0, stops.length, es, 'es').startsWith('Parada 1 de 9. 5 cosas necesitan atención hoy.'));
+});
+
+test('N29 the 3D card folds what the ASCII scene font cannot draw; the HUD keeps it', () => {
+    assert.equal(t.sceneText('¿Qué pasó? ¡Atención, Adrián! «ñandú» – …'), 'Que paso? Atencion, Adrian! "nandu" - ...');
+    assert.equal(t.sceneText('Plain ASCII stays (z=6.4) -> ok'), 'Plain ASCII stays (z=6.4) -> ok');
+    assert.equal(t.sceneText(null), '');
+    const runtimeSource = readAssembledRuntime('forecast', 'forecastRuntime.js');
+    for (const field of ['badgeText, sceneText(model.badge)', 'card.title, sceneText(model.title)', 'card.footer, sceneText(model.footer)', 'line, sceneText(value)']) {
+        assert.ok(runtimeSource.includes(field), `fillTourCard folds ${field}`);
+    }
 });
