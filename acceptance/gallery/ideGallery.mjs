@@ -3,6 +3,7 @@
 // visual change can be judged before/after from real pixels.
 //
 //   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
+//   names: trust, home, agents, chat, tools (with chat), editor, classic, palette, panel, views
 //
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
@@ -68,15 +69,44 @@ async function run(theme) {
         if (wanted('home')) { await shot(ide, theme, '02-agent-home'); }
         const agentRef = await addLocalModel(ide, mock, { name: 'Mock coder' });
         await closeToasts(ide);
+        // #719: two agent rows of the chats column opened (detail, actions).
+        if (wanted('agents')) {
+            await ide.exec(() => {
+                for (const row of document.querySelectorAll('[data-testid="af-agents"] .af-agent')) {
+                    if (/Claude Code|Mock coder/.test(row.textContent || '')) { row.querySelector('.af-agent-toggle')?.click(); }
+                }
+                return true;
+            });
+            await sleep(600);
+            await shot(ide, theme, '02b-agents-open');
+            await ide.exec(() => { document.querySelectorAll('.af-agent-toggle[aria-expanded="true"]').forEach((toggle) => toggle.click()); return true; });
+        }
         if (wanted('chat')) {
             await newChat(ide, agentRef);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '03-chat-empty');
             mock.push({ text: ANSWER, chunkDelayMs: 5 });
             await sendPrompt(ide, 'Why is the overdue loans page slow?');
             await waitForAssistant(ide, /Want me to apply/);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '04-chat-answer');
+            // #719: tool rows and a permission card waiting for an answer (needs `chat` too).
+            if (wanted('tools')) {
+                mock.push(
+                    { text: 'Let me read the service first.', toolCalls: [{ name: 'read_file', arguments: { path: 'backend/services/loans.py' } }] },
+                    { toolCalls: [{ name: 'write_file', arguments: { path: 'NOTES.md', content: '# Overdue loans\n\nOne query for every open loan.\n' } }] },
+                    { text: 'Wrote the plan to `NOTES.md`.' },
+                );
+                await sendPrompt(ide, 'Write the plan down in NOTES.md');
+                await ide.waitFor(() => !!document.querySelector('[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)'), { timeout: 30000, what: 'the permission request' });
+                await closeToasts(ide);
+                await sleep(800);
+                await shot(ide, theme, '04b-chat-tools');
+                await answerPermission(ide);
+                await waitForAssistant(ide, /Wrote the plan/);
+            }
         }
         if (wanted('review')) {
             // A turn that edits a file (with the permission prompt), then the Changes review and the Board.

@@ -27,12 +27,24 @@ interface SettingBase<T> {
     readonly default: T;
     /** Only the user's file may set it (#171: the theme applies to every window, so a folder cannot own it). */
     readonly userOnly?: boolean;
+    /** #711: more words the Settings editor's search finds it by (English; synonyms, the old names). */
+    readonly keywords?: readonly string[];
+    /** #711: a change takes effect after the window reloads (the Settings editor shows a badge). */
+    readonly requiresReload?: boolean;
 }
 
 export type SettingDefinition =
     | (SettingBase<boolean> & { readonly type: 'boolean' })
-    | (SettingBase<number> & { readonly type: 'number'; readonly min: number; readonly max: number; readonly integer?: boolean })
-    | (SettingBase<string> & { readonly type: 'enum'; readonly options: readonly string[]; readonly optionLabels?: readonly string[] })
+    | (SettingBase<number> & {
+        readonly type: 'number'; readonly min: number; readonly max: number; readonly integer?: boolean;
+        /** #711: the unit shown after the field (`px`, `ms`). */
+        readonly unit?: string;
+    })
+    | (SettingBase<string> & {
+        readonly type: 'enum'; readonly options: readonly string[]; readonly optionLabels?: readonly string[];
+        /** #711: how the Settings editor draws the choice; by default a segmented control for up to four short options, else a list. */
+        readonly control?: 'segmented' | 'select';
+    })
     | (SettingBase<string> & { readonly type: 'string'; readonly maxLength: number });
 
 export type SettingValue = boolean | number | string;

@@ -75,7 +75,7 @@ import { afterIdle } from './startup/idle.ts';
 import { startEditorWorkerEarly } from './editor/editorWorkerSlot.ts';
 import { editorWarmUpWanted } from './startup/editorWarmUpPolicy.ts';
 import { benchOptions } from './bench/benchOptions.ts';
-import { createSettingsView } from './settings/settingsView.ts';
+import { createSettingsEditor, SETTINGS_TAB_ID } from './settings/settingsEditor.ts';
 import { createKeybindingsView } from './settings/keybindingsView.ts';
 import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
@@ -261,6 +261,8 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
         // #646: a restored Project Briefing tab reads the window's analysis again.
         editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID ? briefingInput : null));
+        // #711: a restored Settings tab.
+        editors.registerCustomEditor((id) => (id === SETTINGS_TAB_ID ? settingsEditor.input : null));
         // CI14 (#406): keybindings.json as text, and Monaco's own actions following the user's keys.
         const jsonInput = keybindingsJson.keybindingsJsonInput({
             api: api.keybindings,
@@ -765,7 +767,7 @@ function applySettings(report: SettingsReport): void {
     // #712/#713: appearance on <html>, the chat's text size, send key, tool cards, default agent and sound.
     applyPreferences(report.effective);
     workbenchContextChanged();
-    settingsView.show(report);
+    settingsEditor.show(report);
     editors?.applySettings(report.effective);
     showAutoSave(report);
     offerLanguageReload(report);
@@ -821,12 +823,25 @@ function openFolderSettingsFile(): void {
         (error: unknown) => workbench.setStatus(`Could not open the folder settings: ${String(error)}`),
     );
 }
-const settingsView = createSettingsView(workbench.settingsView, api.settings, {
+// #711: Settings in an editor tab (Preferences: Open Settings, Ctrl/Cmd+, and the gear of the activity bar).
+const settingsEditor = createSettingsEditor({
+    api: api.settings,
     onError: (message) => notifications.notify('error', message),
     openFolderFile: openFolderSettingsFile,
     openKeybindings: () => registry.execute('workbench.openKeybindings'),
-    isShown: () => !workbench.settingsView.hidden,
+    // #713: the Default Agent list offers the agents a chat can start.
+    listAgents: () => api.agentSessions.listAgents().then((list) => list.filter((agent) => agent.kind === 'acp' && agent.availability !== 'missing')),
+    // #708: the Connectors tab, when this build has it (agents.openConnectors).
+    openConnectors: () => registry.execute('agents.openConnectors'),
+    canOpenConnectors: () => registry.get('agents.openConnectors') !== undefined,
 });
+function openSettingsEditor(): void {
+    void editorGroup().then((group) => {
+        group.openCustom(settingsEditor.input, { preview: false });
+        settingsEditor.focusSearch();
+    });
+}
+workbench.onSettingsActivity(openSettingsEditor);
 api.settings.onDidChange(applySettings);
 
 // #174: the bottom panel and its views. #137: the terminal; xterm.js loads with the first terminal.
@@ -1265,10 +1280,7 @@ registerWorkbenchCommands(registry, {
     toggleZenMode: () => workbench.layout.toggleZen(),
     resetLayout: () => workbench.layout.reset(),
     focusLatestNotification: () => { notifications.focusLatest(); },
-    openSettings: () => {
-        workbench.showView('settings');
-        settingsView.focus();
-    },
+    openSettings: openSettingsEditor,
     openFolderSettingsFile: () => openFolderSettingsFile(),
     selectColorTheme,
     configureDisplayLanguage,
@@ -1342,20 +1354,15 @@ function loadKeybindings(): Promise<void> {
 }
 const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.keybindings, registry, platform, {
     onError: (message) => notifications.notify('error', message),
-    openSettings: () => {
-        workbench.showView('settings');
-        settingsView.focus();
-    },
+    openSettings: openSettingsEditor,
     onRecording: (recording) => pushMenuAccelerators(recording),
     openJson: () => registry.execute('workbench.openKeybindingsFile'),
     formatKey: (key) => formatKeybinding(key, platform),
     isShown: () => !workbench.keybindingsView.hidden,
 });
-// #499: the two panes draw when they come on screen (with the pane, before anything reads it).
+// #499: the Keyboard Shortcuts pane draws when it comes on screen (with the pane, before anything reads it).
 workbench.onDidChangeView((id) => {
-    if (id === 'settings') {
-        settingsView.shown();
-    } else if (id === 'keybindings') {
+    if (id === 'keybindings') {
         keybindingsView.shown();
     }
 });
