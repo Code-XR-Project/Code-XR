@@ -39,6 +39,8 @@ const ICONS = {
 };
 
 const DEBOUNCE_MS = 300;
+/** #720: the no-results tile: a magnifier. */
+const SEARCH_EMPTY_ICON = 'M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM20 20l-4.4-4.4';
 
 export function createSearchView(container: HTMLElement, api: CodeXRApi['workspace'], hooks: SearchViewHooks): SearchView {
     const toggle = (label: string, path: string, testId: string): HTMLButtonElement => {
@@ -73,6 +75,14 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
     });
 
     const summary = el('p', { className: 'search-summary muted', attrs: { 'aria-live': 'polite', 'data-testid': 'search-summary' } });
+    // #720: no results, or a failed search, as the shared empty state under the (then visually hidden) summary.
+    const emptyTitle = el('p', { className: 'ui-empty-title' });
+    const emptyText = el('p', { className: 'ui-empty-text' });
+    const emptyState = el('div', { className: 'ui-empty search-empty', attrs: { hidden: '', 'aria-hidden': 'true', 'data-testid': 'search-empty' } }, [
+        el('span', { className: 'ui-empty-icon' }, [icon(SEARCH_EMPTY_ICON)]),
+        emptyTitle,
+        emptyText,
+    ]);
     const results = el('div', { className: 'search-results', attrs: { role: 'tree', 'aria-label': t('search.results'), 'data-testid': 'search-results' } });
     // #525: arrows move between files and matches; Left/Right close and open a file's matches.
     const keyboard = installTreeKeyboard(results, {
@@ -101,7 +111,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         ]),
         el('label', { className: 'search-label small muted', text: 'files to include' }, [includeField]),
         el('label', { className: 'search-label small muted', text: 'files to exclude' }, [excludeField]),
-    ]), summary, results);
+    ]), summary, emptyState, results);
 
     interface FileState { readonly path: string; readonly matches: readonly SearchMatch[]; readonly total: number; collapsed: boolean }
     const files = new Map<string, FileState>();
@@ -204,14 +214,25 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
     }
 
     function renderResults(): void {
+        const matches = matchCount();
         summary.textContent = searchSummary({
             hasQuery: lastQuery !== null,
             files: files.size,
-            matches: matchCount(),
+            matches,
             done: done !== null,
             limitHit: done?.limitHit ?? false,
             error: done?.error ?? null,
         });
+        const failed = Boolean(done?.error);
+        const nothing = !failed && lastQuery !== null && done !== null && matches === 0;
+        emptyState.hidden = !failed && !nothing;
+        emptyState.classList.toggle('is-error', failed);
+        emptyTitle.textContent = failed ? t('search.failed') : t('search.noResults');
+        // The title already says there are none: the text keeps only the advice.
+        emptyText.textContent = (summary.textContent ?? '').replace(/^No results found\.\s*/, '');
+        // The summary stays the live region a screen reader hears; the empty state only draws it.
+        summary.classList.toggle('sr-only', failed || nothing);
+        summary.toggleAttribute('data-busy', lastQuery !== null && done === null);
         replaceAll.disabled = files.size === 0;
         const replacement = replaceRow.hidden ? null : replaceField.value;
         const rows: HTMLElement[] = [];

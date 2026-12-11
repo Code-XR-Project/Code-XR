@@ -147,7 +147,8 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.doesNotMatch(collaborationRuntimeSource, /followParticipant/);
     assert.doesNotMatch(collaborationRuntimeSource, /teleportToParticipant/);
     assert.doesNotMatch(collaborationRuntimeSource, /profile-config-updated/);
-    assert.match(collaborationRuntimeSource, /body: getPoseFromEntity\(getBodyEntity\(\)\)/);
+    // The body is published at the eye point (the head), not at the rig (RIG-3).
+    assert.match(collaborationRuntimeSource, /body: getBodyPose\(\)/);
     assert.match(collaborationRuntimeSource, /getTrackedControllerPose/);
     assert.match(collaborationRuntimeSource, /ray:/);
     assert.match(avatarRuntimeSource, /codexr-avatar/);

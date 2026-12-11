@@ -44,7 +44,7 @@ export interface WorkbenchCommandTargets {
     chatsHaveFocus?(): boolean;
     showOutput(): void;
     showProblems(): void;
-    showView(view: 'explorer' | 'search' | 'scm' | 'settings'): void;
+    showView(view: 'explorer' | 'search' | 'scm'): void;
     /** #396: the Code-XR view, with one of its sections opened. */
     showCodeXr(section?: 'analyse' | 'scene'): void;
     openSettings(): void;
