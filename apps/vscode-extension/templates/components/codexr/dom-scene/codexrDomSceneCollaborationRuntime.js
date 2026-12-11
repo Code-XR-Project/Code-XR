@@ -99,7 +99,12 @@
     }
 
     current.entity.removeAttribute('babia-html');
-    root.requestAnimationFrame?.(function () {
+    // The page helper waits for the scene's frame (also inside a headset,
+    // where window.requestAnimationFrame stops); without it, a timer.
+    const afterFrame = typeof helpers?.afterSceneFrame === 'function'
+      ? helpers.afterSceneFrame
+      : function (callback) { root.setTimeout(callback, 16); };
+    afterFrame(function () {
       current.entity.setAttribute('babia-html', {
         renderHTML: true,
         renderHTMLOnlyLeafs: true,

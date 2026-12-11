@@ -51,7 +51,7 @@ test('dependency runtime uses a worker and owns three layouts', () => {
   assert.match(runtime, /beginTransition/);
   assert.match(runtime, /reconcileEdges/);
   assert.match(runtime, /prefers-reduced-motion/);
-  assert.match(runtime, /requestAnimationFrame/);
+  assert.match(runtime, /requestSceneFrame/);
   assert.match(runtime, /InstancedMesh/);
   assert.match(runtime, /ShaderMaterial/);
   assert.match(runtime, /DependencyVisualBudgetRuntime/);

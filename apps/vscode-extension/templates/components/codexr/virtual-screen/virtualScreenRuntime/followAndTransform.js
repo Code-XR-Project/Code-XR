@@ -194,9 +194,31 @@
       return slid;
     }
 
+    // The follow, face-camera and drag loops run on the scene's frames. A
+    // headset stops firing window.requestAnimationFrame while an immersive
+    // session presents (only the XR session's loop runs), which froze all
+    // three in VR. Same rule as CodeXRCommonRuntime.requestSceneFrame, kept
+    // locally because the DOM scene does not load common/ (COMPONENTS.md):
+    // session frame, window frame and a 50 ms timer race, first one wins.
     function scheduleAnimationFrame(callback) {
-      const nextFrame = win.requestAnimationFrame || global.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
-      nextFrame(callback);
+      let done = false;
+      let timer = null;
+      const run = function (time) {
+        if (done) { return; }
+        done = true;
+        if (timer !== null) { clearTimeout(timer); }
+        callback(time);
+      };
+      const session = getScene()?.xrSession;
+      if (session && typeof session.requestAnimationFrame === 'function') {
+        try { session.requestAnimationFrame(run); } catch (error) { /* session ended */ }
+      }
+      const windowFrame = win.requestAnimationFrame || global.requestAnimationFrame;
+      if (typeof windowFrame === 'function') {
+        windowFrame.call(win, run);
+      }
+      timer = setTimeout(run, 50);
+      return function () { done = true; if (timer !== null) { clearTimeout(timer); } };
     }
 
     function enableFollow() {
@@ -424,34 +446,66 @@
       publishSharedScreenState();
     }
 
-    function getWorldPosition(entity) {
+    // Scratch objects for the per-frame follow / face-camera path, so a
+    // screen facing the user allocates nothing per frame. Each slot has one
+    // user inside one synchronous call; the getters below take an optional
+    // `target` and return a fresh object without one, so callers that keep
+    // the result are unaffected.
+    let frameScratch = null;
+    function getFrameScratch() {
+      if (!frameScratch && global.THREE) {
+        const THREE = global.THREE;
+        frameScratch = {
+          camera: new THREE.Vector3(),
+          root: new THREE.Vector3(),
+          desired: new THREE.Vector3(),
+          cameraQuaternion: new THREE.Quaternion(),
+          face: new THREE.Quaternion(),
+          faceFinal: new THREE.Quaternion(),
+          forward: new THREE.Vector3(),
+          referenceUp: new THREE.Vector3(),
+          right: new THREE.Vector3(),
+          up: new THREE.Vector3(),
+          basis: new THREE.Matrix4(),
+          localPosition: new THREE.Vector3(),
+          parentQuaternion: new THREE.Quaternion(),
+          localQuaternion: new THREE.Quaternion(),
+          legendCamera: new THREE.Vector3(),
+          legendCameraQuaternion: new THREE.Quaternion(),
+          legendRoot: new THREE.Vector3(),
+        };
+      }
+      return frameScratch;
+    }
+
+    function getWorldPosition(entity, target) {
       if (!entity?.object3D || !global.THREE) {
         return null;
       }
-      const vector = new global.THREE.Vector3();
+      const vector = target || new global.THREE.Vector3();
       entity.object3D.getWorldPosition(vector);
       return vector;
     }
 
-    function getCameraWorldPosition() {
+    function getCameraWorldPosition(target) {
       if (!global.THREE) {
         return null;
       }
       const scene = getScene();
       if (scene?.camera?.getWorldPosition) {
-        const vector = new global.THREE.Vector3();
+        const vector = target || new global.THREE.Vector3();
         scene.camera.getWorldPosition(vector);
         return vector;
       }
       const cameraEntity = getDocument()?.querySelector('a-camera, [camera]');
-      return getWorldPosition(cameraEntity) || getWorldPosition(getFollowAnchor());
+      return getWorldPosition(cameraEntity, target) || getWorldPosition(getFollowAnchor(), target);
     }
 
-    function getWorldQuaternion(entity) {
+    function getWorldQuaternion(entity, target) {
       if (!entity?.object3D || !global.THREE) {
         return null;
       }
-      const quaternion = new global.THREE.Quaternion();
+      const quaternion = target || new global.THREE.Quaternion();
       entity.object3D.getWorldQuaternion(quaternion);
       return quaternion;
     }
@@ -462,13 +516,14 @@
       }
       const parent = entity.object3D.parent;
       parent.updateMatrixWorld?.(true);
+      const scratch = getFrameScratch();
 
-      const localPosition = worldPosition.clone();
+      const localPosition = scratch.localPosition.copy(worldPosition);
       parent.worldToLocal(localPosition);
 
-      const parentQuaternion = new global.THREE.Quaternion();
+      const parentQuaternion = scratch.parentQuaternion;
       parent.getWorldQuaternion(parentQuaternion);
-      const localQuaternion = parentQuaternion.clone().invert().multiply(worldQuaternion.clone());
+      const localQuaternion = scratch.localQuaternion.copy(parentQuaternion).invert().multiply(worldQuaternion);
 
       entity.object3D.position.copy(localPosition);
       entity.object3D.quaternion.copy(localQuaternion);
@@ -479,16 +534,18 @@
       if (!refs.root?.object3D || !global.THREE) {
         return false;
       }
-      const cameraWorldPosition = getCameraWorldPosition();
-      const cameraWorldQuaternion = getCameraWorldQuaternion();
-      const rootWorldPosition = getWorldPosition(refs.root);
+      const scratch = getFrameScratch();
+      const cameraWorldPosition = getCameraWorldPosition(scratch.legendCamera);
+      const cameraWorldQuaternion = getCameraWorldQuaternion(scratch.legendCameraQuaternion);
+      const rootWorldPosition = getWorldPosition(refs.root, scratch.legendRoot);
       if (!cameraWorldPosition?.clone || !cameraWorldQuaternion?.clone || !rootWorldPosition?.clone) {
         return false;
       }
 
-      const screenInViewSpace = rootWorldPosition.clone()
+      // In place: all three are scratch slots owned by this function.
+      const screenInViewSpace = rootWorldPosition
         .sub(cameraWorldPosition)
-        .applyQuaternion(cameraWorldQuaternion.clone().invert());
+        .applyQuaternion(cameraWorldQuaternion.invert());
       const legendSwitchThreshold = 0.28;
       const desiredSide = screenInViewSpace.x > legendSwitchThreshold
         ? 'left'
@@ -507,14 +564,15 @@
       if (!refs.root?.object3D || !global.THREE) {
         return false;
       }
-      const cameraWorldPosition = getCameraWorldPosition();
-      const rootWorldPosition = getWorldPosition(refs.root);
+      const scratch = getFrameScratch();
+      const cameraWorldPosition = getCameraWorldPosition(scratch.camera);
+      const rootWorldPosition = getWorldPosition(refs.root, scratch.root);
       if (!cameraWorldPosition?.clone || !rootWorldPosition?.clone) {
         return false;
       }
       const targetWorldQuaternion = constrainOrientation(
         rootWorldPosition,
-        computeFaceUserQuaternion(rootWorldPosition, cameraWorldPosition),
+        computeFaceUserQuaternion(rootWorldPosition, cameraWorldPosition, scratch.face),
       );
       if (!targetWorldQuaternion?.clone) {
         return false;
@@ -526,32 +584,31 @@
       return applied;
     }
 
-    function computeFaceUserQuaternion(screenWorldPosition, cameraWorldPosition) {
+    function computeFaceUserQuaternion(screenWorldPosition, cameraWorldPosition, target) {
       if (!global.THREE || !screenWorldPosition?.clone || !cameraWorldPosition?.clone) {
         return null;
       }
+      const scratch = getFrameScratch();
 
-      const forward = cameraWorldPosition.clone().sub(screenWorldPosition);
+      const forward = scratch.forward.copy(cameraWorldPosition).sub(screenWorldPosition);
       if (forward.lengthSq() < 0.000001) {
-        return getWorldQuaternion(refs.root);
+        return getWorldQuaternion(refs.root, target);
       }
       forward.normalize();
 
-      let referenceUp = new global.THREE.Vector3(0, 1, 0);
-      let right = new global.THREE.Vector3().crossVectors(referenceUp, forward);
+      const referenceUp = scratch.referenceUp.set(0, 1, 0);
+      const right = scratch.right.crossVectors(referenceUp, forward);
       if (right.lengthSq() < 0.000001) {
-        referenceUp = new global.THREE.Vector3(1, 0, 0);
-        right = new global.THREE.Vector3().crossVectors(referenceUp, forward);
+        right.crossVectors(referenceUp.set(1, 0, 0), forward);
       }
       if (right.lengthSq() < 0.000001) {
-        referenceUp = new global.THREE.Vector3(0, 0, 1);
-        right = new global.THREE.Vector3().crossVectors(referenceUp, forward);
+        right.crossVectors(referenceUp.set(0, 0, 1), forward);
       }
       right.normalize();
 
-      const up = new global.THREE.Vector3().crossVectors(forward, right).normalize();
-      const basis = new global.THREE.Matrix4().makeBasis(right, up, forward);
-      return new global.THREE.Quaternion().setFromRotationMatrix(basis);
+      const up = scratch.up.crossVectors(forward, right).normalize();
+      const basis = scratch.basis.makeBasis(right, up, forward);
+      return (target || new global.THREE.Quaternion()).setFromRotationMatrix(basis);
     }
 
     function captureFollowTransformFromCamera() {
@@ -579,8 +636,9 @@
         });
         return false;
       }
-      const cameraWorldPosition = getCameraWorldPosition();
-      const cameraWorldQuaternion = getCameraWorldQuaternion();
+      const scratch = getFrameScratch();
+      const cameraWorldPosition = getCameraWorldPosition(scratch.camera);
+      const cameraWorldQuaternion = getCameraWorldQuaternion(scratch.cameraQuaternion);
       if (!cameraWorldPosition?.clone || !cameraWorldQuaternion?.clone) {
         console.log('[CodeXR][VirtualScreen] applyFollowTransform failed: camera transform unavailable', {
           screenId: getScreenId(),
@@ -593,9 +651,9 @@
         return false;
       }
 
-      const desiredWorldPosition = state.followTransform.position.clone()
-        .applyQuaternion(cameraWorldQuaternion.clone())
-        .add(cameraWorldPosition.clone());
+      const desiredWorldPosition = scratch.desired.copy(state.followTransform.position)
+        .applyQuaternion(cameraWorldQuaternion)
+        .add(cameraWorldPosition);
       // A placement looks for a free spot; following is a bumper like
       // dragging, so a followed screen no longer passes through walls,
       // screens, panels or the table (PANELS-3).
@@ -606,7 +664,7 @@
           cameraWorldPosition,
         )
         : constrainPosition(desiredWorldPosition);
-      const targetWorldQuaternion = computeFaceUserQuaternion(targetWorldPosition, cameraWorldPosition);
+      const targetWorldQuaternion = computeFaceUserQuaternion(targetWorldPosition, cameraWorldPosition, scratch.faceFinal);
       const applied = applyWorldTransform(refs.root, targetWorldPosition, targetWorldQuaternion);
       if (applied && updateLegendSide()) {
         layout();
