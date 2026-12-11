@@ -4,6 +4,7 @@
 
 #### Added
 
+- **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn voice commands off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine), and turn AI interpretation of unknown commands off. They apply to scenes generated after the change; the scene's own switches still change language and engine until the page reloads.
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
   - Right-click a Claude Code session of the workspace: **Continue on claude.ai** (Remote Control, after you confirm) or **Continue in the terminal**.

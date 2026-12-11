@@ -23,36 +23,90 @@
       };
     }
 
-    function getTrackedControllerPose(selector) {
-      const scene = getScene();
-      const controller = getDocument()?.querySelector(selector);
+    function isControllerPresent(controller) {
       const trackedControls = controller?.components?.['tracked-controls'];
-      const controllerPresent = trackedControls?.controllerPresent === true
-        || !!trackedControls?.controller;
-      if (!scene?.is?.('vr-mode') || !controllerPresent) {
+      return trackedControls?.controllerPresent === true || !!trackedControls?.controller;
+    }
+
+    function getTrackedControllerPose(selector) {
+      const controller = getDocument()?.querySelector(selector);
+      if (!isImmersiveView() || !isControllerPresent(controller)) {
         return null;
       }
       return getPoseFromEntity(controller);
     }
 
-    function getControllerRay() {
-      const controller = getDocument()?.querySelector('#rightController');
-      const trackedControls = controller?.components?.['tracked-controls'];
-      const controllerPresent = trackedControls?.controllerPresent === true
-        || !!trackedControls?.controller;
-      if (!controller?.object3D || !global.THREE || !getScene()?.is?.('vr-mode') || !controllerPresent) {
+    // The body is published where the EYES are: the avatar hangs its model
+    // EYE_HEIGHT below that point. On a screen the camera sits at the rig
+    // origin, so this is the rig position as before; in a real session the
+    // rig is at floor level and the headset pose carries the height and every
+    // physical step, so only the head's world position is right (RIG-3). The
+    // rotation stays the rig's, and the field keeps its shape for older peers.
+    function getBodyPose() {
+      const body = getPoseFromEntity(getBodyEntity());
+      const head = getHeadEntity();
+      if (!body || !head?.object3D || !global.THREE) {
+        return body;
+      }
+      const eye = head.object3D.getWorldPosition(new global.THREE.Vector3());
+      body.position = { x: eye.x, y: eye.y, z: eye.z };
+      return body;
+    }
+
+    // The laser the others see is the one this person sees: the world ray of
+    // the controller whose raycaster is enabled (codexr-pointer-policy keeps
+    // one at a time, and it may be the left hand), along the raycaster's own
+    // origin and direction — laser-controls aims Touch controllers ~37 degrees
+    // below the grip axis (RIG-4). Same transform as A-Frame's raycaster.
+    function getControllerWorldRay(controller) {
+      const THREE = global.THREE;
+      const raycaster = controller.components?.raycaster;
+      const data = raycaster?.data;
+      if (raycaster && data?.enabled === false) {
         return null;
       }
-      const origin = controller.object3D.getWorldPosition(new global.THREE.Vector3());
-      const direction = new global.THREE.Vector3(0, 0, -1)
-        .applyQuaternion(controller.object3D.getWorldQuaternion(new global.THREE.Quaternion()))
-        .normalize();
+      const object3D = controller.object3D;
+      object3D.updateWorldMatrix?.(true, false);
+      const localOrigin = data?.origin || { x: 0, y: 0, z: 0 };
+      const localDirection = data?.direction || { x: 0, y: 0, z: -1 };
+      let origin;
+      let direction;
+      if (data?.useWorldCoordinates) {
+        origin = new THREE.Vector3(localOrigin.x, localOrigin.y, localOrigin.z);
+        direction = new THREE.Vector3(localDirection.x, localDirection.y, localDirection.z).normalize();
+      } else if (object3D.matrixWorld) {
+        origin = new THREE.Vector3(localOrigin.x, localOrigin.y, localOrigin.z).applyMatrix4(object3D.matrixWorld);
+        direction = new THREE.Vector3(localDirection.x, localDirection.y, localDirection.z)
+          .transformDirection(object3D.matrixWorld);
+      } else {
+        origin = object3D.getWorldPosition(new THREE.Vector3());
+        direction = new THREE.Vector3(0, 0, -1)
+          .applyQuaternion(object3D.getWorldQuaternion(new THREE.Quaternion()))
+          .normalize();
+      }
       return {
         origin: { x: origin.x, y: origin.y, z: origin.z },
         direction: { x: direction.x, y: direction.y, z: direction.z },
         length: 8,
         visible: true,
       };
+    }
+
+    function getControllerRay() {
+      if (!global.THREE || !isImmersiveView()) {
+        return null;
+      }
+      for (const selector of ['#rightController', '#leftController']) {
+        const controller = getDocument()?.querySelector(selector);
+        if (!controller?.object3D || !isControllerPresent(controller)) {
+          continue;
+        }
+        const ray = getControllerWorldRay(controller);
+        if (ray) {
+          return ray;
+        }
+      }
+      return null;
     }
 
     function getDesktopRay() {
@@ -85,7 +139,7 @@
         role: participant.role || 'guest',
         isPresenter: participant.isPresenter === true,
         head: getPoseFromEntity(getHeadEntity()),
-        body: getPoseFromEntity(getBodyEntity()),
+        body: getBodyPose(),
         leftHand: getTrackedControllerPose('#leftController'),
         rightHand: getTrackedControllerPose('#rightController'),
         ray: getControllerRay() || getDesktopRay(),
