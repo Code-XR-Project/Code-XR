@@ -660,7 +660,7 @@ function createSelfViewHarness() {
     };
     const client = collaborationRuntime.createClient(fakeWindow);
     return {
-        rig, look,
+        rig, look, window: fakeWindow,
         setImmersive(value) { immersive = value; },
         async connect() {
             client.connect({ presenceEnabled: true, cursorPresenceEnabled: false });
@@ -721,6 +721,18 @@ test('a view follows the camera it is given and never sends it back (no ping-pon
     await view.frame();
     await view.frame();
     assert.equal(view.selfViews(socket).length, 0);
+});
+
+test('#635 a camera given by another local view tells this view\'s camera flight (an event: no common/ runtime is named)', async () => {
+    const view = createSelfViewHarness();
+    const ended = [];
+    view.window.CustomEvent = class { constructor(type) { this.type = type; } };
+    view.window.dispatchEvent = (event) => { ended.push(event.type); return true; };
+    const socket = await view.connect();
+    view.receive(socket, { type: 'room-joined', peerId: 'person', roomId: 'r', payload: { localView: true } });
+    await view.frame();
+    view.receive(socket, { type: 'self-view', peerId: 'person', payload: { rig: { position: { x: 1, y: 1.6, z: -2 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } }, look: { pitch: 0, yaw: 0 } } });
+    assert.deepEqual(ended, ['codexr-self-view-applied']);
 });
 
 test('remote guests and views in a headset neither lead nor follow the shared camera', async () => {
