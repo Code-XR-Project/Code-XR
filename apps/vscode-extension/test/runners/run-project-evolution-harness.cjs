@@ -241,6 +241,14 @@ async function runScenario(browser, port) {
   await page.waitForSelector('[data-testid="evolution-harness-status"]', { timeout: 15000 });
   await page.waitForTimeout(4500);
   await page.screenshot({ path: path.join(screenshotRoot, 'frame-1.png') });
+  // SwiftShader's fwidth() garbles A-Frame's MSDF text (boxes, doubled small
+  // text): the page patches the shader like the forecast and Agent Flow
+  // harnesses do (#660). Without it every screenshot's text is unreadable.
+  assert.equal(
+    await page.evaluate(() => /smoothstep\(-0\.06, 0\.06, sigDist\)/.test(window.AFRAME.shaders.msdf.Shader.prototype.fragmentShader)),
+    true,
+    'the harness page patches the MSDF text shader for the software renderer',
+  );
   let metrics = await page.evaluate(() => window.CodeXRProjectEvolutionHarness.updateStatus());
   assert.equal(metrics.hasQueryComponent, true);
   assert.equal(metrics.hasTreeComponent, true);
