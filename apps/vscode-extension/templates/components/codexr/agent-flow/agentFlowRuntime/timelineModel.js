@@ -640,6 +640,8 @@
   function stepVerb(step, file) {
     if (!step) { return ''; }
     if (step.kind === 'write') {
+      // rm, git rm and git mv are writes too (the builder classes them so): say what they did.
+      if (step.deletes?.length) { return step.creates?.length ? 'Move' : 'Delete'; }
       var lines = step.added !== undefined || step.removed !== undefined
         ? ' +' + toNumber(step.added, 0) + ' -' + toNumber(step.removed, 0) : '';
       var created = file?.created && file.firstStep === step.seq;
