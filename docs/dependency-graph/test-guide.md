@@ -28,6 +28,7 @@ Story #624. Design: [ARCHITECTURE_SMELLS.md](ARCHITECTURE_SMELLS.md). About 10 m
    module is marked with the blue reveal cone and its pinned card.
 4. Click the same row again, or **Show all**: every smell is drawn again.
 5. Click a *HUB* row: the folder of that module opens and the module is pinned.
+6. Fly to (#635), desktop only: after each row click the camera also flies to the smell (a cycle's whole loop, both ends of an unstable dependency, the hub) and stops framing it. Press W or drag during the flight: it stops there. In VR nothing moves; the marker and the pinned card show the module. Details: [docs/xr/fly-to.md](../xr/fly-to.md).
 
 ## 3. Comfort and budget
 

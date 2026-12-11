@@ -201,10 +201,25 @@
     row.appendChild(label);
     var record = { el: row, swatch: swatch, label: label, anomaly: null };
     row.addEventListener('click', function () {
-      if (record.anomaly) { void jumpToAnomalyFrame(record.anomaly.frameIndex); }
+      if (record.anomaly) { void focusAnomaly(record.anomaly); }
     });
     refs.anomalyRows.push(record);
     return row;
+  }
+
+  /**
+   * A row of the list: jumps to the anomaly's frame and, once it is on the
+   * table, flies the desktop camera to the responsible buildings (#635).
+   * Takes the anomaly, or its rank in the list (0 = the first row).
+   */
+  function focusAnomaly(anomalyOrRank) {
+    var anomaly = typeof anomalyOrRank === 'number' ? topAnomalies(ANOMALY_LIST_ROWS)[anomalyOrRank] : anomalyOrRank;
+    if (!anomaly) { return Promise.resolve(false); }
+    return jumpToAnomalyFrame(anomaly.frameIndex).then(function (applied) {
+      if (!applied) { return false; }
+      state.lastAnomalyFlight = flyToEvolutionFiles(anomaly.files, describeAnomaly(anomaly, 54));
+      return true;
+    });
   }
 
   function anomalySectionHeight() {
@@ -356,12 +371,60 @@
     (refs.anomalyHighlights = refs.anomalyHighlights || []).push(entry);
   }
 
+  // ── Fly to (#635, docs/xr/fly-to.md) ───────────────────────────────────
+  /** The building entities of these files in the movie's chart, once each. */
+  function evolutionFileEntities(paths) {
+    var chart = refs.evolutionChart;
+    var wanted = {};
+    (Array.isArray(paths) ? paths : []).forEach(function (path) { wanted[String(path)] = true; });
+    var found = [];
+    var seen = {};
+    if (!chart?.querySelectorAll) { return found; }
+    Array.prototype.forEach.call(chart.querySelectorAll('*'), function (element) {
+      var file = element.babiaRawData?.filePath ? String(element.babiaRawData.filePath) : '';
+      if (!file || !wanted[file] || seen[file]) { return; }
+      var mesh = element.getObject3D?.('mesh');
+      if (!mesh) { return; }
+      seen[file] = true;
+      found.push(mesh);
+    });
+    return found;
+  }
+
+  /** Relative paths of the files the current frame draws (voice "focus on"). */
+  function evolutionFileNames() {
+    var chart = refs.evolutionChart;
+    var names = [];
+    if (!chart?.querySelectorAll) { return names; }
+    Array.prototype.forEach.call(chart.querySelectorAll('*'), function (element) {
+      var file = element.babiaRawData?.filePath;
+      if (file && names.indexOf(String(file)) === -1) { names.push(String(file)); }
+    });
+    return names;
+  }
+
+  /**
+   * Flies the desktop camera to frame these files' buildings together (the
+   * centroid of an anomaly's responsible files); { flown, reason, files }.
+   * Declines in a headset, where the highlight alone stays.
+   */
+  function flyToEvolutionFiles(paths, label) {
+    var common = root.CodeXRCommonRuntime;
+    var entities = evolutionFileEntities(paths);
+    if (!entities.length || typeof common?.flyCameraToObjects !== 'function') {
+      return { flown: false, reason: entities.length ? 'no-camera' : 'no-target', files: entities.length };
+    }
+    var result = common.flyCameraToObjects(entities, { label: String(label || '') });
+    return { flown: !!result?.flown, reason: result?.reason || '', files: entities.length };
+  }
+
   function getAnomalyState() {
     return {
       count: getAnomalies().length,
       frames: anomalyFrameIndexes(),
       atFrame: anomaliesAtFrame(state.frameIndex).map(function (anomaly) { return anomaly.kind; }),
       highlightedFiles: (state.highlightedFiles || []).slice(),
+      lastFlight: state.lastAnomalyFlight ? Object.assign({}, state.lastAnomalyFlight) : null,
       listed: (refs.anomalyRows || [])
         .filter(function (record) { return !!record.anomaly; })
         .map(function (record) { return Number(record.anomaly.frameIndex); }),

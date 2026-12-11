@@ -4,6 +4,7 @@ const path = require('node:path');
 const { startStaticServer } = require('../helpers/staticHttpServer.cjs');
 const { buildAssembledRuntimes } = require('../manual/buildAssembledRuntimes.cjs');
 const { launchHarnessChromium } = require('../helpers/harnessBrowser.cjs');
+const { waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const harnessPath = path.join(projectRoot, 'test', 'manual', 'xr-mode-cycle-harness.html');
@@ -496,6 +497,7 @@ async function runDependencyScenarios(browser) {
   });
   assert.match(footer, /modules depend on log\.ts/, 'hovering a row explains the smell');
   // log.ts is folded into the util/ box at the root: focusing opens the folder and pins it.
+  const flightsBefore = await page.evaluate(() => window.CodeXRCommonRuntime.getCameraFlightState().flights);
   await page.evaluate(() => document.querySelector('[data-smell-id="hub:file:util/log.ts"]').dispatchEvent(new Event('click')));
   await waitForGraph(page, () => {
     const component = document.getElementById('codexrDependencyGraph')?.components?.['codexr-dependency-graph'];
@@ -505,6 +507,19 @@ async function runDependencyScenarios(browser) {
   const focused = await page.evaluate(debug);
   assert.equal(focused.focusId, 'hub:file:util/log.ts');
   assert.equal(focused.cycleEdges, 0, 'a focus shows only its own smell');
+  // #635: and the desktop camera flies there, framing the smell's modules.
+  const smellFlight = await waitForFlightEnd(page, flightsBefore, 15000);
+  assertFramed(smellFlight, 'smells list row');
+  assert.match(smellFlight.label, /log\.ts/);
+  const logCentre = await page.evaluate(() => {
+    const el = document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'].nodes['file:util/log.ts'].el;
+    const box = new window.AFRAME.THREE.Box3().setFromObject(el.object3D);
+    const c = box.getCenter(new window.AFRAME.THREE.Vector3());
+    return { x: c.x, y: c.y, z: c.z };
+  });
+  assert.ok(Math.hypot(smellFlight.target.x - logCentre.x, smellFlight.target.y - logCentre.y, smellFlight.target.z - logCentre.z) < 0.05,
+    'a hub smell frames its hub module');
+  await assertHandBack(page, () => page.evaluate(() => window.CodeXRSceneReveal.focus('util/format.ts')), 'reveal focus');
   assert.deepEqual(errors, []);
   await page.close();
   console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry, smells overlay).');

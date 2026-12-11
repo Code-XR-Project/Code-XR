@@ -17,6 +17,7 @@ const path = require('node:path');
 const { startStaticServer } = require('../helpers/staticHttpServer.cjs');
 const { buildAssembledRuntimes } = require('../manual/buildAssembledRuntimes.cjs');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
+const { readFlight, waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const shotsFlag = process.argv.indexOf('--shots');
@@ -167,14 +168,22 @@ async function runModeScenario(browser, server) {
     assert.match(await page.textContent('[data-codexr-voice="toast"]'), /Opening Dependency graph/);
     await shot(page, '02-toast-dependency-graph');
 
-    // "focus on server" finds src/server.ts among the graph's nodes and pins + marks it.
+    // "focus on server" finds src/server.ts among the graph's nodes, pins + marks
+    // it and (#635) flies the desktop camera there.
+    const flightsBefore = (await readFlight(page)).flights;
     const focus = await speak(page, ['focus on server', 'focus on serve']);
     assert.equal(focus.command.intent, 'focus');
     assert.equal(focus.result.ok, true, focus.result.message);
     assert.equal(focus.result.path, 'src/server.ts');
+    assert.equal(focus.result.flown, true, 'the camera flies on a desktop screen');
+    assert.equal(focus.result.message, 'Flying to src/server.ts');
     await page.waitForSelector('#codexr-reveal-marker', { state: 'attached', timeout: 5000 });
+    const graphFlight = await waitForFlightEnd(page, flightsBefore);
+    assertFramed(graphFlight, 'voice fly to (dependency graph)');
     await sleep(500);
     await shot(page, '03-focus-marker');
+    // Any input of the viewer's own hands the camera back mid-flight.
+    await assertHandBack(page, () => speak(page, 'fly to analysis'), 'voice fly to');
 
     // Typed fallback: "/" opens the box; Spanish works too.
     await page.keyboard.press('/');
@@ -196,6 +205,7 @@ async function runModeScenario(browser, server) {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'single', null, { timeout: 10000 });
     await page.keyboard.press('Escape');
+
     assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).commandBoxOpen, false);
 
     // Playback outside a timeline answers instead of failing silently.

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { readFlight, waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -643,6 +644,45 @@ async function runAnomalyScenario(browser, port) {
   await page.waitForTimeout(800);
   state = await anomalyState();
   assert.ok(state.highlightedFiles.includes(GROWN_FILE), 'jumping back restores the highlight');
+
+  // #635: a row of the anomaly list jumps to the frame and flies the desktop
+  // camera to the responsible buildings (the centroid of their boxes).
+  await page.evaluate(() => window.CodeXRProjectEvolutionRuntime.seek(7));
+  await waitForApplied(7);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(screenshotRoot, 'anomaly-fly-before.png') });
+  const flightsBefore = (await readFlight(page)).flights;
+  // The row's click handler is focusAnomaly(row's anomaly); this page runs
+  // without the controller panel, so the first row is picked by its rank.
+  await page.evaluate(() => {
+    const row = Array.from(document.querySelectorAll('[data-codexr-role="project-evolution anomaly-row"]'))
+      .find((el) => String(el.getAttribute('visible')) !== 'false');
+    if (row) { row.emit('click'); } else { void window.CodeXRProjectEvolutionRuntime.focusAnomaly(0); }
+  });
+  await waitForApplied(ANOMALY_FRAME);
+  const landed = await waitForFlightEnd(page, flightsBefore, 15000);
+  assertFramed(landed, 'anomaly list row');
+  state = await anomalyState();
+  assert.equal(state.lastFlight.flown, true);
+  assert.ok(state.lastFlight.files >= 2, `it frames every responsible building (${state.lastFlight.files})`);
+  const centroid = await page.evaluate((files) => {
+    const THREE = window.AFRAME.THREE;
+    const box = new THREE.Box3();
+    const wanted = new Set(files);
+    const seen = new Set();
+    document.getElementById('codexrProjectEvolutionChart').querySelectorAll('*').forEach((el) => {
+      const file = el.babiaRawData?.filePath;
+      const mesh = el.getObject3D?.('mesh');
+      if (file && wanted.has(file) && mesh && !seen.has(file)) { seen.add(file); box.expandByObject(mesh); }
+    });
+    const c = box.getCenter(new THREE.Vector3());
+    return { x: c.x, y: c.y, z: c.z };
+  }, manifest.anomalies.flatMap((anomaly) => anomaly.files || []));
+  assert.ok(Math.hypot(landed.target.x - centroid.x, landed.target.y - centroid.y, landed.target.z - centroid.z) < 0.05,
+    'the flight aims at the centroid of the responsible buildings');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(screenshotRoot, 'anomaly-fly-after.png') });
+  await assertHandBack(page, () => page.evaluate((file) => window.CodeXRProjectEvolutionRuntime.flyToFiles([file]), GROWN_FILE), 'evolution flyToFiles');
   await page.close();
 }
 

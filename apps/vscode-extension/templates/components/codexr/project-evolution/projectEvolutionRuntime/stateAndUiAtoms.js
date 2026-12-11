@@ -78,6 +78,7 @@
     activeChartId: 'boats',
     // Files whose buildings carry the anomaly highlight right now (#622).
     highlightedFiles: [],
+    lastAnomalyFlight: null,
     unregisterPanelView: null,
     unregisterModeOption: null,
     unregisterLifecycle: null,

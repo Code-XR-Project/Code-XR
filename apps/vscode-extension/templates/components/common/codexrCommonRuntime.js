@@ -1285,6 +1285,480 @@
     return placer;
   }
 
+  // ---- Camera flight (#635, docs/xr/fly-to.md) ----------------------------
+  // One desktop camera mover shared by every "take me there" in Code-XR: the
+  // Agent Flow Director (#620) drives it every frame, and flyCameraTo() uses
+  // it for the one-shot "fly to" of voice "focus on", the architecture-smells
+  // list, the forecast top 10 and the evolution anomaly list. The flight is
+  // an eased arc; the orientation is written into look-controls' pitch/yaw
+  // objects so the viewer's next drag continues from the new view without a
+  // jump. Any input of the viewer's own (a movement key, the wheel, a drag,
+  // or anything else that moved the rig) hands the camera back at once. Never
+  // in an immersive session (the headset owns the head pose there), and a cut
+  // instead of a flight under reduced motion. Nothing allocates per frame.
+
+  const FLIGHT_EPSILON = 1e-4;
+  const FLIGHT_DRAG_PX = 4;
+  const FLIGHT_FOLLOW_MS = 420;
+  const FLIGHT_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
+
+  function flightThree() { return root.AFRAME?.THREE || root.THREE || null; }
+  function flightNow() { return root.performance?.now ? root.performance.now() : Date.now(); }
+
+  /** Smooth start and stop, 0..1 -> 0..1 (cubic in-out). */
+  function cameraFlightEase(t) {
+    const x = Math.max(0, Math.min(1, Number(t) || 0));
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  /** How long a flight of `distance` metres takes (ms): longer for farther, 900..2400. */
+  function cameraFlightMs(distance) {
+    return Math.max(900, Math.min(2400, 700 + Math.max(0, Number(distance) || 0) * 450));
+  }
+
+  function newPose() { return { px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0 }; }
+
+  function copyFlightPose(to, from) {
+    to.px = from.px; to.py = from.py; to.pz = from.pz;
+    to.tx = from.tx; to.ty = from.ty; to.tz = from.tz;
+    return to;
+  }
+
+  /**
+   * Pure framing maths: where a camera should stand to frame an axis-aligned
+   * box, written into `out` ({ px, py, pz, tx, ty, tz }, the same space as
+   * the box). It aims at the box's centre from `elevation` radians above the
+   * horizon, keeping the viewer's current heading (it comes in from the side
+   * the viewer is already on instead of swinging round the target), at the
+   * distance where the box's bounding sphere fills `1 / margin` of the
+   * narrower field of view, clamped to [minDistance, maxDistance].
+   * Options: fov (vertical degrees, 80), aspect (16/9), margin (2),
+   * elevation (0.6), minDistance (1.2), maxDistance (14), minRadius (0.12),
+   * minY (none: lowest camera height).
+   */
+  function frameBoundsPose(bounds, eye, options, out) {
+    const o = options || {};
+    const target = out || newPose();
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    const cz = (bounds.minZ + bounds.maxZ) / 2;
+    const sx = Math.max(0, bounds.maxX - bounds.minX);
+    const sy = Math.max(0, bounds.maxY - bounds.minY);
+    const sz = Math.max(0, bounds.maxZ - bounds.minZ);
+    const radius = Math.max(Number.isFinite(o.minRadius) ? o.minRadius : 0.12, 0.5 * Math.sqrt(sx * sx + sy * sy + sz * sz));
+    const halfV = ((Number(o.fov) > 0 ? Number(o.fov) : 80) * Math.PI) / 360;
+    const aspect = Number(o.aspect) > 0 ? Number(o.aspect) : 16 / 9;
+    const halfH = Math.atan(Math.tan(halfV) * aspect);
+    const half = Math.min(halfV, halfH);
+    const margin = Number(o.margin) > 0 ? Number(o.margin) : 2;
+    const minDistance = Number.isFinite(o.minDistance) ? o.minDistance : 1.2;
+    const maxDistance = Number.isFinite(o.maxDistance) ? o.maxDistance : 14;
+    const distance = Math.max(minDistance, Math.min(maxDistance, (radius * margin) / Math.sin(half)));
+    const elevation = Math.max(0, Math.min(1.4, Number.isFinite(o.elevation) ? o.elevation : 0.6));
+    let hx = eye ? eye.x - cx : 0;
+    let hz = eye ? eye.z - cz : 1;
+    let length = Math.sqrt(hx * hx + hz * hz);
+    if (length < 1e-6) { hx = 0; hz = 1; length = 1; }
+    const flat = Math.cos(elevation) * distance;
+    target.tx = cx; target.ty = cy; target.tz = cz;
+    target.px = cx + (hx / length) * flat;
+    target.py = cy + Math.sin(elevation) * distance;
+    target.pz = cz + (hz / length) * flat;
+    if (Number.isFinite(o.minY) && target.py < o.minY) { target.py = o.minY; }
+    return target;
+  }
+
+  /** A THREE.Box3 (or any { min, max }) as plain bounds, or null when empty. */
+  function boundsFromBox(box) {
+    if (!box?.min || !box?.max || box.isEmpty?.() || !(box.max.x >= box.min.x)) { return null; }
+    return { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y, maxZ: box.max.z };
+  }
+
+  /** World bounds of several Object3Ds (or entities) together, or null. */
+  function worldBoundsOf(objects) {
+    const T = flightThree();
+    if (!T?.Box3) { return null; }
+    const box = new T.Box3();
+    (objects || []).forEach(function (item) {
+      const object = item?.object3D || item;
+      if (object?.isObject3D) {
+        object.updateMatrixWorld?.(true);
+        box.expandByObject(object);
+      }
+    });
+    return boundsFromBox(box);
+  }
+
+  function sceneElement() { return doc()?.querySelector?.('a-scene') || null; }
+
+  function isImmersiveScene(scene) {
+    const el = scene || sceneElement();
+    return el?.is?.('vr-mode') === true || el?.is?.('ar-mode') === true || el?.renderer?.xr?.isPresenting === true;
+  }
+
+  function prefersReducedMotionMedia() {
+    try { return !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch { return false; }
+  }
+
+  /** The camera entity, the entity a mover moves (its rig, or itself) and its look-controls when they drive it. */
+  function cameraRig(scene) {
+    const el = scene || sceneElement();
+    const head = el?.camera?.el || doc()?.querySelector?.('[camera]') || null;
+    if (!head?.object3D) { return null; }
+    const parent = head.parentEl && head.parentEl !== el && head.parentEl.object3D ? head.parentEl : null;
+    const look = head.components?.['look-controls'];
+    const lookOn = !!(look?.pitchObject && look?.yawObject && look.data?.enabled !== false);
+    return { head: head, body: parent || head, look: lookOn ? look : null };
+  }
+
+  /**
+   * A camera mover: current / departure / goal poses (in the space of an
+   * optional Object3D, world space without one), an eased arc flight between
+   * them, a soft follow of a goal that keeps moving, and the bookkeeping that
+   * tells its own writes from the viewer's. Options: ease(t), flightMs(d),
+   * followMs. Allocates its two scratch vectors once.
+   */
+  function createCameraMover(options) {
+    const o = options || {};
+    const ease = typeof o.ease === 'function' ? o.ease : cameraFlightEase;
+    const flightMs = typeof o.flightMs === 'function' ? o.flightMs : cameraFlightMs;
+    const followMs = Number(o.followMs) > 0 ? Number(o.followMs) : FLIGHT_FOLLOW_MS;
+    let vecA = null;
+    let vecB = null;
+    const mover = {
+      cur: newPose(),
+      from: newPose(),
+      goal: newPose(),
+      flight: { t: 1, ms: 0, lift: 0, arc: 0 },
+      // What the mover last wrote, to tell its own moves from the viewer's.
+      written: { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, valid: false },
+      moves: 0
+    };
+
+    function vectors() {
+      const T = flightThree();
+      if (!vecA && T?.Vector3) {
+        vecA = new T.Vector3();
+        vecB = new T.Vector3();
+      }
+      return !!vecA;
+    }
+
+    /** Reads the camera's current world pose into cur (in `space`), so a flight leaves from where the viewer is. */
+    mover.read = function (rig, space) {
+      if (!rig || !vectors()) { return false; }
+      const camera = rig.head.object3D;
+      camera.updateMatrixWorld?.(true);
+      camera.getWorldPosition(vecA);
+      camera.getWorldDirection(vecB);
+      // getWorldDirection is the camera's +z; it looks down -z.
+      vecB.multiplyScalar(-2).add(vecA);
+      if (space) {
+        space.updateMatrixWorld?.(true);
+        space.worldToLocal(vecA);
+        space.worldToLocal(vecB);
+      }
+      const cur = mover.cur;
+      cur.px = vecA.x; cur.py = vecA.y; cur.pz = vecA.z;
+      cur.tx = vecB.x; cur.ty = vecB.y; cur.tz = vecB.z;
+      return true;
+    };
+
+    /** Writes cur onto the rig (position) and the look-controls or the rig (orientation). */
+    mover.apply = function (rig, space) {
+      if (!rig || !vectors()) { return false; }
+      const a = vecA;
+      const b = vecB;
+      const cur = mover.cur;
+      const written = mover.written;
+      a.set(cur.px, cur.py + mover.flight.lift, cur.pz);
+      b.set(cur.tx, cur.ty, cur.tz);
+      if (space) {
+        space.updateMatrixWorld?.(true);
+        space.localToWorld(a);
+        space.localToWorld(b);
+      }
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const yaw = Math.atan2(-dx, -dz);
+      const pitch = Math.max(-1.45, Math.min(1.45, Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+      const body = rig.body.object3D;
+      const head = rig.head.object3D;
+      if (rig.look) {
+        // The rig keeps its own (yaw-only) turn; look-controls carry the rest,
+        // so handing back is seamless: the viewer's next drag starts here.
+        // A rig tilted by hand (rotation="-16 8 0") would tilt the whole
+        // view: only its yaw stays, look-controls carry the pitch.
+        if (rig.body !== rig.head && (body.rotation.x !== 0 || body.rotation.z !== 0)) {
+          body.rotation.x = 0;
+          body.rotation.z = 0;
+        }
+        const lookYaw = yaw - (rig.body === rig.head ? 0 : body.rotation.y);
+        rig.look.pitchObject.rotation.x = pitch;
+        rig.look.yawObject.rotation.y = lookYaw;
+        head.rotation.x = pitch;
+        head.rotation.y = lookYaw;
+        written.pitch = pitch;
+        written.yaw = lookYaw;
+      } else {
+        body.rotation.order = 'YXZ';
+        body.rotation.set(pitch, yaw, 0);
+        if (rig.body !== rig.head) { head.rotation.set(0, 0, 0); }
+        written.pitch = pitch;
+        written.yaw = yaw;
+      }
+      // The camera stands at the eye: the rig sits that far below/behind it.
+      if (rig.body !== rig.head) {
+        body.updateMatrix?.();
+        b.copy(head.position).applyEuler(body.rotation);
+        a.sub(b);
+      }
+      if (body.parent && body.parent !== body.el?.sceneEl?.object3D) { body.parent.worldToLocal(a); }
+      body.position.set(a.x, a.y, a.z);
+      written.x = a.x; written.y = a.y; written.z = a.z;
+      written.valid = true;
+      mover.moves += 1;
+      return true;
+    };
+
+    /** True when something other than this mover moved the camera since its last write. */
+    mover.movedByViewer = function (rig) {
+      const w = mover.written;
+      if (!w.valid || !rig) { return false; }
+      const p = rig.body.object3D.position;
+      if (Math.abs(p.x - w.x) > FLIGHT_EPSILON || Math.abs(p.y - w.y) > FLIGHT_EPSILON || Math.abs(p.z - w.z) > FLIGHT_EPSILON) { return true; }
+      if (rig.look) {
+        return Math.abs(rig.look.pitchObject.rotation.x - w.pitch) > FLIGHT_EPSILON || Math.abs(rig.look.yawObject.rotation.y - w.yaw) > FLIGHT_EPSILON;
+      }
+      const r = rig.body.object3D.rotation;
+      return Math.abs(r.x - w.pitch) > FLIGHT_EPSILON || Math.abs(r.y - w.yaw) > FLIGHT_EPSILON;
+    };
+
+    /**
+     * Starts a flight from cur to goal; `reduced` cuts straight to the goal.
+     * Options: ms (the flight's length, else from the distance), arcMax
+     * (the highest lift of the arc, 0.6).
+     */
+    mover.start = function (reduced, startOptions) {
+      const cur = mover.cur;
+      const goal = mover.goal;
+      const flight = mover.flight;
+      if (reduced) {
+        copyFlightPose(cur, goal);
+        flight.t = 1;
+        flight.lift = 0;
+        return;
+      }
+      copyFlightPose(mover.from, cur);
+      const dx = goal.px - cur.px;
+      const dy = goal.py - cur.py;
+      const dz = goal.pz - cur.pz;
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const arcMax = Number.isFinite(startOptions?.arcMax) ? startOptions.arcMax : 0.6;
+      flight.t = 0;
+      flight.ms = Number(startOptions?.ms) > 0 ? Number(startOptions.ms) : flightMs(distance);
+      flight.arc = Math.min(arcMax, distance * 0.18);
+    };
+
+    /** One frame: along the flight (towards the LIVE goal), then a soft follow. */
+    mover.advance = function (dt) {
+      const flight = mover.flight;
+      const cur = mover.cur;
+      const goal = mover.goal;
+      if (flight.t < 1) {
+        flight.t = Math.min(1, flight.t + dt / flight.ms);
+        const e = ease(flight.t);
+        const from = mover.from;
+        // Towards the LIVE goal: a subject that moves on during the flight is still met.
+        cur.px = from.px + (goal.px - from.px) * e;
+        cur.py = from.py + (goal.py - from.py) * e;
+        cur.pz = from.pz + (goal.pz - from.pz) * e;
+        cur.tx = from.tx + (goal.tx - from.tx) * e;
+        cur.ty = from.ty + (goal.ty - from.ty) * e;
+        cur.tz = from.tz + (goal.tz - from.tz) * e;
+        flight.lift = Math.sin(Math.PI * flight.t) * (flight.arc || 0);
+        return;
+      }
+      flight.lift = 0;
+      const k = 1 - Math.exp(-dt / followMs);
+      cur.px += (goal.px - cur.px) * k;
+      cur.py += (goal.py - cur.py) * k;
+      cur.pz += (goal.pz - cur.pz) * k;
+      cur.tx += (goal.tx - cur.tx) * k;
+      cur.ty += (goal.ty - cur.ty) * k;
+      cur.tz += (goal.tz - cur.tz) * k;
+    };
+
+    /** Forgets the last write: the next movedByViewer() is false until apply() runs again. */
+    mover.invalidate = function () { mover.written.valid = false; };
+
+    return mover;
+  }
+
+  // ---- One-shot "fly to" ---------------------------------------------------
+
+  const fly = {
+    mover: null,
+    active: false,
+    raf: 0,
+    last: 0,
+    rig: null,
+    reason: 'idle',
+    label: '',
+    flights: 0,
+    handBacks: 0,
+    target: { x: 0, y: 0, z: 0 },
+    listening: false,
+    drag: null,
+    onEnd: null
+  };
+
+  function flightEditableTarget(target) {
+    const tag = String(target?.tagName || '').toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable;
+  }
+
+  function onFlightKey(event) {
+    if (!fly.active || event.ctrlKey || event.metaKey || event.altKey || flightEditableTarget(event.target)) { return; }
+    if (FLIGHT_MOVE_KEYS[String(event.key || '').toLowerCase()]) { endCameraFlight('manual'); }
+  }
+  function onFlightWheel() { if (fly.active) { endCameraFlight('manual'); } }
+  function onFlightPointerDown(event) {
+    fly.drag = fly.active ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null;
+  }
+  function onFlightPointerMove(event) {
+    const drag = fly.drag;
+    if (!drag || !fly.active) { return; }
+    if (Math.abs((Number(event.clientX) || 0) - drag.x) + Math.abs((Number(event.clientY) || 0) - drag.y) > FLIGHT_DRAG_PX) {
+      endCameraFlight('manual');
+    }
+  }
+  function onFlightPointerUp() { fly.drag = null; }
+  function onFlightEnterImmersive() { if (fly.active) { endCameraFlight('immersive'); } }
+  // #352: another local view handed this one its camera (collaboration runtime, selfView.js).
+  function onFlightFollowed() { if (fly.active) { endCameraFlight('followed'); } }
+
+  function bindFlightInput(scene) {
+    if (fly.listening || !doc()?.addEventListener || !scene?.addEventListener) { return; }
+    fly.listening = true;
+    doc().addEventListener('keydown', onFlightKey);
+    // On the scene element: the canvas is its child, so its events bubble here.
+    scene.addEventListener('enter-vr', onFlightEnterImmersive);
+    scene.addEventListener('wheel', onFlightWheel, { passive: true });
+    scene.addEventListener('pointerdown', onFlightPointerDown);
+    scene.addEventListener('touchmove', onFlightWheel, { passive: true });
+    root.addEventListener?.('pointermove', onFlightPointerMove);
+    root.addEventListener?.('pointerup', onFlightPointerUp);
+    root.addEventListener?.('codexr-self-view-applied', onFlightFollowed);
+  }
+
+  /** Stops the current flight; `reason` is 'landed', 'manual', 'immersive', 'replaced', 'cancelled' or 'followed'. */
+  function endCameraFlight(reason) {
+    if (!fly.active) { return false; }
+    fly.active = false;
+    if (fly.raf) { root.cancelAnimationFrame?.(fly.raf); }
+    fly.raf = 0;
+    fly.drag = null;
+    fly.reason = reason || 'cancelled';
+    if (fly.reason === 'manual') { fly.handBacks += 1; }
+    // The camera stays where the flight left it; the viewer has it now.
+    fly.mover?.invalidate();
+    const onEnd = fly.onEnd;
+    fly.onEnd = null;
+    if (typeof onEnd === 'function') {
+      try { onEnd(fly.reason); } catch { /* a caller's callback never breaks the camera */ }
+    }
+    return true;
+  }
+
+  function flightFrame(time) {
+    fly.raf = 0;
+    if (!fly.active) { return; }
+    const scene = sceneElement();
+    if (isImmersiveScene(scene)) { endCameraFlight('immersive'); return; }
+    const rig = fly.rig;
+    if (fly.mover.movedByViewer(rig)) { endCameraFlight('manual'); return; }
+    const clock = Number.isFinite(time) ? time : flightNow();
+    const dt = Math.max(0, Math.min(100, clock - (fly.last || clock)));
+    fly.last = clock;
+    fly.mover.advance(dt);
+    fly.mover.apply(rig, null);
+    if (fly.mover.flight.t >= 1) { endCameraFlight('landed'); return; }
+    fly.raf = root.requestAnimationFrame?.(flightFrame) || 0;
+  }
+
+  /**
+   * Flies the desktop camera to frame `bounds` (world-space { minX.. maxZ }).
+   * Returns { flown, reason }: flown false with 'immersive' in a headset
+   * (callers keep their marker there), 'no-camera' / 'no-target' when there
+   * is nothing to move or nothing to frame. Options: the framing options of
+   * frameBoundsPose, reduced (default: the prefers-reduced-motion query),
+   * ms, arcMax, label, onEnd(reason).
+   */
+  function flyCameraTo(bounds, options) {
+    const o = options || {};
+    const scene = sceneElement();
+    const valid = bounds && ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'].every(function (key) { return Number.isFinite(bounds[key]); });
+    if (!valid || !scene) { return { flown: false, reason: 'no-target' }; }
+    if (isImmersiveScene(scene)) { return { flown: false, reason: 'immersive' }; }
+    const rig = cameraRig(scene);
+    fly.mover = fly.mover || createCameraMover();
+    if (!rig || !fly.mover.read(rig, null)) { return { flown: false, reason: 'no-camera' }; }
+    endCameraFlight('replaced');
+    const camera = rig.head.components?.camera;
+    const cur = fly.mover.cur;
+    frameBoundsPose(bounds, { x: cur.px, y: cur.py, z: cur.pz }, Object.assign({
+      fov: camera?.data?.fov,
+      aspect: scene.camera?.aspect,
+      minY: Math.max(0.3, bounds.minY + 0.15)
+    }, o), fly.mover.goal);
+    fly.target.x = (bounds.minX + bounds.maxX) / 2;
+    fly.target.y = (bounds.minY + bounds.maxY) / 2;
+    fly.target.z = (bounds.minZ + bounds.maxZ) / 2;
+    fly.label = String(o.label || '');
+    fly.rig = rig;
+    fly.flights += 1;
+    const reduced = typeof o.reduced === 'boolean' ? o.reduced : prefersReducedMotionMedia();
+    fly.mover.start(reduced, { ms: o.ms, arcMax: Number.isFinite(o.arcMax) ? o.arcMax : 0.8 });
+    if (reduced || typeof root.requestAnimationFrame !== 'function') {
+      fly.mover.start(true);
+      fly.mover.apply(rig, null);
+      fly.mover.invalidate();
+      fly.reason = 'cut';
+      if (typeof o.onEnd === 'function') { o.onEnd('cut'); }
+      return { flown: true, reason: 'cut' };
+    }
+    bindFlightInput(scene);
+    fly.active = true;
+    fly.reason = 'flying';
+    fly.onEnd = typeof o.onEnd === 'function' ? o.onEnd : null;
+    fly.last = 0;
+    fly.raf = root.requestAnimationFrame(flightFrame) || 0;
+    return { flown: true, reason: 'flying' };
+  }
+
+  /** Flies to the world bounds of these entities / Object3Ds together (see flyCameraTo). */
+  function flyCameraToObjects(objects, options) {
+    return flyCameraTo(worldBoundsOf(objects), options);
+  }
+
+  function getCameraFlightState() {
+    const mover = fly.mover;
+    return {
+      active: fly.active,
+      reason: fly.reason,
+      label: fly.label,
+      flights: fly.flights,
+      handBacks: fly.handBacks,
+      moves: mover ? mover.moves : 0,
+      t: mover ? mover.flight.t : 1,
+      target: Object.assign({}, fly.target),
+      goal: mover ? Object.assign({}, mover.goal) : null,
+      cur: mover ? Object.assign({}, mover.cur) : null
+    };
+  }
+
   const api = {
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
@@ -1298,7 +1772,21 @@
     faceCameraYaw: faceCameraYaw,
     attachPickHitbox: attachPickHitbox,
     truncateText: truncateText,
-    createEntity: createEntity
+    createEntity: createEntity,
+    // Camera flight (#635): the shared desktop mover and the one-shot "fly to".
+    cameraFlightEase: cameraFlightEase,
+    cameraFlightMs: cameraFlightMs,
+    frameBoundsPose: frameBoundsPose,
+    boundsFromBox: boundsFromBox,
+    worldBoundsOf: worldBoundsOf,
+    isImmersiveScene: isImmersiveScene,
+    cameraRig: cameraRig,
+    createCameraMover: createCameraMover,
+    flyCameraTo: flyCameraTo,
+    flyCameraToObjects: flyCameraToObjects,
+    /** Ends a flight: 'cancelled' (voice "reset view"), or 'followed' when another local view (#352) took the camera. */
+    cancelCameraFlight: function (reason) { return endCameraFlight(reason === 'followed' ? 'followed' : 'cancelled'); },
+    getCameraFlightState: getCameraFlightState
   };
 
   root.CodeXRCommonRuntime = root.CodeXRCommonRuntime || api;

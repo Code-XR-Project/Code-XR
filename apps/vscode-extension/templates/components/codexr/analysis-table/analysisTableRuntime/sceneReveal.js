@@ -10,7 +10,7 @@
   var REVEAL_MARKER_ID = 'codexr-reveal-marker';
   var REVEAL_DURATION_MS = 8000;
   var REVEAL_COLOR = '#2fb0ff';
-  var revealState = { marker: null, target: null, timer: null, registered: false };
+  var revealState = { marker: null, target: null, timer: null, registered: false, bounds: null, last: null };
 
   function revealIsLocalPage() {
     var host = String(root.location?.hostname || '');
@@ -80,6 +80,8 @@
     var size = box.getSize(new THREE.Vector3());
     var span = Math.min(Math.max(Math.max(size.x, size.z), 0.25), 3);
     var lift = Math.min(Math.max(span * 0.6, 0.35), 1.5);
+    // What a fly-to frames (#635): the element and the cone hanging over it.
+    revealState.bounds = { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y + lift, maxZ: box.max.z };
     clearRevealMarker();
     var marker = doc.createElement('a-entity');
     marker.id = REVEAL_MARKER_ID;
@@ -117,6 +119,46 @@
     return !!target && showRevealMarker(target);
   }
 
+  /**
+   * #635: marks the file like revealInScene and, on a desktop screen, flies
+   * the camera to it (CodeXRCommonRuntime.flyCameraTo, docs/xr/fly-to.md).
+   * In a headset the marker alone stays, as before. Returns { shown, flight }.
+   */
+  function focusInScene(path, options) {
+    revealState.bounds = null;
+    var shown = revealInScene(path);
+    var flyTo = root.CodeXRCommonRuntime?.flyCameraTo;
+    var flight = shown && revealState.bounds && typeof flyTo === 'function'
+      ? flyTo(revealState.bounds, Object.assign({ label: normalizeRevealPath(path) }, options || {}))
+      : { flown: false, reason: shown ? 'no-camera' : 'no-target' };
+    return { shown: shown, flight: flight };
+  }
+
+  /**
+   * #635: a reveal the host asked to fly to (`fly: true`, the Code-XR IDE):
+   * the same routing as voice "fly to" (executor.js showFile). The table's
+   * focus in the classic analysis and the dependency graph, the runtime's own
+   * pin + flight in the forecast city and the evolution movie. In a headset
+   * the flight declines and the mark alone stays. { mode, shown, flight }.
+   */
+  function flyToFileInScene(path) {
+    var relativePath = normalizeRevealPath(path);
+    var mode = revealMode();
+    var outcome;
+    if (!relativePath) {
+      outcome = { shown: false, flight: null };
+    } else if (mode === 'forecast' && root.CodeXRForecastRuntime?.flyToFile) {
+      outcome = root.CodeXRForecastRuntime.flyToFile(relativePath);
+    } else if (mode === 'project-evolution' && root.CodeXRProjectEvolutionRuntime?.flyToFiles) {
+      var evolution = root.CodeXRProjectEvolutionRuntime.flyToFiles([relativePath], relativePath);
+      outcome = { shown: !!evolution && evolution.files > 0, flight: evolution || null };
+    } else {
+      outcome = focusInScene(relativePath);
+    }
+    revealState.last = { path: relativePath, mode: mode, fly: true, shown: !!outcome?.shown, flown: !!outcome?.flight?.flown };
+    return outcome;
+  }
+
   function registerSceneReveal(attempt) {
     if (revealState.registered || !revealIsLocalPage()) { return; }
     var client = root.CodeXRCollaborationRuntime?.getClient?.(root);
@@ -129,21 +171,34 @@
     revealState.registered = true;
     client.onMessage(REVEAL_MESSAGE, function (message) {
       // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
+      var fly = message?.payload?.fly === true;
       if (message?.payload?.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {
-        root.CodeXRForecastRuntime.reveal(normalizeRevealPath(message.payload.path));
+        var forecastPath = normalizeRevealPath(message.payload.path);
+        var forecastShown = root.CodeXRForecastRuntime.reveal(forecastPath, { fly: fly });
+        revealState.last = { path: forecastPath, mode: 'forecast', fly: fly, shown: !!forecastShown, flown: null };
         return;
       }
-      revealInScene(message?.payload?.path);
+      // #635: the host asked to fly there too (the Code-XR IDE).
+      if (fly) {
+        flyToFileInScene(message?.payload?.path);
+        return;
+      }
+      var shown = revealInScene(message?.payload?.path);
+      revealState.last = { path: normalizeRevealPath(message?.payload?.path), mode: revealMode(), fly: false, shown: !!shown, flown: false };
     });
   }
 
   root.CodeXRSceneReveal = {
     reveal: revealInScene,
+    focus: focusInScene,
+    flyTo: flyToFileInScene,
+    /** The last reveal the room asked for: { path, mode, fly, shown, flown } (null before one). */
+    lastReveal: function () { return revealState.last ? Object.assign({}, revealState.last) : null; },
     clear: clearRevealMarker,
     __testing: {
       chartElementForPath: chartElementForPath,
       normalizeRevealPath: normalizeRevealPath,
-      reset: function () { clearRevealMarker(); revealState.registered = false; }
+      reset: function () { clearRevealMarker(); revealState.registered = false; revealState.last = null; }
     }
   };
   if (root.document) { registerSceneReveal(0); }

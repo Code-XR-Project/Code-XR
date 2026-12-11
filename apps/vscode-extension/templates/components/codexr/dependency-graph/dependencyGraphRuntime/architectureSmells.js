@@ -172,6 +172,29 @@
     // The shared "Reveal in XR scene" marker when the table runtime is there;
     // the graph's own pin otherwise.
     if (root.CodeXRSceneReveal?.reveal) { root.CodeXRSceneReveal.reveal(path); } else { component.revealFile(path); }
+    flyToSmell(component, smell, projector);
+  }
+
+  /**
+   * #635: on a desktop screen the camera flies to frame every module of the
+   * smell as drawn (a cycle's whole loop, both ends of an unstable
+   * dependency), through the shared CodeXRCommonRuntime.flyCameraTo
+   * (docs/xr/fly-to.md). In a headset it declines and the marker stays.
+   */
+  function flyToSmell(component, smell, projector) {
+    var common = root.CodeXRCommonRuntime;
+    if (typeof common?.flyCameraToObjects !== 'function') { return null; }
+    var seen = {};
+    var entities = [];
+    smellModules(smell).forEach(function (id) {
+      var shown = projector ? projector.project(id) : id;
+      var el = component.nodes?.[shown]?.el;
+      if (el?.object3D && !seen[shown]) {
+        seen[shown] = true;
+        entities.push(el);
+      }
+    });
+    return entities.length ? common.flyCameraToObjects(entities, { label: String(smell.title || smell.id || '') }) : null;
   }
 
   /**
