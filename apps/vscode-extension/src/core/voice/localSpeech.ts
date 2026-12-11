@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { createRequire } from 'module';
 import * as path from 'path';
-import { SPEECH_MODEL, speechModelSummary, speechModelUrl, type SpeechLang } from './speechProtocol';
+import { SPEECH_MODEL, SUPERSEDED_SPEECH_MODELS, speechModelSummary, speechModelUrl, type SpeechLang } from './speechProtocol';
 
 /**
  * #687: the host side of local speech-to-text, shared by the VS Code
@@ -142,6 +142,10 @@ async function fetchModel(fetchImpl: typeof fetch, modelRoot: string, onBytes: (
     fs.writeFileSync(path.join(partial, COMPLETE_MARKER), JSON.stringify({ id: SPEECH_MODEL.id, revision: SPEECH_MODEL.revision, sizes, at: new Date().toISOString() }));
     fs.rmSync(finalDir, { recursive: true, force: true });
     fs.renameSync(partial, finalDir);
+    // #692: the model an earlier build used (whisper-base) is no longer read; its space goes back.
+    for (const id of SUPERSEDED_SPEECH_MODELS) {
+        fs.rmSync(path.join(modelRoot, ...id.split('/')), { recursive: true, force: true });
+    }
 }
 
 class LocalSpeech implements LocalSpeechService {

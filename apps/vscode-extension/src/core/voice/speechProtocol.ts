@@ -38,18 +38,19 @@ export type SpeechLang = 'en' | 'es';
 
 /**
  * The model, downloaded once after the person consents in the scene and kept
- * under the host's per-user storage. Whisper base, multilingual, 8-bit
- * quantized ONNX weights as transformers.js loads them. `approxMegabytes` is
+ * under the host's per-user storage. Whisper small, multilingual, 8-bit
+ * quantized ONNX weights as transformers.js loads them (#692: Adrián chose
+ * small over base on 11-Dec, for Spanish; base is removed after the download). `approxMegabytes` is
  * what the consent card states; the real byte count is reported while it
  * downloads.
  */
 export const SPEECH_MODEL = Object.freeze({
-    id: 'onnx-community/whisper-base',
+    id: 'onnx-community/whisper-small',
     revision: 'main',
     dtype: 'q8',
-    label: 'Whisper base (multilingual)',
-    approxMegabytes: 80,
-    source: 'huggingface.co/onnx-community/whisper-base',
+    label: 'Whisper small (multilingual)',
+    approxMegabytes: 250,
+    source: 'huggingface.co/onnx-community/whisper-small',
     files: Object.freeze([
         'config.json',
         'generation_config.json',
@@ -60,6 +61,9 @@ export const SPEECH_MODEL = Object.freeze({
         'onnx/decoder_model_merged_quantized.onnx',
     ]),
 });
+
+/** Models an earlier build downloaded, deleted once the current one is in place. */
+export const SUPERSEDED_SPEECH_MODELS: readonly string[] = Object.freeze(['onnx-community/whisper-base']);
 
 export function speechModelUrl(file: string): string {
     return `https://huggingface.co/${SPEECH_MODEL.id}/resolve/${SPEECH_MODEL.revision}/${file}`;

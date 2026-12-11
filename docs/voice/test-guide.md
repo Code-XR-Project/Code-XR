@@ -89,9 +89,9 @@ With the OS "reduce motion" setting on, the listening ring is a steady ring inst
 
 ## 11. Local speech-to-text (#687)
 
-The model is downloaded on first use (about 80 MB from huggingface.co); do step 2 on a network where that host is reachable.
+The model is downloaded on first use (about 250 MB from huggingface.co); do step 2 on a network where that host is reachable.
 
-1. **Code-XR IDE on Windows** (WebView2): open an analysis scene, ES chip. Hold V. The first time a card asks *¿Descargar el modelo de voz?* and names Whisper base, about 80 MB, huggingface.co/onnx-community/whisper-base. Nothing is downloaded and the microphone is not opened before you answer.
+1. **Code-XR IDE on Windows** (WebView2): open an analysis scene, ES chip. Hold V. The first time a card asks *¿Descargar el modelo de voz?* and names Whisper small, about 250 MB, huggingface.co/onnx-community/whisper-small. Nothing is downloaded and the microphone is not opened before you answer.
 2. Click **Descargar**: the caption shows *Descargando el modelo de voz* with a percentage, then the toast says the model is ready.
 3. Hold V and say "muestra el grafo de dependencias", release: *Transcribiendo...*, then *Oído "muestra el grafo de dependencias"* and the graph opens. The first transcription loads the engine and takes a few seconds; later ones should take one or two.
    - Windows may ask for microphone access for the IDE once (Settings > Privacy > Microphone).
