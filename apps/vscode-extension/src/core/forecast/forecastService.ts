@@ -137,6 +137,16 @@ export class ForecastService {
         return this.running;
     }
 
+    /**
+     * Attaches the Project briefing built on `revision` (#646). Ignored when
+     * a newer forecast replaced that revision meanwhile, so a slow briefing
+     * never lands on the wrong city.
+     */
+    public attachBriefing(revision: number, briefingUrl: string): void {
+        if (this.disposed || this.entity.status !== 'ready' || this.entity.revision !== revision) { return; }
+        this.setEntity({ briefingUrl });
+    }
+
     public dispose(): void {
         this.disposed = true;
         this.abort?.abort();
@@ -171,10 +181,11 @@ export class ForecastService {
                 status: 'ready',
                 revision: this.revision,
                 datasetUrl: `/${FORECAST_FOLDER}/${name}`,
+                briefingUrl: null,
                 message: dataset.status === 'ready' ? undefined : dataset.message,
             });
         } catch (error) {
-            return this.setEntity({ status: 'error', datasetUrl: null, message: error instanceof Error ? error.message : String(error) });
+            return this.setEntity({ status: 'error', datasetUrl: null, briefingUrl: null, message: error instanceof Error ? error.message : String(error) });
         } finally {
             this.abort = null;
         }

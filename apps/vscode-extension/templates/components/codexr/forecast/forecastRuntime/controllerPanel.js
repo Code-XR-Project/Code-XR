@@ -63,6 +63,7 @@
     refs.recompute = panelButton('Recompute', 2.4, PANEL.headerY, 1.1, function () { requestRun(true); });
     [refs.tabFix, refs.tabChange, refs.recompute].forEach(function (button) { panel.appendChild(button.el); });
     buildLayerControls(panel);
+    buildTourControls(panel);
     refs.subtitle = text('', PANEL.left + ' ' + PANEL.subtitleY + ' 0.02', 5.7, '#94a3b8', 'left', 64);
     panel.appendChild(refs.subtitle);
     refs.rows = [];
@@ -177,6 +178,7 @@
     var knowledgeLayer = state.layer === 'knowledge';
     var model = knowledgeLayer ? knowledgePanelModel(state.dataset, state.showNames, state.focusAuthor) : panelModel(state.dataset, state.target);
     renderLayerControls();
+    renderTourControls();
     refs.tabFix.el.setAttribute('material', 'color', state.target === 'fix' ? BUTTON_ACTIVE : BUTTON_IDLE);
     refs.tabChange.el.setAttribute('material', 'color', state.target === 'change' ? BUTTON_ACTIVE : BUTTON_IDLE);
     setText(refs.subtitle, model.subtitle);

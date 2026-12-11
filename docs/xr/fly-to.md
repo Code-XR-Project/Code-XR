@@ -79,6 +79,7 @@ The Code-XR IDE's scene pane is a desktop view, so the IDE asks every reveal to 
   - `node test/runners/run-forecast-harness.cjs`: a top-10 row frames its building (target = the building's box centre); W hands back; unpinning does not fly; `flyToFile`; reduced motion cuts.
   - `node test/runners/run-project-evolution-harness.cjs`: the anomaly row jumps to the frame and frames the centroid of the responsible buildings; W hands back.
   - `node test/runners/run-agent-flow-harness.cjs --director`: the Director on the shared mover, unchanged.
+  - `node test/runners/run-forecast-harness.cjs --tour`: the Briefing tour (#646, [briefing/tour.md](../briefing/tour.md)), one `flyCameraTo` per stop framing the stop and its card; W mid-flight and any input during a stop end the tour.
 - `test/analysis/sceneReveal.test.cjs` (`fly: true` routing per mode, a plain reveal never flies), `test/analysis/forecastRuntime.test.cjs` (fly on open), `test/servers/sceneReveal.test.cjs` (`revealOptionsOf`), `test/analysis/collaborationRuntime.test.cjs` and `cameraFlight.test.cjs` (`followed`).
 - Acceptance in the real IDE: `ide-fly-to` (`node acceptance/run.mjs --scenario ide-fly-to`), and row 3.10 of `docs/ide/tauri-test-guide.md`.
 

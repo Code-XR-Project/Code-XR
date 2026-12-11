@@ -1,0 +1,274 @@
+{
+ "projectName": "Code-XR",
+ "head": "dca8a12",
+ "headline": {
+  "health": "act",
+  "title": "5 things need attention today",
+  "summary": "Start with Dependency cycle of 3 modules: cycle, busy members. 3 more to keep an eye on.",
+  "trend": "Orphaned files went 0 -> 10 in the last 6 windows (worse)"
+ },
+ "items": [
+  {
+   "id": "cycle:cycle:1",
+   "kind": "cycle",
+   "title": "Dependency cycle of 3 modules",
+   "score": 7,
+   "sources": [
+    "forecast",
+    "smells"
+   ],
+   "reasons": [
+    {
+     "source": "smells",
+     "label": "cycle",
+     "weight": 3,
+     "text": "3 modules depend on each other in a loop (medium): apps/vscode-extension/src/core/agent-context/analysisQueries.ts -> apps/vscode-extension/src/core/agent-context/riskReports.ts -> apps/vscode-extension/src/core/agent-context/analysisFiles.ts -> apps/vscode-extension/src/core/agent-context/analysisQueries.ts"
+    },
+    {
+     "source": "forecast",
+     "label": "busy members",
+     "weight": 3,
+     "text": "3 of its modules are in the forecast's storm or rain: apps/vscode-extension/src/core/agent-context/analysisFiles.ts (rain), apps/vscode-extension/src/core/agent-context/analysisQueries.ts (rain), apps/vscode-extension/src/core/agent-context/riskReports.ts (storm)"
+    }
+   ],
+   "advice": "Its modules are changing anyway: this is a cheap week to break the loop (move the shared type out, or invert one import).",
+   "path": "apps/vscode-extension/src/core/agent-context/analysisQueries.ts",
+   "related": [
+    "apps/vscode-extension/src/core/agent-context/analysisQueries.ts",
+    "apps/vscode-extension/src/core/agent-context/riskReports.ts",
+    "apps/vscode-extension/src/core/agent-context/analysisFiles.ts"
+   ],
+   "xrMode": "dependency-graph",
+   "rank": 1,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/src/core/agent-context/riskReports.ts",
+   "kind": "file",
+   "title": "apps/vscode-extension/src/core/agent-context/riskReports.ts",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "smells"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "label": "storm",
+     "weight": 3,
+     "text": "Code Forecast storm: 28% chance of a bug fix in the next window (rank 1 of 410)"
+    },
+    {
+     "source": "smells",
+     "label": "in a cycle",
+     "weight": 2,
+     "text": "Inside a dependency cycle of 3 modules (medium)"
+    }
+   ],
+   "advice": "It attracts bug fixes: read its recent fix commits and make sure its tests run before anyone edits it today.",
+   "path": "apps/vscode-extension/src/core/agent-context/riskReports.ts",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 2,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "kind": "file",
+   "title": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "label": "storm",
+     "weight": 3,
+     "text": "Code Forecast storm: 21% chance of a bug fix in the next window (rank 10 of 410)"
+    },
+    {
+     "source": "history",
+     "label": "recent burst",
+     "weight": 2,
+     "text": "Took part in 1 unusual history event (strongest: churn burst at 2026-12-08 #6, z=6.4)"
+    }
+   ],
+   "advice": "It attracts bug fixes: read its recent fix commits and make sure its tests run before anyone edits it today.",
+   "path": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 3,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+   "kind": "file",
+   "title": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "label": "storm",
+     "weight": 3,
+     "text": "Code Forecast storm: 23% chance of a bug fix in the next window (rank 8 of 410)"
+    },
+    {
+     "source": "history",
+     "label": "recent burst",
+     "weight": 2,
+     "text": "Took part in 1 unusual history event (strongest: churn burst at 2026-12-08 #6, z=6.4)"
+    }
+   ],
+   "advice": "It attracts bug fixes: read its recent fix commits and make sure its tests run before anyone edits it today.",
+   "path": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 4,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+   "kind": "file",
+   "title": "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "label": "storm",
+     "weight": 3,
+     "text": "Code Forecast storm: 27% chance of a bug fix in the next window (rank 3 of 410)"
+    },
+    {
+     "source": "history",
+     "label": "recent burst",
+     "weight": 2,
+     "text": "Took part in 1 unusual history event (strongest: churn burst at 2026-12-08 #6, z=6.4)"
+    }
+   ],
+   "advice": "It attracts bug fixes: read its recent fix commits and make sure its tests run before anyone edits it today.",
+   "path": "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 5,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/src/core/agent-context/analysisFiles.ts",
+   "kind": "file",
+   "title": "apps/vscode-extension/src/core/agent-context/analysisFiles.ts",
+   "score": 5,
+   "sources": [
+    "forecast",
+    "smells"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "label": "rain",
+     "weight": 2,
+     "text": "Code Forecast rain: 37% chance of changing again soon (rank 34 of 410)"
+    },
+    {
+     "source": "smells",
+     "label": "in a cycle",
+     "weight": 2,
+     "text": "Inside a dependency cycle of 3 modules (medium)"
+    }
+   ],
+   "advice": "Do not add imports inside its cycle; look for the dependency to invert.",
+   "path": "apps/vscode-extension/src/core/agent-context/analysisFiles.ts",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 6,
+   "level": "MEDIUM"
+  },
+  {
+   "id": "author:truck-factor",
+   "kind": "author",
+   "title": "Truck factor 1: Claude (C.)",
+   "score": 5,
+   "sources": [
+    "knowledge"
+   ],
+   "reasons": [
+    {
+     "source": "knowledge",
+     "label": "truck factor",
+     "weight": 5,
+     "text": "Truck factor 1: if Claude (C.) left, 53% of the files would have no active owner"
+    }
+   ],
+   "advice": "Spread the knowledge where it matters: pair a second person on the busiest files they own (apps/vscode-extension/test/packaging/packagedLayout.test.cjs, apps/vscode-extension/test/runners/run-agent-flow-harness.cjs, apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js).",
+   "path": "apps/vscode-extension/test/packaging/packagedLayout.test.cjs",
+   "related": [
+    "apps/vscode-extension/test/packaging/packagedLayout.test.cjs",
+    "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+    "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js"
+   ],
+   "xrMode": "forecast",
+   "rank": 7,
+   "level": "MEDIUM"
+  },
+  {
+   "id": "event:5:churn-burst",
+   "kind": "event",
+   "title": "Churn burst at 2026-12-08 #6",
+   "score": 4,
+   "sources": [
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "history",
+     "label": "strong",
+     "weight": 4,
+     "text": "+1,180 / -240 LOC across 3 files, 5.2x the usual frame (z=6.4), in \"Agent Flow: the director films the construction site\""
+    }
+   ],
+   "advice": "Recent bursts are where regressions hide: skim that commit's diff and check its files have tests.",
+   "path": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "related": [
+    "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+    "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+    "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs"
+   ],
+   "xrMode": "evolution",
+   "rank": 8,
+   "level": "MEDIUM"
+  }
+ ],
+ "candidates": 15,
+ "analyses": [
+  {
+   "source": "forecast",
+   "available": true,
+   "text": "10 storms and 89 rain among 410 files, learned from 988 commits"
+  },
+  {
+   "source": "knowledge",
+   "available": true,
+   "text": "Truck factor 1; 0 orphaned files, 759 with a single active owner"
+  },
+  {
+   "source": "smells",
+   "available": true,
+   "text": "1 cycle (3 modules), 0 hubs, 0 SDP violations"
+  },
+  {
+   "source": "history",
+   "available": true,
+   "text": "1 unusual event over 6 snapshots, 1 in the last 5"
+  }
+ ],
+ "missing": []
+}

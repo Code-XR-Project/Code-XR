@@ -531,6 +531,7 @@
     "components/codexr/drill-down/drillDownRuntime/manifest.json",
     "components/codexr/drill-down/drillDownRuntime/modeLifecycle.js",
     "components/codexr/drill-down/drillDownRuntime/targetModel.js",
+    "components/codexr/forecast/forecastRuntime/briefingTour.js",
     "components/codexr/forecast/forecastRuntime/cityLayout.js",
     "components/codexr/forecast/forecastRuntime/cityScene.js",
     "components/codexr/forecast/forecastRuntime/configAndState.js",

@@ -75,7 +75,7 @@ test('a dataset is normalised defensively; a foreign one is refused', () => {
     assert.equal(dataset.files[0].pChange, 1);
     assert.equal(dataset.files[0].pFix, 0);
     assert.equal(dataset.files[0].weather, 'clear');
-    assert.deepEqual(plain(normalizeEntity({ status: 'weird', datasetUrl: '' })), { status: 'idle', revision: 0, datasetUrl: null, message: '' });
+    assert.deepEqual(plain(normalizeEntity({ status: 'weird', datasetUrl: '' })), { status: 'idle', revision: 0, datasetUrl: null, briefingUrl: null, message: '' });
 });
 
 test('weather cells: every storm, the top rain files, a few overcast ones', () => {

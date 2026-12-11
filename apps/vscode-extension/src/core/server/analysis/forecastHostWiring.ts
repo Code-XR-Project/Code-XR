@@ -9,6 +9,7 @@
 import { ForecastService } from '../../forecast/forecastService';
 import type { ForecastEntity } from '../../forecast/forecastModels';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
+import { writeForecastBriefing } from './forecastBriefing';
 
 export interface ForecastSlot {
     readonly service: ForecastService | null;
@@ -31,6 +32,8 @@ export interface ForecastWiringInput {
     /** Upserts the entity into the room (no-op without one). */
     readonly publish: (entity: ForecastEntity) => void;
     readonly disposables: Array<() => void>;
+    /** Builds and writes the briefing of a ready revision (tests replace it); returns its URL or null. */
+    readonly writeBriefing?: typeof writeForecastBriefing;
 }
 
 export function wireForecast(input: ForecastWiringInput): ForecastSlot {
@@ -41,10 +44,23 @@ export function wireForecast(input: ForecastWiringInput): ForecastSlot {
         return { service: null, reason: FORECAST_FILE_REASON };
     }
     const service = new ForecastService({ root: input.target.targetPath, staticRoot: input.staticRoot });
+    const writeBriefing = input.writeBriefing ?? writeForecastBriefing;
+    // The revision whose briefing was asked for: once per forecast, never a loop
+    // (attaching it publishes the entity again).
+    let briefed = 0;
     input.disposables.push(
         service.onEntity((entity) => {
             analysisRefreshCoordinator.setSnapshotAvailable(input.sessionId, 'forecast', typeof entity.datasetUrl === 'string');
             input.publish(entity);
+            if (entity.status === 'ready' && entity.datasetUrl && entity.revision > briefed) {
+                // The Briefing tour (#646): the same pure core call as the
+                // Project Briefing panel, served next to the dataset.
+                briefed = entity.revision;
+                const revision = entity.revision;
+                void writeBriefing(input.staticRoot, revision, service.getDataset()).then((url) => {
+                    if (url) { service.attachBriefing(revision, url); }
+                });
+            }
         }),
         // A save does not change the history the forecast learns from: while
         // the forecast is on the table the classic analysis keeps refreshing
