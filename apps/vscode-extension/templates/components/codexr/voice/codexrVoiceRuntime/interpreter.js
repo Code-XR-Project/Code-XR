@@ -200,6 +200,13 @@
   }
 
   /** Whether a grammar command is a focus whose name matches nothing on show (a sentence caught by "show me ..."). */
+  var ANALYSIS_WORDS = /\b(analisis|analisi|analysis|analisys|grafo|graph|evolucion|evolution|flujo|flow|comparacion|comparison|pronostico|forecast|vista|view)\b/;
+
+  /** True when a focus query names an analysis rather than a file ("analisis de agentes", "agent flow view"). */
+  function namesAnAnalysis(query) {
+    return ANALYSIS_WORDS.test(String(query || ''));
+  }
+
   function isEmptyFocus(command, files) {
     if (command.intent !== 'focus') { return false; }
     if (!Array.isArray(files) || !files.length) { return command.query.split(' ').length > 3; }
@@ -258,6 +265,16 @@
   function interpretLocal(command, alternatives, options) {
     if (!command) { return { source: 'none', actions: [], lang: options?.lang || 'en' }; }
     var files = options?.files;
+    // "muéstrame el análisis de agentes" parses as a focus on a file called
+    // "analisis de agentes"; a focus whose words name an analysis goes to the
+    // cues first, which know it means a mode (11-Dec manual test).
+    if (command.intent === 'focus' && namesAnAnalysis(command.query)) {
+      var asMode = scoreUtterance(command.heard, { lang: options?.lang || command.lang, files: files });
+      var modeActions = asMode.actions.filter(function (action) { return !(action.intent === 'focus' && namesAnAnalysis(action.query)); });
+      if (modeActions.length && modeActions[0].intent === 'mode') {
+        return { source: 'local', actions: modeActions, lang: asMode.lang, confidence: asMode.confidence };
+      }
+    }
     if (command.intent !== 'unknown' && !isEmptyFocus(command, files)) {
       return { source: 'grammar', actions: [command], lang: command.lang };
     }
