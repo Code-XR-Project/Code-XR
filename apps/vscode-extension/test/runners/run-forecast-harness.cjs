@@ -15,6 +15,7 @@
  *   node test/runners/run-forecast-harness.cjs            run the scenario
  *   node test/runners/run-forecast-harness.cjs --serve    only serve the page
  *   node test/runners/run-forecast-harness.cjs --tour     only the Briefing tour
+ *   node test/runners/run-forecast-harness.cjs --lifecycle  only leaving / re-entering the mode
  *   node test/runners/run-forecast-harness.cjs --video    also record a short webm of the storm
  *
  * Screenshots go to $FORECAST_SHOT_DIR when set, else
@@ -386,6 +387,53 @@ async function runKnowledgeScenario(browser, port) {
     await context.close();
 }
 
+// ---- Mode lifecycle (night 11-dic) ------------------------------------------------
+
+/**
+ * The analysis surface shows a root's whole tree when it mounts it, so the
+ * runtime must mount its root once: mounting it again on every entity update
+ * re-showed the weather in the Knowledge layer. And a tour asked for while
+ * the city loads is dropped when the viewer leaves the mode first.
+ */
+async function runLifecycleScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    await sleep(300);
+    const mounts = await page.evaluate(() => window.CodeXRForecastHarnessStubs.mounts());
+    // The server publishes the entity again (here: the same ready revision, as the briefing does).
+    await page.evaluate(() => window.CodeXRForecastHarnessStubs.publishEntity({ status: 'ready', revision: 1, datasetUrl: 'forecast/sample-dataset.json', briefingUrl: 'forecast/sample-briefing.json' }));
+    await sleep(400);
+    let state = await snapshot(page);
+    assert.equal(state.knowledge.weatherVisible, false, 'an entity update keeps the weather hidden in the Knowledge layer');
+    assert.equal(await page.evaluate(() => window.CodeXRForecastHarnessStubs.mounts()), mounts, 'an entity update does not mount the root again');
+    // Leave and come back: the Knowledge layer is restored without the sky.
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('forecast'));
+    await waitFor(page, () => window.CodeXRForecastRuntime.getState().buildings > 0);
+    await sleep(400);
+    state = await snapshot(page);
+    assert.equal(state.layer, 'knowledge');
+    assert.equal(state.knowledge.weatherVisible, false, 'back in the mode, the Knowledge layer shows no weather');
+    await shot(page, '40-lifecycle-knowledge-reentry');
+    await context.close();
+
+    // A slow forecast: a tour asked for while it loads, then the viewer leaves.
+    const slow = await openPage(browser, port, '&delay=2500');
+    await waitFor(slow.page, () => window.CodeXRForecastRuntime?.getState?.().active === true);
+    const asked = await slow.page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(asked.pending, true, 'the tour waits for the city');
+    await slow.page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    assert.equal((await slow.page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).pending, false, 'leaving drops the pending tour');
+    await slow.page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('forecast'));
+    await waitFor(slow.page, () => window.CodeXRForecastRuntime.getState().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await sleep(600);
+    assert.equal((await slow.page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).active, false, 'no tour starts on a later visit');
+    await slow.context.close();
+    console.log('[forecast-harness] lifecycle: root mounted once, Knowledge layer kept on update and re-entry, pending tour dropped on leave');
+}
+
 // ---- Briefing tour (#646) --------------------------------------------------------
 
 /** The tour state with what the camera sees: the stop's buildings and the card, projected (NDC). */
@@ -627,6 +675,7 @@ async function runTourScenario(browser, port) {
 
     await runTourBannerScenario(browser, port);
     await runTourImmersiveScenario(browser, port);
+    await runTourCommandBoxScenario(browser, port);
     await runNarrationScenario(browser, port);
     await runSpanishTourScenario(browser, port);
 }
@@ -715,6 +764,67 @@ async function runTourImmersiveScenario(browser, port) {
  * Spanish, accents included on the 3D card too (#664: the scene's text font
  * has Latin-1 and Latin Extended-A).
  */
+/**
+ * The voice command box ("/") and the tour HUD both sit at the bottom centre;
+ * the box stays open after "start the briefing", so the HUD must step up over
+ * it instead of hiding its buttons underneath (night 11-dic).
+ */
+async function runTourCommandBoxScenario(browser, port) {
+    const { page, context } = await openPage(browser, port, '', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.addScriptTag({ url: '/test/manual/assembled/codexrVoiceRuntime.js' });
+    await waitFor(page, () => window.CodeXRVoiceRuntime?.getState().mounted === true);
+    await page.keyboard.press('/');
+    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
+    await page.keyboard.type('start the briefing');
+    await page.keyboard.press('Enter');
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().active === true);
+    await page.waitForSelector('[data-codexr-tour="hud"][data-shown="true"]');
+    const rects = () => page.evaluate(() => {
+        const box = document.querySelector('[data-codexr-voice="command-box"]').getBoundingClientRect();
+        const hud = document.querySelector('[data-codexr-tour="hud"]').getBoundingClientRect();
+        return { box: { top: box.top, bottom: box.bottom, shown: box.height > 0 }, hud: { top: hud.top, bottom: hud.bottom } };
+    });
+    let r = await rects();
+    assert.equal(r.box.shown, true, 'the command box is still open');
+    assert.ok(r.hud.bottom <= r.box.top, `the tour HUD clears the open command box (HUD bottom ${r.hud.bottom}, box top ${r.box.top})`);
+    // Its buttons answer a real click (nothing on top of them).
+    await page.click('[data-codexr-tour="hud"] [data-tour-action="pause"]');
+    assert.equal((await page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).paused, true, 'Pause is clickable over the open box');
+    await shot(page, '30-tour-command-box');
+    await page.keyboard.press('Escape');
+    r = await rects();
+    assert.equal(r.box.shown, false);
+    assert.ok(720 - r.hud.bottom < 40, 'with the box closed the HUD is back at the bottom');
+    // Narrower scenes (the IDE's pane beside the editor): the HUD never covers the
+    // bottom corners, the microphone row on the left and the enter-VR button on the right.
+    for (const width of [1024, 800, 640]) {
+        await page.setViewportSize({ width, height: Math.round(width * 9 / 16) });
+        await sleep(300);
+        const fit = await page.evaluate(() => {
+            const rect = (el) => el.getBoundingClientRect();
+            const hud = rect(document.querySelector('[data-codexr-tour="hud"]'));
+            const mic = rect(document.querySelector('[data-codexr-voice="hud"] .cxv-row'));
+            const buttons = [...document.querySelectorAll('[data-codexr-tour="hud"] button')].filter((b) => b.offsetParent).map(rect);
+            return {
+                hud: { left: hud.left, right: hud.right, bottom: hud.bottom },
+                micRight: mic.right, micTop: mic.top,
+                width: window.innerWidth, height: window.innerHeight,
+                buttonsInside: buttons.every((b) => b.left >= hud.left - 0.5 && b.right <= hud.right + 0.5),
+            };
+        });
+        // A-Frame's enter-VR button: 20 px from the right and the bottom, about 60 px square.
+        const clearOfCorners = (fit.hud.left >= fit.micRight && fit.hud.right <= fit.width - 80) || fit.hud.bottom <= Math.min(fit.micTop, fit.height - 80);
+        assert.ok(clearOfCorners, `${width} px: the tour HUD clears the corner buttons ${JSON.stringify(fit)}`);
+        assert.ok(fit.buttonsInside, `${width} px: every HUD button inside the HUD`);
+        if (width === 800) { await shot(page, '31-tour-hud-800'); }
+    }
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+    console.log('[forecast-harness] tour HUD clears the open voice command box and the corner buttons');
+}
+
 async function runSpanishTourScenario(browser, port) {
     const spanish = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.es.json'), 'utf8'));
     const voices = [{ name: 'Local English', lang: 'en-US', localService: true }, { name: 'Local Spanish', lang: 'es-ES', localService: true }];
@@ -1261,9 +1371,12 @@ async function main() {
                 await runTourImmersiveScenario(browser, port);
             } else if (process.argv.includes('--tour')) {
                 await runTourScenario(browser, port);
+            } else if (process.argv.includes('--lifecycle')) {
+                await runLifecycleScenario(browser, port);
             } else {
                 await runScenario(browser, port);
                 await runKnowledgeScenario(browser, port);
+                await runLifecycleScenario(browser, port);
                 await runHealthScenario(browser, port);
                 await runOverlayScenario(browser, port);
                 await runTourScenario(browser, port);

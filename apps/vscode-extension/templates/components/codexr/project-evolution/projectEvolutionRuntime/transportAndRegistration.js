@@ -338,6 +338,8 @@
       getHealth: function () { return state.health || null; },
       isHierarchicalBoatsChart: isHierarchicalBoatsChart,
       frameUrlWithCache: frameUrlWithCache,
+      // Timeline strip click -> frame (null = ignore the click).
+      timelineClickFrame: timelineClickFrame,
       bridgeUrl: bridgeUrl,
       projectEvolutionContainmentProfile: projectEvolutionContainmentProfile,
       getActiveMappingForChart: getActiveMappingForChart,
