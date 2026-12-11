@@ -13,7 +13,7 @@ import path from 'node:path';
 import { DemoProject, scratchDir } from '../lib/project.mjs';
 import { IdeDriver } from '../lib/ideDriver.mjs';
 import { startMockModel } from '../fixtures/mockModel.mjs';
-import { addLocalModel, clickEl, closeToasts, newChat, openFile, pressKeys, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
+import { addLocalModel, clickEl, closeToasts, newChat, openFile, pressKeys, runCommand, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
 
 function arg(name, fallback) {
     const index = process.argv.indexOf(`--${name}`);
@@ -102,7 +102,7 @@ async function run(theme) {
         }
         if (wanted('panel')) {
             await ide.exec(() => { document.querySelector('button[data-view="search"]')?.click(); return true; });
-            await ide.keys('Control', '`');
+            await runCommand(ide, 'Create New Terminal');
             await sleep(1500);
             await shot(ide, theme, '08-search-terminal');
         }
