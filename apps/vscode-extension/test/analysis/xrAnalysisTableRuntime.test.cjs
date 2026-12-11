@@ -315,6 +315,47 @@ test('active containment diagnostics report missing charts and clear warnings in
     assert.equal(warnings.at(-1).level, 'ok');
 });
 
+test('a mode still on its picker (historical selection, evolution range, drill loading) shows no "No chart detected"', () => {
+    const { runtime, sandbox } = loadRuntimeSandbox();
+    const warnings = [];
+    const tableComponent = {
+        data: { mode: 'historical-compare' },
+        setContainmentWarning(diagnostic) { warnings.push(diagnostic); return true; },
+    };
+    const tableEl = { components: { 'codexr-analysis-table': tableComponent } };
+    let modeRoots = [];
+    sandbox.document = {
+        getElementById(id) { return id === 'codexrAnalysisTable' ? tableEl : null; },
+        querySelectorAll(selector) {
+            return selector.startsWith('[data-codexr-analysis-mode=') ? modeRoots : [];
+        },
+    };
+    const base = Date.now();
+    sandbox.Date = { now: () => base };
+    try {
+        for (const mode of ['historical-compare', 'project-evolution', 'drill-down']) {
+            tableComponent.data.mode = mode;
+            runtime.getActiveContainmentDiagnostics();
+            sandbox.Date = { now: () => base + 60000 };
+            const picking = runtime.getActiveContainmentDiagnostics();
+            assert.equal(picking.level, 'ok', mode);
+            assert.equal(picking.reason, `${mode}-awaiting-pick`);
+            assert.equal(warnings.at(-1).level, 'ok');
+            sandbox.Date = { now: () => base };
+        }
+        // Once the mode mounted its root, a missing chart is a real problem again.
+        tableComponent.data.mode = 'historical-compare';
+        modeRoots = [{ getAttribute: () => null, parentNode: null }];
+        runtime.getActiveContainmentDiagnostics();
+        sandbox.Date = { now: () => base + 120000 };
+        const missing = runtime.getActiveContainmentDiagnostics();
+        assert.equal(missing.reason, 'chart-not-found');
+        assert.equal(missing.message, 'No chart detected');
+    } finally {
+        delete sandbox.Date;
+    }
+});
+
 test('agent flow owns the table: no "No chart detected" warning over its city', () => {
     const { runtime, sandbox } = loadRuntimeSandbox();
     const warnings = [];
