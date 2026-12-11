@@ -182,6 +182,40 @@ export default {
                 return items;
             });
 
+            await evidence.check(`${theme}: an open Edit form keeps what was typed while another card's Test redraws the list, and Test keeps keyboard focus`, async () => {
+                assert.ok(await pressOnCard(ide, 'Anthropic', 'Edit'), 'an Edit button');
+                await ide.waitFor(() => !!document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form'), { timeout: 5000, what: 'the edit form' });
+                await ide.exec(() => {
+                    const input = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form input[type="text"]');
+                    input.value = 'Typed, not saved';
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Local OpenAI-compatible');
+                    const test = card.querySelector('button[data-action="test"]');
+                    test.dataset['beforeRedraw'] = '1';
+                    test.focus();
+                    return true;
+                });
+                await ide.keys('Enter');
+                await sleep(300);
+                const after = await ide.waitFor(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Local OpenAI-compatible');
+                    const button = card?.querySelector('button[data-action="test"]');
+                    if (!button || button.dataset['beforeRedraw'] || button.disabled || button.textContent.trim() !== 'Test') {
+                        return null;
+                    }
+                    const active = document.activeElement;
+                    const form = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form');
+                    return {
+                        focus: active === button ? 'test' : `${active?.tagName}.${active?.className}`,
+                        typed: form?.querySelector('input[type="text"]')?.value ?? null,
+                    };
+                }, { timeout: 20000, what: 'the Test answer and the redraw' });
+                assert.equal(after.typed, 'Typed, not saved', 'the open form survived the redraw');
+                assert.equal(after.focus, 'test', 'focus is back on Test');
+                await ide.exec(() => { const form = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form'); [...form.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel')?.click(); return true; });
+                return after;
+            });
+
             if (theme === 'dark') {
                 await evidence.check('A real 1280 px window with the Chats side bar and the scene open: the page fits the space left between them', async () => {
                     await ide.waitFor(() => /\d+ files/.test(document.querySelector('[data-testid="scene-files"]')?.textContent || ''), { timeout: 240000, what: 'the scene' }).catch(() => undefined);
