@@ -33,6 +33,7 @@ import { copyDependencyVisualBudgetRuntimeToOutput, DEPENDENCY_VISUAL_BUDGET_RUN
 import { copyDependencyGraphRuntimeToOutput, DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME } from '../scene-assets/dependencyGraphComponentAsset';
 import { copyGuideScreenRuntimeToOutput, copyGuidePageToOutput, GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, GUIDE_PAGE_OUTPUT_NAME } from '../scene-assets/guideScreenComponentAsset';
 import { copyLogoRuntimeToOutput, LOGO_RUNTIME_OUTPUT_NAME } from '../scene-assets/logoComponentAsset';
+import { copyTextFontRuntimeToOutput, TEXT_FONT_RUNTIME_OUTPUT_NAME } from '../scene-assets/textFontComponentAsset';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
 import type { CoreContext } from '../../host/hostPaths';
@@ -45,6 +46,7 @@ const logger = getLogger('FILE_XR_PARSER');
  * (test/analysis/xrRuntimeManifestAsymmetry.test.cjs).
  */
 const FILE_XR_COPY_STEPS: ReadonlyArray<(extensionPath: string, outputDirectory: string) => Promise<unknown>> = [
+    copyTextFontRuntimeToOutput,
     copyVirtualScreenRuntimeToOutput,
     copyVirtualScreenManagerRuntimeToOutput,
     copyCodeXrCommonRuntimeToOutput,
@@ -82,6 +84,7 @@ const FILE_XR_COPY_STEPS: ReadonlyArray<(extensionPath: string, outputDirectory:
 const FILE_XR_REQUIRED_OUTPUTS: readonly string[] = [
     'index.html',
     'data.json',
+    TEXT_FONT_RUNTIME_OUTPUT_NAME,
     CODEXR_COMMON_RUNTIME_OUTPUT_NAME,
     CODEXR_AVATAR_RUNTIME_OUTPUT_NAME,
     CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME,
