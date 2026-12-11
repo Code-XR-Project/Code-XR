@@ -6,6 +6,7 @@
     "types": [],
     "paths": {
       "@codexr/local-models/*": ["../../packages/local-models/src/*"],
+      "@codexr/user-preferences/*": ["../../packages/user-preferences/src/*"],
       "@codexr/core/metrics/*": ["./.core-types/core/metrics/*"],
       "@codexr/core/xr/*": ["./.core-types/core/xr/*"],
       "@codexr/core/analysis/languages/*": ["./.core-types/core/analysis/languages/*"],

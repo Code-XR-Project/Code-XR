@@ -1,0 +1,153 @@
+// A visual gallery of the Code-XR IDE (epic #705): the real Tauri window on the
+// demo lab, captured in the states a person sees most, in dark and light, so a
+// visual change can be judged before/after from real pixels.
+//
+//   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
+//
+// Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
+// built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
+// scene pane renders empty.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DemoProject, scratchDir } from '../lib/project.mjs';
+import { IdeDriver } from '../lib/ideDriver.mjs';
+import { startMockModel } from '../fixtures/mockModel.mjs';
+import { addLocalModel, answerPermission, clickEl, closeToasts, newChat, openFile, pressKeys, runCommand, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
+
+function arg(name, fallback) {
+    const index = process.argv.indexOf(`--${name}`);
+    return index > 0 ? process.argv[index + 1] : fallback;
+}
+
+const OUT = path.resolve(arg('out', 'output/gallery'));
+const THEMES = arg('theme', 'both') === 'both' ? ['dark', 'light'] : [arg('theme')];
+const ONLY = arg('only', '') ? new Set(arg('only').split(',')) : null;
+const [WIDTH, HEIGHT] = arg('size', '1440x900').split('x').map(Number);
+const wanted = (name) => !ONLY || ONLY.has(name);
+
+const ANSWER = [
+    'I looked at `backend/services/loans.py`. The overdue check runs one query per loan, which is why the page is slow.',
+    '',
+    '1. Fetch every open loan once with its due date.',
+    '2. Compare against `today` in memory.',
+    '',
+    '```python',
+    'def overdue_loans(loans, today):',
+    '    return [loan for loan in loans if loan.due < today and not loan.returned]',
+    '```',
+    '',
+    'Want me to apply it and run the tests?',
+].join('\n');
+
+async function shot(ide, theme, name) {
+    const file = path.join(OUT, `${theme}-${name}.png`);
+    await sleep(500);
+    await ide.screenshot(file);
+    console.log(`  ${file}`);
+}
+
+async function run(theme) {
+    console.log(`theme ${theme}`);
+    // WebKitGTK keeps localStorage outside the profile: start every theme from a clean window state.
+    // (Parallel runs set XDG_DATA_HOME / XDG_CACHE_HOME apart; WebKitGTK follows them.)
+    const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+    const cacheHome = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
+    for (const dir of [dataHome, cacheHome]) { fs.rmSync(path.join(dir, 'org.codexr.ide'), { recursive: true, force: true }); }
+    const project = new DemoProject(scratchDir('gallery'));
+    const mock = await startMockModel({ script: [] });
+    const settings = { 'workbench.colorTheme': theme, 'workbench.welcomeTour': false, 'workbench.startupAnimation': false };
+    const ide = await IdeDriver.launch({ folder: project.root, settings });
+    try {
+        await setWindowSize(ide, WIDTH, HEIGHT);
+        await sleep(1500);
+        if (wanted('trust')) { await shot(ide, theme, '01-trust-prompt'); }
+        await ide.trustFolder();
+        await closeToasts(ide);
+        await sleep(1500);
+        if (wanted('home')) { await shot(ide, theme, '02-agent-home'); }
+        const agentRef = await addLocalModel(ide, mock, { name: 'Mock coder' });
+        await closeToasts(ide);
+        if (wanted('chat')) {
+            await newChat(ide, agentRef);
+            await sleep(800);
+            await shot(ide, theme, '03-chat-empty');
+            mock.push({ text: ANSWER, chunkDelayMs: 5 });
+            await sendPrompt(ide, 'Why is the overdue loans page slow?');
+            await waitForAssistant(ide, /Want me to apply/);
+            await sleep(800);
+            await shot(ide, theme, '04-chat-answer');
+        }
+        if (wanted('review')) {
+            // A turn that edits a file (with the permission prompt), then the Changes review and the Board.
+            const file = 'backend/utils/dates.py';
+            mock.push(
+                { toolCalls: [{ name: 'edit_file', arguments: { path: file, old_string: '"""Date helpers."""', new_string: '"""Date helpers (reviewed)."""' } }] },
+                { text: 'Updated the module docstring of `dates.py`.' },
+            );
+            await sendPrompt(ide, 'Update the docstring of dates.py');
+            await ide.waitFor(() => !!document.querySelector('[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)'), { timeout: 30000, what: 'a permission request' });
+            await sleep(600);
+            await shot(ide, theme, '10-permission');
+            await answerPermission(ide);
+            await waitForAssistant(ide, /Updated the module docstring/);
+            await closeToasts(ide);
+            await ide.waitFor(() => [...document.querySelectorAll('[data-testid="af-chat"] [data-testid="af-chat-changes"]')].some((b) => b.offsetParent && !b.hidden), { timeout: 30000, what: 'the Changes button' });
+            await clickEl(ide, '[data-testid="af-chat"] [data-testid="af-chat-changes"]', 'the Changes button');
+            await ide.waitFor(() => !!document.querySelector('[data-testid="af-changes-list"] li'), { timeout: 15000, what: 'the Changes list' });
+            await ide.exec(() => { document.querySelector('[data-testid="af-changes-list"] li')?.click(); return true; });
+            await sleep(1500);
+            await shot(ide, theme, '11-changes-review');
+            const board = await ide.exec(() => { const b = document.querySelector('.af-board-button'); b?.click(); return !!b; });
+            if (board) {
+                await sleep(1500);
+                await shot(ide, theme, '12-board');
+            }
+        }
+        if (wanted('editor')) {
+            await openFile(ide, 'backend/services/loans.py', { backToChats: false });
+            await sleep(1200);
+            await shot(ide, theme, '05-editor-explorer');
+        }
+        if (wanted('classic')) {
+            await ide.exec(() => {
+                if (!document.querySelector('.af-mode-button[data-mode="classic"]')?.offsetParent) { document.querySelector('button[data-view="chats"]')?.click(); }
+                document.querySelector('.af-mode-button[data-mode="classic"]')?.click();
+                document.querySelector('button[data-view="explorer"]')?.click();
+                return true;
+            });
+            await sleep(1000);
+            await shot(ide, theme, '06-classic');
+        }
+        if (wanted('palette')) {
+            await ide.exec(() => { document.activeElement?.blur?.(); return true; });
+            await ide.keys('F1');
+            await sleep(700);
+            await shot(ide, theme, '07-command-palette');
+            await pressKeys(ide, 'Escape');
+        }
+        if (wanted('panel')) {
+            await ide.exec(() => { document.querySelector('button[data-view="search"]')?.click(); return true; });
+            await runCommand(ide, 'Create New Terminal');
+            await sleep(1500);
+            await shot(ide, theme, '08-search-terminal');
+        }
+        if (wanted('views')) {
+            for (const view of ['scm', 'codexr', 'extensions', 'agents']) {
+                const ok = await ide.exec((v) => { const b = document.querySelector(`button[data-view="${v}"]`); b?.click(); return !!b; }, view);
+                if (!ok) { continue; }
+                await sleep(1000);
+                await shot(ide, theme, `09-view-${view}`);
+            }
+        }
+    } finally {
+        await ide.close();
+        await mock.close();
+    }
+}
+
+fs.mkdirSync(OUT, { recursive: true });
+for (const theme of THEMES) {
+    await run(theme);
+}
+console.log('done');

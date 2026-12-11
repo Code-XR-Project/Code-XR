@@ -20,6 +20,10 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Extensions: 'Extensiones',
     Terminal: 'Terminal',
     Agents: 'Agentes',
+    Appearance: 'Apariencia',
+    Chat: 'Chat',
+    Notifications: 'Notificaciones',
+    Voice: 'Voz',
 };
 
 export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
@@ -148,4 +152,76 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Un tema de color de una extensión instalada (elígelo con Preferencias: Tema de color). Vacío usa el ajuste Tema de color.',
     },
     'terminal.integrated.fontSize': { title: 'Tamaño de fuente', description: 'El tamaño de fuente del terminal, en píxeles.' },
+    // #712: apariencia.
+    'workbench.accentColor': {
+        title: 'Color de acento',
+        description: 'El color del anillo de foco, los botones principales, las selecciones y los enlaces. Se aplica a todas las ventanas.',
+        optionLabels: ['Azul', 'Verde azulado', 'Verde', 'Ámbar', 'Rosa', 'Grafito'],
+    },
+    'workbench.density': {
+        title: 'Densidad',
+        description: 'La altura de las filas y los controles: compacta muestra más en pantalla, amplia da más espacio a cada fila.',
+        optionLabels: ['Compacta', 'Cómoda', 'Amplia'],
+    },
+    'workbench.interfaceSize': {
+        title: 'Tamaño de la interfaz',
+        description: 'El tamaño del texto de los menús, las vistas y los paneles, en porcentaje. El editor y el terminal mantienen sus propios tamaños de fuente.',
+        optionLabels: ['90 %', '100 %', '110 %', '125 %'],
+    },
+    'workbench.reduceMotion': {
+        title: 'Reducir movimiento',
+        description: 'Desactiva las transiciones y animaciones del área de trabajo. Seguir al sistema operativo usa su preferencia de reducir movimiento.',
+        optionLabels: ['Seguir al sistema operativo', 'Activado', 'Desactivado'],
+    },
+    'workbench.interfaceFont': {
+        title: 'Fuente de la interfaz',
+        description: 'Las fuentes de los menús, las vistas y los paneles, como lista font-family de CSS (por ejemplo "IBM Plex Sans", sans-serif). Vacío usa Inter. El editor mantiene Editor: Familia de fuentes.',
+    },
+    // #713: chat, agentes y notificaciones.
+    'chat.fontSize': {
+        title: 'Tamaño de fuente',
+        description: 'El tamaño de los mensajes de un chat y del cuadro de mensaje, en píxeles (escalado con Tamaño de la interfaz).',
+    },
+    'chat.sendKey': {
+        title: 'Enviar mensajes con',
+        description: 'Qué tecla envía un mensaje. Con Entrar, Mayús+Entrar empieza una línea nueva; con Ctrl+Entrar (Cmd+Entrar en macOS), Entrar empieza una línea nueva. Ctrl+Entrar envía en los dos casos.',
+        optionLabels: ['Entrar', 'Ctrl+Entrar (Cmd+Entrar en macOS)'],
+    },
+    'chat.toolCalls': {
+        title: 'Llamadas a herramientas',
+        description: 'Si las tarjetas de las herramientas que usó un agente (lecturas, ediciones, comandos) empiezan abiertas. Automático abre las ediciones, los comandos y los fallos, que son lo que revisas, y pliega el resto. Se aplica a las tarjetas que se dibujen después del cambio.',
+        optionLabels: ['Automático (ediciones, comandos y fallos abiertos)', 'Plegadas', 'Abiertas'],
+    },
+    'agents.defaultAgent': {
+        title: 'Agente predeterminado',
+        description: 'El agente con el que empieza Nuevo chat, por nombre (Claude Code) o id (acp:claude-code). Vacío usa el último que usaste, o si no el primero instalado. Un agente que no está instalado se omite.',
+    },
+    'notifications.agentSound': {
+        title: 'Sonido cuando un agente termina',
+        description: 'Reproduce un aviso breve y suave cuando un agente termina, falla o necesita tu aprobación.',
+    },
+    'notifications.onlyWhenUnfocused': {
+        title: 'Solo con la ventana en segundo plano',
+        description: 'Reproduce el sonido del agente solo mientras la ventana del IDE no tiene el foco.',
+    },
+    // #714: voz en la escena XR (compartido con codeXR.voice.* de la extensión).
+    'voice.enabled': {
+        title: 'Comandos de voz',
+        description: 'Muestra el botón de micrófono y el cuadro de órdenes escritas en las escenas XR, para decir o escribir órdenes como "muestra el grafo de dependencias". Desactivado los oculta en las escenas generadas después del cambio; nunca se graba nada hasta que pulsas el botón o mantienes V.',
+    },
+    'voice.language': {
+        title: 'Idioma de voz',
+        description: 'El idioma en que se reconocen los comandos de voz al abrir una escena. Automático mantiene el último idioma elegido en la escena, o si no el del navegador. El selector EN/ES de la escena lo sigue cambiando hasta que se recarga la página.',
+        optionLabels: ['Automático (la última elección de la escena, o el idioma del navegador)', 'Inglés', 'Español'],
+    },
+    'voice.engine': {
+        title: 'Reconocimiento de voz',
+        description: 'Qué convierte la voz en texto. Automático usa el servicio de voz del navegador donde funciona y el motor local en el resto (el IDE Code-XR, visores sin servicio). Local siempre transcribe en este equipo, tras una descarga única del modelo que confirmas; Navegador siempre usa el servicio del navegador, que puede enviar el audio a su proveedor.',
+        optionLabels: ['Automático', 'El servicio de voz del navegador', 'Motor local en este equipo'],
+    },
+    'voice.aiInterpretation': {
+        title: 'Interpretación con IA de los comandos de voz',
+        description: 'Cuando una orden dicha o escrita no se entiende, ofrece preguntar a un agente de IA qué significa (la escena pregunta antes de la primera vez). Desactivado nunca envía una orden a un agente.',
+        optionLabels: ['Preguntar antes del primer uso', 'Desactivado'],
+    },
 };

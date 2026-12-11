@@ -35,6 +35,7 @@ import { reinstallApplicationMenu, setMenuAccelerators, setMenuToggles } from '.
 import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
 import { getLocale, LOCALE_SETTING, t } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
+import { applyScenePreferences, isScenePreference } from './settings/scenePreferences.ts';
 import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
 import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
@@ -180,6 +181,10 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         followSettings(event.sender, report);
         if (key === COLOR_THEME_SETTING) {
             applyColorTheme(report.effective[COLOR_THEME_SETTING]);
+        }
+        if (isScenePreference(key)) {
+            // #714: user-only settings, so the user's snapshot is the one in force in every window.
+            applyScenePreferences((await settings.snapshot(null)).effective);
         }
         for (const win of BrowserWindow.getAllWindows()) {
             const contents = win.webContents;
