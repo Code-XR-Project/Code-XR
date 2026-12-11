@@ -21,5 +21,5 @@ test('every scenario has a unique id and a page the bench can open (#660)', () =
         assert.ok(scenario.seconds > 0, scenario.id);
     }
     assert.deepEqual(SCENARIOS.filter((s) => s.page === 'dependency').map((s) => s.smells), [false, true]);
-    assert.deepEqual(SCENARIOS.filter((s) => s.page === 'forecast').map((s) => s.layer), ['weather', 'knowledge']);
+    assert.deepEqual(SCENARIOS.filter((s) => s.page === 'forecast').map((s) => s.layer), ['weather', 'knowledge', 'weather']);
 });

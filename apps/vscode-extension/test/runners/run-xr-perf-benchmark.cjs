@@ -206,6 +206,7 @@ const SCENARIOS = [
     { id: 'replay-forecast-director', label: 'Agent Flow full replay, forecast weather + Director camera (#620)', query: 'dataset=forecast-dataset.json', toggles: {}, play: true, director: true, seconds: 30 },
     { id: 'forecast-weather', label: 'Code Forecast city, weather layer (clouds, rain, bolts)', page: 'forecast', layer: 'weather', seconds: 10 },
     { id: 'forecast-knowledge', label: 'Code Forecast city, knowledge layer (#640)', page: 'forecast', layer: 'knowledge', seconds: 10 },
+    { id: 'forecast-tour', label: 'Code Forecast city, weather layer + Briefing tour flying (#646)', page: 'forecast', layer: 'weather', tour: true, seconds: 15 },
     { id: 'dependency', label: 'Dependency graph (smells fixture), overlay off', page: 'dependency', smells: false, seconds: 10 },
     { id: 'dependency-smells', label: 'Dependency graph, architecture smells overlay on (#624)', page: 'dependency', smells: true, seconds: 10 },
 ];
@@ -232,6 +233,8 @@ async function openForecast(page, port, scenario) {
     await page.waitForFunction(() => window.CodeXRForecastRuntime?.getState?.().buildings > 0, null, { timeout: 60000 });
     await page.evaluate((layer) => { window.CodeXRForecastHarness.hideControls(); window.CodeXRForecastRuntime.setLayer(layer); }, scenario.layer);
     await page.waitForFunction((layer) => window.CodeXRForecastRuntime.getState().layer === layer, scenario.layer, { timeout: 10000 });
+    if (!scenario.tour) { return; }
+    await page.waitForFunction(() => window.CodeXRForecastRuntime.getTourState().briefingItems > 0, null, { timeout: 20000 });
 }
 
 /** XR mode harness in the dependency graph, on the smells fixture, overlay on or off. */
@@ -254,12 +257,13 @@ const OPENERS = { 'agent-flow': openAgentFlow, forecast: openForecast, dependenc
 
 /** Starts what the scenario measures: the Agent Flow replay, and the Director over it. */
 async function startScenario(page, scenario) {
-    await page.evaluate(({ play, director }) => {
+    await page.evaluate(({ play, director, tour }) => {
         window.__xrPerf.frames = [];
         window.__xrPerf.recording = true;
         if (play) { window.CodeXRAgentFlowRuntime.seek(0); window.CodeXRAgentFlowRuntime.play(); }
         if (director) { window.CodeXRAgentFlowRuntime.setDirector(true); }
-    }, { play: !!scenario.play, director: !!scenario.director });
+        if (tour) { window.CodeXRForecastRuntime.startTour(); }
+    }, { play: !!scenario.play, director: !!scenario.director, tour: !!scenario.tour });
 }
 
 async function runScenario(browser, port, scenario) {
