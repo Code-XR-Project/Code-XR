@@ -114,7 +114,31 @@
     setter(scope);
   }
 
+  /**
+   * True once the scene has loaded. Before that, A-Frame has no systems yet:
+   * a plane appended then throws in its material update (`registerMaterial` of
+   * undefined), never emits `loaded`, and the scene waits for it forever: a
+   * blank room. The drill-down entity can arrive that early (the room
+   * snapshot of a reloaded page, a quick state reply), so the bar, the
+   * loading card and the drilled chart are drawn on the scene's `loaded`.
+   */
+  function sceneReady() {
+    var scene = sceneEl();
+    if (!scene) { return false; }
+    if (scene.hasLoaded !== false) { return true; }
+    if (!state.sceneLoadPending) {
+      state.sceneLoadPending = true;
+      scene.addEventListener('loaded', function () {
+        state.sceneLoadPending = false;
+        if (state.active && state.entity?.datasetUrl && state.entity.status !== 'loading') { showDrilledView(); }
+        renderBar();
+      }, { once: true });
+    }
+    return false;
+  }
+
   function renderBar() {
+    if (!sceneReady()) { return; }
     var entityState = state.entity;
     var visible = state.initialized && isNavigableMode() && !!entityState;
     syncControllerScope(visible ? tableScope(entityState, currentMode() === MODE) : null);
