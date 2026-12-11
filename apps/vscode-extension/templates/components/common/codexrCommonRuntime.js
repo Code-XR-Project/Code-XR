@@ -1917,6 +1917,119 @@
     };
   }
 
+  // ── Health strip (#654) ─────────────────────────────────────────────────
+  // The forecast's health timeline (dataset.health, src/core/forecast/
+  // forecastHealth.ts) as bar sparklines: one row per series, one bar per
+  // window, the current window full colour and the rest dimmed. Drawn by the
+  // project-evolution HUD (synced to the playhead) and the forecast panel's
+  // Health card; the numbers come from the host, nothing is computed here.
+  const HEALTH_SERIES = Object.freeze([
+    Object.freeze({ id: 'truckFactor', label: 'Truck factor', color: '#38bdf8' }),
+    Object.freeze({ id: 'orphaned', label: 'Orphaned', color: '#a78bfa' }),
+    Object.freeze({ id: 'storms', label: 'Storms', color: '#f87171' })
+  ]);
+  const HEALTH_MAX_BARS = 24;
+
+  function healthWindowsOf(health) {
+    return Array.isArray(health && health.windows) ? health.windows.slice(-HEALTH_MAX_BARS) : [];
+  }
+
+  /**
+   * The strip's numbers (pure; tests read it): per series, one bar per window
+   * with its 0..1 height (null for an unknown value), the current window's
+   * value and its value one window earlier.
+   */
+  function healthStripModel(health, currentWindow) {
+    const windows = healthWindowsOf(health);
+    const currentIndex = windows.findIndex(function (point) { return point.window === currentWindow; });
+    return HEALTH_SERIES.map(function (series) {
+      const values = windows.map(function (point) { return typeof point[series.id] === 'number' ? point[series.id] : null; });
+      const max = Math.max(1, ...values.filter(function (value) { return value !== null; }));
+      const now = currentIndex >= 0 ? values[currentIndex] : null;
+      const before = currentIndex > 0 ? values[currentIndex - 1] : null;
+      return {
+        id: series.id,
+        label: series.label,
+        color: series.color,
+        current: currentIndex,
+        bars: values.map(function (value) { return value === null ? null : value / max; }),
+        value: now === null ? '-' : String(now) + (before !== null && before !== now ? (now > before ? ' (+' : ' (') + (now - before) + ')' : '')
+      };
+    });
+  }
+
+  /**
+   * The health window a moment (ms) falls in: the first whose end is not
+   * before it, the last for anything later, -1 before the first or without a
+   * timeline. Mirrors healthWindowAt in src/core/forecast/forecastHealth.ts.
+   */
+  function healthWindowAt(health, timeMs) {
+    const windows = Array.isArray(health && health.windows) ? health.windows : [];
+    if (!Number.isFinite(timeMs) || !windows.length || (Number.isFinite(windows[0].startAt) && timeMs < windows[0].startAt)) {
+      return -1;
+    }
+    const found = windows.find(function (point) { return Number.isFinite(point.endAt) && timeMs <= point.endAt; });
+    return found ? found.window : windows[windows.length - 1].window;
+  }
+
+  /**
+   * createHealthStrip({ width, rowHeight, labelWidth, valueWidth }) -> { el, render(health, currentWindow) }.
+   * `el` is centred on its origin; render() rewrites bars and labels only.
+   */
+  function createHealthStrip(options) {
+    const o = options || {};
+    const width = o.width || 5.8;
+    const rowHeight = o.rowHeight || 0.16;
+    const labelWidth = o.labelWidth || 1.35;
+    const valueWidth = o.valueWidth || 0.9;
+    const barsLeft = -width / 2 + labelWidth;
+    const barsWidth = width - labelWidth - valueWidth;
+    const el = createEntity('a-entity', { 'data-codexr-role': 'health-strip' });
+    if (!el) { return null; }
+    const rows = HEALTH_SERIES.map(function (series, index) {
+      const y = ((HEALTH_SERIES.length - 1) / 2 - index) * rowHeight * 1.25;
+      const label = createEntity('a-text', { value: series.label, position: (-width / 2) + ' ' + y + ' 0.01', width: 2.4, color: '#cbd5e1', align: 'left', baseline: 'center', 'wrap-count': 30 });
+      const value = createEntity('a-text', { value: '', position: (width / 2) + ' ' + y + ' 0.01', width: 2.2, color: '#f8fafc', align: 'right', baseline: 'center', 'wrap-count': 24, 'data-codexr-health-value': series.id });
+      const base = createEntity('a-plane', { position: (barsLeft + barsWidth / 2) + ' ' + (y - rowHeight / 2) + ' 0.005', width: barsWidth, height: 0.008, material: 'color: #475569; shader: flat' });
+      el.appendChild(label);
+      el.appendChild(value);
+      el.appendChild(base);
+      const bars = [];
+      for (let slot = 0; slot < HEALTH_MAX_BARS; slot += 1) {
+        const bar = createEntity('a-plane', { width: 0.05, height: 0.05, visible: 'false', material: 'color: ' + series.color + '; shader: flat; transparent: true; opacity: 0.45', 'data-codexr-health-bar': series.id });
+        el.appendChild(bar);
+        bars.push(bar);
+      }
+      return { y: y, value: value, bars: bars };
+    });
+
+    function render(health, currentWindow) {
+      const model = healthStripModel(health, currentWindow);
+      model.forEach(function (series, index) {
+        const row = rows[index];
+        const count = series.bars.length;
+        const slotWidth = count ? barsWidth / count : barsWidth;
+        row.value.setAttribute('value', series.value);
+        row.bars.forEach(function (bar, slot) {
+          const height = slot < count ? series.bars[slot] : null;
+          const shown = slot < count;
+          bar.setAttribute('visible', shown ? 'true' : 'false');
+          if (!shown) { return; }
+          const h = height === null ? 0.012 : Math.max(0.012, height * rowHeight);
+          const current = slot === series.current;
+          bar.setAttribute('width', Math.max(0.01, slotWidth * 0.72));
+          bar.setAttribute('height', h);
+          bar.setAttribute('position', (barsLeft + slotWidth * (slot + 0.5)) + ' ' + (row.y - rowHeight / 2 + h / 2) + ' 0.01');
+          bar.setAttribute('material', 'color: ' + (height === null ? '#475569' : series.color) + '; shader: flat; transparent: true; opacity: ' + (current ? 1 : 0.42));
+          bar.setAttribute('data-codexr-health-current', current ? 'true' : 'false');
+        });
+      });
+      return model;
+    }
+
+    return { el: el, render: render };
+  }
+
   const api = {
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
@@ -1944,7 +2057,11 @@
     flyCameraToObjects: flyCameraToObjects,
     /** Ends a flight: 'cancelled' (voice "reset view"), or 'followed' when another local view (#352) took the camera. */
     cancelCameraFlight: function (reason) { return endCameraFlight(reason === 'followed' ? 'followed' : 'cancelled'); },
-    getCameraFlightState: getCameraFlightState
+    getCameraFlightState: getCameraFlightState,
+    // Health timeline (#654).
+    healthStripModel: healthStripModel,
+    healthWindowAt: healthWindowAt,
+    createHealthStrip: createHealthStrip
   };
 
   root.CodeXRCommonRuntime = root.CodeXRCommonRuntime || api;

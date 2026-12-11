@@ -118,6 +118,8 @@ export interface BriefingHeadline {
     readonly title: string;
     /** One sentence naming the strongest items. */
     readonly summary: string;
+    /** #654: how the project's health moved ("Truck factor went 3 -> 1 in the last 6 windows (worse)"), when the forecast has a health timeline. */
+    readonly trend?: string | null;
 }
 
 export interface ProjectBriefing {

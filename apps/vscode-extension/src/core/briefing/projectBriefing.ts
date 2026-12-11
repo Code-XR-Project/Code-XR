@@ -1,3 +1,4 @@
+import { healthTrendSentence } from '../forecast/forecastHealth';
 import type { ArchitectureSmell } from '../dependencies/architectureSmells';
 import type { ForecastDataset, ForecastFile, ForecastKnowledge } from '../forecast/forecastModels';
 import type {
@@ -232,6 +233,11 @@ function headlineOf(items: readonly BriefingItem[], analyses: number): BriefingH
     return { health: 'calm', title: 'Nothing stands out today', summary: 'No storm, cycle, knowledge gap or recent burst crosses the briefing\'s bar.' };
 }
 
+/** #654: the headline trend, from the forecast's health timeline. */
+function trendOf(forecast: ForecastDataset | null): string | null {
+    return forecast?.status === 'ready' ? healthTrendSentence(forecast.health) : null;
+}
+
 function compareDrafts(a: Draft, b: Draft): number {
     return b.score - a.score || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.id.localeCompare(b.id);
 }
@@ -280,7 +286,7 @@ export function buildProjectBriefing(inputs: BriefingInputs, options: BriefingOp
     return {
         projectName: inputs.forecast?.rootName ?? '',
         head: inputs.forecast?.history.head ? inputs.forecast.history.head.slice(0, 7) : null,
-        headline: headlineOf(items, analyses.filter((line) => line.available).length),
+        headline: { ...headlineOf(items, analyses.filter((line) => line.available).length), trend: trendOf(inputs.forecast) },
         items,
         candidates: drafts.length,
         analyses,

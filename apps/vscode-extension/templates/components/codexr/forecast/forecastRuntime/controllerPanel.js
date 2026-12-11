@@ -4,7 +4,9 @@
   // what it was trained on. Built once; renderPanel() rewrites labels only.
 
   var PANEL = {
-    height: 8.4,
+    // 8.4 before the Health card (#654): the card adds 1.6 at the foot, so the content sits 0.8 higher.
+    height: 10.0,
+    contentY: 0.8,
     left: -2.85,
     layerY: 3.78,
     headerY: 3.3,
@@ -54,7 +56,7 @@
   }
 
   function buildPanelContent() {
-    var panel = entity('a-entity', { position: '0 0 0.04' });
+    var panel = entity('a-entity', { position: '0 ' + PANEL.contentY + ' 0.04' });
     panel.appendChild(text('Forecast', PANEL.left + ' ' + PANEL.headerY + ' 0.02', 2.2, '#bae6fd', 'left', 22));
     refs.tabFix = panelButton('Bug-fix risk', -0.55, PANEL.headerY, 1.5, function () { setTarget('fix'); });
     refs.tabChange = panelButton('Change risk', 1.0, PANEL.headerY, 1.5, function () { setTarget('change'); });
@@ -90,6 +92,7 @@
     panel.appendChild(refs.trained);
     refs.panelStatus = text('', PANEL.left + ' ' + PANEL.statusY + ' 0.02', 5.7, '#fde68a', 'left', 62);
     panel.appendChild(refs.panelStatus);
+    buildHealthCard(panel);
     return panel;
   }
 
@@ -203,6 +206,7 @@
     setText(refs.modelLine, model.modelLine);
     setText(refs.trained, model.trained);
     setStatus(state.status, state.statusError);
+    renderHealthCard();
   }
 
   function focusRow(index) {
