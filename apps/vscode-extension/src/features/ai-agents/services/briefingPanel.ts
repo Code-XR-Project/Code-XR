@@ -101,6 +101,14 @@ const ACTION_HANDLERS: Readonly<Record<BriefingAction['action'], ActionHandler>>
             await vscode.commands.executeCommand(REVEAL_IN_SCENE_COMMAND, uri, item?.xrMode ? { mode: item.xrMode } : undefined);
         }
     },
+    // #646: the whole briefing as a Briefing tour in the running scene (docs/briefing/tour.md).
+    tour: async (state) => {
+        const anchor = state.briefing.items.find((candidate) => candidate.path);
+        const uri = fileUriOf(state, anchor);
+        if (uri) {
+            await vscode.commands.executeCommand(REVEAL_IN_SCENE_COMMAND, uri, { mode: 'forecast', tour: true });
+        }
+    },
     agent: async (state, item, host) => {
         const draft = agentDraft(state, item);
         await host.deliverDraft(draft.text, draft.what);

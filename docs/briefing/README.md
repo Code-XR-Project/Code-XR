@@ -19,7 +19,8 @@ It is shown three ways, all from the same core:
   ([code-xr-mcp.md](../agents/code-xr-mcp.md)) returns the same list as text;
 - **Code-XR IDE**: the same panel HTML (see "IDE port" below);
 - **XR scene**: the **Briefing tour** walks the forecast city through the top
-  items with a caption card per stop ([tour.md](tour.md)).
+  items with a caption card per stop ([tour.md](tour.md)); the panel's
+  **Tour in XR** starts it in the running scene.
 
 
 ## Where the code lives

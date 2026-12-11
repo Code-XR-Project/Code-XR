@@ -194,3 +194,37 @@ test('the API is there without a document, and nothing runs', () => {
     assert.equal(runtime.stopTour(), false);
     assert.deepEqual(plain(runtime.startTour()), { started: false, reason: 'unavailable' }, 'the forecast is not available');
 });
+
+// ---- Narration (N24): local voices only, the page language, title + first reason ----
+
+test('narration picks only a local voice, in the page language when there is one', () => {
+    const remoteEs = { name: 'Cloud ES', lang: 'es-ES', localService: false };
+    const localEn = { name: 'Local EN', lang: 'en-US', localService: true };
+    const localEs = { name: 'Local ES', lang: 'es-ES', localService: true };
+    const unknown = { name: 'Unknown', lang: 'es-ES' };
+    assert.equal(t.pickNarrationVoice([remoteEs, localEn, localEs], 'es'), localEs);
+    assert.equal(t.pickNarrationVoice([remoteEs, localEn], 'es'), localEn, 'never a network voice, even in the right language');
+    assert.equal(t.pickNarrationVoice([localEs], 'en'), localEs, 'any local voice beats none');
+    assert.equal(t.pickNarrationVoice([remoteEs, unknown], 'es'), null, 'no voice that says it is local: no narration');
+    assert.equal(t.pickNarrationVoice([], 'en'), null);
+    assert.equal(t.pickNarrationVoice(undefined, 'en'), null);
+});
+
+test('narration says the stop, its title and its first reason, in English or Spanish', () => {
+    const stops = t.tourStops(briefing, files);
+    const intro = t.narrationText(stops[0], 0, stops.length, briefing, 'en');
+    assert.ok(intro.startsWith('Stop 1 of 9. ' + briefing.headline.title.replace(/\.$/, '') + '.'), intro);
+    const file = t.narrationText(stops[2], 2, stops.length, briefing, 'en');
+    assert.ok(file.startsWith('Stop 3 of 9. Number 2: riskReports.ts. '), file);
+    assert.ok(file.includes(t.shortenPaths(briefing.items[1].reasons[0].text).replace(/\.$/, '')), 'the first reason');
+    assert.ok(!file.includes('..'), 'no doubled full stops');
+    assert.ok(!/\w\/\w+\/\w/.test(file), 'paths are read as names');
+    const es = t.narrationText(stops[2], 2, stops.length, briefing, 'es');
+    assert.ok(es.startsWith('Parada 3 de 9. Número 2: riskReports.ts. '), es);
+});
+
+test('narration is off by default and needs a local voice', () => {
+    const state = runtime.getTourState();
+    assert.equal(state.narrate, false);
+    assert.equal(state.narrationAvailable, false, 'no speechSynthesis in a bare vm');
+});
