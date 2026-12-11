@@ -51,7 +51,12 @@ A small badge with a clapperboard icon at the top centre of the screen names the
   immersive session (the sticks fly there).
 - **Never in an immersive session.** Entering VR/AR (`enter-vr`, the scene's
   `vr-mode`/`ar-mode` states, or a presenting WebXR renderer) turns it off; it
-  refuses to turn on while immersive.
+  refuses to turn on while immersive. Turned off that way, the rig goes back
+  at once to where it stood when the Director took it (#767): the last shot
+  can hang over or sit inside the table, and `codexr-immersive-rig` keeps the
+  pose a session starts from as the one to restore on exit
+  (`CodeXRCommonRuntime.restoreRigPose` + the rig's `adoptEntryPose`). The
+  Briefing tour does the same when a session ends it.
 - Switching away from Agent Flow turns it off.
 
 ## On-screen controls (#681)
