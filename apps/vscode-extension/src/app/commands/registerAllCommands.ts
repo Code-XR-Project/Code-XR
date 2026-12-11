@@ -12,6 +12,7 @@ import { getClaudeSessionCommandRegistrations } from '../../features/ai-agents/c
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
+import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
@@ -63,6 +64,8 @@ export function registerAllCommands(
         ...getRiskLensCommandRegistrations(),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
+        // #782: the Connectors group of the AI AGENTS view.
+        ...getConnectorsCommandRegistrations(),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

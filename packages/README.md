@@ -1,6 +1,12 @@
-# Shared packages (planned)
+# Shared packages
 
-`packages/*` is a workspace glob in the root `package.json`. It is empty today, by design.
+`packages/*` is a workspace glob in the root `package.json`.
+
+| Package | Contains | Used by |
+|---|---|---|
+| [`connectors`](connectors/) | Connection state (#708, #782): the status mapping and summary of the IDE's Connectors page, and the CLI-agent detection (PATH lookup, sign-in evidence) without network calls. Plain JavaScript + declarations, no host imports; each host supplies its own words. | VS Code extension (AI AGENTS > Connectors); Code-XR IDE (Connectors page) |
+
+The two larger extractions below are still planned.
 
 The target is two packages that both apps (the VS Code extension and the future IDE) depend on:
 
