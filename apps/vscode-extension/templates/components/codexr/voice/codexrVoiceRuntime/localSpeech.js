@@ -21,18 +21,32 @@
   var LOCAL_RESULT_TIMEOUT_MS = 45000;
   var LOCAL_STATUS_TIMEOUT_MS = 8000;
 
-  /** Box-filter downsampling to 16 kHz; mirrors downsampleTo16k in speechProtocol.ts. */
+  /**
+   * Windowed-sinc low-pass (7.2 kHz) and resampling to 16 kHz (#692: the first
+   * box filter let the 8-24 kHz band fold over the speech band). Mirrors
+   * downsampleTo16k in speechProtocol.ts operation for operation.
+   */
   function downsampleTo16k(samples, inputRate) {
     if (!(inputRate > LOCAL_SAMPLE_RATE)) { return samples.slice(); }
     var ratio = inputRate / LOCAL_SAMPLE_RATE;
     var length = Math.floor(samples.length / ratio);
     var output = new Float32Array(length);
+    var cutoff = 0.45 / ratio;
+    var half = Math.ceil(6 * ratio);
     for (var index = 0; index < length; index++) {
-      var start = Math.floor(index * ratio);
-      var end = Math.min(samples.length, Math.floor((index + 1) * ratio));
+      var center = index * ratio;
+      var first = Math.max(0, Math.floor(center) - half + 1);
+      var last = Math.min(samples.length - 1, Math.floor(center) + half);
       var sum = 0;
-      for (var at = start; at < end; at++) { sum += samples[at]; }
-      output[index] = end > start ? sum / (end - start) : 0;
+      var weights = 0;
+      for (var at = first; at <= last; at++) {
+        var x = at - center;
+        var sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
+        var weight = sinc * (0.5 + 0.5 * Math.cos((Math.PI * x) / (half + 1)));
+        sum += (samples[at] || 0) * weight;
+        weights += weight;
+      }
+      output[index] = weights !== 0 ? sum / weights : 0;
     }
     return output;
   }

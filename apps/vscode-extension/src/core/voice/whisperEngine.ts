@@ -40,6 +40,12 @@ export interface EngineOptions {
 }
 
 const LANGUAGES: Record<string, string> = { en: 'english', es: 'spanish' };
+const SAMPLE_RATE = 16_000;
+
+/** About twelve tokens a second of audio: a greedy decoding loop stops there (mirrors maxTranscriptTokens in speechProtocol.ts). */
+function maxNewTokens(sampleCount: number): number {
+    return Math.min(224, Math.ceil((sampleCount / SAMPLE_RATE) * 12) + 16);
+}
 
 /** ONNX Runtime first, pointed at the files beside this bundle, before transformers.js reads its env. */
 function prepareRuntime(threads: number): void {
@@ -68,7 +74,14 @@ export async function createTranscriber(options: EngineOptions): Promise<{ trans
     });
     return {
         async transcribe(audio: Float32Array, lang: string): Promise<string> {
-            const result = await asr(audio, { language: LANGUAGES[lang] ?? 'english', task: 'transcribe', return_timestamps: false });
+            // Greedy decoding (transformers.js has no beam search), in the chosen language, capped to the audio's length (#692).
+            const result = await asr(audio, {
+                language: LANGUAGES[lang] ?? 'english',
+                task: 'transcribe',
+                return_timestamps: false,
+                do_sample: false,
+                max_new_tokens: maxNewTokens(audio.length),
+            });
             const first = Array.isArray(result) ? result[0] : result;
             return typeof first?.text === 'string' ? first.text : '';
         },
