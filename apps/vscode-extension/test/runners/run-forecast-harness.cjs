@@ -675,9 +675,87 @@ async function runTourScenario(browser, port) {
     await bare.context.close();
 
     await runTourBannerScenario(browser, port);
+    await runTourImmersiveScenario(browser, port);
     await runTourCommandBoxScenario(browser, port);
     await runNarrationScenario(browser, port);
     await runSpanishTourScenario(browser, port);
+}
+
+/**
+ * #707: a headset session started mid-tour. The tour ends and the rig goes
+ * back to where the tour found it (a stop's shot hangs over the city, and the
+ * immersive rig keeps the pose a session starts from as the one to restore
+ * on exit), at floor height for a real session (sceneEl.xrSession set before
+ * enter-vr, as A-Frame does). In the session the panel's tour button says
+ * why it does nothing, and a refused tour is never left pending to start by
+ * itself after exit.
+ */
+async function runTourImmersiveScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => {
+        window.CodeXRForecastHarness.hideControls();
+        window.CodeXRForecastHarness.camera('overview');
+        window.CodeXRForecastRuntime.__testing.setMotion(false);
+        // The real scenes' order: the rig's enter-vr handler is bound before the runtime's.
+        document.getElementById('rig').setAttribute('codexr-immersive-rig', 'autoFly: false; verticalKeys: false');
+    });
+    await sleep(400);
+    const rigPose = () => page.evaluate(() => {
+        const rig = document.getElementById('rig');
+        const o = rig.object3D;
+        const saved = rig.components['codexr-immersive-rig'].savedPose;
+        return {
+            pose: { x: o.position.x, y: o.position.y, z: o.position.z, pitch: o.rotation.x, yaw: o.rotation.y },
+            saved: saved ? { x: saved.position.x, y: saved.position.y, z: saved.position.z, pitch: saved.rotation.x, yaw: saved.rotation.y } : null,
+        };
+    });
+    const same = (a, b) => !!a && !!b && ['x', 'y', 'z', 'pitch', 'yaw'].every((key) => Math.abs(a[key] - b[key]) < 1e-6);
+    const before = (await rigPose()).pose;
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(started.started, true);
+    await page.evaluate(() => { window.CodeXRForecastRuntime.nextStop(); window.CodeXRForecastRuntime.nextStop(); });
+    let tour = await waitForStop(page, 2);
+    const shotPose = (await rigPose()).pose;
+    assert.ok(!same(shotPose, before), `the tour moved the camera (${JSON.stringify({ before, shotPose })})`);
+
+    await page.evaluate(() => {
+        const scene = document.querySelector('a-scene');
+        scene.xrSession = { addEventListener() {}, removeEventListener() {} };
+        scene.addState('vr-mode');
+        scene.emit('enter-vr');
+    });
+    await sleep(100);
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'entering VR ends the tour');
+    assert.equal(tour.endReason, 'immersive');
+    let rig = await rigPose();
+    assert.ok(Math.abs(rig.pose.x - before.x) < 1e-6 && Math.abs(rig.pose.z - before.z) < 1e-6 && Math.abs(rig.pose.yaw - before.yaw) < 1e-6,
+        `in VR the rig stands where the tour found it, not at the stop (${JSON.stringify({ before, inVr: rig.pose })})`);
+    assert.equal(rig.pose.y, 0, 'a real session keeps the rig on the floor');
+    assert.ok(same(rig.saved, before), `the pose restored on exit is the pre-tour one (${JSON.stringify({ before, saved: rig.saved })})`);
+
+    // The panel button in the headset: refused, and it says why.
+    await page.evaluate(() => document.querySelector('[data-codexr-tour="button"]').emit('click'));
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'the button cannot start a tour in VR');
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.getState().status),
+        'The briefing tour is a desktop view: leave the headset first.', 'the panel says why');
+    // A tour asked for before the session (still waiting for its city) is dropped, not deferred past exit.
+    await page.evaluate(() => { window.CodeXRForecastRuntime.__testing.state.tourPending = true; });
+    const refused = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(refused.reason, 'immersive');
+    assert.equal((await readTour(page)).pending, false, 'a refused tour is not left pending');
+
+    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); delete scene.xrSession; });
+    rig = await rigPose();
+    assert.ok(same(rig.pose, before), `exiting VR returns to the pre-tour pose (${JSON.stringify({ before, after: rig.pose })})`);
+    await sleep(600);
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'no tour starts by itself after exit');
+    assert.equal(tour.pending, false);
+    console.log('[forecast-harness] OK: briefing tour meets a headset session');
+    await context.close();
 }
 
 /**
@@ -1323,7 +1401,9 @@ async function main() {
         }
         const browser = await launchHarnessChromium(chromium);
         try {
-            if (process.argv.includes('--tour')) {
+            if (process.argv.includes('--tour-vr')) {
+                await runTourImmersiveScenario(browser, port);
+            } else if (process.argv.includes('--tour')) {
                 await runTourScenario(browser, port);
             } else if (process.argv.includes('--lifecycle')) {
                 await runLifecycleScenario(browser, port);
