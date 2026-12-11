@@ -545,9 +545,30 @@ async function runDependencyScenarios(browser) {
   assert.ok(Math.hypot(smellFlight.target.x - logCentre.x, smellFlight.target.y - logCentre.y, smellFlight.target.z - logCentre.z) < 0.05,
     'a hub smell frames its hub module');
   await assertHandBack(page, () => page.evaluate(() => window.CodeXRSceneReveal.focus('util/format.ts')), 'reveal focus');
+  // Night 11-dic: a flight of the graph must not outlive the graph. Leaving
+  // the mode mid-flight ends it where the camera is, instead of landing on a
+  // node the next analysis does not draw.
+  const before = await page.evaluate(() => window.CodeXRCommonRuntime.getCameraFlightState().flights);
+  await page.evaluate(() => {
+    const el = document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'].nodes['file:util/log.ts'].el;
+    window.CodeXRCommonRuntime.flyCameraToObjects([el], { label: 'harness: slow graph flight', ms: 8000, reduced: false });
+  });
+  await page.waitForFunction((n) => {
+    const flight = window.CodeXRCommonRuntime.getCameraFlightState();
+    return flight.flights > n && flight.active && flight.t > 0.02;
+  }, before, { timeout: 10000 });
+  await leaveDependencies(page);
+  const ended = await page.evaluate(() => window.CodeXRCommonRuntime.getCameraFlightState());
+  assert.equal(ended.active, false, 'leaving the mode ends its camera flight');
+  assert.equal(ended.reason, 'cancelled');
+  assert.ok(ended.t < 0.9, `the flight did not run to its end (t ${ended.t})`);
+  const rigAt = () => page.evaluate(() => { const p = document.getElementById('rig').object3D.position; return [p.x, p.y, p.z]; });
+  const stopped = await rigAt();
+  await page.waitForTimeout(600);
+  assert.deepEqual(await rigAt(), stopped, 'the camera stays where the flight was left');
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry, smells overlay).');
+  console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry, smells overlay, flight ends with the mode).');
 }
 
 // #707 (VR review, frameloop): a standalone headset fires no window
