@@ -128,10 +128,14 @@ test('Claude Code: arguments, output parsing and PATH lookup', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-path-'));
     try {
         fs.writeFileSync(path.join(dir, 'claude'), '');
-        assert.equal(claude.findOnPath('claude', { PATH: `/nonexistent:${dir}` }, 'linux'), path.join(dir, 'claude'));
+        if (process.platform !== 'win32') {
+            // A POSIX PATH (':'-separated) cannot hold a Windows drive path; the win32 lookup is checked below.
+            assert.equal(claude.findOnPath('claude', { PATH: `${path.join(dir, 'missing')}:${dir}` }, 'linux'), path.join(dir, 'claude'));
+        }
         assert.equal(claude.findOnPath('claude', { PATH: '/nonexistent' }, 'linux'), null);
         fs.writeFileSync(path.join(dir, 'claude.cmd'), '');
-        const launch = claude.claudeOnPath({ PATH: dir, PATHEXT: '.EXE;.CMD' }, 'win32');
+        const launch = claude.claudeOnPath({ PATH: `C:\\nowhere;${dir}`, PATHEXT: '.EXE;.CMD' }, 'win32');
+        assert.equal(launch.command, path.join(dir, 'claude.cmd'));
         assert.equal(launch.shell, true);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
