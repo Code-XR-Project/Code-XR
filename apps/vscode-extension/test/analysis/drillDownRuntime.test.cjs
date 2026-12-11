@@ -447,3 +447,22 @@ test('a shared entity keeps a well-formed controller schema and drops anything e
     assert.equal(t.normalizeEntity({ controllerSchema: { dimensions: 'x' } }).controllerSchema, null);
     assert.equal(t.normalizeEntity({}).controllerSchema, null);
 });
+
+test('the bar waits for the scene to load: an entity that arrives earlier draws nothing until `loaded`', () => {
+    // A-Frame has no systems before the scene loads: a plane appended then
+    // throws in its material update, never loads, and the whole scene hangs.
+    const dom = fakeDocument();
+    dom.scene.hasLoaded = false;
+    const runtime = loadRuntime({ document: dom.document });
+    const t = runtime.__testing;
+    t.state.initialized = true;
+    runtime.applySharedState({ status: 'ready', revision: 1, atHome: true, crumbs: [{ label: 'proj', relativePath: '', kind: 'directory', home: true }], rootLabel: 'proj' });
+    assert.equal(dom.find('drill-down breadcrumb bar').length, 0, 'nothing appended to a scene that has not loaded');
+    assert.equal((dom.scene.listeners.loaded || []).length, 1, 'one wait for the scene');
+    runtime.applySharedState({ status: 'ready', revision: 2, atHome: true, crumbs: [], rootLabel: 'proj' });
+    assert.equal((dom.scene.listeners.loaded || []).length, 1, 'a second entity does not stack another wait');
+
+    dom.scene.hasLoaded = true;
+    dom.scene.listeners.loaded[0]();
+    assert.equal(dom.find('drill-down breadcrumb bar').length, 1, 'drawn once the scene has loaded');
+});
