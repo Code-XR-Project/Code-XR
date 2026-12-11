@@ -213,12 +213,15 @@
           source = context.createMediaStreamSource(media);
           // ScriptProcessor rather than an AudioWorklet: a worklet module is a script the scene's CSP would have to allow.
           processor = context.createScriptProcessor(4096, 1, 1);
+          var rate = context.sampleRate;
           processor.onaudioprocess = function (event) {
+            // A block can still arrive after release (the context is closing): it is not part of the press.
+            if (!context) { return; }
             var input = event.inputBuffer.getChannelData(0);
             frames.push(new Float32Array(input));
             length += input.length;
             unsentLength += input.length;
-            if (onPiece && unsentLength >= LOCAL_PIECE_SECONDS * context.sampleRate) { flushPiece(context.sampleRate); }
+            if (onPiece && unsentLength >= LOCAL_PIECE_SECONDS * rate) { flushPiece(rate); }
           };
           source.connect(processor);
           processor.connect(context.destination);

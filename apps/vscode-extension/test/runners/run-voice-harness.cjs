@@ -467,9 +467,10 @@ async function runLocalSpeechScenario(browser, server) {
     await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
     // #697: while the key is held, the words so far and the command they already make.
     await page.waitForFunction(() => /muestra el grafo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
-    await sleep(1000);
-    const liveCaption = await page.textContent('[data-codexr-voice="caption"]');
-    assert.match(liveCaption, /muestra el grafo de dependencias\u2026 \u2192 /, `the understood command is shown live: ${liveCaption}`);
+    // The second piece (0.8 s in) brings the whole phrase and, with it, the command it makes.
+    await page.waitForFunction(() => /muestra el grafo de dependencias\u2026 \u2192 \S/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 5000 })
+        .catch(async () => { throw new Error(`the understood command is not shown live: ${await page.textContent('[data-codexr-voice="caption"]')}`); });
+    await sleep(300);
     await shot(page, '12a-local-live-transcript');
     await page.keyboard.up('v');
     await page.waitForFunction(() => /Transcribiendo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
