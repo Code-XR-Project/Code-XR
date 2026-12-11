@@ -6,7 +6,7 @@ import { applySessionEvent, emptySession, summarize, titleFromPrompt } from '../
 import {
     attachmentLabel, changeCounts, composerAction, diffLinesForCard, displayPath, formatTokens, lastUserIndex, slashSuggestions, turnChanges,
 } from '../src/renderer/agentFirst/chatModel.ts';
-import { attentionCounts, defaultAgent, filterProjects, shortTime, statusLabel } from '../src/renderer/agentFirst/sessionsModel.ts';
+import { attentionCounts, defaultAgent, filterProjects, shortTime, splitCommand, statusLabel } from '../src/renderer/agentFirst/sessionsModel.ts';
 import { chatIdOf, chatTabId, parseLayoutMode } from '../src/renderer/agentFirst/agentWorkbenchModel.ts';
 import {
     changesIdOf, changesSummary, changesTabId, formatMetricChange, metricDeltaFileLines, metricDeltaHeadline, nextSelection, restorePrompt, statusLetter,
@@ -226,5 +226,17 @@ describe('changes model (AF5, AF6, AF9)', () => {
         assert.equal(metricDeltaHeadline(delta), 'Complexity max 9 -> 1, LOC -6, Functions +1');
         assert.equal(metricDeltaHeadline({ ...delta, totals: [] }), delta.summary);
         assert.deepEqual(metricDeltaFileLines(delta), ['src/a.ts (changed): Complexity max 9 -> 1', 'src/b.ts (added)', 'and 2 more files']);
+    });
+});
+
+describe('agent row detail (#719)', () => {
+    it('sets the manual install command apart from the sentence', () => {
+        assert.deepEqual(splitCommand('Codex is not installed. Press Install, or install it yourself with: npm install -g @agentclientprotocol/codex-acp'), {
+            text: 'Codex is not installed. Press Install, or install it yourself with:',
+            command: 'npm install -g @agentclientprotocol/codex-acp',
+        });
+    });
+    it('leaves a detail without a command whole', () => {
+        assert.deepEqual(splitCommand('mock-coder on a local server. Runs on your own machine.'), { text: 'mock-coder on a local server. Runs on your own machine.', command: null });
     });
 });

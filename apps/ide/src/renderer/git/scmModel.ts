@@ -18,7 +18,7 @@ export interface ScmGroup {
 /** The groups that have something in them, in VS Code's order. */
 export function scmGroups(status: GitStatus): ScmGroup[] {
     const groups: ScmGroup[] = [
-        { id: 'staged', label: 'Staged Changes', changes: status.staged },
+        { id: 'staged', label: 'Staged changes', changes: status.staged },
         { id: 'changes', label: 'Changes', changes: status.changes },
         { id: 'untracked', label: 'Untracked', changes: status.untracked },
     ];

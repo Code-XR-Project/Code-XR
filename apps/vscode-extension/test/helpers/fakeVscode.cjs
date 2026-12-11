@@ -571,7 +571,7 @@ function fakeExtensionContext(options = {}) {
         asAbsolutePath: (relativePath) => path.join(extensionPath, relativePath),
         cleanup() {
             if (!options.root) {
-                fs.rmSync(storageRoot, { recursive: true, force: true });
+                fs.rmSync(storageRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
             }
         },
     };

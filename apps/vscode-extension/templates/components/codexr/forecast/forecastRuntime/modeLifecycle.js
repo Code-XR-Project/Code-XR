@@ -137,17 +137,22 @@
    */
   function flyToFocusWhenSettled(v, attempt, previous, still) {
     if (v !== view || !state.active || !state.focusPath) { return; }
+    var common = root.CodeXRCommonRuntime;
+    // The flight is desktop-only: in a headset it is dropped (the tooltip and
+    // the selection stay), never kept waiting to replay after exit-vr.
+    if (common?.isImmersiveScene?.(sceneEl())) { return; }
     var index = v.files.findIndex(function (file) { return file.path === state.focusPath; });
     if (index < 0) { return; }
     var bounds = buildingWorldBounds(v, index);
-    var raf = root.requestAnimationFrame;
     var steady = bounds && previous && ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'].every(function (key) { return Math.abs(bounds[key] - previous[key]) < 1e-3; });
     var count = steady && refs.root?.hasLoaded !== false ? still + 1 : 0;
-    if (typeof raf !== 'function' || count >= 5 || attempt >= 240) {
+    if (typeof common?.requestSceneFrame !== 'function' || count >= 5 || attempt >= 240) {
       flyToBuilding(v, index);
       return;
     }
-    raf.call(root, function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
+    // A scene frame: window frames stop inside a headset, which used to park
+    // this poll for the whole session and fly the camera after exit-vr.
+    common.requestSceneFrame(sceneEl(), function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
   }
 
   function tickView(timeMs) {
@@ -293,8 +298,12 @@
       setNodeVisible(refs.hint.el, false);
     }
     var surface = root.CodeXRAnalysisSurfaceRuntime;
+    // Mount once per root: mountRoot shows the root's WHOLE tree (every
+    // Object3D visible), so calling it again on each entity update re-showed
+    // what the city hides on purpose: the weather in the Knowledge layer, the
+    // unlit bolts, the hidden cards and plates.
     if (surface?.mountRoot) {
-      surface.mountRoot(MODE, refs.root);
+      if (!refs.root.parentNode) { surface.mountRoot(MODE, refs.root); }
     } else if (refs.root.parentNode !== sceneEl()) {
       sceneEl()?.appendChild(refs.root);
     }
@@ -339,6 +348,11 @@
   function deactivate() {
     state.active = false;
     state.loadGeneration += 1;
+    // A tour or a flight asked for while the city was still loading belongs
+    // to this visit: leaving first cancels it, or it fired on a later visit
+    // nobody asked it for. (disposeCurrentView only ends a running tour.)
+    stopTour('view');
+    state.flyOnOpen = false;
     removeRoot();
     restoreOriginal();
     renderPanel();

@@ -44,128 +44,200 @@
   .workbench.mode-agent:not(.has-scene) { --dock-col: 0px; }
   .workbench.mode-agent:not(.has-scene) .af-dock { display: none; }
 }
-.af-dock-head { display: flex; align-items: center; gap: 8px; min-height: var(--header-h); padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); background: var(--chrome); font-weight: 600; }
-.af-dock-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
-.af-dock-body p { margin: 0; max-width: 340px; line-height: 1.5; }
-.af-dock-body .primary-button { width: auto; margin: 0; }
-.af-dock-art { width: 72px; height: 72px; opacity: 0.6; }
-.af-dock-art path { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-linejoin: round; }
-.af-live { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
-.af-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.af-dock-head { display: flex; align-items: center; gap: var(--space-2); height: var(--header-h); padding: 0 6px 0 var(--space-3); border-bottom: 1px solid var(--line); background: var(--panel); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+/* The dock's empty state is the shared .ui-empty; these only size it for the column. */
+.af-dock-body { flex: 1; }
+.af-dock-body .ui-empty-text { max-width: 320px; }
+.af-dock-body .ui-empty-actions:not(:has(> :not([hidden]))) { display: none; }
+.af-live { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--muted); }
+.af-live::before { content: ''; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--fg-subtle); }
 .af-live[data-state='running'] { color: var(--accent); }
 .af-live[data-state='running']::before { background: var(--accent); animation: af-live-pulse 1.4s ease-in-out infinite; }
 @keyframes af-live-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .af-live[data-state='running']::before { animation: none; } }
+:root[data-reduce-motion] .af-live[data-state='running']::before { animation: none; }
 /* CI3: the dock's own progress while the first analysis runs. */
-.af-dock-progress { width: min(320px, 100%); }
+.af-dock-progress { width: min(320px, 100%); margin-top: var(--space-2); }
 .af-dock-progress[hidden] { display: none; }
-.af-dock-step { margin-top: 6px; min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-dock-step { margin-top: 6px; min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); }
 
 /* ---- Chats column (AF7) -------------------------------------------------- */
-.af-sessions { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 12px; min-height: 100%; }
-.af-mode-switch { display: flex; gap: 2px; margin: 0 12px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--chrome); }
-.af-mode-button { flex: 1; min-height: var(--control-h-sm); padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.af-mode-button:hover:not(.is-active) { color: var(--fg); }
-.af-mode-button.is-active { background: var(--raised); color: var(--fg); font-weight: 600; box-shadow: 0 0 0 1px var(--line-strong); }
-.af-mode-button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-.af-new-row { display: flex; gap: 6px; margin: 0 12px; }
-.af-new-chat { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; margin: 0; flex: 0 0 auto; white-space: nowrap; padding-inline: 12px; }
-.af-new-chat svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+/* #719: one quiet column, as in Cursor's agents sidebar or Zed's agent panel:
+   a segmented layout switch, New chat beside its agent, a search field with
+   its icon, and rows that are inset, rounded and tinted, never boxed. */
+.af-sessions { display: flex; flex-direction: column; gap: var(--space-2); padding: 10px 0 var(--space-3); min-height: 100%; }
+.af-head-row { display: flex; align-items: center; gap: 6px; margin: 0 var(--space-3); }
+.af-mode-switch { display: flex; margin: 0 var(--space-3); }
+.af-head-row .af-mode-switch { flex: 1; min-width: 0; margin: 0; }
+.af-board-button { flex: none; padding: 0 var(--space-2); }
+.af-board-button svg { width: 14px; height: 14px; }
+.af-new-row { display: flex; gap: 6px; margin: 0 var(--space-3); }
+.af-new-chat { flex: none; padding: 0 var(--space-3) 0 10px; gap: 6px; }
+.af-new-chat svg { width: 14px; height: 14px; stroke-width: 2; }
+/* Native selects draw their own arrow box; the column's selects draw a quiet chevron instead. */
+.af-select { appearance: none; -webkit-appearance: none; padding: 0 22px 0 var(--space-2); font-size: var(--fs-sm); text-overflow: ellipsis; cursor: pointer; }
+.af-select-wrap { position: relative; display: flex; flex: 1 1 0; min-width: 0; }
+.af-select-wrap > .af-select { flex: 1; min-width: 0; width: 100%; }
+.af-select-wrap::after, .af-option::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
 .af-new-agent { flex: 1 1 0; min-width: 0; }
-.af-search { margin: 0 12px; width: calc(100% - 24px); }
+.af-search-field { position: relative; margin: 0 var(--space-3); }
+.af-search-icon { position: absolute; top: 50%; left: 9px; width: 14px; height: 14px; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; pointer-events: none; }
+.af-search { width: 100%; padding: 0 var(--space-2) 0 29px; background: var(--editor); }
+.af-search::-webkit-search-cancel-button { cursor: pointer; }
 /* #538: the search's status line (count, searching, error), announced politely. */
-.af-search-status { margin: 2px 12px 0; font-size: var(--fs-xs); }
+.af-search-status { margin: -4px var(--space-3) 0; font-size: var(--fs-xs); }
 .af-search-status:empty { margin-block: 0; }
-.af-section-title { display: flex; align-items: center; justify-content: space-between; margin: 10px 12px 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); cursor: default; }
+.af-section-title { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin: var(--space-2) var(--space-3) 2px; font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--muted); cursor: default; }
+.af-section-title .icon-button { width: 22px; height: 22px; margin-right: -4px; }
+.af-section-title .icon-button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .af-agents > summary { list-style: none; cursor: pointer; }
 .af-agents > summary::-webkit-details-marker { display: none; }
+.af-agents > summary:hover { color: var(--fg); }
 .af-projects { display: flex; flex-direction: column; gap: 2px; }
-.af-project-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 12px; border: 0; background: none; color: var(--fg); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.af-project-head { display: flex; align-items: center; gap: 6px; width: calc(100% - 12px); height: var(--row-h); margin: 0 6px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg); font: inherit; font-weight: var(--fw-medium); text-align: left; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
 .af-project-head:hover { background: var(--hover); }
-.af-project-head svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.af-project-head svg { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.af-project-head .af-project-chevron { width: 12px; height: 12px; transition: transform var(--dur) var(--ease-out); }
 .af-project-head[aria-expanded='true'] .af-project-chevron { transform: rotate(90deg); }
-.af-project-head.is-current .af-project-icon { stroke: var(--accent); }
+.af-project-head.is-current .af-project-icon { stroke: var(--fg); }
 .af-project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-project-count { font-weight: 400; font-size: var(--fs-xs); }
-.af-project-open { margin: 0 0 2px 32px; font-size: var(--fs-sm); }
+.af-project-count { font-weight: var(--fw-regular); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.af-project-open { margin: 0 0 2px 38px; font-size: var(--fs-sm); }
 .af-session-list { list-style: none; margin: 0; padding: 0; }
-.af-session { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 28px; cursor: pointer; }
+.af-session { position: relative; display: flex; align-items: flex-start; gap: var(--space-2); margin: 1px 6px; padding: 6px 6px 6px 28px; border-radius: var(--radius-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
 .af-session:hover { background: var(--hover); }
-.af-session.is-active { background: var(--hover); box-shadow: inset 2px 0 var(--accent); }
+.af-session.is-active { background: var(--active); }
 .af-session:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-.af-session-main { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.af-needs-you .af-session { padding-left: 12px; }
+.af-session-main { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.af-session-line { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .af-session-title, .af-session-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-session.is-unread .af-session-title { font-weight: 600; }
-.af-session-sub { font-size: var(--fs-xs); }
+.af-session-title { flex: 1; min-width: 0; line-height: 18px; }
+.af-session.is-unread .af-session-title { font-weight: var(--fw-semibold); }
+.af-session-time { flex: none; font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.af-session-sub { font-size: var(--fs-xs); line-height: 16px; }
+.af-session > .af-badge { align-self: center; }
 /* #538: where the transcript matched, and the matched text (title and snippet). */
 .af-session-snippet { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); }
-.af-match { background: none; color: var(--accent); font-weight: 600; }
-.af-session-actions { display: flex; visibility: hidden; }
-.af-session:hover .af-session-actions, .af-session:focus-within .af-session-actions { visibility: visible; }
-.af-rename { flex: 1; min-width: 0; }
-.af-confirm { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 28px; font-size: var(--fs-sm); }
+.af-match { background: none; color: var(--accent); font-weight: var(--fw-semibold); }
+/* The row's Rename and Delete take the time's place on hover and on focus. */
+.af-session-actions { display: none; align-self: center; gap: 0; margin-right: -2px; }
+.af-session:hover .af-session-actions, .af-session:focus-within .af-session-actions { display: flex; }
+.af-session:hover .af-session-time, .af-session:focus-within .af-session-time { display: none; }
+.af-session-actions .icon-button { width: 22px; height: 22px; }
+.af-session-actions svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.af-rename { flex: 1; min-width: 0; height: var(--control-h-sm); }
+.af-confirm { display: flex; align-items: center; gap: 6px; margin: 1px 6px; padding: 6px 6px 6px 12px; border-radius: var(--radius-sm); background: var(--crit-soft); font-size: var(--fs-sm); }
 .af-confirm span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
-.af-dot[data-status='running'] { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); animation: af-pulse 1.4s ease-in-out infinite; }
+/* A chat's state as a 6px dot beside its title; the row's words say it too. */
+.af-dot { flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: var(--radius-pill); background: var(--fg-subtle); }
+.af-dot[data-status='running'] { background: var(--accent); animation: af-pulse 1.4s ease-in-out infinite; }
 .af-dot[data-status='awaiting'] { background: var(--warn); }
 .af-dot[data-status='error'] { background: var(--crit); }
-.af-dot[data-status='idle'][data-unread='true'] { background: var(--fg); }
-@keyframes af-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 10%, transparent); } }
+.af-dot[data-status='idle'][data-unread='true'] { background: var(--accent); }
+@keyframes af-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .af-dot[data-status='running'] { animation: none; } }
-.af-badge { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: var(--fs-2xs); line-height: 16px; color: var(--muted); white-space: nowrap; }
-.af-badge[data-availability='ready'] { color: var(--accent); border-color: var(--accent); }
-.af-badge[data-availability='needs-login'] { color: var(--warn); border-color: var(--warn); }
-.af-badge[data-availability='error'] { color: var(--crit); border-color: var(--crit); }
-.af-pending { color: var(--warn); border-color: var(--warn); }
-.af-agent-list { list-style: none; margin: 4px 0 0; padding: 0; }
-.af-agent { display: grid; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.af-agent:first-child { border-top: 1px solid var(--line); }
-.af-agent-main { display: flex; align-items: center; gap: 8px; }
-.af-agent-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-agent-detail { margin: 0; font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
-.af-agent-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+:root[data-reduce-motion] .af-dot[data-status='running'] { animation: none; }
+/* Status words as a quiet tag: tinted only when the state needs a look. */
+.af-badge { display: inline-flex; flex: none; align-items: center; height: 18px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font-size: var(--fs-2xs); font-weight: var(--fw-medium); line-height: 1; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.af-badge[data-availability='ready'] { border-color: transparent; background: var(--ok-soft); color: var(--ok); }
+.af-badge[data-availability='needs-login'] { border-color: transparent; background: var(--warn-soft); color: var(--warn); }
+.af-badge[data-availability='error'] { border-color: transparent; background: var(--crit-soft); color: var(--crit); }
+.af-pending { border-color: transparent; background: var(--warn-soft); color: var(--warn); }
+/* #719: one row per agent; what it is and its other actions fold under it. */
+.af-agent-list { list-style: none; margin: 0; padding: 0; }
+.af-agent { margin: 0 6px; }
+.af-agent-main { display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-h); padding-right: var(--space-1); border-radius: var(--radius-sm); transition: background-color var(--dur-fast) var(--ease-out); }
+.af-agent-main:hover { background: var(--hover); }
+.af-agent-toggle { display: flex; flex: 1; align-items: center; gap: var(--space-2); min-width: 0; height: var(--control-h); padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.af-agent-chevron { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur) var(--ease-out); }
+.af-agent-toggle[aria-expanded='true'] .af-agent-chevron { transform: rotate(90deg); }
+.af-agent-dot.is-missing { background: transparent; box-shadow: inset 0 0 0 1px var(--fg-subtle); }
+.af-agent-name { flex: 0 1 auto; min-width: 0; font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-agent-version { flex: none; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.af-agent-main .af-agent-quick { flex: none; height: 22px; padding: 0 var(--space-2); border-color: transparent; background: transparent; box-shadow: none; color: var(--accent); font-size: var(--fs-sm); }
+.af-agent-main .af-agent-quick:hover:not(:disabled) { border-color: transparent; background: var(--active); color: var(--accent); }
+.af-agent-body { display: grid; gap: var(--space-2); padding: 2px 4px 10px 26px; }
+.af-agent-command { display: block; padding: 6px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--inset); color: var(--fg); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.af-agent-body[hidden] { display: none; }
+.af-agent-detail { margin: 0; font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.af-agent-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .af-agent-actions:empty { display: none; }
-.af-small-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); }
-.af-agents-note { margin: 6px 12px 0; font-size: var(--fs-xs); line-height: 1.4; }
+.af-small-button { min-height: var(--control-h-sm); padding: 0 var(--space-2); font-size: var(--fs-sm); }
+/* A list action that reads as one more row ("Add local model"). */
+.af-row-button { display: flex; align-items: center; gap: var(--space-2); width: 100%; height: var(--control-h); padding: 0 6px 0 24px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.af-row-button:hover { background: var(--hover); color: var(--fg); }
+.af-row-button svg { flex: none; width: 14px; height: 14px; margin-left: -2px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.af-agents-about { margin: 2px var(--space-3) 0; font-size: var(--fs-xs); color: var(--muted); }
+.af-agents-about > summary { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; list-style: none; cursor: pointer; }
+.af-agents-about > summary::-webkit-details-marker { display: none; }
+.af-agents-about > summary::before { content: ''; width: 4px; height: 4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur) var(--ease-out); }
+.af-agents-about[open] > summary::before { transform: rotate(45deg); }
+.af-agents-about > summary:hover { color: var(--fg); }
+.af-agents-note { margin: 4px 0 0; font-size: var(--fs-xs); line-height: 1.5; }
 .af-link-button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .af-link-button:hover { text-decoration: underline; }
 .af-link-button svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
 
 /* ---- The chat (AF3) ------------------------------------------------------ */
-/* #511: the chat is a size container, so its header adapts to the column it is in, not to the window. */
-.af-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--editor); container: af-chat / inline-size; }
-.af-chat-header { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
-.af-chat-heading { flex: 1; min-width: 0; }
-.af-chat-title { margin: 0; font-size: var(--fs-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-chat-sub { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; font-size: var(--fs-sm); white-space: nowrap; }
-.af-status-pill { padding: 0 6px; border-radius: var(--radius-pill); font-size: var(--fs-xs); line-height: 16px; background: var(--hover); color: var(--muted); }
-.af-status-pill[data-status='running'] { color: var(--accent); }
-.af-status-pill[data-status='awaiting'] { color: var(--warn); }
-.af-status-pill[data-status='error'] { color: var(--crit); }
-.af-usage { flex: none; font-size: var(--fs-xs); white-space: nowrap; }
+/* #511: the chat is a size container, so its header adapts to the column it is in, not to the window.
+   #719: one reading column (--af-gutter centres it), a toolbar header, flat
+   assistant prose, a quiet user block and a single bordered composer. */
+.af-chat { --af-gutter: max(16px, calc((100% - 760px) / 2)); display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--editor); container: af-chat / inline-size; }
+.af-chat-header { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); min-height: 48px; padding: 6px 10px 6px var(--space-4); border-bottom: 1px solid var(--line); }
+.af-chat-heading { flex: 1; min-width: 0; margin-right: var(--space-2); }
+.af-chat-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-chat-sub { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 1px; overflow: hidden; font-size: var(--fs-xs); white-space: nowrap; }
+.af-chat-agent { overflow: hidden; text-overflow: ellipsis; }
+.af-status-pill { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 18px; padding: 0 6px 0 5px; border-radius: var(--radius-sm); background: var(--hover); color: var(--muted); font-size: var(--fs-2xs); font-weight: var(--fw-medium); line-height: 1; }
+.af-status-pill:empty { display: none; }
+.af-status-pill::before { content: ''; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--ok); }
+.af-status-pill[data-status='running'] { background: var(--accent-soft); color: var(--accent); }
+.af-status-pill[data-status='running']::before { background: var(--accent); animation: af-pulse 1.4s ease-in-out infinite; }
+.af-status-pill[data-status='awaiting'] { background: var(--warn-soft); color: var(--warn); }
+.af-status-pill[data-status='awaiting']::before { background: var(--warn); }
+.af-status-pill[data-status='error'] { background: var(--crit-soft); color: var(--crit); }
+.af-status-pill[data-status='error']::before { background: var(--crit); }
+@media (prefers-reduced-motion: reduce) { .af-status-pill[data-status='running']::before { animation: none; } }
+:root[data-reduce-motion] .af-status-pill[data-status='running']::before { animation: none; }
+.af-usage { flex: none; margin-right: var(--space-1); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .af-usage[hidden] { display: none; }
-.af-header-button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-h); padding: 0 10px; border: 1px solid var(--warn); border-radius: var(--radius); background: none; color: var(--fg); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
-.af-header-button:hover:not(:disabled) { background: var(--hover); }
-.af-header-button:disabled { cursor: default; opacity: 0.6; }
+/* Header actions are ghost buttons; Changes, the one that leads somewhere, keeps a hairline. */
+.af-header-button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: var(--control-h); min-width: var(--control-h); padding: 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--raised); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.af-header-button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.af-chat-header .af-header-button.is-quiet { border-color: transparent; background: transparent; color: var(--muted); }
+.af-chat-header .af-header-button.is-quiet:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.af-header-button:disabled { cursor: default; opacity: 0.5; }
 .af-header-button[hidden] { display: none; }
-.af-header-button svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.af-header-button svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* #511: in a narrow column the header buttons keep only their icon (each has its label as aria-label and title). */
 @container af-chat (max-width: 640px) {
-  .af-chat-header { gap: 6px; padding: 8px 10px; }
+  .af-chat-header { gap: 2px; padding: 6px 8px 6px var(--space-3); }
   .af-header-button { min-width: var(--control-h); padding: 0 6px; }
   .af-header-label { display: none; }
 }
 /* #510: the transcript and the "New activity" pill floating over its bottom edge. */
 .af-transcript-area { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.af-transcript { flex: 1; min-height: 0; overflow: auto; padding: 16px max(16px, calc((100% - 860px) / 2)); display: flex; flex-direction: column; gap: 12px; }
-.af-new-activity { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-h); padding: 0 12px; border: 0; border-radius: var(--radius-pill); background: var(--button-bg); color: var(--on-accent); font: inherit; font-size: var(--fs-sm); white-space: nowrap; box-shadow: var(--shadow-md); cursor: pointer; }
-.af-new-activity:hover { background: var(--button-hover); }
+.af-transcript { flex: 1; min-height: 0; overflow: auto; padding: 20px var(--af-gutter) var(--space-6); display: flex; flex-direction: column; gap: var(--space-4); }
+.af-new-activity { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--overlay); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; box-shadow: var(--shadow-md); cursor: pointer; }
+.af-new-activity:hover { background: var(--hover); }
 .af-new-activity[hidden] { display: none; }
-.af-new-activity svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+.af-new-activity svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* #589: the turn navigator rail, a slim column of marks at the transcript's right edge; each mark's shape says its tone (the aria-label and tooltip say it in words). */
-.af-turn-rail { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); max-height: calc(100% - 32px); overflow-y: auto; padding: 4px 2px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--panel); box-shadow: var(--shadow-sm); }
+.af-turn-rail { position: absolute; top: 50%; right: 14px; transform: translateY(-50%); max-height: calc(100% - 32px); overflow-y: auto; padding: 4px 2px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--overlay); box-shadow: var(--shadow-sm); }
 .af-turn-rail[hidden] { display: none; }
-.af-transcript-area:has(> .af-turn-rail:not([hidden])) .af-transcript { padding-right: max(48px, calc((100% - 860px) / 2)); }
+.af-transcript-area:has(> .af-turn-rail:not([hidden])) .af-transcript { padding-right: max(48px, var(--af-gutter)); }
 .af-turn-rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .af-turn-mark { display: flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: pointer; }
 .af-turn-mark:hover { background: var(--hover); }
@@ -181,147 +253,196 @@
   .af-transcript-area:has(> .af-turn-rail:not([hidden])) .af-transcript { padding-right: 16px; }
 }
 /* #510: the loading skeleton and the load error with Retry. */
-.af-skeleton { display: flex; flex-direction: column; gap: 12px; }
+.af-skeleton { display: flex; flex-direction: column; gap: var(--space-3); }
 .af-skeleton[hidden] { display: none; }
-.af-skeleton-bar { display: block; height: 14px; border-radius: var(--radius-md); background: var(--hover); animation: af-skeleton-pulse 1.4s ease-in-out infinite; }
-.af-skeleton-bar.is-user { align-self: flex-end; width: 40%; height: 32px; }
+.af-skeleton-bar { display: block; height: 12px; border-radius: var(--radius-sm); background: var(--hover); animation: af-skeleton-pulse 1.4s ease-in-out infinite; }
+.af-skeleton-bar.is-user { width: 100%; height: 40px; border-radius: var(--radius-md); }
 .af-skeleton-bar.is-long { width: 90%; }
 .af-skeleton-bar.is-short { width: 60%; }
 @keyframes af-skeleton-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .af-skeleton-bar { animation: none; } }
-.af-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: auto 0; }
+:root[data-reduce-motion] .af-skeleton-bar { animation: none; }
+.af-load-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: auto 0; }
 .af-load-error[hidden] { display: none; }
 .af-load-error-text { flex: 1 1 240px; margin: 0; }
-.af-empty { margin: auto 0; text-align: center; padding: 24px; }
+/* The empty chat is the shared .ui-empty; the starters are a short list of prompts under it. */
+.af-empty { margin: auto 0; }
 .af-empty[hidden] { display: none; }
-.af-empty h3 { margin: 0 0 8px; font-size: var(--fs-xl); }
-.af-empty p { margin: 0 auto; max-width: 480px; line-height: 1.5; }
+.af-empty .ui-empty-text { max-width: 440px; }
 /* #510: starter prompts: each fills the composer, none sends. */
-.af-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 560px; margin: 16px auto 0; }
-.af-starter { min-height: var(--control-h); padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--panel); color: var(--fg); font: inherit; font-size: var(--fs-sm); line-height: 1.4; text-align: left; cursor: pointer; }
+.af-starters { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: min(440px, 100%); margin: var(--space-4) auto 0; }
+.af-starter { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 34px; padding: 6px 10px 6px var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-md); line-height: 1.4; text-align: left; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
 .af-starter:hover { border-color: var(--line-strong); background: var(--hover); }
+.af-starter-icon { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.af-starter:hover .af-starter-icon, .af-starter:focus-visible .af-starter-icon { opacity: 1; }
 .af-message { min-width: 0; overflow-wrap: anywhere; line-height: 1.55; }
-.af-message.is-user { align-self: flex-end; max-width: 85%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--hover); }
+/* The person's turn: a quiet raised block across the column, not a bubble. */
+.af-message.is-user { padding: 10px var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
+.af-message.is-assistant { font-size: var(--fs-lg); }
 .af-remote-origin { display: block; margin-bottom: 2px; font-size: var(--fs-2xs); }
-.af-badge.af-remote { color: var(--accent); border-color: var(--accent); background: none; font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
+.af-badge.af-remote { color: var(--accent); border-color: var(--accent-line); background: none; font: inherit; font-size: var(--fs-2xs); cursor: pointer; }
 .af-badge.af-remote[hidden] { display: none; }
 .af-user-text { margin: 0; white-space: pre-wrap; }
-.af-message-actions { display: flex; gap: 8px; margin-top: 4px; font-size: var(--fs-sm); }
+.af-message-actions { display: flex; gap: var(--space-3); margin-top: 6px; font-size: var(--fs-xs); }
 .af-message-actions:empty { display: none; }
+.af-message-actions .af-link-button { color: var(--muted); }
+.af-message-actions .af-link-button:hover { color: var(--fg); text-decoration: none; }
 .af-message-body > :first-child { margin-top: 0; }
 .af-message-body > :last-child { margin-bottom: 0; }
 .af-message.is-streaming .af-message-body::after { content: '\258D'; color: var(--accent); }
-.af-thought { border-left: 2px solid var(--line); padding-left: 10px; color: var(--muted); font-size: var(--fs-sm); }
-.af-thought summary { cursor: pointer; }
-.af-thought-body { white-space: pre-wrap; margin-top: 4px; }
-.af-tool { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); min-width: 0; }
-.af-tool[data-status='failed'] { border-color: color-mix(in srgb, var(--crit) 60%, var(--line)); }
-.af-tool-head { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; list-style: none; font-size: var(--fs-sm); min-width: 0; }
+/* Markdown of an answer (chatMarkdown.ts), set for reading inside the agent-first chat only. */
+.af-chat .chat-paragraph { margin: 0 0 10px; }
+.af-chat .chat-heading { margin: 18px 0 6px; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
+.af-chat .chat-list { margin: 0 0 10px; padding-left: 22px; }
+.af-chat .chat-list li { margin: 4px 0; padding-left: 2px; }
+.af-chat .chat-list li::marker { color: var(--muted); }
+.af-chat .chat-quote { margin: 0 0 10px; padding-left: var(--space-3); border-left: 2px solid var(--line-strong); }
+.af-chat .chat-rule { margin: var(--space-4) 0; }
+.af-chat .chat-inline-code { padding: 1px 5px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--inset); font-size: 0.86em; }
+.af-chat .chat-link { text-decoration: none; }
+.af-chat .chat-link:hover { text-decoration: underline; }
+.af-chat .chat-code { margin: 6px 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--inset); }
+.af-chat .chat-code-head { height: 30px; padding: 0 4px 0 var(--space-3); border-bottom: 1px solid var(--line); font-size: var(--fs-xs); color: var(--muted); }
+.af-chat .chat-code-action { height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.af-chat .chat-code pre { padding: 10px var(--space-3); font-size: var(--fs-sm); line-height: 1.6; }
+.af-thought { padding-left: var(--space-3); border-left: 2px solid var(--line); color: var(--muted); font-size: var(--fs-sm); }
+.af-thought summary { cursor: pointer; width: fit-content; }
+.af-thought summary:hover { color: var(--fg); }
+.af-thought-body { white-space: pre-wrap; margin-top: 4px; line-height: 1.55; }
+/* A tool call is one muted line (icon, verb, path, state); its output opens under it. */
+.af-tool { min-width: 0; margin: -6px 0; }
+.af-tool + .af-tool { margin-top: -12px; }
+.af-tool-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 26px; margin: 0 -6px; padding: 2px 6px; border-radius: var(--radius-sm); color: var(--muted); font-size: var(--fs-sm); list-style: none; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.af-tool-head:hover { background: var(--hover); color: var(--fg); }
 .af-tool-head::-webkit-details-marker { display: none; }
-.af-tool-head svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-.af-tool-chevron { color: var(--muted); transition: transform 0.1s; }
+.af-tool-head svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.af-tool-chevron { order: 9; width: 12px; height: 12px; opacity: 0; transition: transform var(--dur) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
+.af-tool-head:hover .af-tool-chevron, .af-tool-head:focus-visible .af-tool-chevron, .af-tool[open] .af-tool-chevron { opacity: 1; }
 .af-tool[open] .af-tool-chevron { transform: rotate(90deg); }
-.af-tool-icon { color: var(--accent); }
-.af-tool-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
-.af-tool-status { margin-left: auto; flex: none; color: var(--muted); }
+.af-tool-icon { color: var(--muted); }
+.af-tool[data-status='failed'] .af-tool-icon { color: var(--crit); }
+.af-tool-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-tool-head .af-file-link { color: var(--muted); }
+.af-tool-head .af-file-link:hover { color: var(--fg); }
+.af-tool-status { margin-left: auto; flex: none; font-size: var(--fs-xs); color: var(--muted); }
 .af-tool-status[data-status='in_progress'] { color: var(--accent); }
 .af-tool-status[data-status='failed'] { color: var(--crit); }
-.af-tool-body { padding: 0 10px 8px; display: grid; gap: 8px; min-width: 0; }
+.af-tool-body { display: grid; gap: var(--space-2); min-width: 0; padding: 6px 0 var(--space-2) 22px; }
 .af-tool-body:empty { display: none; }
 .af-tool-text { font-size: var(--fs-sm); }
-.af-tool-raw, .af-terminal-output { margin: 0; padding: 8px; max-height: 280px; overflow: auto; border-radius: var(--radius); background: var(--editor); font: var(--fs-sm)/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.af-terminal-exit { margin: 2px 0 0; font-size: var(--fs-xs); }
+.af-tool-raw, .af-terminal-output { margin: 0; padding: var(--space-2) 10px; max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--inset); font: var(--fs-xs)/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.af-terminal-exit { margin: 4px 0 0; font-size: var(--fs-xs); }
 .af-terminal-exit.is-error { color: var(--crit); }
-.af-file-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: var(--accent); font: var(--fs-sm) var(--font-mono); cursor: pointer; }
+.af-file-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; color: var(--accent); font: var(--fs-xs) var(--font-mono); cursor: pointer; }
 .af-file-link:hover { text-decoration: underline; }
-.af-diff-block { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.af-diff-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 8px; border-bottom: 1px solid var(--line); background: var(--editor); }
-.af-diff-counts { font-size: var(--fs-xs); white-space: nowrap; }
+.af-diff-block { border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; background: var(--inset); }
+.af-diff-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); height: 28px; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.af-diff-counts { font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .is-add { color: var(--ok); }
 .is-remove { color: var(--crit); }
-.af-diff { margin: 0; max-height: 360px; overflow: auto; background: var(--editor); font: var(--fs-sm)/1.45 var(--font-mono); }
-.af-diff-line { display: block; padding: 0 8px; white-space: pre; }
-.af-diff-line.is-add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--fg); }
-.af-diff-line.is-remove { background: color-mix(in srgb, var(--crit) 14%, transparent); color: var(--fg); }
-.af-diff-line.is-gap { color: var(--muted); background: var(--panel); text-align: center; font-size: var(--fs-xs); }
-.af-permission { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-md); background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
-.af-permission.is-resolved { border-color: var(--line); background: var(--panel); }
-.af-permission-title { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.af-diff { margin: 0; max-height: 360px; padding: 4px 0; overflow: auto; background: var(--inset); font: var(--fs-xs)/1.6 var(--font-mono); }
+.af-diff-line { display: block; padding: 0 10px; white-space: pre; }
+.af-diff-line.is-add { background: var(--ok-soft); color: var(--fg); }
+.af-diff-line.is-remove { background: var(--crit-soft); color: var(--fg); }
+.af-diff-line.is-gap { color: var(--muted); background: var(--panel); text-align: center; font-size: var(--fs-2xs); }
+/* An approval the agent waits on: a card with its question, then the answers (primary first). */
+.af-permission { display: grid; gap: 10px; padding: var(--space-3) 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); }
+.af-permission-title { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.af-permission-title::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--warn); transform: translateY(-1px); }
+.af-permission.is-resolved { gap: 2px; padding: var(--space-2) var(--space-3); border-color: var(--line); background: transparent; font-size: var(--fs-sm); }
+.af-permission.is-resolved .af-permission-title { font-weight: var(--fw-regular); color: var(--muted); }
+.af-permission.is-resolved .af-permission-title::before { background: var(--fg-subtle); }
+.af-permission.is-resolved > p:not(.af-permission-title) { margin: 0 0 0 14px; font-size: var(--fs-xs); }
 .af-permission-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.af-permission-actions .primary-button { width: auto; margin: 0; }
-.af-notice { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
-.af-notice.is-warning { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 6%, var(--panel)); }
-.af-notice.is-error { border-color: color-mix(in srgb, var(--crit) 45%, var(--line)); border-left: 3px solid var(--crit); background: color-mix(in srgb, var(--crit) 6%, var(--panel)); }
-.af-turn-end { display: grid; gap: 4px; font-size: var(--fs-sm); }
+/* Notices as soft status fills, no stripes. */
+.af-notice { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.af-notice.is-warning { border-color: transparent; background: var(--warn-soft); }
+.af-notice.is-error { border-color: transparent; background: var(--crit-soft); }
+/* The end of a turn: quiet, small, muted. */
+.af-turn-end { display: grid; gap: 6px; font-size: var(--fs-xs); color: var(--muted); }
 .af-turn-end:empty { display: none; }
-.af-turn-files { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 10px; border: 1px dashed var(--line); border-radius: var(--radius-md); }
-.af-turn-file { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.af-turn-files { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-3); padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.af-turn-file { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-variant-numeric: tabular-nums; }
 .af-stop { margin: 0; }
 .af-stop.is-error { color: var(--muted); font-size: var(--fs-xs); }
-.af-plan { margin: 0 max(16px, calc((100% - 860px) / 2)); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius-md) 6px 0 0; background: var(--panel); font-size: var(--fs-sm); }
+.af-turn-end .af-link-button { color: var(--muted); }
+.af-turn-end .af-link-button:hover { color: var(--fg); text-decoration: none; }
+/* Plan and subagents: small cards above the composer. */
+.af-plan { margin: 0 var(--af-gutter) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); font-size: var(--fs-sm); }
 .af-plan[hidden] { display: none; }
-.af-plan-summary { padding: 5px 10px; cursor: pointer; font-weight: 600; }
-.af-plan-list { list-style: none; margin: 0; padding: 0 10px 8px; display: grid; gap: 2px; max-height: 160px; overflow: auto; }
+.af-plan-summary { padding: 6px 10px; cursor: pointer; font-weight: var(--fw-medium); }
+.af-plan-list { list-style: none; margin: 0; padding: 0 10px var(--space-2); display: grid; gap: 2px; max-height: 160px; overflow: auto; }
 .af-plan-entry { display: flex; gap: 6px; }
 .af-plan-entry[data-status='completed'] { color: var(--muted); text-decoration: line-through; }
 .af-plan-entry[data-status='in_progress'] { color: var(--accent); }
 .af-plan-mark { flex: none; width: 12px; text-align: center; }
 /* #587: the subagents strip (state in words; the tone only repeats it). */
-.af-subagents { margin: 0 max(16px, calc((100% - 860px) / 2)); border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--panel); font-size: var(--fs-sm); }
+.af-subagents { margin: 0 var(--af-gutter) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); font-size: var(--fs-sm); }
 .af-subagents[hidden] { display: none; }
-.af-subagents-summary { padding: 5px 10px; cursor: pointer; font-weight: 600; }
-.af-subagents-list { list-style: none; margin: 0; padding: 0 10px 8px; display: grid; gap: 2px; max-height: 140px; overflow: auto; }
-.af-subagent { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--control-h); }
+.af-subagents-summary { padding: 6px 10px; cursor: pointer; font-weight: var(--fw-medium); }
+.af-subagents-list { list-style: none; margin: 0; padding: 0 10px var(--space-2); display: grid; gap: 2px; max-height: 140px; overflow: auto; }
+.af-subagent { display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h); }
 .af-subagent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-subagent-state { flex: none; color: var(--muted); }
 .af-subagent-state[data-tone='running'] { color: var(--accent); }
-.af-subagent-state[data-tone='attention'] { color: var(--warn); font-weight: 600; }
-.af-subagent-state[data-tone='failed'] { color: var(--crit); font-weight: 600; }
+.af-subagent-state[data-tone='attention'] { color: var(--warn); font-weight: var(--fw-semibold); }
+.af-subagent-state[data-tone='failed'] { color: var(--crit); font-weight: var(--fw-semibold); }
 .af-subagent-stop { flex: none; }
 /* #588: a context compaction as a divider, and the meter's low-context warning. */
 .af-compaction { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-sm); }
 .af-compaction-rule { display: flex; align-items: center; gap: 10px; }
-.af-compaction-rule::before, .af-compaction-rule::after { content: ''; flex: 1; border-top: 1px dashed var(--line); }
+.af-compaction-rule::before, .af-compaction-rule::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
 .af-compaction[data-status='failed'] .af-compaction-label { color: var(--crit); }
 .af-compaction-summary summary { cursor: pointer; width: fit-content; }
 .af-compaction-body { white-space: pre-wrap; margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--line); max-height: 320px; overflow: auto; }
 .af-compaction-error { margin: 0; color: var(--crit); }
-.af-usage.is-low { color: var(--warn); font-weight: 600; }
+.af-usage.is-low { color: var(--warn); font-weight: var(--fw-semibold); }
 /* #586: suggested next prompts, a row of chips over the composer. */
-.af-suggestions { display: flex; align-items: center; gap: 6px; margin: 0 max(16px, calc((100% - 860px) / 2)) 6px; min-width: 0; font-size: var(--fs-xs); }
+.af-suggestions { display: flex; align-items: center; gap: 6px; margin: 0 var(--af-gutter) var(--space-2); min-width: 0; font-size: var(--fs-xs); }
 .af-suggestions[hidden] { display: none; }
 .af-suggestions-label { flex: none; }
 .af-suggestion-list { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.af-suggestion { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 2px 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
-.af-suggestion:hover { border-color: var(--accent); }
+.af-suggestion { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; height: var(--control-h-sm); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: transparent; color: var(--fg); font: inherit; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+.af-suggestion:hover { border-color: var(--line-strong); background: var(--hover); }
 .af-suggestion-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-suggestion-tag { flex: none; padding: 0 4px; border: 1px solid var(--accent); border-radius: var(--radius-sm); color: var(--accent); font-weight: 600; }
+.af-suggestion-tag { flex: none; padding: 1px 5px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); }
 .af-suggestions-dismiss { flex: none; }
-.af-composer { display: grid; gap: 8px; margin: 0 max(16px, calc((100% - 860px) / 2)) 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
-.af-composer:focus-within { border-color: var(--accent); box-shadow: var(--shadow-sm); }
+/* The composer: one bordered box; the textarea has no frame of its own, the options sit on its foot. */
+.af-composer { display: grid; gap: 6px; margin: 0 var(--af-gutter) 14px; padding: 10px 8px 8px var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.af-composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .af-input-wrap { position: relative; display: grid; }
-.af-input { min-height: 44px; max-height: 40vh; padding: 2px 0; border: 0; background: none; color: var(--fg); font: inherit; line-height: 1.5; resize: none; field-sizing: content; }
-.af-input:focus { outline: none; }
+.af-input { min-height: 44px; max-height: 40vh; padding: 0 4px 0 0; border: 0; background: none; color: var(--fg); font: inherit; font-size: var(--fs-md); line-height: 1.55; resize: none; field-sizing: content; }
+.af-input:focus { outline: 1px solid transparent; }
+.af-composer .chat-chips { gap: 4px; }
+.af-composer .chat-chip { height: 22px; padding: 0 2px 0 var(--space-2); border-color: var(--line); border-radius: var(--radius-sm); background: var(--panel); }
 .af-queue { margin: 0; font-size: var(--fs-xs); }
 .af-queue[hidden] { display: none; }
 .af-queue.is-armed { color: var(--warn); }
-.af-composer-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.af-composer-row { display: flex; align-items: center; gap: 2px; min-width: 0; margin-left: -6px; flex-wrap: wrap; }
+.af-composer-row > .icon-button { width: var(--control-h-sm); height: var(--control-h-sm); }
+.af-composer-row > .icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .af-options { display: contents; }
 .af-spacer { flex: 1; }
-.af-select { max-width: 240px; padding: 0 4px; font-size: var(--fs-sm); }
-/* V4: each agent option is a chip that names itself (Model, Effort...), not a bare value. */
-.af-option { display: inline-flex; align-items: center; gap: 2px; min-width: 0; height: var(--control-h); padding-left: 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--editor); }
-.af-option:focus-within { border-color: var(--accent); }
+/* V4: each agent option is a chip that names itself (Model, Effort...), not a bare value. #719: a ghost control. */
+.af-option { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: var(--control-h-sm); padding-left: var(--space-2); border-radius: var(--radius); background: transparent; transition: background-color var(--dur-fast) var(--ease-out); }
+.af-option:hover { background: var(--hover); }
+.af-option:focus-within { background: var(--hover); box-shadow: inset 0 0 0 1px var(--accent); }
 .af-option:has(> select[hidden]) { display: none; }
+.af-option::after { right: 8px; width: 4px; height: 4px; }
 .af-option-name { flex: none; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
-.af-option .af-select { height: calc(var(--control-h) - 2px); max-width: 150px; border: 0; background: transparent; }
-.af-option .af-select:focus { outline: none; }
+.af-option .af-select { field-sizing: content; height: calc(var(--control-h-sm) - 2px); max-width: 150px; padding: 0 20px 0 0; border: 0; background: transparent; color: var(--fg); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.af-option .af-select:focus { outline: 1px solid transparent; box-shadow: none; }
 .af-select[hidden] { display: none; }
-.af-send { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: var(--radius-md); background: var(--button-bg); color: var(--on-accent); cursor: pointer; }
-.af-send:disabled { opacity: 0.4; cursor: default; }
+.af-send { display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); padding: 0; border: 0; border-radius: var(--radius); background: var(--button-bg); color: var(--on-accent); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.af-send:hover:not(:disabled) { background: var(--button-hover); }
+.af-send:disabled { background: var(--active); color: var(--fg-subtle); cursor: default; }
 .af-send[data-action='stop'] { background: var(--fg); color: var(--editor); }
-.af-send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.af-send[data-action='stop'] svg { fill: currentColor; }
+.af-send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.af-send[data-action='stop'] svg { width: 12px; height: 12px; fill: currentColor; }
+/* The "@" and "/" lists over the composer: a floating menu, rows inset like every list. */
+.af-composer .chat-mention { bottom: calc(100% + 8px); padding: 4px; border-color: var(--line-strong); border-radius: var(--radius-md); background: var(--overlay); box-shadow: var(--shadow-md); }
+.af-composer .chat-mention-row { padding: 4px var(--space-2); border-radius: var(--radius-sm); }
+.af-composer .chat-mention-row[aria-selected='true'] { background: var(--active); }
 .af-slash-name { font-family: var(--font-mono); }
 /* #528: a library prompt among the agent's commands. */
 .af-slash-badge { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--fs-xs); }
@@ -343,45 +464,67 @@
 /* ---- Installing agents (AF2) ---- */
 .af-agent-setup { display: grid; gap: 6px; }
 .af-agent-setup:has(.af-agent-actions:empty):has(.af-install[hidden]) { display: none; }
-.af-agent-version { font-size: var(--fs-xs); white-space: nowrap; }
-.af-install { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--editor); font-size: var(--fs-sm); }
+.af-install { display: grid; gap: var(--space-2); padding: 10px var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); font-size: var(--fs-sm); }
 .af-install[hidden] { display: none; }
 .af-key-form { display: grid; gap: 6px; }
-.af-install-title { margin: 0; font-weight: 600; }
+.af-install-title { margin: 0; font-weight: var(--fw-semibold); }
 .af-install-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; }
 .af-install-list dt { color: var(--muted); }
 .af-install-list dd { margin: 0; overflow-wrap: anywhere; }
-.af-install-note { margin: 0; line-height: 1.4; }
+.af-install-note { margin: 0; font-size: var(--fs-xs); line-height: 1.5; }
 .af-install-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .af-install-actions .primary-button { width: auto; margin: 0; }
 .af-install-error { margin: 0; color: var(--crit); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- First run (AF13) ---- */
-.af-guide { width: min(640px, 100%); margin: 24px auto 0; padding: 16px 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); text-align: left; }
-.af-guide-tab { height: 100%; overflow: auto; padding: 24px 16px; background: var(--editor); }
-.af-guide-tab .af-guide { margin-top: 0; }
-.af-guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.af-guide-title { margin: 0; font-size: var(--fs-xl); }
-.af-guide-lead { margin: 4px 0 0; font-size: var(--fs-sm); }
-.af-guide-skip { font-size: var(--fs-sm); }
-.af-guide-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
-.af-guide-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.af-guide-step { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; }
-.af-guide-number { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; font-size: var(--fs-sm); color: var(--muted); }
-.af-guide-step[data-state='current'] .af-guide-number { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.af-guide-step[data-state='done'] .af-guide-number { background: var(--button-bg); border-color: var(--accent); color: var(--on-accent); }
-.af-guide-body { display: grid; gap: 6px; min-width: 0; }
-.af-guide-step-title { display: flex; align-items: center; gap: 8px; margin: 1px 0 0; font-size: var(--fs-md); }
-.af-guide-state { padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: var(--fs-2xs); font-weight: 400; line-height: 16px; color: var(--muted); }
-.af-guide-step[data-state='current'] .af-guide-state { color: var(--accent); border-color: var(--accent); }
+/* #720: a typographic list, not a card: a hairline above, numbered steps with a state badge,
+   one compact row per agent (its explanation is the row's tooltip), ui-button actions. */
+.af-guide { width: min(600px, 100%); margin: var(--space-7) 0 0; padding: var(--space-6) 0 0; border-top: 1px solid var(--line); text-align: left; }
+.af-guide-tab { height: 100%; overflow: auto; padding: var(--space-8) var(--space-6); background: var(--editor); }
+.af-guide-tab .af-guide { margin: 0 auto; padding-top: 0; border-top: 0; }
+.af-guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-5); }
+.af-guide-title { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
+.af-guide-tab .af-guide-title { font-size: var(--fs-2xl); letter-spacing: var(--tracking-display); }
+.af-guide-lead { margin: var(--space-1) 0 0; font-size: var(--fs-md); line-height: 1.5; }
+.af-guide-head-actions { flex: none; display: flex; align-items: center; gap: 2px; margin: -2px calc(-1 * var(--space-2)) 0 0; }
+.af-guide-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.af-guide-step { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--space-3); padding-bottom: var(--space-5); }
+/* The rail that joins the numbers. */
+.af-guide-step:not(:last-child)::before { content: ''; position: absolute; top: 28px; bottom: 4px; left: 11.5px; width: 1px; background: var(--line); }
+.af-guide-step:last-child { padding-bottom: 0; }
+.af-guide-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--editor);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.af-guide-number svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.af-guide-step[data-state='current'] .af-guide-number { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.af-guide-step[data-state='done'] .af-guide-number { border-color: transparent; background: var(--ok-soft); color: var(--ok); }
+.af-guide-body { display: grid; gap: 6px; min-width: 0; padding-top: 2px; }
+.af-guide-step-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
 .af-guide-step[data-state='todo'] .af-guide-step-title { color: var(--muted); }
-.af-guide-text { margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
-.af-guide-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.af-guide-actions .primary-button { width: auto; margin: 0; }
-.af-guide-agents { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.af-guide-agent { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-md); }
-.af-guide-agent-main { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.af-guide-text { margin: 0; font-size: var(--fs-md); line-height: 1.5; }
+.af-guide-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-1); }
+.af-guide-agents { list-style: none; margin: var(--space-1) 0 0; padding: var(--space-1); display: grid; gap: 2px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.af-guide-agent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-height: calc(var(--row-h) + 8px); padding: 2px var(--space-1) 2px var(--space-2); border-radius: var(--radius); }
+.af-guide-agent:hover { background: var(--hover); }
+.af-guide-agent-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.af-guide-agent-main input { margin: 0; accent-color: var(--button-bg); }
+.af-guide-agent-main .af-agent-name { flex: 0 1 auto; font-weight: var(--fw-medium); }
 .af-guide-agent-main input:disabled + .af-agent-name { color: var(--muted); }
+.af-guide-agent .af-agent-setup { flex: none; max-width: 100%; }
+.af-guide-agent .af-agent-actions { margin: 0; }
+.af-guide-agent .af-install { flex-basis: 100%; }
+.af-guide-agent .af-agent-setup:has(.af-install:not([hidden])) { flex-basis: 100%; }
 
 /* Plan markers drawn in CSS (sources stay free of symbol characters). */
 .af-plan-mark::before { content: '\25CB'; }
@@ -555,7 +698,7 @@ details.af-board-col > summary:focus-visible { outline: 1px solid var(--accent);
 }
 
 /* #313/#314: local models (epic #310) in the Agents section. */
-.af-local-add-row { display: flex; padding: 8px 12px 0; }
+.af-local-add-row { display: flex; margin: 2px 6px 0; }
 .af-local-add-row:has(.af-add-local[hidden]) { display: none; }
 .af-local-slot:empty { display: none; }
 .af-local-form { margin: 8px 12px 4px; }

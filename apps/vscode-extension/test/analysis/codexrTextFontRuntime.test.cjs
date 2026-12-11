@@ -170,3 +170,14 @@ test('the forecast runtime prints accents with the font, folds them without it',
     const without = run({});
     assert.equal(without('Atención, Adrián: ¿qué? «x» – … 漢'), 'Atencion, Adrian: que? "x" - ... ?');
 });
+
+// #828: runtimes shorten labels (a sharer's name on the join button) with
+// the font's own metrics, at A-Frame's text scale: width over
+// (0.5 + wrapCount) mean digit advances. Roboto's digits are tabular, so
+// four digits at width 4.5 and wrapCount 4 are exactly 4 m wide.
+test('layoutWidth measures a line at A-Frame\'s text scale', () => {
+    assert.ok(Math.abs(font.layoutWidth('0000', 4.5, 4) - 4) < 1e-9);
+    assert.equal(font.layoutWidth('', 1, 4), 0);
+    assert.ok(font.layoutWidth('Wide label', 1, 4) > font.layoutWidth('Wide', 1, 4));
+    assert.equal(font.layoutWidth('ab\nabcd', 1, 4), font.layoutWidth('abcd', 1, 4), 'the longest line');
+});

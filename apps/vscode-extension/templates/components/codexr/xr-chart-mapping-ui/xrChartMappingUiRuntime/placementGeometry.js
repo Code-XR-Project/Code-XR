@@ -200,8 +200,21 @@
     }
 
     applyAdaptivePlacement(config);
-    var nextFrame = root.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
-    nextFrame(updateAdaptivePlacement);
+    requestPanelSceneFrame(updateAdaptivePlacement);
+  }
+
+  // The scene's next frame, which also comes inside a headset: a standalone
+  // headset stops firing window.requestAnimationFrame while an immersive
+  // session presents, which froze the controller's corner placement and
+  // delayed chart re-fits until exit-vr. The common runtime loads first in
+  // every scene that carries this panel; a timer covers a page without it.
+  function requestPanelSceneFrame(callback) {
+    var common = root.CodeXRCommonRuntime;
+    if (common && typeof common.requestSceneFrame === 'function') {
+      return common.requestSceneFrame(getScene(), callback);
+    }
+    var timer = setTimeout(callback, 16);
+    return function () { clearTimeout(timer); };
   }
 
   function ensureAdaptivePlacementLoop() {

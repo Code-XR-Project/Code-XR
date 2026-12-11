@@ -130,18 +130,18 @@
       return refs.followAnchor;
     }
 
-    function getCameraWorldQuaternion() {
+    function getCameraWorldQuaternion(target) {
       if (!global.THREE) {
         return null;
       }
       const scene = getScene();
       if (scene?.camera?.getWorldQuaternion) {
-        const quaternion = new global.THREE.Quaternion();
+        const quaternion = target || new global.THREE.Quaternion();
         scene.camera.getWorldQuaternion(quaternion);
         return quaternion;
       }
       const cameraEntity = getDocument()?.querySelector('a-camera, [camera]');
-      return getWorldQuaternion(cameraEntity) || getWorldQuaternion(getFollowAnchor());
+      return getWorldQuaternion(cameraEntity, target) || getWorldQuaternion(getFollowAnchor(), target);
     }
 
     function ensureVideoSource() {
@@ -281,11 +281,9 @@
           el.components?.raycaster?.refreshObjects?.();
         });
       };
-      if (typeof win.requestAnimationFrame === 'function') {
-        win.requestAnimationFrame(flush);
-      } else {
-        setTimeout(flush, 0);
-      }
+      // A scene frame, which also comes inside a headset (window frames stop
+      // during an immersive session). Defined in followAndTransform.js.
+      scheduleAnimationFrame(flush);
     }
 
     function setMaterial(entity, material) {
@@ -294,20 +292,50 @@
       }
     }
 
+    /**
+     * Text that can carry a participant's name (the join label, the
+     * "is sharing" overlay): characters the scene font lacks are folded or
+     * shown as "?" instead of vanishing (#828).
+     */
+    function toSceneText(value) {
+      const textFont = global.CodeXRTextFont;
+      return typeof textFont?.displayText === 'function' ? textFont.displayText(value) : value;
+    }
+
     function setText(entity, label, color, width, wrapCount) {
       if (!entity) {
         return;
       }
       const target = entity.__codexrTextEntity || entity;
+      const value = toSceneText(label);
       if (target.tagName?.toLowerCase?.() === 'a-text') {
-        target.setAttribute('value', label);
+        target.setAttribute('value', value);
         target.setAttribute('color', color);
         target.setAttribute('align', 'center');
         target.setAttribute('width', String(width));
         target.setAttribute('wrap-count', String(wrapCount));
         return;
       }
-      target.setAttribute('text', `value: ${label}; color: ${color}; align: center; width: ${width}; wrapCount: ${wrapCount};`);
+      target.setAttribute('text', `value: ${value}; color: ${color}; align: center; width: ${width}; wrapCount: ${wrapCount};`);
+    }
+
+    /**
+     * `prefix` + `name`, the name cut with an ellipsis until the label fits
+     * `maxWidth` metres on one line in the scene font (#828). Without the
+     * font's metrics the name is capped at a length that fits typical text.
+     */
+    function fitNamedLabel(prefix, name, textWidth, wrapCount, maxWidth) {
+      const textFont = global.CodeXRTextFont;
+      const characters = Array.from(String(name));
+      if (typeof textFont?.layoutWidth !== 'function') {
+        return characters.length > 24 ? `${prefix}${characters.slice(0, 23).join('').trimEnd()}…` : `${prefix}${name}`;
+      }
+      const measure = (value) => textFont.layoutWidth(textFont.displayText(value), textWidth, wrapCount);
+      let label = `${prefix}${name}`;
+      for (let keep = characters.length - 1; keep >= 0 && measure(label) > maxWidth; keep -= 1) {
+        label = `${prefix}${characters.slice(0, keep).join('').trimEnd()}…`;
+      }
+      return label;
     }
 
     /** Someone else's broadcast is live on this screen (never my own). */
@@ -390,12 +418,13 @@
     }
 
     function getControlLegend() {
-      const lookAtLabel = state.lookAtCameraEnabled ? 'Purple look-at' : 'Pink look-at off';
-      const followLabel = state.follow ? 'Orange follow active' : 'Blue follow';
+      const lookAtLabel = `${CHROME_GLYPHS.lookAt} ${state.lookAtCameraEnabled ? 'Purple look-at' : 'Pink look-at off'}`;
+      const followLabel = `${CHROME_GLYPHS.follow} ${state.follow ? 'Orange follow active' : 'Blue follow'}`;
+      const stopLabel = `${CHROME_GLYPHS.stop} Red stop`;
       if (isMinimized()) {
-        return `${lookAtLabel}\n${followLabel}\nGreen expand\nRed stop\nMove: sides drag\nDepth: wheel/thumbstick while dragging`;
+        return `${lookAtLabel}\n${followLabel}\n${CHROME_GLYPHS.restore} Green expand\n${stopLabel}\nMove: sides drag\nDepth: wheel/thumbstick while dragging`;
       }
-      return `${lookAtLabel}\n${followLabel}\nYellow minimize\nRed stop\nMove: sides drag\nResize: corners\nDepth: wheel/thumbstick while dragging`;
+      return `${lookAtLabel}\n${followLabel}\n${CHROME_GLYPHS.minimize} Yellow minimize\n${stopLabel}\nMove: sides drag\nResize: corners\nDepth: wheel/thumbstick while dragging`;
     }
 
     function getLegendLayoutMetrics(width, minimized) {

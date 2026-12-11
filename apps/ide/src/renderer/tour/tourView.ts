@@ -131,7 +131,7 @@ export function createGuidedTour(deps: GuidedTourDeps): GuidedTour {
         const logo = el('span', { className: 'tour-logo', attrs: { 'aria-hidden': 'true' } });
         logo.style.setProperty('--logo-url', `url("${deps.logoUrl}")`);
         const strings = TOUR_STRINGS.welcome;
-        const skip = button('secondary-button', strings.skip, 'tour-skip', () => dispatch({ type: 'skip' }));
+        const skip = button('ui-button', strings.skip, 'tour-skip', () => dispatch({ type: 'skip' }));
         skip.title = strings.skipTitle;
         // The wordmark's "XR" in the accent, as on the welcome screen.
         const [head = '', ...rest] = strings.title.split('XR');
@@ -139,7 +139,8 @@ export function createGuidedTour(deps: GuidedTourDeps): GuidedTour {
             ? [document.createTextNode(head), el('span', { className: 'accent', text: 'XR' }), document.createTextNode(rest.join('XR'))]
             : [document.createTextNode(strings.title)]);
         return el('div', { className: 'tour-welcome' }, [
-            el('div', { className: 'tour-emblem', attrs: { 'aria-hidden': 'true' } }, [el('span', { className: 'tour-orbit' }), el('span', { className: 'tour-orbit is-inner' }), logo]),
+            // #720: the mark in a quiet tile; the orbits were decoration that read as a screensaver.
+            el('div', { className: 'tour-emblem', attrs: { 'aria-hidden': 'true' } }, [logo]),
             title,
             el('div', { attrs: { id: ids.text } }, [
                 el('p', { className: 'tour-lead', text: strings.lead }),
@@ -147,7 +148,7 @@ export function createGuidedTour(deps: GuidedTourDeps): GuidedTour {
             ]),
             el('div', { className: 'tour-actions' }, [
                 skip,
-                button('primary-button', strings.start, 'tour-start', () => dispatch({ type: 'begin' })),
+                button('ui-button is-primary', strings.start, 'tour-start', () => dispatch({ type: 'begin' })),
             ]),
         ]);
     }
@@ -155,9 +156,9 @@ export function createGuidedTour(deps: GuidedTourDeps): GuidedTour {
     function stepCard(id: TourStepId): HTMLElement {
         const strings = TOUR_STRINGS.steps[id];
         const position = stepPosition(state, applies);
-        const back = button('secondary-button', TOUR_STRINGS.back, 'tour-back', () => dispatch({ type: 'back' }));
+        const back = button('ui-button is-ghost', TOUR_STRINGS.back, 'tour-back', () => dispatch({ type: 'back' }));
         back.disabled = position.isFirst;
-        const next = button('primary-button', position.isLast ? TOUR_STRINGS.done : TOUR_STRINGS.next, 'tour-next', () => dispatch({ type: 'next' }));
+        const next = button('ui-button is-primary', position.isLast ? TOUR_STRINGS.done : TOUR_STRINGS.next, 'tour-next', () => dispatch({ type: 'next' }));
         const dots = el('span', { className: 'tour-dots', attrs: { 'aria-hidden': 'true' } },
             Array.from({ length: position.total }, (_, index) => el('span', { className: index + 1 === position.current ? 'tour-dot is-current' : index + 1 < position.current ? 'tour-dot is-done' : 'tour-dot' })));
         return el('div', { className: 'tour-step', attrs: { 'data-step': id } }, [
@@ -168,7 +169,7 @@ export function createGuidedTour(deps: GuidedTourDeps): GuidedTour {
             el('h2', { className: 'tour-title', text: strings.title, attrs: { id: ids.title } }),
             el('p', { className: 'tour-text', text: fillTourString(strings.text, { keys: paletteKeys(deps.platform()) }), attrs: { id: ids.text } }),
             el('div', { className: 'tour-actions' }, [
-                button('af-link-button tour-skip', TOUR_STRINGS.skip, 'tour-skip', () => dispatch({ type: 'skip' })),
+                button('ui-button is-ghost is-sm tour-skip', TOUR_STRINGS.skip, 'tour-skip', () => dispatch({ type: 'skip' })),
                 el('span', { className: 'tour-spacer' }),
                 back,
                 next,

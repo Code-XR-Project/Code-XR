@@ -65,3 +65,50 @@ Inter 4 (variable weight axis, Latin and Latin Extended) is bundled in `src/rend
 ```bash
 node acceptance/gallery/ideGallery.mjs --out output/gallery --theme both
 ```
+
+## 3. Frame (R2, #718)
+
+- Activity bar: 36 px items on a rounded hover fill, the active view marked by a 2 px accent bar on the left edge and `--active`; 20 px icons at a 1.5 stroke.
+- Side bar titles and section headers are sentence case (`Explorer`, `Outline`, `Staged changes`); uppercase tracked labels are kept only for tiny kickers and status chips.
+- Editor tabs sit on `--panel`; the active tab is the editor surface with a 1 px accent top line, never a filled colour block.
+- The status bar is quiet: `--chrome` background, hairline on top, tabular numbers, hover fill only.
+- The bottom panel and the scene header share `--panel`; panel titles are sentence case with a 2 px accent underline for the active one.
+- The scene header carries a soft accent badge for the analysis kind, ghost buttons, and the "no WebXR" note on one line with the full text in the tooltip.
+
+## 4. Chats column, transcript and composer (R3, #719)
+
+- Agent / Classic is a `ui-segmented`; New chat is the only primary button of the column.
+- Chat rows are inset and rounded, two lines (title + time, agent + status) with a status dot; Rename / Delete appear on hover in place of the time.
+- Agents are one row each with a disclosure, a status dot and one quiet action; the details (manual install command as a mono line) open below.
+- Transcript: centred column, user turns as a hairline block, assistant prose at 14 / 1.55, code blocks on `--inset` with a ghost Copy, tool calls as one muted line with the output indented under it.
+- Composer: one bordered box (accent border and soft ring on focus), Mode and Model as small chips, a 28 px Send that is disabled until there is text.
+
+## 5. Overlays, notifications, welcome and empty states (R4, #720)
+
+- Command palette and menus are floating `--overlay` cards (`--radius-lg`, `--shadow-lg`) with inset rows; keybindings are `ui-kbd` chips.
+- Notifications are compact cards with a severity icon or spinner; the stack rises above the chat composer instead of covering it; info toasts without actions close after 6 s.
+- Welcome and Get started: display title, numbered steps on a rail with `ui-badge` states, one compact row per agent.
+- Empty, loading and error states use the `ui-empty` pattern everywhere (scene, Search, Source Control, Extensions, Explorer, dock).
+
+## 6. Changes review and agent board (R5, #723)
+
+- The Changes view is a toolbar plus a list of inset rows; A / M / D letters are soft badges; row actions appear on hover or keyboard focus only.
+- Hunks sit on an inset well; the comment box is a floating card.
+- The board uses sentence-case lane headers, quiet cards without thick coloured borders (a tinted border marks "needs you" and "failed") and a display title.
+
+## 7. Consistency sweep (R6, #738)
+
+- Every shell transition reads `--dur-*` / `--ease-out`, so *Reduce motion* and `prefers-reduced-motion` reach them.
+- Caps tracking reads `--tracking-caps`; debug line decorations and PDF selection derive from tokens through `color-mix()`.
+- `--overlay-active` is the highlight on a floating layer (in the dark theme `--hover` equals `--overlay`, so a plain hover fill would be invisible there).
+
+## 8. Manual test
+
+1. Start the IDE with the system in dark mode: the window is graphite, text is Inter, nothing is pure black or neon.
+2. Switch the system (or *Settings > Theme*) to light: every view follows, including the editor and the terminal.
+3. Change *Accent colour*, *Density* and *Reduce motion* in Settings: the accent, row heights and animations change at once.
+4. Open a chat with an agent, send a prompt and look at the composer, the transcript and a tool call.
+5. Let an agent edit a file: the permission card, then *Changes* (hover a row to see its actions) and the board.
+6. Press F1 and right-click a file: palette and menu are floating cards with key chips.
+7. Trigger a notification while a chat is open: it never covers the composer.
+8. Open an empty Search, a clean Source Control and Extensions with nothing installed: each shows a centred empty state.

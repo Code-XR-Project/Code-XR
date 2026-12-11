@@ -190,9 +190,12 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         commitBox.hidden = !ok;
         list.hidden = !ok;
         if (!ok) {
+            // #720: the shared empty state (an error tile when Git itself failed).
+            empty.className = status.state === 'error' ? 'scm-empty ui-empty is-error' : 'scm-empty ui-empty';
             empty.replaceChildren(
-                el('p', { className: 'muted side-note', text: status.message ?? 'Source Control is not available.' }),
-                ...(status.state === 'not-repo' ? [el('p', { className: 'muted side-note small', text: 'Run "git init" in the terminal to start one; this view follows.' })] : []),
+                el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(ICONS.branch)]),
+                el('p', { className: 'ui-empty-title', text: status.message ?? 'Source Control is not available.' }),
+                ...(status.state === 'not-repo' ? [el('p', { className: 'ui-empty-text', text: 'Run "git init" in the terminal to start one; this view follows.' })] : []),
             );
         }
         const target = status.branch ?? 'HEAD';
@@ -201,7 +204,10 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         keyboard.render(() => {
             list.replaceChildren(...(ok ? scmGroups(status).map(renderGroup) : []));
             if (ok && changeCount(status) === 0) {
-                list.append(el('p', { className: 'muted side-note small', attrs: { 'data-testid': 'scm-clean' }, text: 'No changes in the working tree.' }));
+                list.append(el('div', { className: 'ui-empty scm-clean', attrs: { role: 'none', 'data-testid': 'scm-clean' } }, [
+                    el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(ICONS.commit)]),
+                    el('p', { className: 'ui-empty-text', text: 'No changes in the working tree.' }),
+                ]));
             }
         });
 

@@ -58,7 +58,7 @@
   white-space: nowrap;
   min-width: 0;
 }
-.scm-group-header { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.scm-group-header { font-size: var(--fs-xs); font-weight: 600; letter-spacing: normal; color: var(--muted); }
 .scm-group-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .scm-change { padding-left: 20px; cursor: pointer; }
 .scm-change:hover, .scm-group-header:hover { background: var(--hover); }
