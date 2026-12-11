@@ -1,0 +1,168 @@
+import { Buffer } from 'buffer';
+import { getHost } from '../../host/hostRegistry';
+import { getLogger } from '../../../platform/logging/sink';
+import { localSpeechFor, type LocalSpeechService, type SpeechStatus } from '../../voice/localSpeech';
+import {
+    SPEECH_MAX_BYTES,
+    VOICE_SPEECH_STATUS_MESSAGE,
+    VOICE_TRANSCRIBE_RESULT_MESSAGE,
+    cleanTranscript,
+    echoRequestId,
+    parseSpeechRequest,
+    parseTranscribeChunk,
+    pcm16ToFloat32,
+    type TranscribeChunk,
+} from '../../voice/speechProtocol';
+
+const logger = getLogger('VOICE_SPEECH');
+
+/**
+ * #687: the scene's local speech-to-text over the collaboration room, shared
+ * by every host like the AI bridge beside it (voiceInterpretBridge.ts):
+ * `voice-speech` asks for the model's status or starts its download,
+ * `voice-transcribe` carries the push-to-talk audio in chunks. Only a peer on
+ * this machine may use either (never a guest through a tunnel or the LAN):
+ * the download is the person's own consented action, and the audio never
+ * leaves the machine. Replies go to the asking peer only.
+ */
+
+export interface VoiceSpeechSender {
+    readonly peerId: string;
+    readonly local: boolean;
+    send(payload: Record<string, unknown>): void;
+}
+
+function speechService(): LocalSpeechService {
+    return localSpeechFor(getHost().paths);
+}
+
+function sendStatus(sender: VoiceSpeechSender, requestId: string, status: SpeechStatus | Record<string, unknown>): void {
+    sender.send({ type: VOICE_SPEECH_STATUS_MESSAGE, payload: { requestId, ...status } });
+}
+
+/** Answers one `voice-speech` message. Always returns true: the message is ours. */
+export async function handleVoiceSpeechMessage(sender: VoiceSpeechSender, payload: unknown, service: () => LocalSpeechService = speechService): Promise<boolean> {
+    if (!sender.local) {
+        logger.warn('voice-speech refused: the sender is not on this machine');
+        sendStatus(sender, echoRequestId(payload), { state: 'refused' });
+        return true;
+    }
+    const request = parseSpeechRequest(payload);
+    if (!request) {
+        sendStatus(sender, echoRequestId(payload), { state: 'failed', detail: 'malformed request' });
+        return true;
+    }
+    const speech = service();
+    if (request.action === 'status') {
+        sendStatus(sender, request.requestId, speech.status());
+        return true;
+    }
+    logger.info('Downloading the speech model at the scene\'s request (the person accepted its consent card)');
+    const progress = (status: SpeechStatus) => sendStatus(sender, request.requestId, status);
+    const pending = speech.download(progress);
+    progress(speech.status());
+    const final = await pending;
+    if (final.state === 'failed') {
+        logger.warn(`Speech model download failed: ${final.detail ?? ''}`);
+    }
+    sendStatus(sender, request.requestId, final);
+    return true;
+}
+
+interface PendingAudio {
+    readonly requestId: string;
+    readonly lang: TranscribeChunk['lang'];
+    readonly total: number;
+    readonly parts: Buffer[];
+    bytes: number;
+}
+
+const pendingByPeer = new Map<string, PendingAudio>();
+const transcribing = new Set<string>();
+
+function replyTranscript(sender: VoiceSpeechSender, requestId: string, payload: Record<string, unknown>): void {
+    sender.send({ type: VOICE_TRANSCRIBE_RESULT_MESSAGE, payload: { requestId, ...payload } });
+}
+
+/** Adds one chunk; the complete audio once the last one is in, a refusal reason, or null while chunks are missing. */
+function collect(peerId: string, chunk: TranscribeChunk): PendingAudio | string | null {
+    let pending = pendingByPeer.get(peerId);
+    if (chunk.index === 0) {
+        pending = { requestId: chunk.requestId, lang: chunk.lang, total: chunk.total, parts: [], bytes: 0 };
+        pendingByPeer.set(peerId, pending);
+    }
+    if (!pending || pending.requestId !== chunk.requestId || pending.parts.length !== chunk.index || pending.total !== chunk.total) {
+        pendingByPeer.delete(peerId);
+        return 'out-of-order';
+    }
+    const part = Buffer.from(chunk.pcm, 'base64');
+    pending.bytes += part.length;
+    if (pending.bytes > SPEECH_MAX_BYTES) {
+        pendingByPeer.delete(peerId);
+        return 'too-long';
+    }
+    pending.parts.push(part);
+    if (pending.parts.length < pending.total) {
+        return null;
+    }
+    pendingByPeer.delete(peerId);
+    return pending;
+}
+
+/** Answers one `voice-transcribe` chunk; the last one is transcribed. Always returns true. */
+export async function handleVoiceTranscribeMessage(sender: VoiceSpeechSender, payload: unknown, service: () => LocalSpeechService = speechService): Promise<boolean> {
+    if (!sender.local) {
+        logger.warn('voice-transcribe refused: the sender is not on this machine');
+        replyTranscript(sender, echoRequestId(payload), { ok: false, reason: 'refused' });
+        return true;
+    }
+    const chunk = parseTranscribeChunk(payload);
+    if (!chunk) {
+        pendingByPeer.delete(sender.peerId);
+        replyTranscript(sender, echoRequestId(payload), { ok: false, reason: 'failed', detail: 'malformed audio' });
+        return true;
+    }
+    const collected = collect(sender.peerId, chunk);
+    if (collected === null) {
+        return true;
+    }
+    if (typeof collected === 'string') {
+        replyTranscript(sender, chunk.requestId, { ok: false, reason: collected === 'too-long' ? 'too-long' : 'failed', detail: collected });
+        return true;
+    }
+    await transcribeCollected(sender, collected, service());
+    return true;
+}
+
+async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudio, speech: LocalSpeechService): Promise<void> {
+    const state = speech.status().state;
+    if (state !== 'ready') {
+        replyTranscript(sender, audio.requestId, { ok: false, reason: state === 'unavailable' ? 'unavailable' : 'model-missing', state });
+        return;
+    }
+    if (transcribing.has(sender.peerId)) {
+        replyTranscript(sender, audio.requestId, { ok: false, reason: 'busy' });
+        return;
+    }
+    const samples = pcm16ToFloat32(Buffer.concat(audio.parts));
+    if (!samples) {
+        replyTranscript(sender, audio.requestId, { ok: false, reason: 'failed', detail: 'odd byte count' });
+        return;
+    }
+    transcribing.add(sender.peerId);
+    try {
+        const text = cleanTranscript(await speech.transcribe(samples, audio.lang));
+        replyTranscript(sender, audio.requestId, text ? { ok: true, text } : { ok: false, reason: 'empty' });
+    } catch (error) {
+        logger.warn('Local transcription failed:', error);
+        replyTranscript(sender, audio.requestId, { ok: false, reason: 'failed', detail: (error instanceof Error ? error.message : String(error)).slice(0, 160) });
+    } finally {
+        transcribing.delete(sender.peerId);
+    }
+}
+
+/** Tests: forget half-received audio. */
+export function resetVoiceSpeechBridgeForTests(): void {
+    pendingByPeer.clear();
+    transcribing.clear();
+}

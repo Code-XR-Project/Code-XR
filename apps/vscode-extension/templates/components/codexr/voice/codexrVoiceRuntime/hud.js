@@ -97,6 +97,14 @@
       aiConsentTitle: 'Ask the AI to interpret this?',
       aiConsentBody: 'No built-in phrase matched. Code-XR can ask the AI connected to your editor (Claude Code, or the editor\u2019s language model), which is an online service. It sends only your sentence, the list of actions, the current analysis and the file names on show, never file contents. Turn it off any time: "turn off AI interpretation".',
       aiConsentYes: 'Use the AI', aiConsentNo: 'Not now',
+      transcribing: 'Transcribing', downloading: 'Downloading the speech model',
+      speechConsentTitle: 'Download the speech model?',
+      speechConsentBody: 'This browser cannot turn speech into text here, so Code-XR can do it on this computer with {label}: about {mb} MB, downloaded once from {source} and kept on this computer. After that recognition works offline, and your audio never leaves this computer and is never stored.',
+      speechConsentYes: 'Download', speechConsentNo: 'Not now',
+      localReady: 'The speech model is ready: hold V (or click the microphone) and speak.',
+      localSwitch: 'The browser speech service does not work here: Code-XR transcribes on this computer instead.',
+      localDeclined: 'Voice needs the speech model. Press / to type the command instead.',
+      vrModel: 'Download the speech model outside the headset first',
       helpClose: 'Close', helpLangHint: 'Spanish phrases work too: switch the chip to ES.',
       vrConsent: 'Voice uses the browser speech service. Press again to enable.',
       vrUnsupported: 'Voice is not available in this browser'
@@ -118,6 +126,14 @@
       aiConsentTitle: '¿Pedir a la IA que lo interprete?',
       aiConsentBody: 'Ninguna frase integrada encaja. Code-XR puede preguntar a la IA conectada a tu editor (Claude Code o el modelo de lenguaje del editor), que es un servicio en línea. Solo envía tu frase, la lista de acciones, el análisis actual y los nombres de los archivos que se ven, nunca su contenido. Desactívala cuando quieras: "desactiva la IA".',
       aiConsentYes: 'Usar la IA', aiConsentNo: 'Ahora no',
+      transcribing: 'Transcribiendo', downloading: 'Descargando el modelo de voz',
+      speechConsentTitle: '¿Descargar el modelo de voz?',
+      speechConsentBody: 'Este navegador no puede convertir la voz en texto aquí, así que Code-XR puede hacerlo en este ordenador con {label}: unos {mb} MB, descargados una sola vez desde {source} y guardados en este ordenador. Después el reconocimiento funciona sin conexión, y tu audio nunca sale de este ordenador ni se guarda.',
+      speechConsentYes: 'Descargar', speechConsentNo: 'Ahora no',
+      localReady: 'El modelo de voz está listo: mantén V (o haz clic en el micrófono) y habla.',
+      localSwitch: 'El servicio de voz del navegador no funciona aquí: Code-XR transcribe en este ordenador.',
+      localDeclined: 'La voz necesita el modelo de voz. Pulsa / para escribir la orden.',
+      vrModel: 'Descarga primero el modelo de voz fuera del casco',
       helpClose: 'Cerrar', helpLangHint: 'Las frases en inglés también funcionan: cambia el chip a EN.',
       vrConsent: 'La voz usa el servicio de voz del navegador. Pulsa otra vez para activarla.',
       vrUnsupported: 'La voz no está disponible en este navegador'
@@ -264,23 +280,23 @@
       if (!vrPanel || !vrPanel.immersive) { return; }
       var lines = [];
       if (vrPanel.override) { lines.push(vrPanel.override); }
-      if (caption.getAttribute('data-kind')) { lines.push((listening ? '\u25CF ' : '') + caption.textContent.replace(/^(Listening|Heard|Typed|Understood|Asking the AI|Escuchando|Oído|Escrito|Entendido|Preguntando a la IA)/, '')); }
+      if (caption.getAttribute('data-kind')) { lines.push((listening ? '\u25CF ' : '') + caption.textContent.replace(/^(Listening|Heard|Typed|Understood|Asking the AI|Transcribing|Downloading the speech model|Escuchando|Oído|Escrito|Entendido|Preguntando a la IA|Transcribiendo|Descargando el modelo de voz)/, '')); }
       if (toast.getAttribute('data-shown') === 'true') { lines.push(toast.textContent); }
       var value = lines.filter(Boolean).slice(-2).join('\n');
       vrPanel.text.setAttribute('value', value);
       vrPanel.panel.setAttribute('visible', value ? 'true' : 'false');
     }
 
-    // The consent card: `kind` '' is the voice consent (#619), 'ai' the AI one (#682).
+    // The consent card: `kind` '' is the voice consent (#619), 'ai' the AI one (#682), 'speech' the model download (#687).
     var pendingCardAnswer = null;
-    function showCard(kind, prefix, answer) {
+    function showCard(kind, prefix, answer, bodyText) {
       if (pendingCardAnswer) { var previous = pendingCardAnswer; pendingCardAnswer = null; previous(false); }
       consent.innerHTML = '';
       var dataPrefix = kind ? kind + '-' : '';
       var title = el(doc, 'strong', '');
       title.textContent = hudText(lang, prefix + 'Title');
       var text = el(doc, 'span', '');
-      text.textContent = hudText(lang, prefix + 'Body');
+      text.textContent = bodyText || hudText(lang, prefix + 'Body');
       var actions = el(doc, 'div', 'cxv-actions');
       var yes = el(doc, 'button', 'cxv-btn cxv-primary', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-yes' });
       yes.textContent = hudText(lang, prefix + 'Yes');
@@ -355,6 +371,25 @@
       showConsent: function () { showCard('', 'consent', function (accepted) { callbacks.onConsent?.(accepted); }); },
       /** #682: the AI consent card, same place and pattern as the voice one; `answer(accepted)`. */
       showAiConsent: function (answer) { showCard('ai', 'aiConsent', answer); },
+      /** #687: the one-time model download, with its size and source; `answer(accepted)`. */
+      showSpeechConsent: function (model, answer) {
+        var body = hudText(lang, 'speechConsentBody')
+          .replace('{label}', String(model?.label || 'Whisper'))
+          .replace('{mb}', String(model?.megabytes || '?'))
+          .replace('{source}', String(model?.source || 'huggingface.co'));
+        showCard('speech', 'speechConsent', answer, body);
+      },
+      /** #687: the local recognizer is working on the recording. */
+      setTranscribing: function () { setCaptionContent(hudText(lang, 'transcribing'), '\u2026', 'thinking'); },
+      /** #687: model download progress (`received`/`total` in bytes). */
+      setDownload: function (status) {
+        var total = Number(status?.total) || 0;
+        var received = Number(status?.received) || 0;
+        var percent = total ? Math.min(99, Math.floor(received / total * 100)) : 0;
+        var text = percent + ' % (' + Math.round(received / 1e6) + ' / ' + Math.round(total / 1e6) + ' MB)';
+        setCaptionContent(hudText(lang, 'downloading'), text, 'thinking');
+      },
+      text: function (key) { return hudText(lang, key); },
       hideConsent: function () { consent.setAttribute('data-shown', 'false'); if (pendingCardAnswer) { var answer = pendingCardAnswer; pendingCardAnswer = null; answer(false); } },
       isConsentOpen: function () { return consent.getAttribute('data-shown') === 'true'; },
       consentKind: function () { return consent.getAttribute('data-shown') === 'true' ? consent.getAttribute('data-kind') || 'voice' : null; },

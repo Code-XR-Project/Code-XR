@@ -913,6 +913,7 @@
     "python:requirements": "npm run compile-tests && node test/tooling/pythonRequirements.cjs --write"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@types/node": "20.x",
     "@types/vscode": "^1.98.0",
     "@types/ws": "^8.18.1",
