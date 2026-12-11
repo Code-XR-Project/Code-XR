@@ -416,6 +416,13 @@
     x = Math.max(-CITY.width / 2 + half, Math.min(CITY.width / 2 - half, x));
     var y = roof + (card.height * scale) / 2;
     card.el.setAttribute('position', x + ' ' + y + ' ' + z);
+    // Through the shared overlay placer too (#651), so a hovered or pinned
+    // file card steps aside from it. The banner is down during a tour, so the
+    // caption card keeps the spot the camera framed. Re-added per stop, so an
+    // offset found for the last stop does not carry over to this one.
+    var placer = overlayPlacer(v);
+    if (placer?.has?.('tour')) { placer.remove('tour'); }
+    placeOverlay(v, 'tour', card.el, { width: TOUR_CARD.width * scale + 0.02, height: card.height * scale + 0.02, priority: OVERLAY_PRIORITY.tour }, { x: x, y: y, z: z });
     var single = stop.indices.length === 1 ? buildingTop(v, stop.indices[0]) : null;
     setNodeVisible(card.stem, !!single);
     if (single) {
@@ -544,6 +551,8 @@
     tour.paused = false;
     tour.stops = stops;
     tour.endReason = '';
+    state.touring = true;
+    applyLayer(view);
     tourCard(view);
     bindTourInput();
     goToStop(0);
@@ -623,6 +632,7 @@
       return false;
     }
     tour.active = false;
+    state.touring = false;
     tour.paused = false;
     tour.phase = 'idle';
     tour.endReason = reason || 'stopped';
@@ -639,6 +649,8 @@
         setNodeVisible(view.tourCard.el, false);
         setNodeVisible(view.tourCard.stem, false);
       }
+      if (view.placer?.has?.('tour')) { view.placer.remove('tour'); }
+      applyLayer(view);
     }
     renderTourHud();
     renderPanel();

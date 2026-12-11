@@ -94,6 +94,16 @@ Runtime API on `CodeXRForecastRuntime`: `startTour()` →
 - One stop is one `flyCameraTo` call (framing the stop's target and its
   card together), so the flight counters, `getCameraFlightState()` and the
   shared harness checks apply unchanged.
+- **Overlays (#651).** The caption card goes through the forecast's shared
+  overlay placer (`placeOverlay(v, 'tour', ...)`, priority 5: between the
+  Knowledge banner at 0 and the file card at 10), re-added at every stop so
+  no offset carries over. A file card hovered or pinned from outside ("Show
+  in XR") during a stop steps aside from it. The Knowledge layer's
+  truck-factor banner stands down while a tour runs (`state.touring`): from
+  every tour framing it sat right behind the caption card, and moving the
+  card instead pushed it out of the picture the camera had framed. The
+  truck factor is one of the tour's own stops, and the banner is back when
+  the tour ends. Harness: `runTourBannerScenario` (in `--tour`).
 
 ## Test guide
 

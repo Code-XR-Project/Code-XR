@@ -75,6 +75,7 @@
     briefingKey: '',
     briefingGeneration: 0,
     tourPending: false,
+    touring: false,
     motion: true,
     status: '',
     statusError: false,

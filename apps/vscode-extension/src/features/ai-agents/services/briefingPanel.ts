@@ -97,7 +97,8 @@ const ACTION_HANDLERS: Readonly<Record<BriefingAction['action'], ActionHandler>>
     xr: async (state, item) => {
         const uri = fileUriOf(state, item);
         if (uri) {
-            await vscode.commands.executeCommand(REVEAL_IN_SCENE_COMMAND, uri, item?.xrMode === 'forecast' ? { mode: 'forecast' } : undefined);
+            // #646: the scene opens the item's analysis first (Code Forecast, dependency graph or project evolution).
+            await vscode.commands.executeCommand(REVEAL_IN_SCENE_COMMAND, uri, item?.xrMode ? { mode: item.xrMode } : undefined);
         }
     },
     agent: async (state, item, host) => {
