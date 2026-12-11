@@ -671,9 +671,32 @@ async function runTourCommandBoxScenario(browser, port) {
     r = await rects();
     assert.equal(r.box.shown, false);
     assert.ok(720 - r.hud.bottom < 40, 'with the box closed the HUD is back at the bottom');
+    // Narrower scenes (the IDE's pane beside the editor): the HUD never covers the
+    // bottom corners, the microphone row on the left and the enter-VR button on the right.
+    for (const width of [1024, 800, 640]) {
+        await page.setViewportSize({ width, height: Math.round(width * 9 / 16) });
+        await sleep(300);
+        const fit = await page.evaluate(() => {
+            const rect = (el) => el.getBoundingClientRect();
+            const hud = rect(document.querySelector('[data-codexr-tour="hud"]'));
+            const mic = rect(document.querySelector('[data-codexr-voice="hud"] .cxv-row'));
+            const buttons = [...document.querySelectorAll('[data-codexr-tour="hud"] button')].filter((b) => b.offsetParent).map(rect);
+            return {
+                hud: { left: hud.left, right: hud.right, bottom: hud.bottom },
+                micRight: mic.right, micTop: mic.top,
+                width: window.innerWidth, height: window.innerHeight,
+                buttonsInside: buttons.every((b) => b.left >= hud.left - 0.5 && b.right <= hud.right + 0.5),
+            };
+        });
+        // A-Frame's enter-VR button: 20 px from the right and the bottom, about 60 px square.
+        const clearOfCorners = (fit.hud.left >= fit.micRight && fit.hud.right <= fit.width - 80) || fit.hud.bottom <= Math.min(fit.micTop, fit.height - 80);
+        assert.ok(clearOfCorners, `${width} px: the tour HUD clears the corner buttons ${JSON.stringify(fit)}`);
+        assert.ok(fit.buttonsInside, `${width} px: every HUD button inside the HUD`);
+        if (width === 800) { await shot(page, '31-tour-hud-800'); }
+    }
     await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
     await context.close();
-    console.log('[forecast-harness] tour HUD clears the open voice command box');
+    console.log('[forecast-harness] tour HUD clears the open voice command box and the corner buttons');
 }
 
 async function runSpanishTourScenario(browser, port) {

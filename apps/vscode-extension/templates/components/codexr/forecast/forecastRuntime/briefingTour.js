@@ -979,13 +979,19 @@
   // ---- The desktop HUD -------------------------------------------------------------------
 
   var TOUR_HUD_STYLE = [
-    '.cxt-hud{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9000;display:none;min-width:min(620px,calc(100vw - 32px));max-width:calc(100vw - 32px);',
+    // Clear of the bottom corners: the voice microphone and language chip on the
+    // left, the enter-VR button on the right (the title ellipsises first).
+    '.cxt-hud{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9000;display:none;min-width:min(620px,calc(100vw - 300px));max-width:calc(100vw - 300px);',
     'background:rgba(8,15,28,.92);border:1px solid rgba(148,163,184,.28);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.45);',
     'font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#e2e8f0;overflow:hidden;pointer-events:auto}',
     '.cxt-hud[data-shown="true"]{display:block}',
     // The voice command box ("/", codexr/voice hud.js) opens at the same bottom-centre
     // spot and stays open after a command such as "start the briefing": the HUD
     // steps up over it instead of hiding Back / Pause / Next / Stop underneath.
+    // A narrow scene (the IDE's pane beside the editor) has no room between the
+    // corners: the HUD takes the width and sits above the corner buttons.
+    '@media (max-width:960px){.cxt-hud{bottom:84px;min-width:0;max-width:calc(100vw - 32px)}}',
+    '@media (max-width:600px){.cxt-hud{width:calc(100vw - 32px)}.cxt-row{flex-wrap:wrap;row-gap:8px}.cxt-title{flex-basis:calc(100% - 220px)}}',
     'body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:108px}',
     '.cxt-row{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px}',
     '.cxt-tag{font:600 11px/1 ui-monospace,monospace;letter-spacing:.14em;color:#94a3b8;white-space:nowrap}',
