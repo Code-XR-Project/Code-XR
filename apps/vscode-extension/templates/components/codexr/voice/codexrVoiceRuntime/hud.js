@@ -275,7 +275,10 @@
     doc.body.appendChild(help);
 
     // Keystrokes typed into the box must not walk the rig (WASD) or trigger shortcuts.
-    ['keydown', 'keyup', 'keypress'].forEach(function (type) {
+    // Releases do go through: a movement key held while "/" opened the box is
+    // released in here, and a swallowed keyup left the scene walking (or, E,
+    // rising) on its own until the key was pressed again.
+    ['keydown', 'keypress'].forEach(function (type) {
       input.addEventListener(type, function (event) {
         event.stopPropagation();
         if (type === 'keydown' && event.key === 'Escape') { event.preventDefault(); api.closeCommandBox(); }
