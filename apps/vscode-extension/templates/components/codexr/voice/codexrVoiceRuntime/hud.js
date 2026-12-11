@@ -154,6 +154,74 @@
     return node;
   }
 
+  // ---- The in-headset caption (pure) ---------------------------------------
+  // The panel's a-text: width 0.8 m at wrap-count 40, in the Code-XR MSDF font
+  // (CodeXRTextFont). three-bmfont-text drops any character the atlas lacks
+  // without a trace, so everything goes through CodeXRTextFont.displayText and
+  // the marks are glyphs the atlas has (U+2022 bullet, no check mark).
+  var VR_CAPTION_WRAP = 40;
+  var VR_CAPTION_PART_LINES = 2;
+  // Line pitch of that a-text: 0.8 m / ((0.5 + 40) * the font's digit advance, 24 px) * line height 44 px.
+  var VR_CAPTION_LINE_M = 0.8 / (40.5 * 24) * 44;
+  var VR_CAPTION_PAD_M = 0.06;
+  var VR_CAPTION_MIN_HEIGHT = 0.2;
+
+  /** Lines `text` takes when word-wrapped at `wrap` characters (an estimate of three-bmfont-text's wrap). */
+  function vrWrappedLines(text, wrap) {
+    var count = 0;
+    String(text).split('\n').forEach(function (paragraph) {
+      var line = 0;
+      var lines = 1;
+      paragraph.split(' ').forEach(function (word) {
+        var length = word.length;
+        if (line && line + 1 + length > wrap) { lines += 1; line = 0; }
+        while (length > wrap) { lines += 1; length -= wrap; }
+        line += (line ? 1 : 0) + length;
+      });
+      count += lines;
+    });
+    return count;
+  }
+
+  /** `text` cut to at most `lines` wrapped lines, ending in an ellipsis when cut. */
+  function clampVrLine(text, wrap, lines) {
+    var value = String(text);
+    if (vrWrappedLines(value, wrap) <= lines) { return value; }
+    while (value.length > 1 && vrWrappedLines(value + '\u2026', wrap) > lines) { value = value.slice(0, -1); }
+    return value.replace(/\s+$/, '') + '\u2026';
+  }
+
+  /**
+   * The text and plane height of the in-headset caption (pure, #707). `state`:
+   * { override, listening, label, text, toast: { ok, message, heard } | null };
+   * `font`: window.CodeXRTextFont (or null outside a scene). The label word stays
+   * ("Listening: ..."), the toast's parts get separators, at most the last two
+   * parts are shown, each cut to two wrapped lines, and the plane grows with them.
+   */
+  function buildVrCaption(state, font) {
+    var parts = [];
+    if (state.override) { parts.push(String(state.override)); }
+    if (state.label || state.text) {
+      var label = state.label ? String(state.label) + (state.text ? ': ' : '') : '';
+      parts.push((state.listening ? '\u2022 ' : '') + label + String(state.text || ''));
+    }
+    var toast = state.toast;
+    if (toast && toast.message) {
+      parts.push((toast.ok ? '' : '! ') + String(toast.message) + (toast.heard ? ' \u2014 \u201C' + String(toast.heard) + '\u201D' : ''));
+    }
+    var shown = parts.filter(Boolean).slice(-2).map(function (part) {
+      var value = font && typeof font.displayText === 'function' ? font.displayText(part) : part;
+      return clampVrLine(value, VR_CAPTION_WRAP, VR_CAPTION_PART_LINES);
+    });
+    var value = shown.join('\n');
+    var lines = value ? vrWrappedLines(value, VR_CAPTION_WRAP) : 0;
+    return {
+      value: value,
+      lines: lines,
+      height: Math.max(VR_CAPTION_MIN_HEIGHT, Math.round((lines * VR_CAPTION_LINE_M + VR_CAPTION_PAD_M) * 1000) / 1000)
+    };
+  }
+
   /**
    * callbacks: onMicDown(), onMicUp(heldMs), onLangToggle(), onSubmit(text),
    * onConsent(accepted), onBoxClosed().
@@ -166,6 +234,8 @@
     var toastTimer = null;
     var micDownAt = 0;
     var vrPanel = null;
+    var captionState = { label: '', text: '' };
+    var toastState = null;
 
     if (!doc.getElementById(STYLE_ID)) {
       var style = el(doc, 'style', '', { id: STYLE_ID });
@@ -250,6 +320,7 @@
 
     function setCaptionContent(label, text, kind) {
       caption.innerHTML = '';
+      captionState = { label: kind ? label || '' : '', text: kind ? text || '' : '' };
       if (!kind) { caption.removeAttribute('data-kind'); updateVr(); return; }
       if (label) {
         var tag = el(doc, 'span', 'cxv-label');
@@ -272,19 +343,22 @@
       panel.appendChild(plane);
       panel.appendChild(text);
       head.appendChild(panel);
-      vrPanel = { panel: panel, text: text, immersive: false, override: '' };
+      vrPanel = { panel: panel, plane: plane, text: text, immersive: false, override: '' };
       return vrPanel;
     }
 
     function updateVr() {
       if (!vrPanel || !vrPanel.immersive) { return; }
-      var lines = [];
-      if (vrPanel.override) { lines.push(vrPanel.override); }
-      if (caption.getAttribute('data-kind')) { lines.push((listening ? '\u25CF ' : '') + caption.textContent.replace(/^(Listening|Heard|Typed|Understood|Asking the AI|Transcribing|Downloading the speech model|Escuchando|Oído|Escrito|Entendido|Preguntando a la IA|Transcribiendo|Descargando el modelo de voz)/, '')); }
-      if (toast.getAttribute('data-shown') === 'true') { lines.push(toast.textContent); }
-      var value = lines.filter(Boolean).slice(-2).join('\n');
-      vrPanel.text.setAttribute('value', value);
-      vrPanel.panel.setAttribute('visible', value ? 'true' : 'false');
+      var built = buildVrCaption({
+        override: vrPanel.override,
+        listening: listening,
+        label: caption.getAttribute('data-kind') ? captionState.label : '',
+        text: caption.getAttribute('data-kind') ? captionState.text : '',
+        toast: toast.getAttribute('data-shown') === 'true' ? toastState : null
+      }, scope.CodeXRTextFont || null);
+      vrPanel.text.setAttribute('value', built.value);
+      vrPanel.plane.setAttribute('height', String(built.height));
+      vrPanel.panel.setAttribute('visible', built.value ? 'true' : 'false');
     }
 
     // The consent card: `kind` '' is the voice consent (#619), 'ai' the AI one (#682), 'speech' the model download (#687).
@@ -360,6 +434,7 @@
         }
         toast.appendChild(icon);
         toast.appendChild(body);
+        toastState = { ok: !!result.ok, message: String(result.message || ''), heard: heard ? String(heard) : '' };
         toast.setAttribute('data-ok', result.ok ? 'true' : 'false');
         toast.setAttribute('data-intent', result.intent || '');
         toast.setAttribute('data-shown', 'true');

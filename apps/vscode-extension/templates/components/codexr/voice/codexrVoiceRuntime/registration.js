@@ -30,6 +30,7 @@
     consented: false,
     pendingStart: false,
     vrConsentArmedAt: 0,
+    vrConsentWindow: 0,
     keyHeld: false,
     hud: null,
     listener: null,
@@ -422,7 +423,14 @@
         grantConsent();
       } else {
         voice.vrConsentArmedAt = Date.now();
+        var armed = voice.vrConsentWindow = voice.vrConsentWindow + 1;
         voice.hud.setVrNotice('vrConsent');
+        // The window closes with the notice on it: no "press again" left once a press no longer consents.
+        root.setTimeout(function () {
+          if (voice.vrConsentWindow !== armed || !voice.vrConsentArmedAt) { return; }
+          voice.vrConsentArmedAt = 0;
+          voice.hud.setVrNotice('');
+        }, VR_CONSENT_WINDOW_MS);
         return;
       }
     }
@@ -653,7 +661,12 @@
       aiFailure: aiFailure,
       showLive: showLive,
       /** Tests: a stand-in HUD for showLive without a document. */
-      setHudForTests: function (hud) { voice.hud = hud; }
+      setHudForTests: function (hud) { voice.hud = hud; },
+      /** Tests: a stand-in recognizer for the controller path (#707). */
+      setListenerForTests: function (listener) { voice.listener = listener; },
+      onControllerDown: onControllerDown,
+      buildVrCaption: buildVrCaption,
+      VR_CONSENT_WINDOW_MS: VR_CONSENT_WINDOW_MS
     }
   };
 
