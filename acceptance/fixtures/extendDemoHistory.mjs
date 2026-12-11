@@ -107,9 +107,10 @@ function git(root, args, env = {}) {
 /**
  * Appends `commits` commits to the demo lab at `root` and returns the new head.
  * @param {string} root a folder written by createDemoLab
- * @param {{ commits?: number, start?: string, stepMinutes?: number }} options
+ * @param {{ commits?: number, start?: string, stepMinutes?: number, authors?: Array<{ name: string, email: string }> }} options
+ *   `authors` replaces the three fixed authors (a scenario that needs, say, an accented name).
  */
-export function extendDemoHistory(root, { commits = 300, start = '2026-12-01T12:00:00Z', stepMinutes = 38 } = {}) {
+export function extendDemoHistory(root, { commits = 300, start = '2026-12-01T12:00:00Z', stepMinutes = 38, authors = AUTHORS } = {}) {
     const random = seeded(631);
     const startMs = Date.parse(start);
     const abs = (rel) => path.join(root, ...rel.split('/'));
@@ -121,7 +122,7 @@ export function extendDemoHistory(root, { commits = 300, start = '2026-12-01T12:
 
     for (let n = 0; n < commits; n += 1) {
         const date = new Date(startMs + n * stepMinutes * 60_000).toISOString();
-        const author = AUTHORS[n % AUTHORS.length];
+        const author = authors[n % authors.length];
         const env = {
             GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email,
             GIT_COMMITTER_NAME: author.name, GIT_COMMITTER_EMAIL: author.email,

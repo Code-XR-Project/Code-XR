@@ -17,6 +17,8 @@ port needed beyond the cherry-picks and how it is verified.
 | Evolution anomalies | #622 | `core/history/evolutionAnomalies.ts`, runtime `projectEvolutionRuntime/anomalyMarkers.js` | Nothing: the movie the IDE generates in the background carries them in its manifest. |
 | Architecture smells | #624 | `core/dependencies/architectureSmells.ts`, runtime `dependencyGraphRuntime/architectureSmells.js` | Nothing: they ship inside `dependency-graph.json`. |
 | XR performance batches 1 and 2 | #470-#475, #621 | runtimes, `bench:xr` | Nothing. |
+| Integration sweep: smells overlay keeps its materials across rebuilds, harness fixes, perf bench scenarios for the night layers | #660 | runtime `dependencyGraphRuntime/architectureSmells.js`, `test/runners/`, `docs/perf/night-10dic-integration.md` | Nothing: carried by the cherry-pick of PR #667. |
+| Accented scene text: Latin-1 + Latin Extended-A MSDF font | #664 | runtime `codexr/text-font/` (`codexrTextFontRuntime.js`), `core/analysis/scene-assets/textFontComponentAsset.ts` | Nothing: the IDE builds its scene pages with the core's parsers (`AnalysisOrchestrator`), which copy the runtime and load it before any runtime that creates text (file and directory XR scenes, DOM scene); `tauriBundle.mjs` ships the whole `templates/` tree. Checked by `ide-accented-text`. |
 
 ## Conflicts met while porting
 
@@ -40,6 +42,16 @@ scene control and reads the result from the same server in Chromium (the
 native scene pane is captured black under Xvfb), and checks the voice fallback
 in WebKitGTK itself through WebKitWebDriver and the MiniBrowser that ships with
 webkit2gtk. See `docs/testing/acceptance-environment.md`.
+
+`acceptance/scenarios/ide/ideAccentedText.scenario.mjs` (`ide-accented-text`,
+#664) gives the lab a history written by "Adrián Núñez" (the `authors` option of
+`extendDemoHistory`), runs the IDE in Spanish and reads the scene it serves in
+Chromium: the page loads `codexrTextFontRuntime.js` before every other Code-XR
+runtime, `CodeXRTextFont` is A-Frame's default text font, and the Code forecast's
+Knowledge layer with names shown draws "Adrián Núñez" as written (no folded
+accents, no `?` replacement). For its screenshots it applies to the browser copy
+only the same MSDF shader patch the harness pages use for SwiftShader (#660);
+the glyphs' look in the IDE's own pane stays a needs-human item.
 
 ## Follow-ups
 
