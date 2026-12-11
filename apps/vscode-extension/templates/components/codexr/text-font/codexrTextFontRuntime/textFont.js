@@ -143,6 +143,24 @@
         return ownInitMesh.apply(this, arguments);
       };
     }
+    // Every text in this font goes through displayText as it is laid out, so a
+    // character the atlas lacks (a CJK file name, a gitmoji in a commit subject)
+    // prints as its folded form or "?" instead of vanishing: three-bmfont-text
+    // drops it silently, and a fully CJK label rendered blank. Done here, once,
+    // because the runtimes set `value` in hundreds of places and only forecast
+    // called displayText itself. The entity keeps its own value; only the
+    // geometry sees the substituted string. Other fonts are left alone.
+    var ownUpdateGeometry = proto.updateGeometry;
+    if (typeof ownUpdateGeometry === 'function') {
+      proto.updateGeometry = function updateGeometry() {
+        var data = this.data;
+        var own = data && data.font === fontUrl ? data.value : null;
+        var shown = typeof own === 'string' ? displayText(own) : own;
+        if (shown === own) { return ownUpdateGeometry.apply(this, arguments); }
+        data.value = shown;
+        try { return ownUpdateGeometry.apply(this, arguments); } finally { data.value = own; }
+      };
+    }
     text.schema.font.default = fontUrl;
     installed = { fontUrl: fontUrl, imageUrl: imageUrl };
     return true;
