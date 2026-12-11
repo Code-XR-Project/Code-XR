@@ -11,6 +11,7 @@ import {
     parseSpeechRequest,
     parseTranscribeChunk,
     pcm16ToFloat32,
+    prepareSpeechAudio,
     type TranscribeChunk,
 } from '../../voice/speechProtocol';
 
@@ -55,6 +56,8 @@ export async function handleVoiceSpeechMessage(sender: VoiceSpeechSender, payloa
     const speech = service();
     if (request.action === 'status') {
         sendStatus(sender, request.requestId, speech.status());
+        // #692: the scene asks on the first press, so the engine loads while the person speaks.
+        speech.warm();
         return true;
     }
     logger.info('Downloading the speech model at the scene\'s request (the person accepted its consent card)');
@@ -149,9 +152,15 @@ async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudi
         replyTranscript(sender, audio.requestId, { ok: false, reason: 'failed', detail: 'odd byte count' });
         return;
     }
+    // #692: silence cut and gain set before the model; no speech at all never reaches it.
+    const speechOnly = prepareSpeechAudio(samples);
+    if (!speechOnly) {
+        replyTranscript(sender, audio.requestId, { ok: false, reason: 'empty' });
+        return;
+    }
     transcribing.add(sender.peerId);
     try {
-        const text = cleanTranscript(await speech.transcribe(samples, audio.lang));
+        const text = cleanTranscript(await speech.transcribe(speechOnly, audio.lang));
         replyTranscript(sender, audio.requestId, text ? { ok: true, text } : { ok: false, reason: 'empty' });
     } catch (error) {
         logger.warn('Local transcription failed:', error);
