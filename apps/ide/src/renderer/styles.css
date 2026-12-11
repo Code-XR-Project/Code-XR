@@ -1,42 +1,83 @@
 /*
- * Workbench styles. Colour tokens follow the Monaco preview that
- * was approved for the IDE (adr/assets/0001-ide-preview/): dark first, with a
- * light theme picked by the operating system preference.
+ * Workbench styles.
  *
- * Design tokens (epic: IDE visual polish). Every stylesheet of the renderer
- * takes its colours, type sizes, radii and shadows from the variables below;
- * test/designTokens.test.ts fails on a hex colour, a px font size or a px
- * radius written anywhere else. See docs/ide/visual-audit.md.
+ * Design tokens (epic #300, redesigned in epic #705). Every stylesheet of the
+ * renderer takes its colours, type sizes, radii, shadows and motion from the
+ * variables below; test/designTokens.test.ts fails on a hex colour, a px font
+ * size or a px radius written anywhere else. See docs/ide/visual-audit.md and
+ * docs/ide/redesign-night-11dic.md.
+ *
+ * #705 direction: a near-neutral graphite palette with few surface levels close
+ * together (the chrome darkest, the work area lightest, as in Zed, Cursor and
+ * Linear), 1px hairlines instead of boxes, one rationed accent, Inter for the
+ * interface, shadows only on floating layers, short and quiet motion.
+ *
+ * User preferences (wired by Settings) override these from <html>:
+ *   data-accent="blue|teal|green|amber|rose|graphite"   accent presets
+ *   data-density="compact|comfortable|spacious"          control and row heights
+ *   style="--ui-scale: 1.1"                               every --fs-* step
+ *   data-reduce-motion                                    every --dur-* is 0ms
  */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('./fonts/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('./fonts/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   color-scheme: dark light;
-  /* Surfaces, from the outermost frame inwards. */
-  --chrome: #10151c;
-  --panel: #141a22;
-  --editor: #0e1319;
-  --raised: #19212b;
-  --line: #232c37;
-  --line-strong: #314050;
-  --hover: #1b2430;
-  --active: #213041;
+  /* Surfaces, from the outermost frame inwards: the frame (activity bar, title
+     strips, status bar) is the darkest, the editor the lightest. */
+  --chrome: #0e0f11;
+  --panel: #131417;
+  --editor: #17181b;
+  --raised: #1c1d21;
+  /* Floating layers (menus, palette, toasts) and recessed wells (code blocks, tracks). */
+  --overlay: #1f2024;
+  --inset: #0b0c0d;
+  --line: #232428;
+  --line-strong: #2f3035;
+  --hover: #1f2024;
+  --active: #26272c;
   /* Text. O13: every text role clears 4.5:1 on every surface, --hover and --active
-     included, in both themes (test/designTokens.test.ts measures it). */
-  --fg: #d5dce5;
-  --muted: #8d99a7;
-  /* Roles. */
-  --accent: #2fb0ff;
-  /* Filled buttons and badges: white text needs a deeper blue than the accent (4.5:1). */
-  --button-bg: #0b6fab;
-  --button-hover: #0d7cbf;
+     included, in both themes (test/designTokens.test.ts measures it).
+     --fg-subtle is the third level: placeholders, disabled text, decorative hints only. */
+  --fg: #ececee;
+  --muted: #a0a1a8;
+  --fg-subtle: #6c6d75;
+  /* Roles. One accent, rationed: focus, the primary action, the active marker, selection. */
+  --accent: #6aa5ff;
+  /* Filled buttons and badges: white text needs a deeper fill than the accent (4.5:1). */
+  --button-bg: #2f6fe0;
+  --button-hover: #2a64cc;
   --on-accent: #ffffff;
-  --ok: #3fb950;
-  --crit: #f96962;
-  --warn: #d29922;
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
+  --focus: var(--accent);
+  --ok: #4cc38a;
+  --crit: #f2736b;
+  --warn: #dcab4a;
   --on-warn: #1b1300;
-  --symbol: #b384d8;
-  --status: #0b3a5c;
-  --status-fg: #e6f3fc;
-  --status-debug: #b0511a;
+  --symbol: #b392f0;
+  /* Status colours as quiet fills (badges, notices): 12-15% of the colour. */
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
+  --crit-soft: color-mix(in srgb, var(--crit) 14%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+  /* #705: the status bar is part of the frame, not a coloured band. */
+  --status: #0e0f11;
+  --status-fg: #a0a1a8;
+  --status-debug: #4a2309;
   /* Debugger marks, the same in both themes, as in VS Code. */
   --breakpoint: #e51400;
   --debug-frame: #ffcc00;
@@ -44,68 +85,128 @@
   --checker-light: #ffffff;
   --checker-dark: #dddddd;
 
-  /* Type: one family per role, one scale. 13px is the body size. */
-  --font-ui: system-ui, -apple-system, 'Segoe UI', Ubuntu, Cantarell, sans-serif;
-  --font-mono: ui-monospace, 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
-  --fs-2xs: 10px;
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 14px;
-  --fs-xl: 16px;
-  --fs-2xl: 22px;
-  --fs-3xl: 30px;
+  /* Type: Inter for the interface (bundled, SIL OFL 1.1, fonts/Inter-OFL.txt),
+     one scale, 13px body. --ui-scale (Settings) scales every step. */
+  --ui-scale: 1;
+  --font-ui: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Ubuntu, Cantarell, sans-serif;
+  --font-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', Menlo, Consolas, monospace;
+  --fs-2xs: calc(10px * var(--ui-scale));
+  --fs-xs: calc(11px * var(--ui-scale));
+  --fs-sm: calc(12px * var(--ui-scale));
+  --fs-md: calc(13px * var(--ui-scale));
+  --fs-lg: calc(14px * var(--ui-scale));
+  --fs-xl: calc(16px * var(--ui-scale));
+  --fs-2xl: calc(22px * var(--ui-scale));
+  --fs-3xl: calc(30px * var(--ui-scale));
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  /* Display sizes tighten their tracking a little, as Inter is drawn for it. */
+  --tracking-tight: -0.011em;
+  --tracking-display: -0.02em;
+  --tracking-caps: 0.04em;
 
-  /* Shape and depth. */
-  --radius-sm: 3px;
-  --radius: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  /* Shape and depth. Docked UI has no shadow; only floating layers do. */
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --radius-pill: 999px;
-  --shadow-sm: 0 2px 8px rgb(0 0 0 / 0.3);
-  --shadow-md: 0 6px 20px rgb(0 0 0 / 0.35);
-  --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.4);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-md: 0 1px 1px rgb(0 0 0 / 0.2), 0 8px 24px -6px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 2px 4px rgb(0 0 0 / 0.2), 0 18px 48px -10px rgb(0 0 0 / 0.6);
   /* CI12: what dims the workbench behind a modal layer (the guided tour). */
-  --scrim: rgb(2 5 8 / 0.74);
+  --scrim: rgb(0 0 0 / 0.6);
 
-  /* Controls: buttons, inputs and selects share one height. */
-  --control-h: 26px;
-  --control-h-sm: 22px;
+  /* Spacing: a 4px grid. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  /* Controls: buttons, inputs and selects share one height (Settings > density). */
+  --control-h: 28px;
+  --control-h-sm: 24px;
+  /* List rows (trees, chats, settings). */
+  --row-h: 26px;
   /* Every strip that heads a column (editor tabs, panel tabs, scene header, dock) is this tall. */
-  --header-h: 35px;
+  --header-h: 36px;
+
+  /* Motion: short and quiet. Colour/hover, then menus, then panels. No bounce. */
+  --dur-fast: 90ms;
+  --dur: 140ms;
+  --dur-slow: 220ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
   font-family: var(--font-ui);
   font-size: var(--fs-md);
+  font-feature-settings: 'cv11';
+  -webkit-font-smoothing: antialiased;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --chrome: #f3f5f8;
-    --panel: #f7f9fb;
+    --chrome: #f3f3f4;
+    --panel: #f8f8f9;
     --editor: #ffffff;
     --raised: #ffffff;
-    --line: #d8dfe7;
-    --line-strong: #b9c4d0;
-    --hover: #e6ecf2;
-    --active: #dbe6f1;
-    --fg: #1c2632;
-    --muted: #596677;
-    --accent: #0068ac;
-    --button-bg: #0073bd;
-    --button-hover: #0067a8;
+    --overlay: #ffffff;
+    --inset: #f4f4f5;
+    --line: #e6e6e9;
+    --line-strong: #d4d4d8;
+    --hover: #ededef;
+    --active: #e4e6eb;
+    --fg: #18181b;
+    --muted: #55565e;
+    --fg-subtle: #8a8a93;
+    --accent: #1b58c9;
+    --button-bg: #2563eb;
+    --button-hover: #1d4ed8;
     --on-accent: #ffffff;
-    --ok: #187432;
-    --crit: #c4202c;
-    --warn: #895c00;
+    --ok: #157046;
+    --crit: #c42b25;
+    --warn: #875a00;
     --on-warn: #ffffff;
     --symbol: #6f42c1;
-    --status: #0073bd;
-    --status-fg: #ffffff;
-    --shadow-sm: 0 2px 8px rgb(15 30 45 / 0.12);
-    --shadow-md: 0 6px 20px rgb(15 30 45 / 0.16);
-    --shadow-lg: 0 8px 24px rgb(15 30 45 / 0.18);
-    --scrim: rgb(15 30 45 / 0.5);
+    --status: #f3f3f4;
+    --status-fg: #55565e;
+    --status-debug: #f6dcc6;
+    --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.08);
+    --shadow-md: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px -6px rgb(16 24 40 / 0.14);
+    --shadow-lg: 0 2px 4px rgb(16 24 40 / 0.06), 0 18px 48px -10px rgb(16 24 40 / 0.22);
+    --scrim: rgb(16 24 40 / 0.35);
+    -webkit-font-smoothing: auto;
   }
+}
+
+/* #705 accent presets (Settings > Accent colour). The fills keep white text at 4.5:1,
+   the accent itself clears 4.5:1 on every surface of its theme. */
+:root[data-accent='teal'] { --accent: #3fc1c9; --button-bg: #0f7c84; --button-hover: #0b6c73; }
+:root[data-accent='green'] { --accent: #57c98a; --button-bg: #1a7f4b; --button-hover: #166d40; }
+:root[data-accent='amber'] { --accent: #e8b24f; --button-bg: #9a6400; --button-hover: #855600; }
+:root[data-accent='rose'] { --accent: #ff7d8f; --button-bg: #c4334f; --button-hover: #ad2b45; }
+:root[data-accent='graphite'] { --accent: #c8cad0; --button-bg: #4a4d55; --button-hover: #40434a; }
+@media (prefers-color-scheme: light) {
+  :root[data-accent='teal'] { --accent: #0b7178; --button-bg: #0e6e73; --button-hover: #0a5f63; }
+  :root[data-accent='green'] { --accent: #17703f; --button-bg: #17703f; --button-hover: #135f35; }
+  :root[data-accent='amber'] { --accent: #8a5800; --button-bg: #8a5800; --button-hover: #744a00; }
+  :root[data-accent='rose'] { --accent: #b42645; --button-bg: #b42645; --button-hover: #9c203c; }
+  :root[data-accent='graphite'] { --accent: #3f4249; --button-bg: #2f3237; --button-hover: #222428; }
+}
+
+/* #705 density (Settings > Density). Comfortable is the default above. */
+:root[data-density='compact'] { --control-h: 24px; --control-h-sm: 20px; --row-h: 22px; --header-h: 32px; }
+:root[data-density='spacious'] { --control-h: 32px; --control-h-sm: 26px; --row-h: 30px; --header-h: 40px; }
+
+/* #705 reduced motion: the user's setting or the OS preference stops every transition token. */
+:root[data-reduce-motion] { --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; }
 }
 
 * { box-sizing: border-box; }
@@ -158,40 +259,46 @@ body {
   grid-area: activity;
   display: flex;
   flex-direction: column;
+  padding-top: 4px;
   background: var(--chrome);
   border-right: 1px solid var(--line);
 }
 
 .activity-item {
-  width: 48px;
-  height: 48px;
+  position: relative;
+  width: 36px;
+  height: 36px;
+  margin: 2px 6px;
   display: grid;
   place-items: center;
   background: none;
   border: 0;
-  border-left: 2px solid transparent;
-  color: var(--muted);
+  border-radius: var(--radius-md);
+  color: var(--fg-subtle);
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
-.activity-item:hover { color: var(--fg); }
-.activity-item.is-active { color: var(--fg); border-left-color: var(--accent); }
+/* #705: icons sit quiet and brighten on hover; the active view is a raised tile with a short accent mark at the edge. */
+.activity-item:hover { color: var(--fg); background: var(--hover); }
+.activity-item.is-active { color: var(--fg); background: var(--active); }
+.activity-item.is-active::before { content: ''; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 2px; border-radius: var(--radius-pill); background: var(--accent); }
 .activity-item:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 .activity-item svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.6;
+  stroke-width: 1.5;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 /* #396: the Code-XR item is the extension's logo, filled with the item's colour like the stroked icons. */
 .activity-logo {
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   background: currentColor;
   -webkit-mask: var(--logo-url) center / contain no-repeat;
   mask: var(--logo-url) center / contain no-repeat;
@@ -206,12 +313,11 @@ body {
 }
 
 .side-bar-title {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 12px;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--fg);
+  margin: 10px 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -234,6 +340,7 @@ body {
   color: var(--muted);
   cursor: pointer;
 }
+.icon-button { transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .icon-button:hover { background: var(--hover); color: var(--fg); }
 .icon-button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .icon-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
@@ -372,25 +479,30 @@ body {
   border: 1px solid transparent;
   border-radius: var(--radius);
   font: inherit;
+  font-weight: var(--fw-medium);
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.primary-button { background: var(--button-bg); color: var(--on-accent); }
+.primary-button { background: var(--button-bg); color: var(--on-accent); box-shadow: var(--shadow-sm); }
 .primary-button:hover:not(:disabled) { background: var(--button-hover); }
 .tree, .tree ul { list-style: none; margin: 0; padding: 0; }
 .tree-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 22px;
+  height: calc(var(--row-h) - 2px);
+  margin: 0 6px;
   padding-right: 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
 }
 .tree-row:hover { background: var(--hover); }
-.tree-row[aria-selected='true'] { background: var(--hover); outline: 1px solid var(--accent); outline-offset: -1px; }
+.tree-row[aria-selected='true'] { background: var(--active); }
+.tree-row[aria-selected='true']:focus { background: var(--accent-soft); }
 .tree-row:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
 .tree-row.is-ignored { color: var(--muted); }
 /* #285: an entry cut to the explorer's clipboard, until it is pasted. */
@@ -406,7 +518,7 @@ body {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.tree-chevron { transition: transform 0.1s; }
+.tree-chevron { color: var(--muted); transition: transform var(--dur-fast) var(--ease-out); }
 .tree-row[aria-expanded='true'] > .tree-chevron { transform: rotate(90deg); }
 .tree-chevron-space { flex: none; width: 16px; }
 /* File and folder icons (#138): bundled SVGs, in the explorer and the tabs. */
@@ -464,8 +576,11 @@ body {
   color: var(--muted);
   cursor: pointer;
   user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.editor-tab[aria-selected='true'] { background: var(--editor); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
+.editor-tab:hover:not([aria-selected='true']) { background: var(--hover); color: var(--fg); }
+/* #705: the active tab joins the editor (same surface, no bottom border) and carries a thin accent top edge. */
+.editor-tab[aria-selected='true'] { background: var(--editor); color: var(--fg); box-shadow: inset 0 1px 0 var(--accent), 0 1px 0 var(--editor); }
 .editor-tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-dirty { width: 8px; height: 8px; border-radius: 50%; flex: none; }
@@ -580,10 +695,12 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0 10px;
-  font-size: var(--fs-sm);
+  padding: 0 8px;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
   background: var(--status);
   color: var(--status-fg);
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 720px) {
@@ -619,8 +736,8 @@ body {
 /* Side-bar views (#15): one pane per activity item. */
 .side-pane[hidden] { display: none; }
 .side-note { margin: 12px; }
-.secondary-button { border-color: var(--line-strong); background: transparent; color: var(--fg); }
-.secondary-button:hover:not(:disabled) { background: var(--hover); }
+.secondary-button { border-color: var(--line-strong); background: var(--raised); color: var(--fg); }
+.secondary-button:hover:not(:disabled) { background: var(--hover); border-color: var(--fg-subtle); }
 .primary-button:disabled, .secondary-button:disabled { opacity: 0.5; cursor: default; }
 .primary-button svg, .secondary-button svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 /* A destructive action reads as one until it is hovered. */
@@ -637,13 +754,19 @@ body {
   background: var(--editor);
   color: var(--fg);
   font: inherit;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .agents-input:not(textarea), .search-input, .settings-input, .settings-select, .af-select, .terminal-menu-input, .debug-config { height: var(--control-h); }
 .problems-origin, .output-channel { height: var(--control-h-sm); }
 .agents-input::placeholder, .search-input::placeholder, .settings-input::placeholder, .scm-message::placeholder, .af-input::placeholder { color: var(--muted); opacity: 1; }
 .agents-input:focus, .search-input:focus, .settings-input:focus, .settings-select:focus, .af-select:focus,
 .problems-origin:focus, .output-channel:focus, .terminal-menu-input:focus, .debug-config:focus, .debug-watch-input:focus,
-.viewer-find-input:focus, .pdf-page-input:focus, .scm-message:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; }
+.viewer-find-input:focus, .pdf-page-input:focus, .scm-message:focus {
+  /* #705: an accent border and a soft ring; the transparent outline still shows in forced-colours mode. */
+  border-color: var(--accent);
+  outline: 1px solid transparent;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
 input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 
 /* Python environment (#15) */
@@ -869,7 +992,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   font: inherit;
   cursor: pointer;
 }
-.status-item:hover { background: rgba(255, 255, 255, 0.15); }
+.status-item { transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.status-item:hover { background: var(--hover); color: var(--fg); }
 .status-item:focus-visible { outline: 1px solid var(--status-fg); outline-offset: -1px; }
 .status-item[hidden] { display: none; }
 /* #166: the active editor's items; they give way first when the bar is narrow. */

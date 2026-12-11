@@ -19,9 +19,9 @@ function cssFiles(dir: string): string[] {
     });
 }
 
-/** The token blocks: `:root { ... }`, also inside the light-theme media query. */
+/** The token blocks: `:root { ... }` and the preference overrides `:root[data-...] { ... }`, also inside the light-theme media query. */
 function withoutTokenBlocks(css: string): string {
-    return css.replace(/:root\s*\{[^}]*\}/g, (block) => '\n'.repeat(block.split('\n').length - 1));
+    return css.replace(/:root(\[[^\]]*\])*\s*\{[^}]*\}/g, (block) => '\n'.repeat(block.split('\n').length - 1));
 }
 
 function withoutComments(css: string): string {
