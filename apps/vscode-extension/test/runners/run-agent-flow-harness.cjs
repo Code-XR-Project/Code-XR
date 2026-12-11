@@ -342,6 +342,27 @@ async function runScenario(browser, port) {
     state = await stepTo(18, 900);
     assert.ok(state.scaffolds >= 1);
     await shot(page, '05-create-foundation');
+    // Every crane hangs the same cable geometry, and scaffolds put up again
+    // and again (seek back, play the writes) add nothing the city keeps until
+    // the session closes: one cable per scaffold stayed on the GPU before.
+    const cityResources = () => page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const city = runtime.__testing.getView().city.state;
+        const cables = new Set();
+        Object.values(city.scaffolds).forEach((scaffold) => {
+            scaffold.crane?.traverse((node) => { if (node.isLine) { cables.add(node.geometry); } });
+        });
+        return { tracked: city.disposables.length, cables: cables.size, cranes: Object.values(city.scaffolds).filter((scaffold) => scaffold.crane).length };
+    });
+    const cranesBefore = await cityResources();
+    assert.ok(cranesBefore.cranes >= 1 && cranesBefore.cables === 1, `one shared crane cable (${JSON.stringify(cranesBefore)})`);
+    await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        // Seeks only: settleView's fake clock would hold the hover poll off for the checks below.
+        [14, 15, 16, 17, 18, 14, 15, 16, 17, 18].forEach((index) => { runtime.seek(index); });
+    });
+    const cranesAfter = await cityResources();
+    assert.equal(cranesAfter.tracked, cranesBefore.tracked, 'scaffolds rebuilt by seeking leak no resources into the city');
 
     // Permission wait: the worker holds up an amber "!".
     state = await stepTo(19, 700);
