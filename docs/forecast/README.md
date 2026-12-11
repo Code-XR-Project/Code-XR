@@ -379,7 +379,13 @@ active knows any more, and the project's **truck factor**. The panel's
   (all shells are one instanced mesh).
 - **The truck-factor banner** behind the city: *Truck factor 2: If A.M. and
   J.D. left, 63% of files would have no active owner.* With truck factor 0 it
-  says how many files already have no active owner.
+  says how many files already have no active owner. The pinned file card
+  (Show in XR, the risk lens, the briefing) never covers it (#651): both go
+  through the shared label placer (`createLabelPlacer`, #611), the banner
+  first and fixed (priority 0, padded by a small reserved band because the
+  placer models labels as facing the viewer and the banner is a wide fixed
+  plane), the card second (priority 10), stepping to the nearest clear spot
+  when it would cover the banner from where you stand.
 - **Hover**: the owners with their share of the file's recent commits,
   whether each is an owner (significant) or a contributor, who is inactive,
   and *Orphaned*, *Only one active person knows this file* or *N active
@@ -492,7 +498,10 @@ and two findings in `get_file_risk`: *nobody active knows it* (weight 2) and
 - Harness: `node test/runners/run-forecast-harness.cjs` runs a Knowledge
   scenario (screenshots `09`–`13`): weather hidden, owner colours, banner,
   hover rows, panel, names toggle, author highlight, synthetic orphans
-  (ghost count), and back to the weather with the rain falling again.
+  (ghost count), and back to the weather with the rain falling again. The
+  #651 scenario then reveals every file from four cameras and asserts that
+  the card and the banner never intersect on screen (projected rectangles),
+  and pins one beside the banner (screenshot `14`).
 - Manual (2 minutes, after the steps below): in the panel press
   **Knowledge**. Expected: no clouds, buildings in a few strong colours, the
   truck-factor banner behind the city, owner initials in the caption. Hover a

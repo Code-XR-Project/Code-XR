@@ -45,6 +45,10 @@ test('#637 the risk lens asks for the forecast mode; menu arguments carry no opt
     assert.deepEqual(revealOptionsOf({ groupId: 0 }), {}, 'the editor tab menu passes a group id');
     assert.deepEqual(revealOptionsOf([{ fsPath: '/a' }]), {}, 'the explorer passes the selected URIs');
     assert.deepEqual(revealOptionsOf({ mode: 'other' }), {});
+    // #646: the briefing's cycle items and history events.
+    assert.deepEqual(revealOptionsOf({ mode: 'dependency-graph' }), { mode: 'dependency-graph' });
+    assert.deepEqual(revealOptionsOf({ mode: 'evolution' }), { mode: 'evolution' });
+    assert.deepEqual(revealOptionsOf({ mode: 'project-evolution' }), {}, 'the scene id is not an editor mode');
     assert.deepEqual(revealOptionsOf(undefined), {});
 
     const registry = getActiveServerRegistry();
