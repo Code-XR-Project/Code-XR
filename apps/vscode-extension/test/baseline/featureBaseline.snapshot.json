@@ -161,7 +161,11 @@
     "codeXR.problems.metrics.maxComplexity | integer | 10",
     "codeXR.problems.metrics.maxFunctionLines | integer | 50",
     "codeXR.problems.metrics.maxParameters | integer | 5",
-    "codeXR.problems.metrics.showInEditor | boolean | true"
+    "codeXR.problems.metrics.showInEditor | boolean | true",
+    "codeXR.voice.aiInterpretation | string | \"ask\"",
+    "codeXR.voice.enabled | boolean | true",
+    "codeXR.voice.engine | string | \"auto\"",
+    "codeXR.voice.language | string | \"auto\""
   ],
   "keybindings": [],
   "shippedFiles": [

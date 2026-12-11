@@ -13,17 +13,17 @@
  * runtime keeps its own behaviour (every preference on its default).
  */
 
-let current: Readonly<Record<string, unknown>> = {};
+let current: object = {};
 
-export function setScenePreferences(payload: Readonly<Record<string, unknown>>): void {
+export function setScenePreferences(payload: object): void {
     current = payload;
 }
 
-export function getScenePreferences(): Readonly<Record<string, unknown>> {
+export function getScenePreferences(): object {
     return current;
 }
 
 /** The payload as JSON that is safe inside a `<script>` element (no `<`, so no `</script>`). */
-export function scenePreferencesJson(payload: Readonly<Record<string, unknown>> = current): string {
+export function scenePreferencesJson(payload: object = current): string {
     return JSON.stringify(payload).replace(/</g, '\\u003c');
 }
