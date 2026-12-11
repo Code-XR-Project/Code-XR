@@ -2,7 +2,10 @@
 import { startupMark, startupMarkFrame } from './startup/startupMarks.ts';
 // CI13 (#405): first, so every module below and everything drawn is in the window's display language.
 import './locale.ts';
+// #712: the cached appearance (accent, density, size, motion, font) on <html> before anything is drawn.
+import './preferences/early.ts';
 import { renderWorkbench } from './workbench.ts';
+import { applyPreferences } from './preferences/applyPreferences.ts';
 import { isSchemeId } from './editor/customEditorRegistry.ts';
 import { createExplorer } from './explorer.ts';
 import { createChatFootprintFeed } from './chatFootprintFeed.ts';
@@ -761,6 +764,8 @@ api.git.onDidChange(() => editors?.gitChanged());
 let settingsReport: SettingsReport | null = null;
 function applySettings(report: SettingsReport): void {
     settingsReport = report;
+    // #712/#713: appearance on <html>, the chat's text size, send key, tool cards, default agent and sound.
+    applyPreferences(report.effective);
     workbenchContextChanged();
     settingsEditor.show(report);
     editors?.applySettings(report.effective);

@@ -23,9 +23,16 @@
   var BROWSER_FAILED_KEY = 'codexr:voice:browser-failed';
   var NO_SERVICE_ERRORS = { network: true, 'service-not-allowed': true };
   var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
+  // #714: the host's defaults (codeXR.voice.* in VS Code, Settings > Voice in
+  // the Code-XR IDE), written into the scene by the core as JSON. Missing or
+  // malformed values are the defaults, so a page without it behaves as before.
+  var SCENE_PREFERENCES_ID = 'codexr-scene-preferences';
 
   var voice = {
     mounted: false,
+    disabledByHost: false,
+    // #714: the recognizer picked in this page (setEngine), over the host's default.
+    engineChoice: null,
     lang: 'en',
     consented: false,
     pendingStart: false,
@@ -55,7 +62,27 @@
     try { root.localStorage?.setItem(key, value); } catch (error) { /* private mode: keep it in memory */ }
   }
 
+  /** #714: { enabled, language, engine, aiInterpretation } from the scene's preferences element. */
+  function hostPreferences() {
+    var parsed = null;
+    try {
+      var node = root.document?.getElementById?.(SCENE_PREFERENCES_ID);
+      var text = node ? String(node.textContent || '').trim() : '';
+      parsed = text ? JSON.parse(text) : null;
+    } catch (error) { parsed = null; }
+    var prefs = parsed && typeof parsed.voice === 'object' && parsed.voice ? parsed.voice : {};
+    return {
+      enabled: prefs.enabled !== false,
+      language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto',
+      engine: prefs.engine === 'browser' || prefs.engine === 'local' ? prefs.engine : 'auto',
+      aiInterpretation: prefs.aiInterpretation === 'off' ? 'off' : 'ask'
+    };
+  }
+
   function initialLanguage() {
+    // #714: a language the host chose wins; 'auto' keeps the scene's last choice.
+    var chosen = hostPreferences().language;
+    if (chosen !== 'auto') { return chosen; }
     var stored = readStorage(LANG_KEY);
     if (stored === 'en' || stored === 'es') { return stored; }
     return /^es\b/i.test(String(root.navigator?.language || '')) ? 'es' : 'en';
@@ -176,7 +203,11 @@
 
   // ---- AI interpretation (#682) ---------------------------------------------
 
-  function aiConsent() { return readStorage(AI_CONSENT_KEY); }
+  function aiConsent() {
+    // #714: the host turned AI interpretation off: never asked, never sent.
+    if (hostPreferences().aiInterpretation === 'off') { return 'revoked'; }
+    return readStorage(AI_CONSENT_KEY);
+  }
 
   /** The host transport: a test or embedder hook first, else the collaboration room to the analysis server. */
   function aiTransport() {
@@ -295,6 +326,7 @@
 
   /** "turn on / off AI interpretation": 'granted', 'revoked' or 'asking' (the card is shown). */
   function setAiInterpretation(enabled) {
+    if (enabled && hostPreferences().aiInterpretation === 'off') { return 'revoked'; }
     if (!enabled) {
       writeStorage(AI_CONSENT_KEY, 'revoked');
       return 'revoked';
@@ -454,7 +486,9 @@
   // ---- Recognizer choice and the local engine (#687) ---------------------------
 
   function wantsLocal() {
-    var preference = readStorage(ENGINE_KEY);
+    // #714: this page's choice, else the host's default, else the last choice stored by a scene.
+    var hostEngine = hostPreferences().engine;
+    var preference = voice.engineChoice || (hostEngine !== 'auto' ? hostEngine : null) || readStorage(ENGINE_KEY);
     if (preference === 'local') { return true; }
     if (preference === 'browser') { return false; }
     // The Code-XR IDE's webviews have no working recognizer (WebView2 has no service behind it).
@@ -529,7 +563,10 @@
 
   /** 'auto' | 'browser' | 'local': which recognizer to use; returns the one now in use. */
   function setEngine(name) {
-    if (name === 'auto' || name === 'browser' || name === 'local') { writeStorage(ENGINE_KEY, name); }
+    if (name === 'auto' || name === 'browser' || name === 'local') {
+      writeStorage(ENGINE_KEY, name);
+      voice.engineChoice = name;
+    }
     return useEngine();
   }
 
@@ -538,6 +575,8 @@
   function mount() {
     var doc = root.document;
     if (voice.mounted || !doc?.body) { return false; }
+    // #714: voice commands turned off by the host: no microphone button, no command box, no keys.
+    if (!hostPreferences().enabled) { voice.disabledByHost = true; return false; }
     voice.mounted = true;
     voice.lang = initialLanguage();
     voice.consented = readStorage(CONSENT_KEY) === 'granted';
@@ -621,9 +660,12 @@
     hideHelp: function () { voice.hud?.hideHelp(); },
     setLang: setLang,
     mount: mount,
+    /** #714: the host's voice defaults as this page reads them. */
+    hostPreferences: hostPreferences,
     getState: function () {
       return {
         mounted: voice.mounted,
+        disabledByHost: voice.disabledByHost,
         supported: !!voice.listener?.supported,
         engine: voice.listener && voice.listener === voice.localListener ? 'local' : 'browser',
         transcribing: !!voice.listener?.isBusy?.(),

@@ -1,6 +1,7 @@
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { AgentView, ProjectSessions, SessionStatus, SessionSummary } from '../../shared/agentSession.ts';
 import { searchProjects } from './chatSearch.ts';
+import { preferredAgentRef } from '../../shared/workbenchPreferences.ts';
 
 /**
  * Pure helpers of the sessions sidebar (AF7, #272): filtering chats by a
@@ -212,10 +213,15 @@ export function focusAfterRender(previous: { readonly key: string; readonly inde
     return keys[Math.min(Math.max(0, previous.index), keys.length - 1)] ?? null;
 }
 
-/** The agent a new chat uses by default: the last one used if still usable, else the first usable one. */
-export function defaultAgent(agents: readonly AgentView[], lastUsed: string | null): AgentView | null {
+/**
+ * The agent a new chat uses by default: the one the agents.defaultAgent
+ * setting names (#713) if it is usable, else the last one used if still
+ * usable, else the first usable one.
+ */
+export function defaultAgent(agents: readonly AgentView[], lastUsed: string | null, preferred = ''): AgentView | null {
     const usable = agents.filter((agent) => agent.kind === 'acp' && agent.availability !== 'missing');
-    return usable.find((agent) => agent.ref === lastUsed) ?? usable.find((agent) => agent.kind === 'acp') ?? usable[0] ?? null;
+    const named = preferredAgentRef(preferred, usable);
+    return usable.find((agent) => agent.ref === named) ?? usable.find((agent) => agent.ref === lastUsed) ?? usable.find((agent) => agent.kind === 'acp') ?? usable[0] ?? null;
 }
 
 /** A short description of an agent's state for the agents list. */

@@ -10,6 +10,12 @@
  */
 
 import { LOCALE_SETTING, LOCALE_SETTING_VALUES } from './i18n/i18n.ts';
+import { SCENE_PREFERENCES, type ScenePreferenceDefinition } from '@codexr/user-preferences/scenePreferences.js';
+import {
+    ACCENT_COLOR_SETTING, ACCENT_COLORS, AGENT_SOUND_SETTING, CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONT_SIZE_SETTING,
+    CHAT_SEND_KEY_SETTING, CHAT_SEND_KEYS, CHAT_TOOL_CALLS, CHAT_TOOL_CALLS_SETTING, DEFAULT_AGENT_SETTING, DENSITIES, DENSITY_SETTING,
+    INTERFACE_FONT_SETTING, INTERFACE_SIZE_SETTING, INTERFACE_SIZES, REDUCE_MOTION_SETTING, REDUCE_MOTION_VALUES, SOUND_ONLY_UNFOCUSED_SETTING,
+} from './workbenchPreferences.ts';
 
 export type SettingScope = 'user' | 'folder';
 
@@ -132,7 +138,32 @@ export const SETTINGS: readonly SettingDefinition[] = [
     // #257: a colour theme contributed by an installed extension; empty uses Color Theme above.
     { key: 'workbench.colorThemeExtension', category: 'Workbench', title: 'Extension Color Theme', description: 'A colour theme from an installed extension (pick it with Preferences: Color Theme). Empty uses the Color Theme setting.', type: 'string', maxLength: 300, default: '', userOnly: true },
     { key: 'terminal.integrated.fontSize', category: 'Terminal', title: 'Font Size', description: 'The terminal font size, in pixels.', type: 'number', min: 6, max: 72, integer: true, default: 13 },
+    // #712: appearance, applied at once through the #705 tokens (html data-accent, data-density, --ui-scale, data-reduce-motion, --font-ui).
+    { key: ACCENT_COLOR_SETTING, category: 'Appearance', title: 'Accent Color', description: 'The colour of the focus ring, the primary buttons, selections and links. Applies to every window.', type: 'enum', options: ACCENT_COLORS, optionLabels: ['Blue', 'Teal', 'Green', 'Amber', 'Rose', 'Graphite'], default: 'blue', userOnly: true },
+    { key: DENSITY_SETTING, category: 'Appearance', title: 'Density', description: 'How tall rows and controls are: compact fits more on screen, spacious gives every row more room.', type: 'enum', options: DENSITIES, optionLabels: ['Compact', 'Comfortable', 'Spacious'], default: 'comfortable', userOnly: true },
+    { key: INTERFACE_SIZE_SETTING, category: 'Appearance', title: 'Interface Size', description: 'The size of the text of menus, views and panels, as a percentage. The editor and the terminal keep their own font sizes.', type: 'enum', options: INTERFACE_SIZES, optionLabels: ['90 %', '100 %', '110 %', '125 %'], default: '100', userOnly: true },
+    { key: REDUCE_MOTION_SETTING, category: 'Appearance', title: 'Reduce Motion', description: 'Turn off the workbench\'s transitions and animations. Follow the OS uses the operating system\'s reduce-motion preference.', type: 'enum', options: REDUCE_MOTION_VALUES, optionLabels: ['Follow the OS', 'On', 'Off'], default: 'auto', userOnly: true },
+    { key: INTERFACE_FONT_SETTING, category: 'Appearance', title: 'Interface Font', description: 'The fonts of menus, views and panels, as a CSS font-family list (for example "IBM Plex Sans", sans-serif). Empty uses Inter. The editor keeps Editor: Font Family.', type: 'string', maxLength: 300, default: '', userOnly: true },
+    // #713: the chat.
+    { key: CHAT_FONT_SIZE_SETTING, category: 'Chat', title: 'Font Size', description: 'The size of the messages in a chat and of the message box, in pixels (scaled with Interface Size).', type: 'number', min: CHAT_FONT_SIZE_MIN, max: CHAT_FONT_SIZE_MAX, integer: true, default: CHAT_FONT_SIZE_DEFAULT, userOnly: true },
+    { key: CHAT_SEND_KEY_SETTING, category: 'Chat', title: 'Send Messages With', description: 'Which key sends a message. With Enter, Shift+Enter starts a new line; with Ctrl+Enter (Cmd+Enter on macOS), Enter starts a new line. Ctrl+Enter sends in both.', type: 'enum', options: CHAT_SEND_KEYS, optionLabels: ['Enter', 'Ctrl+Enter (Cmd+Enter on macOS)'], default: 'enter', userOnly: true },
+    { key: CHAT_TOOL_CALLS_SETTING, category: 'Chat', title: 'Tool Calls', description: 'Whether the cards of the tools an agent used (reads, edits, commands) start open. Auto opens edits, commands and failures, the ones you review, and folds the rest. Applies to cards drawn after the change.', type: 'enum', options: CHAT_TOOL_CALLS, optionLabels: ['Auto (edits, commands and failures open)', 'Collapsed', 'Expanded'], default: 'auto', userOnly: true },
+    // #713: the agent a new chat starts with.
+    { key: DEFAULT_AGENT_SETTING, category: 'Agents', title: 'Default Agent', description: 'The agent New chat starts, by name (Claude Code) or id (acp:claude-code). Empty uses the agent you used last, else the first one installed. An agent that is not installed is skipped.', type: 'string', maxLength: 200, default: '', userOnly: true },
+    // #713: a sound when an agent finishes or waits for you.
+    { key: AGENT_SOUND_SETTING, category: 'Notifications', title: 'Sound When An Agent Finishes', description: 'Play a short, quiet chime when an agent finishes, fails or needs your approval.', type: 'boolean', default: false, userOnly: true },
+    { key: SOUND_ONLY_UNFOCUSED_SETTING, category: 'Notifications', title: 'Only When The Window Is In The Background', description: 'Play the agent sound only while the IDE window does not have the focus.', type: 'boolean', default: true, userOnly: true },
+    // #714: the XR scene's voice defaults, shared with the VS Code extension (codeXR.voice.*) through packages/user-preferences.
+    ...SCENE_PREFERENCES.map(sceneSetting),
 ] as const;
+
+/** #714: a shared scene preference as an IDE setting of the same key (user only: they are the person's, in every folder). */
+function sceneSetting(definition: ScenePreferenceDefinition): SettingDefinition {
+    const base = { key: definition.key, category: definition.category, title: definition.title, description: definition.description, userOnly: true } as const;
+    return definition.type === 'boolean'
+        ? { ...base, type: 'boolean', default: definition.default }
+        : { ...base, type: 'enum', options: definition.options, optionLabels: definition.optionLabels, default: definition.default };
+}
 
 const BY_KEY: ReadonlyMap<string, SettingDefinition> = new Map(SETTINGS.map((setting) => [setting.key, setting]));
 
