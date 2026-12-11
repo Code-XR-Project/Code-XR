@@ -7,7 +7,8 @@
   // pose onto the rig. Off by default: the controller's Director button or
   // the C key turn it on. Any camera input of the viewer's own (a drag, the
   // wheel, a movement key, anything that moved the rig) hands the camera
-  // back at once, and it is never on inside an immersive session. Reduced
+  // back at once, and it is never on inside an immersive session (entering
+  // one puts the rig back where the Director found it). Reduced
   // motion cuts instead of flying. Nothing here allocates per frame.
   // The mover itself (reading the camera, the eased arc, the soft follow,
   // writing the pose into look-controls, telling its writes from the
@@ -43,8 +44,11 @@
     noticeUntil: 0,
     listening: false,
     // #679: the world pose the camera had when the Director took it, and how
-    // the last turn-off went home ('flying', 'cut', 'kept' or a refusal).
+    // the last turn-off went home ('flying', 'cut', 'kept', 'immersive' or a
+    // refusal). homeRig is the rig's own pose at that moment: entering a
+    // headset session puts the rig back there at once (#707).
     home: null,
+    homeRig: null,
     homing: ''
   };
 
@@ -170,6 +174,7 @@
     if (want) {
       // #679: remember where the viewer was, to take them back there.
       director.home = root.CodeXRCommonRuntime?.readCameraPose?.() || null;
+      director.homeRig = root.CodeXRCommonRuntime?.readRigPose?.() || null;
       director.homing = '';
       resetDirectorShots();
     } else {
@@ -191,12 +196,21 @@
    * closed), the camera flies back to where it was when the Director took
    * it: the desktop rig cannot fly, so a Director shot high above the city
    * used to leave the viewer stranded up there. Taken by hand (a drag, the
-   * wheel, a movement key) it stays where the viewer grabbed it; immersive
-   * never moves it. Reduced motion cuts.
+   * wheel, a movement key) it stays where the viewer grabbed it. Entering
+   * a headset session puts the rig back at once where it stood before the
+   * Director took it (#707): the last shot can hang over, or sit inside, the
+   * table, and the immersive rig keeps whatever pose the session starts from
+   * as the one to restore on exit. Reduced motion cuts.
    */
   function returnDirectorHome() {
     var home = director.home;
+    var homeRig = director.homeRig;
     director.home = null;
+    director.homeRig = null;
+    if (director.reason === 'immersive' && homeRig) {
+      director.homing = root.CodeXRCommonRuntime?.restoreRigPose?.(homeRig) ? 'immersive' : 'kept';
+      return;
+    }
     if (!home || (director.reason !== 'user' && director.reason !== 'closed')) {
       director.homing = home ? 'kept' : '';
       return;

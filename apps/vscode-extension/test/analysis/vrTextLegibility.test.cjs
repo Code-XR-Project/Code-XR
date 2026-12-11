@@ -73,9 +73,10 @@ test('VR caption: at most two parts of two lines each, and the plane holds them'
         toast: { ok: true, message: long, heard: 'open the very long file' },
     }, font);
     const parts = built.value.split('\n');
-    assert.equal(parts.length, 2, 'the last two parts only');
+    assert.equal(parts.length, 2, 'two parts only: the latest one and the notice');
     assert.ok(built.lines <= 4, `at most four wrapped lines, got ${built.lines}`);
-    assert.ok(parts[1].endsWith('\u2026'), 'a part too long for two lines is cut with an ellipsis');
+    assert.ok(parts[0].endsWith('\u2026'), 'a part too long for two lines is cut with an ellipsis');
+    assert.equal(parts[1], 'Voice uses the browser speech service. Press again to enable.', 'the notice is always kept, last (#707 N10)');
     // a-text width 0.8 m at wrap-count 40 in the Code-XR font: line pitch 0.8 / (40.5 * 24) * 44 m.
     const linePitch = 0.8 / (40.5 * 24) * 44;
     assert.ok(built.height >= built.lines * linePitch, `plane ${built.height} m holds ${built.lines} lines`);

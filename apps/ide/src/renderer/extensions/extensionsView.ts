@@ -67,7 +67,13 @@ export function createExtensionsView(container: HTMLElement, api: ExtensionsApi,
     const more = el('button', { className: 'secondary-button extensions-more', text: 'Show more', attrs: { type: 'button', hidden: '' } });
     const popular = el('button', { className: 'secondary-button extensions-more', text: t('extensions.browsePopular'), attrs: { type: 'button', 'data-testid': 'extensions-popular' } });
     const resultsSection = el('section', { className: 'extensions-section' }, [resultsTitle, resultsNote, resultsList, more]);
-    const installedNote = el('p', { className: 'muted side-note', text: t('extensions.noneInstalled') });
+    // #720: none installed is the shared empty state, with Browse popular extensions as its action.
+    const installedEmptyActions = el('div', { className: 'ui-empty-actions' });
+    const installedNote = el('div', { className: 'ui-empty extensions-empty', attrs: { 'data-testid': 'extensions-empty' } }, [
+        el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(ICONS.puzzle)]),
+        el('p', { className: 'ui-empty-text', text: t('extensions.noneInstalled') }),
+        installedEmptyActions,
+    ]);
     const installedSection = el('section', { className: 'extensions-section' }, [installedTitle, installedNote, installedList, popular]);
 
     container.append(
@@ -234,6 +240,11 @@ export function createExtensionsView(container: HTMLElement, api: ExtensionsApi,
         const shownInstalled = installed.filter((extension) => matchesInstalled(extension, filter));
         installedList.replaceChildren(...shownInstalled.map(installedRow));
         installedNote.hidden = installed.length > 0;
+        if (installed.length === 0 && popular.parentElement !== installedEmptyActions) {
+            installedEmptyActions.append(popular);
+        } else if (installed.length > 0 && popular.parentElement !== installedSection) {
+            installedSection.append(popular);
+        }
         installedTitle.textContent = filter ? `Installed (${shownInstalled.length})` : `Installed (${installed.length})`;
         resultsList.replaceChildren(...results.map(galleryRow));
         more.hidden = results.length >= total || results.length === 0;
