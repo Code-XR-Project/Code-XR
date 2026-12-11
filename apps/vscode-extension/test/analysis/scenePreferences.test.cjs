@@ -1,6 +1,6 @@
 /**
  * #714: the XR scene and voice defaults the host writes into every scene
- * (core/analysis/scene-assets/scenePreferences.ts, the SCENE_PREFERENCES
+ * (core/charts/scenePreferences.ts, the SCENE_PREFERENCES
  * placeholder of xr-visualization.html) and what the voice runtime makes of
  * them. The keys, defaults and validation come from packages/user-preferences.
  */
@@ -12,7 +12,7 @@ const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
-const holder = require(path.join(projectRoot, 'out', 'core', 'analysis', 'scene-assets', 'scenePreferences.js'));
+const holder = require(path.join(projectRoot, 'out', 'core', 'charts', 'scenePreferences.js'));
 const shared = require(path.join(projectRoot, '..', '..', 'packages', 'user-preferences', 'src', 'scenePreferences.js'));
 const source = readAssembledRuntime('voice', 'codexrVoiceRuntime.js');
 

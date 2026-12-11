@@ -7,7 +7,7 @@ import {
 } from '../../chartPresentation';
 import { getLogger } from '../../../../platform/logging/sink';
 import type { CoreContext } from '../../../host/hostPaths';
-import { scenePreferencesJson } from '../../../analysis/scene-assets/scenePreferences';
+import { scenePreferencesJson } from '../../scenePreferences';
 
 const logger = getLogger('CREATE_STRUCTURE');
 
