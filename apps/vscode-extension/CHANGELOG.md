@@ -4,6 +4,7 @@
 
 #### Added
 
+- **Add MCP Server from Catalog…** (Command Palette, #709): pick a well-known MCP server (GitHub, Playwright, Context7, Postgres, Notion and a dozen more, grouped by category, each saying what it needs) and Code-XR puts its entry into your VS Code MCP configuration (`mcp.json`) for you to review and save. Secrets are declared as VS Code inputs, so VS Code asks for them when the server starts and keeps them in its secret storage; Code-XR never sees or writes them. Nothing is saved for you. On a VS Code without MCP, or when your `mcp.json` has comments, the entry opens in a new untitled document with a short explanation instead. The catalogue is shared with the Code-XR IDE (`packages/mcp-config`).
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
   - Right-click a Claude Code session of the workspace: **Continue on claude.ai** (Remote Control, after you confirm) or **Continue in the terminal**.

@@ -1,3 +1,5 @@
+// Plain JavaScript with its types declared in catalog.d.ts, so the VS Code extension's
+// compiler (CommonJS, rootDir src) and the Code-XR IDE's (Vite) both consume it without a build step.
 /**
  * A curated catalogue of well-known Model Context Protocol servers (#709),
  * shared by the Code-XR IDE and the VS Code extension. Each entry is what a
@@ -10,64 +12,13 @@
  * Package names and URLs were checked against each project's README
  * (December 2026); an entry is never invented.
  */
+export const MCP_CATALOG_CATEGORIES = Object.freeze(['code', 'browser', 'data', 'docs', 'productivity', 'search', 'reasoning', 'design']);
 
-export type LocalizedText = Readonly<{ en: string; es: string }>;
-
-export const MCP_CATALOG_CATEGORIES = ['code', 'browser', 'data', 'docs', 'productivity', 'search', 'reasoning', 'design'] as const;
-export type McpCatalogCategory = (typeof MCP_CATALOG_CATEGORIES)[number];
-
-/** What the person needs on their computer for the command to work. */
-export type McpRuntime = 'node' | 'python' | 'app' | 'none';
-
-export interface McpCatalogInput {
-    /**
-     * `env`: an environment variable of a local server (its `key` is the
-     * variable's name). `arg`: a value substituted for `${key}` in the
-     * arguments. `token`: the bearer token of a remote server.
-     */
-    readonly kind: 'env' | 'arg' | 'token';
-    readonly key: string;
-    readonly label: LocalizedText;
-    /** Kept in the OS secret store, typed in a masked field, never shown again. */
-    readonly secret: boolean;
-    readonly required: boolean;
-    /** `path` fields get a folder hint; `url` fields are checked as URLs. */
-    readonly valueType: 'text' | 'path' | 'url';
-    /** An example value, shown as the field's placeholder. */
-    readonly example?: string;
-    readonly hint?: LocalizedText;
-}
-
-export interface McpCatalogEntry {
-    /** Stable, lowercase, `[a-z0-9-]`. */
-    readonly id: string;
-    readonly name: string;
-    /** Who maintains it. */
-    readonly publisher: string;
-    /** True when the publisher is the vendor of the product it connects to (or the MCP project itself). */
-    readonly official: boolean;
-    readonly description: LocalizedText;
-    readonly category: McpCatalogCategory;
-    /** Two letters for the tile: the catalogue shows no logos and fetches no images. */
-    readonly monogram: string;
-    readonly transport: 'stdio' | 'http';
-    /** stdio: the executable and its arguments, with `${key}` for each `arg` input. */
-    readonly command?: string;
-    readonly args?: readonly string[];
-    /** http: the Streamable HTTP endpoint. */
-    readonly url?: string;
-    readonly runtime: McpRuntime;
-    readonly inputs: readonly McpCatalogInput[];
-    readonly docsUrl: string;
-    /** A note worth reading before adding it (sign-in needed elsewhere, archived upstream...). */
-    readonly note?: LocalizedText;
-}
-
-const text = (en: string, es: string): LocalizedText => ({ en, es });
+const text = (en, es) => ({ en, es });
 
 const MCP_SERVERS_REPO = 'https://github.com/modelcontextprotocol/servers/tree/main/src';
 
-export const MCP_CATALOG: readonly McpCatalogEntry[] = [
+export const MCP_CATALOG = Object.freeze([
     {
         id: 'github',
         name: 'GitHub',
@@ -80,10 +31,10 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         url: 'https://api.githubcopilot.com/mcp/',
         runtime: 'none',
         inputs: [{
-            kind: 'token', key: 'token', secret: true, required: true, valueType: 'text', example: 'github_pat_...',
-            label: text('Personal access token', 'Token de acceso personal'),
-            hint: text('A fine-grained token from github.com/settings/tokens, with the repositories and scopes the tools need.', 'Un token detallado de github.com/settings/tokens, con los repositorios y permisos que necesiten las herramientas.'),
-        }],
+                kind: 'token', key: 'token', secret: true, required: true, valueType: 'text', example: 'github_pat_...',
+                label: text('Personal access token', 'Token de acceso personal'),
+                hint: text('A fine-grained token from github.com/settings/tokens, with the repositories and scopes the tools need.', 'Un token detallado de github.com/settings/tokens, con los repositorios y permisos que necesiten las herramientas.'),
+            }],
         docsUrl: 'https://github.com/github/github-mcp-server',
     },
     {
@@ -99,10 +50,10 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         args: ['-y', '@modelcontextprotocol/server-filesystem', '${folder}'],
         runtime: 'node',
         inputs: [{
-            kind: 'arg', key: 'folder', secret: false, required: true, valueType: 'path', example: '/home/me/projects',
-            label: text('Allowed folder', 'Carpeta permitida'),
-            hint: text('The server can only touch files under this folder.', 'El servidor solo puede tocar archivos dentro de esta carpeta.'),
-        }],
+                kind: 'arg', key: 'folder', secret: false, required: true, valueType: 'path', example: '/home/me/projects',
+                label: text('Allowed folder', 'Carpeta permitida'),
+                hint: text('The server can only touch files under this folder.', 'El servidor solo puede tocar archivos dentro de esta carpeta.'),
+            }],
         docsUrl: `${MCP_SERVERS_REPO}/filesystem`,
     },
     {
@@ -118,9 +69,9 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         args: ['mcp-server-git', '--repository', '${repository}'],
         runtime: 'python',
         inputs: [{
-            kind: 'arg', key: 'repository', secret: false, required: true, valueType: 'path', example: '/home/me/projects/app',
-            label: text('Repository folder', 'Carpeta del repositorio'),
-        }],
+                kind: 'arg', key: 'repository', secret: false, required: true, valueType: 'path', example: '/home/me/projects/app',
+                label: text('Repository folder', 'Carpeta del repositorio'),
+            }],
         docsUrl: `${MCP_SERVERS_REPO}/git`,
     },
     {
@@ -242,10 +193,10 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         args: ['postgres-mcp', '--access-mode=restricted'],
         runtime: 'python',
         inputs: [{
-            kind: 'env', key: 'DATABASE_URI', secret: true, required: true, valueType: 'url', example: 'postgresql://user:password@localhost:5432/db',
-            label: text('Connection string', 'Cadena de conexión'),
-            hint: text('Restricted mode: read-only transactions. Change the argument to --access-mode=unrestricted for writes.', 'Modo restringido: transacciones de solo lectura. Cambia el argumento a --access-mode=unrestricted para escribir.'),
-        }],
+                kind: 'env', key: 'DATABASE_URI', secret: true, required: true, valueType: 'url', example: 'postgresql://user:password@localhost:5432/db',
+                label: text('Connection string', 'Cadena de conexión'),
+                hint: text('Restricted mode: read-only transactions. Change the argument to --access-mode=unrestricted for writes.', 'Modo restringido: transacciones de solo lectura. Cambia el argumento a --access-mode=unrestricted para escribir.'),
+            }],
         docsUrl: 'https://github.com/crystaldba/postgres-mcp',
     },
     {
@@ -261,9 +212,9 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         args: ['mcp-server-sqlite', '--db-path', '${database}'],
         runtime: 'python',
         inputs: [{
-            kind: 'arg', key: 'database', secret: false, required: true, valueType: 'path', example: '/home/me/data/app.db',
-            label: text('Database file', 'Archivo de base de datos'),
-        }],
+                kind: 'arg', key: 'database', secret: false, required: true, valueType: 'path', example: '/home/me/data/app.db',
+                label: text('Database file', 'Archivo de base de datos'),
+            }],
         docsUrl: 'https://github.com/modelcontextprotocol/servers-archived/tree/main/src/sqlite',
         note: text('A reference server, archived upstream: it still works but gets no updates.', 'Un servidor de referencia archivado: funciona, pero ya no recibe actualizaciones.'),
     },
@@ -280,14 +231,14 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         args: ['@sentry/mcp-server@latest'],
         runtime: 'node',
         inputs: [{
-            kind: 'env', key: 'SENTRY_ACCESS_TOKEN', secret: true, required: true, valueType: 'text', example: 'sntryu_...',
-            label: text('User auth token', 'Token de usuario'),
-            hint: text('From Sentry, User settings, Auth tokens.', 'En Sentry, ajustes de usuario, Auth tokens.'),
-        }, {
-            kind: 'env', key: 'SENTRY_HOST', secret: false, required: false, valueType: 'text', example: 'sentry.example.com',
-            label: text('Self-hosted host', 'Host propio'),
-            hint: text('Only for a self-hosted Sentry; leave empty for sentry.io.', 'Solo para un Sentry propio; déjalo vacío para sentry.io.'),
-        }],
+                kind: 'env', key: 'SENTRY_ACCESS_TOKEN', secret: true, required: true, valueType: 'text', example: 'sntryu_...',
+                label: text('User auth token', 'Token de usuario'),
+                hint: text('From Sentry, User settings, Auth tokens.', 'En Sentry, ajustes de usuario, Auth tokens.'),
+            }, {
+                kind: 'env', key: 'SENTRY_HOST', secret: false, required: false, valueType: 'text', example: 'sentry.example.com',
+                label: text('Self-hosted host', 'Host propio'),
+                hint: text('Only for a self-hosted Sentry; leave empty for sentry.io.', 'Solo para un Sentry propio; déjalo vacío para sentry.io.'),
+            }],
         docsUrl: 'https://github.com/getsentry/sentry-mcp',
     },
     {
@@ -302,10 +253,10 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         url: 'https://mcp.linear.app/mcp',
         runtime: 'none',
         inputs: [{
-            kind: 'token', key: 'token', secret: true, required: true, valueType: 'text', example: 'lin_api_...',
-            label: text('API key', 'Clave de API'),
-            hint: text('From Linear, Settings, Security and access, Personal API keys. A key with only Read permission keeps it read-only.', 'En Linear, Settings, Security and access, Personal API keys. Una clave solo de lectura lo deja en solo lectura.'),
-        }],
+                kind: 'token', key: 'token', secret: true, required: true, valueType: 'text', example: 'lin_api_...',
+                label: text('API key', 'Clave de API'),
+                hint: text('From Linear, Settings, Security and access, Personal API keys. A key with only Read permission keeps it read-only.', 'En Linear, Settings, Security and access, Personal API keys. Una clave solo de lectura lo deja en solo lectura.'),
+            }],
         docsUrl: 'https://linear.app/docs/mcp',
     },
     {
@@ -321,10 +272,10 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         args: ['-y', '@notionhq/notion-mcp-server'],
         runtime: 'node',
         inputs: [{
-            kind: 'env', key: 'NOTION_TOKEN', secret: true, required: true, valueType: 'text', example: 'ntn_...',
-            label: text('Integration secret', 'Secreto de la integración'),
-            hint: text('Create an internal integration at notion.so/profile/integrations and share the pages with it.', 'Crea una integración interna en notion.so/profile/integrations y comparte las páginas con ella.'),
-        }],
+                kind: 'env', key: 'NOTION_TOKEN', secret: true, required: true, valueType: 'text', example: 'ntn_...',
+                label: text('Integration secret', 'Secreto de la integración'),
+                hint: text('Create an internal integration at notion.so/profile/integrations and share the pages with it.', 'Crea una integración interna en notion.so/profile/integrations y comparte las páginas con ella.'),
+            }],
         docsUrl: 'https://github.com/makenotion/notion-mcp-server',
     },
     {
@@ -355,20 +306,20 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
         args: ['-y', '@brave/brave-search-mcp-server', '--transport', 'stdio'],
         runtime: 'node',
         inputs: [{
-            kind: 'env', key: 'BRAVE_API_KEY', secret: true, required: true, valueType: 'text',
-            label: text('API key', 'Clave de API'),
-            hint: text('From brave.com/search/api (a free plan exists).', 'En brave.com/search/api (hay un plan gratuito).'),
-        }],
+                kind: 'env', key: 'BRAVE_API_KEY', secret: true, required: true, valueType: 'text',
+                label: text('API key', 'Clave de API'),
+                hint: text('From brave.com/search/api (a free plan exists).', 'En brave.com/search/api (hay un plan gratuito).'),
+            }],
         docsUrl: 'https://github.com/brave/brave-search-mcp-server',
     },
-];
+]);
 
-export function catalogEntry(id: string): McpCatalogEntry | undefined {
+export function catalogEntry(id) {
     return MCP_CATALOG.find((entry) => entry.id === id);
 }
 
 /** Entries matching a free-text query (name, publisher, description, package) and, optionally, a category. */
-export function searchCatalog(query: string, category: McpCatalogCategory | null = null, entries: readonly McpCatalogEntry[] = MCP_CATALOG): McpCatalogEntry[] {
+export function searchCatalog(query, category = null, entries = MCP_CATALOG) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return entries.filter((entry) => {
         if (category && entry.category !== category) {
@@ -379,34 +330,16 @@ export function searchCatalog(query: string, category: McpCatalogCategory | null
     });
 }
 
-/** A server ready for the host's form: the catalogue entry with the person's values filled in. */
-export interface McpServerDraft {
-    readonly name: string;
-    readonly transport: 'stdio' | 'http';
-    readonly command: string;
-    readonly args: readonly string[];
-    readonly url: string;
-    /** Environment variables by name; values of secret ones go to the host's secret store. */
-    readonly env: Readonly<Record<string, string>>;
-    readonly token?: string;
-}
-
-export interface ResolvedCatalogEntry {
-    readonly draft: McpServerDraft;
-    /** Keys of required inputs left empty. */
-    readonly missing: readonly string[];
-}
-
 /**
  * Fills an entry's inputs: `arg` values replace `${key}` in the arguments,
  * `env` values become environment variables (an empty optional one is left
  * out), the `token` becomes the bearer token. Unfilled required inputs are
  * reported, never guessed.
  */
-export function resolveCatalogEntry(entry: McpCatalogEntry, values: Readonly<Record<string, string>>): ResolvedCatalogEntry {
-    const missing: string[] = [];
-    const env: Record<string, string> = {};
-    let token: string | undefined;
+export function resolveCatalogEntry(entry, values) {
+    const missing = [];
+    const env = {};
+    let token;
     for (const input of entry.inputs) {
         const value = (values[input.key] ?? '').trim();
         if (!value) {
@@ -421,7 +354,7 @@ export function resolveCatalogEntry(entry: McpCatalogEntry, values: Readonly<Rec
             token = value;
         }
     }
-    const args = (entry.args ?? []).map((arg) => arg.replace(/\$\{([a-zA-Z0-9_-]+)\}/g, (match, key: string) => {
+    const args = (entry.args ?? []).map((arg) => arg.replace(/\$\{([a-zA-Z0-9_-]+)\}/g, (match, key) => {
         const input = entry.inputs.find((candidate) => candidate.kind === 'arg' && candidate.key === key);
         return input ? (values[key] ?? '').trim() : match;
     }));
@@ -440,6 +373,6 @@ export function resolveCatalogEntry(entry: McpCatalogEntry, values: Readonly<Rec
 }
 
 /** The keys of the `${key}` placeholders an argument list still has. */
-export function argPlaceholders(args: readonly string[]): string[] {
+export function argPlaceholders(args) {
     return [...new Set(args.flatMap((arg) => [...arg.matchAll(/\$\{([a-zA-Z0-9_-]+)\}/g)].map((match) => match[1] ?? '')))];
 }
