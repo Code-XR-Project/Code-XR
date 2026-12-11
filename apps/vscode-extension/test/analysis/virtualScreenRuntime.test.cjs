@@ -985,9 +985,12 @@ const foreignBroadcast = {
 // Re-recorded for the XR epic's panel fix: the only differences from the
 // previous recording are the opaque frame material and the status line width
 // (frame width - 0.3 instead of frame width + 1.4).
+// Re-recorded for #828: only button label values and the label
+// widths of the look-at and share buttons changed (atlas glyphs, same order
+// and number of writes).
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [2454, '4af95d19788758a83c0ea0967a81f3b5dff008cece0723815cfe47c902790761'],
-    fixed: [972, '27f4b8e685155cb6f82dc7fd8cf097a3b9262be1db35f2230ab75690e3af4194'],
+    broadcast: [2454, '6f3c115710c613655e1a3c08494b2a07579b72a3cbbae4c65283fcbf92b0b36e'],
+    fixed: [972, '817bdfed4321425cf95aceb6afc90dfdf6c4561225f9fdb8b37d874119ad7cdd'],
 };
 
 test('the screen chrome renders identically through every state (characterization)', () => {
@@ -1048,4 +1051,57 @@ test('screen loops run on the XR session frames while a headset presents', () =>
         pending.forEach((callback) => callback(frame * 11));
     }
     assert.ok(sessionFrames.length >= 1, 'still running after three session frames');
+});
+
+// #828 (VR review N10-3): the header buttons were labelled with geometric shapes
+// (U+25C8 U+25CE U+25A3 U+25B6 U+2212...) that the scene's MSDF atlas does
+// not hold, so three-bmfont-text drew nothing and look-at, follow, share,
+// restore and the legend toggle were blank squares (no hover tooltip in VR).
+// Every label the chrome writes, through every state, must be drawable, and
+// a button's label must fit inside the button on one line.
+test('every screen chrome label is drawn by the scene font and fits its button', () => {
+    const { inkWidth, unsupportedCharacters, wraps } = require(path.join(projectRoot, 'test', 'helpers', 'sceneTextFont.cjs'));
+    const created = [];
+    const missing = new Map();
+    const overflowing = new Map();
+    const inspect = (label) => {
+        created.filter((entity) => entity.tagName === 'a-text').forEach((text) => {
+            const value = String(text.attrs.value ?? '');
+            const bad = unsupportedCharacters(value);
+            if (bad.length) { missing.set(`${label}: ${JSON.stringify(value)}`, bad.join(' ')); }
+        });
+        created.filter((entity) => entity.__codexrTextEntity).forEach((button) => {
+            const id = String(button.attrs.id || '');
+            // Join and Enable Audio wrap long sentences on wide buttons; the
+            // square glyph buttons are the ones that must hold their label.
+            if (/JoinBroadcast|EnableAudio/.test(id)) { return; }
+            const text = button.__codexrTextEntity.attrs;
+            const width = inkWidth(text.value, text.width, text['wrap-count']);
+            if (width > Number(button.attrs.width)) {
+                overflowing.set(`${label}: ${id} ${JSON.stringify(text.value)}`, `${width.toFixed(3)} > ${button.attrs.width}`);
+            }
+            if (wraps(text.value, text['wrap-count'])) {
+                overflowing.set(`${label}: ${id} ${JSON.stringify(text.value)}`, `wraps at wrap-count ${text['wrap-count']}`);
+            }
+        });
+    };
+    const steps = [
+        ['minimize', (screen) => screen.minimize()],
+        ['expand', (screen) => screen.expand()],
+        ['look-at off', (screen) => screen.toggleLookAtCamera()],
+        ['follow on', (screen) => screen.toggleFollow()],
+        ['foreign broadcast', (screen) => screen.applySharedScreenState(foreignBroadcast)],
+        ['minimized during broadcast', (screen) => screen.minimize()],
+    ].map(([label, action]) => [label, (screen) => { action(screen); inspect(label); }]);
+    screenChromeTranscript({ screenId: 'glyph-coverage', broadcastEnabled: true }, [['init', () => inspect('init')], ...steps], (win) => {
+        const createElement = win.document.createElement;
+        win.document.createElement = (tag) => {
+            const entity = createElement(tag);
+            created.push(entity);
+            return entity;
+        };
+    });
+    assert.ok(created.some((entity) => entity.__codexrTextEntity), 'the chrome built its buttons');
+    assert.deepEqual(Object.fromEntries(missing), {}, 'characters the scene font cannot draw');
+    assert.deepEqual(Object.fromEntries(overflowing), {}, 'labels wider than their button (metres)');
 });

@@ -297,15 +297,19 @@
         return;
       }
       const target = entity.__codexrTextEntity || entity;
+      // Labels can carry a participant's name (join): fold what the scene
+      // font lacks instead of letting it vanish.
+      const textFont = global.CodeXRTextFont;
+      const value = typeof textFont?.displayText === 'function' ? textFont.displayText(label) : label;
       if (target.tagName?.toLowerCase?.() === 'a-text') {
-        target.setAttribute('value', label);
+        target.setAttribute('value', value);
         target.setAttribute('color', color);
         target.setAttribute('align', 'center');
         target.setAttribute('width', String(width));
         target.setAttribute('wrap-count', String(wrapCount));
         return;
       }
-      target.setAttribute('text', `value: ${label}; color: ${color}; align: center; width: ${width}; wrapCount: ${wrapCount};`);
+      target.setAttribute('text', `value: ${value}; color: ${color}; align: center; width: ${width}; wrapCount: ${wrapCount};`);
     }
 
     /** Someone else's broadcast is live on this screen (never my own). */
@@ -388,12 +392,13 @@
     }
 
     function getControlLegend() {
-      const lookAtLabel = state.lookAtCameraEnabled ? 'Purple look-at' : 'Pink look-at off';
-      const followLabel = state.follow ? 'Orange follow active' : 'Blue follow';
+      const lookAtLabel = `${CHROME_GLYPHS.lookAt} ${state.lookAtCameraEnabled ? 'Purple look-at' : 'Pink look-at off'}`;
+      const followLabel = `${CHROME_GLYPHS.follow} ${state.follow ? 'Orange follow active' : 'Blue follow'}`;
+      const stopLabel = `${CHROME_GLYPHS.stop} Red stop`;
       if (isMinimized()) {
-        return `${lookAtLabel}\n${followLabel}\nGreen expand\nRed stop\nMove: sides drag\nDepth: wheel/thumbstick while dragging`;
+        return `${lookAtLabel}\n${followLabel}\n${CHROME_GLYPHS.restore} Green expand\n${stopLabel}\nMove: sides drag\nDepth: wheel/thumbstick while dragging`;
       }
-      return `${lookAtLabel}\n${followLabel}\nYellow minimize\nRed stop\nMove: sides drag\nResize: corners\nDepth: wheel/thumbstick while dragging`;
+      return `${lookAtLabel}\n${followLabel}\n${CHROME_GLYPHS.minimize} Yellow minimize\n${stopLabel}\nMove: sides drag\nResize: corners\nDepth: wheel/thumbstick while dragging`;
     }
 
     function getLegendLayoutMetrics(width, minimized) {

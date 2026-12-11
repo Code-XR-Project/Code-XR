@@ -158,7 +158,7 @@
         position: '0 0 0.02',
       });
 
-      refs.legendToggle = createButton('codexrLegendToggle', '−', 0.28, 0.48, 0.60, 2);
+      refs.legendToggle = createButton('codexrLegendToggle', CHROME_GLYPHS.legendCollapse, 0.28, 0.48, 0.60, 2);
       refs.legendRoot.appendChild(refs.legendPanel);
       refs.legendRoot.appendChild(refs.legendText);
       refs.legendRoot.appendChild(refs.legendToggle);
@@ -166,7 +166,7 @@
       // Fixed-content screens have no source picker: their content is immutable.
       refs.shareButton = isFixedContent(refs.config)
         ? null
-        : createButton('codexrShareSource', '▣', 0.86, 0.86, 1.6, 4);
+        : createButton('codexrShareSource', refs.config.labels.share, 0.86, 0.86, 0.9, 6);
       // Join shares the share button's center slot: they are mutually
       // exclusive (share needs a free screen, join needs a live broadcast).
       refs.joinButton = isFixedContent(refs.config)
@@ -182,10 +182,10 @@
         visible: 'false',
       });
       refs.audioUnlockButton = createButton('codexrEnableAudio', refs.config.labels.audioUnlock, 1.52, 0.34, 3.1, 18);
-      refs.headerButtons.lookAt = createButton(HEADER_BUTTONS.lookAt, '◈', 0.24, 0.24, 0.65, 3);
-      refs.headerButtons.follow = createButton(HEADER_BUTTONS.follow, '◎', 0.24, 0.24, 0.65, 3);
-      refs.headerButtons.minimize = createButton(HEADER_BUTTONS.minimize, '—', 0.24, 0.24, 0.70, 3);
-      refs.headerButtons.stop = createButton(HEADER_BUTTONS.stop, '×', 0.24, 0.24, 0.65, 3);
+      refs.headerButtons.lookAt = createButton(HEADER_BUTTONS.lookAt, CHROME_GLYPHS.lookAt, 0.24, 0.24, 0.48, 3);
+      refs.headerButtons.follow = createButton(HEADER_BUTTONS.follow, CHROME_GLYPHS.follow, 0.24, 0.24, 0.65, 3);
+      refs.headerButtons.minimize = createButton(HEADER_BUTTONS.minimize, CHROME_GLYPHS.minimize, 0.24, 0.24, 0.70, 3);
+      refs.headerButtons.stop = createButton(HEADER_BUTTONS.stop, CHROME_GLYPHS.stop, 0.24, 0.24, 0.65, 3);
 
       refs.cornerHandles.topLeft = createHandle(CORNER_HANDLES.topLeft, 0.16, 0.16);
       refs.cornerHandles.topRight = createHandle(CORNER_HANDLES.topRight, 0.16, 0.16);
@@ -426,14 +426,15 @@
       const { minimized, showInfoOverlay } = flags;
       refs.status.setAttribute('value', getDisplayedStatusText());
       refs.legendText.setAttribute('value', getControlLegend());
-      refs.legendToggle.__codexrGlyph = state.legendCollapsed ? '+' : '−';
-      refs.headerButtons.lookAt.__codexrGlyph = state.lookAtCameraEnabled ? '◈' : '◇';
-      refs.headerButtons.follow.__codexrGlyph = state.follow ? '◉' : '◎';
-      refs.headerButtons.minimize.__codexrGlyph = minimized ? '□' : '—';
-      refs.headerButtons.stop.__codexrGlyph = '×';
+      refs.legendToggle.__codexrGlyph = state.legendCollapsed ? CHROME_GLYPHS.legendExpand : CHROME_GLYPHS.legendCollapse;
+      // On/off is the button colour (applyUiStyles), keyed in the legend.
+      refs.headerButtons.lookAt.__codexrGlyph = CHROME_GLYPHS.lookAt;
+      refs.headerButtons.follow.__codexrGlyph = CHROME_GLYPHS.follow;
+      refs.headerButtons.minimize.__codexrGlyph = minimized ? CHROME_GLYPHS.restore : CHROME_GLYPHS.minimize;
+      refs.headerButtons.stop.__codexrGlyph = CHROME_GLYPHS.stop;
       refs.audioUnlockButton.__codexrGlyph = refs.config.labels.audioUnlock;
       if (refs.joinButton) {
-        refs.joinButton.__codexrGlyph = `▶ ${refs.config.labels.join} · ${getBroadcasterDisplayName()}`;
+        refs.joinButton.__codexrGlyph = `${CHROME_GLYPHS.join} ${refs.config.labels.join} · ${getBroadcasterDisplayName()}`;
       }
       refs.infoOverlay.setAttribute('value', showInfoOverlay
         ? `${getBroadcasterDisplayName()} ${refs.config.labels.sharedBy}`
