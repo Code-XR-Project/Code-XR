@@ -33,7 +33,7 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
     const buttons = el('span', { className: 'af-agent-actions' });
     const panel = el('div', { className: 'af-install', attrs: { hidden: '', 'data-testid': 'af-install' } });
     const button = (text: string, title: string, run: (self: HTMLButtonElement) => void, extra = ''): HTMLButtonElement => {
-        const self = el('button', { className: `secondary-button af-small-button${extra}`, text, attrs: { type: 'button', title, 'data-action': text.toLowerCase() } });
+        const self = el('button', { className: `ui-button is-sm${extra}`, text, attrs: { type: 'button', title, 'data-action': text.toLowerCase() } });
         self.addEventListener('click', (event) => {
             event.stopPropagation();
             run(self);
@@ -185,8 +185,8 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
 /** #431: asks for the claude.ai/code link, then runs `claude --teleport` in a terminal of the panel (main confirms natively first). */
 function showImportFromWeb(panel: HTMLElement, agent: AgentView, deps: AgentSetupDeps): void {
     const input = el('input', { className: 'agents-input', attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://claude.ai/code/session_...', 'aria-label': 'claude.ai/code session link or id', 'data-testid': 'af-web-import-input' } });
-    const go = el('button', { className: 'primary-button af-small-button', text: 'Import', attrs: { type: 'submit', 'data-testid': 'af-web-import-confirm' } });
-    const cancel = el('button', { className: 'secondary-button af-small-button', text: 'Cancel', attrs: { type: 'button' } });
+    const go = el('button', { className: 'ui-button is-primary is-sm', text: 'Import', attrs: { type: 'submit', 'data-testid': 'af-web-import-confirm' } });
+    const cancel = el('button', { className: 'ui-button is-sm', text: 'Cancel', attrs: { type: 'button' } });
     const close = (): void => {
         panel.hidden = true;
         panel.replaceChildren();
@@ -236,8 +236,8 @@ function showImportFromWeb(panel: HTMLElement, agent: AgentView, deps: AgentSetu
 
 function showKeyForm(panel: HTMLElement, agent: AgentView, methodId: string, methodName: string, deps: AgentSetupDeps): void {
     const input = el('input', { className: 'agents-input', attrs: { type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${methodName} for ${agent.name}`, 'data-testid': 'af-key-input' } });
-    const go = el('button', { className: 'primary-button af-small-button', text: 'Save and sign in', attrs: { type: 'submit', 'data-testid': 'af-key-confirm' } });
-    const cancel = el('button', { className: 'secondary-button af-small-button', text: 'Cancel', attrs: { type: 'button' } });
+    const go = el('button', { className: 'ui-button is-primary is-sm', text: 'Save and sign in', attrs: { type: 'submit', 'data-testid': 'af-key-confirm' } });
+    const cancel = el('button', { className: 'ui-button is-sm', text: 'Cancel', attrs: { type: 'button' } });
     const close = (): void => {
         panel.hidden = true;
         panel.replaceChildren();
@@ -292,7 +292,7 @@ function showImport(panel: HTMLElement, agent: AgentView, found: readonly Import
         panel.replaceChildren();
         reset();
     };
-    const cancel = el('button', { className: 'secondary-button af-small-button', text: found.length ? 'Cancel' : 'Close', attrs: { type: 'button' } });
+    const cancel = el('button', { className: 'ui-button is-sm', text: found.length ? 'Cancel' : 'Close', attrs: { type: 'button' } });
     cancel.addEventListener('click', (event) => {
         event.stopPropagation();
         close();
@@ -310,7 +310,7 @@ function showImport(panel: HTMLElement, agent: AgentView, found: readonly Import
         const when = importedWhen(session.updatedAt);
         return { session, box, row: el('label', { className: 'af-import-row' }, [box, el('span', { className: 'af-import-title', text: session.title }), ...(when ? [el('span', { className: 'muted af-import-when', text: when })] : [])]) };
     });
-    const go = el('button', { className: 'primary-button af-small-button', text: `Import ${found.length}`, attrs: { type: 'button', 'data-testid': 'af-import-confirm' } });
+    const go = el('button', { className: 'ui-button is-primary is-sm', text: `Import ${found.length}`, attrs: { type: 'button', 'data-testid': 'af-import-confirm' } });
     const count = (): void => {
         const chosen = boxes.filter((entry) => entry.box.checked).length;
         go.textContent = `Import ${chosen}`;
@@ -345,9 +345,9 @@ function showImport(panel: HTMLElement, agent: AgentView, found: readonly Import
 function showDescription(panel: HTMLElement, description: InstallDescription, deps: AgentSetupDeps, reset: () => void): void {
     const upToDate = isUpToDate(description);
     const list = el('dl', { className: 'af-install-list' }, describeRows(description).flatMap(([term, value]) => [el('dt', { text: term }), el('dd', { text: value })]));
-    const go = el('button', { className: 'primary-button af-small-button', text: description.installedVersion ? `Update to ${description.version}...` : 'Install...', attrs: { type: 'button', 'data-testid': 'af-install-confirm', title: 'Code-XR IDE asks you to confirm in a dialog before downloading anything' } });
+    const go = el('button', { className: 'ui-button is-primary is-sm', text: description.installedVersion ? `Update to ${description.version}...` : 'Install...', attrs: { type: 'button', 'data-testid': 'af-install-confirm', title: 'Code-XR IDE asks you to confirm in a dialog before downloading anything' } });
     go.disabled = upToDate;
-    const cancel = el('button', { className: 'secondary-button af-small-button', text: upToDate ? 'Close' : 'Cancel', attrs: { type: 'button' } });
+    const cancel = el('button', { className: 'ui-button is-sm', text: upToDate ? 'Close' : 'Cancel', attrs: { type: 'button' } });
     const note = el('p', { className: 'muted af-install-note', text: upToDate
         ? `${description.agentName} ${description.version} is the latest version.`
         : 'Installed into the IDE\'s own folder with your npm, nothing global. You confirm once more before the download starts.' });

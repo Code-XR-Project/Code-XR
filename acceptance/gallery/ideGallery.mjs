@@ -3,6 +3,7 @@
 // visual change can be judged before/after from real pixels.
 //
 //   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
+//   names: trust, home, chat, tools (with chat), editor, classic, palette, panel, views
 //
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
@@ -13,7 +14,7 @@ import path from 'node:path';
 import { DemoProject, scratchDir } from '../lib/project.mjs';
 import { IdeDriver } from '../lib/ideDriver.mjs';
 import { startMockModel } from '../fixtures/mockModel.mjs';
-import { addLocalModel, clickEl, closeToasts, newChat, openFile, pressKeys, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
+import { addLocalModel, answerPermission, clickEl, closeToasts, newChat, openFile, pressKeys, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
 
 function arg(name, fallback) {
     const index = process.argv.indexOf(`--${name}`);
@@ -70,13 +71,30 @@ async function run(theme) {
         await closeToasts(ide);
         if (wanted('chat')) {
             await newChat(ide, agentRef);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '03-chat-empty');
             mock.push({ text: ANSWER, chunkDelayMs: 5 });
             await sendPrompt(ide, 'Why is the overdue loans page slow?');
             await waitForAssistant(ide, /Want me to apply/);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '04-chat-answer');
+            // #719: tool rows and a permission card waiting for an answer (needs `chat` too).
+            if (wanted('tools')) {
+                mock.push(
+                    { text: 'Let me read the service first.', toolCalls: [{ name: 'read_file', arguments: { path: 'backend/services/loans.py' } }] },
+                    { toolCalls: [{ name: 'write_file', arguments: { path: 'NOTES.md', content: '# Overdue loans\n\nOne query for every open loan.\n' } }] },
+                    { text: 'Wrote the plan to `NOTES.md`.' },
+                );
+                await sendPrompt(ide, 'Write the plan down in NOTES.md');
+                await ide.waitFor(() => !!document.querySelector('[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)'), { timeout: 30000, what: 'the permission request' });
+                await closeToasts(ide);
+                await sleep(800);
+                await shot(ide, theme, '04b-chat-tools');
+                await answerPermission(ide);
+                await waitForAssistant(ide, /Wrote the plan/);
+            }
         }
         if (wanted('editor')) {
             await openFile(ide, 'backend/services/loans.py', { backToChats: false });
