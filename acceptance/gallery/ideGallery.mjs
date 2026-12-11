@@ -3,6 +3,7 @@
 // visual change can be judged before/after from real pixels.
 //
 //   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
+//   names: trust, home, agents, chat, tools (with chat), editor, classic, palette, panel, views
 //
 // Names for --only: trust, home, chat, editor, classic, palette, panel, menu (explorer context
 // menu), toast (an error toast), guide (Getting Started tab), tour (welcome card and a step),
@@ -17,7 +18,7 @@ import path from 'node:path';
 import { DemoProject, scratchDir } from '../lib/project.mjs';
 import { IdeDriver } from '../lib/ideDriver.mjs';
 import { startMockModel } from '../fixtures/mockModel.mjs';
-import { addLocalModel, clickEl, closeToasts, newChat, openFile, pressKeys, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
+import { addLocalModel, answerPermission, clickEl, closeToasts, newChat, openFile, pressKeys, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
 
 function arg(name, fallback) {
     const index = process.argv.indexOf(`--${name}`);
@@ -103,15 +104,70 @@ async function run(theme) {
         if (wanted('home')) { await shot(ide, theme, '02-agent-home'); }
         const agentRef = await addLocalModel(ide, mock, { name: 'Mock coder' });
         await closeToasts(ide);
+        // #719: two agent rows of the chats column opened (detail, actions).
+        if (wanted('agents')) {
+            await ide.exec(() => {
+                for (const row of document.querySelectorAll('[data-testid="af-agents"] .af-agent')) {
+                    if (/Claude Code|Mock coder/.test(row.textContent || '')) { row.querySelector('.af-agent-toggle')?.click(); }
+                }
+                return true;
+            });
+            await sleep(600);
+            await shot(ide, theme, '02b-agents-open');
+            await ide.exec(() => { document.querySelectorAll('.af-agent-toggle[aria-expanded="true"]').forEach((toggle) => toggle.click()); return true; });
+        }
         if (wanted('chat')) {
             await newChat(ide, agentRef);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '03-chat-empty');
             mock.push({ text: ANSWER, chunkDelayMs: 5 });
             await sendPrompt(ide, 'Why is the overdue loans page slow?');
             await waitForAssistant(ide, /Want me to apply/);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '04-chat-answer');
+            // #719: tool rows and a permission card waiting for an answer (needs `chat` too).
+            if (wanted('tools')) {
+                mock.push(
+                    { text: 'Let me read the service first.', toolCalls: [{ name: 'read_file', arguments: { path: 'backend/services/loans.py' } }] },
+                    { toolCalls: [{ name: 'write_file', arguments: { path: 'NOTES.md', content: '# Overdue loans\n\nOne query for every open loan.\n' } }] },
+                    { text: 'Wrote the plan to `NOTES.md`.' },
+                );
+                await sendPrompt(ide, 'Write the plan down in NOTES.md');
+                await ide.waitFor(() => !!document.querySelector('[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)'), { timeout: 30000, what: 'the permission request' });
+                await closeToasts(ide);
+                await sleep(800);
+                await shot(ide, theme, '04b-chat-tools');
+                await answerPermission(ide);
+                await waitForAssistant(ide, /Wrote the plan/);
+            }
+        }
+        if (wanted('review')) {
+            // A turn that edits a file (with the permission prompt), then the Changes review and the Board.
+            const file = 'backend/utils/dates.py';
+            mock.push(
+                { toolCalls: [{ name: 'edit_file', arguments: { path: file, old_string: '"""Date helpers."""', new_string: '"""Date helpers (reviewed)."""' } }] },
+                { text: 'Updated the module docstring of `dates.py`.' },
+            );
+            await sendPrompt(ide, 'Update the docstring of dates.py');
+            await ide.waitFor(() => !!document.querySelector('[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)'), { timeout: 30000, what: 'a permission request' });
+            await sleep(600);
+            await shot(ide, theme, '10-permission');
+            await answerPermission(ide);
+            await waitForAssistant(ide, /Updated the module docstring/);
+            await closeToasts(ide);
+            await ide.waitFor(() => [...document.querySelectorAll('[data-testid="af-chat"] [data-testid="af-chat-changes"]')].some((b) => b.offsetParent && !b.hidden), { timeout: 30000, what: 'the Changes button' });
+            await clickEl(ide, '[data-testid="af-chat"] [data-testid="af-chat-changes"]', 'the Changes button');
+            await ide.waitFor(() => !!document.querySelector('[data-testid="af-changes-list"] li'), { timeout: 15000, what: 'the Changes list' });
+            await ide.exec(() => { document.querySelector('[data-testid="af-changes-list"] li')?.click(); return true; });
+            await sleep(1500);
+            await shot(ide, theme, '11-changes-review');
+            const board = await ide.exec(() => { const b = document.querySelector('.af-board-button'); b?.click(); return !!b; });
+            if (board) {
+                await sleep(1500);
+                await shot(ide, theme, '12-board');
+            }
         }
         if (wanted('editor')) {
             await openFile(ide, 'backend/services/loans.py', { backToChats: false });
@@ -137,7 +193,7 @@ async function run(theme) {
         }
         if (wanted('panel')) {
             await ide.exec(() => { document.querySelector('button[data-view="search"]')?.click(); return true; });
-            await ide.keys('Control', '`');
+            await runCommand(ide, 'Create New Terminal');
             await sleep(1500);
             await shot(ide, theme, '08-search-terminal');
         }

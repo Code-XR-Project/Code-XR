@@ -106,6 +106,8 @@ const ICONS = {
     terminal: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
     down: 'M12 5v14M6 13l6 6 6-6',
     more: 'M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z',
+    spark: 'M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12h5',
+    starter: 'M5 12h14M13 6l6 6-6 6',
 } as const;
 
 /** Makes each chat's slash popup id unique: several chats can be open at once. */
@@ -247,7 +249,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         ...['is-user', 'is-long', 'is-short'].map((kind) => el('span', { className: `af-skeleton-bar ${kind}`, attrs: { 'aria-hidden': 'true' } })),
     ]);
     const loadErrorText = el('p', { className: 'af-load-error-text' });
-    const retryButton = el('button', { className: 'secondary-button', text: t('chat.retry'), attrs: { type: 'button', 'data-testid': 'af-chat-retry' } });
+    const retryButton = el('button', { className: 'ui-button is-sm', text: t('chat.retry'), attrs: { type: 'button', 'data-testid': 'af-chat-retry' } });
     retryButton.addEventListener('click', () => {
         retryButton.disabled = true;
         void reload().finally(() => {
@@ -256,13 +258,14 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     });
     const loadErrorBox = el('div', { className: 'af-notice is-error af-load-error', attrs: { role: 'alert', hidden: '', 'data-testid': 'af-chat-error' } }, [loadErrorText, retryButton]);
     const starters = el('div', { className: 'af-starters', attrs: { role: 'group', 'aria-label': t('chat.starters') } }, starterPrompts().map((key: MessageKey) => {
-        const chip = el('button', { className: 'af-starter', text: t(key), attrs: { type: 'button', 'data-testid': 'af-starter' } });
+        const chip = el('button', { className: 'af-starter', attrs: { type: 'button', 'data-testid': 'af-starter' } }, [el('span', { className: 'af-starter-text', text: t(key) }), icon(ICONS.starter, 'af-starter-icon')]);
         chip.addEventListener('click', () => insertText(t(key)));
         return chip;
     }));
-    const empty = el('div', { className: 'af-empty', attrs: { hidden: '' } }, [
-        el('h3', { text: t('chat.empty.heading') }),
-        el('p', { className: 'muted', text: t('chat.empty.text') }),
+    const empty = el('div', { className: 'af-empty ui-empty', attrs: { hidden: '' } }, [
+        el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(ICONS.spark)]),
+        el('h3', { className: 'ui-empty-title', text: t('chat.empty.heading') }),
+        el('p', { className: 'ui-empty-text', text: t('chat.empty.text') }),
         starters,
     ]);
     // #531: "Forked from ..." at the top of a forked chat.
@@ -622,7 +625,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         }
         const buttons = el('div', { className: 'af-permission-actions' }, item.options.map((option) => {
             const button = el('button', {
-                className: option.kind.startsWith('allow') ? (option.kind === 'allow_once' ? 'primary-button' : 'secondary-button') : 'secondary-button is-danger',
+                className: option.kind.startsWith('allow') ? (option.kind === 'allow_once' ? 'ui-button is-primary is-sm' : 'ui-button is-sm') : 'ui-button is-ghost is-sm',
                 text: option.name,
                 attrs: { type: 'button', 'data-kind': option.kind },
             });
@@ -782,9 +785,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             box.hidden = true;
             box.replaceChildren();
         };
-        const cancel = el('button', { className: 'secondary-button', text: paths.length === 0 ? t('chat.close') : t('chat.cancel'), attrs: { type: 'button' } });
+        const cancel = el('button', { className: 'ui-button is-sm', text: paths.length === 0 ? t('chat.close') : t('chat.cancel'), attrs: { type: 'button' } });
         cancel.addEventListener('click', close);
-        const confirm = el('button', { className: 'primary-button', text: paths.length === 1 ? t('chat.restoreOne') : t('chat.restoreMany', { count: paths.length }), attrs: { type: 'button', 'data-testid': 'af-restore-apply' } });
+        const confirm = el('button', { className: 'ui-button is-primary is-sm', text: paths.length === 1 ? t('chat.restoreOne') : t('chat.restoreMany', { count: paths.length }), attrs: { type: 'button', 'data-testid': 'af-restore-apply' } });
         confirm.addEventListener('click', () => {
             confirm.disabled = true;
             cancel.disabled = true;

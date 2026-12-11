@@ -7,7 +7,7 @@ import type { CustomEditorInput } from '../editor/customEditor.ts';
 import type { EditorGroup } from '../editor/editorGroup.ts';
 import type { NotificationCenter } from '../notifications.ts';
 import type { Workbench } from '../workbench.ts';
-import { closeIcon, el } from '../dom.ts';
+import { closeIcon, el, icon } from '../dom.ts';
 import { createChatView, type ChatView, type ChatViewDeps } from './chatView.ts';
 import { createSessionsView, type SessionsView } from './sessionsView.ts';
 import { createInstructionsView, type InstructionsViewDeps } from './instructionsView.ts';
@@ -135,16 +135,10 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     let mode: LayoutMode = readMode();
 
     // ---- Dock placeholder (AF8) --------------------------------------------
-    const analyse = el('button', { className: 'primary-button', text: 'Analyse this project', attrs: { type: 'button', 'data-testid': 'af-dock-analyse' } });
+    const analyse = el('button', { className: 'ui-button is-primary', text: 'Analyse this project', attrs: { type: 'button', 'data-testid': 'af-dock-analyse' } });
     analyse.addEventListener('click', () => options.analyseProject());
-    const dockNote = el('p', { className: 'muted' });
-    const art = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    art.setAttribute('viewBox', '0 0 24 24');
-    art.setAttribute('class', 'af-dock-art');
-    art.setAttribute('aria-hidden', 'true');
-    const artPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    artPath.setAttribute('d', DOCK_ART);
-    art.append(artPath);
+    const dockNote = el('p', { className: 'ui-empty-text' });
+    const art = el('span', { className: 'ui-empty-icon af-dock-art', attrs: { 'aria-hidden': 'true' } }, [icon(DOCK_ART)]);
     const hideDock = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('dock.hide'), 'aria-label': t('dock.hide'), 'data-testid': 'af-dock-hide' } }, [closeIcon()]);
     hideDock.addEventListener('click', () => {
         setDockHidden(true);
@@ -166,7 +160,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     let dockAnalysis: { readonly title: string; readonly message?: string | undefined; readonly percent?: number | undefined } | null = null;
     workbench.dockArea.replaceChildren(
         el('header', { className: 'af-dock-head' }, [el('span', { text: 'Live analysis' }), live, el('span', { className: 'af-spacer' }), hideDock]),
-        el('div', { className: 'af-dock-body' }, [art, el('h3', { text: 'See your project change while the AI works' }), dockNote, analyse, dockProgress]),
+        el('div', { className: 'af-dock-body ui-empty' }, [art, el('h3', { className: 'ui-empty-title', text: 'See your project change while the AI works' }), dockNote, el('div', { className: 'ui-empty-actions' }, [analyse]), dockProgress]),
         reopenDock,
     );
     function renderDock(): void {

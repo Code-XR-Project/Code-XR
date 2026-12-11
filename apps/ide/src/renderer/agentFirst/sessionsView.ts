@@ -3,7 +3,7 @@ import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions,
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
 import {
-    attentionCounts, availabilityLabel, defaultAgent, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, statusLabel,
+    attentionCounts, availabilityLabel, defaultAgent, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, splitCommand, statusLabel,
     type AttentionCounts,
 } from './sessionsModel.ts';
 import { agentActions, type AgentSetupDeps } from './agentSetup.ts';
@@ -87,7 +87,18 @@ const ICONS = {
     refresh: 'M20 12a8 8 0 1 1-3-6.2M20 4v5h-5',
     folder: 'M3 6h7l2 2h9v11H3z',
     chevron: 'M9 6l6 6-6 6',
+    search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
+    board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
 } as const;
+
+/** The status dot of an agent row: the colour repeats the badge's words. */
+const AGENT_DOT: Record<AgentView['availability'], string> = {
+    ready: 'is-ok',
+    available: 'is-idle',
+    'needs-login': 'is-warn',
+    error: 'is-crit',
+    missing: 'is-missing',
+};
 
 export function createSessionsView(container: HTMLElement, deps: SessionsViewDeps): SessionsView {
     let projects: readonly ProjectSessions[] = [];
@@ -99,6 +110,9 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     let editing = false;
     /** #509: the row that holds the list's single Tab stop (roving tabindex), by its `data-key`. */
     let focusKey: string | null = null;
+    /** The agent rows opened to show their detail and actions, by ref (kept across redraws). */
+    const expandedAgents = new Set<string>();
+    let agentBodyIds = 0;
 
     const lastAgent = (): string | null => {
         try {
@@ -133,7 +147,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     // ---- Mode switch (AF4) -------------------------------------------------
     const agentModeButton = el('button', { className: 'af-mode-button', text: 'Agent', attrs: { type: 'button', 'data-mode': 'agent', title: 'Agent layout: chats, work area and live analysis (Ctrl+Alt+M)' } });
     const classicModeButton = el('button', { className: 'af-mode-button', text: 'Classic', attrs: { type: 'button', 'data-mode': 'classic', title: 'Classic layout: the VS Code-like workbench (Ctrl+Alt+M)' } });
-    const modeSwitch = el('div', { className: 'af-mode-switch', attrs: { role: 'group', 'aria-label': 'Layout', 'data-testid': 'af-mode-switch' } }, [agentModeButton, classicModeButton]);
+    const modeSwitch = el('div', { className: 'ui-segmented af-mode-switch', attrs: { role: 'group', 'aria-label': 'Layout', 'data-testid': 'af-mode-switch' } }, [agentModeButton, classicModeButton]);
     for (const button of [agentModeButton, classicModeButton]) {
         button.addEventListener('click', () => {
             deps.setMode(button.dataset['mode'] as 'agent' | 'classic');
@@ -151,7 +165,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
 
     // ---- New chat ----------------------------------------------------------
     const agentSelect = el('select', { className: 'af-select af-new-agent', attrs: { 'aria-label': 'Agent for a new chat', 'data-testid': 'af-new-agent' } });
-    const newChatButton = el('button', { className: 'primary-button af-new-chat', attrs: { type: 'button', 'data-testid': 'af-new-chat' } }, [icon(ICONS.plus), el('span', { text: 'New chat' })]);
+    const newChatButton = el('button', { className: 'ui-button is-primary af-new-chat', attrs: { type: 'button', 'data-testid': 'af-new-chat' } }, [icon(ICONS.plus), el('span', { text: 'New chat' })]);
     newChatButton.addEventListener('click', () => void newChat(agentSelect.value || undefined));
 
     // AF12: "Separate worktree", offered only when the window's folder can have one; the choice is remembered.
@@ -192,6 +206,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         className: 'agents-input af-search',
         attrs: { type: 'search', placeholder: t('chats.searchPlaceholder'), 'aria-label': searchLabel, title: searchLabel, 'aria-keyshortcuts': `${searchPlatform === 'darwin' ? 'Meta' : 'Control'}+F Escape`, 'data-testid': 'af-search' },
     });
+    const searchField = el('div', { className: 'af-search-field' }, [icon(ICONS.search, 'af-search-icon'), search]);
     const searchStatusLine = el('p', { className: 'af-search-status muted', attrs: { role: 'status', 'data-testid': 'af-search-status' } });
     const chatSearch = createChatSearchController({
         search: (text) => deps.api.searchChats(text),
@@ -240,7 +255,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     const agentsRefresh = iconButton('Check the agents again', ICONS.refresh, () => void refreshAgents(true));
     // #313: local models are added below the list, in a form that opens in place.
     const localSlot = el('div', { className: 'af-local-slot', attrs: { 'data-testid': 'af-local-slot' } });
-    const addLocalButton = el('button', { className: 'secondary-button af-small-button af-add-local', text: 'Add local model', attrs: { type: 'button', 'data-testid': 'af-add-local', title: 'Use a model served by Ollama, LM Studio, llama.cpp, vLLM, Jan or any OpenAI-compatible server' } });
+    const addLocalButton = el('button', { className: 'af-row-button af-add-local', attrs: { type: 'button', 'data-testid': 'af-add-local', title: 'Use a model served by Ollama, LM Studio, llama.cpp, vLLM, Jan or any OpenAI-compatible server' } }, [icon(ICONS.plus), el('span', { text: 'Add local model' })]);
     const closeLocalForm = (): void => {
         localSlot.replaceChildren();
         addLocalButton.hidden = false;
@@ -265,17 +280,21 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         agentList,
         el('div', { className: 'af-local-add-row' }, [addLocalButton]),
         localSlot,
-        el('p', { className: 'muted af-agents-note', text: 'Claude Code, Codex and Gemini CLI run with their own sign-in: your subscription or API key stays with the vendor\'s tool, and Code-XR never sees its tokens. Local models run on your own machine.' }),
+        // The sign-in explanation, folded: one quiet line until the person asks for it.
+        el('details', { className: 'af-agents-about' }, [
+            el('summary', { text: 'How agents sign in' }),
+            el('p', { className: 'muted af-agents-note', text: 'Claude Code, Codex and Gemini CLI run with their own sign-in: your subscription or API key stays with the vendor\'s tool, and Code-XR never sees its tokens. Local models run on your own machine.' }),
+        ]),
     ]);
 
     // #530: the agent board, every chat of every project as a card.
-    const boardButton = el('button', { className: 'secondary-button af-small-button af-board-button', text: t('board.openButton'), attrs: { type: 'button', title: t('board.openTitle'), 'data-testid': 'af-open-board' } });
+    const boardButton = el('button', { className: 'ui-button is-ghost af-board-button', attrs: { type: 'button', title: t('board.openTitle'), 'data-testid': 'af-open-board' } }, [icon(ICONS.board), el('span', { text: t('board.openButton') })]);
     boardButton.addEventListener('click', () => deps.openBoard?.());
     container.replaceChildren(el('div', { className: 'af-sessions' }, [
         deps.openBoard ? el('div', { className: 'af-head-row' }, [modeSwitch, boardButton]) : modeSwitch,
-        el('div', { className: 'af-new-row' }, [newChatButton, agentSelect]),
+        el('div', { className: 'af-new-row' }, [newChatButton, el('span', { className: 'af-select-wrap' }, [agentSelect])]),
         worktreeOption,
-        search,
+        searchField,
         searchStatusLine,
         lists,
         agentsSection,
@@ -323,26 +342,96 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         const builtins = agents.filter((agent) => agent.kind === 'builtin');
         const builtinRow: HTMLElement[] = [];
         if (builtins.length > 0) {
-            const open = el('button', { className: 'secondary-button af-small-button', text: 'Open', attrs: { type: 'button', title: 'Chat with these agents in the Agents view' } });
+            const open = el('button', { className: 'ui-button is-ghost is-sm af-agent-quick', text: 'Open', attrs: { type: 'button', title: 'Chat with these agents in the Agents view' } });
             open.addEventListener('click', () => deps.openBuiltinAgents?.());
-            builtinRow.push(el('li', { className: 'af-agent', attrs: { 'data-availability': 'available', 'data-ref': 'builtin' } }, [
-                el('div', { className: 'af-agent-main' }, [el('span', { className: 'af-agent-name', text: 'IDE agents' }), el('span', { className: 'af-badge', text: String(builtins.length) })]),
-                el('p', { className: 'muted af-agent-detail', text: `${builtins.map((agent) => agent.name).join(', ')}: the IDE's own agents, with a provider and API key set up in the Agents view.` }),
-                ...(deps.openBuiltinAgents ? [el('span', { className: 'af-agent-actions' }, [open])] : []),
-            ]));
+            builtinRow.push(agentRow({
+                ref: 'builtin',
+                availability: 'available',
+                name: 'IDE agents',
+                dot: 'is-idle',
+                badge: el('span', { className: 'af-badge af-agent-count', text: String(builtins.length), attrs: { title: `${builtins.length} agents` } }),
+                detail: `${builtins.map((agent) => agent.name).join(', ')}: the IDE's own agents, with a provider and API key set up in the Agents view.`,
+                quick: deps.openBuiltinAgents ? open : null,
+                setup: null,
+            }));
         }
-        agentList.replaceChildren(...agents.filter((agent) => agent.kind === 'acp').map((agent) => el('li', { className: 'af-agent', attrs: { 'data-availability': agent.availability, 'data-ref': agent.ref } }, [
-            el('div', { className: 'af-agent-main' }, [
-                el('span', { className: 'af-agent-name', text: agent.name }),
-                ...(agent.installedVersion ? [el('span', { className: 'af-agent-version muted', text: agent.installedVersion, attrs: { title: 'Installed by Code-XR IDE' } })] : []),
-                el('span', { className: 'af-badge', attrs: { 'data-availability': agent.availability }, text: availabilityLabel(agent) }),
-            ]),
-            el('p', { className: 'muted af-agent-detail', text: agent.detail ?? agent.description }),
-            agentActions(agent, setupDeps),
-        ])), ...builtinRow);
+        agentList.replaceChildren(...agents.filter((agent) => agent.kind === 'acp').map((agent) => {
+            const setup = agentActions(agent, setupDeps);
+            // The one action a row offers without opening it: Install, or the first way to sign in.
+            const quick = agent.availability === 'missing' ? setup.querySelector<HTMLButtonElement>('.af-install-button')
+                : agent.availability === 'needs-login' ? setup.querySelector<HTMLButtonElement>('.af-agent-actions > button')
+                    : null;
+            return agentRow({
+                ref: agent.ref,
+                availability: agent.availability,
+                name: agent.name,
+                version: agent.installedVersion ?? null,
+                dot: AGENT_DOT[agent.availability],
+                badge: el('span', { className: 'af-badge', attrs: { 'data-availability': agent.availability }, text: availabilityLabel(agent) }),
+                detail: agent.detail ?? agent.description,
+                quick,
+                setup,
+            });
+        }), ...builtinRow);
         for (const listener of agentListeners) {
             listener(agents);
         }
+    }
+
+    /**
+     * One agent as one row: its name, a status dot and badge, and at most one
+     * quiet action (Install, Sign in, Open). What the agent is, how to install
+     * it by hand and the rest of its actions fold under the row, opened by the
+     * row itself (a disclosure button); the open rows are kept across redraws.
+     */
+    function agentRow(row: {
+        ref: string;
+        availability: string;
+        name: string;
+        version?: string | null;
+        dot: string;
+        badge: HTMLElement;
+        detail: string;
+        quick: HTMLButtonElement | null;
+        setup: HTMLElement | null;
+    }): HTMLElement {
+        const bodyId = `af-agent-body-${agentBodyIds++}`;
+        const isOpen = expandedAgents.has(row.ref);
+        const toggle = el('button', {
+            className: 'af-agent-toggle',
+            attrs: { type: 'button', 'aria-expanded': String(isOpen), 'aria-controls': bodyId, title: row.detail },
+        }, [
+            icon(ICONS.chevron, 'af-agent-chevron'),
+            el('span', { className: `ui-dot af-agent-dot ${row.dot}`, attrs: { 'aria-hidden': 'true' } }),
+            el('span', { className: 'af-agent-name', text: row.name }),
+            ...(row.version ? [el('span', { className: 'af-agent-version muted', text: row.version, attrs: { title: 'Installed by Code-XR IDE' } })] : []),
+            // With a quick action in its place, the badge's words stay for a screen reader.
+            ...(row.quick ? [el('span', { className: 'sr-only', text: row.badge.textContent ?? '' })] : []),
+        ]);
+        const detail = splitCommand(row.detail);
+        const body = el('div', { className: 'af-agent-body', attrs: { id: bodyId } }, [
+            el('p', { className: 'muted af-agent-detail', text: detail.text }),
+            ...(detail.command ? [el('code', { className: 'af-agent-command', text: detail.command })] : []),
+            ...(row.setup ? [row.setup] : []),
+        ]);
+        body.hidden = !isOpen;
+        const setOpen = (open: boolean): void => {
+            body.hidden = !open;
+            toggle.setAttribute('aria-expanded', String(open));
+            if (open) {
+                expandedAgents.add(row.ref);
+            } else {
+                expandedAgents.delete(row.ref);
+            }
+        };
+        toggle.addEventListener('click', () => setOpen(body.hidden));
+        // The quick action's answer (what Install would download, a key field) opens under the row.
+        row.quick?.addEventListener('click', () => setOpen(true));
+        row.quick?.classList.add('af-agent-quick');
+        return el('li', { className: 'af-agent', attrs: { 'data-availability': row.availability, 'data-ref': row.ref } }, [
+            el('div', { className: 'af-agent-main' }, [toggle, ...(row.quick ? [row.quick] : [row.badge])]),
+            body,
+        ]);
     }
 
     function readCollapsed(): Set<string> {
@@ -470,7 +559,8 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
 
     /** `group` tells the pinned copy of a chat (`needs`) from its row under its project (the project's folder). */
     function sessionRow(project: ProjectSessions, session: SessionSummary, now: number, group: string, match?: SessionMatch): HTMLElement {
-        const sub = [...(group === 'needs' ? [project.name] : []), session.agentName, statusLabel(session), shortTime(session.updatedAt, now)];
+        const sub = [...(group === 'needs' ? [project.name] : []), session.agentName, statusLabel(session)];
+        const when = shortTime(session.updatedAt, now);
         const row = el('li', {
             className: `af-session${session.id === active ? ' is-active' : ''}${session.unread ? ' is-unread' : ''}`,
             attrs: {
@@ -486,7 +576,10 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         }, [
             el('span', { className: 'af-dot', attrs: { 'data-status': session.status, 'data-unread': String(session.unread), 'aria-label': statusLabel(session) } }),
             el('span', { className: 'af-session-main' }, [
-                highlighted('af-session-title', session.title, match?.titleRanges ?? []),
+                el('span', { className: 'af-session-line' }, [
+                    highlighted('af-session-title', session.title, match?.titleRanges ?? []),
+                    ...(when ? [el('span', { className: 'af-session-time', text: when })] : []),
+                ]),
                 el('span', { className: 'af-session-sub muted', text: sub.filter(Boolean).join(' · ') }),
                 // #538: where the transcript matched, as one line.
                 ...(match?.snippet ? [highlighted('af-session-snippet', match.snippet.text, [match.snippet.match])] : []),
