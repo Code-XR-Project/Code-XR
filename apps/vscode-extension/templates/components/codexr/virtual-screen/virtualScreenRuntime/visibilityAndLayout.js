@@ -171,7 +171,7 @@
       // exclusive (share needs a free screen, join needs a live broadcast).
       refs.joinButton = isFixedContent(refs.config)
         ? null
-        : createButton('codexrJoinBroadcast', refs.config.labels.join, 1.9, 0.42, 3.4, 22);
+        : createButton('codexrJoinBroadcast', refs.config.labels.join, 1.9, 0.42, 1.9, 22);
       refs.infoOverlay = createEntity('a-text', {
         id: getScopedId('codexrVirtualScreenSharingInfo'),
         align: 'center',
@@ -181,7 +181,7 @@
         position: '0 -0.95 0.05',
         visible: 'false',
       });
-      refs.audioUnlockButton = createButton('codexrEnableAudio', refs.config.labels.audioUnlock, 1.52, 0.34, 3.1, 18);
+      refs.audioUnlockButton = createButton('codexrEnableAudio', refs.config.labels.audioUnlock, 1.52, 0.34, 2.6, 18);
       refs.headerButtons.lookAt = createButton(HEADER_BUTTONS.lookAt, CHROME_GLYPHS.lookAt, 0.24, 0.24, 0.48, 3);
       refs.headerButtons.follow = createButton(HEADER_BUTTONS.follow, CHROME_GLYPHS.follow, 0.24, 0.24, 0.65, 3);
       refs.headerButtons.minimize = createButton(HEADER_BUTTONS.minimize, CHROME_GLYPHS.minimize, 0.24, 0.24, 0.70, 3);
@@ -434,10 +434,16 @@
       refs.headerButtons.stop.__codexrGlyph = CHROME_GLYPHS.stop;
       refs.audioUnlockButton.__codexrGlyph = refs.config.labels.audioUnlock;
       if (refs.joinButton) {
-        refs.joinButton.__codexrGlyph = `${CHROME_GLYPHS.join} ${refs.config.labels.join} · ${getBroadcasterDisplayName()}`;
+        refs.joinButton.__codexrGlyph = fitNamedLabel(
+          `${CHROME_GLYPHS.join} ${refs.config.labels.join} · `,
+          getBroadcasterDisplayName(),
+          refs.joinButton.__codexrTextWidth,
+          refs.joinButton.__codexrWrapCount,
+          1.8,
+        );
       }
       refs.infoOverlay.setAttribute('value', showInfoOverlay
-        ? `${getBroadcasterDisplayName()} ${refs.config.labels.sharedBy}`
+        ? toSceneText(`${getBroadcasterDisplayName()} ${refs.config.labels.sharedBy}`)
         : '');
     }
 
