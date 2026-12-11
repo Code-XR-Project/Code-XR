@@ -486,7 +486,7 @@ async function runTourScenario(browser, port) {
     assert.equal(started.started, true);
     assert.equal(started.stops, 9, 'the intro and the eight briefing items (every file of the sample is in the city)');
     assert.equal((await readTour(page)).card, false, 'the intro card waits for the camera');
-    assertFramed(await waitForFlightEnd(page, flights), 'tour intro');
+    assertFramed(await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS), 'tour intro');
     tour = await waitForStop(page, 0);
     await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
     tour = await readTour(page);
@@ -567,7 +567,7 @@ async function runTourScenario(browser, port) {
     // Hand-back during a stop: any move of the viewer's own ends it, and nothing moves the camera after.
     flights = (await readFlight(page)).flights;
     await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
-    await waitForFlightEnd(page, flights);
+    await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS);
     await waitForStop(page, 0);
     await page.keyboard.down('d');
     await page.keyboard.up('d');
