@@ -41,7 +41,11 @@
     badgeLabel: null,
     badgeText: '',
     noticeUntil: 0,
-    listening: false
+    listening: false,
+    // #679: the world pose the camera had when the Director took it, and how
+    // the last turn-off went home ('flying', 'cut', 'kept' or a refusal).
+    home: null,
+    homing: ''
   };
 
   /** The shared camera mover (CodeXRCommonRuntime), created on first use with the Director's own pacing; null without the common runtime. */
@@ -99,10 +103,13 @@
 
   function ensureBadge() {
     if (director.badge || !doc()?.body) { return director.badge; }
+    // #681: at the top centre, over the Director's control bar (directorControls.js).
+    var hudRoot = ensureDirectorHudRoot();
+    if (!hudRoot) { return null; }
     var badge = doc().createElement('div');
     badge.setAttribute('data-testid', 'agent-flow-director-badge');
     badge.setAttribute('role', 'status');
-    badge.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:30;pointer-events:none;'
+    badge.style.cssText = 'pointer-events:none;'
       + 'max-width:min(92vw,720px);padding:7px 14px;border-radius:999px;background:rgba(8,15,30,.82);color:#e2e8f0;'
       + 'border:1px solid rgba(16,185,129,.7);font:600 13px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;'
       + 'align-items:center;gap:8px;white-space:nowrap;display:none';
@@ -110,7 +117,7 @@
     var label = doc().createElement('span');
     label.style.cssText = 'overflow:hidden;text-overflow:ellipsis';
     badge.appendChild(label);
-    doc().body.appendChild(badge);
+    hudRoot.insertBefore(badge, hudRoot.firstChild);
     director.badge = badge;
     director.badgeLabel = label;
     return badge;
@@ -129,7 +136,7 @@
     if (director.enabled) {
       setBadge('Director \u00b7 ' + (director.shot?.label || 'waiting for a session'));
     } else if (time < director.noticeUntil) {
-      setBadge('Director off \u00b7 ' + (director.reason === 'immersive' ? 'not available in VR / AR' : 'you have the camera (C to resume)'));
+      setBadge('Director off \u00b7 ' + (director.reason === 'immersive' ? 'not available in VR / AR' : 'you have the camera (C to resume, Q / E to go down / up)'));
     } else {
       setBadge('');
     }
@@ -161,19 +168,46 @@
     director.enabled = want;
     director.reason = want ? '' : (reason || 'user');
     if (want) {
+      // #679: remember where the viewer was, to take them back there.
+      director.home = root.CodeXRCommonRuntime?.readCameraPose?.() || null;
+      director.homing = '';
       resetDirectorShots();
     } else {
       handBackLook();
+      restoreDirectorShot();
+      returnDirectorHome();
       director.noticeUntil = director.reason === 'user' || director.reason === 'closed' ? 0 : now() + DIRECTOR_NOTICE_MS;
     }
     refreshBadge(now());
+    renderDirectorControls(true);
     renderPanel();
     return want;
   }
 
   function toggleDirector() { return setDirector(!director.enabled, 'user'); }
 
-  /** The rig keeps where the director left it; nothing to undo but the bookkeeping. */
+  /**
+   * #679: turned off on purpose (C, its button, a command, the session
+   * closed), the camera flies back to where it was when the Director took
+   * it: the desktop rig cannot fly, so a Director shot high above the city
+   * used to leave the viewer stranded up there. Taken by hand (a drag, the
+   * wheel, a movement key) it stays where the viewer grabbed it; immersive
+   * never moves it. Reduced motion cuts.
+   */
+  function returnDirectorHome() {
+    var home = director.home;
+    director.home = null;
+    if (!home || (director.reason !== 'user' && director.reason !== 'closed')) {
+      director.homing = home ? 'kept' : '';
+      return;
+    }
+    var flyHome = root.CodeXRCommonRuntime?.flyCameraToPose;
+    if (typeof flyHome !== 'function') { director.homing = 'no-runtime'; return; }
+    var outcome = flyHome(home, { reduced: directorReducedMotion(), label: 'Director: back to your view' });
+    director.homing = outcome?.reason || '';
+  }
+
+  /** The director's own bookkeeping; where the camera goes next is returnDirectorHome's call. */
   function handBackLook() {
     director.written.valid = false;
     director.drag = null;
@@ -244,6 +278,7 @@
       root.removeEventListener?.('pointermove', onDirectorPointerMove);
       root.removeEventListener?.('pointerup', onDirectorPointerUp);
       director.badge?.parentNode?.removeChild?.(director.badge);
+      disposeDirectorHud();
       director.badge = null;
       director.badgeLabel = null;
       director.badgeText = '';
@@ -339,6 +374,8 @@
     // Reduced motion: the camera only moves on a cut, and then it jumps.
     if (!reduced) { mover.advance(dt); }
     mover.apply(rig, v.group);
+    clearDirectorShot(v);
+    renderDirectorControls(false);
     refreshBadge(clock);
   }
 
@@ -351,6 +388,8 @@
       flying: director.flight.t < 1,
       moves: director.mover ? director.mover.moves : 0,
       badge: director.badgeText,
+      homing: director.homing,
+      hud: directorHudSnapshot(),
       // Table-local metres: where the camera is and where the shot wants it.
       cur: Object.assign({}, director.cur),
       goal: Object.assign({}, director.goal),

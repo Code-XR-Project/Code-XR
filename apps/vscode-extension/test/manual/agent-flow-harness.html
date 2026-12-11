@@ -163,6 +163,8 @@
           var height = Math.max(2.45, Number(options.panelHeight) || 2.45);
           var panel = document.createElement('a-entity');
           panel.setAttribute('id', 'harnessControllerPanel');
+          // Like the real one: the Director's panel ducker (#680) finds it by this class.
+          panel.setAttribute('class', 'codexr-mapping-ui-panel');
           panel.setAttribute('position', '6.2 1.75 -15.8');
           panel.setAttribute('rotation', '0 -50 0');
           panel.setAttribute('scale', '0.2 0.2 0.2');

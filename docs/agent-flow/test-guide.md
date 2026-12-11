@@ -340,3 +340,11 @@ plates) now runs at most ~2 ms per frame and finishes over a few frames.
 Automated: `test/analysis/labelPlacementSlicing.test.cjs` (same placement
 sliced or not, restarts, starvation guard) and the `placerMs*` rows of
 `npm run bench:xr`. Numbers: `docs/perf/label-placer-slicing.md`.
+
+## Director camera: way home, clear shot, on-screen controls (#679, #680, #681)
+
+1. Open a session in Agent flow, note where you stand, press **C**. The badge and a control bar appear at the top centre.
+2. Use the bar: Play / Pause, Next, a speed, Heat. The replay follows and the Director keeps the camera (no "you have the camera").
+3. Walk round so the Agent flow panel would stand between you and the city, then press **C** again and let the Director pick shots: the panel disappears while it would block the shot (and cannot be clicked), and comes back when you turn the Director off.
+4. Press **C** (or Exit Director on the bar): the camera flies back to where you were in step 1, at your height.
+5. Turn it on again and take the camera with the wheel or a drag: it stays where you took it. Hold **Q** to come down and **E** to go up (PageDown / PageUp work too); you never go below the floor.
