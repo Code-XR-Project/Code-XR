@@ -124,6 +124,20 @@
   }
 
   /**
+   * Like compact, but cuts the middle: names and paths differ at the end
+   * (`..._12.spec.ts`, the file under a long folder), so the end is kept.
+   * Cut at the end, two long file names read the same, and a long folder
+   * hid the file name entirely.
+   */
+  function compactMiddle(value, max) {
+    var textValue = String(value == null ? '' : value);
+    if (textValue.length <= max) { return textValue; }
+    var keep = Math.max(2, max - 3);
+    var tail = Math.ceil(keep * 0.6);
+    return textValue.slice(0, keep - tail) + '...' + textValue.slice(textValue.length - tail);
+  }
+
+  /**
    * A flat button: a plane carrying the raycaster class and a label. Disabled
    * buttons keep their place (the bar never reflows under the pointer) but
    * lose the class, so the laser and the mouse pass through them.

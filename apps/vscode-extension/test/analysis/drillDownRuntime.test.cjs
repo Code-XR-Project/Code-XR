@@ -447,3 +447,17 @@ test('a shared entity keeps a well-formed controller schema and drops anything e
     assert.equal(t.normalizeEntity({ controllerSchema: { dimensions: 'x' } }).controllerSchema, null);
     assert.equal(t.normalizeEntity({}).controllerSchema, null);
 });
+
+test('a card cuts long names and paths in the middle, so the end that tells two files apart stays readable', () => {
+    const { __testing: t } = loadRuntime();
+    const context = { viewKind: 'directory', rootPath: ROOT };
+    const name = (i) => `a_really_really_long_file_name_that_goes_on_${i}.spec.ts`;
+    const first = t.targetFromRaw({ filePath: `${ROOT}/src/very_long_directory_name_for_the_feature_module/sub/${name(3)}`, fileName: name(3) }, context);
+    const second = t.targetFromRaw({ filePath: `${ROOT}/src/very_long_directory_name_for_the_feature_module/sub/${name(6)}`, fileName: name(6) }, context);
+    assert.notEqual(t.cardTitle(first), t.cardTitle(second), 'two long names stay distinct');
+    assert.match(t.cardTitle(first), /\.\.\..*_3\.spec\.ts$/);
+    assert.ok(t.cardTitle(first).length <= 'File: '.length + 30);
+    assert.match(t.cardSubtitle(first), /_3\.spec\.ts$/, 'the path line ends on the file name');
+    assert.ok(t.cardSubtitle(first).length <= 44);
+    assert.equal(t.compactMiddle('short.ts', 30), 'short.ts');
+});
