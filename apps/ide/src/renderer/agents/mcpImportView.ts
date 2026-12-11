@@ -1,6 +1,7 @@
 import type { AgentsApi, McpImportOutcome, McpImportPreview, McpImportPreviewEntry } from '../../shared/agents.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
+import { problemText } from './mcpPanelModel.ts';
 import { badge, button, errorText, ICON, status } from './mcpUi.ts';
 
 /**
@@ -20,8 +21,13 @@ export interface ImportViewOptions {
 
 const PREVIEW_DELAY_MS = 350;
 
+/** Each import view gets its own id prefix, so two open panels never share a checkbox id. */
+let views = 0;
+
 export function createImportView(options: ImportViewOptions): HTMLElement {
-    const text = el('textarea', { className: 'ui-input mcp-import-text', attrs: { id: 'mcp-import-json', rows: '9', spellcheck: 'false', autocomplete: 'off', placeholder: t('mcp.import.placeholder'), 'aria-label': t('mcp.import.title'), 'data-testid': 'mcp-import-text' } });
+    const prefix = `mcp-import-${++views}`;
+    let rows = 0;
+    const text = el('textarea', { className: 'ui-input mcp-import-text', attrs: { id: `${prefix}-json`, rows: '9', spellcheck: 'false', autocomplete: 'off', placeholder: t('mcp.import.placeholder'), 'aria-label': t('mcp.import.title'), 'data-testid': 'mcp-import-text' } });
     const summary = el('p', { className: 'mcp-muted mcp-small', attrs: { 'aria-live': 'polite' } });
     const list = el('ul', { className: 'mcp-import-list', attrs: { 'data-testid': 'mcp-import-preview' } });
     const error = el('p', { className: 'mcp-form-error', attrs: { hidden: '', role: 'alert' } });
@@ -41,7 +47,7 @@ export function createImportView(options: ImportViewOptions): HTMLElement {
     const row = (entry: McpImportPreviewEntry): HTMLElement => {
         const errors = entry.problems.filter((problem) => problem.severity === 'error');
         const warnings = entry.problems.filter((problem) => problem.severity === 'warning' && problem.code !== 'duplicate');
-        const checkId = `mcp-import-${entry.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const checkId = `${prefix}-row-${++rows}`;
         const check = el('input', { attrs: { type: 'checkbox', id: checkId, 'data-key': entry.key } });
         check.checked = entry.importable;
         check.disabled = !entry.importable;
@@ -51,7 +57,7 @@ export function createImportView(options: ImportViewOptions): HTMLElement {
         check.addEventListener('change', updateButton);
         const state = entry.duplicateOf !== undefined
             ? status('idle', t('mcp.import.duplicate', { name: entry.duplicateOf }))
-            : errors.length > 0 ? status('crit', errors[0]?.message ?? '') : null;
+            : errors[0] ? status('crit', problemText(errors[0].code, errors[0].subject, errors[0].message)) : null;
         return el('li', { className: 'mcp-import-row', attrs: { 'data-importable': String(entry.importable), 'data-key': entry.key } }, [
             check,
             el('div', { className: 'mcp-import-body' }, [
@@ -65,7 +71,7 @@ export function createImportView(options: ImportViewOptions): HTMLElement {
                     el('span', { text: [entry.envNames.length > 0 ? t('mcp.import.envNames', { names: entry.envNames.join(', ') }) : '', entry.hasToken ? t('mcp.import.token') : ''].filter(Boolean).join(' · ') }),
                 ])] : []),
                 ...(state ? [el('div', { className: 'mcp-small' }, [state])] : []),
-                ...warnings.map((problem) => el('div', { className: 'mcp-small' }, [status('warn', problem.message)])),
+                ...warnings.map((problem) => el('div', { className: 'mcp-small' }, [status('warn', problemText(problem.code, problem.subject, problem.message))])),
             ]),
         ]);
     };

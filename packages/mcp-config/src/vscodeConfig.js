@@ -42,9 +42,10 @@ export function vsCodeSnippet(entry, takenNames = [], takenInputIds = []) {
 
 /**
  * Adds a snippet to the text of an `mcp.json` (an empty file included) and
- * returns the new text. Only plain JSON is rewritten structurally; a file
- * with comments is refused (null) so the host can show the snippet instead
- * of destroying the person's comments.
+ * returns the new text. Only plain JSON is rewritten structurally (trailing
+ * commas, which VS Code accepts, are fine); a file with comments is refused
+ * (null) so the host can show the snippet instead of destroying the
+ * person's comments.
  */
 export function addToVsCodeMcpJson(fileText, snippet) {
     let root = {};
@@ -53,7 +54,7 @@ export function addToVsCodeMcpJson(fileText, snippet) {
             return null;
         }
         try {
-            const parsed = JSON.parse(fileText);
+            const parsed = JSON.parse(stripJsonc(fileText));
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
                 return null;
             }

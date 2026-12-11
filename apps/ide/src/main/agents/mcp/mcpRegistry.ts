@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { parseMcpConfig, type ImportedMcpServer, type McpImportEntry } from '@codexr/mcp-config/importConfig.js';
+import { parseMcpConfig, type McpImportEntry } from '@codexr/mcp-config/importConfig.js';
 import type {
-    McpEnvView, McpImportOutcome, McpImportPreview, McpServerInput, McpServerLog, McpServerStatus, McpServerView, McpTestResult, McpToolView, McpTransport as TransportKind,
+    McpEnvView, McpImportOutcome, McpImportPreview, McpImportSkip, McpServerInput, McpServerLog, McpServerStatus, McpServerView, McpTestResult, McpToolView, McpTransport as TransportKind,
 } from '../../../shared/agents.ts';
 import type { JsonKeyValueStore } from '../../core/jsonStore.ts';
 import type { KeyVault } from '../keyVault.ts';
@@ -232,18 +232,25 @@ export class McpRegistry {
         return {
             format: result.format,
             ...(result.error ? { error: result.error } : {}),
-            entries: result.entries.map((entry) => ({
-                key: entry.key,
-                name: entry.server?.name ?? entry.key,
-                transport: entry.server?.transport ?? null,
-                target: entry.server ? (entry.server.transport === 'stdio' ? commandLine(entry.server) : entry.server.url) : '',
-                envNames: entry.server ? Object.keys(entry.server.env) : [],
-                hasToken: entry.server?.token !== undefined,
-                enabled: entry.server?.enabled ?? true,
-                importable: entry.importable,
-                ...(entry.duplicateOf ? { duplicateOf: entry.duplicateOf } : {}),
-                problems: entry.problems.map((problem) => ({ code: problem.code, severity: problem.severity, message: problem.message, ...(problem.subject ? { subject: problem.subject } : {}) })),
-            })),
+            entries: result.entries.map((entry) => {
+                const check = checkImport(entry);
+                const refusal = !check.ok && entry.importable
+                    ? [{ code: check.code, severity: 'error' as const, message: check.reason, ...(check.subject ? { subject: check.subject } : {}) }]
+                    : [];
+                const server = entry.server;
+                return {
+                    key: entry.key,
+                    name: check.ok ? check.parsed.name : server?.name ?? entry.key,
+                    transport: server?.transport ?? null,
+                    target: check.ok ? (check.parsed.transport === 'stdio' ? commandLine(check.parsed) : check.parsed.url) : server ? (server.transport === 'stdio' ? commandLine(server) : server.url) : '',
+                    envNames: check.ok ? check.envNames : server ? Object.keys(server.env) : [],
+                    hasToken: server?.token !== undefined,
+                    enabled: server?.enabled ?? true,
+                    importable: check.ok,
+                    ...(entry.duplicateOf ? { duplicateOf: entry.duplicateOf } : {}),
+                    problems: [...refusal, ...entry.problems.map((problem) => ({ code: problem.code, severity: problem.severity, message: problem.message, ...(problem.subject ? { subject: problem.subject } : {}) }))],
+                };
+            }),
         };
     }
 
@@ -263,56 +270,47 @@ export class McpRegistry {
         if (result.error) {
             throw new Error(result.error);
         }
-        const skipped: { key: string; reason: string }[] = [];
-        const chosen: { entry: McpImportEntry; server: ImportedMcpServer; envNames: string[] }[] = [];
+        const skipped: McpImportSkip[] = [];
+        const chosen: { key: string; parsed: ParsedInput; envNames: string[] }[] = [];
         for (const entry of result.entries) {
             if (!wanted.has(entry.key)) {
                 continue;
             }
-            const firstError = entry.problems.find((problem) => problem.severity === 'error' || problem.code === 'duplicate');
-            if (!entry.importable || !entry.server) {
-                skipped.push({ key: entry.key, reason: firstError?.message ?? 'Cannot be imported.' });
+            const check = checkImport(entry);
+            if (!check.ok) {
+                skipped.push({ key: entry.key, code: check.code, reason: check.reason, ...(check.subject ? { subject: check.subject } : {}) });
                 continue;
             }
-            const envNames = Object.keys(entry.server.env);
-            const unsafe = envNames.find((name) => !ENV_NAME.test(name) || UNSAFE_ENV.test(name));
-            if (unsafe) {
-                skipped.push({ key: entry.key, reason: `The variable ${unsafe} is not allowed: it changes what the command runs.` });
-                continue;
-            }
-            if (envNames.length > MAX_ENV) {
-                skipped.push({ key: entry.key, reason: `At most ${MAX_ENV} environment variables.` });
-                continue;
-            }
-            chosen.push({ entry, server: entry.server, envNames });
+            chosen.push({ key: entry.key, parsed: check.parsed, envNames: check.envNames });
         }
         const room = MAX_SERVERS - servers.length;
         for (const extra of chosen.splice(Math.max(0, room))) {
-            skipped.push({ key: extra.entry.key, reason: `At most ${MAX_SERVERS} MCP servers.` });
+            skipped.push({ key: extra.key, code: 'server-limit', reason: `At most ${MAX_SERVERS} MCP servers.` });
         }
-        const commands = chosen.filter((item) => item.server.transport === 'stdio')
-            .map((item) => ({ name: item.server.name, commandLine: commandLine(item.server), envNames: item.envNames }));
+        // The confirmed command lines are built from the very servers stored below.
+        const commands = chosen.filter((item) => item.parsed.transport === 'stdio')
+            .map((item) => ({ name: item.parsed.name, commandLine: commandLine(item.parsed), envNames: item.envNames }));
         if (commands.length > 0 && !await this.options.confirmCommands(commands)) {
-            throw new Error('Cancelled: the commands were not approved.');
+            return { imported: [], skipped, cancelled: true };
         }
         const added: StoredServer[] = [];
         let all = servers;
         for (const item of chosen) {
-            const source = item.server;
+            const parsed = item.parsed;
             const server: StoredServer = {
                 id: randomUUID(),
-                name: source.name.slice(0, 60),
-                slug: uniqueSlug(source.name, all),
-                transport: source.transport,
-                command: source.command,
-                args: source.args.slice(0, MAX_ARGS),
-                url: source.url,
-                enabled: source.enabled,
+                name: parsed.name,
+                slug: uniqueSlug(parsed.name, all),
+                transport: parsed.transport,
+                command: parsed.command,
+                args: parsed.args,
+                url: parsed.url,
+                enabled: parsed.enabled,
                 tools: [],
-                envNames: source.transport === 'stdio' ? item.envNames : [],
+                envNames: item.envNames,
                 disabledTools: [],
             };
-            await this.storeSecrets(server, undefined, source.token, source.transport === 'stdio' ? source.env : undefined);
+            await this.storeSecrets(server, undefined, parsed.token, parsed.env);
             all = [...all, server];
             added.push(server);
         }
@@ -602,18 +600,63 @@ interface ParsedInput {
     readonly enabled: boolean;
 }
 
+/** A refused server field, with a stable code the page translates (the message stays for logs and the form). */
+export class McpInputError extends Error {
+    readonly code: string;
+    readonly subject: string | undefined;
+
+    constructor(code: string, message: string, subject?: string) {
+        super(message);
+        this.name = 'McpInputError';
+        this.code = code;
+        this.subject = subject;
+    }
+}
+
+type ImportCheck =
+    | { readonly ok: true; readonly parsed: ParsedInput; readonly envNames: string[] }
+    | { readonly ok: false; readonly code: string; readonly reason: string; readonly subject?: string };
+
+/**
+ * #709 review: an imported entry goes through the very validation a manual
+ * save does (`parseInput`), so the command line the person confirms is built
+ * from the server that is then stored: nothing is clipped after approval.
+ * The preview runs the same check, so it never offers what the import refuses.
+ */
+function checkImport(entry: McpImportEntry): ImportCheck {
+    const source = entry.server;
+    if (!entry.importable || !source) {
+        const problem = entry.problems.find((candidate) => candidate.severity === 'error' || candidate.code === 'duplicate');
+        return { ok: false, code: problem?.code ?? 'invalid-entry', reason: problem?.message ?? 'Cannot be imported.', ...(problem?.subject ? { subject: problem.subject } : {}) };
+    }
+    try {
+        const parsed = parseInput({
+            name: source.name.trim().slice(0, 60),
+            transport: source.transport,
+            enabled: source.enabled,
+            ...(source.transport === 'stdio' ? { command: source.command, args: source.args, env: source.env } : { url: source.url, ...(source.token !== undefined ? { token: source.token } : {}) }),
+        });
+        return { ok: true, parsed, envNames: parsed.env ? Object.keys(parsed.env) : [] };
+    } catch (failure) {
+        if (failure instanceof McpInputError) {
+            return { ok: false, code: failure.code, reason: failure.message, ...(failure.subject ? { subject: failure.subject } : {}) };
+        }
+        throw failure;
+    }
+}
+
 function parseInput(input: unknown): ParsedInput {
     if (!input || typeof input !== 'object') {
-        throw new Error('Invalid MCP server.');
+        throw new McpInputError('invalid', 'Invalid MCP server.');
     }
     const record = input as Partial<Record<keyof McpServerInput, unknown>>;
     const name = typeof record.name === 'string' ? record.name.trim() : '';
     if (!name || name.length > 60) {
-        throw new Error('Give the server a name (up to 60 characters).');
+        throw new McpInputError('name', 'Give the server a name (up to 60 characters).');
     }
     const transport = record.transport;
     if (transport !== 'stdio' && transport !== 'http') {
-        throw new Error('Invalid transport.');
+        throw new McpInputError('transport', 'Invalid transport.');
     }
     const enabled = record.enabled !== false;
     const catalogId = typeof record.catalogId === 'string' && /^[a-z0-9-]{1,40}$/.test(record.catalogId) ? record.catalogId : undefined;
@@ -622,10 +665,10 @@ function parseInput(input: unknown): ParsedInput {
         const command = typeof record.command === 'string' ? record.command.trim() : '';
         const args = record.args ?? [];
         if (!command || command.length > MAX_TEXT || command.includes('\0')) {
-            throw new Error('Give the command that starts the server, e.g. npx.');
+            throw new McpInputError('command', 'Give the command that starts the server, e.g. npx.');
         }
         if (!Array.isArray(args) || args.length > MAX_ARGS || args.some((arg) => typeof arg !== 'string' || arg.length > MAX_TEXT || arg.includes('\0'))) {
-            throw new Error('Invalid arguments.');
+            throw new McpInputError('args', `Invalid arguments: at most ${MAX_ARGS}, each up to ${MAX_TEXT} characters.`);
         }
         const env = parseEnv(record.env);
         return { name, transport, command, args: args as string[], url: '', ...(env !== undefined ? { env } : {}), ...(catalogId ? { catalogId } : {}), enabled };
@@ -635,13 +678,13 @@ function parseInput(input: unknown): ParsedInput {
     try {
         parsed = new URL(url);
     } catch {
-        throw new Error('Give the server URL, e.g. https://example.com/mcp.');
+        throw new McpInputError('url', 'Give the server URL, e.g. https://example.com/mcp.');
     }
     if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback(parsed.hostname))) {
-        throw new Error('The URL must be https (plain http only on this computer).');
+        throw new McpInputError('url-scheme', 'The URL must be https (plain http only on this computer).');
     }
     if (parsed.username || parsed.password) {
-        throw new Error('Put the token in its own field, not in the URL.');
+        throw new McpInputError('url-credentials', 'Put the token in its own field, not in the URL.');
     }
     return { name, transport, command: '', args: [], url: parsed.toString(), ...(token !== undefined ? { token } : {}), ...(catalogId ? { catalogId } : {}), enabled };
 }
@@ -651,22 +694,22 @@ function parseEnv(value: unknown): Readonly<Record<string, string | null>> | und
         return undefined;
     }
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        throw new Error('Invalid environment variables.');
+        throw new McpInputError('env', 'Invalid environment variables.');
     }
     const entries = Object.entries(value as Record<string, unknown>);
     if (entries.length > MAX_ENV) {
-        throw new Error(`At most ${MAX_ENV} environment variables.`);
+        throw new McpInputError('env-count', `At most ${MAX_ENV} environment variables.`);
     }
     const env: Record<string, string | null> = {};
     for (const [name, raw] of entries) {
         if (!ENV_NAME.test(name)) {
-            throw new Error(`"${name.slice(0, 40)}" is not a valid environment variable name (letters, digits and _, not starting with a digit).`);
+            throw new McpInputError('env-name', `"${name.slice(0, 40)}" is not a valid environment variable name (letters, digits and _, not starting with a digit).`, name.slice(0, 40));
         }
         if (UNSAFE_ENV.test(name)) {
-            throw new Error(`${name} cannot be set: it changes what the command runs.`);
+            throw new McpInputError('env-unsafe', `${name} cannot be set: it changes what the command runs.`, name);
         }
         if (raw !== null && (typeof raw !== 'string' || raw.length > MAX_ENV_VALUE || raw.includes('\0'))) {
-            throw new Error(`Invalid value for ${name}.`);
+            throw new McpInputError('env-value', `Invalid value for ${name}.`, name);
         }
         env[name] = raw as string | null;
     }

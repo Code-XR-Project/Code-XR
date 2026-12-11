@@ -1,7 +1,7 @@
 // #709 / #710: the MCP panel's decisions (renderer/agents/mcpPanelModel.ts).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { envFromRows, firstLine, monogramOf, serverStatus, targetOf, toolCounts } from '../src/renderer/agents/mcpPanelModel.ts';
+import { envFromRows, firstLine, focusFallbacks, focusKeyOf, monogramOf, problemText, serverStatus, targetOf, toolCounts } from '../src/renderer/agents/mcpPanelModel.ts';
 import { joinArgs } from '../src/shared/argLine.ts';
 import type { McpToolView } from '../src/shared/agents.ts';
 
@@ -48,5 +48,20 @@ describe('MCP panel model', () => {
         assert.deepEqual(envFromRows([{ name: '9X', value: 'v' }], []), { ok: false, error: 'invalid', name: '9X' });
         assert.deepEqual(envFromRows([{ name: 'A', value: '1' }, { name: 'A', value: '2' }], []), { ok: false, error: 'duplicate', name: 'A' });
         assert.deepEqual(envFromRows([{ name: '', value: 'orphan' }], []), { ok: false, error: 'invalid', name: '' });
+    });
+    it('words import problems from their code, with the English message only for an unknown code', () => {
+        assert.equal(problemText('env-unsafe', 'LD_PRELOAD', 'x'), 'LD_PRELOAD cannot be set: it changes what the command runs.');
+        assert.equal(problemText('invalid-entry', 'FOO-BAR', 'x'), '"FOO-BAR" is not valid and is ignored.');
+        assert.equal(problemText('invalid-entry', undefined, 'x'), 'This entry cannot be read as a server.');
+        assert.equal(problemText('something-new', undefined, 'The English message.'), 'The English message.');
+    });
+
+    it('finds a control again after a redraw, or its counterpart, or the card menu', () => {
+        const node = { closest: () => ({ getAttribute: () => 'tool:search' }) };
+        assert.equal(focusKeyOf(node), 'tool:search');
+        assert.equal(focusKeyOf({ closest: () => null }), null);
+        assert.deepEqual(focusFallbacks('all-on'), ['all-off', 'more']);
+        assert.deepEqual(focusFallbacks('log-close'), ['open-log', 'more']);
+        assert.deepEqual(focusFallbacks('switch'), ['more']);
     });
 });

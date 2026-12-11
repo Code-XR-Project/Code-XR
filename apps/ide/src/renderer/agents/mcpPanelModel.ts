@@ -1,4 +1,5 @@
-import type { MessageKey } from '../../shared/i18n/i18n.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import { mcpEn } from '../../shared/i18n/mcp.en.ts';
 import type { McpServerView } from '../../shared/agents.ts';
 
 /**
@@ -80,4 +81,47 @@ export function envFromRows(rows: readonly EnvRow[], stored: readonly string[]):
         env[name] = row.value === '' && stored.includes(name) ? null : row.value;
     }
     return { ok: true, env };
+}
+
+/**
+ * #709 review: an import problem or refusal in the display language. The
+ * package and the main process give a stable `code` (and `subject`); the
+ * English `fallback` is only used for a code this page does not know.
+ */
+export function problemText(code: string, subject: string | undefined, fallback: string): string {
+    const subjectKey = `mcp.problem.${code}.subject`;
+    const key = subject !== undefined && hasMessage(subjectKey) ? subjectKey : `mcp.problem.${code}`;
+    if (!hasMessage(key)) {
+        return fallback;
+    }
+    return t(key as MessageKey, { subject: subject ?? '' });
+}
+
+function hasMessage(key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(mcpEn, key);
+}
+
+/** The focus key a control carries (`data-focus-key`), or its nearest keyed ancestor's. */
+export function focusKeyOf(node: { closest(selector: string): { getAttribute(name: string): string | null } | null }): string | null {
+    return node.closest('[data-focus-key]')?.getAttribute('data-focus-key') ?? null;
+}
+
+/**
+ * #710 review: where focus goes when the control that had it is gone after a
+ * redraw (All on is disabled once every tool is on, the log's Close removes
+ * the log...): its counterpart first, then the card's "More actions" button,
+ * which every card has.
+ */
+export function focusFallbacks(key: string): string[] {
+    const counterpart: Record<string, string> = {
+        'all-on': 'all-off',
+        'all-off': 'all-on',
+        'log-close': 'open-log',
+        'open-log': 'log-reload',
+        'view-log': 'log-reload',
+        'test-dismiss': 'tools',
+        'test-empty': 'tools',
+    };
+    const first = counterpart[key];
+    return first ? [first, 'more'] : ['more'];
 }

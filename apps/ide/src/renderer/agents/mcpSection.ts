@@ -8,7 +8,7 @@ import { showContextMenu } from '../contextMenu.ts';
 import { el } from '../dom.ts';
 import { createCatalogView } from './mcpCatalogView.ts';
 import { createImportView } from './mcpImportView.ts';
-import { firstLine, monogramOf, serverStatus, targetOf, toolCounts } from './mcpPanelModel.ts';
+import { firstLine, focusKeyOf, focusFallbacks, monogramOf, problemText, serverStatus, targetOf, toolCounts } from './mcpPanelModel.ts';
 import { createServerForm, type ServerDraft } from './mcpServerForm.ts';
 import { badge, button, errorText, ICON, status, svg, switchInput, tile } from './mcpUi.ts';
 import './mcp.css';
@@ -47,6 +47,9 @@ export interface McpSectionCallbacks {
 
 type Mode = 'installed' | 'catalog' | 'form' | 'import';
 
+/** Each panel gets its own ids: it is mounted in the Agents view and on the Connectors page at once. */
+let panels = 0;
+
 const host = (): Partial<Pick<CodeXRApi, 'app' | 'workspace'>> => (globalThis as { codexr?: Partial<Pick<CodeXRApi, 'app' | 'workspace'>> }).codexr ?? {};
 
 export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks): McpSection {
@@ -55,6 +58,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
     });
     const writeClipboard = callbacks.writeClipboard ?? ((text: string): Promise<void> => host().app?.writeClipboard(text) ?? Promise.reject(new Error('No clipboard.')));
 
+    const headingId = `mcp-heading-${++panels}`;
     let servers: readonly McpServerView[] = [];
     let mode: Mode = 'installed';
     let formFor: { existing: McpServerView | null; draft?: ServerDraft } = { existing: null };
@@ -77,15 +81,18 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
     const addButton = button(t('mcp.addCustom'), { kind: 'primary', icon: ICON.plus, action: 'add-mcp-server' });
     addButton.addEventListener('click', () => openForm(null));
     const header = el('header', { className: 'mcp-head' }, [
-        el('div', { className: 'mcp-head-text' }, [
-            el('h3', { className: 'mcp-title', text: t('mcp.title'), attrs: { id: 'agents-mcp-heading' } }),
+        // `.mcp-panel-header` is the title block a host page hides when it has its own heading (Connectors).
+        el('div', { className: 'mcp-head-text mcp-panel-header' }, [
+            el('h3', { className: 'mcp-title', text: t('mcp.title'), attrs: { id: headingId } }),
             el('p', { className: 'mcp-subtitle', text: t('mcp.subtitle') }),
         ]),
         el('div', { className: 'mcp-head-actions' }, [tabs, el('div', { className: 'mcp-head-buttons' }, [importButton, addButton])]),
     ]);
 
     const body = el('div', { className: 'mcp-body' });
-    const element = el('section', { className: 'agents-section mcp-panel', attrs: { 'aria-labelledby': 'agents-mcp-heading', 'data-testid': 'mcp-panel' } }, [header, body]);
+    // One persistent live region: a test result is announced once, when it arrives, not on every redraw.
+    const live = el('p', { className: 'sr-only', attrs: { role: 'status', 'data-testid': 'mcp-live' } });
+    const element = el('section', { className: 'agents-section mcp-panel', attrs: { 'aria-labelledby': headingId, 'data-testid': 'mcp-panel' } }, [header, body, live]);
 
     const catalog = createCatalogView({
         api,
@@ -144,9 +151,9 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
                 api,
                 onCancel: () => setMode('installed'),
                 onImported: (outcome) => {
-                    const lines = [outcome.imported.length === 1 ? t('mcp.import.doneOne') : t('mcp.import.done', { count: outcome.imported.length })];
+                    const lines = [outcome.cancelled ? t('mcp.import.cancelled') : outcome.imported.length === 1 ? t('mcp.import.doneOne') : t('mcp.import.done', { count: outcome.imported.length })];
                     for (const skipped of outcome.skipped) {
-                        lines.push(t('mcp.import.skipped', { name: skipped.key, reason: skipped.reason }));
+                        lines.push(t('mcp.import.skipped', { name: skipped.key, reason: problemText(skipped.code, skipped.subject, skipped.reason) }));
                     }
                     callbacks.onStatus(lines.join(' '));
                     callbacks.onChanged();
@@ -175,7 +182,55 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
             body.replaceChildren(emptyState());
             return;
         }
+        const focus = focusedControl();
         body.replaceChildren(el('ul', { className: 'mcp-list', attrs: { 'data-testid': 'agents-mcp-servers' } }, servers.map(renderCard)));
+        restoreFocus(focus);
+    }
+
+    /** The focused control of a card, by the server's id and a stable key (not the node, which a redraw replaces). */
+    function focusedControl(): { id: string; key: string } | null {
+        const active = element.ownerDocument.activeElement;
+        if (!(active instanceof HTMLElement) || !body.contains(active)) {
+            return null;
+        }
+        const id = active.closest<HTMLElement>('[data-mcp-id]')?.dataset['mcpId'];
+        const key = focusKeyOf(active);
+        return id && key ? { id, key } : null;
+    }
+
+    function restoreFocus(focus: { id: string; key: string } | null): void {
+        if (!focus) {
+            return;
+        }
+        const card = [...body.querySelectorAll<HTMLElement>('[data-mcp-id]')].find((candidate) => candidate.dataset['mcpId'] === focus.id);
+        if (!card) {
+            return;
+        }
+        for (const key of [focus.key, ...focusFallbacks(focus.key)]) {
+            const target = [...card.querySelectorAll<HTMLElement>('[data-focus-key]')].find((candidate) => candidate.dataset['focusKey'] === key);
+            if (target && !(target as HTMLButtonElement).disabled) {
+                target.focus();
+                return;
+            }
+        }
+    }
+
+    /** Marks a control so focus can find it again after a redraw. */
+    function keyed<T extends HTMLElement>(control: T, key: string): T {
+        control.dataset['focusKey'] = key;
+        return control;
+    }
+
+    /** While a server is busy its controls stay focusable but do nothing (disabling them would drop the focus). */
+    function holdWhileBusy(control: HTMLElement, isBusy: boolean): void {
+        if (!isBusy) {
+            return;
+        }
+        control.setAttribute('aria-disabled', 'true');
+        control.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }, { capture: true });
     }
 
     function emptyState(): HTMLElement {
@@ -211,6 +266,8 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         render();
         api.testMcpServer(server.id).then((result) => {
             tests.set(server.id, result);
+            const tools = result.toolCount === 1 ? t('mcp.tools.one') : t('mcp.tools.many', { count: result.toolCount });
+            live.textContent = result.ok ? t('mcp.announce.testOk', { name: server.name, ms: result.ms, tools }) : t('mcp.announce.testFailed', { name: server.name, error: firstLine(result.error ?? '') });
             servers = servers.map((other) => (other.id === result.server.id ? result.server : other));
             callbacks.onChanged();
         }, (failure: unknown) => {
@@ -255,15 +312,15 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
             : `${counts.total === 1 ? t('mcp.tools.one') : t('mcp.tools.many', { count: counts.total })}${counts.off > 0 ? ` · ${t('mcp.tools.off', { count: counts.off })}` : ''}`;
         const target = targetOf(server, joinArgs);
 
-        const toggle = switchInput(t('mcp.server.switch', { name: server.name }), server.enabled, 'mcp-server-switch');
-        toggle.disabled = isBusy;
+        const toggle = keyed(switchInput(t('mcp.server.switch', { name: server.name }), server.enabled, 'mcp-server-switch'), 'switch');
+        holdWhileBusy(toggle, isBusy);
         toggle.addEventListener('change', () => update(server.id, api.saveMcpServer({
             name: server.name,
             transport: server.transport,
             enabled: toggle.checked,
             ...(server.transport === 'stdio' ? { command: server.command, args: server.args } : { url: server.url }),
         }, server.id)));
-        const more = button(t('mcp.server.more', { name: server.name }), { kind: 'ghost', small: true, iconOnly: true, icon: ICON.more, action: 'mcp-more' });
+        const more = keyed(button(t('mcp.server.more', { name: server.name }), { kind: 'ghost', small: true, iconOnly: true, icon: ICON.more, action: 'mcp-more' }), 'more');
         more.setAttribute('aria-haspopup', 'menu');
         more.addEventListener('click', () => {
             const rect = more.getBoundingClientRect();
@@ -301,12 +358,12 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         // Inline result of "Test connection", or the error strip.
         if (test && test !== 'running' && test.ok) {
             const tools = test.toolCount === 1 ? t('mcp.tools.one') : t('mcp.tools.many', { count: test.toolCount });
-            const dismiss = button(t('mcp.action.close'), { kind: 'ghost', small: true, iconOnly: true, icon: ICON.close });
+            const dismiss = keyed(button(t('mcp.action.close'), { kind: 'ghost', small: true, iconOnly: true, icon: ICON.close, action: 'mcp-test-dismiss' }), 'test-dismiss');
             dismiss.addEventListener('click', () => {
                 tests.delete(server.id);
                 render();
             });
-            card.append(el('div', { className: 'mcp-strip is-ok', attrs: { role: 'status', 'data-testid': 'mcp-test-result' } }, [
+            card.append(el('div', { className: 'mcp-strip is-ok', attrs: { 'data-testid': 'mcp-test-result' } }, [
                 status('ok', t('mcp.test.ok', { ms: test.ms, tools })),
                 ...(test.serverInfo ? [el('span', { className: 'mcp-muted mcp-small', text: test.serverInfo })] : []),
                 el('span', { className: 'mcp-strip-spacer' }),
@@ -315,12 +372,13 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         }
         const failure = test && test !== 'running' && !test.ok ? test.error : server.error;
         if (failure && test !== 'running') {
-            const retry = button(t('mcp.action.retry'), { small: true, icon: ICON.refresh, action: 'mcp-retry' });
+            const retry = keyed(button(t('mcp.action.retry'), { small: true, icon: ICON.refresh, action: 'mcp-retry' }), 'retry');
             retry.addEventListener('click', () => testServer(server));
-            const viewLog = button(t('mcp.action.log'), { kind: 'ghost', small: true, action: 'mcp-view-log' });
+            const viewLog = keyed(button(t('mcp.action.log'), { kind: 'ghost', small: true, action: 'mcp-view-log' }), 'view-log');
             viewLog.addEventListener('click', () => toggleLog(server.id, true));
             const timing = test && !test.ok ? `${t('mcp.test.failed', { ms: test.ms })}: ` : '';
-            card.append(el('div', { className: 'mcp-strip is-crit', attrs: { role: 'alert', 'data-testid': 'mcp-error-strip' } }, [
+            // No live role: the strip is redrawn with the card; the failure is announced once through `live`.
+            card.append(el('div', { className: 'mcp-strip is-crit', attrs: { 'data-testid': 'mcp-error-strip' } }, [
                 el('span', { className: 'ui-dot is-crit', attrs: { 'aria-hidden': 'true' } }),
                 el('span', { className: 'mcp-strip-text', text: `${timing}${firstLine(failure)}`, attrs: { title: failure } }),
                 el('span', { className: 'mcp-strip-actions' }, [retry, viewLog]),
@@ -329,7 +387,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
 
         // Tools behind a disclosure.
         const isOpen = expanded.has(server.id);
-        const disclosure = el('button', { className: 'mcp-disclosure', attrs: { type: 'button', 'aria-expanded': String(isOpen), 'data-action': 'mcp-tools' } }, [
+        const disclosure = el('button', { className: 'mcp-disclosure', attrs: { type: 'button', 'aria-expanded': String(isOpen), 'data-action': 'mcp-tools', 'data-focus-key': 'tools' } }, [
             svg(ICON.chevron),
             el('span', { text: t('mcp.tools.show') }),
             el('span', { className: 'mcp-muted', text: countText }),
@@ -344,7 +402,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         });
         const foot = el('div', { className: 'mcp-card-foot' }, [disclosure]);
         if (!logsOpen.has(server.id)) {
-            const logLink = button(t('mcp.action.log'), { kind: 'ghost', small: true, action: 'mcp-open-log' });
+            const logLink = keyed(button(t('mcp.action.log'), { kind: 'ghost', small: true, action: 'mcp-open-log' }), 'open-log');
             logLink.addEventListener('click', () => toggleLog(server.id, true));
             foot.append(logLink);
         }
@@ -360,21 +418,23 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
 
     function renderTools(server: McpServerView, isBusy: boolean): HTMLElement {
         if (server.tools.length === 0) {
-            const testButton = button(t('mcp.action.test'), { small: true, action: 'mcp-test-empty' });
+            const testButton = keyed(button(t('mcp.action.test'), { small: true, action: 'mcp-test-empty' }), 'test-empty');
             testButton.addEventListener('click', () => testServer(server));
             return el('div', { className: 'mcp-tools is-empty' }, [el('p', { className: 'mcp-muted mcp-small', text: t('mcp.tools.emptyList') }), testButton]);
         }
-        const allOn = button(t('mcp.tools.allOn'), { kind: 'ghost', small: true, action: 'mcp-tools-all-on' });
-        const allOff = button(t('mcp.tools.allOff'), { kind: 'ghost', small: true, action: 'mcp-tools-all-off' });
-        allOn.disabled = isBusy || server.tools.every((tool) => tool.enabled);
-        allOff.disabled = isBusy || server.tools.every((tool) => !tool.enabled);
+        const allOn = keyed(button(t('mcp.tools.allOn'), { kind: 'ghost', small: true, action: 'mcp-tools-all-on' }), 'all-on');
+        const allOff = keyed(button(t('mcp.tools.allOff'), { kind: 'ghost', small: true, action: 'mcp-tools-all-off' }), 'all-off');
+        allOn.disabled = server.tools.every((tool) => tool.enabled);
+        allOff.disabled = server.tools.every((tool) => !tool.enabled);
+        holdWhileBusy(allOn, isBusy);
+        holdWhileBusy(allOff, isBusy);
         allOn.addEventListener('click', () => update(server.id, api.setMcpToolEnabled(server.id, null, true)));
         allOff.addEventListener('click', () => update(server.id, api.setMcpToolEnabled(server.id, null, false)));
         return el('div', { className: 'mcp-tools', attrs: { 'data-testid': 'mcp-tools' } }, [
             el('div', { className: 'mcp-tools-head' }, [allOn, allOff]),
             el('ul', { className: 'mcp-tool-list' }, server.tools.map((tool) => {
-                const toolSwitch = switchInput(t('mcp.tools.switch', { tool: tool.toolName }), tool.enabled);
-                toolSwitch.disabled = isBusy;
+                const toolSwitch = keyed(switchInput(t('mcp.tools.switch', { tool: tool.toolName }), tool.enabled), `tool:${tool.toolName}`);
+                holdWhileBusy(toolSwitch, isBusy);
                 toolSwitch.addEventListener('change', () => update(server.id, api.setMcpToolEnabled(server.id, tool.toolName, toolSwitch.checked)));
                 return el('li', { className: 'mcp-tool', attrs: { 'data-tool': tool.toolName, 'data-enabled': String(tool.enabled) } }, [
                     el('div', { className: 'mcp-tool-text' }, [
@@ -403,16 +463,16 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
                 pre.textContent = errorText(failure);
             });
         };
-        const copy = button(t('mcp.action.copy'), { small: true, icon: ICON.copy, action: 'mcp-log-copy' });
+        const copy = keyed(button(t('mcp.action.copy'), { small: true, icon: ICON.copy, action: 'mcp-log-copy' }), 'log-copy');
         copy.addEventListener('click', () => {
             writeClipboard(latest).then(() => {
                 copy.querySelector('span')?.replaceChildren(t('mcp.action.copied'));
                 setTimeout(() => copy.querySelector('span')?.replaceChildren(t('mcp.action.copy')), 1500);
             }, (failure: unknown) => callbacks.onStatus(errorText(failure)));
         });
-        const reload = button(t('mcp.action.reload'), { kind: 'ghost', small: true, icon: ICON.refresh, action: 'mcp-log-reload' });
+        const reload = keyed(button(t('mcp.action.reload'), { kind: 'ghost', small: true, icon: ICON.refresh, action: 'mcp-log-reload' }), 'log-reload');
         reload.addEventListener('click', load);
-        const close = button(t('mcp.action.close'), { kind: 'ghost', small: true, iconOnly: true, icon: ICON.close, action: 'mcp-log-close' });
+        const close = keyed(button(t('mcp.action.close'), { kind: 'ghost', small: true, iconOnly: true, icon: ICON.close, action: 'mcp-log-close' }), 'log-close');
         close.addEventListener('click', () => toggleLog(server.id, false));
         load();
         return el('div', { className: 'mcp-log' }, [

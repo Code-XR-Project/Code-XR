@@ -214,9 +214,19 @@ export interface McpImportPreview {
     readonly entries: readonly McpImportPreviewEntry[];
 }
 
+/** A chosen entry that was not imported: `code` is what the page translates, `reason` the English fallback. */
+export interface McpImportSkip {
+    readonly key: string;
+    readonly code: string;
+    readonly reason: string;
+    readonly subject?: string;
+}
+
 export interface McpImportOutcome {
     readonly imported: readonly McpServerView[];
-    readonly skipped: readonly { readonly key: string; readonly reason: string }[];
+    readonly skipped: readonly McpImportSkip[];
+    /** True when the person declined the native confirmation: nothing was added. */
+    readonly cancelled?: boolean;
 }
 
 export type McpServerStatus = 'stopped' | 'connecting' | 'ready' | 'error';

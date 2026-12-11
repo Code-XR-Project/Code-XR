@@ -377,6 +377,9 @@ describe('MCP registry: secrets, tool switches, test and log (#710)', () => {
         assert.equal(byKey['remote']?.hasToken, true);
         assert.equal(byKey['memory']?.duplicateOf, 'memory');
         assert.equal(byKey['legacy']?.importable, false);
+        // The preview refuses what the import refuses, and says why.
+        assert.equal(byKey['preload']?.importable, false);
+        assert.deepEqual(byKey['preload']?.problems[0], { code: 'env-unsafe', severity: 'error', message: 'LD_PRELOAD cannot be set: it changes what the command runs.', subject: 'LD_PRELOAD' });
 
         const first = await registry.importServers(json, ['fake']);
         assert.deepEqual(first.skipped, []);
@@ -393,7 +396,8 @@ describe('MCP registry: secrets, tool switches, test and log (#710)', () => {
         const outcome = await registry.importServers(json, ['remote', 'memory', 'legacy', 'preload', 'fake']);
         assert.deepEqual(outcome.imported.map((server) => [server.name, server.enabled, server.hasToken]), [['remote', false, true]]);
         assert.deepEqual(outcome.skipped.map((item) => item.key).sort(), ['fake', 'legacy', 'memory', 'preload']);
-        assert.match(outcome.skipped.find((item) => item.key === 'preload')?.reason ?? '', /LD_PRELOAD is not allowed/);
+        assert.deepEqual(outcome.skipped.find((item) => item.key === 'preload'), { key: 'preload', code: 'env-unsafe', reason: 'LD_PRELOAD cannot be set: it changes what the command runs.', subject: 'LD_PRELOAD' });
+        assert.equal(outcome.skipped.find((item) => item.key === 'legacy')?.code, 'unsupported-transport');
         assert.equal(asked.length, 1, 'nothing local left to confirm: no second dialog');
         listed = registry.list();
         assert.deepEqual(listed.map((server) => server.name), ['memory', 'fake', 'remote']);
@@ -404,12 +408,40 @@ describe('MCP registry: secrets, tool switches, test and log (#710)', () => {
     it('imports nothing when the person cancels the dialog, and rejects bad input', async () => {
         const { registry } = make('import-cancel', () => false);
         const json = '{ "mcpServers": { "a": { "command": "npx", "args": ["-y", "pkg-a"] } } }';
-        await assert.rejects(registry.importServers(json, ['a']), /not approved/);
+        assert.deepEqual(await registry.importServers(json, ['a']), { imported: [], skipped: [], cancelled: true });
         assert.deepEqual(registry.list(), []);
         await assert.rejects(registry.importServers(json, 'a'), /Invalid selection/);
         await assert.rejects(registry.importServers(42, ['a']), /as text/);
         await assert.rejects(registry.importServers('{', ['a']), /Not valid JSON/);
         assert.equal(registry.previewImport('{"x": 1}').error?.startsWith('No MCP servers found'), true);
+    });
+
+    it('validates imported commands like a manual save, before the confirmation: what is confirmed is what is stored', async () => {
+        const { registry, asked } = make('import-validate');
+        const args = Array.from({ length: 70 }, (_, index) => `--a${index}`);
+        const json = JSON.stringify({
+            mcpServers: {
+                long: { command: 'node', args },
+                nul: { command: 'node', args: ['ok', 'bad\u0000arg'] },
+                huge: { command: 'node', args: ['x'], env: { BIG: 'v'.repeat(9000) } },
+                fine: { command: 'node', args: ['--read-only', '--allowed-dir', '/tmp/x'], disabled: true },
+            },
+        });
+        const preview = registry.previewImport(json);
+        const byKey = Object.fromEntries(preview.entries.map((entry) => [entry.key, entry]));
+        assert.equal(byKey['long']?.importable, false);
+        assert.equal(byKey['long']?.problems[0]?.code, 'args');
+        assert.equal(byKey['nul']?.importable, false);
+        assert.equal(byKey['huge']?.problems[0]?.code, 'env-value');
+        assert.equal(byKey['fine']?.importable, true);
+
+        const outcome = await registry.importServers(json, ['long', 'nul', 'huge', 'fine']);
+        assert.deepEqual(outcome.skipped.map((item) => [item.key, item.code]), [['long', 'args'], ['nul', 'args'], ['huge', 'env-value']]);
+        assert.equal(asked.length, 1);
+        assert.deepEqual(asked[0]?.map((command) => command.commandLine), ['node --read-only --allowed-dir /tmp/x']);
+        const stored = registry.list().find((server) => server.name === 'fine');
+        assert.deepEqual(stored && [stored.command, ...stored.args].join(' '), asked[0]?.[0]?.commandLine, 'the stored line is the confirmed line');
+        await registry.closeAll();
     });
 
     it('reads servers saved before #710 (no env names, no switches)', async () => {

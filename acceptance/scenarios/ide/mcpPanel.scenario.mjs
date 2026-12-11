@@ -70,7 +70,8 @@ const IMPORT_JSON = `{
     "brave-search": { "command": "npx", "args": ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"], "env": { "BRAVE_API_KEY": "BSA-not-a-real-key" } },
     "github": { "url": "https://api.githubcopilot.com/mcp/" },
     "legacy": { "type": "sse", "url": "https://example.com/sse" },
-    "notion": { "command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"], "env": { "NOTION_TOKEN": "\${input:notion}" } }
+    "notion": { "command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"], "env": { "NOTION_TOKEN": "\${input:notion}" } },
+    "preload": { "command": "node", "args": ["server.js"], "env": { "NODE_OPTIONS": "--require ./evil.js" } }
   }
 }`;
 
@@ -164,12 +165,24 @@ export default {
                 await evidence.check(`${theme}: Test connection shows the tools found and the time taken`, async () => {
                     const text = await ide.exec(() => document.querySelector('[data-mcp-id="srv-docs"] [data-testid="mcp-test-result"]')?.textContent ?? '');
                     assert.match(text, /Connected in \d+ ms, 4 tools/);
-                    return text;
+                    const live = await ide.exec(() => document.querySelector('[data-testid="mcp-panel"] [data-testid="mcp-live"]')?.textContent ?? '');
+                    assert.match(live, /connected in \d+ ms/, 'announced once through the panel live region');
+                    return `${text} | live: ${live}`;
                 }, { issues: [710] });
                 await click('[data-mcp-id="srv-docs"] [data-action="mcp-tools"]');
                 await sleep(200);
-                await click('[data-mcp-id="srv-docs"] [data-tool="rebuild_index"] .ui-switch');
+                // Keyboard path: the switch keeps the focus through both redraws (busy, then saved).
+                await ide.exec(() => {
+                    const toggle = document.querySelector('[data-mcp-id="srv-docs"] [data-tool="rebuild_index"] .ui-switch');
+                    toggle.focus();
+                    toggle.click();
+                });
                 await ide.waitFor(() => document.querySelector('[data-mcp-id="srv-docs"] [data-tool="rebuild_index"]')?.dataset.enabled === 'false', { what: 'the tool switch' });
+                await evidence.check(`${theme}: a keyboard toggle keeps the focus on the same switch after the redraw`, async () => {
+                    const focused = await ide.exec(() => document.activeElement?.closest('[data-tool]')?.dataset.tool ?? document.activeElement?.tagName);
+                    assert.equal(focused, 'rebuild_index');
+                    return focused;
+                }, { issues: [710] });
                 await evidence.check(`${theme}: a tool turned off is listed as off and counted`, async () => {
                     const count = await ide.exec(() => document.querySelector('[data-mcp-id="srv-docs"] .mcp-count')?.textContent ?? '');
                     assert.equal(count, '4 tools · 1 off');
@@ -192,6 +205,8 @@ export default {
                 await evidence.check(`${theme}: a failing server shows its first error line, and the log keeps stderr`, async () => {
                     const strip = await ide.exec(() => document.querySelector('[data-mcp-id="srv-pg"] [data-testid="mcp-error-strip"]')?.textContent ?? '');
                     assert.match(strip, /Could not start uvx-not-installed/);
+                    const role = await ide.exec(() => document.querySelector('[data-mcp-id="srv-pg"] [data-testid="mcp-error-strip"]')?.getAttribute('role'));
+                    assert.equal(role, null, 'no alert re-created on every redraw');
                     const log = await ide.exec(() => document.querySelector('[data-mcp-id="srv-docs"] [data-testid="mcp-log"]')?.textContent ?? '');
                     assert.match(log, /docs-search 0\.3\.1 starting on stdio/);
                     assert.match(log, /\(env: DOCS_API_KEY\)/);
@@ -221,7 +236,7 @@ export default {
                     area.value = json;
                     area.dispatchEvent(new Event('input', { bubbles: true }));
                 }, IMPORT_JSON);
-                await ide.waitFor(() => document.querySelectorAll('[data-testid="mcp-import-preview"] li').length === 5, { what: 'the import preview' });
+                await ide.waitFor(() => document.querySelectorAll('[data-testid="mcp-import-preview"] li').length === 6, { what: 'the import preview' });
                 await evidence.check(`${theme}: the import preview flags duplicates and what it cannot import, and shows no secret`, async () => {
                     const rows = await ide.exec(() => [...document.querySelectorAll('[data-testid="mcp-import-preview"] li')].map((row) => ({ key: row.dataset.key, importable: row.dataset.importable, text: row.textContent })));
                     const byKey = Object.fromEntries(rows.map((row) => [row.key, row]));
@@ -229,6 +244,8 @@ export default {
                     assert.match(byKey.github.text, /Already added as GitHub/);
                     assert.equal(byKey.legacy.importable, 'false');
                     assert.equal(byKey['brave-search'].importable, 'true');
+                    assert.equal(byKey.preload.importable, 'false', 'the preview refuses what the import would refuse');
+                    assert.match(byKey.preload.text, /NODE_OPTIONS cannot be set/);
                     assert.ok(!rows.some((row) => row.text.includes('BSA-not-a-real-key')));
                     return rows.map((row) => `${row.key}: ${row.importable}`);
                 }, { issues: [709] });
