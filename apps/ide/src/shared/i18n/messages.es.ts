@@ -156,6 +156,8 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'search.excludeExample': 'p. ej. *.test.ts, docs',
     'search.toggleReplace': 'Alternar reemplazar',
     'search.results': 'Resultados de la búsqueda',
+    'search.noResults': 'Sin resultados',
+    'search.failed': 'La búsqueda ha fallado',
     'scm.commit': 'Confirmar',
     'scm.changes': 'Cambios',
     'scm.commitMessage': 'Mensaje de confirmación',

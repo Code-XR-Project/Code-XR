@@ -123,8 +123,9 @@ function layoutStorage(): Storage | null {
 }
 const workbench = renderWorkbench(root, layoutStorage());
 startupMark('shell-drawn');
-// #153: VS Code-style notifications, kept clear of the scene view (a native view drawn over the page).
-const notifications = createNotificationCenter(document.body);
+// #153: VS Code-style notifications, kept clear of the scene view (a native view drawn over the page)
+// and, #720, of the chat composer: over a chat they rise above it instead of covering it.
+const notifications = createNotificationCenter(document.body, { avoid: '.af-composer, .agents-composer' });
 new ResizeObserver(() => notifications.setRightInset(workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width))
     .observe(workbench.sceneArea);
 const appInfo = api.app.getInfo();

@@ -1,6 +1,6 @@
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { AgentView } from '../../shared/agentSession.ts';
-import { el } from '../dom.ts';
+import { el, icon } from '../dom.ts';
 import { agentActions, type AgentSetupDeps } from './agentSetup.ts';
 import { availabilityLabel } from './sessionsModel.ts';
 import { guideAgent, isUsable, onboardingSteps, type OnboardingStep } from './agentSetupModel.ts';
@@ -34,13 +34,18 @@ export interface GettingStartedView {
 }
 
 const MARK: Record<OnboardingStep['state'], MessageKey> = { done: 'guide.mark.done', current: 'guide.mark.next', todo: 'guide.mark.then' };
+/** #720: the state badge of a step, from the shared badge styles. */
+const MARK_BADGE: Record<OnboardingStep['state'], string> = { done: 'ui-badge is-ok', current: 'ui-badge is-accent', todo: 'ui-badge' };
+/** #720: the availability badge of an agent row. */
+const AVAILABILITY_BADGE: Record<AgentView['availability'], string> = { missing: 'ui-badge', available: 'ui-badge', ready: 'ui-badge is-ok', 'needs-login': 'ui-badge is-warn', error: 'ui-badge is-crit' };
+const CHECK_PATH = 'M5 12.5l4.5 4.5L19 7.5';
 
 export function createGettingStartedView(deps: GettingStartedDeps): GettingStartedView {
     let chosen: string | null = null;
     const steps = el('ol', { className: 'af-guide-steps' });
-    const skip = el('button', { className: 'af-link-button af-guide-skip', text: t('guide.skip'), attrs: { type: 'button', title: t('guide.skipTitle'), 'data-testid': 'af-guide-skip' } });
+    const skip = el('button', { className: 'ui-button is-ghost is-sm af-guide-skip', text: t('guide.skip'), attrs: { type: 'button', title: t('guide.skipTitle'), 'data-testid': 'af-guide-skip' } });
     skip.addEventListener('click', () => deps.skip());
-    const dismiss = el('button', { className: 'af-link-button af-guide-skip', text: t('guide.dontShow'), attrs: { type: 'button', title: t('guide.dontShowTitle'), 'data-testid': 'af-guide-dont-show' } });
+    const dismiss = el('button', { className: 'ui-button is-ghost is-sm af-guide-skip', text: t('guide.dontShow'), attrs: { type: 'button', title: t('guide.dontShowTitle'), 'data-testid': 'af-guide-dont-show' } });
     dismiss.addEventListener('click', () => deps.dismiss?.());
     dismiss.hidden = deps.dismiss === undefined;
     const element = el('section', { className: 'af-guide', attrs: { 'data-testid': 'af-guide', 'aria-labelledby': 'af-guide-title' } }, [
@@ -77,17 +82,26 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
                 chosen = agent.ref;
                 render();
             });
-            // #719: one row per agent; the long explanation (and the manual install command) is the row's tooltip.
-            const detail = agent.detail && agent.availability !== 'available' && agent.availability !== 'ready' ? agent.detail : null;
-            return el('li', { className: 'af-guide-agent', attrs: { 'data-availability': agent.availability, 'data-ref': agent.ref, ...(detail ? { title: detail } : {}) } }, [
+            // #720: one compact row per agent; the long explanation (how to install it by hand) is
+            // the row's tooltip and is read by a screen reader with the radio, not a paragraph each.
+            const detail = agent.detail && agent.availability !== 'available' && agent.availability !== 'ready' ? agent.detail : '';
+            const detailId = `af-guide-agent-detail-${agent.ref.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+            if (detail) {
+                radio.setAttribute('aria-describedby', detailId);
+            }
+            const row = el('li', { className: 'af-guide-agent', attrs: { 'data-availability': agent.availability, 'data-ref': agent.ref } }, [
                 el('label', { className: 'af-guide-agent-main' }, [
                     radio,
                     el('span', { className: 'af-agent-name', text: agent.name }),
-                    el('span', { className: 'af-badge', attrs: { 'data-availability': agent.availability }, text: availabilityLabel(agent) }),
+                    el('span', { className: `af-guide-availability ${AVAILABILITY_BADGE[agent.availability]}`, attrs: { 'data-availability': agent.availability }, text: availabilityLabel(agent) }),
                 ]),
-                ...(detail ? [el('p', { className: 'sr-only', text: detail })] : []),
+                ...(detail ? [el('p', { className: 'sr-only af-agent-detail', text: detail, attrs: { id: detailId } })] : []),
                 agentActions(agent, deps.setup),
             ]);
+            if (detail) {
+                row.title = detail;
+            }
+            return row;
         }))];
     }
 
@@ -110,11 +124,11 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
     function render(): void {
         const all = onboardingSteps({ hasFolder: deps.hasFolder(), agents: deps.agents(), chosen, hasChat: deps.hasChat() });
         steps.replaceChildren(...all.map((step, index) => el('li', { className: 'af-guide-step', attrs: { 'data-state': step.state, 'data-step': step.id } }, [
-            el('span', { className: 'af-guide-number', text: String(index + 1), attrs: { 'aria-hidden': 'true' } }),
+            el('span', { className: 'af-guide-number', attrs: { 'aria-hidden': 'true' } }, step.state === 'done' ? [icon(CHECK_PATH)] : [document.createTextNode(String(index + 1))]),
             el('div', { className: 'af-guide-body' }, [
                 el('h3', { className: 'af-guide-step-title' }, [
                     el('span', { text: step.title }),
-                    el('span', { className: 'af-guide-state', text: t(MARK[step.state]) }),
+                    el('span', { className: `af-guide-state ${MARK_BADGE[step.state]}`, text: t(MARK[step.state]) }),
                 ]),
                 el('p', { className: 'muted af-guide-text', text: step.text }),
                 ...(step.id === 'folder' ? folderBody(step) : step.id === 'agent' ? agentBody() : chatBody(step)),
