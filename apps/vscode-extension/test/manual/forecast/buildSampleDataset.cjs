@@ -4,12 +4,16 @@
  * this file is in), trimmed to a city that loads fast and stays readable.
  *
  *   npm run compile-tests
- *   node test/manual/forecast/buildSampleDataset.cjs [repository] [--full out.json]
+ *   node test/manual/forecast/buildSampleDataset.cjs [repository] [--full out.json] [--health-only]
  *
  * The trimmed sample keeps every storm and rain file, the next riskiest
  * files, and an even sample of the calm rest; ranks and top lists are
  * recomputed inside the sample, the probabilities and the back-test are the
  * real ones of the full run.
+ *
+ * --health-only recomputes the repository's forecast but only replaces the
+ * sample's `health` block (#654), leaving the city as it is: the committed
+ * city was built from a deeper history than a shallow clone can replay.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -43,14 +47,22 @@ async function main() {
     const args = process.argv.slice(2);
     const fullIndex = args.indexOf('--full');
     const fullOut = fullIndex >= 0 ? args.splice(fullIndex, 2)[1] : null;
+    const healthIndex = args.indexOf('--health-only');
+    const healthOnly = healthIndex >= 0 && args.splice(healthIndex, 1).length > 0;
     const repository = path.resolve(args[0] || projectRoot);
     const service = new ForecastService({ root: repository, staticRoot: path.join(repository, '.no-analysis') });
     const dataset = await service.buildDataset();
     dataset.rootName = 'Code-XR';
     dataset.revision = 1;
     if (fullOut) { fs.writeFileSync(fullOut, JSON.stringify(dataset)); }
-    const sample = trim(dataset);
     const target = path.join(__dirname, 'sample-dataset.json');
+    if (healthOnly) {
+        const current = JSON.parse(fs.readFileSync(target, 'utf8'));
+        fs.writeFileSync(target, `${JSON.stringify({ ...current, health: dataset.health })}\n`);
+        console.log(`[forecast-sample] health of ${dataset.history.commits} commits (${dataset.health?.windows.length ?? 0} windows) -> ${target}`);
+        return;
+    }
+    const sample = trim(dataset);
     fs.writeFileSync(target, `${JSON.stringify(sample)}\n`);
     console.log(`[forecast-sample] ${dataset.history.commits} commits, ${dataset.files.length} files -> ${sample.files.length} kept in ${target}`);
     console.log(JSON.stringify({ change: dataset.models?.change.backtest, fix: dataset.models?.fix.backtest }, null, 1));

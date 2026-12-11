@@ -25,6 +25,7 @@ export function briefingText(briefing: ProjectBriefing): string {
     return [
         `Project briefing${name}${head}: ${briefing.headline.title}.`,
         ...(briefing.headline.summary ? [briefing.headline.summary] : []),
+        ...(briefing.headline.trend ? [`Trend: ${briefing.headline.trend}.`] : []),
         'What the analyses say:',
         ...briefing.analyses.map((line) => `- ${SOURCE_LABELS[line.source]}: ${line.text}.`),
         ...(briefing.items.length > 0

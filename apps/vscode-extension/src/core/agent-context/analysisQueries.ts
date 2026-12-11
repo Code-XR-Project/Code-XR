@@ -5,6 +5,7 @@ import {
 import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS } from './metricReports';
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
 import { knowledgeFilterOf, knowledgeReport } from './knowledgeReports';
+import { healthTimelineReport } from './healthReports';
 import { clip, limitArg, stringArg } from './queryArgs';
 import { buildProjectBriefing } from '../briefing/projectBriefing';
 import { briefingText } from '../briefing/briefingText';
@@ -142,6 +143,20 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 throw new Error(NO_FORECAST);
             }
             return clip(knowledgeReport(dataset, filter, limitArg(args, 15, 60), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_health_timeline',
+        title: 'How the project\'s health moved',
+        description: 'The health timeline of Code-XR\'s Code Forecast (#654), replayed from the project\'s Git history window by window: the truck factor (active and all-time), the orphaned and single-owner files, and how many files were storms (likely bug-fix hot spots) for the model of that time, plus the unusual events of the project-evolution movie placed on the windows. Starts with the headline trend ("Truck factor went 3 -> 1 in the last 6 windows"). Use it to tell whether the project is getting riskier or healthier, not only where the risk is today.',
+        parameters: { type: 'object', properties: { span: { type: 'integer', description: 'Windows the trends look back over (default 6, 1..20).' } } },
+        summary: () => 'the health timeline',
+        async run(args, root) {
+            const [dataset, movie] = await Promise.all([readForecast(root), readEvolutionManifest(root)]);
+            if (!dataset) {
+                throw new Error(NO_FORECAST);
+            }
+            return clip(healthTimelineReport(dataset, movie, limitArg({ limit: args['span'] }, 6, 20)));
         },
     },
     {
@@ -294,7 +309,8 @@ function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): str
     const knowledge = forecast.knowledge
         ? ` Knowledge (get_knowledge): truck factor ${forecast.knowledge.truckFactor.value}, ${forecast.knowledge.orphaned} orphaned files.`
         : '';
-    return `Code Forecast (get_forecast): ${detail}.${knowledge}`;
+    const health = forecast.health ? ` Health timeline (get_health_timeline): ${forecast.health.windows.length} windows.` : '';
+    return `Code Forecast (get_forecast): ${detail}.${knowledge}${health}`;
 }
 
 function evolutionStatus(movie: Awaited<ReturnType<typeof readEvolutionManifest>>): string {

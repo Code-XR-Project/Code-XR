@@ -274,3 +274,21 @@ test('#637 reveal (the editor\'s "Show in XR") switches to the forecast mode, or
     assert.equal(changes.length, 1, 'already on show: no second switch');
     assert.equal(state.focusPath, 'src/b.ts');
 });
+
+test('#635 reveal with fly (the Code-XR IDE) flies once the city is drawn, and a plain reveal never does', () => {
+    const sandbox = {
+        console, setTimeout() { return 1; }, clearTimeout() {},
+        CodeXRAnalysisModeRuntime: { changeAnalysis: () => Promise.resolve() },
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(runtimeSource, sandbox, { filename: 'forecastRuntime.js' });
+    const runtime = sandbox.CodeXRForecastRuntime;
+    const { state } = runtime.__testing;
+    state.availability = 'enabled';
+    assert.equal(runtime.reveal('src/a.ts', { fly: true }), true);
+    assert.equal(state.flyOnOpen, true, 'the flight waits for the city');
+    assert.equal(runtime.reveal('src/a.ts'), true);
+    assert.equal(state.flyOnOpen, false, 'a later plain reveal cancels it');
+    assert.equal(runtime.reveal('', { fly: true }), true);
+    assert.equal(state.flyOnOpen, false, 'nothing to fly to');
+});

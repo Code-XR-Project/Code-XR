@@ -68,6 +68,13 @@ function icon(name: string): string {
 
 const KIND_WORDS: Readonly<Record<BriefingItem['kind'], string>> = { file: 'File', cycle: 'Cycle', author: 'People', event: 'History event' };
 const LEVEL_WORDS: Readonly<Record<BriefingItem['level'], string>> = { HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' };
+/** #654: the health timeline's trend under the summary, red when worse, green when better. */
+function trendLine(trend: string | null | undefined): string {
+    if (!trend) { return ''; }
+    const tone = /\(worse\)$/.test(trend) ? 'worse' : /\(better\)$/.test(trend) ? 'better' : 'same';
+    return `<p class="trend trend-${tone}" data-trend="${tone}">Trend: ${escapeHtml(trend)}</p>`;
+}
+
 const HEALTH_WORDS: Readonly<Record<ProjectBriefing['headline']['health'], string>> = { act: 'Act today', watch: 'Keep an eye', calm: 'Calm' };
 
 function titleHtml(item: BriefingItem): string {
@@ -151,6 +158,7 @@ body {
 .health-act { --h: var(--red); } .health-watch { --h: var(--orange); } .health-calm { --h: var(--green); }
 h1 { font-size: 1.75em; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
 .summary { color: var(--muted); margin: 4px 0 16px; max-width: 72ch; }
+.trend { margin: -10px 0 16px; font-weight: 600; font-size: 0.92em; } .trend-worse { color: var(--red); } .trend-better { color: var(--green); } .trend-same { color: var(--muted); }
 .tiles { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .tile { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); border-top: 3px solid var(--c); }
 .tile .icon { color: var(--c); width: 18px; height: 18px; margin-top: 1px; }
@@ -249,7 +257,7 @@ ${barRules(briefing.items)}
 <main class="page">
 <div class="eyebrow">${eyebrow}</div>
 <div class="headline"><div><h1>${escapeHtml(headline.title)}</h1></div><span class="health health-${headline.health}">${HEALTH_WORDS[headline.health]}</span></div>
-<p class="summary">${escapeHtml(headline.summary)}</p>
+<p class="summary">${escapeHtml(headline.summary)}</p>${trendLine(headline.trend)}
 <ul class="tiles">${briefing.analyses.map(analysisTile).join('')}</ul>
 <div class="toolbar"><h3>What to look at today</h3><div class="group">${button('refresh', 'Refresh')}${button('copy', 'Copy for an agent', undefined, 'The same text get_project_briefing returns')}${button('agent', 'Ask agent about the briefing')}</div></div>
 ${cards}
