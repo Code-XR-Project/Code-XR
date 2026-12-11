@@ -50,7 +50,10 @@ async function shot(ide, theme, name) {
 async function run(theme) {
     console.log(`theme ${theme}`);
     // WebKitGTK keeps localStorage outside the profile: start every theme from a clean window state.
-    for (const dir of ['.local/share/org.codexr.ide', '.cache/org.codexr.ide']) { fs.rmSync(path.join(os.homedir(), dir), { recursive: true, force: true }); }
+    // (Parallel runs set XDG_DATA_HOME / XDG_CACHE_HOME apart; WebKitGTK follows them.)
+    const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+    const cacheHome = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
+    for (const dir of [dataHome, cacheHome]) { fs.rmSync(path.join(dir, 'org.codexr.ide'), { recursive: true, force: true }); }
     const project = new DemoProject(scratchDir('gallery'));
     const mock = await startMockModel({ script: [] });
     const settings = { 'workbench.colorTheme': theme, 'workbench.welcomeTour': false, 'workbench.startupAnimation': false };
