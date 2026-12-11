@@ -111,7 +111,7 @@ The probe that tracks new programs by id saw the overlay's programs relink 3 tim
 **What the numbers say:**
 
 - **Forecast weather in Agent Flow** costs about 13,500 triangles (clouds and rain) and nothing measurable in tick, frame or garbage.
-- **The Director** halves the frames recorded in 30 s and raises the tick p50 by about 4 ms. The Director's own tick is a few vector operations; the extra JS is everything that reacts to a moving camera:
+- **The Director** halves the frames recorded in 30 s and raises the tick p50 by about 4 ms. The Director's own tick is a few vector operations; the extra JS is most likely (not profiled) everything that reacts to a moving camera:
   - the label placer re-places labels;
   - the pointer raycasts change.
 
