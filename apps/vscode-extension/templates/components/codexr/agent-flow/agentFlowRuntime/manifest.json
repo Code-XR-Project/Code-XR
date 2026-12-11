@@ -24,6 +24,7 @@
     "shaderWarmup.js",
     "viewController.js",
     "directorCamera.js",
+    "directorControls.js",
     "controllerPanel.js",
     "datasetAndProtocol.js",
     "highlightBoxes.js",
