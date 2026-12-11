@@ -252,6 +252,52 @@
   // root-level directional light that idles at intensity 0 and only comes on
   // for AR sessions, restoring the directional modelling without touching
   // how desktop or VR look.
+  // AR also inherits the environment's FOG: aframe-environment-component
+  // writes it onto the scene itself (sceneEl.setAttribute('fog', ...), forest
+  // preset ~84 m far), not under #env, so hiding #env leaves it on and every
+  // object fades toward a coloured horizon over the passthrough. The fill
+  // light owns the AR-only scene adjustments, so it also lifts the fog for
+  // the session (attribute AND object3D.fog — the fog component's remove()
+  // clears the latter, but a fog set without the component must go too) and
+  // puts the exact same fog back on exit. VR keeps its fog untouched.
+  function suspendSceneFog(component, sceneEl) {
+    if (!sceneEl || component.suspendedFog) {
+      return;
+    }
+    const attr = typeof sceneEl.getAttribute === 'function' ? sceneEl.getAttribute('fog') : null;
+    const object3D = sceneEl.object3D || null;
+    const fogObject = object3D ? object3D.fog || null : null;
+    if (!attr && !fogObject) {
+      return;
+    }
+    component.suspendedFog = {
+      attr: attr && typeof attr === 'object' ? Object.assign({}, attr) : attr,
+      object: fogObject,
+    };
+    if (attr && typeof sceneEl.removeAttribute === 'function') {
+      sceneEl.removeAttribute('fog');
+    }
+    if (object3D) {
+      object3D.fog = null;
+    }
+  }
+
+  function restoreSceneFog(component, sceneEl) {
+    const saved = component.suspendedFog;
+    component.suspendedFog = null;
+    if (!saved || !sceneEl) {
+      return;
+    }
+    if (saved.attr && typeof sceneEl.setAttribute === 'function') {
+      sceneEl.setAttribute('fog', saved.attr);
+    }
+    // The fog component rebuilds its own THREE.Fog from the attribute; only
+    // a fog that lived on object3D alone needs the saved object put back.
+    if (sceneEl.object3D && !sceneEl.object3D.fog) {
+      sceneEl.object3D.fog = saved.object;
+    }
+  }
+
   function registerArFillLight(AFRAME) {
     if (!AFRAME || AFRAME.components['codexr-ar-fill-light']) {
       return;
@@ -263,11 +309,13 @@
       },
 
       init: function () {
+        this.suspendedFog = null;
         bindImmersiveSessionLifecycle(this);
       },
 
       remove: function () {
         unbindImmersiveSessionLifecycle(this);
+        restoreSceneFog(this, this.el.sceneEl);
       },
 
       onEnterVR: function () {
@@ -275,11 +323,13 @@
         const inAR = sceneEl && typeof sceneEl.is === 'function' && sceneEl.is('ar-mode');
         if (inAR) {
           this.el.setAttribute('light', 'intensity', this.data.intensity);
+          suspendSceneFog(this, sceneEl);
         }
       },
 
       onExitVR: function () {
         this.el.setAttribute('light', 'intensity', 0);
+        restoreSceneFog(this, this.el.sceneEl);
       },
     });
   }
