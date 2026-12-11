@@ -7,6 +7,7 @@ import { fileStorage, memoryStorage, SettingsService } from './settings/settings
 import { KeybindingsService } from './settings/keybindingsService.ts';
 import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
 import { applyColorTheme } from './settings/theme.ts';
+import { applyScenePreferences } from './settings/scenePreferences.ts';
 import { OutputService } from './outputPanel/outputService.ts';
 import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, formatSettingsFile, REMEMBER_DECISIONS_SETTING } from '../shared/settings.ts';
 import { startCore, type CoreServices } from './core/coreRuntime.ts';
@@ -169,6 +170,8 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);
+    // #714: the Voice settings, written into every scene the core generates.
+    applyScenePreferences(userSettings);
     // CI13 (#405): the display language, before the menu and the first window are built.
     const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
     log.info(`Display language: ${locale}.`);

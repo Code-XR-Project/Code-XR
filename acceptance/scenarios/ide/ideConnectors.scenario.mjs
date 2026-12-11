@@ -82,7 +82,7 @@ async function shotAt(ide, evidence, width, name, caption) {
     await sleep(700);
     await ide.exec(() => { const scroll = [...document.querySelectorAll('[data-testid="connectors-view"] .cn-scroll')].find((node) => node.offsetParent); if (scroll) { scroll.scrollTop = 0; } return true; });
     await sleep(300);
-    return evidence.shot(ide.screenTarget(), name, caption, { issues: [708] });
+    return evidence.shot(ide.page(), name, caption, { issues: [708] });
 }
 
 export default {
@@ -154,11 +154,87 @@ export default {
                 return state.summary;
             });
 
+            await evidence.check(`${theme}: Edit on a provider card opens its form inside that card; Remove lives in the card's More actions menu`, async () => {
+                assert.ok(await pressOnCard(ide, 'Anthropic', 'Edit'), 'an Edit button');
+                const inCard = await ide.waitFor(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Anthropic');
+                    return card?.querySelector('[data-testid="cn-provider-edit"] form') ? card.classList.contains('is-editing') : null;
+                }, { timeout: 5000, what: 'the edit form inside the Anthropic card' });
+                assert.equal(inCard, true);
+                await ide.exec(() => { [...document.querySelectorAll('[data-testid="connectors-view"] [data-provider-id]')].find((card) => card.querySelector('form'))?.scrollIntoView({ block: 'center' }); return true; });
+                await sleep(400);
+                await evidence.shot(ide.page(), `connectors-${theme}-provider-edit`, `${theme}: Edit on the Anthropic card: the form opens inside the card, the key field empty (the stored key is never shown)`, { issues: [708] });
+                await ide.exec(() => { const form = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form'); [...form.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel')?.click(); return true; });
+                // The More actions menu of the local model: Remove is there, not on the card.
+                await ide.exec(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Mock coder');
+                    card.scrollIntoView({ block: 'center' });
+                    card.querySelector('[data-testid="cn-more"]').click();
+                    return true;
+                });
+                const items = await ide.waitFor(() => { const menu = document.querySelector('[data-testid="context-menu"]'); return menu ? [...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent.trim()) : null; }, { timeout: 5000, what: 'the More actions menu' });
+                assert.ok(items.some((item) => /Remove/.test(item)), items.join(', '));
+                await sleep(300);
+                await evidence.shot(ide.page(), `connectors-${theme}-more-menu`, `${theme}: More actions on the local model's card: Remove, out of the way of Check and Edit`, { issues: [708] });
+                await ide.keys('Escape');
+                const visibleRemove = await ide.exec(() => [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"] button')].filter((b) => b.offsetParent && b.textContent.trim() === 'Remove').length);
+                assert.equal(visibleRemove, 0, 'no Remove button on the cards themselves');
+                return items;
+            });
+
+            await evidence.check(`${theme}: an open Edit form keeps what was typed while another card's Test redraws the list, and Test keeps keyboard focus`, async () => {
+                assert.ok(await pressOnCard(ide, 'Anthropic', 'Edit'), 'an Edit button');
+                await ide.waitFor(() => !!document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form'), { timeout: 5000, what: 'the edit form' });
+                await ide.exec(() => {
+                    const input = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form input[type="text"]');
+                    input.value = 'Typed, not saved';
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Local OpenAI-compatible');
+                    const test = card.querySelector('button[data-action="test"]');
+                    test.dataset['beforeRedraw'] = '1';
+                    test.focus();
+                    return true;
+                });
+                await ide.keys('Enter');
+                await sleep(300);
+                const after = await ide.waitFor(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Local OpenAI-compatible');
+                    const button = card?.querySelector('button[data-action="test"]');
+                    if (!button || button.dataset['beforeRedraw'] || button.disabled || button.textContent.trim() !== 'Test') {
+                        return null;
+                    }
+                    const active = document.activeElement;
+                    const form = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form');
+                    return {
+                        focus: active === button ? 'test' : `${active?.tagName}.${active?.className}`,
+                        typed: form?.querySelector('input[type="text"]')?.value ?? null,
+                    };
+                }, { timeout: 20000, what: 'the Test answer and the redraw' });
+                assert.equal(after.typed, 'Typed, not saved', 'the open form survived the redraw');
+                assert.equal(after.focus, 'test', 'focus is back on Test');
+                await ide.exec(() => { const form = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form'); [...form.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel')?.click(); return true; });
+                return after;
+            });
+
+            if (theme === 'dark') {
+                await evidence.check('A real 1280 px window with the Chats side bar and the scene open: the page fits the space left between them', async () => {
+                    await ide.waitFor(() => /\d+ files/.test(document.querySelector('[data-testid="scene-files"]')?.textContent || ''), { timeout: 240000, what: 'the scene' }).catch(() => undefined);
+                    const size = await setWindowSize(ide, 1280, 860);
+                    await closeToasts(ide).catch(() => undefined);
+                    await ide.exec(() => { const scroll = [...document.querySelectorAll('[data-testid="connectors-view"] .cn-scroll')].find((node) => node.offsetParent); if (scroll) { scroll.scrollTop = 0; } return true; });
+                    await sleep(800);
+                    const state = await ide.exec(pageState);
+                    assert.equal(state.overflow, false, state.offenders.join(', '));
+                    await evidence.shot(ide.page(), 'connectors-dark-1280-scene', `A ${size.width} px window: Chats side bar, the Connectors tab (${state.width} px) and the scene`, { issues: [708] });
+                    return `${size.width} px window, tab ${state.width} px`;
+                });
+            }
+
             await shotAt(ide, evidence, 1600, `connectors-${theme}-wide`, `The Connectors tab, ${theme} theme, ~1600 px: summary and filter, the nav column, agent cards (the mock local model Ready, the CLI agents Not installed), provider cards`);
             await ide.exec(() => { [...document.querySelectorAll('[data-testid="connectors-view"] [data-section="mcp"].cn-section')].find((node) => node.offsetParent)?.scrollIntoView(); return true; });
             await closeToasts(ide).catch(() => undefined);
             await sleep(500);
-            await evidence.shot(ide.screenTarget(), `connectors-${theme}-mcp`, `The Connectors tab, ${theme} theme: providers, usage (collapsed), the MCP servers (one failing, one off) and Extensions`, { issues: [708] });
+            await evidence.shot(ide.page(), `connectors-${theme}-mcp`, `The Connectors tab, ${theme} theme: providers, usage (collapsed), the MCP servers (one failing, one off) and Extensions`, { issues: [708] });
 
             await evidence.check(`${theme}: the "Needs attention" filter keeps only what the person must fix`, async () => {
                 await ide.exec(() => { [...document.querySelectorAll('[data-testid="connectors-view"] [data-filter="attention"]')].find((node) => node.offsetParent)?.click(); return true; });
@@ -190,7 +266,7 @@ export default {
                     // The activity button toggles the side bar: only press it when the Chats view is not already on screen.
                     await ide.exec(() => { if (!document.querySelector('[data-testid="af-open-connectors"]')?.offsetParent) { document.querySelector('button[data-view="chats"]')?.click(); } document.querySelector('[data-testid="af-open-connectors"]')?.scrollIntoView({ block: 'center' }); return true; });
                     await sleep(500);
-                    await evidence.shot(ide.screenTarget(), 'chats-manage-link', 'The Chats view\'s Agents section: Add local model and "Manage in Connectors"', { issues: [708] });
+                    await evidence.shot(ide.page(), 'chats-manage-link', 'The Chats view\'s Agents section: Add local model and "Manage in Connectors"', { issues: [708] });
                     return links;
                 });
             }

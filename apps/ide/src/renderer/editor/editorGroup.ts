@@ -779,7 +779,7 @@ export function createEditorGroup(
         const element = el('div', {
             className: 'editor-tab',
             attrs: { role: 'tab', 'aria-selected': 'false', tabindex: '-1', title: doc.custom?.filePath ?? doc.custom?.title ?? doc.path, 'data-path': doc.path, draggable: 'true' },
-        }, [fileIcon(doc.custom?.iconName ?? name, 'file'), label, dirtyMark, close]);
+        }, [doc.custom?.iconPath ? icon(doc.custom.iconPath, 'file-icon tab-glyph') : fileIcon(doc.custom?.iconName ?? name, 'file'), label, dirtyMark, close]);
         let view: CustomEditorView | null = null;
         if (doc.custom) {
             const context: CustomEditorContext = {

@@ -73,11 +73,12 @@ function token(name: string, fallback: string): string {
 function theme(): ITheme {
     const light = window.matchMedia('(prefers-color-scheme: light)').matches;
     return {
-        background: token('--editor', light ? '#ffffff' : '#0e1319'),
-        foreground: token('--fg', light ? '#1c2632' : '#d5dce5'),
-        cursor: token('--accent', '#2fb0ff'),
-        cursorAccent: token('--editor', '#0e1319'),
-        selectionBackground: light ? '#b5d5f5' : '#264f78',
+        // #705: the terminal sits on the panel surface, like the panel's header and tabs.
+        background: token('--panel', light ? '#f8f8f9' : '#131417'),
+        foreground: token('--fg', light ? '#18181b' : '#ececee'),
+        cursor: token('--accent', light ? '#1b58c9' : '#6aa5ff'),
+        cursorAccent: token('--panel', light ? '#f8f8f9' : '#131417'),
+        selectionBackground: light ? '#c9d8f5' : '#2b3a55',
         // The light background needs darker ANSI colours than xterm's defaults to stay readable.
         ...(light
             ? { black: '#1c2632', yellow: '#946300', brightYellow: '#7a5200', white: '#596677', brightWhite: '#1c2632' }
