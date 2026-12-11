@@ -115,6 +115,8 @@
     voices: null,
     endReason: '',
     pose: null,
+    // The rig's pose when the tour started: entering a headset session mid-tour puts the viewer back there (#707).
+    home: null,
     hud: null,
     listening: false,
     drag: null
@@ -677,7 +679,10 @@
     var stops = tourStops(state.briefing, view.files);
     if (!stops.length) { return { started: false, reason: 'empty' }; }
     state.tourPending = false;
+    // A restart keeps the pose from before the first tour, not a stop's shot.
+    var home = tour.active ? tour.home : (common.readRigPose?.() || null);
     if (tour.active) { stopTour('restarted'); }
+    tour.home = home;
     tour.active = true;
     tour.paused = false;
     tour.stops = stops;
@@ -768,7 +773,13 @@
     stopTour(reason || 'cancelled');
   }
 
-  /** Ends the tour: the camera stays where it is (the viewer has it), the card and the light go. */
+  /**
+   * Ends the tour: the camera stays where it is (the viewer has it), the card
+   * and the light go. Ended by a headset session, the rig goes back to where
+   * the tour found it: a stop's shot can hang over the city, and the
+   * immersive rig keeps the pose a session starts from as the one to restore
+   * on exit (#707).
+   */
   function stopTour(reason) {
     if (!tour.active) {
       state.tourPending = false;
@@ -782,9 +793,12 @@
     tour.pose = null;
     tour.flightId += 1;
     state.tourPending = false;
+    var home = tour.home;
+    tour.home = null;
     var common = root.CodeXRCommonRuntime;
     var flight = common?.getCameraFlightState?.();
     if (flight?.active && String(flight.label || '').indexOf('briefing:') === 0) { common.cancelCameraFlight?.(); }
+    if (reason === 'immersive' && home) { common?.restoreRigPose?.(home); }
     unbindTourInput();
     stopNarration();
     if (view) {
