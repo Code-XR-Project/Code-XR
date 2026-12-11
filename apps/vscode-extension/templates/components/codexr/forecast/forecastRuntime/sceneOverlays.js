@@ -196,7 +196,9 @@
   // keeps its spot, and the card steps to the nearest spot round its home
   // where the two do not overlap as the viewer sees them. No occluders: only
   // the overlays are kept apart (the card already floats over the skyline).
-  var OVERLAY_PRIORITY = { banner: 0, card: 10 };
+  // The Briefing tour's caption card (#646) sits between them: it yields to
+  // the banner, and a hovered or pinned file card yields to it.
+  var OVERLAY_PRIORITY = { banner: 0, tour: 5, card: 10 };
 
   /** The view's overlay placer (null without the common runtime: overlays stay at home). */
   function overlayPlacer(v) {

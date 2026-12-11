@@ -117,8 +117,10 @@
       "platform"
     ],
     "core/server": [
+      "core/agent-context",
       "core/agent-flow",
       "core/analysis",
+      "core/briefing",
       "core/charts",
       "core/collaboration",
       "core/dependencies",

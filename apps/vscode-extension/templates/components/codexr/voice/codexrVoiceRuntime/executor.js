@@ -48,6 +48,18 @@
       overlayOff: '{name} off',
       helpOpen: 'Here is what you can say',
       helpClosed: 'Help closed',
+      tourStarted: 'Briefing tour: {count} stops',
+      tourOpening: 'Opening the Code forecast for the briefing tour',
+      tourWaiting: 'The briefing tour starts as soon as the briefing is ready',
+      tourUnavailable: 'The briefing tour needs the Code forecast, which is not available in this scene',
+      tourImmersive: 'The briefing tour is a desktop view: leave the headset first',
+      tourEmpty: 'The briefing has nothing to show in this city',
+      tourNoCamera: 'There is no camera to move',
+      tourStopped: 'Briefing tour stopped',
+      tourNotRunning: 'No briefing tour is running. Say "start the briefing"',
+      tourStop: 'Stop {n} of {count}: {title}',
+      tourPaused: 'Briefing tour paused',
+      tourResumed: 'Briefing tour resumed',
       unknown: 'No command in "{heard}". Say "help" for examples',
       failed: 'That did not work: {detail}'
     },
@@ -89,6 +101,18 @@
       overlayOff: '{name} desactivado',
       helpOpen: 'Esto es lo que puedes decir',
       helpClosed: 'Ayuda cerrada',
+      tourStarted: 'Recorrido del informe: {count} paradas',
+      tourOpening: 'Abriendo el pronóstico del código para el recorrido del informe',
+      tourWaiting: 'El recorrido empezará en cuanto el informe esté listo',
+      tourUnavailable: 'El recorrido del informe necesita el pronóstico del código, que no está disponible en esta escena',
+      tourImmersive: 'El recorrido del informe es una vista de escritorio: sal antes del casco',
+      tourEmpty: 'El informe no tiene nada que mostrar en esta ciudad',
+      tourNoCamera: 'No hay ninguna cámara que mover',
+      tourStopped: 'Recorrido del informe detenido',
+      tourNotRunning: 'No hay ningún recorrido en marcha. Di "empieza el informe"',
+      tourStop: 'Parada {n} de {count}: {title}',
+      tourPaused: 'Recorrido en pausa',
+      tourResumed: 'Recorrido reanudado',
       unknown: 'No hay ninguna orden en "{heard}". Di "ayuda" para ver ejemplos',
       failed: 'No ha funcionado: {detail}'
     }
@@ -321,6 +345,8 @@
     }
 
     function runResetView(command) {
+      // A running Briefing tour hands the camera back first (#646).
+      if (tourActive()) { forecastTour().stopTour(); }
       root.CodeXRCommonRuntime?.cancelCameraFlight?.();
       root.CodeXRSceneReveal?.clear?.();
       resetLook();
@@ -360,6 +386,53 @@
       return done('overlay', true, say(lang, enabled ? 'overlayOn' : 'overlayOff', { name: name }), { target: command.target, enabled: enabled });
     }
 
+    // ---- Briefing tour (#646) ------------------------------------------------
+    function forecastTour() {
+      var forecast = root.CodeXRForecastRuntime;
+      return typeof forecast?.startTour === 'function' ? forecast : null;
+    }
+
+    function tourActive() {
+      return forecastTour()?.getTourState?.()?.active === true;
+    }
+
+    function tourStopMessage(lang) {
+      var tourState = forecastTour().getTourState();
+      return say(lang, 'tourStop', { n: tourState.index + 1, count: tourState.total, title: tourState.title });
+    }
+
+    var TOUR_REASONS = { opening: 'tourOpening', loading: 'tourWaiting', 'no-briefing': 'tourWaiting', unavailable: 'tourUnavailable', immersive: 'tourImmersive', empty: 'tourEmpty', 'no-camera': 'tourNoCamera' };
+
+    function runTour(command) {
+      var lang = command.lang;
+      var forecast = forecastTour();
+      if (!forecast) { return done('tour', false, say(lang, 'tourUnavailable')); }
+      if (command.action === 'start') {
+        var result = forecast.startTour() || {};
+        if (result.started) { return done('tour', true, say(lang, 'tourStarted', { count: result.stops - 1 }), { action: 'start' }); }
+        return done('tour', !!result.pending, say(lang, TOUR_REASONS[result.reason] || 'tourUnavailable'), { action: 'start', reason: result.reason });
+      }
+      if (!tourActive()) { return done('tour', false, say(lang, 'tourNotRunning'), { action: command.action }); }
+      if (command.action === 'stop') {
+        forecast.stopTour();
+        return done('tour', true, say(lang, 'tourStopped'), { action: 'stop' });
+      }
+      if (command.action === 'previous') { forecast.previousStop(); } else { forecast.nextStop(); }
+      if (!tourActive()) { return done('tour', true, say(lang, 'tourStopped'), { action: command.action }); }
+      return done('tour', true, tourStopMessage(lang), { action: command.action });
+    }
+
+    /** While a tour runs, "next", "back", "pause" and "play" drive it instead of a timeline. */
+    function routeToTour(command) {
+      if (['step', 'play', 'pause'].indexOf(command.intent) === -1 || !tourActive()) { return null; }
+      var forecast = forecastTour();
+      if (command.intent === 'pause') { forecast.pauseTour(); return done('pause', true, say(command.lang, 'tourPaused'), { tour: true }); }
+      if (command.intent === 'play') { forecast.resumeTour(); return done('play', true, say(command.lang, 'tourResumed'), { tour: true }); }
+      if (command.direction < 0) { forecast.previousStop(); } else { forecast.nextStop(); }
+      if (!tourActive()) { return done('step', true, say(command.lang, 'tourStopped'), { tour: true }); }
+      return done('step', true, tourStopMessage(command.lang), { tour: true });
+    }
+
     function runHelp(command) {
       if (command.open === false) { helpHooks.hideHelp?.(); return done('help', true, say(command.lang, 'helpClosed')); }
       helpHooks.showHelp?.(command.lang);
@@ -377,7 +450,8 @@
       'focus': runFocus,
       'reset-view': runResetView,
       'overlay': runOverlay,
-      'help': runHelp
+      'help': runHelp,
+      'tour': runTour
     };
 
     /** Runs one parsed command; never throws. */
@@ -387,7 +461,7 @@
       var handler = HANDLERS[command.intent];
       if (!handler) { return done('unknown', false, say(command.lang, 'unknown', { heard: command.heard })); }
       try {
-        return handler(command);
+        return routeToTour(command) || handler(command);
       } catch (error) {
         root.console?.warn?.('[CodeXR][Voice] Command failed', command, error);
         return done(command.intent, false, say(command.lang, 'failed', { detail: error?.message || String(error) }));

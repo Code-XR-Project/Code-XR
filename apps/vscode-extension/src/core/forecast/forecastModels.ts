@@ -316,6 +316,11 @@ export interface ForecastEntity {
     status: 'idle' | 'loading' | 'ready' | 'error';
     revision: number;
     datasetUrl: string | null;
+    /**
+     * The Project briefing (#646) built on this revision, for the scene's
+     * Briefing tour; absent until the host attached one (forecastBriefing.ts).
+     */
+    briefingUrl?: string | null;
     message?: string;
 }
 

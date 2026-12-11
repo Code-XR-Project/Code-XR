@@ -17,7 +17,9 @@ It is shown three ways, all from the same core:
   (`codeXR.agents.showProjectBriefing`) opens a panel;
 - **Agents**: the MCP / agent-context query **`get_project_briefing`**
   ([code-xr-mcp.md](../agents/code-xr-mcp.md)) returns the same list as text;
-- **Code-XR IDE**: the same panel HTML (see "IDE port" below).
+- **Code-XR IDE**: the same panel HTML (see "IDE port" below);
+- **XR scene**: the **Briefing tour** walks the forecast city through the top
+  items with a caption card per stop ([tour.md](tour.md)).
 
 
 ## Where the code lives

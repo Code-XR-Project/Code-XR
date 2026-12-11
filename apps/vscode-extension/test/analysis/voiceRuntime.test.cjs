@@ -405,3 +405,84 @@ test('the listener streams interim text, delivers the final alternatives once an
     assert.equal(runtime.__testing.createSpeechListener({}, {}).supported, false, 'no recognizer: unsupported, typed box only');
     assert.equal(runtime.__testing.describeRecognitionError('not-allowed', 'es'), 'Se ha denegado el permiso del micrófono');
 });
+
+// ---- Briefing tour (#646) -----------------------------------------------------
+
+test('briefing tour phrases, English and Spanish, before playback', () => {
+    const cases = [
+        ['start the briefing', 'start', 'en'], ['brief me', 'start', 'en'], ['begin the briefing tour', 'start', 'en'],
+        ['take me through the briefing', 'start', 'en'], ['briefing tour', 'start', 'en'],
+        ['empieza el informe', 'start', 'es'], ['Dame el informe del día', 'start', 'es'], ['inicia el recorrido', 'start', 'es'],
+        ['stop tour', 'stop', 'en'], ['stop the briefing', 'stop', 'en'], ['end the tour', 'stop', 'en'],
+        ['termina el recorrido', 'stop', 'es'], ['Detén el informe', 'stop', 'es'],
+        ['next stop', 'next', 'en'], ['siguiente parada', 'next', 'es'], ['próxima parada', 'next', 'es'],
+        ['previous stop', 'previous', 'en'], ['parada anterior', 'previous', 'es'],
+    ];
+    for (const [text, action, lang] of cases) {
+        assert.deepEqual(parse(text), { intent: 'tour', lang, action }, text);
+    }
+    // The playback words keep their meaning; the executor routes them while a tour runs.
+    assert.equal(parse('next').intent, 'step');
+    assert.equal(parse('siguiente').intent, 'step');
+    assert.equal(parse('stop').intent, 'pause');
+});
+
+function tourScene(mode = 'forecast') {
+    const scene = fakeScene({ mode });
+    const tour = { active: false, paused: false, index: -1, total: 0, title: '' };
+    const calls = scene.calls;
+    scene.globals.CodeXRForecastRuntime = {
+        startTour: () => {
+            calls.push(['startTour']);
+            if (mode !== 'forecast') { return { started: false, reason: 'opening', pending: true }; }
+            Object.assign(tour, { active: true, index: 0, total: 4, title: '3 things need attention today' });
+            return { started: true, stops: 4 };
+        },
+        stopTour: () => { calls.push(['stopTour']); tour.active = false; return true; },
+        nextStop: () => { calls.push(['nextStop']); tour.index += 1; if (tour.index >= tour.total) { tour.active = false; } tour.title = '#' + tour.index + ' a.ts'; return true; },
+        previousStop: () => { calls.push(['previousStop']); tour.index = Math.max(0, tour.index - 1); return true; },
+        pauseTour: () => { calls.push(['pauseTour']); tour.paused = true; return true; },
+        resumeTour: () => { calls.push(['resumeTour']); tour.paused = false; return true; },
+        getTourState: () => ({ ...tour }),
+    };
+    return { scene, tour };
+}
+
+test('the tour commands drive the forecast runtime; next / pause / play follow the tour while it runs', () => {
+    const { scene, tour } = tourScene();
+    const executor = executorFor(scene);
+    assert.equal(run(executor, 'next stop').message, 'No briefing tour is running. Say "start the briefing"');
+    const started = run(executor, 'start the briefing');
+    assert.equal(started.ok, true);
+    assert.equal(started.message, 'Briefing tour: 3 stops');
+    assert.equal(tour.active, true);
+    const next = run(executor, 'next');
+    assert.equal(next.intent, 'step');
+    assert.equal(next.message, 'Stop 2 of 4: #1 a.ts');
+    assert.deepEqual(scene.calls.at(-1), ['nextStop']);
+    assert.equal(run(executor, 'siguiente').message, 'Parada 3 de 4: #2 a.ts');
+    assert.equal(run(executor, 'pause').message, 'Briefing tour paused');
+    assert.equal(tour.paused, true);
+    assert.equal(run(executor, 'continua').message, 'Recorrido reanudado');
+    run(executor, 'back');
+    assert.deepEqual(scene.calls.at(-1), ['previousStop']);
+    const stopped = run(executor, 'termina el recorrido');
+    assert.equal(stopped.message, 'Recorrido del informe detenido');
+    assert.equal(tour.active, false);
+    // With the tour over, "next" is playback again (nothing to play in the forecast).
+    assert.equal(run(executor, 'next').message, 'Playback works in project evolution and agent flow');
+});
+
+test('starting the tour from another mode opens the forecast; reset view ends a running tour', () => {
+    const { scene } = tourScene('single');
+    const executor = executorFor(scene);
+    const opening = run(executor, 'empieza el informe');
+    assert.equal(opening.ok, true, 'pending: the tour starts once the city is up');
+    assert.equal(opening.message, 'Abriendo el pronóstico del código para el recorrido del informe');
+    const running = tourScene();
+    const second = executorFor(running.scene);
+    run(second, 'start the briefing');
+    run(second, 'reset view');
+    assert.ok(running.scene.calls.some((call) => call[0] === 'stopTour'), 'reset view hands the camera back first');
+    assert.equal(running.tour.active, false);
+});
