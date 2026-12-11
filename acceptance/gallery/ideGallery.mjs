@@ -14,7 +14,7 @@ import path from 'node:path';
 import { DemoProject, scratchDir } from '../lib/project.mjs';
 import { IdeDriver } from '../lib/ideDriver.mjs';
 import { startMockModel } from '../fixtures/mockModel.mjs';
-import { addLocalModel, answerPermission, clickEl, closeToasts, newChat, openFile, pressKeys, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
+import { addLocalModel, answerPermission, clickEl, closeToasts, newChat, openFile, pressKeys, runCommand, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
 
 function arg(name, fallback) {
     const index = process.argv.indexOf(`--${name}`);
@@ -108,6 +108,32 @@ async function run(theme) {
                 await waitForAssistant(ide, /Wrote the plan/);
             }
         }
+        if (wanted('review')) {
+            // A turn that edits a file (with the permission prompt), then the Changes review and the Board.
+            const file = 'backend/utils/dates.py';
+            mock.push(
+                { toolCalls: [{ name: 'edit_file', arguments: { path: file, old_string: '"""Date helpers."""', new_string: '"""Date helpers (reviewed)."""' } }] },
+                { text: 'Updated the module docstring of `dates.py`.' },
+            );
+            await sendPrompt(ide, 'Update the docstring of dates.py');
+            await ide.waitFor(() => !!document.querySelector('[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)'), { timeout: 30000, what: 'a permission request' });
+            await sleep(600);
+            await shot(ide, theme, '10-permission');
+            await answerPermission(ide);
+            await waitForAssistant(ide, /Updated the module docstring/);
+            await closeToasts(ide);
+            await ide.waitFor(() => [...document.querySelectorAll('[data-testid="af-chat"] [data-testid="af-chat-changes"]')].some((b) => b.offsetParent && !b.hidden), { timeout: 30000, what: 'the Changes button' });
+            await clickEl(ide, '[data-testid="af-chat"] [data-testid="af-chat-changes"]', 'the Changes button');
+            await ide.waitFor(() => !!document.querySelector('[data-testid="af-changes-list"] li'), { timeout: 15000, what: 'the Changes list' });
+            await ide.exec(() => { document.querySelector('[data-testid="af-changes-list"] li')?.click(); return true; });
+            await sleep(1500);
+            await shot(ide, theme, '11-changes-review');
+            const board = await ide.exec(() => { const b = document.querySelector('.af-board-button'); b?.click(); return !!b; });
+            if (board) {
+                await sleep(1500);
+                await shot(ide, theme, '12-board');
+            }
+        }
         if (wanted('editor')) {
             await openFile(ide, 'backend/services/loans.py', { backToChats: false });
             await sleep(1200);
@@ -132,7 +158,7 @@ async function run(theme) {
         }
         if (wanted('panel')) {
             await ide.exec(() => { document.querySelector('button[data-view="search"]')?.click(); return true; });
-            await ide.keys('Control', '`');
+            await runCommand(ide, 'Create New Terminal');
             await sleep(1500);
             await shot(ide, theme, '08-search-terminal');
         }
