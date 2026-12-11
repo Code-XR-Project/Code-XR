@@ -98,6 +98,8 @@ export const mcpEn = {
     'mcp.form.envStored': 'Stored; type to replace',
     'mcp.form.envAdd': 'Add variable',
     'mcp.form.envRemove': 'Remove {name}',
+    'mcp.form.envInvalid': '"{name}" is not a valid variable name: letters, digits and _, not starting with a digit.',
+    'mcp.form.envDuplicate': '{name} is listed twice.',
     'mcp.form.url': 'URL',
     'mcp.form.token': 'Bearer token',
     'mcp.form.tokenHint': 'Sent as Authorization: Bearer; kept in the system keychain.',

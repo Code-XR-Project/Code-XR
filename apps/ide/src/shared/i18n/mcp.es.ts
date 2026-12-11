@@ -95,6 +95,8 @@ export const mcpEs: Readonly<Record<keyof typeof mcpEn, string>> = {
     'mcp.form.envStored': 'Guardado; escribe para cambiarlo',
     'mcp.form.envAdd': 'Añadir variable',
     'mcp.form.envRemove': 'Quitar {name}',
+    'mcp.form.envInvalid': '"{name}" no es un nombre de variable válido: letras, dígitos y _, sin empezar por un dígito.',
+    'mcp.form.envDuplicate': '{name} aparece dos veces.',
     'mcp.form.url': 'URL',
     'mcp.form.token': 'Token bearer',
     'mcp.form.tokenHint': 'Se envía como Authorization: Bearer; se guarda en el llavero del sistema.',

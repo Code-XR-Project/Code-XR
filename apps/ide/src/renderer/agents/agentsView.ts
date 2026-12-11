@@ -67,7 +67,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
     // ---- Home --------------------------------------------------------------
     const providersSection = createProvidersSection(api, { onStatus: callbacks.onStatus, onChanged: () => void refresh() });
     // A12: a server's tools change the catalogue the agent form offers.
-    const mcpSection = createMcpSection(api, { onStatus: callbacks.onStatus, onChanged: () => { toolCatalog = null; } });
+    const mcpSection = createMcpSection(api, { onStatus: callbacks.onStatus, onChanged: () => { toolCatalog = null; }, writeClipboard: callbacks.writeClipboard });
     const usageSection = createUsageSection(api, { onStatus: callbacks.onStatus });
     const agentSelect = el('select', { className: 'agents-input', attrs: { 'aria-label': 'Agent for a new chat', 'data-testid': 'agents-new-chat-agent' } });
     const newChatButton = el('button', { className: 'primary-button agents-inline-button', text: 'New chat', attrs: { type: 'button', 'data-action': 'new-chat' } });
