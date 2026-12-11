@@ -9,5 +9,7 @@ What "connected" means, defined once for both hosts (#708, #782). Plain JavaScri
 
 ## Consumers
 
+The IDE imports `@codexr/connectors/<module>.js` (the npm workspace link; `exports` maps it to `src/`). The extension imports the file by relative path, like `packages/user-preferences`, because its compiler's `rootDir` is `src`.
+
 - **Code-XR IDE**: `renderer/connectors/connectorsModel.ts` maps the word keys to its i18n catalogue (the Connectors page); `main/agentSessions/agentCatalog.ts` looks commands up on PATH with `findOnPath`.
 - **VS Code extension**: `features/ai-agents/services/connectorsStatus.ts` builds the read-only "Connectors" group of the AI AGENTS view with `detectCliAgent` and the same status mapping.
