@@ -236,8 +236,14 @@
     ) || SMELL_FALLBACK_LIMITS;
   }
 
+  // The MediaQueryList, kept: its `matches` is live, and the smell overlay asks every tick.
+  var reducedMotionQuery;
+
   function prefersReducedMotion() {
-    return !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (reducedMotionQuery === undefined) {
+      reducedMotionQuery = root.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
+    }
+    return !!reducedMotionQuery?.matches;
   }
 
   function cyclePulseMaterial(opacity, additive) {
