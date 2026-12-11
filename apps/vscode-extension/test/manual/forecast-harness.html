@@ -15,20 +15,6 @@
     test/manual/assembled/ (node test/manual/buildAssembledRuntimes.cjs).
   -->
   <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
-  <script>
-    // Harness-only: headless Chromium renders WebGL through SwiftShader, whose
-    // fwidth() breaks A-Frame's MSDF text (every glyph comes out as a white
-    // box). A plain smoothstep edge reads the same on a real GPU and survives
-    // the software renderer, so screenshots stay legible. Scenes never load this.
-    (function patchMsdfForSoftwareGl() {
-      var shader = window.AFRAME && AFRAME.shaders.msdf && AFRAME.shaders.msdf.Shader.prototype;
-      if (!shader || typeof shader.fragmentShader !== 'string') { return; }
-      shader.fragmentShader = shader.fragmentShader.replace(
-        'float alpha = clamp(sigDist / fwidth(sigDist) + 0.5, 0.0, 1.0);',
-        'float alpha = smoothstep(-0.06, 0.06, sigDist);'
-      );
-    })();
-  </script>
   <script src="assembled/codexrTextFontRuntime.js"></script>
   <script src="assembled/analysisTableRuntime.js"></script>
   <script src="assembled/codexrCommonRuntime.js"></script>
