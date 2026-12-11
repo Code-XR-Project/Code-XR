@@ -2,6 +2,8 @@ import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent } from '../../shared/agents.ts';
 import { currentWorkspaceInfo, workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import type { AgentServices } from './agentsRuntime.ts';
+import { agentMcpView } from './mcp/agentMcpServers.ts';
+import { checkedRef } from './mcp/agentMcpSelection.ts';
 import type { FunctionsSnapshot } from './tools/analysisState.ts';
 
 type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
@@ -18,7 +20,7 @@ export function registerAgentHandlers(
     analysisOutput: (contents: WebContents) => string | null,
     functionMetrics?: (contents: WebContents) => FunctionsSnapshot | null,
 ): void {
-    const { providers, profiles, sessions, chat, tools, mcp, usage } = agents;
+    const { providers, profiles, sessions, chat, tools, mcp, mcpSelection, usage } = agents;
     const folderOf = (event: IpcMainInvokeEvent): string | null => currentWorkspaceInfo(event.sender)?.root ?? null;
 
     handle(AGENT_IPC_CHANNELS.agentsSecretStore, () => providers.secretStore());
@@ -54,13 +56,29 @@ export function registerAgentHandlers(
 
     handle(AGENT_IPC_CHANNELS.agentsListMcpServers, () => mcp.list());
     handle(AGENT_IPC_CHANNELS.agentsSaveMcpServer, (_event, input, id) => mcp.save(input, id));
-    handle(AGENT_IPC_CHANNELS.agentsRemoveMcpServer, (_event, id) => mcp.remove(id));
+    handle(AGENT_IPC_CHANNELS.agentsRemoveMcpServer, async (_event, id) => {
+        await mcp.remove(id);
+        // #824: a removed server leaves every coding agent's choice.
+        if (typeof id === 'string') {
+            await mcpSelection.forgetServer(id);
+        }
+    });
     handle(AGENT_IPC_CHANNELS.agentsRefreshMcpServer, (_event, id) => mcp.refresh(id));
     handle(AGENT_IPC_CHANNELS.agentsSetMcpToolEnabled, (_event, id, tool, enabled) => mcp.setToolEnabled(id, tool, enabled));
     handle(AGENT_IPC_CHANNELS.agentsTestMcpServer, (_event, id) => mcp.test(id));
     handle(AGENT_IPC_CHANNELS.agentsMcpServerLog, (_event, id) => mcp.log(id));
     handle(AGENT_IPC_CHANNELS.agentsPreviewMcpImport, (_event, json) => mcp.previewImport(json));
     handle(AGENT_IPC_CHANNELS.agentsImportMcpServers, (_event, json, keys) => mcp.importServers(json, keys));
+    // #824: which of the person's MCP servers each coding agent gets (main process only resolves their secrets).
+    handle(AGENT_IPC_CHANNELS.agentsAgentMcpServers, (_event, agentRef) => agentMcpView(mcp, mcpSelection, checkedRef(agentRef)));
+    handle(AGENT_IPC_CHANNELS.agentsSetAgentMcpServer, async (_event, agentRef, serverId, enabled) => {
+        const ref = checkedRef(agentRef);
+        if (enabled === true && !mcp.list().some((server) => server.id === serverId)) {
+            throw new Error('Unknown MCP server.');
+        }
+        await mcpSelection.set(ref, serverId, enabled);
+        return agentMcpView(mcp, mcpSelection, ref);
+    });
 
     handle(AGENT_IPC_CHANNELS.agentsUsage, () => usage.summary());
     handle(AGENT_IPC_CHANNELS.agentsSavePrices, (_event, prices) => usage.savePrices(prices));

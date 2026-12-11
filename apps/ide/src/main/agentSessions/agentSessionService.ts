@@ -117,6 +117,13 @@ import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
  */
 
 /** The window side of a chat: where its events go. `id` is the webContents id. */
+/** #824: the agent a chat's MCP servers are being built for, as its `initialize` answer described it. */
+export interface AgentMcpContext {
+    readonly agentRef: string;
+    /** `agentCapabilities` from `initialize` (`mcpCapabilities.http` / `.sse`). */
+    readonly agentCapabilities: unknown;
+}
+
 export interface WindowPort {
     readonly id: number;
     send(message: AgentSessionMessage): void;
@@ -151,8 +158,12 @@ export interface AgentSessionServiceOptions {
      * #297: runs a login program directly (no shell) in a terminal of the window.
      */
     readonly openTerminal: (window: WindowPort, request: { readonly command: string; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly title: string; readonly cols: number; readonly rows: number }) => Promise<{ readonly terminal: LoginTerminal; readonly exited: Promise<number> }>;
-    /** The MCP servers every chat gets in `session/new` and `session/load` (the IDE's own server). Default none. */
-    readonly mcpServers?: (workspaceRoot: string | null) => readonly McpServer[];
+    /**
+     * The MCP servers a chat gets in `session/new`, `session/load` and fork:
+     * the IDE's own server, plus (#824) the servers the person turned on for
+     * that agent, filtered by what it advertised in `initialize`. Default none.
+     */
+    readonly mcpServers?: (workspaceRoot: string | null, agent: AgentMcpContext) => readonly McpServer[] | Promise<readonly McpServer[]>;
     /** Takes a checkpoint before a prompt is sent (AF6); its id is recorded on the person's message. */
     readonly beforePrompt?: (sessionId: string, workspaceRoot: string) => Promise<{ readonly checkpointId: string } | null>;
     /**
@@ -1196,7 +1207,7 @@ export class AgentSessionService {
         const worktree = created?.worktree ?? null;
         let forked: ForkSessionResult;
         try {
-            const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(root))) ?? [])];
+            const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(root, { agentRef: live.state.agentRef, agentCapabilities: agent.init.agentCapabilities }))) ?? [])];
             forked = await withTimeout(
                 agent.connection.forkSession(agent.sessionId, worktree?.cwd ?? root, mcpServers, target.cursorId),
                 this.options.startTimeoutMs ?? 60_000,
@@ -2103,7 +2114,7 @@ export class AgentSessionService {
             const authMethods = mapAuthMethods(init.authMethods ?? []);
             catalog.setState(agentRef, { availability: catalog.state(agentRef)?.availability ?? 'available', authMethods });
             // AF12: the analysis follows the project, not a chat's worktree, so the MCP server gets the project.
-            const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(live.root))) ?? [])];
+            const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(live.root, { agentRef, agentCapabilities: init.agentCapabilities }))) ?? [])];
             const previous = live.state.agentSessionId;
             let sessionId: string | null = null;
             if (previous && init.agentCapabilities?.loadSession) {

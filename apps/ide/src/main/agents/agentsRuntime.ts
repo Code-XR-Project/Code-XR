@@ -7,6 +7,7 @@ import { AgentProfiles } from './agentProfiles.ts';
 import { ChatSessions } from './chatSessions.ts';
 import { safeStorageCipher } from './safeStorageCipher.ts';
 import { KeyVault } from './keyVault.ts';
+import { AgentMcpSelection } from './mcp/agentMcpSelection.ts';
 import { McpRegistry, type CommandToConfirm } from './mcp/mcpRegistry.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { terminalEnvironment } from '../terminal/terminalService.ts';
@@ -22,6 +23,8 @@ export interface AgentServices {
     readonly chat: AgentChat;
     readonly tools: ToolCatalog;
     readonly mcp: McpRegistry;
+    /** #824: the MCP servers each coding agent gets in its chats. */
+    readonly mcpSelection: AgentMcpSelection;
     readonly usage: UsageLedger;
 }
 
@@ -49,7 +52,8 @@ export function startAgents(options: { readonly isSmoke: boolean; readonly comma
     });
     tools.addSource(() => mcp.tools());
     const usage = new UsageLedger(new JsonKeyValueStore(path.join(dir, 'usage.json')));
-    return { providers, profiles, sessions, tools, mcp, usage, chat: new AgentChat(providers, profiles, sessions, tools, usage) };
+    const mcpSelection = new AgentMcpSelection(new JsonKeyValueStore(path.join(dir, 'agent-mcp.json')));
+    return { providers, profiles, sessions, tools, mcp, mcpSelection, usage, chat: new AgentChat(providers, profiles, sessions, tools, usage) };
 }
 
 /**

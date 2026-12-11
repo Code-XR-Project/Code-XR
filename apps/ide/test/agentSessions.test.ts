@@ -292,10 +292,12 @@ interface FakeAgentLog {
     /** #456: the `_meta` of each session/new, and the client capabilities of initialize. */
     newSessionMeta?: unknown[];
     clientCapabilities?: unknown;
+    /** #824: the `mcpServers` of each session/new. */
+    newSessionMcp?: unknown[];
 }
 
 /** A tiny ACP agent: its behaviour is chosen by the prompt's first word. */
-function fakeAgent(log: FakeAgentLog, options: { image?: boolean } = {}) {
+function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: boolean } = {}) {
     let client: AgentContext | null = null;
     const update = (sessionId: string, value: unknown): Promise<void> => (client as AgentContext).notify(methods.client.session.update, { sessionId, update: value as never });
     return agent({ name: 'fake' })
@@ -306,12 +308,13 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean } = {}) {
             log.clientCapabilities = params.clientCapabilities;
             return {
             protocolVersion: 1,
-            agentCapabilities: { loadSession: false, promptCapabilities: { embeddedContext: true, ...(options.image ? { image: true } : {}) } },
+            agentCapabilities: { loadSession: false, promptCapabilities: { embeddedContext: true, ...(options.image ? { image: true } : {}) }, ...(options.mcpHttp ? { mcpCapabilities: { http: true, sse: false } } : {}) },
             authMethods: [{ id: 'login', name: 'Log in', type: 'terminal', args: ['--login'] }],
             } as never;
         })
         .onRequest(methods.agent.session.new, ({ params }) => {
             (log.newSessionMeta ??= []).push(params._meta ?? null);
+            (log.newSessionMcp ??= []).push(params.mcpServers);
             // #456: as Claude Code's adapter when its settings start Remote Control with the session.
             const settings = (params._meta as { claudeCode?: { options?: { settings?: Record<string, unknown> } } } | undefined)?.claudeCode?.options?.settings;
             if (settings?.['remoteControlAtStartup'] === true) {
@@ -414,7 +417,7 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean } = {}) {
         });
 }
 
-async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary'] } = {}) {
+async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary']; mcpServers?: AgentSessionServiceOptions['mcpServers']; mcpHttp?: boolean } = {}) {
     const root = path.join(base, name, 'project');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');
@@ -446,7 +449,8 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
             await fs.promises.writeFile(file, content);
         },
         openTerminal: () => Promise.reject(new Error('no terminal in tests')),
-        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log, { image: options.image === true }), handlers),
+        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log, { image: options.image === true, mcpHttp: options.mcpHttp === true }), handlers),
+        ...(options.mcpServers ? { mcpServers: options.mcpServers } : {}),
         ...(options.contextSources ? { contextSources: options.contextSources } : {}),
         ...(options.promptLibrary ? { promptLibrary: options.promptLibrary } : {}),
         ...(options.changes
@@ -1001,6 +1005,29 @@ describe('One Claude Code session everywhere (#431)', () => {
         await waitFor(() => messages.some((message) => message.kind === 'event' && message.sessionId === first.id && message.event.type === 'remote-control' && message.event.remote.active), 'the connected notice');
         const state = await service.get(window, first.id);
         assert.equal(state.remoteControl?.url, 'https://claude.ai/code/session_01AutoFake42');
+        await service.stopAll();
+    });
+
+    it('#824: session/new gets the MCP servers built for this agent, from what it advertised in initialize', async () => {
+        const seen: { root: string | null; agentRef: string; http: unknown }[] = [];
+        const { service, window, ref, log, root } = await setup('agent-mcp', {
+            mcpHttp: true,
+            mcpServers: (workspaceRoot, agentContext) => {
+                const http = (agentContext.agentCapabilities as { mcpCapabilities?: { http?: unknown } }).mcpCapabilities?.http;
+                seen.push({ root: workspaceRoot, agentRef: agentContext.agentRef, http });
+                return Promise.resolve([
+                    { name: 'code-xr', command: '/node', args: ['index.cjs'], env: [] },
+                    ...(http === true ? [{ type: 'http' as const, name: 'linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer t' }] }] : []),
+                ]);
+            },
+        });
+        const chat = await service.create(window, ref);
+        await service.prompt(window, chat.id, 'hello', []);
+        assert.deepEqual(seen, [{ root, agentRef: ref, http: true }]);
+        assert.deepEqual(log.newSessionMcp, [[
+            { name: 'code-xr', command: '/node', args: ['index.cjs'], env: [] },
+            { type: 'http', name: 'linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer t' }] },
+        ]]);
         await service.stopAll();
     });
 

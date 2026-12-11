@@ -22,6 +22,7 @@ import { AgentSessionService, type WindowPort } from './agentSessionService.ts';
 import { SessionStore } from './sessionStore.ts';
 import { parseSystemNotice } from './systemNotices.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
+import type { McpServer } from '@agentclientprotocol/sdk';
 import { CODEXR_MCP_SERVER_NAME, codexrMcpServerSpec } from './codexrMcpSpec.ts';
 import { ideContextSources } from './promptContext.ts';
 import { runGit } from '../git/gitRunner.ts';
@@ -110,6 +111,12 @@ export interface AgentSessionsRuntimeOptions {
         get(): Promise<unknown>;
         set(mode: 'always' | 'never'): Promise<void>;
     };
+    /**
+     * #824: the MCP servers the person turned on for this agent (Connectors),
+     * as ACP specs with their secrets resolved in this process. `taken` are
+     * the names already used in the chat (the IDE's own server).
+     */
+    readonly personMcpServers?: (agentRef: string, agentCapabilities: unknown, taken: readonly string[]) => Promise<readonly McpServer[]>;
 }
 
 /** How long the metric delta waits for the scene to catch up with a turn's edits. */
@@ -363,15 +370,24 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         },
         // AF10: every chat gets the Code-XR MCP server, so the agent can query the
         // project's metrics, hotspots, dependencies and evolution itself.
-        mcpServers: (root) => {
-            if (!root) {
-                return [];
+        mcpServers: async (root, agent) => {
+            const own: McpServer[] = [];
+            if (root) {
+                const owner = webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root);
+                const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
+                // O22 (#524): until the state file is written, the server falls back to `--analysis`.
+                void mcpState.ensure(root, analysisDir);
+                own.push(codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, stateFile: mcpState.stateFile(root), isPackaged: app.isPackaged }));
             }
-            const owner = webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root);
-            const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
-            // O22 (#524): until the state file is written, the server falls back to `--analysis`.
-            void mcpState.ensure(root, analysisDir);
-            return [codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, stateFile: mcpState.stateFile(root), isPackaged: app.isPackaged })];
+            // #824: then the servers the person turned on for this agent, never named like the IDE's own.
+            // A failure there must not cost the chat the IDE's own server.
+            const person = options.personMcpServers
+                ? await options.personMcpServers(agent.agentRef, agent.agentCapabilities, own.map((server) => server.name)).catch((error: unknown) => {
+                    log.warn(`[agent] The MCP servers chosen for ${agent.agentRef} could not be resolved: ${error instanceof Error ? error.message : String(error)}`);
+                    return [];
+                })
+                : [];
+            return [...own, ...person];
         },
         // #522/#528: @hotspots, @metrics, @diff and the prompt library's placeholders, from the
         // analysis of the window that has the project open and from git in the chat's folder.

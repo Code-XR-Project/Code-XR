@@ -116,6 +116,8 @@ export const AGENT_IPC_CHANNELS = {
     agentsMcpServerLog: 'codexr:agents:mcp-server-log',
     agentsPreviewMcpImport: 'codexr:agents:preview-mcp-import',
     agentsImportMcpServers: 'codexr:agents:import-mcp-servers',
+    agentsAgentMcpServers: 'codexr:agents:agent-mcp-servers',
+    agentsSetAgentMcpServer: 'codexr:agents:set-agent-mcp-server',
     agentsUsage: 'codexr:agents:usage',
     agentsSavePrices: 'codexr:agents:save-prices',
     agentsSaveBudget: 'codexr:agents:save-budget',
@@ -212,6 +214,32 @@ export interface McpImportPreview {
     readonly format: string | null;
     readonly error?: string;
     readonly entries: readonly McpImportPreviewEntry[];
+}
+
+/**
+ * #824: one of the person's MCP servers as a coding agent's picker shows it.
+ * Never carries a value: the main process resolves secrets when a chat starts.
+ */
+export interface AgentMcpServerView {
+    readonly id: string;
+    readonly name: string;
+    readonly transport: McpTransport;
+    /** The command line, or the URL. */
+    readonly target: string;
+    readonly catalogId?: string;
+    /** Turned on for this agent. */
+    readonly chosen: boolean;
+    /** Why the agent cannot take it; absent when it can. */
+    readonly unsupported?: 'http-unsupported' | 'http-unknown';
+    /** Tools turned off in the MCP panel: ACP passes the whole server, so the agent still sees them. */
+    readonly disabledTools: number;
+}
+
+export interface AgentMcpView {
+    readonly agentRef: string;
+    /** What the agent advertised in its last `initialize`; null before its first chat. */
+    readonly capabilities: { readonly http: boolean; readonly sse: boolean } | null;
+    readonly servers: readonly AgentMcpServerView[];
 }
 
 /** A chosen entry that was not imported: `code` is what the page translates, `reason` the English fallback. */
@@ -509,6 +537,10 @@ export interface AgentsApi {
     previewMcpImport(json: string): Promise<McpImportPreview>;
     /** #709: adds the chosen servers of a pasted configuration; local commands are confirmed natively first, in one dialog. */
     importMcpServers(json: string, keys: readonly string[]): Promise<McpImportOutcome>;
+    /** #824: the person's MCP servers as a coding agent (ACP ref) gets them, and which are on for it. */
+    agentMcpServers(agentRef: string): Promise<AgentMcpView>;
+    /** #824: turns one server on or off for a coding agent; applies when a chat of that agent next starts or reopens. */
+    setAgentMcpServer(agentRef: string, serverId: string, enabled: boolean): Promise<AgentMcpView>;
     /** This month's tokens and costs, the price table and the budget (A13). */
     usage(): Promise<UsageSummary>;
     savePrices(prices: readonly ModelPrice[]): Promise<UsageSummary>;

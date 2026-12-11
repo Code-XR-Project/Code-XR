@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { parseMcpConfig, type McpImportEntry } from '@codexr/mcp-config/importConfig.js';
 import type {
-    McpEnvView, McpImportOutcome, McpImportPreview, McpImportSkip, McpServerInput, McpServerLog, McpServerStatus, McpServerView, McpTestResult, McpToolView, McpTransport as TransportKind,
+    AgentMcpServerView, McpEnvView, McpImportOutcome, McpImportPreview, McpImportSkip, McpServerInput, McpServerLog, McpServerStatus, McpServerView, McpTestResult, McpToolView, McpTransport as TransportKind,
 } from '../../../shared/agents.ts';
 import type { JsonKeyValueStore } from '../../core/jsonStore.ts';
 import type { KeyVault } from '../keyVault.ts';
 import { clip, type AgentTool } from '../tools/toolTypes.ts';
+import type { McpServer } from '@agentclientprotocol/sdk';
+import { acpServerName, acpServerSpec, unsupportedReason, type AgentMcpCapabilities, type AgentMcpUnsupported } from './acpMcpSpec.ts';
 import { McpClient, type McpToolDescription, type McpTransport } from './mcpClient.ts';
 import { McpLog } from './mcpLog.ts';
 import { httpTransport, stdioTransport, type Fetch, type SpawnProcess } from './mcpTransports.ts';
@@ -317,6 +319,61 @@ export class McpRegistry {
         await this.write(all);
         const imported = await Promise.all(added.map((server) => (server.enabled ? this.refresh(server.id) : Promise.resolve(this.view(server)))));
         return { imported, skipped };
+    }
+
+    /**
+     * #824: the person's servers as a coding agent's picker shows them: which
+     * are on for it (`chosen`, in that order) and which it cannot take. No
+     * secret: values are only read by `acpServers`, when a chat starts.
+     */
+    agentViews(chosen: readonly string[], capabilities: AgentMcpCapabilities | null): AgentMcpServerView[] {
+        return this.stored().map((server) => {
+            const reason = unsupportedReason(server.transport, capabilities);
+            return {
+                id: server.id,
+                name: server.name,
+                transport: server.transport,
+                target: server.transport === 'stdio' ? commandLine(server) : server.url,
+                ...(server.catalogId ? { catalogId: server.catalogId } : {}),
+                chosen: chosen.includes(server.id),
+                ...(reason ? { unsupported: reason } : {}),
+                disabledTools: server.disabledTools.length,
+            };
+        });
+    }
+
+    /**
+     * #824: the chosen servers as ACP `McpServer`s for `session/new`, with the
+     * env values and bearer tokens read from the vault here, in the main
+     * process. A server the agent cannot take (remote, without
+     * `mcpCapabilities.http`) or that no longer exists is skipped and named.
+     * Each command line was confirmed natively when it was saved; the agent
+     * starts it, with the agent's own permissions.
+     */
+    acpServers(chosen: readonly string[], capabilities: AgentMcpCapabilities, taken: readonly string[] = []): { specs: McpServer[]; skipped: { id: string; name: string; reason: AgentMcpUnsupported | 'missing' }[] } {
+        const servers = this.stored();
+        const specs: McpServer[] = [];
+        const skipped: { id: string; name: string; reason: AgentMcpUnsupported | 'missing' }[] = [];
+        const names = [...taken];
+        for (const id of chosen) {
+            const server = servers.find((candidate) => candidate.id === id);
+            if (!server) {
+                skipped.push({ id, name: id, reason: 'missing' });
+                continue;
+            }
+            const name = acpServerName(server.slug, names);
+            const result = acpServerSpec(server, {
+                env: server.transport === 'stdio' ? this.envOf(server) : {},
+                token: server.transport === 'http' ? this.options.vault.get(`mcp:${server.id}`) : undefined,
+            }, capabilities, name);
+            if (result.ok) {
+                names.push(name);
+                specs.push(result.spec);
+            } else {
+                skipped.push({ id, name: server.name, reason: result.reason });
+            }
+        }
+        return { specs, skipped };
     }
 
     /** The tools of every enabled server, as agent tools; turned-off tools are left out. */
