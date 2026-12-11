@@ -636,7 +636,9 @@ async function runTourScenario(browser, port) {
  * back to where the tour found it (a stop's shot hangs over the city, and the
  * immersive rig keeps the pose a session starts from as the one to restore
  * on exit), at floor height for a real session (sceneEl.xrSession set before
- * enter-vr, as A-Frame does).
+ * enter-vr, as A-Frame does). In the session the panel's tour button says
+ * why it does nothing, and a refused tour is never left pending to start by
+ * itself after exit.
  */
 async function runTourImmersiveScenario(browser, port) {
     const { page, context } = await openPage(browser, port);
@@ -683,9 +685,25 @@ async function runTourImmersiveScenario(browser, port) {
     assert.equal(rig.pose.y, 0, 'a real session keeps the rig on the floor');
     assert.ok(same(rig.saved, before), `the pose restored on exit is the pre-tour one (${JSON.stringify({ before, saved: rig.saved })})`);
 
+    // The panel button in the headset: refused, and it says why.
+    await page.evaluate(() => document.querySelector('[data-codexr-tour="button"]').emit('click'));
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'the button cannot start a tour in VR');
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.getState().status),
+        'The briefing tour is a desktop view: leave the headset first.', 'the panel says why');
+    // A tour asked for before the session (still waiting for its city) is dropped, not deferred past exit.
+    await page.evaluate(() => { window.CodeXRForecastRuntime.__testing.state.tourPending = true; });
+    const refused = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(refused.reason, 'immersive');
+    assert.equal((await readTour(page)).pending, false, 'a refused tour is not left pending');
+
     await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); delete scene.xrSession; });
     rig = await rigPose();
     assert.ok(same(rig.pose, before), `exiting VR returns to the pre-tour pose (${JSON.stringify({ before, after: rig.pose })})`);
+    await sleep(600);
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'no tour starts by itself after exit');
+    assert.equal(tour.pending, false);
     console.log('[forecast-harness] OK: briefing tour meets a headset session');
     await context.close();
 }
