@@ -15,22 +15,23 @@ const placer = CodeXRCommonRuntime.createLabelPlacer({
   intervalMs: 150, maxRays: 320, easeMs: 180,
 });
 placer.add('my-label', { el, width, height, pivot: { x: 0.5, y: 0 }, priority: 10,
-  allowBelow: false, candidates: null /* or 'near' or [[dx, dy], ...] */, onPlace: (at) => redrawLeader(at) });
+  allowBelow: false, candidates: null /* or 'near' or [[dx, dy], ...] */, facing: 'viewer' /* or 'fixed' */,
+  onPlace: (at) => redrawLeader(at) });
 placer.setHome('my-label', { x, y, z });   // every time your layout moves it, instead of setting position
 placer.tick(timeMs, dtMs);                 // every frame
 placer.remove('my-label'); placer.dispose();
 ```
 
-Sizes and home are in the label's parent coordinates. `pivot` says where the entity's origin sits in its rectangle (0.5/0.5 centre, 0.5/0 bottom middle).
+Sizes and home are in the label's parent coordinates. `pivot` says where the entity's origin sits in its rectangle (0.5/0.5 centre, 0.5/0 bottom middle). `facing: 'fixed'` is for a plane that does not turn to the viewer (the Code forecast's file card and truck-factor banner): the placer measures it, and steps it sideways, along its own right axis, read from its world matrix.
 
 ## How it decides
 
 Every `intervalMs` (or at once when a label is added or jumps more than 5 cm), in priority order (lower first):
 
-1. The label is seen as a rectangle facing the viewer by yaw, projected (depth-divided) onto the viewer's frame.
-2. Its spot is **taken** when that rectangle overlaps the rectangle of a label already placed (with a small angular margin), whatever their depths: two cards that line up from the eye cover each other.
+1. The label is seen as a rectangle facing the viewer by yaw (or on its own axis when `facing: 'fixed'`), projected (depth-divided) onto the viewer's frame. A rectangle that crosses the viewer's near plane (a card beside the camera after a close fly-to) is clipped there and keeps the bounds of its part in front; one wholly behind the viewer is left alone.
+2. Its spot is **taken** when that rectangle overlaps the rectangle of a label already placed (with a small angular margin), whatever their depths: two cards that line up from the eye cover each other. Only the part inside the camera's viewport counts (the adapter passes it from the camera's fov and aspect): two labels that meet off screen do not move. When the bounds meet, the projected shapes themselves are intersected (one grown by the margin): a plane seen at an angle is a slanted quadrilateral far smaller than its bounds, and bounds alone made cards step aside, or out of sight, from banners they never touched.
 3. Its spot is **covered** when a ray from the eye to one of 7 sample points (centre, inset corners, side middles) hits scene geometry first. Ignored: hidden objects, lines, points, sprites, `colorWrite: false` pick shells, materials under 0.35 opacity (see-through ghosts) and additive glows, beams and halos (light, not matter), plus anything flagged `userData.codexrLabelIgnore`.
-4. Home clear: home. Else the spot it already holds, if clear (no jitter). Else the first clear candidate, nearest first: up, sideways, further up, a wider ring for big covers; below only with `allowBelow`. `candidates: 'near'` keeps a name tag next to what it names. Nothing clear (or the ray budget ran out): it stays where it is.
+4. Home clear: home. Else the spot it already holds, if clear (no jitter). Else the first clear candidate, nearest first: up, sideways, further up, a wider ring for big covers; below only with `allowBelow`. With the default candidates, when no spot of that ring is clear the ring is walked again at 2 and 3.2 times its steps (`LABEL_WIDER_STEPS`): close up a label fills much of the view and one or two of its own sizes do not take it clear (#651). `candidates: 'near'` and custom lists are never widened, so a name tag stays next to what it names. With the viewport known, a spot only counts if it shows at least half the viewport area home showed (`minViewShare`): a label is never pushed out of sight to clear a clash. Nothing clear (or the ray budget ran out): it stays where it is, or goes home when the spot it held has left the view; its status then says `clear: false` / `overlaps > 0`, which a scene can act on (the forecast hides the banner's text behind its card).
 5. The move is eased (about 180 ms); `onPlace` lets the caller redraw what hangs off it (leaders).
 
 Cost: the centre ray goes first and the first covered sample settles a spot, so a blocked candidate costs one or two rays, an overlapped one none. A check is capped at `maxRays`; the hot path between checks is three additions per label.

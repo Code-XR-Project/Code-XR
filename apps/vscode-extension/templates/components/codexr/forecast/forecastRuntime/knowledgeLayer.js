@@ -242,11 +242,11 @@
     v.overlayEls.push(banner);
     v.banner = banner;
     // #651: placed first and never moved; the file card steps aside from it.
-    // The placer sees labels as facing the viewer; the banner is a fixed,
-    // wide plane whose near end looks taller from the side, so it reserves a
-    // margin round itself.
+    // The banner is a fixed, wide plane, not one that turns to the viewer, so
+    // the placer measures it on its own axis ('fixed'); it still reserves a
+    // margin round itself for the text's own bounds.
     placeOverlay(v, 'banner', banner, {
-      width: BANNER.width + BANNER.reserve, height: BANNER.height + BANNER.reserve, priority: OVERLAY_PRIORITY.banner, candidates: [[0, 0]]
+      width: BANNER.width + BANNER.reserve, height: BANNER.height + BANNER.reserve, priority: OVERLAY_PRIORITY.banner, candidates: [[0, 0]], facing: 'fixed'
     }, home);
   }
 
