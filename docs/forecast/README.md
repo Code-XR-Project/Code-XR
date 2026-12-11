@@ -382,10 +382,18 @@ active knows any more, and the project's **truck factor**. The panel's
   says how many files already have no active owner. The pinned file card
   (Show in XR, the risk lens, the briefing) never covers it (#651): both go
   through the shared label placer (`createLabelPlacer`, #611), the banner
-  first and fixed (priority 0, padded by a small reserved band because the
-  placer models labels as facing the viewer and the banner is a wide fixed
-  plane), the card second (priority 10), stepping to the nearest clear spot
-  when it would cover the banner from where you stand.
+  first and fixed (priority 0, padded by a small reserved band), the card
+  second (priority 10), stepping to the nearest clear spot when it would
+  cover the banner from where you stand. Both are registered as
+  `facing: 'fixed'` planes, so the placer measures them on their own axis
+  rather than as if they turned to the viewer. This holds close up too: after
+  Show in XR flies the camera to a building (#635), the card can be a metre
+  from the eye and cross its near plane; the placer clips it there, counts
+  only what is inside the viewport, and when its usual ring of spots is not
+  enough walks it again at wider steps. It never moves the card out of
+  sight to do so: when no clear spot keeps it in view (the camera inches from
+  the building), the card stays put and the banner's text steps back while
+  the card covers it, returning as soon as the card is clear.
 - **Hover**: the owners with their share of the file's recent commits,
   whether each is an owner (significant) or a contributor, who is inactive,
   and *Orphaned*, *Only one active person knows this file* or *N active
@@ -501,12 +509,23 @@ and two findings in `get_file_risk`: *nobody active knows it* (weight 2) and
   (ghost count), and back to the weather with the rain falling again. The
   #651 scenario then reveals every file from four cameras and asserts that
   the card and the banner never intersect on screen (projected rectangles),
-  and pins one beside the banner (screenshot `14`).
+  and pins one beside the banner (screenshot `14`). Then, from the pose of
+  each of 8 fly-to flights (`FORECAST_FLY_TARGETS`), it pins the flown file
+  and every file of the city and asserts that what the viewer sees of the
+  card (its corners clipped at the near plane, projected, cut to the
+  viewport, and intersected with the banner's as polygons) never covers the
+  banner, that the flown file's own card stays in sight, and that from the
+  four normal cameras the banner never has to step back; it logs how often
+  it did close up (screenshot `15`).
 - Manual (2 minutes, after the steps below): in the panel press
   **Knowledge**. Expected: no clouds, buildings in a few strong colours, the
   truck-factor banner behind the city, owner initials in the caption. Hover a
   building: owners and shares. Press **Show names**, then select an author:
-  their files stay lit. Press **Weather**: the sky comes back.
+  their files stay lit. Press **Weather**: the sky comes back. Close range
+  (#651): in Knowledge, use **Show in XR** with fly on a building near the
+  back of the city (the IDE flies by default), then reveal a few other files
+  without moving. Expected: the card never covers the "Truck factor" banner;
+  when it must, it steps further aside or up.
 
 ## Limitations
 

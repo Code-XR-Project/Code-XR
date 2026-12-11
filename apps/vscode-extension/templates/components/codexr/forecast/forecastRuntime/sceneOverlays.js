@@ -186,7 +186,8 @@
     // Above the building's sky, clamped inside the table so it never hangs off an edge.
     var x = Math.max(-CITY.width / 2 + CARD.width / 2, Math.min(CITY.width / 2 - CARD.width / 2, top.x));
     v.cardPosition = { x: x, y: Math.max(anchor.y, top.y + 0.1) + card.height / 2 + 0.12, z: CITY.z + top.z + 0.1 };
-    placeOverlay(v, 'card', card.el, { width: CARD.width + 0.02, height: card.height + 0.02, priority: OVERLAY_PRIORITY.card }, v.cardPosition);
+    // The card is a plane facing the front of the table, not the viewer ('fixed').
+    placeOverlay(v, 'card', card.el, { width: CARD.width + 0.02, height: card.height + 0.02, priority: OVERLAY_PRIORITY.card, facing: 'fixed' }, v.cardPosition);
   }
 
   // #651: the file card (hovered or pinned from "Show in XR") and the
@@ -233,11 +234,33 @@
     var dt = v.lastOverlayTick !== undefined ? Math.max(0, timeMs - v.lastOverlayTick) : 16;
     v.lastOverlayTick = timeMs;
     v.placer.tick(timeMs, dt);
+    yieldBanner(v);
+  }
+
+  /**
+   * Close up (#651) the card can have no clear spot left in sight: then the
+   * banner's text steps back while the card covers it, instead of the card
+   * leaving the view. The banner entity stays shown for the placer (it keeps
+   * reserving its spot), so the text returns as soon as the card is clear.
+   */
+  function yieldBanner(v) {
+    if (!v?.banner || !v.placer) { return; }
+    var card = v.cardIndex >= 0 ? v.placer.snapshot().find(function (entry) { return entry.id === 'card'; }) : null;
+    var yielded = !!(card && card.overlaps > 0);
+    if (yielded === !!v.bannerYielded) { return; }
+    v.bannerYielded = yielded;
+    Array.prototype.forEach.call(v.banner.children || [], function (child) {
+      if (child.object3D) { child.object3D.visible = !yielded; }
+    });
   }
 
   /** Where the card and the banner are now and whether the placer found them a clear spot (harness). */
   function overlaySnapshot(v) {
-    return v?.placer ? v.placer.snapshot() : [];
+    if (!v?.placer) { return []; }
+    yieldBanner(v);
+    return v.placer.snapshot().map(function (entry) {
+      return entry.id === 'banner' ? Object.assign({ yielded: !!v.bannerYielded }, entry) : entry;
+    });
   }
 
   /** Polls the active pointer: instanced buildings emit no per-instance mouseenter. */
