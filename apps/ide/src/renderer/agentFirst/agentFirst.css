@@ -357,31 +357,54 @@
 .af-install-error { margin: 0; color: var(--crit); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- First run (AF13) ---- */
-.af-guide { width: min(640px, 100%); margin: 24px auto 0; padding: 16px 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); text-align: left; }
-.af-guide-tab { height: 100%; overflow: auto; padding: 24px 16px; background: var(--editor); }
-.af-guide-tab .af-guide { margin-top: 0; }
-.af-guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.af-guide-title { margin: 0; font-size: var(--fs-xl); }
-.af-guide-lead { margin: 4px 0 0; font-size: var(--fs-sm); }
-.af-guide-skip { font-size: var(--fs-sm); }
-.af-guide-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
-.af-guide-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.af-guide-step { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; }
-.af-guide-number { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; font-size: var(--fs-sm); color: var(--muted); }
-.af-guide-step[data-state='current'] .af-guide-number { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.af-guide-step[data-state='done'] .af-guide-number { background: var(--button-bg); border-color: var(--accent); color: var(--on-accent); }
-.af-guide-body { display: grid; gap: 6px; min-width: 0; }
-.af-guide-step-title { display: flex; align-items: center; gap: 8px; margin: 1px 0 0; font-size: var(--fs-md); }
-.af-guide-state { padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: var(--fs-2xs); font-weight: 400; line-height: 16px; color: var(--muted); }
-.af-guide-step[data-state='current'] .af-guide-state { color: var(--accent); border-color: var(--accent); }
+/* #720: a typographic list, not a card: a hairline above, numbered steps with a state badge,
+   one compact row per agent (its explanation is the row's tooltip), ui-button actions. */
+.af-guide { width: min(600px, 100%); margin: var(--space-7) 0 0; padding: var(--space-6) 0 0; border-top: 1px solid var(--line); text-align: left; }
+.af-guide-tab { height: 100%; overflow: auto; padding: var(--space-8) var(--space-6); background: var(--editor); }
+.af-guide-tab .af-guide { margin: 0 auto; padding-top: 0; border-top: 0; }
+.af-guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-5); }
+.af-guide-title { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
+.af-guide-tab .af-guide-title { font-size: var(--fs-2xl); letter-spacing: var(--tracking-display); }
+.af-guide-lead { margin: var(--space-1) 0 0; font-size: var(--fs-md); line-height: 1.5; }
+.af-guide-head-actions { flex: none; display: flex; align-items: center; gap: 2px; margin: -2px calc(-1 * var(--space-2)) 0 0; }
+.af-guide-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.af-guide-step { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--space-3); padding-bottom: var(--space-5); }
+/* The rail that joins the numbers. */
+.af-guide-step:not(:last-child)::before { content: ''; position: absolute; top: 28px; bottom: 4px; left: 11.5px; width: 1px; background: var(--line); }
+.af-guide-step:last-child { padding-bottom: 0; }
+.af-guide-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--editor);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.af-guide-number svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.af-guide-step[data-state='current'] .af-guide-number { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.af-guide-step[data-state='done'] .af-guide-number { border-color: transparent; background: var(--ok-soft); color: var(--ok); }
+.af-guide-body { display: grid; gap: 6px; min-width: 0; padding-top: 2px; }
+.af-guide-step-title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
 .af-guide-step[data-state='todo'] .af-guide-step-title { color: var(--muted); }
-.af-guide-text { margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
-.af-guide-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.af-guide-actions .primary-button { width: auto; margin: 0; }
-.af-guide-agents { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.af-guide-agent { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-md); }
-.af-guide-agent-main { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.af-guide-text { margin: 0; font-size: var(--fs-md); line-height: 1.5; }
+.af-guide-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-1); }
+.af-guide-agents { list-style: none; margin: var(--space-1) 0 0; padding: var(--space-1); display: grid; gap: 2px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.af-guide-agent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-height: calc(var(--row-h) + 8px); padding: 2px var(--space-1) 2px var(--space-2); border-radius: var(--radius); }
+.af-guide-agent:hover { background: var(--hover); }
+.af-guide-agent-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.af-guide-agent-main input { margin: 0; accent-color: var(--button-bg); }
+.af-guide-agent-main .af-agent-name { flex: 0 1 auto; font-weight: var(--fw-medium); }
 .af-guide-agent-main input:disabled + .af-agent-name { color: var(--muted); }
+.af-guide-agent .af-agent-setup { flex: none; max-width: 100%; }
+.af-guide-agent .af-agent-actions { margin: 0; }
+.af-guide-agent .af-install { flex-basis: 100%; }
+.af-guide-agent .af-agent-setup:has(.af-install:not([hidden])) { flex-basis: 100%; }
 
 /* Plan markers drawn in CSS (sources stay free of symbol characters). */
 .af-plan-mark::before { content: '\25CB'; }

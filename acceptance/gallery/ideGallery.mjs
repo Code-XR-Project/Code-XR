@@ -4,6 +4,9 @@
 //
 //   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
 //
+// Names for --only: trust, home, chat, editor, classic, palette, panel, menu (explorer context
+// menu), toast (an error toast), guide (Getting Started tab), tour (welcome card and a step), views.
+//
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
 // scene pane renders empty.
@@ -45,6 +48,37 @@ async function shot(ide, theme, name) {
     await sleep(500);
     await ide.screenshot(file);
     console.log(`  ${file}`);
+}
+
+/** #720: runs a palette command by its title (the row whose label ends with it). */
+async function runCommand(ide, title) {
+    await ide.exec(() => { document.activeElement?.blur?.(); return true; });
+    await ide.keys('F1');
+    await sleep(400);
+    const ran = await ide.exec((wanted) => {
+        const input = document.querySelector('[data-testid="quick-input-field"]');
+        if (!input) { return false; }
+        input.value = `>${wanted}`;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const row = [...document.querySelectorAll('[data-testid="quick-input-list"] .quick-input-row')].find((node) => node.querySelector('.quick-input-label')?.textContent.trim().endsWith(wanted));
+        row?.click();
+        return !!row;
+    }, title);
+    if (!ran) { await pressKeys(ide, 'Escape'); }
+    return ran;
+}
+
+/** #720: opens the explorer's context menu on its first file. */
+async function openExplorerMenu(ide) {
+    return ide.exec(() => {
+        // Clicking the active view's item would hide the side bar: only when the tree is not on screen.
+        if (!document.querySelector('[data-testid="explorer-tree"]')?.offsetParent) { document.querySelector('button[data-view="explorer"]')?.click(); }
+        const row = [...document.querySelectorAll('[data-testid="explorer-tree"] [role="treeitem"]')].find((node) => node.offsetParent && node.getAttribute('aria-expanded') === null);
+        if (!row) { return false; }
+        const box = row.getBoundingClientRect();
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 60, clientY: box.top + box.height / 2 }));
+        return true;
+    });
 }
 
 async function run(theme) {
@@ -105,6 +139,40 @@ async function run(theme) {
             await ide.keys('Control', '`');
             await sleep(1500);
             await shot(ide, theme, '08-search-terminal');
+        }
+        if (wanted('menu')) {
+            if (await openExplorerMenu(ide)) {
+                await sleep(400);
+                await shot(ide, theme, '10-context-menu');
+                await pressKeys(ide, 'Escape');
+            }
+        }
+        if (wanted('toast')) {
+            // A real error toast: Commit with an empty message.
+            await closeToasts(ide);
+            await ide.exec(() => { document.querySelector('button[data-view="scm"]')?.click(); return true; });
+            await sleep(600);
+            await ide.exec(() => { document.querySelector('[data-testid="scm-commit"]')?.click(); return true; });
+            await sleep(400);
+            await shot(ide, theme, '11-error-toast');
+            await closeToasts(ide);
+        }
+        if (wanted('guide')) {
+            if (await runCommand(ide, 'Show Getting Started')) {
+                await sleep(1000);
+                await shot(ide, theme, '12-getting-started');
+            }
+        }
+        if (wanted('tour')) {
+            if (await runCommand(ide, 'Start the Guided Tour')) {
+                await sleep(900);
+                await shot(ide, theme, '13-tour-welcome');
+                await ide.exec(() => { document.querySelector('[data-testid="tour-start"]')?.click(); return true; });
+                await sleep(900);
+                await shot(ide, theme, '14-tour-step');
+                await pressKeys(ide, 'Escape');
+                await sleep(300);
+            }
         }
         if (wanted('views')) {
             for (const view of ['scm', 'codexr', 'extensions', 'agents']) {
