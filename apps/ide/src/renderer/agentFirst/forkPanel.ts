@@ -64,8 +64,8 @@ export async function openForkPanel(box: HTMLElement, options: ForkPanelOptions,
         : null;
     const restoreSection = el('div', { attrs: { 'data-testid': 'af-fork-restore' } }, [restoreText, ...(restoreList ? [restoreList] : [])]);
     restoreSection.hidden = !options.restoreCheckpoint;
-    const apply = el('button', { className: 'primary-button', attrs: { type: 'button', 'data-testid': 'af-fork-apply' } });
-    const cancel = el('button', { className: 'secondary-button', text: t('chat.cancel'), attrs: { type: 'button' } });
+    const apply = el('button', { className: 'ui-button is-primary is-sm', attrs: { type: 'button', 'data-testid': 'af-fork-apply' } });
+    const cancel = el('button', { className: 'ui-button is-sm', text: t('chat.cancel'), attrs: { type: 'button' } });
     const sync = (): void => {
         const restores = !!options.restoreCheckpoint && !worktreeBox.checked;
         restoreSection.hidden = !restores;
