@@ -986,9 +986,12 @@ const foreignBroadcast = {
 // Re-recorded for the XR epic's panel fix: the only differences from the
 // previous recording are the opaque frame material and the status line width
 // (frame width - 0.3 instead of frame width + 1.4).
+// Re-recorded for #828: only button label values and the label
+// widths of the look-at, share, join and Enable Audio buttons changed (atlas glyphs, same order
+// and number of writes).
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [2454, '4af95d19788758a83c0ea0967a81f3b5dff008cece0723815cfe47c902790761'],
-    fixed: [972, '27f4b8e685155cb6f82dc7fd8cf097a3b9262be1db35f2230ab75690e3af4194'],
+    broadcast: [2454, 'fe5a2ec9e91ff466677acf2145a3455bfe2f4f6425b7a3256a06a1a19c2945c6'],
+    fixed: [972, '77d7dcfaef3f4245adc21951061e34c12966fe32471b03a70c01f95bec285b0f'],
 };
 
 test('the screen chrome renders identically through every state (characterization)', () => {
@@ -1049,4 +1052,92 @@ test('screen loops run on the XR session frames while a headset presents', () =>
         pending.forEach((callback) => callback(frame * 11));
     }
     assert.ok(sessionFrames.length >= 1, 'still running after three session frames');
+});
+
+// #828 (VR review N10-3): the header buttons were labelled with geometric shapes
+// (U+25C8 U+25CE U+25A3 U+25B6 U+2212...) that the scene's MSDF atlas does
+// not hold, so three-bmfont-text drew nothing and look-at, follow, share,
+// restore and the legend toggle were blank squares (no hover tooltip in VR).
+// Every label the chrome writes, through every state, must be drawable, and
+// a button's label must fit inside the button on one line: the join label
+// shortens a long sharer name with an ellipsis.
+function chromeLabelReport(sharerName) {
+    const { font, inkWidth, unsupportedCharacters, wraps } = require(path.join(projectRoot, 'test', 'helpers', 'sceneTextFont.cjs'));
+    const created = [];
+    const missing = new Map();
+    const overflowing = new Map();
+    const texts = new Set();
+    const inspect = (label) => {
+        created.filter((entity) => entity.tagName === 'a-text').forEach((text) => {
+            const value = String(text.attrs.value ?? '');
+            texts.add(value);
+            const bad = unsupportedCharacters(value);
+            if (bad.length) { missing.set(`${label}: ${JSON.stringify(value)}`, bad.join(' ')); }
+        });
+        created.filter((entity) => entity.__codexrTextEntity).forEach((button) => {
+            const id = String(button.attrs.id || '');
+            const text = button.__codexrTextEntity.attrs;
+            const width = inkWidth(text.value, text.width, text['wrap-count']);
+            if (width > Number(button.attrs.width)) {
+                overflowing.set(`${label}: ${id} ${JSON.stringify(text.value)}`, `${width.toFixed(3)} > ${button.attrs.width}`);
+            }
+            if (wraps(text.value, text['wrap-count'])) {
+                overflowing.set(`${label}: ${id} ${JSON.stringify(text.value)}`, `wraps at wrap-count ${text['wrap-count']}`);
+            }
+        });
+    };
+    const steps = [
+        ['minimize', (screen) => screen.minimize()],
+        ['expand', (screen) => screen.expand()],
+        ['look-at off', (screen) => screen.toggleLookAtCamera()],
+        ['follow on', (screen) => screen.toggleFollow()],
+        ['foreign broadcast', (screen) => screen.applySharedScreenState(foreignBroadcast)],
+        ['content clicked', (screen) => screen.applySharedScreenState({ ...foreignBroadcast, broadcastStatus: 'live' })],
+        ['minimized during broadcast', (screen) => screen.minimize()],
+    ].map(([label, action]) => [label, (screen) => { action(screen); inspect(label); }]);
+    // The scene font and, for a named sharer, a collaboration client: both
+    // are read from the runtime's global (window in a scene).
+    const saved = { font: globalThis.CodeXRTextFont, collaboration: globalThis.CodeXRCollaborationRuntime };
+    globalThis.CodeXRTextFont = font;
+    if (sharerName) {
+        const client = new Proxy({
+            connect() {},
+            getParticipant: (peerId) => (peerId === 'peer-sender' ? { displayName: sharerName } : null),
+        }, { get: (target, key) => (key in target ? target[key] : () => undefined) });
+        globalThis.CodeXRCollaborationRuntime = { getClient: () => client };
+    }
+    try {
+        screenChromeTranscript({ screenId: `glyph-coverage-${sharerName ? 'named' : 'anonymous'}`, broadcastEnabled: true }, [['init', () => inspect('init')], ...steps], (win) => {
+            const createElement = win.document.createElement;
+            win.document.createElement = (tag) => {
+                const entity = createElement(tag);
+                created.push(entity);
+                return entity;
+            };
+        });
+    } finally {
+        globalThis.CodeXRTextFont = saved.font;
+        globalThis.CodeXRCollaborationRuntime = saved.collaboration;
+    }
+    assert.ok(created.some((entity) => entity.__codexrTextEntity), 'the chrome built its buttons');
+    return { missing: Object.fromEntries(missing), overflowing: Object.fromEntries(overflowing), texts: [...texts] };
+}
+
+test('every screen chrome label is drawn by the scene font and fits its button', () => {
+    const report = chromeLabelReport(null);
+    assert.deepEqual(report.missing, {}, 'characters the scene font cannot draw');
+    assert.deepEqual(report.overflowing, {}, 'labels wider than their button (metres)');
+    assert.ok(report.texts.includes('→ Join · Another participant'), 'the default sharer name fits whole');
+});
+
+test('a long or non-Latin sharer name is shortened and folded, never overflowing or vanishing', () => {
+    const long = chromeLabelReport('Maximiliano Fernández-Villaverde de la Peña');
+    assert.deepEqual(long.missing, {});
+    assert.deepEqual(long.overflowing, {}, 'labels wider than their button (metres)');
+    assert.ok(long.texts.some((value) => /^→ Join · Maximiliano .*…$/.test(value)), long.texts.join(' | '));
+    const wide = chromeLabelReport('WWWWWWWWWWWWWWWWWWWWWWWW');
+    assert.deepEqual(wide.overflowing, {}, 'labels wider than their button (metres)');
+    const cjk = chromeLabelReport('李雷');
+    assert.deepEqual(cjk.missing, {}, 'a name outside the atlas is folded to "?"');
+    assert.ok(cjk.texts.includes('→ Join · ??'), cjk.texts.join(' | '));
 });
