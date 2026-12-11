@@ -30,6 +30,8 @@ const NEW_FOLDER = 'M3 6h7l2 2h9v11H3zM12 11v6M9 14h6';
 const REFRESH = 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5';
 const COLLAPSE_ALL = 'M4 4h16v16H4zM8 12h8';
 const FILTER = 'M4 5h16l-6 7v6l-4 2v-8z';
+/** #720: the no-folder tile. */
+const FOLDER = 'M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2h7.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z';
 
 const parentOf = (path: string): string => path.split('/').slice(0, -1).join('/');
 
@@ -464,7 +466,14 @@ export function createExplorer(
         actions.hidden = !workspace;
         if (!workspace) {
             title.textContent = t('view.explorer');
-            body.replaceChildren(el('p', { className: 'muted', text: t('explorer.noFolder') }), openButton());
+            // #720: the shared empty state, Open Folder as its action, the recent folders under it.
+            const open = openButton();
+            open.className = 'ui-button is-primary';
+            body.replaceChildren(el('div', { className: 'ui-empty explorer-empty', attrs: { 'data-testid': 'explorer-empty' } }, [
+                el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(FOLDER)]),
+                el('p', { className: 'ui-empty-text', text: t('explorer.noFolder') }),
+                el('div', { className: 'ui-empty-actions' }, [open]),
+            ]));
             void showRecent();
             return;
         }
@@ -495,7 +504,7 @@ export function createExplorer(
         const first = root.querySelector<HTMLElement>('[role="treeitem"]');
         first?.setAttribute('tabindex', '0');
         if (!first) {
-            body.append(el('p', { className: 'muted', text: t('explorer.emptyFolder') }));
+            body.append(el('p', { className: 'muted side-note small', text: t('explorer.emptyFolder') }));
         }
         callbacks.onExpandedChange?.();
     }
