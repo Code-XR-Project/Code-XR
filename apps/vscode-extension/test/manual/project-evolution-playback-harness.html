@@ -4,22 +4,6 @@
   <meta charset="utf-8">
   <title>CodeXR Project Evolution playback harness</title>
   <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
-  <script>
-    // Harness-only, same patch as forecast-harness.html and agent-flow-harness.html:
-    // headless Chromium renders WebGL through SwiftShader, whose fwidth() breaks
-    // A-Frame's MSDF text (glyph boxes, and small far text such as the playback
-    // overlay looks doubled; reproduced on a bare A-Frame 1.7.1 page, #660).
-    // A plain smoothstep edge reads the same on a real GPU and survives the
-    // software renderer. Scenes never load this.
-    (function patchMsdfForSoftwareGl() {
-      var shader = window.AFRAME && AFRAME.shaders.msdf && AFRAME.shaders.msdf.Shader.prototype;
-      if (!shader || typeof shader.fragmentShader !== 'string') { return; }
-      shader.fragmentShader = shader.fragmentShader.replace(
-        'float alpha = clamp(sigDist / fwidth(sigDist) + 0.5, 0.0, 1.0);',
-        'float alpha = smoothstep(-0.06, 0.06, sigDist);'
-      );
-    })();
-  </script>
   <script src="https://unpkg.com/aframe-babia-components@1.5.0/dist/aframe-babia-components.min.js"></script>
   <script src="assembled/analysisTableRuntime.js"></script>
   <script src="assembled/codexrCommonRuntime.js"></script>

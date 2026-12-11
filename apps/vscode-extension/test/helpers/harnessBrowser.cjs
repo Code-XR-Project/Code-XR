@@ -38,16 +38,74 @@ async function routeSceneLibraries(context) {
     });
 }
 
+/** A-Frame 1.7.1's msdf edge, and the edge that survives SwiftShader. */
+const MSDF_FWIDTH_EDGE = 'float alpha = clamp(sigDist / fwidth(sigDist) + 0.5, 0.0, 1.0);';
+const MSDF_SOFTWARE_EDGE = 'float alpha = smoothstep(-0.06, 0.06, sigDist);';
+
+/**
+ * Page init script (runs in the page, before any of its scripts). Headless
+ * Chromium renders WebGL through SwiftShader, whose fwidth() breaks A-Frame's
+ * msdf text shader: glyphs come out as boxes, and small far text looks
+ * doubled (#660, #671). A plain smoothstep edge reads the same on a real GPU
+ * and survives the software renderer.
+ *
+ * A-Frame registers its shaders while its bundle evaluates and only then
+ * publishes `globalThis.AFRAME`, so the patch hooks that assignment: every
+ * registered shader carrying the fwidth edge is rewritten the moment A-Frame
+ * appears, and registerShader is wrapped so a shader registered later (by a
+ * runtime or a library) is rewritten too. It patches shader source, never a
+ * font, so it holds whatever MSDF font a scene uses. Shipped scenes never
+ * load it: only the harness browser adds it.
+ */
+function patchMsdfForSoftwareGl({ from, to }) {
+    const patchShader = (entry) => {
+        const proto = entry && entry.Shader && entry.Shader.prototype;
+        if (proto && typeof proto.fragmentShader === 'string' && proto.fragmentShader.includes(from)) {
+            proto.fragmentShader = proto.fragmentShader.split(from).join(to);
+        }
+    };
+    const patchAframe = (aframe) => {
+        if (!aframe || typeof aframe !== 'object' || aframe.__codexrMsdfPatched) { return; }
+        Object.defineProperty(aframe, '__codexrMsdfPatched', { value: true });
+        Object.values(aframe.shaders || {}).forEach(patchShader);
+        const register = aframe.registerShader;
+        if (typeof register === 'function') {
+            aframe.registerShader = function registerShader(name, definition) {
+                const shader = register.apply(this, arguments);
+                patchShader(aframe.shaders && aframe.shaders[name]);
+                return shader;
+            };
+        }
+    };
+    let current = globalThis.AFRAME;
+    patchAframe(current);
+    Object.defineProperty(globalThis, 'AFRAME', {
+        configurable: true,
+        enumerable: true,
+        get() { return current; },
+        set(value) { current = value; patchAframe(value); },
+    });
+}
+
+/** Adds the msdf patch to every page the context opens. */
+async function patchMsdfText(context) {
+    await context.addInitScript(patchMsdfForSoftwareGl, { from: MSDF_FWIDTH_EDGE, to: MSDF_SOFTWARE_EDGE });
+}
+
 /**
  * `chromium.launch(options)`, with every context and page it opens routed
- * through routeSceneLibraries.
+ * through routeSceneLibraries and, when headless (the default), given the
+ * SwiftShader-safe msdf text patch. A headed browser draws on a real GPU and
+ * is left untouched.
  */
 async function launchHarnessChromium(chromium, options = {}) {
     const browser = await chromium.launch(options);
+    const softwareGl = options.headless !== false;
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (...args) => {
         const context = await newContext(...args);
         await routeSceneLibraries(context);
+        if (softwareGl) { await patchMsdfText(context); }
         return context;
     };
     browser.newPage = async (...args) => {
@@ -60,4 +118,14 @@ async function launchHarnessChromium(chromium, options = {}) {
     return browser;
 }
 
-module.exports = { SCENE_LIBRARIES, VENDOR, launchHarnessChromium, routeSceneLibraries, vendoredFileFor };
+module.exports = {
+    MSDF_FWIDTH_EDGE,
+    MSDF_SOFTWARE_EDGE,
+    SCENE_LIBRARIES,
+    VENDOR,
+    launchHarnessChromium,
+    patchMsdfForSoftwareGl,
+    patchMsdfText,
+    routeSceneLibraries,
+    vendoredFileFor,
+};
