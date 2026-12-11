@@ -1063,6 +1063,112 @@ async function runMcpScenario(browser, port) {
 }
 
 /**
+ * Director follow-ups from the first manual test (11-Dec): the way home
+ * (#679), panels out of the shot (#680) and the on-screen controls (#681).
+ */
+async function runDirectorFollowUps(page, director) {
+    const eyePose = () => page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const look = camera.getWorldDirection(new T.Vector3());
+        return { x: eye.x, y: eye.y, z: eye.z, lx: look.x, ly: look.y, lz: look.z };
+    });
+    const flightDone = () => waitFor(page, () => !window.CodeXRCommonRuntime.getCameraFlightState().active, undefined, 30000);
+    const landed = () => waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.flying, undefined, 30000);
+
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.seek(-1); r.__testing.settleView(); window.CodeXRAgentFlowHarness.camera('overview'); });
+    await sleep(500);
+    const home = await eyePose();
+    await page.mouse.move(640, 360);
+    await page.keyboard.press('c');
+    assert.equal((await director()).enabled, true, 'C: on');
+    await landed();
+    await sleep(300);
+    const away = await eyePose();
+    assert.ok(Math.hypot(away.x - home.x, away.y - home.y, away.z - home.z) > 0.5, `the Director moved the camera away: ${JSON.stringify({ home, away })}`);
+
+    // #681: the control bar is on screen while the Director runs.
+    let d = await director();
+    assert.equal(d.hud.controls, true, 'the control bar is shown');
+    const bar = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="agent-flow-director-controls"]');
+        const rect = el.getBoundingClientRect();
+        return { shown: window.getComputedStyle(el).display !== 'none', top: rect.top, width: rect.width, labels: [...el.querySelectorAll('button')].map((b) => b.textContent) };
+    });
+    assert.ok(bar.shown && bar.top < 120 && bar.width > 200, `the bar sits at the top: ${JSON.stringify(bar)}`);
+    for (const label of ['Play', 'Next', 'Real time', '2x', 'Heat', 'Exit Director (C)']) { assert.ok(bar.labels.includes(label), `the bar offers ${label}`); }
+    await shot(page, '42-director-controls');
+    const stepBefore = await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().stepIndex ?? window.CodeXRAgentFlowRuntime.__testing.getView().cityState.stepIndex);
+    await page.click('[data-testid="agent-flow-director-controls"] button[aria-label="Step forward"]');
+    await page.click('[data-testid="agent-flow-director-controls"] button[aria-label="Heat"]');
+    await sleep(300);
+    const after = await page.evaluate(() => ({
+        step: window.CodeXRAgentFlowRuntime.getState().stepIndex ?? window.CodeXRAgentFlowRuntime.__testing.getView().cityState.stepIndex,
+        heat: window.CodeXRAgentFlowRuntime.__testing.state.toggles.heat,
+        pressed: document.querySelector('[data-testid="agent-flow-director-controls"] button[aria-label="Heat"]').getAttribute('aria-pressed')
+    }));
+    assert.equal(after.step, stepBefore + 1, 'Step forward on the bar steps the replay');
+    assert.equal(String(after.heat), after.pressed, 'the Heat button follows the toggle');
+    assert.equal((await director()).enabled, true, 'pressing the bar never hands the camera back');
+    await page.click('[data-testid="agent-flow-director-controls"] button[aria-label="Heat"]');
+    await landed();
+
+    // #680: a panel moved right into the shot is ducked: not drawn, not clickable.
+    await page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const d = runtime.getState().director;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const aim = runtime.__testing.getView().group.localToWorld(new T.Vector3(d.subject.x, d.subject.y, d.subject.z));
+        const mid = eye.clone().lerp(aim, 0.4);
+        const panel = document.getElementById('harnessControllerPanel');
+        panel.object3D.position.copy(mid);
+        panel.object3D.lookAt(eye);
+        panel.object3D.updateMatrixWorld(true);
+    });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().director.hud.ducked > 0, undefined, 5000).catch(() => {});
+    d = await director();
+    assert.ok(d.hud.duckedIds.includes('harnessControllerPanel'), `the panel in the shot is ducked: ${JSON.stringify(d.hud)}`);
+    const ducked = await page.evaluate(() => {
+        const panel = document.getElementById('harnessControllerPanel').object3D;
+        let drawable = 0;
+        panel.traverse((node) => { if (node.layers.test(document.querySelector('a-scene').camera.layers)) { drawable += 1; } });
+        return { visible: panel.visible, drawable };
+    });
+    assert.deepEqual(ducked, { visible: false, drawable: 0 }, 'ducked: hidden and on a layer no camera or raycaster sees');
+
+    // #679: turned off on purpose, the camera flies home and the panel comes back.
+    await page.keyboard.press('c');
+    d = await director();
+    assert.equal(d.enabled, false, 'C: off');
+    assert.equal(d.homing, 'flying', 'it flies back');
+    assert.equal(d.hud.controls, false, 'the bar goes away');
+    assert.equal(d.hud.ducked, 0, 'every panel is back');
+    assert.equal(await page.evaluate(() => document.getElementById('harnessControllerPanel').object3D.visible), true, 'the panel is drawn again');
+    await flightDone();
+    const back = await eyePose();
+    const gap = Math.hypot(back.x - home.x, back.y - home.y, back.z - home.z);
+    const angle = Math.acos(Math.min(1, back.lx * home.lx + back.ly * home.ly + back.lz * home.lz)) * 180 / Math.PI;
+    assert.ok(gap < 0.03 && angle < 1.5, `back where the viewer was: ${gap.toFixed(3)} m, ${angle.toFixed(2)} deg`);
+
+    // Taken by hand (the wheel), the camera stays where the viewer grabbed it.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+    await landed();
+    await page.mouse.move(640, 360);
+    await page.mouse.wheel(0, 120);
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.enabled, undefined, 3000).catch(() => {});
+    d = await director();
+    assert.equal(d.reason, 'manual');
+    assert.equal(d.homing, 'kept', 'a hand-back keeps the camera where it is');
+    assert.equal(await page.evaluate(() => window.CodeXRCommonRuntime.getCameraFlightState().active), false, 'no flight home after a hand-back');
+    console.log('[agent-flow-harness] OK: director way home, clear shot, on-screen controls');
+}
+
+/**
  * The Director camera (#620, docs/agent-flow/director.md): off by default,
  * the C key turns it on; during a replay the camera flies to the action and
  * ends up framing the shot's subject; any manual camera input (the wheel, a
@@ -1233,6 +1339,8 @@ async function runDirectorScenario(browser, port) {
     f = await framing();
     assert.ok(f.distance < 0.01, `reduced motion: on the spot at once: ${JSON.stringify(f)}`);
     await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.setDirector(false); r.__testing.state.motion = true; });
+
+    await runDirectorFollowUps(page, director);
 
     const real = errors.filter((line) => !/GL Driver|GPU stall/.test(line));
     assert.deepEqual(real, [], `no errors while the director runs: ${real.join(' | ')}`);
