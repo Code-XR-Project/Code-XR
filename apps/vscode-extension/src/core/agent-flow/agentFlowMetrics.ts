@@ -221,7 +221,10 @@ function applyDiffDeltas(input: DeltaInput, fileDelta: Map<number, AgentFlowMetr
     for (const step of input.steps) {
         if (!hasDiffCounts(step)) { continue; }
         for (const index of step.files) {
-            if (fileDelta.has(index) && (input.currentByPath.has(input.files[index].path) || input.turnDeltas.size > 0)) { continue; }
+            const path = input.files[index].path;
+            // Measured already: the live re-analysis (still there, or deleted from the base) or the host's turn deltas.
+            const measured = input.currentByPath.has(path) || (input.files[index].deleted && input.baseByPath.has(path)) || input.turnDeltas.size > 0;
+            if (fileDelta.has(index) && measured) { continue; }
             const prior = fileDelta.get(index) ?? { codeLines: 0, complexity: 0 };
             fileDelta.set(index, addDelta(prior, diffLines(step), 0));
         }
