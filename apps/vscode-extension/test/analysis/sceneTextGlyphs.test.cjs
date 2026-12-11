@@ -36,7 +36,8 @@ const DOM_ATTRIBUTES = new Set(['title', 'aria-label', 'placeholder', 'alt']);
  */
 const ALLOWED = {
     // Voice HUD: U+25CF prefixes the VR caption; PR #753 replaces it with an
-    // atlas glyph (remove this entry when it lands). U+2713 is the 2D toast icon.
+    // atlas glyph (remove this entry when it lands; an entry whose characters are
+    // gone is simply unused, so the test passes either way). U+2713 is the 2D toast icon.
     'codexr/voice/codexrVoiceRuntime/hud.js': { characters: '\u25CF\u2713', reason: '#753 (VR caption) and the DOM toast icon' },
 };
 
