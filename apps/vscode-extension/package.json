@@ -403,6 +403,14 @@
         "title": "Code-XR: Prompt Library"
       },
       {
+        "command": "codeXR.connectors.setUpAgent",
+        "title": "Code-XR: Set Up an AI Agent (Install or Sign In)"
+      },
+      {
+        "command": "codeXR.connectors.refresh",
+        "title": "Code-XR: Check AI Agent Connectors Again"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
