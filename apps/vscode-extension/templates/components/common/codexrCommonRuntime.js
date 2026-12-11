@@ -728,6 +728,8 @@
     easeMs: 180,
     // Covers below this opacity do not hide text (see-through neighbours, pick shells).
     minOccluderOpacity: 0.35,
+    // A moved label shows at least this share of the viewport area its home showed.
+    minViewShare: 0.5,
   };
 
   // Offsets in label sizes (dx: widths along the viewer's right, dy: heights up),
@@ -740,6 +742,8 @@
     [1.7, 0], [-1.7, 0], [1.7, 1.2], [-1.7, 1.2], [0, 3.6], [0, 4.8],
   ];
   const LABEL_CANDIDATES_BELOW = [[0, -0.6], [0.6, -0.6], [-0.6, -0.6], [0, -1.2]];
+  // When no spot of the default ring is clear: the same ring again, at these multiples.
+  const LABEL_WIDER_STEPS = [2, 3.2];
 
   function vsub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
   function vdot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -770,8 +774,8 @@
    * whose origin sits at `origin` with `pivot` ({x, y} in 0..1 of its size,
    * 0.5/0.5 = centre, 0.5/0 = bottom middle), facing the eye by yaw.
    */
-  function labelWorldRect(eye, origin, width, height, pivot) {
-    const right = labelFacingRight(eye, origin);
+  function labelWorldRect(eye, origin, width, height, pivot, fixedRight) {
+    const right = fixedRight || labelFacingRight(eye, origin);
     const px = pivot && Number.isFinite(pivot.x) ? pivot.x : 0.5;
     const py = pivot && Number.isFinite(pivot.y) ? pivot.y : 0.5;
     const cx = (0.5 - px) * width;
@@ -783,27 +787,140 @@
     return { center: center, right: right, at: at };
   }
 
-  /** Projected bounds (tan units, depth-divided) of a world rect, or null when behind the viewer. */
+  /**
+   * Projected bounds (tan units, depth-divided) of a world rect, or null when
+   * it is wholly behind the viewer. A rect that crosses the viewer's near
+   * plane (a card beside the camera after a close fly-to) is clipped there
+   * first and keeps the bounds of its part in front, which is what shows.
+   */
   function labelScreenRect(eye, frame, rect) {
-    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
-    const corners = [rect.at(-1, -1), rect.at(1, -1), rect.at(1, 1), rect.at(-1, 1)];
+    const near = LABEL_PLACEMENT.near;
+    const corners = [rect.at(-1, -1), rect.at(1, -1), rect.at(1, 1), rect.at(-1, 1)].map(function (corner) {
+      const d = vsub(corner, eye);
+      return { x: vdot(d, frame.right), y: vdot(d, frame.up), z: vdot(d, frame.forward) };
+    });
+    const front = [];
     for (let i = 0; i < corners.length; i += 1) {
-      const d = vsub(corners[i], eye);
-      const depth = vdot(d, frame.forward);
-      if (depth < LABEL_PLACEMENT.near) {
-        return null;
+      const a = corners[i];
+      const b = corners[(i + 1) % corners.length];
+      if (a.z >= near) {
+        front.push(a);
       }
-      const x = vdot(d, frame.right) / depth;
-      const y = vdot(d, frame.up) / depth;
+      if ((a.z >= near) !== (b.z >= near)) {
+        const t = (near - a.z) / (b.z - a.z);
+        front.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: near });
+      }
+    }
+    if (!front.length) {
+      return null;
+    }
+    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+    const poly = front.map(function (p) {
+      const x = p.x / p.z;
+      const y = p.y / p.z;
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-    }
-    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY, depth: vdot(vsub(rect.center, eye), frame.forward) };
+      return { x: x, y: y };
+    });
+    return {
+      minX: minX, maxX: maxX, minY: minY, maxY: maxY, poly: poly,
+      depth: vdot(vsub(rect.center, eye), frame.forward), clipped: corners.some(function (p) { return p.z < near; }),
+    };
   }
 
-  function screenRectsOverlap(a, b, margin) {
+  /** How much of the viewport (tan units squared) a screen rect shows; Infinity without a viewport. */
+  function viewShare(rect, view) {
+    if (!view || !rect) {
+      return rect ? Infinity : 0;
+    }
+    const inX = Math.min(rect.maxX, view.x) - Math.max(rect.minX, -view.x);
+    const inY = Math.min(rect.maxY, view.y) - Math.max(rect.minY, -view.y);
+    return inX > 0 && inY > 0 ? inX * inY : 0;
+  }
+
+  /**
+   * True when two screen rects overlap. With `view` ({x, y}: the half-extents
+   * of the viewport in tan units) only the part of each rect inside the
+   * viewport counts: two labels that meet off screen do not cover each other.
+   */
+  function screenRectsOverlap(a, b, margin, view) {
     const pad = Number.isFinite(margin) ? margin : LABEL_PLACEMENT.margin;
-    return a.minX < b.maxX + pad && b.minX < a.maxX + pad && a.minY < b.maxY + pad && b.minY < a.maxY + pad;
+    if (view) {
+      const cut = function (r) {
+        return { minX: Math.max(r.minX, -view.x), maxX: Math.min(r.maxX, view.x), minY: Math.max(r.minY, -view.y), maxY: Math.min(r.maxY, view.y), poly: r.poly };
+      };
+      a = cut(a);
+      b = cut(b);
+      if (a.minX >= a.maxX || a.minY >= a.maxY || b.minX >= b.maxX || b.minY >= b.maxY) {
+        return false;
+      }
+    }
+    if (!(a.minX < b.maxX + pad && b.minX < a.maxX + pad && a.minY < b.maxY + pad && b.minY < a.maxY + pad)) {
+      return false;
+    }
+    // The bounds meet. A plane seen at an angle is a slanted quadrilateral
+    // whose bounds are much larger than itself: when both shapes are known,
+    // they clash only if the shapes (one grown by the margin, both cut to the
+    // viewport) really intersect.
+    if (a.poly && b.poly && a.poly.length >= 3 && b.poly.length >= 3) {
+      let first = a.poly;
+      let second = growPolygon(b.poly, pad);
+      if (view) {
+        const box = [{ x: -view.x, y: -view.y }, { x: view.x, y: -view.y }, { x: view.x, y: view.y }, { x: -view.x, y: view.y }];
+        first = clipConvexPolygon(first, box);
+        second = clipConvexPolygon(second, box);
+      }
+      return first.length >= 3 && second.length >= 3 && clipConvexPolygon(first, second).length >= 3;
+    }
+    return true;
+  }
+
+  /** Signed area of a polygon (counter-clockwise positive). */
+  function polygonSignedArea(poly) {
+    let sum = 0;
+    for (let i = 0; i < poly.length; i += 1) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      sum += p.x * q.y - q.x * p.y;
+    }
+    return sum / 2;
+  }
+
+  /** A convex polygon moved out from its centroid by `pad` on each axis. */
+  function growPolygon(poly, pad) {
+    let cx = 0; let cy = 0;
+    poly.forEach(function (p) { cx += p.x; cy += p.y; });
+    cx /= poly.length; cy /= poly.length;
+    return poly.map(function (p) {
+      return { x: p.x + Math.sign(p.x - cx) * pad, y: p.y + Math.sign(p.y - cy) * pad };
+    });
+  }
+
+  /** `subject` clipped to the convex polygon `clip` (Sutherland-Hodgman); degenerate results are short. */
+  function clipConvexPolygon(subject, clip) {
+    const sign = polygonSignedArea(clip) < 0 ? -1 : 1;
+    let out = subject;
+    for (let i = 0; i < clip.length && out.length; i += 1) {
+      const a = clip[i];
+      const b = clip[(i + 1) % clip.length];
+      const side = function (p) { return sign * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)); };
+      const input = out;
+      out = [];
+      for (let j = 0; j < input.length; j += 1) {
+        const p = input[j];
+        const q = input[(j + 1) % input.length];
+        const sp = side(p);
+        const sq = side(q);
+        if (sq > 0) {
+          if (sp <= 0) { out.push({ x: p.x + (q.x - p.x) * sp / (sp - sq), y: p.y + (q.y - p.y) * sp / (sp - sq) }); }
+          out.push(q);
+        } else if (sp > 0) {
+          out.push({ x: p.x + (q.x - p.x) * sp / (sp - sq), y: p.y + (q.y - p.y) * sp / (sp - sq) });
+        }
+      }
+    }
+    // Strictly inside only: two shapes that merely touch do not clash.
+    return out.length >= 3 && Math.abs(polygonSignedArea(out)) > 1e-9 ? out : [];
   }
 
   /** Where the rays go: the centre, the four (inset) corners and the two side middles. */
@@ -830,7 +947,11 @@
    * items: { id, home {x,y,z} (world, at the label's pivot), width, height
    *   (world), pivot, priority (lower places first and keeps its home),
    *   current {dx, dy} (the spot it holds now), candidates, allowBelow, gap }
-   * context: { eye, forward, isBlocked(eye, point) -> bool, maxRays }
+   * context: { eye, forward, isBlocked(eye, point) -> bool, maxRays, view ({x, y}
+   *   half-extents of the viewport in tan units; overlaps off screen do not count) }
+   * An item may give `right` (a flat world unit vector) when it does not turn
+   * to the viewer. With the default candidates, a label no ring spot clears
+   * tries the ring again at LABEL_WIDER_STEPS (close range, #651).
    * Items are solved in priority order; each placed one reserves its screen
    * rectangle. An item keeps home when home is clear, else keeps its current
    * spot when that is clear (no jitter), else takes the first clear candidate,
@@ -849,20 +970,22 @@
       const gap = Number.isFinite(item.gap) ? item.gap : 0.02;
       const stepX = item.width + gap;
       const stepY = item.height + gap;
-      const right = labelFacingRight(eye, item.home);
+      // A label that does not turn to the viewer (a wall-fixed banner) states its own right axis.
+      const fixedRight = item.right && Number.isFinite(item.right.x) ? item.right : null;
+      const right = fixedRight || labelFacingRight(eye, item.home);
       function originFor(dx, dy) {
         return { x: item.home.x + right.x * dx * stepX, y: item.home.y + dy * stepY, z: item.home.z + right.z * dx * stepX };
       }
       function evaluate(dx, dy) {
         const origin = originFor(dx, dy);
-        const rect = labelWorldRect(eye, origin, item.width, item.height, item.pivot);
+        const rect = labelWorldRect(eye, origin, item.width, item.height, item.pivot, fixedRight);
         const screen = labelScreenRect(eye, frame, rect);
         if (!screen) {
           return { dx: dx, dy: dy, origin: origin, screen: null, blocked: 0, overlaps: 0, offscreen: true };
         }
         let overlaps = 0;
         for (let i = 0; i < placed.length; i += 1) {
-          if (screenRectsOverlap(screen, placed[i])) {
+          if (screenRectsOverlap(screen, placed[i], undefined, context.view)) {
             overlaps += 1;
           }
         }
@@ -884,28 +1007,49 @@
             }
           }
         }
-        return { dx: dx, dy: dy, origin: origin, screen: screen, blocked: blocked, overlaps: overlaps, offscreen: false, unknown: unknown };
+        return { dx: dx, dy: dy, origin: origin, screen: screen, blocked: blocked, overlaps: overlaps, offscreen: false, unknown: unknown, seen: viewShare(screen, context.view) };
       }
       function clear(entry) { return !entry.offscreen && !entry.unknown && !entry.blocked && !entry.overlaps; }
       const home = evaluate(0, 0);
+      // With the viewport known, a spot that pushes the label out of sight is
+      // no answer: it must show at least half as much of it as home did (minViewShare).
+      const keepsSight = function (entry) { return !context.view || entry === home || entry.seen >= home.seen * LABEL_PLACEMENT.minViewShare; };
+      const usable = function (entry) { return clear(entry) && keepsSight(entry); };
       let chosen = home;
       if (!clear(home) && !home.offscreen) {
         const current = item.current;
         const holding = current && (current.dx || current.dy);
         const held = holding ? evaluate(current.dx, current.dy) : null;
-        let found = held && clear(held) ? held : null;
+        let found = held && usable(held) ? held : null;
         const list = labelCandidateList(item);
         for (let i = 0; !found && i < list.length && raysLeft > 0; i += 1) {
           if (!list[i][0] && !list[i][1]) {
             continue;
           }
           const entry = evaluate(list[i][0], list[i][1]);
-          if (clear(entry)) {
+          if (usable(entry)) {
             found = entry;
           }
         }
-        // Nowhere better (or no rays left to know): stay where it is.
-        chosen = found || held || home;
+        // Close up the ring is too tight: a label a metre from the eye fills
+        // much of the view, and one or two of its own sizes do not take it
+        // clear of a label further away. The default ring is then walked
+        // again at wider steps (#651). 'near' and custom lists stay as asked.
+        const widen = !item.candidates ? LABEL_WIDER_STEPS : [];
+        for (let w = 0; !found && w < widen.length && raysLeft > 0; w += 1) {
+          for (let i = 0; !found && i < list.length && raysLeft > 0; i += 1) {
+            if (!list[i][0] && !list[i][1]) {
+              continue;
+            }
+            const entry = evaluate(list[i][0] * widen[w], list[i][1] * widen[w]);
+            if (usable(entry)) {
+              found = entry;
+            }
+          }
+        }
+        // Nowhere better (or no rays left to know): stay where it is, unless
+        // that spot has gone out of sight (the viewer moved), then home.
+        chosen = found || (held && keepsSight(held) ? held : home);
       }
       if (chosen.screen) {
         placed.push(chosen.screen);
@@ -944,7 +1088,11 @@
    *   options.maxRays (per check, default 320), options.easeMs.
    * placer.add(id, { el (an a-entity) or object3D, width, height (in the parent's units), pivot,
    *   priority, allowBelow, candidates ([[dx, dy]...] in label sizes, or 'near'
-   *   to stay beside what it names), gap, onPlace(localPosition) })
+   *   to stay beside what it names), gap, facing ('viewer', the default, for a
+   *   label that turns to the eye; 'fixed' for a plane that keeps its own
+   *   orientation, measured from its world matrix), onPlace(localPosition) })
+   * Each check passes the camera's viewport to the solver, so labels that only
+   *   meet off screen do not move.
    * placer.setHome(id, {x, y, z}) in the label's parent coordinates: the label
    *   is drawn at home plus the offset the engine chose (call it instead of
    *   setting the position yourself); placer.positionOf(id) -> where it is drawn;
@@ -1145,8 +1293,15 @@
         const home = parent.localToWorld(new T.Vector3(entry.home.x, entry.home.y, entry.home.z));
         const scale = worldScale(entry);
         const current = entry.placed || { dx: 0, dy: 0 };
+        let right = null;
+        if (entry.facing === 'fixed' && entry.object3D.matrixWorld) {
+          entry.object3D.updateWorldMatrix?.(true, false);
+          const axis = new T.Vector3().setFromMatrixColumn(entry.object3D.matrixWorld, 0);
+          const flat = Math.hypot(axis.x, axis.z);
+          right = flat > 1e-6 ? { x: axis.x / flat, y: 0, z: axis.z / flat } : null;
+        }
         parentItems.push({
-          id: id, home: home, width: entry.width * scale, height: entry.height * scale, pivot: entry.pivot,
+          id: id, home: home, width: entry.width * scale, height: entry.height * scale, pivot: entry.pivot, right: right,
           priority: entry.priority, allowBelow: entry.allowBelow, candidates: entry.candidates,
           gap: (Number.isFinite(entry.gap) ? entry.gap : 0.02) * scale, current: current,
         });
@@ -1155,8 +1310,11 @@
         return;
       }
       const roots = occluderRoots();
+      // The viewport in tan units: labels that only meet off screen do not clash.
+      const tanY = Number.isFinite(cam.fov) ? Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) : null;
+      const view = tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null;
       const results = solveLabelPlacements(parentItems, {
-        eye: eye, forward: forward, maxRays: Number.isFinite(opts.maxRays) ? opts.maxRays : 320,
+        eye: eye, forward: forward, view: view, maxRays: Number.isFinite(opts.maxRays) ? opts.maxRays : 320,
         isBlocked: roots.length ? blockedBy(roots) : null,
       });
       results.forEach(function (result) {
@@ -1197,7 +1355,7 @@
         const entry = {
           object3D: object3D, el: el, width: Number(s.width) || 0.1, height: Number(s.height) || 0.05,
           pivot: s.pivot || { x: 0.5, y: 0.5 }, priority: Number(s.priority) || 0, allowBelow: !!s.allowBelow,
-          candidates: s.candidates || null, gap: s.gap, onPlace: s.onPlace || null,
+          candidates: s.candidates || null, gap: s.gap, onPlace: s.onPlace || null, facing: s.facing === 'fixed' ? 'fixed' : 'viewer',
           home: previous?.home || null, offset: previous?.offset || { x: 0, y: 0, z: 0 },
           target: previous?.target || null, placed: previous?.placed || null, status: previous?.status || null,
         };

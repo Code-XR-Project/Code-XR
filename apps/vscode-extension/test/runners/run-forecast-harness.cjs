@@ -5,8 +5,10 @@
  * Code-XR repository, trimmed): one building per file, storms with bolts
  * that flash, rain that falls, the top-10 plates, the hover card, the panel,
  * reduced motion, the Knowledge layer (#640), the pinned card never covering
- * the truck-factor banner on screen (#651), the Health card (#654), the
- * Briefing tour (#646) and the error path. Takes
+ * the truck-factor banner on screen (#651, also from the close pose a fly-to
+ * leaves), the Health card (#654), the Briefing tour (#646) and the error
+ * path. FORECAST_FLY_TARGETS (default 8) sets how many fly-to poses the
+ * close-range check flies to. Takes
  * screenshots on the way. FORECAST_DATASET=<file>.json (under
  * test/manual/forecast/) runs the Knowledge scenario on another dataset.
  *
@@ -60,6 +62,9 @@ function listen(server) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// A flight eases frame by frame; a host rendering the 2x page in software runs
+// at ~4 fps, where a 24-frame flight alone takes about 6 s.
+const FLIGHT_TIMEOUT_MS = 30000;
 
 async function snapshot(page) {
     return page.evaluate(() => window.CodeXRForecastHarness.snapshot());
@@ -197,7 +202,7 @@ async function runScenario(browser, port) {
     let flights = (await readFlight(page)).flights;
     const focused = await clickRow(0);
     assert.ok(focused, 'the row pins its file');
-    const landed = await waitForFlightEnd(page, flights);
+    const landed = await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS);
     assertFramed(landed, 'forecast top-10 row');
     const expected = await page.evaluate((file) => {
         const index = window.CodeXRForecastRuntime.__testing.getView().files.findIndex((f) => f.path === file);
@@ -215,7 +220,7 @@ async function runScenario(browser, port) {
     // The voice / API entry point flies too.
     const viaApi = await page.evaluate((file) => window.CodeXRForecastRuntime.flyToFile(file), focused);
     assert.equal(viaApi.shown, true);
-    assertFramed(await waitForFlightEnd(page, flights), 'forecast flyToFile');
+    assertFramed(await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS), 'forecast flyToFile');
 
     // Reduced motion: still rain, steady dim bolts.
     await page.evaluate(() => window.CodeXRForecastRuntime.__testing.setMotion(false));
@@ -481,7 +486,7 @@ async function runTourScenario(browser, port) {
     assert.equal(started.started, true);
     assert.equal(started.stops, 9, 'the intro and the eight briefing items (every file of the sample is in the city)');
     assert.equal((await readTour(page)).card, false, 'the intro card waits for the camera');
-    assertFramed(await waitForFlightEnd(page, flights), 'tour intro');
+    assertFramed(await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS), 'tour intro');
     tour = await waitForStop(page, 0);
     await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
     tour = await readTour(page);
@@ -562,7 +567,7 @@ async function runTourScenario(browser, port) {
     // Hand-back during a stop: any move of the viewer's own ends it, and nothing moves the camera after.
     flights = (await readFlight(page)).flights;
     await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
-    await waitForFlightEnd(page, flights);
+    await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS);
     await waitForStop(page, 0);
     await page.keyboard.down('d');
     await page.keyboard.up('d');
@@ -899,7 +904,7 @@ async function runOverlayScenario(browser, port) {
     await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
     await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
     await page.evaluate(() => {
-        window.__overlayCheck = function () {
+        window.__overlayCheck = function (mode) {
             const T = window.AFRAME.THREE;
             const v = window.CodeXRForecastRuntime.__testing.getView();
             const camera = document.querySelector('a-scene').camera;
@@ -915,9 +920,70 @@ async function runOverlayScenario(browser, port) {
                 });
                 return rect;
             }
+            // What the viewer sees (#651, close range): corners behind the camera
+            // project mirrored, so the plain bounding rectangles above are only
+            // trusted while the whole plane is in front and seen head-on enough.
+            // Convex polygons in NDC: what the viewer sees of a plane is its four
+            // corners, clipped at the camera's near plane, projected, and cut to the
+            // viewport; two planes overlap when those polygons intersect.
+            function clipPolygon(subject, clip) {
+                const sign = Math.sign(clip.reduce((sum, p, i) => { const q = clip[(i + 1) % clip.length]; return sum + p.x * q.y - q.x * p.y; }, 0)) || 1;
+                let out = subject;
+                clip.forEach((a, i) => {
+                    const b = clip[(i + 1) % clip.length];
+                    const inside = (p) => sign * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) >= 0;
+                    const cross = (p, q) => {
+                        const d = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x);
+                        const t = ((b.x - a.x) * (a.y - p.y) - (b.y - a.y) * (a.x - p.x)) / d;
+                        return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+                    };
+                    const input = out;
+                    out = [];
+                    input.forEach((p, j) => {
+                        const q = input[(j + 1) % input.length];
+                        if (inside(q)) { if (!inside(p)) { out.push(cross(p, q)); } out.push(q); } else if (inside(p)) { out.push(cross(p, q)); }
+                    });
+                });
+                return out;
+            }
+            function polygonArea(poly) {
+                return Math.abs(poly.reduce((sum, p, i) => { const q = poly[(i + 1) % poly.length]; return sum + p.x * q.y - q.x * p.y; }, 0)) / 2;
+            }
+            function seenPolygon(object3D, halfWidth, halfHeight) {
+                object3D.updateWorldMatrix(true, false);
+                camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+                const local = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, w]) => object3D.localToWorld(new T.Vector3(u * halfWidth, w * halfHeight, 0)).applyMatrix4(camera.matrixWorldInverse));
+                const near = -camera.near;
+                const front = [];
+                local.forEach((a, i) => {
+                    const b = local[(i + 1) % local.length];
+                    if (a.z <= near) { front.push(a); }
+                    if ((a.z <= near) !== (b.z <= near)) { const t = (near - a.z) / (b.z - a.z); front.push(new T.Vector3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, near)); }
+                });
+                if (front.length < 3) { return []; }
+                const ndc = front.map((p) => { const q = p.clone().applyMatrix4(camera.projectionMatrix); return { x: q.x, y: q.y }; });
+                return clipPolygon(ndc, [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }]);
+            }
+            function seenOverlap(a, b) {
+                if (a.length < 3 || b.length < 3) { return 0; }
+                const both = clipPolygon(a, b);
+                return both.length >= 3 ? polygonArea(both) : 0;
+            }
+            const cardHalf = [(window.CodeXRForecastRuntime.__testing.CARD.width + 0.02) / 2, (v.card.height + 0.02) / 2];
+            if (mode === 'card-in-sight') {
+                return polygonArea(seenPolygon(v.card.el.object3D, ...cardHalf)) / 4;
+            }
             const banner = v.banner.children[0];
-            const card = project(v.card.el.object3D, (window.CodeXRForecastRuntime.__testing.CARD.width + 0.02) / 2, (v.card.height + 0.02) / 2);
-            const back = project(banner.object3D, banner.getAttribute('width') / 2, banner.getAttribute('height') / 2);
+            // A banner whose text stepped back for the card (no clear spot in
+            // sight, close range) is not covered; the scenarios count those.
+            if (!banner.object3D.visible) { return 0; }
+            const bannerHalf = [banner.getAttribute('width') / 2, banner.getAttribute('height') / 2];
+            if (mode === 'seen') {
+                const area = seenOverlap(seenPolygon(v.card.el.object3D, ...cardHalf), seenPolygon(banner.object3D, ...bannerHalf));
+                return area > 1e-6 ? area : 0;
+            }
+            const card = project(v.card.el.object3D, ...cardHalf);
+            const back = project(banner.object3D, ...bannerHalf);
             const across = Math.min(card.x1, back.x1) - Math.max(card.x0, back.x0);
             const up = Math.min(card.y1, back.y1) - Math.max(card.y0, back.y0);
             return across > 0 && up > 0 ? across * up : 0;
@@ -937,20 +1003,23 @@ async function runOverlayScenario(browser, port) {
         const result = await page.evaluate(() => {
             const runtime = window.CodeXRForecastRuntime;
             const overlaps = [];
+            const yielded = [];
             let shifted = 0;
             const files = runtime.__testing.getView().files;
             files.forEach((file) => {
                 runtime.reveal(file.path);
                 const placed = runtime.__testing.settleOverlays();
                 if (placed.some((entry) => entry.id === 'card' && (entry.dx || entry.dy))) { shifted += 1; }
+                if (placed.some((entry) => entry.id === 'banner' && entry.yielded)) { yielded.push(file.path); }
                 const area = window.__overlayCheck();
                 if (area > 0) { overlaps.push(`${file.path} (${area.toFixed(4)})`); }
             });
             runtime.reveal(null);
             runtime.focusFile(null);
-            return { files: files.length, overlaps, shifted };
+            return { files: files.length, overlaps, shifted, yielded };
         });
         assert.deepEqual(result.overlaps, [], `camera ${name}: the pinned card covers the truck-factor banner`);
+        assert.deepEqual(result.yielded, [], `camera ${name}: from a normal distance the card always finds a clear spot (the banner never has to step back)`);
         checked += result.files;
         moved += result.shifted;
     }
@@ -977,6 +1046,63 @@ async function runOverlayScenario(browser, port) {
     assert.equal(await page.evaluate(() => window.__overlayCheck()), 0);
     await shot(page, '14-knowledge-pinned-card-beside-banner');
     console.log(`[forecast-harness] #651: pinned ${pinned}`);
+
+    // Close range (#651 follow-up): "Show in XR" with fly leaves the camera
+    // about a metre from the building, where the card can cross the camera's
+    // near plane and fill much of the view. From the pose of each flight, the
+    // file just flown to and then every file of the city are pinned in turn;
+    // what the viewer sees of the card must never cover the banner.
+    const targets = await page.evaluate((count) => {
+        const files = window.CodeXRForecastRuntime.__testing.getView().files;
+        const step = Math.max(1, Math.floor(files.length / count));
+        return files.filter((file, i) => i % step === 0).slice(0, count).map((file) => file.path);
+    }, Number(process.env.FORECAST_FLY_TARGETS || 8));
+    let closeChecks = 0;
+    let closeMoved = 0;
+    let rawOnly = 0;
+    let closeYields = 0;
+    for (const target of targets) {
+        await page.evaluate(cameras.overview);
+        const before = (await readFlight(page)).flights;
+        await page.evaluate((file) => window.CodeXRForecastRuntime.reveal(file, { fly: true }), target);
+        const landed = await waitForFlightEnd(page, before, FLIGHT_TIMEOUT_MS);
+        assert.equal(landed.reason, 'landed', `the flight to ${target} landed`);
+        const result = await page.evaluate((flown) => {
+            const runtime = window.CodeXRForecastRuntime;
+            const files = runtime.__testing.getView().files;
+            const overlaps = [];
+            let shifted = 0;
+            let raw = 0;
+            let yielded = 0;
+            runtime.reveal(flown);
+            runtime.__testing.settleOverlays();
+            // The file just flown to: its card is what the viewer asked for, so it stays in sight.
+            const flownInSight = window.__overlayCheck('card-in-sight');
+            [flown].concat(files.map((file) => file.path)).forEach((file) => {
+                runtime.reveal(file);
+                const placed = runtime.__testing.settleOverlays();
+                if (placed.some((entry) => entry.id === 'card' && (entry.dx || entry.dy))) { shifted += 1; }
+                if (placed.some((entry) => entry.id === 'banner' && entry.yielded)) { yielded += 1; }
+                const area = window.__overlayCheck('seen');
+                if (area > 0) { overlaps.push(`${file} (${area.toFixed(4)})`); }
+                if (!area && window.__overlayCheck() > 0) { raw += 1; }
+            });
+            return { checked: files.length + 1, overlaps, shifted, raw, yielded, flownInSight };
+        }, target);
+        assert.deepEqual(result.overlaps, [], `after the fly-to ${target}: the pinned card covers the truck-factor banner`);
+        assert.ok(result.flownInSight > 0.05, `after the fly-to ${target}: the flown file's card is in sight (${(result.flownInSight * 100).toFixed(0)}% of the view)`);
+        closeChecks += result.checked;
+        closeMoved += result.shifted;
+        rawOnly += result.raw;
+        closeYields += result.yielded;
+    }
+    assert.ok(closeMoved > 0, 'close up the placer moved the card at least once (the check is not vacuous)');
+    console.log(`[forecast-harness] #651 close range: ${targets.length} fly-to poses, ${closeChecks} pinned cards, none over the banner; the card stepped aside ${closeMoved} times, the banner text stepped back ${closeYields} times (${rawOnly} more met it only as plain bounding boxes: off screen, behind the camera or slanted)`);
+    // The shot: the last pose, its own file pinned.
+    await page.evaluate((file) => { window.CodeXRForecastRuntime.reveal(file); window.CodeXRForecastRuntime.__testing.settleOverlays(); }, targets[targets.length - 1]);
+    await sleep(900);
+    assert.equal(await page.evaluate(() => window.__overlayCheck('seen')), 0);
+    await shot(page, '15-knowledge-card-after-fly-to');
     await context.close();
 }
 
