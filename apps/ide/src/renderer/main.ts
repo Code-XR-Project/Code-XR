@@ -52,7 +52,7 @@ import type { CustomEditorInput } from './editor/customEditor.ts';
 import type { OutlineController } from './editor/outlineController.ts';
 import { createOutlineView } from './outline/outlineView.ts';
 import { createCommandRegistry } from './commands/commandRegistry.ts';
-import { installKeybindings } from './commands/keybindingService.ts';
+import { installKeybindings, type KeybindingService } from './commands/keybindingService.ts';
 import { formatKeybinding } from './commands/keybindings.ts';
 import { COMMAND_PREFIX, LINE_PREFIX, paletteView, WORKSPACE_SYMBOL_PREFIX } from './commands/paletteModel.ts';
 import { createQuickOpenFiles } from './quickOpenFiles.ts';
@@ -1305,10 +1305,15 @@ registerWorkbenchCommands(registry, {
 function keybindingsJsonActive(): boolean {
     return editors?.activeTabId() === KEYBINDINGS_JSON_TAB_ID;
 }
+// #807: a menu command may be the second stroke of a chord the menu's accelerator took first.
+let keybindingService: KeybindingService | null = null;
 api.commands.onCommand((command: IdeCommand) => {
-    registry.execute(command);
+    const routed = keybindingService ? keybindingService.routeMenuCommand(command) : command;
+    if (routed !== null) {
+        registry.execute(routed);
+    }
 });
-void appInfo.then((info) => { platform = info.platform; }, () => undefined).finally(() => installKeybindings(registry, platform));
+void appInfo.then((info) => { platform = info.platform; }, () => undefined).finally(() => { keybindingService = installKeybindings(registry, platform); });
 
 // #18, part 3: the user's keybindings. The main process stores the rules;
 // the registry applies them, and the menu is told which keys it now owns.
