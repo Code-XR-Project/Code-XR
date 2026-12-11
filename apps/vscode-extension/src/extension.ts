@@ -3,6 +3,7 @@ import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
+import { registerScenePreferences } from './features/visualization-settings/scenePreferencesSync';
 import { initializePythonEnvOnStartup } from './features/python-env/commands/pythonEnvCommandRegistrations';
 import { XRFieldSchemaService } from './core/analysis/python/xrFieldSchemaService';
 import { ModularTreeDataProvider } from './app/sidebar/ModularTreeDataProvider';
@@ -71,6 +72,8 @@ export async function activate(context: vscode.ExtensionContext) {
         registerCodexrMcpProvider(context);
         // #637: the same file-risk briefing as a CodeLens on line 1 of every analysed file.
         registerRiskLens(context);
+        // #714: codeXR.voice.* (shared with the Code-XR IDE), written into every scene the core generates.
+        registerScenePreferences(context);
 
         const startupCoordinator = new StartupCoordinator(
             CodeXRLogger.getLogger('STARTUP_DEFERRED'),
