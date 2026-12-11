@@ -373,8 +373,12 @@
         var current = rig?.getAttribute?.('position') || {};
         // In a headset the device's floor pose owns the height: only x/z and heading return.
         var y = immersive && typeof current.y === 'number' ? current.y : initialPose.position.y;
-        rig?.setAttribute?.('position', initialPose.position.x + ' ' + y + ' ' + initialPose.position.z);
-        rig?.setAttribute?.('rotation', initialPose.rotation.x + ' ' + initialPose.rotation.y + ' ' + initialPose.rotation.z);
+        // In AR the spot is the rig's AR recenter spot, facing ahead (codexr-immersive-rig), never the desktop spawn (#707).
+        var adapter = rig?.components?.['codexr-immersive-rig']?.data;
+        var arSpot = scene?.is?.('ar-mode') && adapter && adapter.arRecenter !== false
+          && Number.isFinite(adapter.arX) && Number.isFinite(adapter.arZ);
+        rig?.setAttribute?.('position', (arSpot ? adapter.arX : initialPose.position.x) + ' ' + y + ' ' + (arSpot ? adapter.arZ : initialPose.position.z));
+        rig?.setAttribute?.('rotation', arSpot ? '0 0 0' : initialPose.rotation.x + ' ' + initialPose.rotation.y + ' ' + initialPose.rotation.z);
       }
       return done('reset-view', true, say(command.lang, 'resetView'));
     }

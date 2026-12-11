@@ -328,11 +328,13 @@ const RENDERER_PROBE = `(async () => {
         window.confirm = confirmBefore;
         tabsProbe.closedAll = tabPaths().length === 0 && !document.querySelector('[data-testid="context-menu"]');
     }
-    // #18: the Settings view. The smoke run keeps the user's settings in memory.
+    // #18, #711: the Settings editor tab, opened by the gear. The smoke run keeps the user's settings in memory.
     const settingsProbe = { listed: false, applied: false, reset: false };
     document.querySelector('.activity-item[data-view="settings"]')?.click();
-    const fontInput = document.querySelector('[data-testid="settings-view"] input[data-key="editor.fontSize"]');
-    settingsProbe.listed = !!fontInput && document.querySelectorAll('[data-testid="settings-row"]').length > 5;
+    // The tab's element stays the same while other tabs cover it, and it redraws from every report.
+    const settingsEditor = await waitFor(() => document.querySelector('[data-testid="settings-editor"]'));
+    const fontInput = settingsEditor?.querySelector('input[data-key="editor.fontSize"]') ?? null;
+    settingsProbe.listed = !!fontInput && settingsEditor.querySelectorAll('[data-testid="settings-row"]').length > 5;
     explorerRow('package.json')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await waitFor(() => tabOf('package.json'));
     const editorFont = () => parseFloat(getComputedStyle(document.querySelector('.monaco-editor .view-lines') ?? document.body).fontSize);
@@ -340,21 +342,23 @@ const RENDERER_PROBE = `(async () => {
         fontInput.value = '21';
         fontInput.dispatchEvent(new Event('change', { bubbles: true }));
         settingsProbe.applied = await waitFor(() => editorFont() === 21);
-        const reset = document.querySelector('[data-testid="settings-row"][data-key="editor.fontSize"] .settings-reset');
+        const reset = settingsEditor.querySelector('[data-testid="settings-row"][data-key="editor.fontSize"] .settings-reset');
         reset?.click();
         settingsProbe.reset = await waitFor(() => editorFont() === 13);
     }
-    // #18, part 3: Keyboard Shortcuts. Opened by its chord (Ctrl/Cmd+K Ctrl/Cmd+S, CI14), Zen Mode gets F9, F9 runs it, reset restores the chord.
+    // #18, part 3, #765: the Keyboard Shortcuts tab. Opened by its chord (Ctrl/Cmd+K Ctrl/Cmd+S, CI14), Zen Mode gets F9, F9 runs it, reset restores the chord.
     const keybindingsProbe = { opened: false, recorded: false, works: false, reset: false };
     const isMac = navigator.userAgent.includes('Macintosh');
     const press = (target, code, keyName, mods) => target.dispatchEvent(new KeyboardEvent('keydown', { code, key: keyName, bubbles: true, cancelable: true, ...(mods || {}) }));
     press(document.body, 'KeyK', 'k', isMac ? { metaKey: true } : { ctrlKey: true });
     press(document.body, 'KeyS', 's', isMac ? { metaKey: true } : { ctrlKey: true });
     keybindingsProbe.opened = await waitFor(() => {
-        const view = document.querySelector('[data-testid="keybindings-view"]');
-        return view && !view.hidden && view.querySelectorAll('[data-testid="keybinding-row"]').length > 20;
+        const view = document.querySelector('[data-testid="keybindings-editor"]');
+        return view && view.offsetParent !== null && view.querySelectorAll('[data-testid="keybinding-row"]').length > 20;
     });
-    const zenRow = () => document.querySelector('[data-testid="keybinding-row"][data-command="view.toggleZenMode"]');
+    const zenRow = () => document.querySelector('[data-testid="keybindings-editor"] [data-testid="keybinding-row"][data-command="view.toggleZenMode"]');
+    // The keys are drawn as key caps: their names are on each key's caps.
+    const zenKeys = () => [...(zenRow()?.querySelectorAll('[data-testid="keybinding-key"] .kb-caps') ?? [])].map((node) => node.getAttribute('aria-label')).join(' / ');
     zenRow()?.querySelector('[data-testid="keybinding-change"]')?.click();
     const recorder = await waitFor(() => document.querySelector('[data-testid="keybinding-recorder"]'));
     let keybindingsDetail;
@@ -364,13 +368,13 @@ const RENDERER_PROBE = `(async () => {
         const typed = recorder.value;
         press(recorder, 'Enter', 'Enter');
         const enteredAt = Date.now();
-        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
+        keybindingsProbe.recorded = await waitFor(() => zenKeys() === 'F9' && zenRow()?.classList.contains('is-modified'));
         if (!keybindingsProbe.recorded) {
             let saved;
             try { saved = (await window.codexr.keybindings.get()).entries.filter((entry) => String(entry.command).includes('toggleZenMode')); } catch (e) { saved = 'get failed: ' + String(e); }
             keybindingsDetail = {
                 focusedFirst, typed, recorderConnected: recorder.isConnected, stillRecording: !!document.querySelector('[data-testid="keybinding-recorder"]'),
-                keys: zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? null, modified: !!zenRow()?.classList.contains('is-modified'),
+                keys: zenKeys(), modified: !!zenRow()?.classList.contains('is-modified'),
                 saved, waitedMs: Date.now() - enteredAt, notifications: [...document.querySelectorAll('[data-testid="notification"]')].map((node) => node.textContent),
             };
         }
@@ -381,7 +385,7 @@ const RENDERER_PROBE = `(async () => {
         press(document.body, 'F9', 'F9');
         keybindingsProbe.works = toggled && await waitFor(() => isZen() === before);
         zenRow()?.querySelector('[data-testid="keybinding-reset"]')?.click();
-        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"] kbd')?.textContent ?? '').includes('K Z'));
+        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && zenKeys().includes('K Z'));
     }
     // #171: the theme picker previews Dark then Light, Escape reverts, Enter on Light stores it and Monaco follows.
     const themeProbe = { previewed: false, reverted: false, stored: false };

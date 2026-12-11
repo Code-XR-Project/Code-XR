@@ -1,0 +1,281 @@
+/*
+ * #711: the Settings editor tab (settings/settingsEditor.ts). Sober and
+ * readable: one column of categories, the settings at a reading width,
+ * hierarchy by weight, spacing and hairlines. Controls are the shared ones
+ * of controls.css (#705: ui-switch, ui-segmented, ui-badge, ui-button,
+ * ui-input, ui-empty); this sheet lays them out. Tokens only (styles.css).
+ */
+
+.settings-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--editor);
+  color: var(--fg);
+  container: settings-editor / inline-size;
+}
+
+/* One frame for the header and the body, so the search lines up with the settings. */
+.se-frame {
+  width: 100%;
+  max-width: 1128px;
+  margin: 0 auto;
+  padding-inline: var(--space-7);
+}
+
+/* The header: title, scope, links; the search; the scope's note. It never scrolls. */
+.se-header { flex: none; padding-top: var(--space-6); border-bottom: 1px solid var(--line); background: var(--editor); }
+.se-titlebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.se-heading {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-display);
+  line-height: 1.2;
+}
+.se-spacer { flex: 1; }
+
+.se-scopes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--inset); }
+.se-scope {
+  height: calc(var(--control-h) - 6px);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.se-scope:hover:not(:disabled):not(.is-active) { color: var(--fg); }
+.se-scope.is-active { background: var(--raised); color: var(--fg); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line-strong); }
+.se-scope:disabled { opacity: 0.5; cursor: default; }
+.se-link svg { width: 14px; height: 14px; }
+
+.se-searchbar { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-5) 0 var(--space-2); }
+.se-search { position: relative; flex: 1; min-width: 0; }
+.se-search-icon {
+  position: absolute;
+  top: 50%;
+  left: var(--space-3);
+  width: 15px;
+  height: 15px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.se-search-input {
+  width: 100%;
+  height: calc(var(--control-h) + var(--space-2));
+  padding: 0 var(--space-7) 0 calc(var(--space-7) + 2px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--inset);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-lg);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.se-search-input::placeholder { color: var(--muted); opacity: 1; }
+.se-search-input:focus { border-color: var(--accent); outline: 1px solid transparent; box-shadow: 0 0 0 3px var(--accent-soft); }
+.se-search-input::-webkit-search-cancel-button { display: none; }
+.se-search-clear {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  display: grid;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.se-search-clear:hover { background: var(--hover); color: var(--fg); }
+.se-search-clear svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+/* The Modified filter: a chip that stays pressed. */
+.se-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--control-h) + var(--space-2));
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.se-chip:hover { color: var(--fg); background: var(--hover); }
+.se-chip.is-pressed { border-color: var(--accent-line); background: var(--accent-soft); color: var(--fg); }
+.se-chip-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.se-chip.is-pressed .se-chip-count { color: var(--fg); }
+.se-count { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.se-count:empty { display: none; }
+
+.se-scope-note { margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--fs-sm); }
+.se-errors:empty { display: none; }
+.se-error { margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--crit); border-radius: var(--radius-md); background: var(--crit-soft); color: var(--fg); font-size: var(--fs-sm); }
+
+/* The body: one scroll for the categories and the settings, its bar at the tab's edge. */
+.se-body { flex: 1; min-height: 0; overflow: auto; }
+.se-grid {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 820px);
+  justify-content: center;
+  gap: var(--space-8);
+  padding-top: var(--space-6);
+  padding-bottom: var(--space-8);
+}
+
+.se-nav { position: sticky; top: var(--space-6); align-self: start; }
+.se-nav-list { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.se-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: calc(var(--row-h) + 4px);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.se-nav-item:hover { background: var(--hover); color: var(--fg); }
+.se-nav-item.is-active { background: var(--active); color: var(--fg); font-weight: var(--fw-medium); }
+.se-nav-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.se-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.se-nav-count {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+.se-nav-count.is-modified { background: var(--accent-soft); color: var(--accent); }
+
+/* The settings: a heading per category, its rows in one bordered block. The column is a
+   container: when it is too narrow for a list or a segmented control beside the text, the
+   control goes under it (a switch and a number always fit beside). */
+.se-content { min-width: 0; container: se-content / inline-size; }
+.se-section { margin-bottom: var(--space-8); }
+.se-section:last-child { margin-bottom: 0; }
+.se-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.se-section-title {
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-tight);
+  color: var(--fg);
+}
+.se-rows { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); overflow: hidden; }
+
+.se-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3) var(--space-7);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.se-row + .se-row { border-top: 1px solid var(--line); }
+/* Set in this scope: an accent bar on the row's left edge, besides the Modified badge. */
+.se-row.is-modified { box-shadow: inset 2px 0 0 var(--accent); }
+.se-row:focus-within { background: var(--hover); }
+.se-row.is-wide { grid-template-columns: minmax(0, 1fr); }
+.se-row.is-wide .se-row-control { justify-self: stretch; }
+
+.se-row-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.se-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--control-h-sm); }
+.se-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
+.se-crumb { color: var(--muted); font-weight: var(--fw-regular); }
+.se-description { margin: 0; max-width: 68ch; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.se-note { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; color: var(--fg); font-size: var(--fs-sm); }
+.se-note::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--accent); transform: translateY(-1px); }
+.se-key { margin-top: 2px; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.se-mark { padding: 0 1px; border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: inset 0 -1px 0 var(--accent-line); color: var(--fg); }
+.se-reset svg { width: 14px; height: 14px; }
+
+.se-row-control { justify-self: end; min-width: 0; max-width: 100%; }
+.se-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.se-select { width: min(240px, 100%); }
+.se-field { display: flex; flex-direction: column; align-items: flex-end; }
+.se-row.is-wide .se-field { align-items: stretch; }
+.se-field-line { display: flex; align-items: center; gap: var(--space-2); }
+.se-row.is-wide .se-field-line { width: 100%; }
+.se-input { width: 100%; }
+.se-input.is-number { width: 88px; font-variant-numeric: tabular-nums; }
+.se-input.is-number::-webkit-inner-spin-button, .se-input.is-number::-webkit-outer-spin-button { margin: 0; appearance: none; }
+.se-row.is-wide .se-input { max-width: 560px; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.se-unit { color: var(--muted); font-size: var(--fs-sm); }
+.se-input[aria-invalid='true'], .se-input[aria-invalid='true']:focus { border-color: var(--crit); box-shadow: 0 0 0 3px var(--crit-soft); }
+.se-field-error { margin: 6px 0 0; color: var(--crit); font-size: var(--fs-sm); }
+
+.se-empty { padding-top: var(--space-8); }
+
+@container se-content (max-width: 640px) {
+  .se-row:not(.is-compact) { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .se-row:not(.is-compact) .se-row-control { justify-self: stretch; }
+}
+
+/* A middling tab: a slimmer column of categories. */
+@container settings-editor (max-width: 1040px) {
+  .se-frame { padding-inline: var(--space-6); }
+  .se-grid { grid-template-columns: 176px minmax(0, 820px); gap: var(--space-6); }
+}
+
+/* A narrow tab: the categories become a strip of chips above the settings, sticky while they scroll. */
+@container settings-editor (max-width: 719px) {
+  .se-frame { padding-inline: var(--space-4); }
+  .se-header { padding-top: var(--space-4); }
+  .se-heading { font-size: var(--fs-xl); }
+  .se-searchbar { flex-wrap: wrap; margin-top: var(--space-3); }
+  .se-search { flex: 1 1 220px; }
+  .se-grid { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 0; }
+  .se-nav {
+    top: 0;
+    z-index: 1;
+    margin: 0 calc(-1 * var(--space-4)) var(--space-4);
+    padding: var(--space-2) var(--space-4);
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    background: var(--editor);
+    scrollbar-width: none;
+  }
+  .se-nav-list { flex-direction: row; gap: 6px; }
+  .se-nav-item { width: auto; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: var(--fs-sm); }
+  .se-nav-item.is-active { border-color: var(--accent-line); background: var(--accent-soft); }
+  .se-nav-icon { display: none; }
+  .se-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+  .se-row-control { justify-self: start; }
+  .se-field { align-items: flex-start; }
+}
