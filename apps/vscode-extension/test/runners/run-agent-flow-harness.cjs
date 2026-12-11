@@ -1058,6 +1058,29 @@ async function runMcpScenario(browser, port) {
         const entry = window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((e) => e.id === id);
         return entry && entry.dx === 0 && entry.dy === 0;
     }, plateId, 20000);
+
+    // Seen from the overview, the step label's home (the band over the worked
+    // spot) lines up with the saucer under it: the small name tag, which may
+    // only step a few centimetres, used to stay under the card (#611). It now
+    // has a few spots further out, under and beside its saucer.
+    for (const index of [1, 11, 22]) {
+        await page.evaluate((i) => {
+            const runtime = window.CodeXRAgentFlowRuntime;
+            runtime.seek(i);
+            runtime.__testing.settleView();
+            window.CodeXRAgentFlowHarness.camera('overview');
+            runtime.__testing.getView().placer.refresh();
+        }, index);
+        await sleep(1500);
+        await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements().some((entry) => entry.id.startsWith('ufo-tag:')), undefined, 20000);
+        // A pass is sliced over frames (#675): give it time to settle, then read it.
+        const crowdedNow = () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements()
+            .filter((entry) => (entry.id.startsWith('ufo-tag:') || entry.id === 'step-label') && entry.overlaps > 0);
+        await page.waitForFunction(`(${crowdedNow})().length === 0`, undefined, { timeout: 20000, polling: 250 }).catch(() => {});
+        const crowded = await page.evaluate(`(${crowdedNow})()`);
+        assert.deepEqual(crowded, [], `step ${index} from the overview: no UFO tag or step label overlaps another label`);
+    }
+    await shot(page, '28-overview-ufo-tag-clear');
     assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
     await page.close();
 }
