@@ -77,6 +77,9 @@
       var FAIL = (/[?&]fail=([^&]+)/.exec(win.location.search) || [])[1] || null;
       // ?briefing=<file>.json (under forecast/), or none: the Project briefing the server attaches (#646).
       var BRIEFING = (/[?&]briefing=([\w.-]+)/.exec(win.location.search) || [])[1] || 'sample-briefing.json';
+      // ?delay=<ms> holds the forecast back that long (a slow Git history).
+      var DELAY = Number((/[?&]delay=(\d+)/.exec(win.location.search) || [])[1]) || 0;
+      var mounts = 0;
       var listeners = {};
       var entityRuntimes = {};
       var sent = [];
@@ -109,7 +112,7 @@
                   if (briefed === revision) { publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: 'forecast/' + BRIEFING }); }
                 }, 60);
               }
-            }, 120);
+            }, 120 + DELAY);
           }, 30);
           return true;
         },
@@ -149,9 +152,17 @@
       };
 
       win.CodeXRAnalysisSurfaceRuntime = {
+        // Like the real surface (analysisModeRuntime surfaceAndRefresh.js):
+        // mounting shows the root's whole tree, every Object3D under it.
         mountRoot: function (mode, element) {
           var surface = document.getElementById('codexrAnalysisSurface');
           if (element.parentNode !== surface) { surface.appendChild(element); }
+          mounts += 1;
+          element.setAttribute('visible', true);
+          if (element.object3D) {
+            element.object3D.visible = true;
+            element.object3D.traverse(function (object) { object.visible = true; });
+          }
           return element;
         },
         setNormalVisible: function () {}
@@ -198,7 +209,7 @@
         }
       };
 
-      win.CodeXRForecastHarnessStubs = { sent: sent, modeOptions: modeOptions, lifecycles: lifecycles, modeState: modeState, publishEntity: publishEntity };
+      win.CodeXRForecastHarnessStubs = { mounts: function () { return mounts; }, sent: sent, modeOptions: modeOptions, lifecycles: lifecycles, modeState: modeState, publishEntity: publishEntity };
     })(window);
   </script>
   <script src="assembled/forecastRuntime.js"></script>
