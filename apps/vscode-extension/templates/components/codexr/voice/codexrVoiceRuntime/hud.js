@@ -107,7 +107,9 @@
       vrModel: 'Download the speech model outside the headset first',
       helpClose: 'Close', helpLangHint: 'Spanish phrases work too: switch the chip to ES.',
       vrConsent: 'Voice uses the browser speech service. Press again to enable.',
-      vrUnsupported: 'Voice is not available in this browser'
+      vrUnsupported: 'Voice is not available in this browser',
+      vrHelp: 'Try saying:',
+      vrAiConsent: 'Turn on AI interpretation outside the headset first'
     },
     es: {
       micIdle: 'Órdenes de voz: mantén V o haz clic para hablar (/ para escribir)',
@@ -136,7 +138,9 @@
       vrModel: 'Descarga primero el modelo de voz fuera del casco',
       helpClose: 'Cerrar', helpLangHint: 'Las frases en inglés también funcionan: cambia el chip a EN.',
       vrConsent: 'La voz usa el servicio de voz del navegador. Pulsa otra vez para activarla.',
-      vrUnsupported: 'La voz no está disponible en este navegador'
+      vrUnsupported: 'La voz no está disponible en este navegador',
+      vrHelp: 'Prueba a decir:',
+      vrAiConsent: 'Activa la interpretación con IA primero fuera del casco'
     }
   };
 
@@ -161,6 +165,8 @@
   // the marks are glyphs the atlas has (U+2022 bullet, no check mark).
   var VR_CAPTION_WRAP = 40;
   var VR_CAPTION_PART_LINES = 2;
+  // A notice (the consent prompt, the help examples) is what the user must read: it is always kept, with room for more lines.
+  var VR_NOTICE_LINES = 4;
   // Line pitch of that a-text: 0.8 m / ((0.5 + 40) * the font's digit advance, 24 px) * line height 44 px.
   var VR_CAPTION_LINE_M = 0.8 / (40.5 * 24) * 44;
   var VR_CAPTION_PAD_M = 0.06;
@@ -195,12 +201,12 @@
    * The text and plane height of the in-headset caption (pure, #707). `state`:
    * { override, listening, label, text, toast: { ok, message, heard } | null };
    * `font`: window.CodeXRTextFont (or null outside a scene). The label word stays
-   * ("Listening: ..."), the toast's parts get separators, at most the last two
-   * parts are shown, each cut to two wrapped lines, and the plane grows with them.
+   * ("Listening: ..."), the toast's parts get separators, at most two parts are
+   * shown, each cut to two wrapped lines, and the plane grows with them. A notice
+   * (`override`) is always one of the two, last, cut to four lines (#707 N10).
    */
   function buildVrCaption(state, font) {
     var parts = [];
-    if (state.override) { parts.push(String(state.override)); }
     if (state.label || state.text) {
       var label = state.label ? String(state.label) + (state.text ? ': ' : '') : '';
       parts.push((state.listening ? '\u2022 ' : '') + label + String(state.text || ''));
@@ -209,10 +215,11 @@
     if (toast && toast.message) {
       parts.push((toast.ok ? '' : '! ') + String(toast.message) + (toast.heard ? ' \u2014 \u201C' + String(toast.heard) + '\u201D' : ''));
     }
-    var shown = parts.filter(Boolean).slice(-2).map(function (part) {
-      var value = font && typeof font.displayText === 'function' ? font.displayText(part) : part;
-      return clampVrLine(value, VR_CAPTION_WRAP, VR_CAPTION_PART_LINES);
+    var display = function (part) { return font && typeof font.displayText === 'function' ? font.displayText(part) : part; };
+    var shown = parts.filter(Boolean).slice(state.override ? -1 : -2).map(function (part) {
+      return clampVrLine(display(part), VR_CAPTION_WRAP, VR_CAPTION_PART_LINES);
     });
+    if (state.override) { shown.push(clampVrLine(display(String(state.override)), VR_CAPTION_WRAP, VR_NOTICE_LINES)); }
     var value = shown.join('\n');
     var lines = value ? vrWrappedLines(value, VR_CAPTION_WRAP) : 0;
     return {
@@ -220,6 +227,27 @@
       lines: lines,
       height: Math.max(VR_CAPTION_MIN_HEIGHT, Math.round((lines * VR_CAPTION_LINE_M + VR_CAPTION_PAD_M) * 1000) / 1000)
     };
+  }
+
+  /**
+   * The help for the headset (pure, #707 N10): the DOM help card is invisible
+   * there, so a few example phrases, one per section of `sections`
+   * (grammar.HELP_SECTIONS) but the help one, in `lang`, as many as fit a VR
+   * notice once passed through `font.displayText`. Whole phrases only.
+   */
+  function buildVrHelp(lang, sections, font) {
+    var shown = lang === 'es' ? 'es' : 'en';
+    var display = function (text) { return font && typeof font.displayText === 'function' ? font.displayText(text) : text; };
+    var text = hudText(shown, 'vrHelp');
+    var count = 0;
+    (sections || []).forEach(function (section) {
+      if (section.title.en === 'Help' || !section[shown] || !section[shown].length) { return; }
+      var next = text + (count ? ' \u2022 ' : ' ') + '\u201C' + section[shown][0] + '\u201D';
+      if (vrWrappedLines(display(next), VR_CAPTION_WRAP) > VR_NOTICE_LINES) { return; }
+      text = next;
+      count += 1;
+    });
+    return text;
   }
 
   /**
@@ -535,10 +563,11 @@
         panel.immersive = !!value;
         if (!panel.immersive) { panel.override = ''; panel.panel.setAttribute('visible', 'false'); } else { updateVr(); }
       },
-      setVrNotice: function (key) {
+      /** A VR notice by its HUD_TEXT `key` ('' clears it); `text`, when given, is shown instead of that key's copy. */
+      setVrNotice: function (key, text) {
         var panel = ensureVrPanel();
         if (!panel) { return; }
-        panel.override = key ? hudText(lang, key) : '';
+        panel.override = key ? (text || hudText(lang, key)) : '';
         updateVr();
       }
     };
