@@ -19,6 +19,7 @@ Every `*.test.cjs` below `test/` is collected by `npm run test:unit`, except und
 - `test/host`: the `CodeXRHost` seam of the core (#13): `core/host` stays vscode-free, and the VS Code adapter (`app/host/vscodeHost.ts`) forwards each member to the call the core makes today.
 - `test/helpers`: shared helpers (`sourceText.cjs`, `fakeVscode.cjs`, `runtimeAssembly.cjs`, `logCapture.cjs`) and their own tests. Every `withFakeVscode` scope also provides a `CodeXRHost` over the same fake (#13): a core module calling `getHost()` gets `createVSCodeHost`, built on first use from `fake.hostContext` or a throwaway context, so its notifications still land in `fake.messages`. Do not `requireOut('core/host/hostRegistry.js')` inside a scope: it loads a copy without that host.
 - `test/logging`, `test/python_env`, `test/servers`, `test/startup`, `test/utils`, `test/visualization_settings`, `test/visualize_data`: focused suites per subsystem.
+- `test/mcp_config`: the shared MCP configuration package (`packages/mcp-config`, #709), loaded straight from its TypeScript sources: catalogue integrity, the parser of pasted `mcpServers` / `mcp.json`, and the VS Code `mcp.json` snippet.
 - `test/manual`: the HTML pages the browser harnesses load, their data, and `buildAssembledRuntimes.cjs`.
 - `test/packaging`: what ships (VSIX layout, dist characterization, Marketplace listing, the menu surface).
 - `test/runners`: the runner scripts npm scripts point to (the unit runner, the HTML-analysis runner, the five browser harnesses).
