@@ -8,6 +8,7 @@
 
   function registerComponent() {
     registerCityComponent();
+    registerTextBatchComponent();
     var aframe = root.AFRAME;
     if (!aframe?.registerComponent || aframe.components?.[COMPONENT]) { return; }
     aframe.registerComponent(COMPONENT, {
@@ -36,11 +37,14 @@
     buildTestTower(v);
     buildAirfield(v);
     buildMcpSky(v);
+    buildForecastWeather(v);
     buildTrail(v);
     buildFloatingLabel(v);
     bindLegendClicks(v);
     buildTimelineLectern(v);
     buildTimelineGraphics(v);
+    // Compiled after the first renderAt, once the workers of the opened step exist (#474).
+    v.needsShaderWarmup = true;
     return v;
   }
 
@@ -48,6 +52,7 @@
 
   function destroyView(v) {
     if (!v) { return; }
+    destroyForecastWeather(v);
     closeAccordionNow(v);
     clearEffects(v);
     destroyWorkers(v);
@@ -109,6 +114,8 @@
     }
     // New MCP servers loaded (a live session): their planets join the sky.
     refreshMcpSky(view);
+    // The forecast landed (or changed): its weather is rebuilt, the same one kept.
+    refreshForecastWeather(view);
     replaceArcLines(view, 'pathLines', []);
     buildTimelineGraphics(view);
     // The swapped-in floors start in one neutral tone: paint them now, not at the
@@ -118,6 +125,7 @@
       view.cityState = stateAt(dataset, index, view.timeline);
       view.workerInfo = workersAt(view.timeline, view.cityState.stepIndex);
       applyColors(view, view.cityState);
+      updateForecastWeather(view, view.cityState);
     }
     return kept;
   }
@@ -129,6 +137,7 @@
     updateBlastRadius(v, cityState);
     updateAgentPath(v, cityState);
     syncTrailVisibility(v);
+    updateForecastWeather(v, cityState);
   }
 
   function updatePillarIdle(v, index) {
@@ -187,6 +196,7 @@
         }
       });
       updateFloatingLabel(v, cityState);
+      forecastHopStarted(v, cityState);
     } else {
       applyHeights(v, cityState, false);
       placeWorkersAt(v, cityState.stepIndex, workers);
@@ -199,6 +209,10 @@
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
+    if (v.needsShaderWarmup) {
+      v.needsShaderWarmup = false;
+      prewarmShaders(v);
+    }
     // Last: releasing the transport can advance it (renderAt of the next step),
     // which must not be overwritten by the rest of this one (#465).
     if (!animate) { state.playback?.hopFinished(); }
@@ -269,16 +283,18 @@
     };
   }
 
-  /** Runs one part of the frame; an exception is reported once per part, not every frame. */
-  function guardTick(v, part, run) {
+  /** Runs one part of the frame; a part that throws is logged once and the others still run. */
+  function guardTick(v, part, run, a, b, c) {
+    // Arguments passed through, not captured: a closure per part per frame was garbage (#475).
     try {
-      run();
+      return run(v, a, b, c);
     } catch (error) {
       v.tickErrors = v.tickErrors || {};
       if (!v.tickErrors[part]) {
         v.tickErrors[part] = true;
         root.console?.error?.('[CodeXR][AgentFlow] ' + part + ' tick failed', error);
       }
+      return undefined;
     }
   }
 
@@ -305,19 +321,22 @@
     }
     // One part that throws must not stop the others: a UFO that is never
     // ticked never lands, and the transport waits on it forever (#465).
-    var accordionMoving = false;
-    guardTick(v, 'accordion', function () { accordionMoving = tickAccordion(v, dt, camera); });
-    guardTick(v, 'seeThrough', function () { tickSeeThrough(v, time || 0, camera); });
-    guardTick(v, 'workers', function () { tickWorkers(v, dt, time || 0, camera); });
-    guardTick(v, 'airfield', function () { tickAirfield(v, dt, time || 0); });
-    guardTick(v, 'mcpSky', function () { tickMcpSky(v, dt, time || 0, camera); });
-    guardTick(v, 'effects', function () { tickEffects(v, dt); });
-    guardTick(v, 'pillar', function () { tickPillar(v, dt); });
-    guardTick(v, 'tower', function () { tickTower(v, dt); });
+    var now = time || 0;
+    var accordionMoving = !!guardTick(v, 'accordion', tickAccordion, dt, camera);
+    guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
+    guardTick(v, 'workers', tickWorkers, dt, now, camera);
+    guardTick(v, 'airfield', tickAirfield, dt, now);
+    guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
+    guardTick(v, 'forecast', tickForecastWeather, dt, now);
+    guardTick(v, 'effects', tickEffects, dt);
+    guardTick(v, 'pillar', tickPillar, dt);
+    guardTick(v, 'tower', tickTower, dt);
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
       if ((followRoofs || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
+    // Before the camera-facing passes: they turn to where the director put the camera this frame.
+    guardTick(v, 'director', function () { tickDirector(v, dt, time || 0); });
     faceLegends(v, camera);
     followViewer(v);
     // Last: every label has its home for this frame; the placer keeps them readable (#611).

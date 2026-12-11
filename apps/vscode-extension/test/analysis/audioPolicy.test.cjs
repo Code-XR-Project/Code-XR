@@ -59,6 +59,24 @@ test('plugin-owned assets do not bundle UI audio files', () => {
     );
 });
 
+// The one exception, and only for speech synthesis (every other pattern is
+// still checked there): the Briefing tour's optional narration (#646, N24,
+// docs/briefing/tour.md). It was asked for explicitly, is off by default
+// (a viewer turns it on in the tour HUD), speaks only through voices that run
+// on this machine (localService === true) and plays no sound of its own. The
+// test below this one pins those three conditions, so the allowance cannot
+// quietly grow into UI sound.
+const narrationFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'forecast', 'forecastRuntime', 'briefingTour.js');
+const narrationAllowance = new Set(['speech synthesis']);
+
+// #687: local speech-to-text records the push-to-talk microphone with Web
+// Audio (getUserMedia into a ScriptProcessor) to send it to the host's
+// Whisper. Capture only, never a sound source: the test after the next one
+// pins that the part creates no oscillator, no buffer source, no <audio>, and
+// never writes the processor's output buffer (it stays silent).
+const speechCaptureFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'localSpeech.js');
+const speechCaptureAllowance = new Set(['Web Audio API']);
+
 test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () => {
     const restrictedAudioPatterns = [
         { label: 'HTMLAudioElement construction', regex: /\bnew\s+(?:win\.)?Audio\s*\(/ },
@@ -84,6 +102,12 @@ test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () 
 
         const source = fs.readFileSync(filePath, 'utf8');
         for (const pattern of restrictedAudioPatterns) {
+            if (filePath === narrationFile && narrationAllowance.has(pattern.label)) {
+                continue;
+            }
+            if (filePath === speechCaptureFile && speechCaptureAllowance.has(pattern.label)) {
+                continue;
+            }
             if (pattern.regex.test(source)) {
                 violations.push(`${toProjectRelative(filePath)} -> ${pattern.label}`);
             }
@@ -142,4 +166,26 @@ test('the Web Audio API is only ever a sink for relayed capture, never a sound s
     // The samples come from the decoder, not from anything the plugin invents.
     assert.match(relaySource, /function playRelayAudio\(receiver, audioData\)/);
     assert.match(relaySource, /audioData\.copyTo\(samples, \{ planeIndex: channel, format: 'f32-planar' \}\)/);
+});
+
+test('the Briefing tour narration is opt-in and local-voice only (the one speech-synthesis allowance)', () => {
+    const source = fs.readFileSync(narrationFile, 'utf8');
+    // Off unless the viewer stored '1'.
+    assert.match(source, /getItem\?\.\(NARRATE_KEY\) === '1'/, 'narration defaults to off');
+    // Only voices of this machine: the filter, and the picker that every utterance goes through.
+    assert.match(source, /voice\.localService === true/, 'only local voices are considered');
+    assert.match(source, /narrationEnabled\(\) \{[\s\S]*?localVoices\(\)\.length > 0/, 'no local voice, no narration');
+    assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
+    // Speech only: no other sound in the file.
+    assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
+});
+
+test('local speech-to-text uses Web Audio for microphone capture only, never as a sound source (#687)', () => {
+    const source = fs.readFileSync(speechCaptureFile, 'utf8');
+    assert.match(source, /getUserMedia\(/);
+    assert.match(source, /createMediaStreamSource\(/);
+    assert.match(source, /createScriptProcessor\(/);
+    for (const forbidden of [/createOscillator/, /createBufferSource/, /outputBuffer/, /\.play\s*\(/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /speechSynthesis/]) {
+        assert.doesNotMatch(source, forbidden);
+    }
 });

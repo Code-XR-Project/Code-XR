@@ -9,10 +9,21 @@ const CopyPlugin = require('copy-webpack-plugin');
 const config = {
   target: 'node',
   mode: 'none',
-  entry: './src/extension.ts',
+  // Two bundles: the extension, and the Code-XR MCP server agents run as a
+  // separate stdio process (#632, src/app/mcp/codexrMcpMain.ts; no vscode).
+  entry: {
+    extension: './src/extension.ts',
+    'codexr-mcp': './src/app/mcp/codexrMcpMain.ts',
+    // #687: the local speech engine (Whisper on ONNX Runtime's WebAssembly
+    // build), loaded at run time by src/core/voice/localSpeech.ts and never
+    // part of extension.js. The IDE ships the same dist/speech folder.
+    'speech/whisperEngine': './src/core/voice/whisperEngine.ts',
+  },
   output: {
     path: path.resolve(__dirname, 'dist'),
-    filename: 'extension.js',
+    filename: '[name].js',
+    // The lazy chunks keep the name they had with a single bundle.
+    chunkFilename: '[id].extension.js',
     libraryTarget: 'commonjs2',
     clean: true
   },
@@ -20,7 +31,12 @@ const config = {
     vscode: 'commonjs vscode'
   },
   resolve: {
-    extensions: ['.ts', '.js']
+    extensions: ['.ts', '.js'],
+    // #687: the speech engine's import() of transformers.js takes its CommonJS
+    // Node build (the one scripts/webpack/transformersNodeLoader.cjs patches).
+    alias: {
+      '@huggingface/transformers$': require.resolve('@huggingface/transformers')
+    }
   },
   module: {
     rules: [
@@ -32,6 +48,11 @@ const config = {
             loader: 'ts-loader'
           }
         ]
+      },
+      {
+        // #687: see scripts/webpack/transformersNodeLoader.cjs.
+        test: /[\\/]@huggingface[\\/]transformers[\\/]dist[\\/]transformers\.node\.cjs$/,
+        use: [{ loader: path.resolve(__dirname, 'scripts', 'webpack', 'transformersNodeLoader.cjs') }]
       }
     ]
   },
@@ -52,6 +73,14 @@ const config = {
             ignore: ['**/*.ts', '**/__pycache__/**'],
           },
           noErrorOnMissing: false
+        },
+        {
+          // #687: ONNX Runtime's WebAssembly binary and the module that
+          // instantiates it, beside the speech engine that loads them from disk.
+          context: path.dirname(require.resolve('onnxruntime-web')),
+          from: 'ort-wasm-simd-threaded.{wasm,mjs}',
+          to: 'speech/[name][ext]',
+          noErrorOnMissing: false
         }
         // templates/ and examples/ are NOT copied here: the runtime reads them
         // at <extensionPath>/templates and <extensionPath>/examples, which the
@@ -64,6 +93,11 @@ const config = {
   // (extension.js.map alone is ~3.5 MB). scripts/package-vsix.mjs sets this
   // variable for the vsce run, whose vscode:prepublish hook re-runs webpack.
   devtool: process.env.CODEXR_NO_SOURCEMAPS ? false : 'nosources-source-map',
+  // #687: transformers.js carries ONNX Runtime's browser build with a dynamic
+  // require shim; the speech engine never reaches it (it runs the Node entry).
+  ignoreWarnings: [
+    { module: /[\\/]@huggingface[\\/]transformers[\\/]dist[\\/]transformers\.node\.cjs$/, message: /Critical dependency: require function is used/ },
+  ],
   infrastructureLogging: {
     level: 'log',
   },

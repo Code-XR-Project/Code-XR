@@ -35,6 +35,15 @@ function createHarness({ arX = 0.07, arZ = -14.7, arRecenter = true, autoFly = t
             },
         },
     };
+    const docListeners = {};
+    context.document = {
+        addEventListener(name, handler) { (docListeners[name] = docListeners[name] || []).push(handler); },
+        removeEventListener(name, handler) {
+            const handlers = docListeners[name] || [];
+            const index = handlers.indexOf(handler);
+            if (index >= 0) { handlers.splice(index, 1); }
+        },
+    };
     context.window = context;
     context.globalThis = context;
     vm.runInNewContext(runtimeSource, context, { filename: runtimePath });
@@ -85,10 +94,18 @@ function createHarness({ arX = 0.07, arZ = -14.7, arRecenter = true, autoFly = t
     const definition = context.AFRAME.components['codexr-immersive-rig'];
     const component = Object.create(definition);
     component.el = rigEl;
-    component.data = { arX, arZ, arRecenter, autoFly };
+    component.data = { arX, arZ, arRecenter, autoFly, verticalKeys: true, verticalSpeed: 2.5, minY: 0.4, maxY: 40 };
     component.init();
 
-    return { component, sceneEl, rigEl };
+    /** Dispatches a key event to the document listeners; returns whether preventDefault ran. */
+    const key = (type, keyName, extra = {}) => {
+        let prevented = false;
+        const event = Object.assign({ key: keyName, target: { tagName: 'CANVAS' }, preventDefault() { prevented = true; } }, extra);
+        (docListeners[type] || []).slice().forEach((handler) => handler(event));
+        return prevented;
+    };
+
+    return { component, sceneEl, rigEl, key, docListeners };
 }
 
 test('entering AR recenters the rig at (arX, arZ), facing -Z, height untouched', () => {
@@ -582,4 +599,52 @@ test('the patch is applied exactly once', () => {
     delete context.AFRAME.components['codexr-immersive-rig'];
     vm.runInNewContext(runtimeSource, context, { filename: runtimePath });
     assert.equal(GamepadControls.prototype.isConnected, patched, 'no double wrap');
+});
+
+// ---- Job 5: vertical flight on the desktop (#679) ----
+
+test('E / PageUp raise the rig while held, Q / PageDown lower it, at verticalSpeed', () => {
+    const { component, rigEl, key } = createHarness();
+    key('keydown', 'e');
+    component.tick(0, 100);
+    assert.ok(Math.abs(rigEl.object3D.position.y - 2.0) < 1e-9, 'up 0.25 m in 100 ms');
+    key('keyup', 'e');
+    component.tick(0, 100);
+    assert.ok(Math.abs(rigEl.object3D.position.y - 2.0) < 1e-9, 'released: no motion');
+    assert.equal(key('keydown', 'PageDown'), true, 'PageDown does not scroll the host page');
+    component.tick(0, 100);
+    assert.ok(Math.abs(rigEl.object3D.position.y - 1.75) < 1e-9, 'down again');
+    key('keyup', 'PageDown');
+    key('keydown', 'q');
+    for (let i = 0; i < 50; i += 1) { component.tick(0, 100); }
+    assert.equal(rigEl.object3D.position.y, 0.4, 'never below minY');
+});
+
+test('vertical keys are ignored while typing, with a modifier, inside VR, and when disabled', () => {
+    const { component, sceneEl, rigEl, key } = createHarness();
+    key('keydown', 'e', { target: { tagName: 'INPUT' } });
+    key('keydown', 'e', { ctrlKey: true });
+    component.tick(0, 100);
+    assert.equal(rigEl.object3D.position.y, 1.75, 'typing or a shortcut never lifts the rig');
+    key('keydown', 'e');
+    sceneEl.states.add('vr-mode');
+    component.tick(0, 100);
+    assert.equal(rigEl.object3D.position.y, 1.75, 'in VR the sticks fly, not the keys');
+    sceneEl.states.delete('vr-mode');
+    key('keyup', 'e');
+    component.data.verticalKeys = false;
+    key('keydown', 'e');
+    component.tick(0, 100);
+    assert.equal(rigEl.object3D.position.y, 1.75, 'verticalKeys: false');
+});
+
+test('both vertical keys held cancel out; remove() unbinds the keys', () => {
+    const { component, rigEl, key, docListeners } = createHarness();
+    key('keydown', 'e');
+    key('keydown', 'q');
+    component.tick(0, 100);
+    assert.equal(rigEl.object3D.position.y, 1.75);
+    component.remove();
+    assert.equal((docListeners.keydown || []).length, 0);
+    assert.equal((docListeners.keyup || []).length, 0);
 });

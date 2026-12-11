@@ -49,6 +49,7 @@ const DIRECTORY_XR_PARSER = 'src/core/analysis/parsers/directoryXRParser.ts';
 const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'agentFlowRuntime.js',
     'drillDownRuntime.js',
+    'forecastRuntime.js',
     'analysisModeRuntime.js',
     'analysisTableRuntime.js',
     'codexrAvatarRuntime.js',
@@ -58,6 +59,7 @@ const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'codexrGitRefPickerRuntime.js',
     'codexrImmersiveRigRuntime.js',
     'codexrLogoRuntime.js',
+    'codexrTextFontRuntime.js',
     'codexrMultiScreenManagerRuntime.js',
     'codexrPointerPolicyRuntime.js',
     'codexrRoomRuntime.js',
@@ -71,6 +73,7 @@ const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'virtualScreenRuntime.js',
     'xrChartDebugRuntime.js',
     'xrChartMappingUiRuntime.js',
+    'codexrVoiceRuntime.js',
 ];
 
 // The whole asymmetry. Adding the picker to the guard is a behaviour change (a

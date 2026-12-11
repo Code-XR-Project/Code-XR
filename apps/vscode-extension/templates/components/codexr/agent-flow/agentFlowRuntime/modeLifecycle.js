@@ -109,6 +109,8 @@
 
   function deactivate() {
     state.active = false;
+    setDirector(false, 'closed');
+    setBadge('');
     state.viewGeneration += 1;
     state.loadGeneration += 1;
     state.playback?.pause();
@@ -244,6 +246,7 @@
     state.initialized = true;
     state.playback = createRuntimePlayback();
     registerComponent();
+    bindDirectorInput();
     mount(0);
     void configureAvailability();
   }
@@ -292,6 +295,8 @@
       deltaCaps: view ? view.caps.mesh.count : 0,
       unreadDependents: view ? view.unreadCount || 0 : 0,
       timelineTicks: view?.lectern ? view.lectern.meshes.reduce(function (sum, mesh) { return sum + mesh.count; }, 0) : 0,
+      director: directorSnapshot(),
+      forecast: view ? forecastSnapshot(view) : null,
       hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
       sources: state.sources.length,
       status: state.status
@@ -324,6 +329,8 @@
     setRealTime: playbackCall('setRealTime'),
     setFollowLive: playbackCall('setFollowLive'),
     setToggle: setToggle,
+    setDirector: function (enabled) { return setDirector(enabled, 'user'); },
+    toggleDirector: toggleDirector,
     getState: debugSnapshot,
     __testing: {
       settleView: settleView,
@@ -368,11 +375,23 @@
       planLiveUpdate: planLiveUpdate,
       metricsModel: metricsModel,
       stepLine: stepLine,
+      batchFragmentFor: batchFragmentFor,
+      TEXT_BATCH_FRAGMENT: TEXT_BATCH_FRAGMENT,
+      colorPart: colorPart,
+      isMsdfTextMesh: isMsdfTextMesh,
+      prewarmShaders: prewarmShaders,
       stepVerb: stepVerb,
       relativeTime: relativeTime,
       sourcesPage: sourcesPage,
       formatSigned: formatSigned,
       createPlayback: createPlayback,
+      DIRECTOR: DIRECTOR,
+      createDirectorPlanner: createDirectorPlanner,
+      directorShotForStep: directorShotForStep,
+      directorPose: directorPose,
+      directorEase: directorEase,
+      directorFlightMs: directorFlightMs,
+      directorSnapshot: directorSnapshot,
       SPEED_PRESETS: SPEED_PRESETS,
       kindColor: kindColor,
       turnColor: turnColor,
@@ -397,6 +416,16 @@
       togglePin: togglePin,
       layoutLegends: layoutLegends,
       skylineY: skylineY,
+      cloudAltitude: cloudAltitude,
+      FORECAST_SKY: FORECAST_SKY,
+      normalizeForecast: normalizeForecast,
+      forecastCells: forecastCells,
+      forecastStorms: forecastStorms,
+      riskyEditAt: riskyEditAt,
+      turnStormSummary: turnStormSummary,
+      riskCardModel: riskCardModel,
+      forecastPanelLine: forecastPanelLine,
+      forecastSnapshot: function () { return forecastSnapshot(view); },
       ufoAltitude: ufoAltitude,
       legendAltitude: legendAltitude,
       planetAltitude: planetAltitude,

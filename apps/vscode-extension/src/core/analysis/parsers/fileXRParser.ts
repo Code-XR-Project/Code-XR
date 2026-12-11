@@ -14,7 +14,9 @@ import { ANALYSIS_MODE_RUNTIME_OUTPUT_NAME, copyAnalysisModeRuntimeToOutput } fr
 import { HISTORICAL_COMPARISON_RUNTIME_OUTPUT_NAME, copyHistoricalComparisonRuntimeToOutput } from '../scene-assets/historicalComparisonComponentAsset';
 import { PROJECT_EVOLUTION_RUNTIME_OUTPUT_NAME, copyProjectEvolutionRuntimeToOutput } from '../scene-assets/projectEvolutionComponentAsset';
 import { AGENT_FLOW_RUNTIME_OUTPUT_NAME, copyAgentFlowRuntimeToOutput } from '../scene-assets/agentFlowComponentAsset';
+import { FORECAST_RUNTIME_OUTPUT_NAME, copyForecastRuntimeToOutput } from '../scene-assets/forecastComponentAsset';
 import { DRILL_DOWN_RUNTIME_OUTPUT_NAME, copyDrillDownRuntimeToOutput } from '../scene-assets/drillDownComponentAsset';
+import { VOICE_RUNTIME_OUTPUT_NAME, copyVoiceRuntimeToOutput } from '../scene-assets/voiceComponentAsset';
 import { CODEXR_COMMON_RUNTIME_OUTPUT_NAME, copyCodeXrCommonRuntimeToOutput } from '../scene-assets/commonComponentAsset';
 import { CODEXR_AVATAR_RUNTIME_OUTPUT_NAME, copyCodeXrAvatarRuntimeToOutput } from '../scene-assets/avatarComponentAsset';
 import { copyCodeXrGitRefPickerToOutput } from '../scene-assets/commonGitRefPickerComponentAsset';
@@ -31,6 +33,7 @@ import { copyDependencyVisualBudgetRuntimeToOutput, DEPENDENCY_VISUAL_BUDGET_RUN
 import { copyDependencyGraphRuntimeToOutput, DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME } from '../scene-assets/dependencyGraphComponentAsset';
 import { copyGuideScreenRuntimeToOutput, copyGuidePageToOutput, GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, GUIDE_PAGE_OUTPUT_NAME } from '../scene-assets/guideScreenComponentAsset';
 import { copyLogoRuntimeToOutput, LOGO_RUNTIME_OUTPUT_NAME } from '../scene-assets/logoComponentAsset';
+import { copyTextFontRuntimeToOutput, TEXT_FONT_RUNTIME_OUTPUT_NAME } from '../scene-assets/textFontComponentAsset';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
 import type { CoreContext } from '../../host/hostPaths';
@@ -43,6 +46,7 @@ const logger = getLogger('FILE_XR_PARSER');
  * (test/analysis/xrRuntimeManifestAsymmetry.test.cjs).
  */
 const FILE_XR_COPY_STEPS: ReadonlyArray<(extensionPath: string, outputDirectory: string) => Promise<unknown>> = [
+    copyTextFontRuntimeToOutput,
     copyVirtualScreenRuntimeToOutput,
     copyVirtualScreenManagerRuntimeToOutput,
     copyCodeXrCommonRuntimeToOutput,
@@ -58,7 +62,9 @@ const FILE_XR_COPY_STEPS: ReadonlyArray<(extensionPath: string, outputDirectory:
     copyDependencyVisualBudgetRuntimeToOutput,
     copyDependencyGraphRuntimeToOutput,
     copyAgentFlowRuntimeToOutput,
+    copyForecastRuntimeToOutput,
     copyDrillDownRuntimeToOutput,
+    copyVoiceRuntimeToOutput,
     copyCodeXrDebugRuntimeToOutput,
     copyAnalysisTableRuntimeToOutput,
     copyAnalysisModeRuntimeToOutput,
@@ -78,6 +84,7 @@ const FILE_XR_COPY_STEPS: ReadonlyArray<(extensionPath: string, outputDirectory:
 const FILE_XR_REQUIRED_OUTPUTS: readonly string[] = [
     'index.html',
     'data.json',
+    TEXT_FONT_RUNTIME_OUTPUT_NAME,
     CODEXR_COMMON_RUNTIME_OUTPUT_NAME,
     CODEXR_AVATAR_RUNTIME_OUTPUT_NAME,
     CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME,
@@ -93,7 +100,9 @@ const FILE_XR_REQUIRED_OUTPUTS: readonly string[] = [
     DEPENDENCY_VISUAL_BUDGET_RUNTIME_OUTPUT_NAME,
     DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME,
     AGENT_FLOW_RUNTIME_OUTPUT_NAME,
+    FORECAST_RUNTIME_OUTPUT_NAME,
     DRILL_DOWN_RUNTIME_OUTPUT_NAME,
+    VOICE_RUNTIME_OUTPUT_NAME,
     ANALYSIS_TABLE_RUNTIME_OUTPUT_NAME,
     ANALYSIS_MODE_RUNTIME_OUTPUT_NAME,
     HISTORICAL_COMPARISON_RUNTIME_OUTPUT_NAME,

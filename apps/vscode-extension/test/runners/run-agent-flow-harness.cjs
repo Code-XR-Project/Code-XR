@@ -8,6 +8,8 @@
  *   node test/runners/run-agent-flow-harness.cjs            run the scenario
  *   node test/runners/run-agent-flow-harness.cjs --serve    only serve the page
  *   node test/runners/run-agent-flow-harness.cjs --mcp      only the MCP planets section
+ *   node test/runners/run-agent-flow-harness.cjs --director only the Director camera section
+ *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *
  * Screenshots go to $AGENT_FLOW_SHOT_DIR when set, else
  * output/agent-flow-harness/screenshots.
@@ -475,6 +477,16 @@ async function runScenario(browser, port) {
     await waitFor(page, (i) => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file === i, hover.index, 10000);
     let legend = await legendState('hover');
     assert.ok(legend.floor >= 0, 'the pointer is on a floor');
+    // The mouse hovered through the raycast budget (#621): gated checks and
+    // the instanced filter. (Skips are not asserted: under SwiftShader a frame
+    // takes longer than the idle interval, so every frame may check.)
+    const mouseBudget = await page.evaluate(() => ({
+        stats: window.CodeXRRaycastBudget?.stats?.() || [],
+        filter: !!window.AFRAME.THREE.InstancedMesh.prototype.codexrRaycastFilter,
+    }));
+    const mouseGate = mouseBudget.stats.find((entry) => entry.id === 'mouseCursor');
+    assert.ok(mouseBudget.filter && mouseGate && mouseGate.checks > 0,
+        `mouse hover goes through the raycast budget: ${JSON.stringify(mouseBudget)}`);
     assert.ok(legend.visible && legend.floorCard && legend.leader, 'hover card, floor card and leader shown');
     // Side by side, not stacked: building on the left, floor on the right, bottoms level.
     assert.ok(legend.cards.floor.x > legend.cards.building.x + 1, 'the floor card stands to the right of the building card');
@@ -1050,6 +1062,483 @@ async function runMcpScenario(browser, port) {
     await page.close();
 }
 
+/**
+ * Director follow-ups from the first manual test (11-Dec): the way home
+ * (#679), panels out of the shot (#680) and the on-screen controls (#681).
+ */
+async function runDirectorFollowUps(page, director) {
+    const eyePose = () => page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const look = camera.getWorldDirection(new T.Vector3());
+        return { x: eye.x, y: eye.y, z: eye.z, lx: look.x, ly: look.y, lz: look.z };
+    });
+    const flightDone = () => waitFor(page, () => !window.CodeXRCommonRuntime.getCameraFlightState().active, undefined, 30000);
+    const landed = () => waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.flying, undefined, 30000);
+
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.seek(-1); r.__testing.settleView(); window.CodeXRAgentFlowHarness.camera('overview'); });
+    await sleep(500);
+    const home = await eyePose();
+    await page.mouse.move(640, 360);
+    await page.keyboard.press('c');
+    assert.equal((await director()).enabled, true, 'C: on');
+    await landed();
+    await sleep(300);
+    const away = await eyePose();
+    assert.ok(Math.hypot(away.x - home.x, away.y - home.y, away.z - home.z) > 0.5, `the Director moved the camera away: ${JSON.stringify({ home, away })}`);
+
+    // #681: the control bar is on screen while the Director runs.
+    let d = await director();
+    assert.equal(d.hud.controls, true, 'the control bar is shown');
+    const bar = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="agent-flow-director-controls"]');
+        const rect = el.getBoundingClientRect();
+        return { shown: window.getComputedStyle(el).display !== 'none', top: rect.top, width: rect.width, labels: [...el.querySelectorAll('button')].map((b) => b.textContent) };
+    });
+    assert.ok(bar.shown && bar.top < 120 && bar.width > 200, `the bar sits at the top: ${JSON.stringify(bar)}`);
+    for (const label of ['Play', 'Next', 'Real time', '2x', 'Heat', 'Exit Director (C)']) { assert.ok(bar.labels.includes(label), `the bar offers ${label}`); }
+    await shot(page, '42-director-controls');
+    const stepBefore = await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().stepIndex ?? window.CodeXRAgentFlowRuntime.__testing.getView().cityState.stepIndex);
+    await page.click('[data-testid="agent-flow-director-controls"] button[aria-label="Step forward"]');
+    await page.click('[data-testid="agent-flow-director-controls"] button[aria-label="Heat"]');
+    await sleep(300);
+    const after = await page.evaluate(() => ({
+        step: window.CodeXRAgentFlowRuntime.getState().stepIndex ?? window.CodeXRAgentFlowRuntime.__testing.getView().cityState.stepIndex,
+        heat: window.CodeXRAgentFlowRuntime.__testing.state.toggles.heat,
+        pressed: document.querySelector('[data-testid="agent-flow-director-controls"] button[aria-label="Heat"]').getAttribute('aria-pressed')
+    }));
+    assert.equal(after.step, stepBefore + 1, 'Step forward on the bar steps the replay');
+    assert.equal(String(after.heat), after.pressed, 'the Heat button follows the toggle');
+    assert.equal((await director()).enabled, true, 'pressing the bar never hands the camera back');
+    await page.click('[data-testid="agent-flow-director-controls"] button[aria-label="Heat"]');
+    await landed();
+
+    // #680: a panel moved right into the shot is ducked: not drawn, not clickable.
+    await page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const d = runtime.getState().director;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const aim = runtime.__testing.getView().group.localToWorld(new T.Vector3(d.subject.x, d.subject.y, d.subject.z));
+        const mid = eye.clone().lerp(aim, 0.4);
+        const panel = document.getElementById('harnessControllerPanel');
+        panel.object3D.position.copy(mid);
+        panel.object3D.lookAt(eye);
+        panel.object3D.updateMatrixWorld(true);
+    });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().director.hud.ducked > 0, undefined, 5000).catch(() => {});
+    d = await director();
+    assert.ok(d.hud.duckedIds.includes('harnessControllerPanel'), `the panel in the shot is ducked: ${JSON.stringify(d.hud)}`);
+    const ducked = await page.evaluate(() => {
+        const panel = document.getElementById('harnessControllerPanel').object3D;
+        let drawable = 0;
+        panel.traverse((node) => { if (node.layers.test(document.querySelector('a-scene').camera.layers)) { drawable += 1; } });
+        return { visible: panel.visible, drawable };
+    });
+    assert.deepEqual(ducked, { visible: false, drawable: 0 }, 'ducked: hidden and on a layer no camera or raycaster sees');
+
+    // #679: turned off on purpose, the camera flies home and the panel comes back.
+    await page.keyboard.press('c');
+    d = await director();
+    assert.equal(d.enabled, false, 'C: off');
+    assert.equal(d.homing, 'flying', 'it flies back');
+    assert.equal(d.hud.controls, false, 'the bar goes away');
+    assert.equal(d.hud.ducked, 0, 'every panel is back');
+    assert.equal(await page.evaluate(() => document.getElementById('harnessControllerPanel').object3D.visible), true, 'the panel is drawn again');
+    await flightDone();
+    const back = await eyePose();
+    const gap = Math.hypot(back.x - home.x, back.y - home.y, back.z - home.z);
+    const angle = Math.acos(Math.min(1, back.lx * home.lx + back.ly * home.ly + back.lz * home.lz)) * 180 / Math.PI;
+    assert.ok(gap < 0.03 && angle < 1.5, `back where the viewer was: ${gap.toFixed(3)} m, ${angle.toFixed(2)} deg`);
+
+    // Taken by hand (the wheel), the camera stays where the viewer grabbed it.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+    await landed();
+    await page.mouse.move(640, 360);
+    await page.mouse.wheel(0, 120);
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.enabled, undefined, 3000).catch(() => {});
+    d = await director();
+    assert.equal(d.reason, 'manual');
+    assert.equal(d.homing, 'kept', 'a hand-back keeps the camera where it is');
+    assert.equal(await page.evaluate(() => window.CodeXRCommonRuntime.getCameraFlightState().active), false, 'no flight home after a hand-back');
+    console.log('[agent-flow-harness] OK: director way home, clear shot, on-screen controls');
+}
+
+/**
+ * The Director camera (#620, docs/agent-flow/director.md): off by default,
+ * the C key turns it on; during a replay the camera flies to the action and
+ * ends up framing the shot's subject; any manual camera input (the wheel, a
+ * drag, a movement key, the rig moved by someone else) hands it back at
+ * once; it never runs in an immersive session; reduced motion cuts.
+ */
+async function runDirectorScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.seek(-1); r.__testing.settleView(); window.CodeXRAgentFlowHarness.camera('overview'); });
+    await sleep(600);
+    const director = () => page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().director);
+    const rigPose = () => page.evaluate(() => {
+        const rig = document.getElementById('rig').object3D;
+        return { x: rig.position.x, y: rig.position.y, z: rig.position.z, pitch: rig.rotation.x, yaw: rig.rotation.y };
+    });
+    /** How well the camera frames the shot: metres from the goal spot, degrees off the subject. */
+    const framing = () => page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const d = runtime.getState().director;
+        const group = runtime.__testing.getView().group;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const goal = group.localToWorld(new T.Vector3(d.goal.px, d.goal.py, d.goal.pz));
+        const aim = group.localToWorld(new T.Vector3(d.goal.tx, d.goal.ty, d.goal.tz));
+        // A THREE camera's getWorldDirection is where it looks (-z).
+        const forward = camera.getWorldDirection(new T.Vector3());
+        const toAim = aim.clone().sub(eye).normalize();
+        // flat: the same distance over the ground (x/z only), without the flight's arc.
+        return { distance: eye.distanceTo(goal), flat: Math.hypot(eye.x - goal.x, eye.z - goal.z), degrees: Math.acos(Math.min(1, forward.dot(toAim))) * 180 / Math.PI, kind: d.shot?.kind, label: d.shot?.label };
+    });
+
+    let d = await director();
+    assert.equal(d.enabled, false, 'the director is off by default');
+    const before = await rigPose();
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.stepForward());
+    await sleep(500);
+    assert.deepEqual(await rigPose(), before, 'off, it never touches the camera');
+
+    // The C key turns it on: the opening wide shot, the badge.
+    await page.mouse.move(640, 360);
+    await page.keyboard.press('c');
+    d = await director();
+    assert.equal(d.enabled, true, 'C turns the director on');
+    await sleep(300);
+    d = await director();
+    assert.equal(d.shot.kind, 'establishing', 'it opens on the wide shot');
+    const badge = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="agent-flow-director-badge"]');
+        return el && window.getComputedStyle(el).display !== 'none' ? el.textContent : null;
+    });
+    assert.match(badge, /Director · Establishing shot/, 'the badge names the shot');
+    // Flights advance per frame: on a slow software renderer they take longer in wall time.
+    const landed = () => waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.flying, undefined, 30000);
+    await landed();
+    await sleep(600);
+    let f = await framing();
+    assert.ok(f.distance < 0.25 && f.degrees < 4, `the wide shot is framed: ${JSON.stringify(f)}`);
+    await shot(page, '40-director-establishing');
+
+    // Play: the camera cuts to the action and frames it.
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.setRealTime(false); r.setSpeed(1); r.play(); });
+    const seen = new Set();
+    const t0 = Date.now();
+    let approach = null;
+    // 16 s of wall clock, longer (up to 40 s) until the third cut: the replay's
+    // step timers and the director share the main thread with SwiftShader's
+    // frames, and late in the full run they fell far enough behind that 16 s
+    // held only two cuts (#660; the --director section alone passes). The cut
+    // count asserted below is unchanged.
+    while (Date.now() - t0 < 16000 || ((d?.cuts || 0) < 3 && Date.now() - t0 < 40000)) {
+        d = await director();
+        if (d.shot) { seen.add(d.shot.kind); }
+        if (d.flying && d.shot.kind !== 'establishing' && !approach) {
+            const a = await framing();
+            await sleep(400);
+            const b = await framing();
+            if (a.kind === b.kind && a.label === b.label) { approach = { a, b }; }
+        }
+        await sleep(150);
+    }
+    assert.ok(approach, 'a flight to an action shot was observed');
+    // Over the ground, not in 3D (#648): a flight is an eased path towards the
+    // goal PLUS an arc that lifts the camera by sin(pi t) x arc (up to 0.6 m).
+    // Early in a flight the ease-in has barely started while the lift is
+    // rising fastest, so the 3D eye-to-goal distance first GROWS by a few
+    // centimetres before it shrinks: the old 3D check failed whenever the
+    // sample landed in that window (e.g. 4.835 -> 4.844 m while the ground
+    // distance went 4.543 -> 4.502 m), which a slow software renderer makes
+    // likely in the full run. The ground distance is monotonic for a goal that
+    // holds still (the first action flight of this sample is the hangar
+    // shot, whose goal is fixed), so it is the honest
+    // "moves towards" measure; the 3D framing is still asserted at landing.
+    assert.ok(approach.b.flat < approach.a.flat, `the camera moves towards the active target: ${JSON.stringify(approach)}`);
+    assert.ok(d.cuts >= 3, `several cuts during the replay: ${d.cuts}`);
+    for (const kind of ['hangar', 'follow']) { assert.ok(seen.has(kind), `a ${kind} shot during the replay (${[...seen]})`); }
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.pause());
+    await landed();
+    // The follow converges per frame: give a slow renderer the frames it needs.
+    for (let tries = 0; tries < 40; tries += 1) {
+        f = await framing();
+        if (f.distance < 0.2 && f.degrees < 6) { break; }
+        await sleep(500);
+    }
+    assert.ok(f.distance < 0.2 && f.degrees < 6, `paused, the camera settles on its shot: ${JSON.stringify(f)}`);
+    await shot(page, '41-director-action');
+
+    // Manual input: the wheel hands the camera back at once, and it stays where it was.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.play());
+    await sleep(500);
+    await page.mouse.move(640, 360);
+    await page.mouse.wheel(0, 120);
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.enabled, undefined, 3000).catch(() => {});
+    d = await director();
+    assert.equal(d.enabled, false, 'the wheel hands the camera back');
+    assert.equal(d.reason, 'manual');
+    assert.match(await page.evaluate(() => document.querySelector('[data-testid="agent-flow-director-badge"]').textContent), /you have the camera/);
+    const handed = await rigPose();
+    await sleep(1500);
+    assert.deepEqual(await rigPose(), handed, 'after the hand-back the director does not move the camera');
+
+    // A drag on the canvas, a movement key, or the rig moved by anyone else: the same.
+    for (const [name, act] of [
+        ['drag', async () => { await page.mouse.move(600, 400); await page.mouse.down(); await page.mouse.move(660, 420, { steps: 4 }); await page.mouse.up(); }],
+        ['key', async () => { await page.keyboard.press('w'); }],
+        ['rig', async () => { await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('front')); }],
+    ]) {
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+        await sleep(600);
+        assert.equal((await director()).enabled, true);
+        await act();
+        await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().director.enabled, undefined, 3000).catch(() => {});
+        d = await director();
+        assert.equal(d.enabled, false, `${name}: hands the camera back`);
+        assert.equal(d.reason, 'manual', name);
+    }
+
+    // Immersive: entering VR turns it off, and it cannot be turned on there.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+    await sleep(400);
+    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.addState('vr-mode'); scene.emit('enter-vr'); });
+    await sleep(100);
+    d = await director();
+    assert.equal(d.enabled, false, 'entering VR turns the director off');
+    assert.equal(d.reason, 'immersive');
+    const inVr = await rigPose();
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true)), false, 'it refuses to start in VR');
+    await page.keyboard.press('c');
+    await sleep(800);
+    assert.equal((await director()).enabled, false, 'C does nothing in VR');
+    assert.deepEqual(await rigPose(), inVr, 'the camera is untouched in VR');
+    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); });
+
+    // Reduced motion: cuts, no flights.
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.__testing.settleView(); r.__testing.state.motion = false; r.setDirector(true); });
+    await sleep(200);
+    d = await director();
+    assert.equal(d.flying, false, 'reduced motion: the first shot is a cut');
+    f = await framing();
+    assert.ok(f.distance < 0.01, `reduced motion: on the spot at once: ${JSON.stringify(f)}`);
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.setDirector(false); r.__testing.state.motion = true; });
+
+    await runDirectorFollowUps(page, director);
+
+    const real = errors.filter((line) => !/GL Driver|GPU stall/.test(line));
+    assert.deepEqual(real, [], `no errors while the director runs: ${real.join(' | ')}`);
+    console.log(`[agent-flow-harness] OK: director, ${seen.size} shot kinds (${[...seen].join(', ')})`);
+    await page.close();
+}
+
+/**
+ * Agent Flow meets Code Forecast (#633, docs/agent-flow/forecast-weather.md):
+ * the sample session with a forecast attached. Storm, rain and cloud cells
+ * over the flagged buildings, in their own sky band; a write on a storm
+ * building strikes it and shows the "Risky edit" card; the turn summary on
+ * the controller; seeking equals playing; the Forecast toggle; reduced
+ * motion; a dataset without a forecast, and one whose forecast lands later.
+ */
+async function runForecastScenario(browser, port) {
+    const data = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'forecast-dataset.json'), 'utf8'));
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?dataset=forecast-dataset.json&bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    const indexOfSeq = (seq) => data.steps.findIndex((step) => step.seq === seq);
+    const [firstRisky, secondRisky] = data.forecast.riskyEdits;
+    const tooltips = firstRisky.file;
+    const at = (index) => page.evaluate((i) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        runtime.seek(i);
+        runtime.__testing.settleView();
+        return { weather: runtime.__testing.forecastSnapshot(), state: runtime.getState() };
+    }, index);
+
+    // The city under the forecast, before the agent writes anything.
+    let s = await at(indexOfSeq(firstRisky.seq) - 1);
+    assert.equal(s.state.toggles.forecast, true, 'on by default');
+    assert.equal(s.weather.status, 'ready');
+    assert.deepEqual(s.weather.cells, { storm: 5, rain: 6, cloud: 5 });
+    assert.equal(s.weather.visible, true);
+    assert.ok(s.weather.puffs > 50 && s.weather.drops > 100, `clouds and rain are drawn: ${JSON.stringify(s.weather)}`);
+    const bands = await page.evaluate(() => {
+        const t = window.CodeXRAgentFlowRuntime.__testing;
+        const view = t.getView();
+        return { ufo: t.ufoAltitude(view), legend: t.legendAltitude(view) };
+    });
+    assert.ok(s.weather.altitude > bands.ufo && s.weather.altitude < bands.legend, `the clouds fly between the UFO lane and the legends: ${JSON.stringify({ ...bands, clouds: s.weather.altitude })}`);
+    assert.equal(s.weather.card, null, 'no card before a risky edit');
+    assert.equal(s.weather.charged, -1);
+    assert.equal(s.weather.panelLine, 'Forecast: 5 storms  -  This turn touched 1 storm file');
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
+    await sleep(1600);
+    await shot(page, '28-forecast-city-weather');
+
+    // The first risky edit: a strike, the card, the summary.
+    const strikesBefore = s.weather.strikes;
+    // Framed on the storm building, wide enough for its cloud and the card above it.
+    await page.evaluate((i) => {
+        const file = window.CodeXRAgentFlowRuntime.__testing.getView().files[i];
+        window.CodeXRAgentFlowHarness.lookAtLocal({ x: file.x + 0.3, y: 0.72, z: file.z }, { x: 0.55, y: 0.35, z: 2.3 });
+    }, tooltips);
+    await sleep(400);
+    s = await at(indexOfSeq(firstRisky.seq));
+    assert.equal(s.weather.charged, tooltips);
+    assert.equal(s.weather.strikes, strikesBefore + 1, 'landing on a risky edit strikes once');
+    assert.ok(s.weather.card, 'the Risky edit card shows');
+    assert.equal(s.weather.card.title, 'tooltipsAndSelection.js');
+    assert.equal(s.weather.card.subtitle, 'Risky edit: 46% bug-fix risk, 3 recent fixes');
+    assert.equal(s.weather.card.file, tooltips);
+    assert.equal(s.weather.summary.text, 'This turn touched 1 storm file (1 written)');
+    // Placed with the other legends, readable, above the skyline.
+    const placement = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((entry) => entry.id === 'legend:risk') || null);
+    assert.ok(placement, 'the card goes through the shared label placer');
+    // The same strike again, frozen at its brightest for the still: the
+    // scene's ticks are paused first (the render loop goes on).
+    await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        document.querySelector('a-scene').pause();
+        runtime.__testing.getView().forecastWeather.chargedSeq = -1;
+        runtime.setToggle('trail', runtime.getState().toggles.trail);
+    });
+    await sleep(300);
+    assert.equal((await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.forecastSnapshot())).boltVisible, true, 'the bolt is drawn');
+    await shot(page, '29-forecast-risky-edit-strike');
+    await page.evaluate(() => document.querySelector('a-scene').play());
+    s = await at(indexOfSeq(firstRisky.seq));
+    const strikes = s.weather.strikes;
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('heat', false));
+    s = await at(indexOfSeq(firstRisky.seq));
+    assert.equal(s.weather.strikes, strikes, 'redrawing the same step does not strike again');
+
+    // Seek = play: stepping into the risky edit gives the same card and charge.
+    const played = await page.evaluate((i) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        runtime.seek(i - 1);
+        runtime.__testing.settleView();
+        runtime.stepForward();
+        runtime.__testing.settleView();
+        return runtime.__testing.forecastSnapshot();
+    }, indexOfSeq(secondRisky.seq));
+    // Playing on from a risky edit: the card goes when the hop starts, with the step label.
+    const hopping = await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        runtime.stepForward();
+        return runtime.__testing.forecastSnapshot().card;
+    });
+    assert.equal(hopping, null, 'the card leaves as soon as the next step starts');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.settleView());
+    const sought = (await at(indexOfSeq(secondRisky.seq))).weather;
+    assert.deepEqual({ charged: played.charged, card: played.card, summary: played.summary }, { charged: sought.charged, card: sought.card, summary: sought.summary });
+    assert.equal(sought.card.title, 'datasetProjection.js');
+
+    // The controller: the Forecast toggle and the turn line.
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('panel'));
+    await sleep(900);
+    await shot(page, '30-forecast-controller');
+
+    // Off: no weather, no card, no urgent director shot; on again: all back.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('forecast', false));
+    s = await at(indexOfSeq(secondRisky.seq));
+    assert.equal(s.weather.visible, false);
+    assert.equal(s.weather.card, null);
+    assert.equal(s.weather.panelLine, 'Forecast hidden');
+    const offStorms = await page.evaluate(() => {
+        const t = window.CodeXRAgentFlowRuntime.__testing;
+        return t.forecastStorms(t.getView().forecastWeather.forecast);
+    });
+    assert.equal(offStorms, null);
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('forecast', true));
+    s = await at(indexOfSeq(secondRisky.seq));
+    assert.equal(s.weather.visible, true);
+    assert.ok(s.weather.card);
+
+    // A building the session deleted takes its cloud with it.
+    const removed = data.steps.find((step) => step.title.startsWith('git rm'));
+    const removedFile = removed.files[0];
+    const hasCell = data.forecast.files.some((entry) => entry.file === removedFile);
+    if (hasCell) {
+        const before = (await at(indexOfSeq(removed.seq) - 1)).weather.shownCells;
+        const after = (await at(indexOfSeq(removed.seq))).weather.shownCells;
+        assert.equal(after, before - 1, 'the deleted file\'s cloud is gone, and back when seeking before it');
+    }
+
+    // Reduced motion: no strike animation, a steady bolt over the risky edit.
+    s = await page.evaluate((i) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        runtime.seek(0);
+        runtime.__testing.state.motion = false;
+        const strikesNow = runtime.__testing.forecastSnapshot().strikes;
+        runtime.seek(i);
+        runtime.__testing.settleView();
+        const snap = runtime.__testing.forecastSnapshot();
+        runtime.__testing.state.motion = true;
+        return { snap, strikesNow };
+    }, indexOfSeq(firstRisky.seq));
+    assert.equal(s.snap.strikes, s.strikesNow, 'reduced motion: no strike');
+    assert.equal(s.snap.boltVisible, true, 'reduced motion: a steady bolt');
+
+    // A forecast that lands later: the city first, the weather when it arrives.
+    s = await page.evaluate((raw) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const loading = JSON.parse(JSON.stringify(raw));
+        loading.revision += 1;
+        loading.forecast = { status: 'loading', message: 'Reading the Git history...', revision: 0, generatedAt: 0, files: [], storms: 0, riskyEdits: [], turns: [] };
+        runtime.applyDataset(loading);
+        const first = runtime.__testing.forecastSnapshot();
+        const ready = JSON.parse(JSON.stringify(raw));
+        ready.revision += 2;
+        runtime.applyDataset(ready);
+        runtime.__testing.settleView();
+        return { first, second: runtime.__testing.forecastSnapshot() };
+    }, data);
+    assert.equal(s.first.status, 'loading');
+    assert.equal(s.first.puffs, 0);
+    assert.equal(s.first.panelLine, 'Forecast: Reading the Git history...');
+    assert.equal(s.second.status, 'ready');
+    assert.equal(s.second.cells.storm, 5, 'the weather is drawn once the forecast lands');
+
+    // No forecast on the server: no layer, no line, the toggle drawn disabled.
+    s = await page.evaluate((raw) => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const plain = JSON.parse(JSON.stringify(raw));
+        delete plain.forecast;
+        plain.revision += 3;
+        runtime.applyDataset(plain);
+        return runtime.__testing.forecastSnapshot();
+    }, data);
+    assert.equal(s.status, 'none');
+    assert.equal(s.puffs, 0);
+    assert.equal(s.panelLine, '');
+
+    assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the forecast runs');
+    console.log('[agent-flow-harness] OK: forecast weather');
+    await page.close();
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -1091,9 +1580,13 @@ async function main() {
         }
         const browser = await launchChromium(chromium);
         try {
-            // --mcp runs only the MCP planets section (#601).
-            if (!process.argv.includes('--mcp')) { await runScenario(browser, port); }
-            await runMcpScenario(browser, port);
+            // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
+            // --forecast only the Code Forecast weather (#633).
+            const only = ['--mcp', '--director', '--forecast'].find((flag) => process.argv.includes(flag));
+            if (!only) { await runScenario(browser, port); }
+            if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
+            if (!only || only === '--director') { await runDirectorScenario(browser, port); }
+            if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
         } catch (error) {
             const logFile = path.join(outputRoot, 'browser-console.log');
             console.error(`[agent-flow-harness] failed; browser console in ${logFile}`);

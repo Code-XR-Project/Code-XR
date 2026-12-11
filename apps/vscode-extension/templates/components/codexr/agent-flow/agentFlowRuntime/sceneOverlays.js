@@ -609,6 +609,8 @@
   }
 
   function legendCards(v, legend, pinned) {
+    // The risky-edit card brings its own model (forecastWeather.js).
+    if (legend.custom) { return { building: legend.custom, floor: null }; }
     return legend.station
       ? { building: stationCardModel(v, legend.station, pinned), floor: null }
       : legendModel(v, legend.file, legend.floorIndex, pinned);
@@ -677,7 +679,7 @@
 
   // A UFO's name tag goes before the planet plates: it is nearer and stays
   // beside its saucer (near candidates only); a far plate steps out instead.
-  var LABEL_PRIORITY = { pinned: 10, hover: 11, step: 12, ufoTag: 20, planetPlate: 30 };
+  var LABEL_PRIORITY = { risk: 9, pinned: 10, hover: 11, step: 12, ufoTag: 20, planetPlate: 30 };
 
   /** The view's placer (null without the common runtime: labels stay at home). */
   function labelPlacer(v) {
@@ -775,7 +777,7 @@
     } else if (label) {
       setLeader(label.leader, null);
     }
-    ['pinned', 'hover'].forEach(function (role) {
+    ['risk', 'pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
       if (!legendShown(legend)) { return; }
       // A planet's card stands right over its name plate, out of the legend band:
@@ -808,7 +810,7 @@
 
   /** Relayout when the viewer walks round the table far enough to change "sideways". */
   function followViewer(v) {
-    if (!v?.legendRight || !(v.label?.target || legendShown(v.legends?.pinned) || legendShown(v.legends?.hover))) { return; }
+    if (!v?.legendRight || !(v.label?.target || legendShown(v.legends?.risk) || legendShown(v.legends?.pinned) || legendShown(v.legends?.hover))) { return; }
     var now = viewerRight(v);
     if (now.x * v.legendRight.x + now.z * v.legendRight.z < 0.985) { layoutLegends(v); }
   }
@@ -867,7 +869,7 @@
   }
 
   function faceLegends(v, camera) {
-    ['pinned', 'hover'].forEach(function (role) {
+    ['risk', 'pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
       if (legendShown(legend)) { faceYaw(legend.wrap, camera); }
     });
@@ -875,7 +877,7 @@
 
   function legendNodes(v) {
     var nodes = [];
-    [v.label?.leader].concat(['pinned', 'hover'].map(function (role) { return v.legends?.[role]; })).forEach(function (item) {
+    [v.label?.leader].concat(['risk', 'pinned', 'hover'].map(function (role) { return v.legends?.[role]; })).forEach(function (item) {
       if (!item) { return; }
       if (item.wrap) { nodes.push(item.wrap); }
       var leader = item.leader || item;

@@ -24,15 +24,18 @@
       "core/remote-access",
       "core/server",
       "features/active-servers",
+      "features/ai-agents",
       "features/analysis",
       "features/metrics-in-editor",
       "features/python-env",
       "platform"
     ],
     "app": [
+      "core/agent-context",
       "core/host",
       "core/python-env",
       "core/server",
+      "core/voice",
       "features/active-servers",
       "features/ai-agents",
       "features/analysis",
@@ -47,13 +50,18 @@
       "platform"
     ],
     "core/agent-board": [],
+    "core/agent-context": [
+      "core/briefing",
+      "core/dependencies",
+      "core/forecast",
+      "core/history"
+    ],
     "core/agent-flow": [],
-    "core/agent-review": [],
-    "core/agent-transcript": [],
     "core/agent-prompts": [
       "core/metrics"
     ],
-    "core/claude-sessions": [],
+    "core/agent-review": [],
+    "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
       "core/history",
@@ -63,11 +71,17 @@
       "platform",
       "shared"
     ],
+    "core/briefing": [
+      "core/dependencies",
+      "core/forecast",
+      "core/history"
+    ],
     "core/charts": [
       "core/host",
       "platform",
       "shared"
     ],
+    "core/claude-sessions": [],
     "core/collaboration": [
       "core/host",
       "platform"
@@ -83,6 +97,9 @@
       "core/host",
       "core/python-env",
       "platform"
+    ],
+    "core/forecast": [
+      "core/history"
     ],
     "core/history": [
       "core/analysis",
@@ -101,18 +118,25 @@
       "platform"
     ],
     "core/server": [
+      "core/agent-context",
       "core/agent-flow",
       "core/analysis",
+      "core/briefing",
       "core/charts",
       "core/collaboration",
       "core/dependencies",
       "core/drilldown",
+      "core/forecast",
       "core/history",
       "core/host",
       "core/metrics",
       "core/remote-access",
+      "core/voice",
       "platform",
       "shared"
+    ],
+    "core/voice": [
+      "core/host"
     ],
     "core/xr": [],
     "features/active-servers": [
@@ -124,9 +148,12 @@
       "platform"
     ],
     "features/ai-agents": [
+      "core/agent-context",
       "core/agent-flow",
-      "core/claude-sessions",
       "core/agent-prompts",
+      "core/analysis",
+      "core/briefing",
+      "core/claude-sessions",
       "core/metrics",
       "platform"
     ],

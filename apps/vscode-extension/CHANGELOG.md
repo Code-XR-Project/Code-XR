@@ -32,6 +32,8 @@
     - A function the agent writes from scratch gets a new floor, built in front of you when the step plays.
     - Resting the pointer on a floor names its function, its lines and how many times it was read and written.
     - Line data comes from Claude Code's edit and read results and from the Code-XR IDE's agent locations; a step without it lights the whole building, as before.
+  - Director camera: on a desktop screen, press **C** (or **Director** in the controller) and the camera flies on its own to wherever the action is while a session replays or runs live: the UFO at work, the building being written or demolished, the planet being called, sub-agents taking off from the hangar, the control tower on a run, and a wide shot at the start and when nothing happens. Smooth eased moves, a minimum time per shot so it never jitters, a badge naming the shot. Off by default; any camera move of yours (wheel, drag, movement keys) hands the camera back at once; never in VR or AR; reduced motion cuts instead of flying (#620).
+  - Director camera follow-ups: turning it off flies you back to where you were; on a desktop screen Q / E (or PageDown / PageUp) move the camera down / up in every XR scene; panels that would block the shot are hidden (and not clickable) while the Director runs; a control bar at the top of the screen keeps playback, speed, view toggles and Exit Director at hand (#679, #680, #681).
   - Sub-agent hangar: when the agent delegates, its UFO docks on the control tower and coordinates; each sub-agent waits in a hangar beside it, takes off on its first step, stays linked to the tower by a radio line and lands back in its bay when done. The hangar and the tower have their own pinnable cards. In the IDE, Claude Code chats draw their sub-agents too (the Agent call and the tools each sub-agent runs are read from the chat itself). When the main agent keeps working while its sub-agents are out, it flies to its work and monitors them on the fly: a turning radar dish and a radar ring on its UFO, with the radio links following it.
   - The timeline is time travel: at any step the city shows the project as it was then, and playing forward builds each change.
     - Files created, deleted, moved or renamed appear and disappear in their step, whatever tool did it: shell commands (`rm`, `git rm`, `mv`, `git mv`, `cp`, `touch`, `> file`, `tee`, `sed -i` and their PowerShell and cmd forms), Codex patches (including moves) and the IDE's agents.
@@ -69,6 +71,30 @@
     - The animations keep pace with the playback speed.
   - While the agent works on with sub-agents out, the label of the current step says how many it is monitoring.
   - The session list in the controller updates by itself when a chat of the Code-XR IDE starts or is deleted; a deleted chat no longer comes back as its Claude Code transcript.
+- **Code forecast, the sixth analysis type (#618).** Which files will change next, and which will need a bug fix, learned from the project's own Git history and drawn as weather over a city on the XR analysis table.
+  - Storm clouds with lightning over the likeliest bug fixes, rain over the likeliest changes, a thin overcast over busy files, sun glints on calm ones. Buildings are coloured by bug-fix risk.
+  - A forecast panel with the top 10 (Bug-fix and Change tabs), the back-test beside a naive baseline (precision@10, AUC, recall@10, base rate) and "Trained on N commits". Hover a building for its probabilities and the three strongest reasons.
+  - A transparent model: an L2 logistic regression on 11 history features, deterministic, computed on your machine in seconds. Needs at least 75 non-merge commits; a folder outside Git says so. Pick **Code forecast** in the mode switcher of a folder or project analysis. Details and honest limitations: `docs/forecast/README.md`.
+  - **Knowledge layer (#640)**: switch the panel to *Knowledge* to colour the city by who knows each file (a colour-blind-safe colour per main owner, initials by default, names on request), see files nobody active knows as grey ghosts, and read the project's truck factor ("Truck factor 2: if A.M. and J.D. left, 63% of files would have no active owner"). Computed from the same Git history pass, on your machine. Agents get `get_knowledge`, and `get_file_risk` says when only one active person knows a file.
+    - The pinned file card (Show in XR, risk lens, briefing) no longer covers the truck-factor banner: it steps aside through the shared label placer (#651).
+- **Health timeline (#654).** See whether the project is getting riskier or healthier, not only where the risk is today:
+  - The Code Forecast replays its own Git history window by window (no second Git walk): truck factor, orphaned and single-owner files, and how many storms the model of that time saw.
+  - A **Health** card at the foot of the forecast panel.
+  - A health strip in the **Project evolution** HUD that follows the playhead.
+  - A trend line under the **Project Briefing** headline ("Truck factor went 3 -> 1 in the last 6 windows").
+  - Agents get `get_health_timeline`, with the movie's unusual events placed on their window.
+  - Older forecasts still load; Recompute adds the timeline.
+- **Project briefing (#646).** **Code-XR: Project Briefing** opens one ranked "what to look at today" list that merges the Code Forecast, its Knowledge layer, the architecture smells and recent unusual history: a file several analyses point at is one card with every reason, ranked higher; dependency cycles, the truck factor and recent bursts get cards of their own. Each card says what to do today and offers **Open file**, **Show in XR** and **Ask agent**. Works with whatever analyses exist and names the missing ones; follows the light or dark theme. Agents get the same list from `get_project_briefing`. Details: `docs/briefing/README.md`.
+  - In Spanish when VS Code is in Spanish: titles, reasons, advice, the headline and its trend, the buttons and the messages; file paths and identifiers stay as they are. The Briefing tour's cards, controls and narration follow the scene page's language. Agents get English unless they pass `locale: "es"` to `get_project_briefing`; **Copy for an agent** always copies the English text.
+- **Accented text in the XR scenes (#664).** The scenes' 3D text now uses a bundled Roboto font that covers Latin-1 and Latin Extended-A (á é í ó ú ñ ü ç ¿ ¡ « » — … and the rest), so author names in the Knowledge layer and the Spanish Briefing tour cards keep their accents. The font ships inside the extension, so scene text no longer downloads A-Frame's font from its CDN and renders offline. Characters outside the font fall back to their base letter or "?".
+- **Risk lens in the editor (#637).** While an XR analysis of a folder is open, line 1 of each of its files shows its Code-XR risk as a CodeLens, e.g. `High risk · Storm: 41% bug-fix · in a dependency cycle · why?`: the same briefing agents get from `get_file_risk`.
+  - Click it for the reasons, the precautions before editing, **Show in XR** (the open scene switches to the Code Forecast with the file focused) and **Ask agent about this risk** (a prompt with the briefing, drafted and copied, never sent).
+    - *Reveal in XR Scene* also takes `{ mode: 'dependency-graph' }` (the scene opens the dependency graph and marks the file's node once it is drawn) and `{ mode: 'evolution' }` (the scene opens the project evolution), for the project briefing's cycle items and history events (#646).
+  - It refreshes when the analysis changes or the forecast appears, without polling or running Git. Turn it off with `codeXR.editor.riskLens.enabled`. Details: `docs/editor/risk-lens.md`.
+- **Code-XR context for AI agents over MCP (#632).** Copilot agent mode (and any MCP-aware chat in VS Code 1.101+) sees a read-only **Code-XR** MCP server with the project's measurements and predictions.
+  - `get_file_risk`: one call before editing a file returns a HIGH/MEDIUM/LOW briefing that joins the Code Forecast, architecture smells, metrics and unusual history events into "be careful because" reasons and concrete precautions.
+  - `get_forecast` (with the back-test quality and how far to trust it), `get_architecture_smells`, `get_evolution_anomalies`, plus metrics, hot spots, dependencies and evolution.
+  - The server follows the analysis you open, refresh or close without restarting the chat. It only reads the analysis folder: no network listener, no Git, no writes. Older VS Code versions simply do not offer it. Details: `docs/agents/code-xr-mcp.md`.
 - **Drill-down: analyse any file or folder from inside the XR scene.** Pick a building or a district on the table, press **Analyze file** or **Analyze folder**, and the table switches to that analysis in place, on the same server, without reloading the scene.
   - Breadcrumb bar on the table's front edge: Back, Forward, Home and `project > folder > ... > current`. Any crumb jumps back up.
   - Fast jumps: each file's result is kept by content hash, as in the live re-analysis. A jump only sends to the analyzer the files with no result yet or that changed since; the files of the project analysis are never analysed again.
@@ -119,6 +145,15 @@
   - One room connection per page (pages used to open about fifteen).
   - Project evolution: people seeking at the same time end on the same frame. A chart mapping change made while you play the movie is applied when you pause.
   - Avatars no longer flicker between two views of the same person and turn the short way round.
+- **Smoother XR scenes, especially Agent Flow.**
+  - The render budget follows the headset's own frame loop, so it keeps adapting inside VR (Meta Browser stops the page's frame loop there).
+  - XR scenes render both eyes in one pass (multiview) where the headset supports it.
+  - Agent Flow compiles its shaders when a session opens, instead of stalling mid-replay the first time an effect appears.
+  - Agent Flow draws the controller panel and timeline texts in one call (79 text meshes to 6), creates about half the garbage per frame and no longer draws transparent double-sided parts twice.
+  - `npm run bench:xr` measures the scene (draw calls, shader compiles, frame time, garbage) and compares it with an earlier run.
+  - Pointers (mouse, gaze, both lasers) are no longer re-tested against the scene every frame: a still pointer about ten times a second, a moving one every other frame, and a click always lands on what the pointer showed. Instanced objects (Agent Flow's buildings and floors) skip the instances a ray cannot reach.
+  - The label placer (Agent Flow's floating cards and plates) only ray-tests what can actually hide a label, the largest JavaScript cost of an Agent Flow replay.
+  - `npm run bench:xr` also reports the CPU time of a whole frame and the pointer raycasting per frame.
 
 #### Removed
 

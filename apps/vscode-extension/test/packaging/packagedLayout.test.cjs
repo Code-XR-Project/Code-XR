@@ -95,7 +95,10 @@ async function packagedLayout() {
         packageJson.files.includes('dist/**/*'),
         'the allowlist no longer ships dist/: the bundle and the Python backend are not in the VSIX',
     );
-    layout.set(`dist/${webpackConfig.output.filename}`, path.join(projectRoot, 'src', 'extension.ts'));
+    // One bundle per webpack entry (`[name].js`): the extension and the Code-XR MCP server (#632).
+    for (const [name, entry] of Object.entries(webpackConfig.entry)) {
+        layout.set(`dist/${webpackConfig.output.filename.replace('[name]', name)}`, path.join(projectRoot, entry));
+    }
 
     for (const pattern of copyPatterns()) {
         const context = pattern.context || projectRoot;

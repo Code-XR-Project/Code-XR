@@ -403,6 +403,23 @@
         "title": "Code-XR: Prompt Library"
       },
       {
+        "command": "codeXR.agents.askAboutFileRisk",
+        "title": "Code-XR: Ask Agent About This File's Risk"
+      },
+      {
+        "command": "codeXR.agents.showProjectBriefing",
+        "title": "Code-XR: Project Briefing"
+      },
+      {
+        "command": "codeXR.editor.riskLens.show",
+        "title": "Code-XR: Show the Risk of This File"
+      },
+      {
+        "command": "codeXR.editor.riskLens.showInXR",
+        "title": "Code-XR: Show This File in the XR Code Forecast",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
         "command": "codeXR.analysis.analyzeProjectXRDeep",
         "title": "Code-XR: Analyze Project (XR Deep)",
         "icon": "$(layers-dot)",
@@ -547,6 +564,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "After an analysis, show each function's complexity, lines of code and parameters above it (CodeLens), and mark the functions the scene draws as high or critical complexity beside the code."
+        },
+        "codeXR.editor.riskLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "While an XR analysis of a folder is open, show the risk of each of its files on line 1 (CodeLens): the Code Forecast weather and probability, dependency cycles and hubs, unusual history. It is the briefing AI agents get from the Code-XR MCP tool `get_file_risk`; click it for the reasons, the precautions, *Show in XR* and *Ask agent*. Also hidden while `#codeXR.problems.metrics.showInEditor#` is off."
         }
       }
     },
@@ -742,8 +764,7 @@
           "command": "codeXR.activeServers.removeParticipant",
           "when": "view == codexrTree && viewItem == activeServerParticipantGuest && !codeXR.pythonEnv.uiLocked",
           "group": "activeServerParticipant@1"
-        }
-     ,
+        },
         {
           "command": "codeXR.claudeSessions.continueOnClaudeAi",
           "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
@@ -868,6 +889,12 @@
         "id": "codeXR.analysis.contextMenu",
         "label": "Code-XR: Analysis"
       }
+    ],
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "codeXR.mcpServers",
+        "label": "Code-XR"
+      }
     ]
   },
   "scripts": {
@@ -883,6 +910,7 @@
     "test": "npm run test:basic",
     "test:basic": "npm run typecheck && npm run lint && npm run compile-tests && npm run test:unit",
     "test:unit": "node test/runners/run-node-tests.cjs",
+    "forecast:eval": "npm run compile-tests && node test/runners/run-forecast-eval.cjs",
     "test:python": "node ../../backend/scripts/run-python-tests.cjs",
     "test:all": "npm run test:basic && npm run test:python",
     "package:vsix": "npm run package && node scripts/package-vsix.mjs",
@@ -896,12 +924,14 @@
     "test:project-evolution-harness": "node test/runners/run-project-evolution-harness.cjs",
     "test:xr-panel-placement-harness": "node test/runners/run-xr-panel-placement-harness.cjs",
     "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:xr-panel-placement-harness",
+    "bench:xr": "node test/runners/run-xr-perf-benchmark.cjs",
     "report:manual-metrics": "node ../../backend/scripts/run-analysis-tests.cjs --report-only",
     "guardrails:measure": "node test/tooling/measureGuardrails.cjs",
     "guardrails:update": "node test/tooling/measureGuardrails.cjs --write",
     "python:requirements": "npm run compile-tests && node test/tooling/pythonRequirements.cjs --write"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@types/node": "20.x",
     "@types/vscode": "^1.98.0",
     "@types/ws": "^8.18.1",

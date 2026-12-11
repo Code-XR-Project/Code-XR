@@ -243,6 +243,7 @@
         }, this);
       },
       showTransientSelection: function (selection) {
+        if (selection.type === 'node') { this.smellOverlay?.hoverNode(selection.id); }
         if (this.isPinned(selection)) { return; }
         this.hoveredSelection = selection;
         this.relayoutLegends();
@@ -250,6 +251,7 @@
       hideTransientSelection: function (selection) {
         if (this.hoveredSelection?.type !== selection.type
             || this.hoveredSelection?.id !== selection.id) { return; }
+        this.smellOverlay?.hoverNode(null);
         this.hoveredSelection = null;
         this.relayoutLegends();
       },
@@ -408,7 +410,15 @@
           layoutGeneration: Number(this.layoutGeneration || 0),
           detailOverride: this.visualBudget?.override || 'auto',
           densityProfile: this.visualBudget?.profile || 'unknown',
-          effectiveProfile: this.visualBudget?.effectiveProfile || 'unknown'
+          effectiveProfile: this.visualBudget?.effectiveProfile || 'unknown',
+          smells: {
+            enabled: smellState.enabled,
+            focusId: smellState.focusId,
+            cycleEdges: Number(this.smellOverlay?.model?.cycleEdges?.length || 0),
+            sdpEdges: Number(this.smellOverlay?.model?.sdpEdges?.length || 0),
+            rings: Number(this.smellOverlay?.model?.rings?.length || 0),
+            pulseClock: Number(this.smellOverlay?.clock || 0)
+          }
         };
       }
     });

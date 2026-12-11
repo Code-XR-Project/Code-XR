@@ -147,8 +147,12 @@ browser console (F12) usually names the cause.
 - `apps/vscode-extension/test/analysis/agentFlowRuntime.test.cjs`: the browser
   runtime (playback, timeline, overlays) against a scripted session.
 - `apps/ide/test/agentFlowFeed.test.ts`: the IDE feed and Watch in XR.
+- `apps/vscode-extension/test/analysis/agentFlowDirector.test.cjs`: the
+  Director camera's shot planner (step -> shot, hold, hysteresis, interrupts,
+  idle) and its poses.
 - `apps/vscode-extension/test/manual/agent-flow-harness.html`: the scene alone,
-  on the scripted session, for screenshots.
+  on the scripted session, for screenshots. Its runner's `--director` section
+  checks the Director camera in the real scene.
 
 ## Function floors (one floor per function)
 
@@ -289,3 +293,58 @@ Design: [mcp-planets.md](mcp-planets.md).
 7. Seek straight onto an MCP step and play into it: same planets, same link.
 8. Reduced motion: no turning planets, no moving waves; the link and the skin still show.
 9. Code-XR IDE: the same with a Claude Code chat that calls an MCP tool ("Watch in XR").
+
+## Director camera (#620)
+
+Design: [director.md](director.md). Desktop only.
+
+1. Open the sample in a desktop browser. The camera does not move on its own (the Director is off by default).
+2. Press `C` (or the `Director (C)` button in the Agent flow controller, which turns green): the camera flies to a wide shot of the whole city and a badge at the bottom reads `Director · Establishing shot → the whole city`.
+3. Press Play: the camera follows the action with smooth moves: the main UFO while it reads, the hangar when sub-agents take off, a close-up of the building being written, the control tower on a run (a failed run cuts in quickly), the planet on an MCP call (MCP sample). The badge names every shot.
+4. Play at 4x: the camera never cuts more often than about every 1-3 s and never jitters between two subjects.
+5. Pause and wait 7 s: it goes back to the wide shot.
+6. Scroll the wheel, drag the scene, or press W: the Director turns off at once, the camera stays where it is, the badge says `Director off · you have the camera (C to resume)`. `C` turns it back on.
+7. Click a controller button with the Director on: it stays on (a click is not a camera move).
+8. Enter VR (or AR) with the Director on: it turns off; `C` does nothing inside the headset.
+9. Reduced motion (OS setting): every new shot is a cut, nothing glides or drifts.
+10. Code-XR IDE: the same in the scene pane with a chat agent ("Watch in XR").
+
+## Code Forecast weather (#633)
+
+Design: [forecast-weather.md](forecast-weather.md).
+
+1. Open a Git project folder (with some history) in Agent Flow and open an agent session. The city appears at once; within seconds (the forecast reads the Git history in the background) clouds appear over some buildings: dark storm clouds with heavy rain, grey rain clouds, pale clouds. The controller line under the current step reads `Forecast: Reading the Git history...` first, then `Forecast: N storms`.
+2. The clouds float between the UFOs and the legend cards: no cloud covers a UFO, a card or a planet.
+3. Play the session. When the agent writes into a storm building, lightning strikes it, the roof flashes, and a yellow-framed card shows over it: the file name, `Risky edit: NN% bug-fix risk, N recent fixes`, then the risks, the fix rank, the storms touched this turn and three reasons. The card goes away on the next step.
+4. The controller line says `This turn touched N storm files (M written)` and turns amber once the turn wrote into one; a new turn starts again from zero.
+5. Seek straight onto a risky edit, and step into it from the step before: same card, same line.
+6. Toggle **Forecast** off: weather, card and line go ("Forecast hidden"); on again: back.
+7. Turn the Director on (`C`) and play: a risky edit cuts to a close-up of that building quickly, captioned `Risky edit → ... (NN% bug-fix risk)`.
+8. Reduced motion: still clouds and rain; a steady bolt over a risky edit, no flashing.
+9. A folder that is not a Git repository: no weather, the line says `Forecast unavailable: ...`, the Forecast toggle is drawn disabled. Agent Flow works as before.
+10. Shared room: a guest sees the same weather; a guest cannot start a forecast (only the host opens sessions).
+11. Code-XR IDE: the same with a chat agent ("Watch in XR").
+
+## Label placer spread over frames (#675)
+
+The overlap check of the labels (legends, step label, UFO name tags, planet
+plates) now runs at most ~2 ms per frame and finishes over a few frames.
+
+1. Replay a session with the camera close to the city, and orbit while it
+   plays (or turn the Director on with `C`).
+2. Expect labels to step aside from what covers them as before, a few frames
+   later at most; no label is left on top of another once the camera stops.
+3. On a headset, the replay should no longer drop a frame every ~150 ms
+   while labels are on screen.
+
+Automated: `test/analysis/labelPlacementSlicing.test.cjs` (same placement
+sliced or not, restarts, starvation guard) and the `placerMs*` rows of
+`npm run bench:xr`. Numbers: `docs/perf/label-placer-slicing.md`.
+
+## Director camera: way home, clear shot, on-screen controls (#679, #680, #681)
+
+1. Open a session in Agent flow, note where you stand, press **C**. The badge and a control bar appear at the top centre.
+2. Use the bar: Play / Pause, Next, a speed, Heat. The replay follows and the Director keeps the camera (no "you have the camera").
+3. Walk round so the Agent flow panel would stand between you and the city, then press **C** again and let the Director pick shots: the panel disappears while it would block the shot (and cannot be clicked), and comes back when you turn the Director off.
+4. Press **C** (or Exit Director on the bar): the camera flies back to where you were in step 1, at your height.
+5. Turn it on again and take the camera with the wheel or a drag: it stays where you took it. Hold **Q** to come down and **E** to go up (PageDown / PageUp work too); you never go below the floor.

@@ -604,6 +604,93 @@ async function runScenario(browser) {
         const ray = right.components && right.components.raycaster;
         return !!(ray && ray.intersectedEls && ray.intersectedEls.length);
     }, { timeout: 10000 });
+    // --- Raycast budget (#621): the laser still hovers. A-Frame's raycaster
+    // is throttled (a still ray is re-tested ~10 times a second, a moving one
+    // every other frame); hover must still enter and leave promptly. ---
+    await run(`(function () {
+      const target = document.getElementById('ghostTarget');
+      window.__laserHover = [];
+      target.addEventListener('mouseenter', () => window.__laserHover.push('enter'));
+      target.addEventListener('mouseleave', () => window.__laserHover.push('leave'));
+      const right = document.getElementById('rightController');
+      right.object3D.rotation.set(-1.2, 0, 0); // point at the floor, off the target
+    })()`);
+    await page.waitForFunction(() => window.__laserHover.includes('leave'), null, { timeout: 2000 });
+    const leftAt = Date.now();
+    await run(`document.getElementById('rightController').object3D.rotation.set(0.6, 0, 0)`);
+    await page.waitForFunction(() => window.__laserHover.at(-1) === 'enter', null, { timeout: 2000 });
+    const enterMs = Date.now() - leftAt;
+    assert.ok(enterMs < 1000, `laser hover: re-entered the target in ${enterMs} ms`);
+    const budget = await page.evaluate(() => {
+        const gate = document.getElementById('rightController').components.raycaster.codexrRaycastGate;
+        return { installed: !!window.CodeXRRaycastBudget, checks: gate && gate.checks, skips: gate && gate.skips };
+    });
+    assert.ok(budget.installed && budget.checks > 0, `laser hover: the raycast budget gates the laser ${JSON.stringify(budget)}`);
+    // A still laser is re-tested at most ~10 times a second (idleIntervalMs
+    // 100). Measured over the frames that actually ran: a frame closer than
+    // 100 ms to the last test must be skipped, but on a slow software
+    // renderer (CI) every frame can be 100 ms or more apart, and then every
+    // frame is a test and there is nothing to skip (#668). So: the test rate
+    // stays under the cap, and frames that came faster than it were skipped.
+    const stillStart = await page.evaluate(() => {
+      const gate = document.getElementById('rightController').components.raycaster.codexrRaycastGate;
+      return { at: performance.now(), checks: gate.checks, skips: gate.skips };
+    });
+    await page.waitForTimeout(600);
+    const stillEnd = await page.evaluate(() => {
+      const gate = document.getElementById('rightController').components.raycaster.codexrRaycastGate;
+      return { at: performance.now(), checks: gate.checks, skips: gate.skips };
+    });
+    const stillMs = stillEnd.at - stillStart.at;
+    const stillChecks = stillEnd.checks - stillStart.checks;
+    const stillFrames = stillChecks + (stillEnd.skips - stillStart.skips);
+    const cap = Math.floor(stillMs / 100) + 1;
+    const stillStats = JSON.stringify({ ms: Math.round(stillMs), frames: stillFrames, checks: stillChecks, cap });
+    assert.ok(stillFrames > 0, `laser hover: the laser ticked while still ${stillStats}`);
+    assert.ok(stillChecks <= cap, `laser hover: a still laser is tested at most every 100 ms ${stillStats}`);
+    if (stillFrames > cap) {
+        assert.ok(stillEnd.skips > stillStart.skips, `laser hover: a still laser skips frames ${stillStats}`);
+    }
+
+    // The instanced filter returns exactly what three's own raycast returns.
+    const instanced = await page.evaluate(() => {
+        const THREE = window.AFRAME.THREE;
+        const geometry = new THREE.BoxGeometry(1, 1, 1);
+        const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshBasicMaterial(), 400);
+        const m = new THREE.Matrix4();
+        let seed = 7;
+        const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+        for (let i = 0; i < 400; i += 1) {
+            const scale = i % 7 === 0 ? 0 : 0.2 + rand() * 0.6;
+            m.compose(new THREE.Vector3(rand() * 20 - 10, rand() * 4, -rand() * 20),
+                new THREE.Quaternion().setFromEuler(new THREE.Euler(rand(), rand(), 0)), new THREE.Vector3(scale, scale * (1 + rand()), scale));
+            mesh.setMatrixAt(i, m);
+        }
+        const parent = new THREE.Group();
+        parent.position.set(1, 0.5, -2);
+        parent.scale.set(1.5, 0.8, 1.2);
+        parent.add(mesh);
+        parent.updateMatrixWorld(true);
+        const raycaster = new THREE.Raycaster();
+        let compared = 0;
+        let mismatches = 0;
+        let hits = 0;
+        for (let r = 0; r < 300; r += 1) {
+            raycaster.set(new THREE.Vector3(rand() * 4 - 2, 1 + rand() * 2, 4), new THREE.Vector3(rand() * 2 - 1, rand() - 0.6, -1).normalize());
+            const fast = [];
+            mesh.raycast(raycaster, fast);
+            const slow = [];
+            window.CodeXRRaycastBudget.originalInstancedRaycast.call(mesh, raycaster, slow);
+            compared += 1;
+            hits += slow.length;
+            const key = (list) => list.map((h) => h.instanceId + ':' + h.distance.toFixed(6) + ':' + h.faceIndex).join('|');
+            if (key(fast) !== key(slow)) { mismatches += 1; }
+        }
+        return { compared, mismatches, hits };
+    });
+    assert.equal(instanced.mismatches, 0, `instanced raycast filter: same hits as three's (${JSON.stringify(instanced)})`);
+    assert.ok(instanced.hits > 20, `instanced raycast filter: the rays did hit instances (${instanced.hits})`);
+
     await run('CodeXRImmersiveHarness.trigger("left")'); // demote right mid-intersection
     await page.waitForTimeout(600); // sweep runs a macrotask after the queued redraw
     state = await snap();

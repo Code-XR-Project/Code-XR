@@ -294,6 +294,10 @@
       return false;
     }
     state.frameIndex = Math.max(0, Math.min(frames.length - 1, Number(index) || 0));
+    if (state.frameIndex !== state.appliedFrameIndex) {
+      // The previous frame's anomaly highlight never outlives it (#622).
+      clearAnomalyHighlight();
+    }
     var requestedFrameIndex = state.frameIndex;
     state.seekInFlight += 1;
     try {
@@ -339,6 +343,7 @@
       return false;
     }
     render();
+    refreshAnomalyHighlight();
     updateFrameNameplate(frames[requestedFrameIndex]);
     updatePlaybackOverlay(frames[requestedFrameIndex], frames.length, state.playing);
     return isEvolutionViewCurrent(viewGeneration);

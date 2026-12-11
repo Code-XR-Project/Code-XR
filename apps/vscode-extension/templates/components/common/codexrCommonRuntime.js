@@ -728,6 +728,14 @@
     easeMs: 180,
     // Covers below this opacity do not hide text (see-through neighbours, pick shells).
     minOccluderOpacity: 0.35,
+    // A moved label shows at least this share of the viewport area its home showed.
+    minViewShare: 0.5,
+    // Time slicing (#675): a check spends at most this much of one frame,
+    // then resumes on the next tick where it stopped.
+    budgetMs: 2,
+    // A pass dropped this many times in a row by labels coming and going
+    // runs to its end instead (it would otherwise never finish).
+    maxRestarts: 3,
   };
 
   // Offsets in label sizes (dx: widths along the viewer's right, dy: heights up),
@@ -740,6 +748,8 @@
     [1.7, 0], [-1.7, 0], [1.7, 1.2], [-1.7, 1.2], [0, 3.6], [0, 4.8],
   ];
   const LABEL_CANDIDATES_BELOW = [[0, -0.6], [0.6, -0.6], [-0.6, -0.6], [0, -1.2]];
+  // When no spot of the default ring is clear: the same ring again, at these multiples.
+  const LABEL_WIDER_STEPS = [2, 3.2];
 
   function vsub(a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
   function vdot(a, b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -770,8 +780,8 @@
    * whose origin sits at `origin` with `pivot` ({x, y} in 0..1 of its size,
    * 0.5/0.5 = centre, 0.5/0 = bottom middle), facing the eye by yaw.
    */
-  function labelWorldRect(eye, origin, width, height, pivot) {
-    const right = labelFacingRight(eye, origin);
+  function labelWorldRect(eye, origin, width, height, pivot, fixedRight) {
+    const right = fixedRight || labelFacingRight(eye, origin);
     const px = pivot && Number.isFinite(pivot.x) ? pivot.x : 0.5;
     const py = pivot && Number.isFinite(pivot.y) ? pivot.y : 0.5;
     const cx = (0.5 - px) * width;
@@ -783,27 +793,140 @@
     return { center: center, right: right, at: at };
   }
 
-  /** Projected bounds (tan units, depth-divided) of a world rect, or null when behind the viewer. */
+  /**
+   * Projected bounds (tan units, depth-divided) of a world rect, or null when
+   * it is wholly behind the viewer. A rect that crosses the viewer's near
+   * plane (a card beside the camera after a close fly-to) is clipped there
+   * first and keeps the bounds of its part in front, which is what shows.
+   */
   function labelScreenRect(eye, frame, rect) {
-    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
-    const corners = [rect.at(-1, -1), rect.at(1, -1), rect.at(1, 1), rect.at(-1, 1)];
+    const near = LABEL_PLACEMENT.near;
+    const corners = [rect.at(-1, -1), rect.at(1, -1), rect.at(1, 1), rect.at(-1, 1)].map(function (corner) {
+      const d = vsub(corner, eye);
+      return { x: vdot(d, frame.right), y: vdot(d, frame.up), z: vdot(d, frame.forward) };
+    });
+    const front = [];
     for (let i = 0; i < corners.length; i += 1) {
-      const d = vsub(corners[i], eye);
-      const depth = vdot(d, frame.forward);
-      if (depth < LABEL_PLACEMENT.near) {
-        return null;
+      const a = corners[i];
+      const b = corners[(i + 1) % corners.length];
+      if (a.z >= near) {
+        front.push(a);
       }
-      const x = vdot(d, frame.right) / depth;
-      const y = vdot(d, frame.up) / depth;
+      if ((a.z >= near) !== (b.z >= near)) {
+        const t = (near - a.z) / (b.z - a.z);
+        front.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: near });
+      }
+    }
+    if (!front.length) {
+      return null;
+    }
+    let minX = Infinity; let maxX = -Infinity; let minY = Infinity; let maxY = -Infinity;
+    const poly = front.map(function (p) {
+      const x = p.x / p.z;
+      const y = p.y / p.z;
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-    }
-    return { minX: minX, maxX: maxX, minY: minY, maxY: maxY, depth: vdot(vsub(rect.center, eye), frame.forward) };
+      return { x: x, y: y };
+    });
+    return {
+      minX: minX, maxX: maxX, minY: minY, maxY: maxY, poly: poly,
+      depth: vdot(vsub(rect.center, eye), frame.forward), clipped: corners.some(function (p) { return p.z < near; }),
+    };
   }
 
-  function screenRectsOverlap(a, b, margin) {
+  /** How much of the viewport (tan units squared) a screen rect shows; Infinity without a viewport. */
+  function viewShare(rect, view) {
+    if (!view || !rect) {
+      return rect ? Infinity : 0;
+    }
+    const inX = Math.min(rect.maxX, view.x) - Math.max(rect.minX, -view.x);
+    const inY = Math.min(rect.maxY, view.y) - Math.max(rect.minY, -view.y);
+    return inX > 0 && inY > 0 ? inX * inY : 0;
+  }
+
+  /**
+   * True when two screen rects overlap. With `view` ({x, y}: the half-extents
+   * of the viewport in tan units) only the part of each rect inside the
+   * viewport counts: two labels that meet off screen do not cover each other.
+   */
+  function screenRectsOverlap(a, b, margin, view) {
     const pad = Number.isFinite(margin) ? margin : LABEL_PLACEMENT.margin;
-    return a.minX < b.maxX + pad && b.minX < a.maxX + pad && a.minY < b.maxY + pad && b.minY < a.maxY + pad;
+    if (view) {
+      const cut = function (r) {
+        return { minX: Math.max(r.minX, -view.x), maxX: Math.min(r.maxX, view.x), minY: Math.max(r.minY, -view.y), maxY: Math.min(r.maxY, view.y), poly: r.poly };
+      };
+      a = cut(a);
+      b = cut(b);
+      if (a.minX >= a.maxX || a.minY >= a.maxY || b.minX >= b.maxX || b.minY >= b.maxY) {
+        return false;
+      }
+    }
+    if (!(a.minX < b.maxX + pad && b.minX < a.maxX + pad && a.minY < b.maxY + pad && b.minY < a.maxY + pad)) {
+      return false;
+    }
+    // The bounds meet. A plane seen at an angle is a slanted quadrilateral
+    // whose bounds are much larger than itself: when both shapes are known,
+    // they clash only if the shapes (one grown by the margin, both cut to the
+    // viewport) really intersect.
+    if (a.poly && b.poly && a.poly.length >= 3 && b.poly.length >= 3) {
+      let first = a.poly;
+      let second = growPolygon(b.poly, pad);
+      if (view) {
+        const box = [{ x: -view.x, y: -view.y }, { x: view.x, y: -view.y }, { x: view.x, y: view.y }, { x: -view.x, y: view.y }];
+        first = clipConvexPolygon(first, box);
+        second = clipConvexPolygon(second, box);
+      }
+      return first.length >= 3 && second.length >= 3 && clipConvexPolygon(first, second).length >= 3;
+    }
+    return true;
+  }
+
+  /** Signed area of a polygon (counter-clockwise positive). */
+  function polygonSignedArea(poly) {
+    let sum = 0;
+    for (let i = 0; i < poly.length; i += 1) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      sum += p.x * q.y - q.x * p.y;
+    }
+    return sum / 2;
+  }
+
+  /** A convex polygon moved out from its centroid by `pad` on each axis. */
+  function growPolygon(poly, pad) {
+    let cx = 0; let cy = 0;
+    poly.forEach(function (p) { cx += p.x; cy += p.y; });
+    cx /= poly.length; cy /= poly.length;
+    return poly.map(function (p) {
+      return { x: p.x + Math.sign(p.x - cx) * pad, y: p.y + Math.sign(p.y - cy) * pad };
+    });
+  }
+
+  /** `subject` clipped to the convex polygon `clip` (Sutherland-Hodgman); degenerate results are short. */
+  function clipConvexPolygon(subject, clip) {
+    const sign = polygonSignedArea(clip) < 0 ? -1 : 1;
+    let out = subject;
+    for (let i = 0; i < clip.length && out.length; i += 1) {
+      const a = clip[i];
+      const b = clip[(i + 1) % clip.length];
+      const side = function (p) { return sign * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)); };
+      const input = out;
+      out = [];
+      for (let j = 0; j < input.length; j += 1) {
+        const p = input[j];
+        const q = input[(j + 1) % input.length];
+        const sp = side(p);
+        const sq = side(q);
+        if (sq > 0) {
+          if (sp <= 0) { out.push({ x: p.x + (q.x - p.x) * sp / (sp - sq), y: p.y + (q.y - p.y) * sp / (sp - sq) }); }
+          out.push(q);
+        } else if (sp > 0) {
+          out.push({ x: p.x + (q.x - p.x) * sp / (sp - sq), y: p.y + (q.y - p.y) * sp / (sp - sq) });
+        }
+      }
+    }
+    // Strictly inside only: two shapes that merely touch do not clash.
+    return out.length >= 3 && Math.abs(polygonSignedArea(out)) > 1e-9 ? out : [];
   }
 
   /** Where the rays go: the centre, the four (inset) corners and the two side middles. */
@@ -830,7 +953,11 @@
    * items: { id, home {x,y,z} (world, at the label's pivot), width, height
    *   (world), pivot, priority (lower places first and keeps its home),
    *   current {dx, dy} (the spot it holds now), candidates, allowBelow, gap }
-   * context: { eye, forward, isBlocked(eye, point) -> bool, maxRays }
+   * context: { eye, forward, isBlocked(eye, point) -> bool, maxRays, view ({x, y}
+   *   half-extents of the viewport in tan units; overlaps off screen do not count) }
+   * An item may give `right` (a flat world unit vector) when it does not turn
+   * to the viewer. With the default candidates, a label no ring spot clears
+   * tries the ring again at LABEL_WIDER_STEPS (close range, #651).
    * Items are solved in priority order; each placed one reserves its screen
    * rectangle. An item keeps home when home is clear, else keeps its current
    * spot when that is clear (no jitter), else takes the first clear candidate,
@@ -838,6 +965,24 @@
    * (a covered spot is settled by one); `unknown` means the ray budget ran out.
    */
   function solveLabelPlacements(items, context) {
+    const solve = createLabelSolve(items, context);
+    solve.step(null);
+    return solve.results;
+  }
+
+  /**
+   * createLabelSolve(items, context) -> { step(shouldStop) -> done, done, results }
+   * The same solve as solveLabelPlacements, cut into small units of work so a
+   * scene can spread it over several frames (#675): one unit is one ray, or
+   * the start of a spot (its screen rect against the labels placed), since a
+   * single ray against an instanced city can cost a millisecond.
+   * step() runs units until `shouldStop()` returns true (asked after every
+   * unit, so each call makes progress) or the solve ends; the next step()
+   * resumes where the last one stopped. Units run in exactly the order the
+   * one-shot solve runs them, so with the same inputs the final placement is
+   * identical, however the work is sliced. `results` is complete once `done`.
+   */
+  function createLabelSolve(items, context) {
     const eye = context.eye;
     const frame = labelViewFrame(context.forward);
     const isBlocked = typeof context.isBlocked === 'function' ? context.isBlocked : function () { return false; };
@@ -845,78 +990,189 @@
     const placed = [];
     const results = [];
     const order = items.slice().sort(function (a, b) { return (a.priority || 0) - (b.priority || 0); });
-    order.forEach(function (item) {
+    let index = 0;
+    let work = null;
+
+    /** The work of one item: next() runs one unit and returns true once the item is placed. */
+    function begin(item) {
       const gap = Number.isFinite(item.gap) ? item.gap : 0.02;
       const stepX = item.width + gap;
       const stepY = item.height + gap;
-      const right = labelFacingRight(eye, item.home);
+      // A label that does not turn to the viewer (a wall-fixed banner) states its own right axis.
+      const fixedRight = item.right && Number.isFinite(item.right.x) ? item.right : null;
+      const right = fixedRight || labelFacingRight(eye, item.home);
       function originFor(dx, dy) {
         return { x: item.home.x + right.x * dx * stepX, y: item.home.y + dy * stepY, z: item.home.z + right.z * dx * stepX };
       }
+      /**
+       * Starts measuring a spot: its screen rect and the labels it overlaps
+       * now; its rays then go one per unit (sampleRay). A spot that already
+       * overlaps a label is rejected: no rays spent on it.
+       */
       function evaluate(dx, dy) {
         const origin = originFor(dx, dy);
-        const rect = labelWorldRect(eye, origin, item.width, item.height, item.pivot);
+        const rect = labelWorldRect(eye, origin, item.width, item.height, item.pivot, fixedRight);
         const screen = labelScreenRect(eye, frame, rect);
         if (!screen) {
-          return { dx: dx, dy: dy, origin: origin, screen: null, blocked: 0, overlaps: 0, offscreen: true };
+          return { dx: dx, dy: dy, origin: origin, screen: null, blocked: 0, overlaps: 0, offscreen: true, samples: null };
         }
         let overlaps = 0;
         for (let i = 0; i < placed.length; i += 1) {
-          if (screenRectsOverlap(screen, placed[i])) {
+          if (screenRectsOverlap(screen, placed[i], undefined, context.view)) {
             overlaps += 1;
           }
         }
-        let blocked = 0;
-        let unknown = false;
-        // A spot that already overlaps a label is rejected: no rays spent on it.
-        // The centre goes first and the first covered sample settles it, so a
-        // blocked candidate costs one or two rays.
-        if (!overlaps) {
-          const samples = labelSamplePoints(rect);
-          for (let i = 0; i < samples.length && !blocked; i += 1) {
-            if (raysLeft <= 0) {
-              unknown = true;
-              break;
-            }
-            raysLeft -= 1;
-            if (isBlocked(eye, samples[i])) {
-              blocked += 1;
-            }
-          }
+        return {
+          dx: dx, dy: dy, origin: origin, screen: screen, blocked: 0, overlaps: overlaps, offscreen: false, unknown: false,
+          seen: viewShare(screen, context.view), samples: overlaps ? null : labelSamplePoints(rect), sample: 0,
+        };
+      }
+      /**
+       * One ray of a spot (one unit of work); true once the spot is settled.
+       * The centre goes first and the first covered sample settles it, so a
+       * blocked candidate costs one or two rays.
+       */
+      function sampleRay(entry) {
+        if (!entry.samples || entry.blocked || entry.unknown || entry.sample >= entry.samples.length) {
+          return true;
         }
-        return { dx: dx, dy: dy, origin: origin, screen: screen, blocked: blocked, overlaps: overlaps, offscreen: false, unknown: unknown };
+        if (raysLeft <= 0) {
+          entry.unknown = true;
+          return true;
+        }
+        raysLeft -= 1;
+        if (isBlocked(eye, entry.samples[entry.sample])) {
+          entry.blocked += 1;
+        }
+        entry.sample += 1;
+        return !!entry.blocked || entry.sample >= entry.samples.length;
       }
       function clear(entry) { return !entry.offscreen && !entry.unknown && !entry.blocked && !entry.overlaps; }
-      const home = evaluate(0, 0);
-      let chosen = home;
-      if (!clear(home) && !home.offscreen) {
-        const current = item.current;
-        const holding = current && (current.dx || current.dy);
-        const held = holding ? evaluate(current.dx, current.dy) : null;
-        let found = held && clear(held) ? held : null;
-        const list = labelCandidateList(item);
-        for (let i = 0; !found && i < list.length && raysLeft > 0; i += 1) {
-          if (!list[i][0] && !list[i][1]) {
-            continue;
+      let home = null;
+      let held = null;
+      let found = null;
+      let list = null;
+      // The spot being measured, and what it is: 'home', 'held' or 'candidate'.
+      let pending = null;
+      let kind = 'home';
+      // Close up the ring is too tight: a label a metre from the eye fills
+      // much of the view, and one or two of its own sizes do not take it
+      // clear of a label further away. The default ring is then walked
+      // again at wider steps (#651). 'near' and custom lists stay as asked.
+      // Pass 0 walks the list as is, pass w > 0 at LABEL_WIDER_STEPS[w - 1].
+      let pass = 0;
+      let cursor = 0;
+      let passes = 1;
+      // With the viewport known, a spot that pushes the label out of sight is
+      // no answer: it must show at least half as much of it as home did (minViewShare).
+      const keepsSight = function (entry) { return !context.view || entry === home || entry.seen >= home.seen * LABEL_PLACEMENT.minViewShare; };
+      const usable = function (entry) { return clear(entry) && keepsSight(entry); };
+
+      function finish(chosen) {
+        if (chosen.screen) {
+          placed.push(chosen.screen);
+        }
+        results.push({
+          id: item.id, dx: chosen.dx, dy: chosen.dy,
+          x: chosen.origin.x, y: chosen.origin.y, z: chosen.origin.z,
+          clear: clear(chosen), blocked: chosen.blocked, overlaps: chosen.overlaps, unknown: !!chosen.unknown,
+        });
+        return true;
+      }
+
+      function walkCandidates() {
+        list = labelCandidateList(item);
+        passes = item.candidates ? 1 : 1 + LABEL_WIDER_STEPS.length;
+        return settleIfDone();
+      }
+
+      /** Found a spot, walked every one, or out of rays: the item is placed. */
+      function settleIfDone() {
+        if (found || pass >= passes || raysLeft <= 0) {
+          // Nowhere better (or no rays left to know): stay where it is, unless
+          // that spot has gone out of sight (the viewer moved), then home.
+          return finish(found || (held && keepsSight(held) ? held : home));
+        }
+        return false;
+      }
+
+      /** A spot is measured: what it means depends on which spot it was. */
+      function measured(entry) {
+        if (kind === 'home') {
+          home = entry;
+          if (clear(home) || home.offscreen) {
+            return finish(home);
           }
-          const entry = evaluate(list[i][0], list[i][1]);
-          if (clear(entry)) {
-            found = entry;
+          const current = item.current;
+          if (current && (current.dx || current.dy)) {
+            kind = 'held';
+            pending = evaluate(current.dx, current.dy);
+            return false;
+          }
+          return walkCandidates();
+        }
+        if (kind === 'held') {
+          held = entry;
+          found = usable(held) ? held : null;
+          return walkCandidates();
+        }
+        if (usable(entry)) {
+          found = entry;
+        }
+        return settleIfDone();
+      }
+
+      return {
+        next: function () {
+          if (!pending && !home) {
+            pending = evaluate(0, 0);
+          }
+          if (pending) {
+            if (!sampleRay(pending)) {
+              return false;
+            }
+            const entry = pending;
+            pending = null;
+            return measured(entry);
+          }
+          // The next candidate spot; the home spot of a list is skipped for free.
+          while (cursor < list.length && !list[cursor][0] && !list[cursor][1]) {
+            cursor += 1;
+          }
+          if (cursor < list.length) {
+            const scale = pass ? LABEL_WIDER_STEPS[pass - 1] : 1;
+            kind = 'candidate';
+            pending = evaluate(list[cursor][0] * scale, list[cursor][1] * scale);
+          }
+          cursor += 1;
+          if (cursor >= list.length) {
+            pass += 1;
+            cursor = 0;
+          }
+          return pending ? false : settleIfDone();
+        },
+      };
+    }
+
+    const solve = {
+      results: results,
+      done: !order.length,
+      step: function (shouldStop) {
+        while (index < order.length) {
+          work = work || begin(order[index]);
+          if (work.next()) {
+            work = null;
+            index += 1;
+          }
+          if (index < order.length && typeof shouldStop === 'function' && shouldStop()) {
+            return false;
           }
         }
-        // Nowhere better (or no rays left to know): stay where it is.
-        chosen = found || held || home;
-      }
-      if (chosen.screen) {
-        placed.push(chosen.screen);
-      }
-      results.push({
-        id: item.id, dx: chosen.dx, dy: chosen.dy,
-        x: chosen.origin.x, y: chosen.origin.y, z: chosen.origin.z,
-        clear: clear(chosen), blocked: chosen.blocked, overlaps: chosen.overlaps, unknown: !!chosen.unknown,
-      });
-    });
-    return results;
+        solve.done = true;
+        return true;
+      },
+    };
+    return solve;
   }
 
   /** True when a hit on `object` should not count as covering a label. */
@@ -941,16 +1197,26 @@
    * createLabelPlacer(options) -> placer
    * options.camera(): the camera (default: the scene's), options.occluders():
    *   the Object3D roots whose meshes can cover a label, options.intervalMs,
-   *   options.maxRays (per check, default 320), options.easeMs.
+   *   options.maxRays (per check, default 320), options.easeMs, options.budgetMs
+   *   (per frame, default 2; Infinity checks in one go), options.now (the clock, ms).
+   * A check is time-sliced (#675): it runs at most budgetMs per tick and
+   *   resumes on the next one; its result is applied when it ends, the same
+   *   placement a one-go check gives. Labels added or removed mid-check
+   *   restart it; a home, size or refresh() change starts the next one.
    * placer.add(id, { el (an a-entity) or object3D, width, height (in the parent's units), pivot,
    *   priority, allowBelow, candidates ([[dx, dy]...] in label sizes, or 'near'
-   *   to stay beside what it names), gap, onPlace(localPosition) })
+   *   to stay beside what it names), gap, facing ('viewer', the default, for a
+   *   label that turns to the eye; 'fixed' for a plane that keeps its own
+   *   orientation, measured from its world matrix), onPlace(localPosition) })
+   * Each check passes the camera's viewport to the solver, so labels that only
+   *   meet off screen do not move.
    * placer.setHome(id, {x, y, z}) in the label's parent coordinates: the label
    *   is drawn at home plus the offset the engine chose (call it instead of
    *   setting the position yourself); placer.positionOf(id) -> where it is drawn;
    * placer.setSize(id, width, height);
    * placer.remove(id); placer.tick(timeMs, dtMs) every frame (cheap: eases;
    *   a check every intervalMs); placer.refresh() checks on the next tick;
+   * placer.settle() runs a whole check now (harnesses); placer.stats();
    * placer.snapshot() -> [{ id, dx, dy, clear, blocked, overlaps }].
    */
   function createLabelPlacer(options) {
@@ -965,6 +1231,13 @@
     let raycaster = null;
     let hits = [];
     let scratch = null;
+    // Time slicing (#675): the pass in flight, if any, and how many passes in a row were dropped.
+    const budgetMs = Number.isFinite(opts.budgetMs) || opts.budgetMs === Infinity ? opts.budgetMs : LABEL_PLACEMENT.budgetMs;
+    const clock = typeof opts.now === 'function' ? opts.now
+      : (root.performance && typeof root.performance.now === 'function' ? function () { return root.performance.now(); } : Date.now);
+    let pass = null;
+    let restarts = 0;
+    const stats = { passes: 0, restarts: 0, lastSlices: 0 };
 
     function camera() {
       return typeof opts.camera === 'function' ? opts.camera() : doc()?.querySelector?.('a-scene')?.camera;
@@ -975,8 +1248,96 @@
       return (Array.isArray(list) ? list : [list]).filter(Boolean);
     }
 
+    /**
+     * The meshes that can cover a label, gathered once per check: what
+     * ignoredOccluder would discard for every hit (hidden subtrees, the labels
+     * themselves, lines, glows, see-through materials) is never ray-tested.
+     * Visibility and materials do not change while a check runs, so a ray
+     * finds the same blocker it found when every object was tested (#621).
+     */
+    function collectOccluders(roots) {
+      const list = [];
+      function hiddenAbove(node) {
+        for (let up = node.parent; up; up = up.parent) {
+          if (up.visible === false || labelRoots.has(up) || up.userData?.codexrLabelIgnore) {
+            return true;
+          }
+        }
+        return false;
+      }
+      function visit(node) {
+        if (node.visible === false || labelRoots.has(node) || node.userData?.codexrLabelIgnore) {
+          return;
+        }
+        if (typeof node.raycast === 'function' && !ignoredOccluder(node, labelRoots)) {
+          list.push(node);
+        }
+        const children = node.children || [];
+        for (let i = 0; i < children.length; i += 1) {
+          visit(children[i]);
+        }
+      }
+      roots.forEach(function (rootObject) {
+        if (rootObject && !hiddenAbove(rootObject)) {
+          visit(rootObject);
+        }
+      });
+      return list;
+    }
+
+    /**
+     * World bounding sphere of a plain mesh, as Mesh.raycast computes it, or
+     * null when three's own test should run (instanced, skinned, batched or
+     * custom raycast objects).
+     */
+    function meshWorldSphere(object) {
+      if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || object.isBatchedMesh
+        || object.raycast !== T.Mesh?.prototype?.raycast || !object.geometry || !T.Sphere) {
+        return null;
+      }
+      // A sphere three has not computed yet is left to three: computing it
+      // here would touch geometries the renderer never bounds (and log
+      // three's NaN warning for scratch buffers).
+      const geometry = object.geometry;
+      if (!geometry.boundingSphere || !Number.isFinite(geometry.boundingSphere.radius)) {
+        return null;
+      }
+      return new T.Sphere().copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
+    }
+
+    /**
+     * True when the segment from `origin` along the unit `direction` up to
+     * `far` cannot touch the sphere: Mesh.raycast would return at its own
+     * sphere test (it uses the same sphere and a shorter ray).
+     */
+    function sphereOffRay(origin, direction, far, sphere) {
+      const c = sphere.center;
+      const vx = c.x - origin.x;
+      const vy = c.y - origin.y;
+      const vz = c.z - origin.z;
+      const reach = sphere.radius * 1.0001 + 1e-6;
+      const toCentreSq = vx * vx + vy * vy + vz * vz;
+      if (toCentreSq <= reach * reach) {
+        return false;
+      }
+      if (Math.sqrt(toCentreSq) - reach > far) {
+        return true;
+      }
+      const along = vx * direction.x + vy * direction.y + vz * direction.z;
+      return along <= 0 || toCentreSq - along * along > reach * reach;
+    }
+
+    /**
+     * The ray test of one pass. The meshes that can cover a label are
+     * gathered once per pass; their world spheres are refreshed once per
+     * slice (`newSlice()`), so a mesh that moved between two slices of the
+     * same pass is culled where it is now, as Mesh.raycast itself sees it.
+     */
     function blockedBy(roots) {
-      return function (eye, point) {
+      let occluders = null;
+      let spheres = null;
+      let stale = false;
+      const test = function (eye, point) {
         const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (distance < 1e-4) {
@@ -986,9 +1347,28 @@
         raycaster.ray.direction.set(dx / distance, dy / distance, dz / distance);
         raycaster.near = 0;
         raycaster.far = distance - 0.005;
-        for (let r = 0; r < roots.length; r += 1) {
+        if (!occluders) {
+          occluders = collectOccluders(roots);
+          // One sphere per mesh per slice, instead of one per mesh per ray.
+          spheres = occluders.map(meshWorldSphere);
+          stale = false;
+        } else if (stale) {
+          spheres = occluders.map(meshWorldSphere);
+          stale = false;
+        }
+        const origin = raycaster.ray.origin;
+        const direction = raycaster.ray.direction;
+        for (let r = 0; r < occluders.length; r += 1) {
+          const object = occluders[r];
+          // Raycaster.intersectObject's own layer test, kept.
+          if (object.layers && !object.layers.test(raycaster.layers)) {
+            continue;
+          }
+          if (spheres[r] && sphereOffRay(origin, direction, raycaster.far, spheres[r])) {
+            continue;
+          }
           hits.length = 0;
-          raycaster.intersectObject(roots[r], true, hits);
+          object.raycast(raycaster, hits);
           for (let i = 0; i < hits.length; i += 1) {
             if (!ignoredOccluder(hits[i].object, labelRoots)) {
               return true;
@@ -997,6 +1377,8 @@
         }
         return false;
       };
+      test.newSlice = function () { stale = true; };
+      return test;
     }
 
     function parentOf(entry) {
@@ -1035,7 +1417,12 @@
       }
     }
 
-    function check(cam) {
+    /**
+     * Starts a pass (#675): the camera, the viewport and every label's home
+     * and size are read now, once; the solve then runs in slices over the
+     * next ticks against that snapshot. Null when no label is shown.
+     */
+    function beginPass(cam) {
       const parentItems = [];
       cam.updateMatrixWorld?.();
       const eye = cam.getWorldPosition(new T.Vector3());
@@ -1049,28 +1436,98 @@
         const home = parent.localToWorld(new T.Vector3(entry.home.x, entry.home.y, entry.home.z));
         const scale = worldScale(entry);
         const current = entry.placed || { dx: 0, dy: 0 };
+        let right = null;
+        if (entry.facing === 'fixed' && entry.object3D.matrixWorld) {
+          entry.object3D.updateWorldMatrix?.(true, false);
+          const axis = new T.Vector3().setFromMatrixColumn(entry.object3D.matrixWorld, 0);
+          const flat = Math.hypot(axis.x, axis.z);
+          right = flat > 1e-6 ? { x: axis.x / flat, y: 0, z: axis.z / flat } : null;
+        }
         parentItems.push({
-          id: id, home: home, width: entry.width * scale, height: entry.height * scale, pivot: entry.pivot,
+          id: id, home: home, width: entry.width * scale, height: entry.height * scale, pivot: entry.pivot, right: right,
           priority: entry.priority, allowBelow: entry.allowBelow, candidates: entry.candidates,
           gap: (Number.isFinite(entry.gap) ? entry.gap : 0.02) * scale, current: current,
         });
       });
       if (!parentItems.length) {
-        return;
+        return null;
       }
       const roots = occluderRoots();
-      const results = solveLabelPlacements(parentItems, {
-        eye: eye, forward: forward, maxRays: Number.isFinite(opts.maxRays) ? opts.maxRays : 320,
-        isBlocked: roots.length ? blockedBy(roots) : null,
-      });
-      results.forEach(function (result) {
+      // The viewport in tan units: labels that only meet off screen do not clash.
+      const tanY = Number.isFinite(cam.fov) ? Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) : null;
+      const view = tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null;
+      const isBlocked = roots.length ? blockedBy(roots) : null;
+      const homes = new Map();
+      parentItems.forEach(function (item) { homes.set(item.id, item.home); });
+      return {
+        homes: homes, isBlocked: isBlocked, slices: 0,
+        solve: createLabelSolve(parentItems, {
+          eye: eye, forward: forward, view: view, maxRays: Number.isFinite(opts.maxRays) ? opts.maxRays : 320, isBlocked: isBlocked,
+        }),
+      };
+    }
+
+    /**
+     * Applies a finished pass. The offset is taken between the spot and the
+     * home as both were in world space when the pass began, then turned into
+     * the parent's frame as it is now: a label whose parent travelled while
+     * the pass ran (a UFO's name tag) keeps the offset, not the old place.
+     */
+    function finishPass(done) {
+      done.solve.results.forEach(function (result) {
         const entry = entries.get(result.id);
-        const parent = parentOf(entry);
+        const parent = entry && parentOf(entry);
+        if (!parent || !entry.home) {
+          return;
+        }
+        const home = done.homes.get(result.id);
         const local = parent.worldToLocal(new T.Vector3(result.x, result.y, result.z));
+        const localHome = parent.worldToLocal(new T.Vector3(home.x, home.y, home.z));
         entry.placed = { dx: result.dx, dy: result.dy };
         entry.status = result;
-        entry.target = { x: local.x - entry.home.x, y: local.y - entry.home.y, z: local.z - entry.home.z };
+        entry.target = { x: local.x - localHome.x, y: local.y - localHome.y, z: local.z - localHome.z };
       });
+      stats.passes += 1;
+      stats.lastSlices = done.slices;
+    }
+
+    /** Runs the pass for at most `budget` ms (Infinity: to its end); true once it is finished and applied. */
+    function runPass(budget) {
+      const started = clock();
+      pass.slices += 1;
+      pass.isBlocked?.newSlice?.();
+      const finished = pass.solve.step(Number.isFinite(budget) ? function () { return clock() - started >= budget; } : null);
+      if (finished) {
+        const done = pass;
+        pass = null;
+        restarts = 0;
+        finishPass(done);
+      }
+      return finished;
+    }
+
+    /** Labels came or went: the pass in flight is dropped and the next tick starts a fresh one. */
+    function invalidate() {
+      dirty = true;
+      if (pass && restarts < LABEL_PLACEMENT.maxRestarts) {
+        pass = null;
+        restarts += 1;
+        stats.restarts += 1;
+      }
+    }
+
+    /** Begins a pass from the scene's camera; false when there is no camera yet. */
+    function startPass() {
+      const cam = camera();
+      if (!cam?.getWorldPosition) {
+        return false;
+      }
+      raycaster = raycaster || new T.Raycaster();
+      raycaster.camera = cam;
+      scratch = scratch || { scale: new T.Vector3() };
+      dirty = false;
+      pass = beginPass(cam);
+      return true;
     }
 
     function ease(entry, dt) {
@@ -1101,7 +1558,7 @@
         const entry = {
           object3D: object3D, el: el, width: Number(s.width) || 0.1, height: Number(s.height) || 0.05,
           pivot: s.pivot || { x: 0.5, y: 0.5 }, priority: Number(s.priority) || 0, allowBelow: !!s.allowBelow,
-          candidates: s.candidates || null, gap: s.gap, onPlace: s.onPlace || null,
+          candidates: s.candidates || null, gap: s.gap, onPlace: s.onPlace || null, facing: s.facing === 'fixed' ? 'fixed' : 'viewer',
           home: previous?.home || null, offset: previous?.offset || { x: 0, y: 0, z: 0 },
           target: previous?.target || null, placed: previous?.placed || null, status: previous?.status || null,
         };
@@ -1109,7 +1566,7 @@
         if (object3D) {
           labelRoots.add(object3D);
         }
-        dirty = true;
+        invalidate();
         return placer;
       },
       has(id) { return entries.has(id); },
@@ -1118,7 +1575,9 @@
         if (entry?.object3D) {
           labelRoots.delete(entry.object3D);
         }
-        entries.delete(id);
+        if (entries.delete(id)) {
+          invalidate();
+        }
       },
       setHome(id, home) {
         const entry = entries.get(id);
@@ -1146,25 +1605,39 @@
         entry.height = Number(height) || entry.height;
       },
       refresh() { dirty = true; },
+      /**
+       * Runs a whole check now, in one go, from the current state (a pass in
+       * flight is dropped): for harnesses and one-off jumps that must read
+       * the result at once. tick() then eases toward it as usual.
+       */
+      settle() {
+        pass = null;
+        if (T?.Vector3 && entries.size && startPass()) {
+          runPass(Infinity);
+        }
+      },
+      /** Slicing counters: passes finished, passes dropped, slices of the last pass, and whether one is in flight. */
+      stats() { return { passes: stats.passes, restarts: stats.restarts, lastSlices: stats.lastSlices, running: !!pass }; },
       positionOf(id) {
         const applied = entries.get(id)?.applied;
         return applied ? { x: applied.x, y: applied.y, z: applied.z } : null;
       },
       tick(timeMs, dtMs) {
         if (!T?.Vector3 || !entries.size) {
+          pass = null;
           return;
         }
         const now = Number(timeMs) || 0;
-        if (dirty || now - lastCheck >= interval || now < lastCheck) {
-          const cam = camera();
-          if (cam?.getWorldPosition) {
-            raycaster = raycaster || new T.Raycaster();
-            raycaster.camera = cam;
-            scratch = scratch || { scale: new T.Vector3() };
-            check(cam);
+        // A change (dirty) while a pass runs waits for that pass: it starts
+        // the next one as soon as this one ends. Only labels coming or going
+        // drop the pass in flight (invalidate).
+        if (!pass && (dirty || now - lastCheck >= interval || now < lastCheck)) {
+          if (startPass()) {
             lastCheck = now;
-            dirty = false;
           }
+        }
+        if (pass) {
+          runPass(budgetMs);
         }
         const dt = Number.isFinite(dtMs) ? dtMs : 16;
         entries.forEach(function (entry) {
@@ -1181,6 +1654,7 @@
         return out;
       },
       dispose() {
+        pass = null;
         entries.clear();
         labelRoots.clear();
         hits = [];
@@ -1189,9 +1663,781 @@
     return placer;
   }
 
+  // ---- Camera flight (#635, docs/xr/fly-to.md) ----------------------------
+  // One desktop camera mover shared by every "take me there" in Code-XR: the
+  // Agent Flow Director (#620) drives it every frame, and flyCameraTo() uses
+  // it for the one-shot "fly to" of voice "focus on", the architecture-smells
+  // list, the forecast top 10 and the evolution anomaly list. The flight is
+  // an eased arc; the orientation is written into look-controls' pitch/yaw
+  // objects so the viewer's next drag continues from the new view without a
+  // jump. Any input of the viewer's own (a movement key, the wheel, a drag,
+  // or anything else that moved the rig) hands the camera back at once. Never
+  // in an immersive session (the headset owns the head pose there), and a cut
+  // instead of a flight under reduced motion. Nothing allocates per frame.
+
+  const FLIGHT_EPSILON = 1e-4;
+  const FLIGHT_DRAG_PX = 4;
+  const FLIGHT_FOLLOW_MS = 420;
+  const FLIGHT_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
+
+  function flightThree() { return root.AFRAME?.THREE || root.THREE || null; }
+  function flightNow() { return root.performance?.now ? root.performance.now() : Date.now(); }
+
+  /** Smooth start and stop, 0..1 -> 0..1 (cubic in-out). */
+  function cameraFlightEase(t) {
+    const x = Math.max(0, Math.min(1, Number(t) || 0));
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  /** How long a flight of `distance` metres takes (ms): longer for farther, 900..2400. */
+  function cameraFlightMs(distance) {
+    return Math.max(900, Math.min(2400, 700 + Math.max(0, Number(distance) || 0) * 450));
+  }
+
+  function newPose() { return { px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0 }; }
+
+  function copyFlightPose(to, from) {
+    to.px = from.px; to.py = from.py; to.pz = from.pz;
+    to.tx = from.tx; to.ty = from.ty; to.tz = from.tz;
+    return to;
+  }
+
+  /**
+   * Pure framing maths: where a camera should stand to frame an axis-aligned
+   * box, written into `out` ({ px, py, pz, tx, ty, tz }, the same space as
+   * the box). It aims at the box's centre from `elevation` radians above the
+   * horizon, keeping the viewer's current heading (it comes in from the side
+   * the viewer is already on instead of swinging round the target), at the
+   * distance where the box's bounding sphere fills `1 / margin` of the
+   * narrower field of view, clamped to [minDistance, maxDistance].
+   * Options: fov (vertical degrees, 80), aspect (16/9), margin (2),
+   * elevation (0.6), minDistance (1.2), maxDistance (14), minRadius (0.12),
+   * minY (none: lowest camera height).
+   */
+  function frameBoundsPose(bounds, eye, options, out) {
+    const o = options || {};
+    const target = out || newPose();
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    const cz = (bounds.minZ + bounds.maxZ) / 2;
+    const sx = Math.max(0, bounds.maxX - bounds.minX);
+    const sy = Math.max(0, bounds.maxY - bounds.minY);
+    const sz = Math.max(0, bounds.maxZ - bounds.minZ);
+    const radius = Math.max(Number.isFinite(o.minRadius) ? o.minRadius : 0.12, 0.5 * Math.sqrt(sx * sx + sy * sy + sz * sz));
+    const halfV = ((Number(o.fov) > 0 ? Number(o.fov) : 80) * Math.PI) / 360;
+    const aspect = Number(o.aspect) > 0 ? Number(o.aspect) : 16 / 9;
+    const halfH = Math.atan(Math.tan(halfV) * aspect);
+    const half = Math.min(halfV, halfH);
+    const margin = Number(o.margin) > 0 ? Number(o.margin) : 2;
+    const minDistance = Number.isFinite(o.minDistance) ? o.minDistance : 1.2;
+    const maxDistance = Number.isFinite(o.maxDistance) ? o.maxDistance : 14;
+    const distance = Math.max(minDistance, Math.min(maxDistance, (radius * margin) / Math.sin(half)));
+    const elevation = Math.max(0, Math.min(1.4, Number.isFinite(o.elevation) ? o.elevation : 0.6));
+    let hx = eye ? eye.x - cx : 0;
+    let hz = eye ? eye.z - cz : 1;
+    let length = Math.sqrt(hx * hx + hz * hz);
+    if (length < 1e-6) { hx = 0; hz = 1; length = 1; }
+    const flat = Math.cos(elevation) * distance;
+    target.tx = cx; target.ty = cy; target.tz = cz;
+    target.px = cx + (hx / length) * flat;
+    target.py = cy + Math.sin(elevation) * distance;
+    target.pz = cz + (hz / length) * flat;
+    if (Number.isFinite(o.minY) && target.py < o.minY) { target.py = o.minY; }
+    return target;
+  }
+
+  /** A THREE.Box3 (or any { min, max }) as plain bounds, or null when empty. */
+  function boundsFromBox(box) {
+    if (!box?.min || !box?.max || box.isEmpty?.() || !(box.max.x >= box.min.x)) { return null; }
+    return { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y, maxZ: box.max.z };
+  }
+
+  /** World bounds of several Object3Ds (or entities) together, or null. */
+  function worldBoundsOf(objects) {
+    const T = flightThree();
+    if (!T?.Box3) { return null; }
+    const box = new T.Box3();
+    (objects || []).forEach(function (item) {
+      const object = item?.object3D || item;
+      if (object?.isObject3D) {
+        object.updateMatrixWorld?.(true);
+        box.expandByObject(object);
+      }
+    });
+    return boundsFromBox(box);
+  }
+
+  function sceneElement() { return doc()?.querySelector?.('a-scene') || null; }
+
+  function isImmersiveScene(scene) {
+    const el = scene || sceneElement();
+    return el?.is?.('vr-mode') === true || el?.is?.('ar-mode') === true || el?.renderer?.xr?.isPresenting === true;
+  }
+
+  function prefersReducedMotionMedia() {
+    try { return !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch { return false; }
+  }
+
+  /** The camera entity, the entity a mover moves (its rig, or itself) and its look-controls when they drive it. */
+  function cameraRig(scene) {
+    const el = scene || sceneElement();
+    const head = el?.camera?.el || doc()?.querySelector?.('[camera]') || null;
+    if (!head?.object3D) { return null; }
+    const parent = head.parentEl && head.parentEl !== el && head.parentEl.object3D ? head.parentEl : null;
+    const look = head.components?.['look-controls'];
+    const lookOn = !!(look?.pitchObject && look?.yawObject && look.data?.enabled !== false);
+    return { head: head, body: parent || head, look: lookOn ? look : null };
+  }
+
+  /**
+   * A camera mover: current / departure / goal poses (in the space of an
+   * optional Object3D, world space without one), an eased arc flight between
+   * them, a soft follow of a goal that keeps moving, and the bookkeeping that
+   * tells its own writes from the viewer's. Options: ease(t), flightMs(d),
+   * followMs. Allocates its two scratch vectors once.
+   */
+  function createCameraMover(options) {
+    const o = options || {};
+    const ease = typeof o.ease === 'function' ? o.ease : cameraFlightEase;
+    const flightMs = typeof o.flightMs === 'function' ? o.flightMs : cameraFlightMs;
+    const followMs = Number(o.followMs) > 0 ? Number(o.followMs) : FLIGHT_FOLLOW_MS;
+    let vecA = null;
+    let vecB = null;
+    const mover = {
+      cur: newPose(),
+      from: newPose(),
+      goal: newPose(),
+      flight: { t: 1, ms: 0, lift: 0, arc: 0 },
+      // What the mover last wrote, to tell its own moves from the viewer's.
+      written: { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, valid: false },
+      moves: 0
+    };
+
+    function vectors() {
+      const T = flightThree();
+      if (!vecA && T?.Vector3) {
+        vecA = new T.Vector3();
+        vecB = new T.Vector3();
+      }
+      return !!vecA;
+    }
+
+    /** Reads the camera's current world pose into cur (in `space`), so a flight leaves from where the viewer is. */
+    mover.read = function (rig, space) {
+      if (!rig || !vectors()) { return false; }
+      const camera = rig.head.object3D;
+      camera.updateMatrixWorld?.(true);
+      camera.getWorldPosition(vecA);
+      camera.getWorldDirection(vecB);
+      // getWorldDirection is the camera's +z; it looks down -z.
+      vecB.multiplyScalar(-2).add(vecA);
+      if (space) {
+        space.updateMatrixWorld?.(true);
+        space.worldToLocal(vecA);
+        space.worldToLocal(vecB);
+      }
+      const cur = mover.cur;
+      cur.px = vecA.x; cur.py = vecA.y; cur.pz = vecA.z;
+      cur.tx = vecB.x; cur.ty = vecB.y; cur.tz = vecB.z;
+      return true;
+    };
+
+    /** Writes cur onto the rig (position) and the look-controls or the rig (orientation). */
+    mover.apply = function (rig, space) {
+      if (!rig || !vectors()) { return false; }
+      const a = vecA;
+      const b = vecB;
+      const cur = mover.cur;
+      const written = mover.written;
+      a.set(cur.px, cur.py + mover.flight.lift, cur.pz);
+      b.set(cur.tx, cur.ty, cur.tz);
+      if (space) {
+        space.updateMatrixWorld?.(true);
+        space.localToWorld(a);
+        space.localToWorld(b);
+      }
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const yaw = Math.atan2(-dx, -dz);
+      const pitch = Math.max(-1.45, Math.min(1.45, Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+      const body = rig.body.object3D;
+      const head = rig.head.object3D;
+      if (rig.look) {
+        // The rig keeps its own (yaw-only) turn; look-controls carry the rest,
+        // so handing back is seamless: the viewer's next drag starts here.
+        // A rig tilted by hand (rotation="-16 8 0") would tilt the whole
+        // view: only its yaw stays, look-controls carry the pitch.
+        if (rig.body !== rig.head && (body.rotation.x !== 0 || body.rotation.z !== 0)) {
+          body.rotation.x = 0;
+          body.rotation.z = 0;
+        }
+        const lookYaw = yaw - (rig.body === rig.head ? 0 : body.rotation.y);
+        rig.look.pitchObject.rotation.x = pitch;
+        rig.look.yawObject.rotation.y = lookYaw;
+        head.rotation.x = pitch;
+        head.rotation.y = lookYaw;
+        written.pitch = pitch;
+        written.yaw = lookYaw;
+      } else {
+        body.rotation.order = 'YXZ';
+        body.rotation.set(pitch, yaw, 0);
+        if (rig.body !== rig.head) { head.rotation.set(0, 0, 0); }
+        written.pitch = pitch;
+        written.yaw = yaw;
+      }
+      // The camera stands at the eye: the rig sits that far below/behind it.
+      if (rig.body !== rig.head) {
+        body.updateMatrix?.();
+        b.copy(head.position).applyEuler(body.rotation);
+        a.sub(b);
+      }
+      if (body.parent && body.parent !== body.el?.sceneEl?.object3D) { body.parent.worldToLocal(a); }
+      body.position.set(a.x, a.y, a.z);
+      written.x = a.x; written.y = a.y; written.z = a.z;
+      written.valid = true;
+      mover.moves += 1;
+      return true;
+    };
+
+    /** True when something other than this mover moved the camera since its last write. */
+    mover.movedByViewer = function (rig) {
+      const w = mover.written;
+      if (!w.valid || !rig) { return false; }
+      const p = rig.body.object3D.position;
+      if (Math.abs(p.x - w.x) > FLIGHT_EPSILON || Math.abs(p.y - w.y) > FLIGHT_EPSILON || Math.abs(p.z - w.z) > FLIGHT_EPSILON) { return true; }
+      if (rig.look) {
+        return Math.abs(rig.look.pitchObject.rotation.x - w.pitch) > FLIGHT_EPSILON || Math.abs(rig.look.yawObject.rotation.y - w.yaw) > FLIGHT_EPSILON;
+      }
+      const r = rig.body.object3D.rotation;
+      return Math.abs(r.x - w.pitch) > FLIGHT_EPSILON || Math.abs(r.y - w.yaw) > FLIGHT_EPSILON;
+    };
+
+    /**
+     * Starts a flight from cur to goal; `reduced` cuts straight to the goal.
+     * Options: ms (the flight's length, else from the distance), arcMax
+     * (the highest lift of the arc, 0.6).
+     */
+    mover.start = function (reduced, startOptions) {
+      const cur = mover.cur;
+      const goal = mover.goal;
+      const flight = mover.flight;
+      if (reduced) {
+        copyFlightPose(cur, goal);
+        flight.t = 1;
+        flight.lift = 0;
+        return;
+      }
+      copyFlightPose(mover.from, cur);
+      const dx = goal.px - cur.px;
+      const dy = goal.py - cur.py;
+      const dz = goal.pz - cur.pz;
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const arcMax = Number.isFinite(startOptions?.arcMax) ? startOptions.arcMax : 0.6;
+      flight.t = 0;
+      flight.ms = Number(startOptions?.ms) > 0 ? Number(startOptions.ms) : flightMs(distance);
+      flight.arc = Math.min(arcMax, distance * 0.18);
+    };
+
+    /** One frame: along the flight (towards the LIVE goal), then a soft follow. */
+    mover.advance = function (dt) {
+      const flight = mover.flight;
+      const cur = mover.cur;
+      const goal = mover.goal;
+      if (flight.t < 1) {
+        flight.t = Math.min(1, flight.t + dt / flight.ms);
+        const e = ease(flight.t);
+        const from = mover.from;
+        // Towards the LIVE goal: a subject that moves on during the flight is still met.
+        cur.px = from.px + (goal.px - from.px) * e;
+        cur.py = from.py + (goal.py - from.py) * e;
+        cur.pz = from.pz + (goal.pz - from.pz) * e;
+        cur.tx = from.tx + (goal.tx - from.tx) * e;
+        cur.ty = from.ty + (goal.ty - from.ty) * e;
+        cur.tz = from.tz + (goal.tz - from.tz) * e;
+        flight.lift = Math.sin(Math.PI * flight.t) * (flight.arc || 0);
+        return;
+      }
+      flight.lift = 0;
+      const k = 1 - Math.exp(-dt / followMs);
+      cur.px += (goal.px - cur.px) * k;
+      cur.py += (goal.py - cur.py) * k;
+      cur.pz += (goal.pz - cur.pz) * k;
+      cur.tx += (goal.tx - cur.tx) * k;
+      cur.ty += (goal.ty - cur.ty) * k;
+      cur.tz += (goal.tz - cur.tz) * k;
+    };
+
+    /** Forgets the last write: the next movedByViewer() is false until apply() runs again. */
+    mover.invalidate = function () { mover.written.valid = false; };
+
+    return mover;
+  }
+
+  // ---- One-shot "fly to" ---------------------------------------------------
+
+  const fly = {
+    mover: null,
+    active: false,
+    raf: 0,
+    last: 0,
+    rig: null,
+    reason: 'idle',
+    label: '',
+    flights: 0,
+    handBacks: 0,
+    target: { x: 0, y: 0, z: 0 },
+    listening: false,
+    drag: null,
+    onEnd: null
+  };
+
+  function flightEditableTarget(target) {
+    const tag = String(target?.tagName || '').toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable;
+  }
+
+  function onFlightKey(event) {
+    if (!fly.active || event.ctrlKey || event.metaKey || event.altKey || flightEditableTarget(event.target)) { return; }
+    if (FLIGHT_MOVE_KEYS[String(event.key || '').toLowerCase()]) { endCameraFlight('manual'); }
+  }
+  function onFlightWheel() { if (fly.active) { endCameraFlight('manual'); } }
+  function onFlightPointerDown(event) {
+    fly.drag = fly.active ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null;
+  }
+  function onFlightPointerMove(event) {
+    const drag = fly.drag;
+    if (!drag || !fly.active) { return; }
+    if (Math.abs((Number(event.clientX) || 0) - drag.x) + Math.abs((Number(event.clientY) || 0) - drag.y) > FLIGHT_DRAG_PX) {
+      endCameraFlight('manual');
+    }
+  }
+  function onFlightPointerUp() { fly.drag = null; }
+  function onFlightEnterImmersive() { if (fly.active) { endCameraFlight('immersive'); } }
+  // #352: another local view handed this one its camera (collaboration runtime, selfView.js).
+  function onFlightFollowed() { if (fly.active) { endCameraFlight('followed'); } }
+
+  function bindFlightInput(scene) {
+    if (fly.listening || !doc()?.addEventListener || !scene?.addEventListener) { return; }
+    fly.listening = true;
+    doc().addEventListener('keydown', onFlightKey);
+    // On the scene element: the canvas is its child, so its events bubble here.
+    scene.addEventListener('enter-vr', onFlightEnterImmersive);
+    scene.addEventListener('wheel', onFlightWheel, { passive: true });
+    scene.addEventListener('pointerdown', onFlightPointerDown);
+    scene.addEventListener('touchmove', onFlightWheel, { passive: true });
+    root.addEventListener?.('pointermove', onFlightPointerMove);
+    root.addEventListener?.('pointerup', onFlightPointerUp);
+    root.addEventListener?.('codexr-self-view-applied', onFlightFollowed);
+  }
+
+  /** Stops the current flight; `reason` is 'landed', 'manual', 'immersive', 'replaced', 'cancelled' or 'followed'. */
+  function endCameraFlight(reason) {
+    if (!fly.active) { return false; }
+    fly.active = false;
+    if (fly.raf) { root.cancelAnimationFrame?.(fly.raf); }
+    fly.raf = 0;
+    fly.drag = null;
+    fly.reason = reason || 'cancelled';
+    if (fly.reason === 'manual') { fly.handBacks += 1; }
+    // The camera stays where the flight left it; the viewer has it now.
+    fly.mover?.invalidate();
+    const onEnd = fly.onEnd;
+    fly.onEnd = null;
+    if (typeof onEnd === 'function') {
+      try { onEnd(fly.reason); } catch { /* a caller's callback never breaks the camera */ }
+    }
+    return true;
+  }
+
+  function flightFrame(time) {
+    fly.raf = 0;
+    if (!fly.active) { return; }
+    const scene = sceneElement();
+    if (isImmersiveScene(scene)) { endCameraFlight('immersive'); return; }
+    const rig = fly.rig;
+    if (fly.mover.movedByViewer(rig)) { endCameraFlight('manual'); return; }
+    const clock = Number.isFinite(time) ? time : flightNow();
+    const dt = Math.max(0, Math.min(100, clock - (fly.last || clock)));
+    fly.last = clock;
+    fly.mover.advance(dt);
+    fly.mover.apply(rig, null);
+    if (fly.mover.flight.t >= 1) { endCameraFlight('landed'); return; }
+    fly.raf = root.requestAnimationFrame?.(flightFrame) || 0;
+  }
+
+  /**
+   * Flies the desktop camera to frame `bounds` (world-space { minX.. maxZ }).
+   * Returns { flown, reason }: flown false with 'immersive' in a headset
+   * (callers keep their marker there), 'no-camera' / 'no-target' when there
+   * is nothing to move or nothing to frame. Options: the framing options of
+   * frameBoundsPose, reduced (default: the prefers-reduced-motion query),
+   * ms, arcMax, label, onEnd(reason).
+   */
+  function flyCameraTo(bounds, options) {
+    const o = options || {};
+    const scene = sceneElement();
+    const valid = bounds && ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'].every(function (key) { return Number.isFinite(bounds[key]); });
+    if (!valid || !scene) { return { flown: false, reason: 'no-target' }; }
+    if (isImmersiveScene(scene)) { return { flown: false, reason: 'immersive' }; }
+    const rig = cameraRig(scene);
+    fly.mover = fly.mover || createCameraMover();
+    if (!rig || !fly.mover.read(rig, null)) { return { flown: false, reason: 'no-camera' }; }
+    endCameraFlight('replaced');
+    const camera = rig.head.components?.camera;
+    const cur = fly.mover.cur;
+    frameBoundsPose(bounds, { x: cur.px, y: cur.py, z: cur.pz }, Object.assign({
+      fov: camera?.data?.fov,
+      aspect: scene.camera?.aspect,
+      minY: Math.max(0.3, bounds.minY + 0.15)
+    }, o), fly.mover.goal);
+    fly.target.x = (bounds.minX + bounds.maxX) / 2;
+    fly.target.y = (bounds.minY + bounds.maxY) / 2;
+    fly.target.z = (bounds.minZ + bounds.maxZ) / 2;
+    return launchCameraFlight(scene, rig, o);
+  }
+
+  /** Starts the flight already set up in fly.mover (cur read, goal set): shared tail of flyCameraTo / flyCameraToPose. */
+  function launchCameraFlight(scene, rig, o) {
+    fly.label = String(o.label || '');
+    fly.rig = rig;
+    fly.flights += 1;
+    const reduced = typeof o.reduced === 'boolean' ? o.reduced : prefersReducedMotionMedia();
+    fly.mover.start(reduced, { ms: o.ms, arcMax: Number.isFinite(o.arcMax) ? o.arcMax : 0.8 });
+    if (reduced || typeof root.requestAnimationFrame !== 'function') {
+      fly.mover.start(true);
+      fly.mover.apply(rig, null);
+      fly.mover.invalidate();
+      fly.reason = 'cut';
+      if (typeof o.onEnd === 'function') { o.onEnd('cut'); }
+      return { flown: true, reason: 'cut' };
+    }
+    bindFlightInput(scene);
+    fly.active = true;
+    fly.reason = 'flying';
+    fly.onEnd = typeof o.onEnd === 'function' ? o.onEnd : null;
+    fly.last = 0;
+    fly.raf = root.requestAnimationFrame(flightFrame) || 0;
+    return { flown: true, reason: 'flying' };
+  }
+
+  const POSE_KEYS = ['px', 'py', 'pz', 'tx', 'ty', 'tz'];
+
+  /**
+   * The desktop camera's current world pose { px, py, pz (the eye), tx, ty,
+   * tz (a point two metres ahead) }, or null without a camera. Pair it with
+   * flyCameraToPose to come back later (#679: the Director's way home).
+   */
+  function readCameraPose() {
+    const rig = cameraRig(sceneElement());
+    const mover = createCameraMover();
+    if (!rig || !mover.read(rig, null)) { return null; }
+    return copyFlightPose(newPose(), mover.cur);
+  }
+
+  /**
+   * Flies the desktop camera back to a pose from readCameraPose (world
+   * space). Same contract, options and hand-back as flyCameraTo: returns
+   * { flown, reason } ('immersive', 'no-camera', 'no-target', 'flying', 'cut').
+   */
+  function flyCameraToPose(pose, options) {
+    const o = options || {};
+    const scene = sceneElement();
+    const valid = !!pose && POSE_KEYS.every(function (key) { return Number.isFinite(pose[key]); });
+    if (!valid || !scene) { return { flown: false, reason: 'no-target' }; }
+    if (isImmersiveScene(scene)) { return { flown: false, reason: 'immersive' }; }
+    const rig = cameraRig(scene);
+    fly.mover = fly.mover || createCameraMover();
+    if (!rig || !fly.mover.read(rig, null)) { return { flown: false, reason: 'no-camera' }; }
+    endCameraFlight('replaced');
+    copyFlightPose(fly.mover.goal, pose);
+    fly.target.x = pose.tx;
+    fly.target.y = pose.ty;
+    fly.target.z = pose.tz;
+    return launchCameraFlight(scene, rig, Object.assign({ arcMax: 0.3 }, o));
+  }
+
+  // ---- Panels out of the shot (#680) ---------------------------------------
+
+  // The scene's floating UI: the controller panel and its toggle, the
+  // virtual screens' wall controls, the drill-down bar, and anything a
+  // runtime marks with data-codexr-ui-panel.
+  const UI_PANEL_SELECTOR = '.codexr-mapping-ui-panel, #codexrMappingUiToggle, #codexrWallControls, #codexrDrillDownBar, [data-codexr-ui-panel]';
+  // A layer neither the camera nor any raycaster looks at: a ducked panel is
+  // neither drawn nor clickable (A-Frame's raycaster ignores `visible`).
+  const DUCKED_LAYER = 31;
+
+  /**
+   * Keeps the scene's floating panels out of a camera shot (the Agent Flow
+   * Director). update(eye, target, forward) takes world Vector3s: the
+   * camera's eye, the shot's subject and where the camera looks; every panel
+   * whose world box the eye-to-subject segment or the view's centre line
+   * crosses before the subject (or that holds the eye) is ducked and stays
+   * ducked until restore(), so a follow shot never makes a panel blink.
+   * Allocates its scratch objects once.
+   */
+  function createPanelDucker(options) {
+    const o = options || {};
+    const selector = String(o.selector || UI_PANEL_SELECTOR);
+    const ducked = [];
+    let box = null;
+    let ray = null;
+    let hit = null;
+    let dir = null;
+
+    function scratch() {
+      const T = flightThree();
+      if (!box && T?.Box3 && T?.Ray && T?.Vector3) {
+        box = new T.Box3();
+        ray = new T.Ray();
+        hit = new T.Vector3();
+        dir = new T.Vector3();
+      }
+      return !!box;
+    }
+
+    function isDucked(el) {
+      for (let i = 0; i < ducked.length; i += 1) { if (ducked[i].el === el) { return true; } }
+      return false;
+    }
+
+    function duck(el) {
+      const masks = [];
+      el.object3D.traverse(function (node) { masks.push([node, node.layers.mask]); node.layers.set(DUCKED_LAYER); });
+      ducked.push({ el: el, masks: masks });
+      el.object3D.visible = false;
+    }
+
+    /** True when the ray from the eye along `direction` meets the box before `limit` metres. */
+    function blocks(eye, direction, limit) {
+      ray.origin.copy(eye);
+      ray.direction.copy(direction);
+      return !!ray.intersectBox(box, hit) && hit.distanceTo(eye) < limit;
+    }
+
+    return {
+      update: function (eye, target, forward) {
+        const scene = sceneElement();
+        if (!scene || !eye || !target || !scratch()) { return 0; }
+        const candidates = doc()?.querySelectorAll?.(selector) || [];
+        const distance = eye.distanceTo(target);
+        if (!(distance > 0.05)) { return ducked.length; }
+        dir.copy(target).sub(eye).normalize();
+        for (let i = 0; i < candidates.length; i += 1) {
+          const el = candidates[i];
+          const object = el?.object3D;
+          if (!object || !object.visible || isDucked(el)) { continue; }
+          // A panel inside another candidate is handled with its parent.
+          if (el.parentEl && el.parentEl.closest?.(selector)) { continue; }
+          object.updateMatrixWorld?.(true);
+          box.setFromObject(object);
+          if (box.isEmpty()) { continue; }
+          const inside = box.containsPoint(eye);
+          const onLine = blocks(eye, dir, distance);
+          const onCentre = forward ? blocks(eye, forward, distance) : false;
+          if (inside || onLine || onCentre) { duck(el); }
+        }
+        return ducked.length;
+      },
+      restore: function () {
+        while (ducked.length) {
+          const entry = ducked.pop();
+          entry.masks.forEach(function (pair) { pair[0].layers.mask = pair[1]; });
+          // Whatever its runtime decided meanwhile (its `visible` attribute) wins.
+          if (entry.el.object3D) {
+            const declared = typeof entry.el.getDOMAttribute === 'function' ? entry.el.getDOMAttribute('visible') : undefined;
+            entry.el.object3D.visible = declared !== false && declared !== 'false';
+          }
+        }
+      },
+      count: function () { return ducked.length; },
+      ids: function () { return ducked.map(function (entry) { return entry.el.id || entry.el.className || entry.el.tagName; }); }
+    };
+  }
+
+  /** Flies to the world bounds of these entities / Object3Ds together (see flyCameraTo). */
+  function flyCameraToObjects(objects, options) {
+    return flyCameraTo(worldBoundsOf(objects), options);
+  }
+
+  function getCameraFlightState() {
+    const mover = fly.mover;
+    return {
+      active: fly.active,
+      reason: fly.reason,
+      label: fly.label,
+      flights: fly.flights,
+      handBacks: fly.handBacks,
+      moves: mover ? mover.moves : 0,
+      t: mover ? mover.flight.t : 1,
+      target: Object.assign({}, fly.target),
+      goal: mover ? Object.assign({}, mover.goal) : null,
+      cur: mover ? Object.assign({}, mover.cur) : null
+    };
+  }
+
+  // ── Health strip (#654) ─────────────────────────────────────────────────
+  // The forecast's health timeline (dataset.health, src/core/forecast/
+  // forecastHealth.ts) as bar sparklines: one row per series, one bar per
+  // window, the current window full colour and the rest dimmed. Drawn by the
+  // project-evolution HUD (synced to the playhead) and the forecast panel's
+  // Health card; the numbers come from the host, nothing is computed here.
+  const HEALTH_SERIES = Object.freeze([
+    Object.freeze({ id: 'truckFactor', label: 'Truck factor', color: '#38bdf8' }),
+    Object.freeze({ id: 'orphaned', label: 'Orphaned', color: '#a78bfa' }),
+    Object.freeze({ id: 'storms', label: 'Storms', color: '#f87171' })
+  ]);
+  const HEALTH_MAX_BARS = 24;
+
+  function healthWindowsOf(health) {
+    return Array.isArray(health && health.windows) ? health.windows.slice(-HEALTH_MAX_BARS) : [];
+  }
+
+  /**
+   * The strip's numbers (pure; tests read it): per series, one bar per window
+   * with its 0..1 height (null for an unknown value), the current window's
+   * value and its value one window earlier.
+   */
+  function healthStripModel(health, currentWindow) {
+    const windows = healthWindowsOf(health);
+    const currentIndex = windows.findIndex(function (point) { return point.window === currentWindow; });
+    return HEALTH_SERIES.map(function (series) {
+      const values = windows.map(function (point) { return typeof point[series.id] === 'number' ? point[series.id] : null; });
+      const max = Math.max(1, ...values.filter(function (value) { return value !== null; }));
+      const now = currentIndex >= 0 ? values[currentIndex] : null;
+      const before = currentIndex > 0 ? values[currentIndex - 1] : null;
+      return {
+        id: series.id,
+        label: series.label,
+        color: series.color,
+        current: currentIndex,
+        bars: values.map(function (value) { return value === null ? null : value / max; }),
+        value: now === null ? '-' : String(now) + (before !== null && before !== now ? (now > before ? ' (+' : ' (') + (now - before) + ')' : '')
+      };
+    });
+  }
+
+  /**
+   * The health window a moment (ms) falls in: the first whose end is not
+   * before it, the last for anything later, -1 before the first or without a
+   * timeline. Mirrors healthWindowAt in src/core/forecast/forecastHealth.ts.
+   */
+  function healthWindowAt(health, timeMs) {
+    const windows = Array.isArray(health && health.windows) ? health.windows : [];
+    if (!Number.isFinite(timeMs) || !windows.length || (Number.isFinite(windows[0].startAt) && timeMs < windows[0].startAt)) {
+      return -1;
+    }
+    const found = windows.find(function (point) { return Number.isFinite(point.endAt) && timeMs <= point.endAt; });
+    return found ? found.window : windows[windows.length - 1].window;
+  }
+
+  /**
+   * createHealthStrip({ width, rowHeight, labelWidth, valueWidth }) -> { el, render(health, currentWindow) }.
+   * `el` is centred on its origin; render() rewrites bars and labels only.
+   */
+  /**
+   * The bars and tracks of a health strip as ONE mesh (#668): quads with
+   * RGBA vertex colours in a fixed buffer, redrawn on render. As 72 a-planes
+   * the strip cost up to 33 draw calls whenever a panel holding it was on
+   * screen; now it is one, and looks the same (flat, unlit, same alphas).
+   */
+  function createHealthBarsMesh(THREE) {
+    const quads = HEALTH_SERIES.length * (HEALTH_MAX_BARS + 1);
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(quads * 4 * 3);
+    const colors = new Float32Array(quads * 4 * 4);
+    const index = [];
+    for (let q = 0; q < quads; q += 1) { index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3); }
+    geometry.setIndex(index);
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4).setUsage(THREE.DynamicDrawUsage));
+    geometry.setDrawRange(0, 0);
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    const color = new THREE.Color();
+    let count = 0;
+    return {
+      mesh: mesh,
+      begin: function () { count = 0; },
+      quad: function (cx, cy, z, w, h, hex, alpha) {
+        const p = count * 12;
+        const c = count * 16;
+        const xs = [cx - w / 2, cx + w / 2, cx + w / 2, cx - w / 2];
+        const ys = [cy - h / 2, cy - h / 2, cy + h / 2, cy + h / 2];
+        color.set(hex);
+        for (let v = 0; v < 4; v += 1) {
+          positions[p + v * 3] = xs[v]; positions[p + v * 3 + 1] = ys[v]; positions[p + v * 3 + 2] = z;
+          colors[c + v * 4] = color.r; colors[c + v * 4 + 1] = color.g; colors[c + v * 4 + 2] = color.b; colors[c + v * 4 + 3] = alpha;
+        }
+        count += 1;
+      },
+      end: function () {
+        geometry.setDrawRange(0, count * 6);
+        geometry.attributes.position.needsUpdate = true;
+        geometry.attributes.color.needsUpdate = true;
+        geometry.computeBoundingSphere();
+      }
+    };
+  }
+
+  function createHealthStrip(options) {
+    const o = options || {};
+    const width = o.width || 5.8;
+    const rowHeight = o.rowHeight || 0.16;
+    const labelWidth = o.labelWidth || 1.35;
+    const valueWidth = o.valueWidth || 0.9;
+    const barsLeft = -width / 2 + labelWidth;
+    const barsWidth = width - labelWidth - valueWidth;
+    const el = createEntity('a-entity', { 'data-codexr-role': 'health-strip' });
+    if (!el) { return null; }
+    const rows = HEALTH_SERIES.map(function (series, index) {
+      const y = ((HEALTH_SERIES.length - 1) / 2 - index) * rowHeight * 1.25;
+      const label = createEntity('a-text', { value: series.label, position: (-width / 2) + ' ' + y + ' 0.01', width: 2.4, color: '#cbd5e1', align: 'left', baseline: 'center', 'wrap-count': 30 });
+      const value = createEntity('a-text', { value: '', position: (width / 2) + ' ' + y + ' 0.01', width: 2.2, color: '#f8fafc', align: 'right', baseline: 'center', 'wrap-count': 24, 'data-codexr-health-value': series.id });
+      el.appendChild(label);
+      el.appendChild(value);
+      return { y: y, value: value };
+    });
+    const bars = root.THREE ? createHealthBarsMesh(root.THREE) : null;
+    if (bars) {
+      const attach = function () { el.setObject3D?.('health-bars', bars.mesh); };
+      if (el.hasLoaded) { attach(); } else { el.addEventListener?.('loaded', attach); }
+    }
+
+    function render(health, currentWindow) {
+      const model = healthStripModel(health, currentWindow);
+      const shownBars = [];
+      bars?.begin();
+      model.forEach(function (series, index) {
+        const row = rows[index];
+        const count = Math.min(series.bars.length, HEALTH_MAX_BARS);
+        const slotWidth = count ? barsWidth / count : barsWidth;
+        row.value.setAttribute('value', series.value);
+        // The track under the row (it was an a-plane at z 0.005).
+        bars?.quad(barsLeft + barsWidth / 2, row.y - rowHeight / 2, 0.005, barsWidth, 0.008, '#475569', 1);
+        for (let slot = 0; slot < count; slot += 1) {
+          const height = series.bars[slot];
+          const h = height === null ? 0.012 : Math.max(0.012, height * rowHeight);
+          const current = slot === series.current;
+          bars?.quad(barsLeft + slotWidth * (slot + 0.5), row.y - rowHeight / 2 + h / 2, 0.01, Math.max(0.01, slotWidth * 0.72), h,
+            height === null ? '#475569' : series.color, current ? 1 : 0.42);
+          shownBars.push(series.id + (current ? '*' : ''));
+        }
+      });
+      bars?.end();
+      // What the strip draws, for the harnesses: "id" per bar, "id*" for the current one.
+      el.setAttribute('data-codexr-health-bars', shownBars.join(' '));
+      return model;
+    }
+
+    return { el: el, render: render };
+  }
+
   const api = {
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
+    createLabelSolve: createLabelSolve,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,
     updateTooltip: updateTooltip,
@@ -1202,7 +2448,28 @@
     faceCameraYaw: faceCameraYaw,
     attachPickHitbox: attachPickHitbox,
     truncateText: truncateText,
-    createEntity: createEntity
+    createEntity: createEntity,
+    // Camera flight (#635): the shared desktop mover and the one-shot "fly to".
+    cameraFlightEase: cameraFlightEase,
+    cameraFlightMs: cameraFlightMs,
+    frameBoundsPose: frameBoundsPose,
+    boundsFromBox: boundsFromBox,
+    worldBoundsOf: worldBoundsOf,
+    isImmersiveScene: isImmersiveScene,
+    cameraRig: cameraRig,
+    createCameraMover: createCameraMover,
+    flyCameraTo: flyCameraTo,
+    flyCameraToObjects: flyCameraToObjects,
+    readCameraPose: readCameraPose,
+    createPanelDucker: createPanelDucker,
+    flyCameraToPose: flyCameraToPose,
+    /** Ends a flight: 'cancelled' (voice "reset view"), or 'followed' when another local view (#352) took the camera. */
+    cancelCameraFlight: function (reason) { return endCameraFlight(reason === 'followed' ? 'followed' : 'cancelled'); },
+    getCameraFlightState: getCameraFlightState,
+    // Health timeline (#654).
+    healthStripModel: healthStripModel,
+    healthWindowAt: healthWindowAt,
+    createHealthStrip: createHealthStrip
   };
 
   root.CodeXRCommonRuntime = root.CodeXRCommonRuntime || api;

@@ -439,6 +439,9 @@
     if (viewId.indexOf('agent-flow') === 0) {
       return 'agent-flow';
     }
+    if (viewId === 'forecast') {
+      return 'forecast';
+    }
     return 'single';
   }
 

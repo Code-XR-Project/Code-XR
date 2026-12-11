@@ -9,7 +9,11 @@ import { CollaborationProfileManager } from '../collaboration/collaborationProfi
 import { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
-import { REVEAL_IN_SCENE_MESSAGE, scenePathOf } from './analysis/sceneReveal';
+import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
+import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
+import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
+import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
+import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
@@ -353,8 +357,8 @@ export class HttpServer {
         this.remotePublicUrl = publicUrl;
     }
 
-    /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder. */
-    public revealInScene(absolutePath: string): boolean {
+    /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
+    public revealInScene(absolutePath: string, options: RevealInSceneOptions = {}): boolean {
         const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
         const scenePath = root === null ? null : scenePathOf(root, absolutePath);
         if (scenePath === null || !this.collaborationRoomServer) {
@@ -362,7 +366,12 @@ export class HttpServer {
         }
         this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
             type: REVEAL_IN_SCENE_MESSAGE,
-            payload: { path: scenePath },
+            payload: {
+                path: scenePath,
+                ...(options.mode ? { mode: options.mode } : {}),
+                ...(options.fly ? { fly: true } : {}),
+                ...(options.mode === 'forecast' && options.tour ? { tour: true } : {}),
+            },
         });
         return true;
     }
@@ -589,7 +598,7 @@ export class HttpServer {
         return `${protocol}://${req.headers.host || `localhost:${this.config.port}`}`;
     }
 
-    /** Room messages for the analysis; #16 "Open in editor" is answered for every analysis and every host. */
+    /** Room messages for the analysis; #16 "Open in editor" and #682 "voice-interpret" are answered for every analysis and every host. */
     private handleRoomMessage(
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
@@ -597,6 +606,18 @@ export class HttpServer {
         if (message.type === 'open-in-editor') {
             const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleOpenInEditorMessage(messageContext, message.payload, root);
+        }
+        if (message.type === VOICE_INTERPRET_MESSAGE) {
+            return handleVoiceInterpretMessage(messageContext, message.payload);
+        }
+        if (message.type === VOICE_SPEECH_MESSAGE) {
+            return handleVoiceSpeechMessage(messageContext, message.payload);
+        }
+        if (message.type === VOICE_TRANSCRIBE_MESSAGE) {
+            return handleVoiceTranscribeMessage(messageContext, message.payload);
+        }
+        if (message.type === VOICE_TRANSCRIBE_PARTIAL_MESSAGE) {
+            return handleVoicePartialMessage(messageContext, message.payload);
         }
         return this.analysisRouter.handleCollaborationMessage(messageContext, message);
     }

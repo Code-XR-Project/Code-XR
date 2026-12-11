@@ -13,27 +13,42 @@ const placer = CodeXRCommonRuntime.createLabelPlacer({
   camera: () => sceneEl.camera,        // default: the a-scene camera
   occluders: () => [root.object3D],    // what can cover a label (labels themselves are skipped)
   intervalMs: 150, maxRays: 320, easeMs: 180,
+  budgetMs: 2,                         // per frame; a check resumes on the next tick (#675)
 });
 placer.add('my-label', { el, width, height, pivot: { x: 0.5, y: 0 }, priority: 10,
-  allowBelow: false, candidates: null /* or 'near' or [[dx, dy], ...] */, onPlace: (at) => redrawLeader(at) });
+  allowBelow: false, candidates: null /* or 'near' or [[dx, dy], ...] */, facing: 'viewer' /* or 'fixed' */,
+  onPlace: (at) => redrawLeader(at) });
 placer.setHome('my-label', { x, y, z });   // every time your layout moves it, instead of setting position
 placer.tick(timeMs, dtMs);                 // every frame
 placer.remove('my-label'); placer.dispose();
+placer.settle();                           // harnesses: run a whole check now, in one go
 ```
 
-Sizes and home are in the label's parent coordinates. `pivot` says where the entity's origin sits in its rectangle (0.5/0.5 centre, 0.5/0 bottom middle).
+Sizes and home are in the label's parent coordinates. `pivot` says where the entity's origin sits in its rectangle (0.5/0.5 centre, 0.5/0 bottom middle). `facing: 'fixed'` is for a plane that does not turn to the viewer (the Code forecast's file card and truck-factor banner): the placer measures it, and steps it sideways, along its own right axis, read from its world matrix.
 
 ## How it decides
 
 Every `intervalMs` (or at once when a label is added or jumps more than 5 cm), in priority order (lower first):
 
-1. The label is seen as a rectangle facing the viewer by yaw, projected (depth-divided) onto the viewer's frame.
-2. Its spot is **taken** when that rectangle overlaps the rectangle of a label already placed (with a small angular margin), whatever their depths: two cards that line up from the eye cover each other.
+1. The label is seen as a rectangle facing the viewer by yaw (or on its own axis when `facing: 'fixed'`), projected (depth-divided) onto the viewer's frame. A rectangle that crosses the viewer's near plane (a card beside the camera after a close fly-to) is clipped there and keeps the bounds of its part in front; one wholly behind the viewer is left alone.
+2. Its spot is **taken** when that rectangle overlaps the rectangle of a label already placed (with a small angular margin), whatever their depths: two cards that line up from the eye cover each other. Only the part inside the camera's viewport counts (the adapter passes it from the camera's fov and aspect): two labels that meet off screen do not move. When the bounds meet, the projected shapes themselves are intersected (one grown by the margin): a plane seen at an angle is a slanted quadrilateral far smaller than its bounds, and bounds alone made cards step aside, or out of sight, from banners they never touched.
 3. Its spot is **covered** when a ray from the eye to one of 7 sample points (centre, inset corners, side middles) hits scene geometry first. Ignored: hidden objects, lines, points, sprites, `colorWrite: false` pick shells, materials under 0.35 opacity (see-through ghosts) and additive glows, beams and halos (light, not matter), plus anything flagged `userData.codexrLabelIgnore`.
-4. Home clear: home. Else the spot it already holds, if clear (no jitter). Else the first clear candidate, nearest first: up, sideways, further up, a wider ring for big covers; below only with `allowBelow`. `candidates: 'near'` keeps a name tag next to what it names. Nothing clear (or the ray budget ran out): it stays where it is.
+4. Home clear: home. Else the spot it already holds, if clear (no jitter). Else the first clear candidate, nearest first: up, sideways, further up, a wider ring for big covers; below only with `allowBelow`. With the default candidates, when no spot of that ring is clear the ring is walked again at 2 and 3.2 times its steps (`LABEL_WIDER_STEPS`): close up a label fills much of the view and one or two of its own sizes do not take it clear (#651). `candidates: 'near'` and custom lists are never widened, so a name tag stays next to what it names. With the viewport known, a spot only counts if it shows at least half the viewport area home showed (`minViewShare`): a label is never pushed out of sight to clear a clash. Nothing clear (or the ray budget ran out): it stays where it is, or goes home when the spot it held has left the view; its status then says `clear: false` / `overlaps > 0`, which a scene can act on (the forecast hides the banner's text behind its card).
 5. The move is eased (about 180 ms); `onPlace` lets the caller redraw what hangs off it (leaders).
 
 Cost: the centre ray goes first and the first covered sample settles a spot, so a blocked candidate costs one or two rays, an overlapped one none. A check is capped at `maxRays`; the hot path between checks is three additions per label.
+
+### Time slicing (#675)
+
+A full check of the Agent Flow city cost 8-11 ms in one frame on a desktop CPU, more than half a Quest frame at 72 fps. The check is therefore cut into small units (`createLabelSolve`): one unit is a label's home (and the spot it holds), or one candidate spot, a handful of rays at most. The placer runs units until `budgetMs` (2 ms) of the frame is spent and resumes on the next tick where it stopped.
+
+- **Same result.** A pass reads the camera, the viewport and every label's home and size once, when it starts, and the units run in exactly the order of a one-go check; the result is applied whole when the pass ends. With the same inputs the placement is identical, however the work is sliced (unit tested on randomised crowded scenes). The occluder list is gathered once per pass; mesh bounding spheres are refreshed once per slice, so a mesh that moved between two slices is culled where it is now.
+- **Labels coming or going** (`add`, `remove`) drop the pass in flight; the next tick starts a fresh one. After `maxRestarts` (3) drops in a row the pass runs to its end anyway, so a label that flickers every frame cannot starve the check.
+- **A home that jumps, a new size or `refresh()`** do not drop the pass: they start the next one as soon as it ends.
+- **Latency:** a check now lands a few frames after it starts (about five at 72 fps for the Agent Flow city). Passes still start every `intervalMs`, or at once after a change.
+- `budgetMs: Infinity` restores the one-go check. `placer.settle()` runs a whole check now (the forecast harness's `settleOverlays` uses it). `placer.stats()` gives `{ passes, restarts, lastSlices, running }`.
+
+Measurements: `docs/perf/label-placer-slicing.md`.
 
 ## Agent Flow adoption
 
@@ -42,4 +57,5 @@ Cost: the centre ray goes first and the first covered sample settles a spot, so 
 ## Tests
 
 - `test/analysis/labelPlacement.test.cjs`: clear home, covered home, below only when allowed, priority between labels, depth-independent overlap, hysteresis and return home, ray budget, behind the viewer, the three.js adapter on a stand-in (easing, `onPlace`, transparent covers, hidden labels).
+- `test/analysis/labelPlacementSlicing.test.cjs` (#675): a solve cut after every unit, or at random, ends with the one-go placement (randomised crowded scenes, with and without a ray cap); the placer spreads a check over several ticks and applies it whole; a label added or removed mid-pass restarts it, a home or size change waits for the next pass; flickering labels cannot starve it; `settle()`.
 - `test/runners/run-agent-flow-harness.cjs` (MCP section): a wall put between the eye and a planet plate moves the plate to a clear spot (`27-label-placement-moved`), and it returns home when the wall goes.

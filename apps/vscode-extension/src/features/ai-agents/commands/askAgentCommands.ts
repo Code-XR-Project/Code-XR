@@ -43,7 +43,7 @@ async function pickIntent(name: string): Promise<HotspotIntent | undefined> {
 }
 
 /** Opens the draft in a new untitled Markdown editor and copies it to the clipboard. */
-async function deliverDraft(text: string, what: string): Promise<void> {
+export async function deliverDraft(text: string, what: string): Promise<void> {
     await vscode.env.clipboard.writeText(text);
     const document = await vscode.workspace.openTextDocument({ language: 'markdown', content: text });
     await vscode.window.showTextDocument(document, { preview: false });
