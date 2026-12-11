@@ -311,11 +311,33 @@
       hoverNode: hoverNode
     };
 
+    // The materials outlive a rebuild (#660): the render budget re-runs
+    // refreshVisualBudget every few seconds, and a disposed ShaderMaterial
+    // drops its shader-cache entry, so the next one linked a new program
+    // while the graph was on screen (a stall per rebuild on a headset).
+    var materials = null;
+
+    function sharedMaterials() {
+      materials = materials || {
+        cycle: cyclePulseMaterial(0.95, false),
+        glow: cyclePulseMaterial(0.16, true),
+        sdp: new THREE.MeshBasicMaterial({ color: SMELL_COLORS.sdp, transparent: true, opacity: 0.92, depthWrite: false }),
+        arrows: new THREE.MeshBasicMaterial({ color: SMELL_COLORS.sdp, transparent: true, opacity: 0.95, depthWrite: false }),
+        rings: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false })
+      };
+      return materials;
+    }
+
     function dispose() {
+      releaseLayers();
+      Object.values(materials || {}).forEach(function (material) { material.dispose?.(); });
+      materials = null;
+    }
+
+    function releaseLayers() {
       overlay.layers.forEach(function (mesh) {
         mesh.parent?.remove?.(mesh);
         mesh.geometry?.dispose?.();
-        mesh.material?.dispose?.();
       });
       overlay.layers = [];
       overlay.cycle = overlay.glow = overlay.sdp = overlay.arrows = overlay.rings = null;
@@ -331,7 +353,7 @@
     }
 
     function rebuild() {
-      dispose();
+      releaseLayers();
       component.el.setAttribute('data-codexr-smells', smellState.enabled ? 'on' : 'off');
       if (!smellState.enabled || !THREE) { return; }
       var report = currentSmellReport();
@@ -347,14 +369,12 @@
       overlay.limits = limits;
       overlay.model = projectSmells(smells, overlay.projector, limits);
       var model = overlay.model;
-      overlay.cycle = add(instancedLayer(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), cyclePulseMaterial(0.95, false), model.cycleEdges.length));
-      overlay.glow = add(instancedLayer(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), cyclePulseMaterial(0.16, true), model.cycleEdges.length));
-      overlay.sdp = add(instancedLayer(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true),
-        new THREE.MeshBasicMaterial({ color: SMELL_COLORS.sdp, transparent: true, opacity: 0.92, depthWrite: false }), model.sdpEdges.length));
-      overlay.arrows = add(instancedLayer(new THREE.ConeGeometry(0.03, 0.1, 8),
-        new THREE.MeshBasicMaterial({ color: SMELL_COLORS.sdp, transparent: true, opacity: 0.95, depthWrite: false }), model.sdpEdges.length));
-      overlay.rings = add(instancedLayer(new THREE.TorusGeometry(1, 0.045, 6, 40),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }), model.rings.length));
+      var shared = sharedMaterials();
+      overlay.cycle = add(instancedLayer(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), shared.cycle, model.cycleEdges.length));
+      overlay.glow = add(instancedLayer(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), shared.glow, model.cycleEdges.length));
+      overlay.sdp = add(instancedLayer(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), shared.sdp, model.sdpEdges.length));
+      overlay.arrows = add(instancedLayer(new THREE.ConeGeometry(0.03, 0.1, 8), shared.arrows, model.sdpEdges.length));
+      overlay.rings = add(instancedLayer(new THREE.TorusGeometry(1, 0.045, 6, 40), shared.rings, model.rings.length));
       var ringColor = new THREE.Color();
       model.rings.forEach(function (ring, index) {
         overlay.rings.setColorAt(index, ringColor.set(ring.kind === 'hub' ? SMELL_COLORS.hub : SMELL_COLORS.cycle));
