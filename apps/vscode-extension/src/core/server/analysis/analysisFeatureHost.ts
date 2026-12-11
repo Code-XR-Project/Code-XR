@@ -77,6 +77,8 @@ export class AnalysisFeatureHost {
     private refreshCoordinatorDisposables: Array<() => void> = [];
     private dependencyRefreshHandler: (batch: AnalysisSourceChangeBatch) => Promise<void> =
         async () => undefined;
+    /** The open-time dependency seed, run once the real refresh handler is bound (#614). */
+    private dependencySeedPending = false;
 
     constructor(
         private readonly config: AnalysisFeatureHostConfig,
@@ -132,7 +134,12 @@ export class AnalysisFeatureHost {
                 this.refreshCoordinatorDisposables.push(
                     () => analysisRefreshCoordinator.setBackgroundRefresh(dependencySessionId, 'dependency-graph', false),
                 );
-                void analysisRefreshCoordinator.forceRefreshMode(dependencySessionId, 'dependency-graph');
+                // The seed itself waits for the real handler (#614): the dependency
+                // bridge binds it only after this constructor returns, and forcing the
+                // refresh here ran the placeholder no-op, which the coordinator recorded
+                // as a successful refresh of revision 0. Nothing was written until the
+                // first source change. setDependencyRefreshHandler() starts it.
+                this.dependencySeedPending = true;
             }
 
             if (capabilities.historicalComparison) {
@@ -296,13 +303,19 @@ export class AnalysisFeatureHost {
 
     /**
      * The dependency refresh work is implemented by the dependency bridge; it
-     * registers here once constructed. Coordinator events cannot fire before
-     * the owning server finishes constructing, so the late binding is safe.
+     * registers here once constructed. The open-time seed is started here, not
+     * in the constructor: a forced refresh runs its handler synchronously, so a
+     * seed fired before this binding ran the placeholder and was marked applied
+     * without writing dependency-graph.json (#614).
      */
     public setDependencyRefreshHandler(
         handler: (batch: AnalysisSourceChangeBatch) => Promise<void>,
     ): void {
         this.dependencyRefreshHandler = handler;
+        if (this.dependencySeedPending && this.config.analysisSessionId) {
+            this.dependencySeedPending = false;
+            void analysisRefreshCoordinator.forceRefreshMode(this.config.analysisSessionId, 'dependency-graph');
+        }
     }
 
     /** Feature availability, as reported in the collaboration descriptor. */
