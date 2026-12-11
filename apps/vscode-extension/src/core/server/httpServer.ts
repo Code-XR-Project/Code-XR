@@ -11,6 +11,8 @@ import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority'
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
 import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
+import { handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
+import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE } from '../voice/speechProtocol';
 import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
@@ -607,6 +609,12 @@ export class HttpServer {
         }
         if (message.type === VOICE_INTERPRET_MESSAGE) {
             return handleVoiceInterpretMessage(messageContext, message.payload);
+        }
+        if (message.type === VOICE_SPEECH_MESSAGE) {
+            return handleVoiceSpeechMessage(messageContext, message.payload);
+        }
+        if (message.type === VOICE_TRANSCRIBE_MESSAGE) {
+            return handleVoiceTranscribeMessage(messageContext, message.payload);
         }
         return this.analysisRouter.handleCollaborationMessage(messageContext, message);
     }

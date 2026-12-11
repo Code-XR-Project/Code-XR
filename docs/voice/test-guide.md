@@ -40,7 +40,7 @@ Story #619. Design: [README.md](README.md). About 10 minutes with a real microph
 
 ## 6. Browser without voice
 
-1. Open the same scene in **Firefox** (or the Code-XR IDE's built-in scene, WebKitGTK): the microphone is crossed out and its tooltip says voice is not available.
+1. Firefox and the Code-XR IDE now use local speech-to-text (section 11). To see the no-voice path, open the scene in a browser without microphone access (for example a page over plain HTTP from another machine): the microphone is crossed out and its tooltip says voice is not available.
 2. Press V: the caption explains why and the typed box opens. Type "show dependency graph": it works.
 
 ## 7. Headset (Quest Browser)
@@ -86,3 +86,22 @@ With the OS "reduce motion" setting on, the listening ring is a steady ring inst
 9. Make the AI slow (for example disconnect the network): after 15 s the toast says the AI did not answer in 15 seconds.
 10. Open the scene from another device through the tunnel or the LAN and try step 6 there: the server refuses (*La interpretación con IA solo funciona en el ordenador que ejecuta Code-XR*).
 11. "ayuda": the help card starts with *Dilo a tu manera* and examples of free sentences.
+
+## 11. Local speech-to-text (#687)
+
+The model is downloaded on first use (about 80 MB from huggingface.co); do step 2 on a network where that host is reachable.
+
+1. **Code-XR IDE on Windows** (WebView2): open an analysis scene, ES chip. Hold V. The first time a card asks *¿Descargar el modelo de voz?* and names Whisper base, about 80 MB, huggingface.co/onnx-community/whisper-base. Nothing is downloaded and the microphone is not opened before you answer.
+2. Click **Descargar**: the caption shows *Descargando el modelo de voz* with a percentage, then the toast says the model is ready.
+3. Hold V and say "muestra el grafo de dependencias", release: *Transcribiendo...*, then *Oído "muestra el grafo de dependencias"* and the graph opens. The first transcription loads the engine and takes a few seconds; later ones should take one or two.
+   - Windows may ask for microphone access for the IDE once (Settings > Privacy > Microphone).
+4. Try a free sentence ("enséñame cómo han ido cambiando las dependencias") and English with the EN chip ("show me the agent flow").
+5. Disconnect the network and repeat step 3: it still works (offline).
+6. Restart the IDE: no card; the model stays in the IDE's user-data folder under `speech-models/`.
+7. Click **Ahora no** on a fresh profile: the typed box opens with *La voz necesita el modelo de voz*; reload to be asked again.
+8. **VS Code + Chrome**: in DevTools run `CodeXRVoiceRuntime.setEngine('local')`, then hold V: the same card and flow, through the extension host (model in the extension's global storage). `setEngine('auto')` goes back to Chrome's recognizer.
+9. **Firefox** (no recognizer): hold V, the local path is used directly.
+10. **macOS IDE**: the system asks for microphone permission the first time (the text comes from the app's Info.plist). **Linux IDE** (WebKitGTK): the same flow.
+11. Hold V for more than 30 seconds: recording stops at 30 s and is transcribed.
+12. Deny the microphone (system or webview prompt): the toast says the microphone permission was denied.
+

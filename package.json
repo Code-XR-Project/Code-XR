@@ -50,6 +50,7 @@
     "ide:test": "npm run test --workspace=code-xr-ide"
   },
   "overrides": {
-    "serialize-javascript": "7.0.4"
+    "serialize-javascript": "7.0.4",
+    "onnxruntime-node": "npm:onnxruntime-web@1.31.0-dev.20260914-8d85527a0"
   }
 }

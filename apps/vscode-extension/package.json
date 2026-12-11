@@ -764,8 +764,7 @@
           "command": "codeXR.activeServers.removeParticipant",
           "when": "view == codexrTree && viewItem == activeServerParticipantGuest && !codeXR.pythonEnv.uiLocked",
           "group": "activeServerParticipant@1"
-        }
-     ,
+        },
         {
           "command": "codeXR.claudeSessions.continueOnClaudeAi",
           "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
@@ -932,6 +931,7 @@
     "python:requirements": "npm run compile-tests && node test/tooling/pythonRequirements.cjs --write"
   },
   "devDependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@types/node": "20.x",
     "@types/vscode": "^1.98.0",
     "@types/ws": "^8.18.1",
