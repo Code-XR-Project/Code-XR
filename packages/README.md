@@ -1,6 +1,12 @@
-# Shared packages (planned)
+# Shared packages
 
-`packages/*` is a workspace glob in the root `package.json`. It is empty today, by design.
+`packages/*` is a workspace glob in the root `package.json`.
+
+| Package | Contains | Used by |
+|---|---|---|
+| [`mcp-config`](mcp-config/) | MCP servers (#709): the curated catalogue of well-known servers, the parser for pasted `mcpServers` / `mcp.json` JSON, and the VS Code `mcp.json` snippet. Plain TypeScript, no host imports. | Code-XR IDE (`@codexr/mcp-config/*` alias); VS Code extension: tests only so far (see its README) |
+
+The two larger extractions below are still planned.
 
 The target is two packages that both apps (the VS Code extension and the future IDE) depend on:
 
