@@ -18,7 +18,7 @@ action is while a session replays or runs live, so the session can be watched
 | Hangar | A delegate, a sub-agent's first step (take-off) | The hangar mouth / the sub-agent's launch pad |
 | Test tower | A command run | The control tower and its deck; a failed run is urgent |
 
-A small badge with a clapperboard icon at the bottom of the screen names the current shot, for example
+A small badge with a clapperboard icon at the top centre of the screen names the current shot, for example
 `Director · Following main agent → reading parser.ts` or
 `Director · MCP → main agent calls github · create_pull_request`.
 
@@ -34,11 +34,50 @@ A small badge with a clapperboard icon at the bottom of the screen names the cur
   PageUp/PageDown), or anything else that moved the rig or turned the
   look-controls since the director's last write (movement-controls, a gamepad,
   another runtime teleporting the rig). The badge then says
-  `Director off · you have the camera (C to resume)` for a moment.
+  `Director off · you have the camera (C to resume, Q / E to go down / up)`
+  for a moment, and the camera stays where the viewer took it.
+- **Turned off on purpose, it takes you home (#679).** When the Director is
+  turned on it remembers the camera's world pose
+  (`CodeXRCommonRuntime.readCameraPose`); turned off with `C`, its button, the
+  bar's `Exit Director (C)`, a command or by closing the session, the camera
+  flies back there with the shared fly-to (`flyCameraToPose`, a low arc; a cut
+  under reduced motion). The desktop rig walks on its own plane
+  (`movement-controls="fly: false"`), so before this a shot high above the city
+  left the viewer stranded up there.
+- **Vertical flight on the desktop (#679).** In every XR analysis scene,
+  `E` / `PageUp` raise the camera and `Q` / `PageDown` lower it while held
+  (2.5 m/s, never below 0.4 m nor above 40 m); job 5 of
+  `codexr-immersive-rig`. Ignored while typing, with a modifier and inside an
+  immersive session (the sticks fly there).
 - **Never in an immersive session.** Entering VR/AR (`enter-vr`, the scene's
   `vr-mode`/`ar-mode` states, or a presenting WebXR renderer) turns it off; it
   refuses to turn on while immersive.
 - Switching away from Agent Flow turns it off.
+
+## On-screen controls (#681)
+
+While the Director runs, a compact bar under the badge (top centre) offers
+the controller's controls: Prev turn, Back, Play/Pause, Next, Next turn, Real
+time, the speed presets, the view toggles (Trail, Heat, Blast radius, Turn
+rings, See-through, Forecast) and `Exit Director (C)`. Each button calls
+exactly what the in-scene panel's button calls and reflects its state
+(`aria-pressed`). The bar is DOM outside the scene element, so pressing it is
+never camera input: the Director keeps the camera. It is hidden when the
+Director is off (`directorControls.js`).
+
+## A clear shot (#680)
+
+Five times a second the Director gives the shared panel ducker
+(`CodeXRCommonRuntime.createPanelDucker`) the camera's eye, the shot's subject
+and the view direction. Every floating panel (the controller panel and its
+toggle, the virtual screens' wall controls, the drill-down bar, or anything
+marked `data-codexr-ui-panel`) whose world box the eye-to-subject segment or
+the centre line crosses before the subject, or that holds the eye, is ducked:
+hidden and moved to a layer that neither the camera nor any raycaster sees
+(A-Frame's raycaster ignores `visible`, so a hidden panel would still take
+clicks). A ducked panel stays out until the Director is turned off, so a
+follow shot never makes it blink; then every panel comes back as its own
+runtime last left it.
 
 ## How it decides (directorPlanner.js, pure)
 
@@ -105,7 +144,8 @@ other local views, like any other camera move.
 
 - `CodeXRAgentFlowRuntime.setDirector(enabled)`, `toggleDirector()`.
 - `getState().director`: `{ enabled, reason, shot, cuts, flying, moves, badge,
-  cur, goal, subject }`.
+  homing, hud: { controls, ducked, duckedIds }, cur, goal, subject }`
+  (`homing`: how the last turn-off went home, `flying`, `cut` or `kept`).
 - `__testing`: `DIRECTOR`, `createDirectorPlanner`, `directorShotForStep`,
   `directorPose`, `directorEase`, `directorFlightMs`.
 
