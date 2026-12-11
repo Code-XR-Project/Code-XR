@@ -48,6 +48,8 @@ export interface SessionsViewDeps {
     readonly extraSections?: readonly HTMLElement[];
     /** #530: opens the agent board tab (a button beside the layout switch). */
     openBoard?(): void;
+    /** #708: opens the Connectors page (a link under the agents list). */
+    openConnectors?(): void;
     /** #538: the OS, for Ctrl+F or Cmd+F (`process.platform` names); guessed from the user agent without it. */
     platform?(): string;
 }
@@ -260,10 +262,14 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         form.querySelector<HTMLElement>(editing ? 'input[data-testid="af-local-model"]' : 'button[data-testid="af-local-detect"]')?.focus();
     };
     addLocalButton.addEventListener('click', () => openLocalForm(null));
+    // #708: every connector (agents, providers, MCP servers) is managed on one page too.
+    const connectorsLink = el('button', { className: 'link-button af-connectors-link', text: t('connectors.manage'), attrs: { type: 'button', title: t('connectors.manageTitle'), 'data-testid': 'af-open-connectors' } });
+    connectorsLink.addEventListener('click', () => deps.openConnectors?.());
+    connectorsLink.hidden = !deps.openConnectors;
     const agentsSection = el('details', { className: 'af-agents', attrs: { open: '' } }, [
         el('summary', { className: 'af-section-title' }, [el('span', { text: t('view.agents') }), agentsRefresh]),
         agentList,
-        el('div', { className: 'af-local-add-row' }, [addLocalButton]),
+        el('div', { className: 'af-local-add-row' }, [addLocalButton, connectorsLink]),
         localSlot,
         el('p', { className: 'muted af-agents-note', text: 'Claude Code, Codex and Gemini CLI run with their own sign-in: your subscription or API key stays with the vendor\'s tool, and Code-XR never sees its tokens. Local models run on your own machine.' }),
     ]);

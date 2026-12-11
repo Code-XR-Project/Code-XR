@@ -36,7 +36,7 @@ export interface AgentsView {
     newChat(): Promise<void>;
 }
 
-export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; writeClipboard(text: string): Promise<void>; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
+export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; writeClipboard(text: string): Promise<void>; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void; openConnectors?(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
     let agents: readonly AgentProfile[] = [];
     let toolCatalog: readonly ToolInfo[] | null = null;
     let providers: readonly ProviderView[] = [];
@@ -79,8 +79,13 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
     const newAgentButton = el('button', { className: 'secondary-button agents-block-button', text: 'New agent', attrs: { type: 'button', 'data-action': 'new-agent' } });
     newAgentButton.addEventListener('click', () => openAgentForm(null));
 
+    // #708: agents, providers and MCP servers are managed on one page too.
+    const connectorsLink = el('button', { className: 'secondary-button agents-block-button agents-connectors-link', text: t('connectors.manage'), attrs: { type: 'button', title: t('connectors.manageTitle'), 'data-testid': 'agents-open-connectors' } });
+    connectorsLink.addEventListener('click', () => callbacks.openConnectors?.());
+    connectorsLink.hidden = !callbacks.openConnectors;
     const home = el('div', { className: 'agents-home' }, [
         el('h2', { className: 'side-bar-title', text: t('view.agents') }),
+        connectorsLink,
         el('section', { className: 'agents-section', attrs: { 'aria-labelledby': 'agents-chats-heading' } }, [
             el('h3', { className: 'side-bar-subtitle', text: t('view.chats'), attrs: { id: 'agents-chats-heading' } }),
             el('div', { className: 'agents-new-chat' }, [agentSelect, newChatButton]),
