@@ -4,7 +4,8 @@
  * the weather city builds from the sample forecast (the real forecast of the
  * Code-XR repository, trimmed): one building per file, storms with bolts
  * that flash, rain that falls, the top-10 plates, the hover card, the panel,
- * reduced motion, the Knowledge layer (#640) and the error path. Takes
+ * reduced motion, the Knowledge layer (#640), the pinned card never covering
+ * the truck-factor banner on screen (#651) and the error path. Takes
  * screenshots on the way. FORECAST_DATASET=<file>.json (under
  * test/manual/forecast/) runs the Knowledge scenario on another dataset.
  *
@@ -368,6 +369,102 @@ async function runKnowledgeScenario(browser, port) {
     await context.close();
 }
 
+/**
+ * #651: the file card pinned from outside (editor "Show in XR", the risk
+ * lens, the project briefing) and the truck-factor banner of the Knowledge
+ * layer never overlap on screen. Every file of the sample is revealed in
+ * turn from four cameras (overview, wide and oblique, top, the Knowledge
+ * framing); after the overlay placer settles, the card's and the banner's
+ * projected rectangles must not intersect. The card's rectangle comes from
+ * its known size (its border plane updates its geometry a frame later).
+ */
+async function runOverlayScenario(browser, port) {
+    const { page, context } = await openPage(browser, port, process.env.FORECAST_DATASET ? `&dataset=${process.env.FORECAST_DATASET}` : '');
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    await page.evaluate(() => {
+        window.__overlayCheck = function () {
+            const T = window.AFRAME.THREE;
+            const v = window.CodeXRForecastRuntime.__testing.getView();
+            const camera = document.querySelector('a-scene').camera;
+            camera.parent.updateMatrixWorld(true);
+            camera.updateMatrixWorld(true);
+            function project(object3D, halfWidth, halfHeight) {
+                object3D.updateWorldMatrix(true, false);
+                const rect = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+                [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, w]) => {
+                    const p = object3D.localToWorld(new T.Vector3(u * halfWidth, w * halfHeight, 0)).project(camera);
+                    rect.x0 = Math.min(rect.x0, p.x); rect.x1 = Math.max(rect.x1, p.x);
+                    rect.y0 = Math.min(rect.y0, p.y); rect.y1 = Math.max(rect.y1, p.y);
+                });
+                return rect;
+            }
+            const banner = v.banner.children[0];
+            const card = project(v.card.el.object3D, (window.CodeXRForecastRuntime.__testing.CARD.width + 0.02) / 2, (v.card.height + 0.02) / 2);
+            const back = project(banner.object3D, banner.getAttribute('width') / 2, banner.getAttribute('height') / 2);
+            const across = Math.min(card.x1, back.x1) - Math.max(card.x0, back.x0);
+            const up = Math.min(card.y1, back.y1) - Math.max(card.y0, back.y0);
+            return across > 0 && up > 0 ? across * up : 0;
+        };
+    });
+    const cameras = {
+        overview: () => window.CodeXRForecastHarness.camera('overview'),
+        wide: () => window.CodeXRForecastHarness.camera('wide'),
+        top: () => window.CodeXRForecastHarness.camera('top'),
+        knowledge: () => window.CodeXRForecastHarness.lookAt({ x: 0.2, y: 3.0, z: -12.9 }, { x: 0.15, y: 1.45, z: -18.2 }),
+    };
+    let checked = 0;
+    let moved = 0;
+    for (const [name, look] of Object.entries(cameras)) {
+        await page.evaluate(look);
+        await sleep(250);
+        const result = await page.evaluate(() => {
+            const runtime = window.CodeXRForecastRuntime;
+            const overlaps = [];
+            let shifted = 0;
+            const files = runtime.__testing.getView().files;
+            files.forEach((file) => {
+                runtime.reveal(file.path);
+                const placed = runtime.__testing.settleOverlays();
+                if (placed.some((entry) => entry.id === 'card' && (entry.dx || entry.dy))) { shifted += 1; }
+                const area = window.__overlayCheck();
+                if (area > 0) { overlaps.push(`${file.path} (${area.toFixed(4)})`); }
+            });
+            runtime.reveal(null);
+            runtime.focusFile(null);
+            return { files: files.length, overlaps, shifted };
+        });
+        assert.deepEqual(result.overlaps, [], `camera ${name}: the pinned card covers the truck-factor banner`);
+        checked += result.files;
+        moved += result.shifted;
+    }
+    assert.ok(moved > 0, 'the placer moved the card away from the banner at least once (the check is not vacuous)');
+    console.log(`[forecast-harness] #651: ${checked} (camera, file) pairs, card and banner apart; the card stepped aside ${moved} times`);
+
+    // The case of the bug report: an oblique view, a tall file at the back pinned by "Show in XR".
+    await page.evaluate(cameras.wide);
+    const pinned = await page.evaluate(() => {
+        const runtime = window.CodeXRForecastRuntime;
+        const files = runtime.__testing.getView().files;
+        // The file whose card had to move furthest from home in this view.
+        let best = null;
+        files.forEach((file) => {
+            runtime.reveal(file.path);
+            const card = runtime.__testing.settleOverlays().find((entry) => entry.id === 'card');
+            const shift = Math.abs(card?.dx || 0) + Math.abs(card?.dy || 0);
+            if (!best || shift > best.shift) { best = { path: file.path, shift }; }
+        });
+        runtime.reveal(best.path);
+        return best.path;
+    });
+    await sleep(900);
+    assert.equal(await page.evaluate(() => window.__overlayCheck()), 0);
+    await shot(page, '14-knowledge-pinned-card-beside-banner');
+    console.log(`[forecast-harness] #651: pinned ${pinned}`);
+    await context.close();
+}
+
 async function runErrorScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '&fail=' + encodeURIComponent('Code forecast learns from Git history, and this folder is not inside a Git repository.'));
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().hint === 'No forecast');
@@ -424,6 +521,7 @@ async function main() {
         try {
             await runScenario(browser, port);
             await runKnowledgeScenario(browser, port);
+            await runOverlayScenario(browser, port);
             await runErrorScenario(browser, port);
             if (process.argv.includes('--video')) { await recordVideo(browser, port); }
         } catch (error) {

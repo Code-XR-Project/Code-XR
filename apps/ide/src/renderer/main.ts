@@ -1473,7 +1473,7 @@ const briefingInput = createBriefingInput({
     load: (theme) => api.analysis.projectBriefing(theme),
     action: (message) => api.analysis.briefingAction(message),
     open: (path) => void editorGroup().then((group) => group.open(path)),
-    reveal: (path, forecast) => api.analysis.revealInScene(path, forecast ? { mode: 'forecast' } : undefined),
+    reveal: (path, mode) => api.analysis.revealInScene(path, mode ? { mode } : undefined),
     draft: (text) => agentWorkbench.draftInChat(text),
     copy: (text) => api.app.writeClipboard(text),
     onStatus: (message) => workbench.setStatus(message),

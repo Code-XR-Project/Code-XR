@@ -24,9 +24,14 @@ out) and `codexr:analysis:briefing-action` (message in, command out).
 Commands:
 
 - **open**: Monaco opens the item under the analysed folder.
-- **xr**: reveal-in-scene, in the Code forecast when the item comes from it
-  (`item.xrMode === 'forecast'`); the status line says "Showing … in the XR
-  scene." or that no scene shows it.
+- **xr**: reveal-in-scene in **the item's own analysis**: the command carries
+  `mode: item.xrMode` (`forecast`, `dependency-graph` or `evolution`; null
+  for an item with no XR view), so a dependency-cycle card switches the scene
+  to the Dependency graph and an event card to the Project evolution, as in
+  VS Code (#646, N19). Main checks the mode against `REVEAL_SCENE_MODES`
+  (`shared/riskLens.ts`) before posting `reveal-in-scene`, and the shared
+  `sceneReveal.js` opens the mode, waits for the node and flies to it (#635).
+  The status line says "Showing … in the XR scene." or that no scene shows it.
 - **agent**: `briefingAgentPrompt(item, briefing)` (or the whole briefing)
   drafted in the built-in agent's composer, never sent.
 - **copy**: `briefingText(briefing)` to the clipboard.
@@ -70,5 +75,21 @@ hash with it (it is computed at start, not copied).
   the CSP hash.
 - Acceptance: `ide-project-briefing` (real IDE window, the demo lab with 300
   extra commits): opens the tab from the palette, presses Show in XR and Ask
-  agent inside the frame, then a light-theme window and Refresh. Manual row
-  3.9 in [tauri-test-guide.md](tauri-test-guide.md).
+  agent inside the frame, then a light-theme window and Refresh. Manual rows
+  3.9 and 3.11 in [tauri-test-guide.md](tauri-test-guide.md).
+- Acceptance: `ide-briefing-modes` (same lab): with the scene on the Code
+  forecast, Show in XR on the dependency-cycle card switches the IDE's scene
+  to the Dependency graph and flies to the cycle's first file; a forecast card
+  switches it back; then the forecast's Knowledge layer is checked for the
+  pinned card covering the truck-factor banner (#651), for every file, from
+  the scene's entry pose.
+
+## The forecast's overlays (#651) in the IDE
+
+The IDE serves the same forecast runtime, so the shared label placer keeps the
+pinned file card off the truck-factor banner here too. From the entry pose the
+acceptance run found no overlap for the 25 files of the lab (17 cards moved).
+Known limit: right after a reveal **flies** the camera to a building, the
+camera sits about a metre from the city, and from that close the placer's
+nearest free spots are not far enough: 10 to 14 of the 25 cards still touched the banner
+in that pose (two runs). The run reports this number without asserting it.

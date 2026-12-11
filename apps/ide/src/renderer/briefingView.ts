@@ -3,6 +3,7 @@ import { t } from '../shared/i18n/i18n.ts';
 import { el } from './dom.ts';
 import type { CustomEditorInput, CustomEditorView } from './editor/customEditor.ts';
 import { webviewTheme } from './extensions/webviewHost.ts';
+import type { RevealSceneMode } from '../shared/riskLens.ts';
 
 /**
  * #646: "Code-XR: Project Briefing" in the IDE. The briefing and its page are
@@ -11,8 +12,8 @@ import { webviewTheme } from './extensions/webviewHost.ts';
  * the page in a frame sandboxed to scripts only (no same origin, so it cannot
  * reach `window.codexr`), in the workbench's colours. The page posts its
  * actions to this window; main checks each one against the briefing shown and
- * answers with what to do: open the file, Show in XR (the Code forecast for a
- * forecast item), a draft for the agent (never sent), copy, refresh.
+ * answers with what to do: open the file, Show in XR (in the item's analysis:
+ * the Code forecast, the dependency graph or the project evolution), a draft for the agent (never sent), copy, refresh.
  */
 
 export interface BriefingViewDeps {
@@ -21,7 +22,8 @@ export interface BriefingViewDeps {
     action(message: unknown): Promise<BriefingCommand | null>;
     open(path: string): void;
     /** Reveals a workspace path in the window's scene; false when no scene shows it. */
-    reveal(path: string, forecast: boolean): Promise<boolean>;
+    /** `mode`: the analysis to open first (the item's, #646), or none. */
+    reveal(path: string, mode: RevealSceneMode | null): Promise<boolean>;
     /** Inserts the text in the active (or a new) chat without sending it; false when no chat opened. */
     draft(text: string): Promise<boolean>;
     copy(text: string): Promise<void>;
@@ -88,7 +90,7 @@ export function createBriefingInput(deps: BriefingViewDeps): CustomEditorInput {
                         deps.open(command.path);
                         return;
                     case 'xr': {
-                        const ok = await deps.reveal(command.path, command.forecast);
+                        const ok = await deps.reveal(command.path, command.mode);
                         context.status(ok ? t('briefing.shownInXr', { path: command.path }) : t('briefing.noScene', { path: command.path }));
                         return;
                     }

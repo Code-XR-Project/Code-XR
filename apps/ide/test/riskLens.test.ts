@@ -105,9 +105,12 @@ describe('the risk lens quick pick (renderer)', () => {
         assert.deepEqual(calls.filter((call) => !call.startsWith('status')), ['reveal project/pkg/billing.py', 'draft PROMPT']);
         assert.equal(calls.filter((call) => call.startsWith('status')).length, 2);
     });
-    it('accepts only the forecast mode as a reveal option from the renderer', () => {
+    it('accepts only the analysis modes a reveal may open (forecast, dependency graph, evolution) from the renderer', () => {
         assert.deepEqual(toRevealOptions({ mode: 'forecast' }), { mode: 'forecast' });
         assert.deepEqual(toRevealOptions({ mode: 'agent-flow' }), {});
+        // #646: the briefing's cycle items and history events open those analyses first.
+        assert.deepEqual(toRevealOptions({ mode: 'dependency-graph' }), { mode: 'dependency-graph' });
+        assert.deepEqual(toRevealOptions({ mode: 'evolution' }), { mode: 'evolution' });
         assert.deepEqual(toRevealOptions('forecast'), {});
     });
 });

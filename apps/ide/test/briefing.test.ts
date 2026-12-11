@@ -51,10 +51,16 @@ describe('Project briefing in the IDE (#646)', () => {
         const file = briefing.items.find((item) => item.path)!;
         const action = (name: string, itemId?: string): unknown => ({ type: 'briefing-action', action: name, ...(itemId === undefined ? {} : { itemId }) });
         assert.deepEqual(briefingCommandOf(action('open', file.id), briefing, ''), { kind: 'open', path: file.path });
-        assert.deepEqual(briefingCommandOf(action('xr', file.id), briefing, 'app'), { kind: 'xr', path: `app/${file.path}`, forecast: file.xrMode === 'forecast' });
+        assert.deepEqual(briefingCommandOf(action('xr', file.id), briefing, 'app'), { kind: 'xr', path: `app/${file.path}`, mode: file.xrMode });
         const forecastItem = briefing.items.find((item) => item.path && item.xrMode === 'forecast');
         if (forecastItem) {
-            assert.equal((briefingCommandOf(action('xr', forecastItem.id), briefing, '') as { forecast: boolean }).forecast, true);
+            assert.equal((briefingCommandOf(action('xr', forecastItem.id), briefing, '') as { mode: string | null }).mode, 'forecast');
+        }
+        // #646: a cycle item opens the dependency graph, a history event the project evolution.
+        const modal = briefing.items.filter((candidate) => candidate.path && (candidate.kind === 'cycle' || candidate.kind === 'event'));
+        assert.ok(modal.some((item) => item.kind === 'cycle'), 'the fixture has a cycle item');
+        for (const item of modal) {
+            assert.equal((briefingCommandOf(action('xr', item.id), briefing, '') as { mode: string | null }).mode, item.kind === 'cycle' ? 'dependency-graph' : 'evolution');
         }
         const agent = briefingCommandOf(action('agent', file.id), briefing, '');
         assert.equal(agent?.kind, 'agent');

@@ -214,6 +214,76 @@ test('#637 a reveal with mode "forecast" goes to the Code Forecast runtime, not 
     assert.deepEqual(element.events, ['mouseenter']);
 });
 
+// #646: the briefing's "Show in XR" names the analysis to open first.
+function withModeRuntime(local, { mode = 'single', result = { ok: true } } = {}) {
+    const state = { mode, selected: [] };
+    local.sandbox.CodeXRAnalysisModeRuntime = {
+        getState: () => ({ mode: state.mode }),
+        selectModeOption(id) { state.selected.push(id); if (result.ok) { state.mode = id; } return { id, ...result }; },
+    };
+    return state;
+}
+
+function graphNode() {
+    const node = new FakeElement('a-entity');
+    node.object3D = { box: { min: { x: 0, y: 0, z: 0 }, max: { x: 0.2, y: 0.2, z: 0.2 } } };
+    return node;
+}
+
+test('#646 mode "dependency-graph" switches to the graph and marks the node once it is drawn', () => {
+    const listeners = {};
+    const local = loadScene({ client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const state = withModeRuntime(local);
+    const node = graphNode();
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: '.\\src\\a.ts', mode: 'dependency-graph' } });
+    assert.deepEqual(state.selected, ['dependency-graph']);
+    assert.equal(local.scene.children.length, 0, 'the graph is not drawn yet');
+    // The graph draws its nodes later: the poll finds the file then.
+    local.setGraph({ components: { 'codexr-dependency-graph': { revealFile: (file) => (file === 'src/a.ts' ? node : null) } } });
+    const poll = local.timers.filter((timer) => !timer.cleared && timer.delay === 250).at(-1);
+    poll.callback();
+    assert.equal(local.scene.children.length, 1, 'the node is marked');
+    assert.deepEqual(node.events, ['mouseenter']);
+});
+
+test('#646 already in the graph: no switch; the poll gives up after about 15 s; a new reveal cancels it', () => {
+    const listeners = {};
+    const local = loadScene({ client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const state = withModeRuntime(local, { mode: 'dependency-graph' });
+    local.setGraph({ components: { 'codexr-dependency-graph': { revealFile: () => null } } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/missing.ts', mode: 'dependency-graph' } });
+    assert.deepEqual(state.selected, [], 'no switch when the graph is on show');
+    let rounds = 0;
+    for (let next = local.timers.at(-1); next && !next.cleared && next.delay === 250; next = local.timers.at(-1)) {
+        local.timers.pop();
+        next.callback();
+        rounds++;
+    }
+    assert.equal(rounds, 60);
+
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/missing.ts', mode: 'dependency-graph' } });
+    const pending = local.timers.at(-1);
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/other.ts' } });
+    assert.equal(pending.cleared, true, 'a later reveal cancels the wait');
+});
+
+test('#646 mode "evolution" opens the project evolution; a disabled mode marks the file where it is', () => {
+    const listeners = {};
+    const local = loadScene({ client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const element = bar(local.chart, { raw: { relativePath: 'src/a.py' } });
+    const state = withModeRuntime(local);
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py', mode: 'evolution' } });
+    assert.deepEqual(state.selected, ['project-evolution']);
+    assert.deepEqual(element.events, [], 'the evolution has no per-file mark');
+
+    const disabled = loadScene({ client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const fallback = bar(disabled.chart, { raw: { relativePath: 'src/a.py' } });
+    const refused = withModeRuntime(disabled, { result: { ok: false, reason: 'disabled' } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py', mode: 'dependency-graph' } });
+    assert.deepEqual(refused.selected, ['dependency-graph']);
+    assert.deepEqual(fallback.events, ['mouseenter'], 'marked in the chart on show');
+});
+
 test('#635 a reveal with fly: true also flies the desktop camera, routed by mode like voice "fly to"', () => {
     const flights = [];
     const flyCameraTo = (bounds, options) => { flights.push({ bounds, label: options.label }); return { flown: true, reason: 'flying' }; };
@@ -251,4 +321,20 @@ test('#635 a reveal with fly: true also flies the desktop camera, routed by mode
     listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/c.py', fly: true } });
     assert.deepEqual([...calls.at(-1)], ['flyToFiles', ['src/c.py'], 'src/c.py']);
     assert.equal(evolution.sandbox.CodeXRSceneReveal.lastReveal().flown, true);
+});
+
+test('#635 + #646 mode "dependency-graph" with fly flies to the node once the graph draws it', () => {
+    const listeners = {};
+    const local = loadScene({ client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const flights = [];
+    local.sandbox.CodeXRCommonRuntime = { flyCameraTo: (bounds, options) => { flights.push(options.label); return { flown: true, reason: 'flying' }; } };
+    const state = withModeRuntime(local);
+    const node = graphNode();
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.ts', mode: 'dependency-graph', fly: true } });
+    assert.deepEqual(state.selected, ['dependency-graph']);
+    assert.deepEqual(flights, [], 'no node yet, no flight');
+    local.setGraph({ components: { 'codexr-dependency-graph': { revealFile: (file) => (file === 'src/a.ts' ? node : null) } } });
+    local.timers.filter((timer) => !timer.cleared && timer.delay === 250).at(-1).callback();
+    assert.deepEqual(flights, ['src/a.ts']);
+    assert.deepEqual({ ...local.sandbox.CodeXRSceneReveal.lastReveal() }, { path: 'src/a.ts', mode: 'dependency-graph', fly: true, shown: true, flown: true });
 });
