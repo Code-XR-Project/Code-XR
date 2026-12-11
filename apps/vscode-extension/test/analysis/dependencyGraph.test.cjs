@@ -647,7 +647,8 @@ test('every mode (LivePanel and XR, #610) ties the dependency graph into the re-
   // Background refresh: recompute the dependency graph on every source change,
   // seed the initial dataset, and clean up on dispose.
   assert.match(server, /setBackgroundRefresh\(dependencySessionId, 'dependency-graph', true\)/);
-  assert.match(server, /forceRefreshMode\(dependencySessionId, 'dependency-graph'\)/);
+  // The seed waits for the bridge's real handler (#614, behaviour pinned in dependencySeedOnOpen.test.cjs).
+  assert.match(server, /forceRefreshMode\(this\.config\.analysisSessionId, 'dependency-graph'\)/);
   assert.match(server, /setBackgroundRefresh\(dependencySessionId, 'dependency-graph', false\)/);
   // Not gated on the LivePanel any more: agents read dependency-graph.json in XR analyses too.
   assert.doesNotMatch(server, /if \(this\.analysisMode === 'LivePanel'\) \{\s*\/\/ The LivePanel dependency summary/);
