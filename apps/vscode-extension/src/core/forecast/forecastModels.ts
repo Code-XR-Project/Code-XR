@@ -250,6 +250,43 @@ export interface ForecastHistorySummary {
     head: string | null;
 }
 
+/**
+ * One window of the health timeline (#654): the project's health as it was at
+ * the end of that window, replayed from the forecast's own mining (no second
+ * Git walk). Knowledge figures use only the commits up to the window's end;
+ * `storms` comes from a fix model trained on the windows before it (null for
+ * the first two, which have nothing to train on).
+ */
+export interface ForecastHealthWindow {
+    /** 0 = oldest. */
+    window: number;
+    /** Author time of the window's first and last commit (ms). */
+    startAt: number | null;
+    endAt: number | null;
+    /** Hash of the window's last commit. */
+    endCommit: string | null;
+    /** Source files alive at the window's end. */
+    files: number;
+    /** Truck factor with inactive authors counted as gone, and the classic (everyone present) value. */
+    truckFactor: number;
+    truckFactorClassic: number;
+    /** Files no active significant author knows. */
+    orphaned: number;
+    /** Files exactly one active person knows, and their share of `files`. */
+    singleOwner: number;
+    singleOwnerShare: number;
+    /** Files the fix model of that time would have called a storm, or null. */
+    storms: number | null;
+}
+
+/** The health timeline (#654); absent in datasets built before it. */
+export interface ForecastHealth {
+    model: 'replay-v1';
+    windows: ForecastHealthWindow[];
+    /** The headline trend over the last 6 windows ("Truck factor went 3 -> 1 in the last 6 windows (worse)"), for the scene. */
+    trend?: string | null;
+}
+
 export interface ForecastDataset {
     schemaVersion: 1;
     status: 'ready' | 'insufficient-history';
@@ -268,6 +305,8 @@ export interface ForecastDataset {
     fixLabels?: ForecastFixLabels;
     /** Who knows the files and the truck factor (#640); absent in older datasets. */
     knowledge?: ForecastKnowledge;
+    /** The project's health per window of history (#654); absent in older datasets. */
+    health?: ForecastHealth;
 }
 
 /** The room entity the runtime follows. */

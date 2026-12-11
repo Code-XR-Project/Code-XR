@@ -10,7 +10,7 @@
   var REVEAL_MARKER_ID = 'codexr-reveal-marker';
   var REVEAL_DURATION_MS = 8000;
   var REVEAL_COLOR = '#2fb0ff';
-  var revealState = { marker: null, target: null, timer: null, registered: false, bounds: null, poll: null };
+  var revealState = { marker: null, target: null, timer: null, registered: false, bounds: null, poll: null, last: null };
   // #646: the briefing's "Show in XR" names the analysis to switch to first.
   var REVEAL_MODE_IDS = { 'dependency-graph': 'dependency-graph', evolution: 'project-evolution' };
   var REVEAL_POLL_MS = 250;
@@ -138,6 +138,31 @@
     return { shown: shown, flight: flight };
   }
 
+  /**
+   * #635: a reveal the host asked to fly to (`fly: true`, the Code-XR IDE):
+   * the same routing as voice "fly to" (executor.js showFile). The table's
+   * focus in the classic analysis and the dependency graph, the runtime's own
+   * pin + flight in the forecast city and the evolution movie. In a headset
+   * the flight declines and the mark alone stays. { mode, shown, flight }.
+   */
+  function flyToFileInScene(path) {
+    var relativePath = normalizeRevealPath(path);
+    var mode = revealMode();
+    var outcome;
+    if (!relativePath) {
+      outcome = { shown: false, flight: null };
+    } else if (mode === 'forecast' && root.CodeXRForecastRuntime?.flyToFile) {
+      outcome = root.CodeXRForecastRuntime.flyToFile(relativePath);
+    } else if (mode === 'project-evolution' && root.CodeXRProjectEvolutionRuntime?.flyToFiles) {
+      var evolution = root.CodeXRProjectEvolutionRuntime.flyToFiles([relativePath], relativePath);
+      outcome = { shown: !!evolution && evolution.files > 0, flight: evolution || null };
+    } else {
+      outcome = focusInScene(relativePath);
+    }
+    revealState.last = { path: relativePath, mode: mode, fly: true, shown: !!outcome?.shown, flown: !!outcome?.flight?.flown };
+    return outcome;
+  }
+
   function cancelRevealPoll() {
     if (revealState.poll) { root.clearTimeout?.(revealState.poll); }
     revealState.poll = null;
@@ -145,12 +170,16 @@
 
   // The graph draws its nodes a moment after the mode switch: wait for the
   // file's node (about 15 s at most), then mark it as a plain reveal would.
-  function awaitDependencyNode(relativePath, attempt) {
+  function awaitDependencyNode(relativePath, attempt, fly) {
     revealState.poll = null;
     var target = revealMode() === 'dependency-graph' ? dependencyElementForPath(relativePath) : null;
-    if (target) { showRevealMarker(target); return; }
+    if (target) {
+      // #635: with fly (the Code-XR IDE) the camera flies to the node as well.
+      if (fly) { flyToFileInScene(relativePath); } else { showRevealMarker(target); }
+      return;
+    }
     if (attempt < REVEAL_POLL_LIMIT) {
-      revealState.poll = root.setTimeout?.(function () { awaitDependencyNode(relativePath, attempt + 1); }, REVEAL_POLL_MS) || null;
+      revealState.poll = root.setTimeout?.(function () { awaitDependencyNode(relativePath, attempt + 1, fly); }, REVEAL_POLL_MS) || null;
     }
   }
 
@@ -160,29 +189,40 @@
    * project evolution has no per-file mark). When the mode cannot be opened
    * (missing, disabled) the file is marked in the analysis on show.
    */
-  function revealInMode(path, requested) {
+  function revealInMode(path, requested, fly) {
     var modeId = REVEAL_MODE_IDS[requested];
     var runtime = root.CodeXRAnalysisModeRuntime;
-    if (!modeId || typeof runtime?.selectModeOption !== 'function') { return revealInScene(path); }
-    if (revealMode() !== modeId && !(runtime.selectModeOption(modeId) || {}).ok) { return revealInScene(path); }
+    var fallback = function () { return fly ? !!flyToFileInScene(path)?.shown : revealInScene(path); };
+    if (!modeId || typeof runtime?.selectModeOption !== 'function') { return fallback(); }
+    if (revealMode() !== modeId && !(runtime.selectModeOption(modeId) || {}).ok) { return fallback(); }
     var relativePath = normalizeRevealPath(path);
-    if (modeId === 'dependency-graph' && relativePath) { awaitDependencyNode(relativePath, 0); }
+    if (modeId === 'dependency-graph' && relativePath) { awaitDependencyNode(relativePath, 0, fly); }
     return true;
   }
 
   function onRevealMessage(message) {
     cancelRevealPoll();
     var payload = message?.payload || {};
+    var fly = payload.fly === true;
+    var relativePath = normalizeRevealPath(payload.path);
     // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
     if (payload.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {
-      root.CodeXRForecastRuntime.reveal(normalizeRevealPath(payload.path));
+      var forecastShown = root.CodeXRForecastRuntime.reveal(relativePath, { fly: fly });
+      revealState.last = { path: relativePath, mode: 'forecast', fly: fly, shown: !!forecastShown, flown: null };
       return;
     }
     if (REVEAL_MODE_IDS[payload.mode]) {
-      revealInMode(payload.path, payload.mode);
+      var switched = revealInMode(payload.path, payload.mode, fly);
+      if (!fly) { revealState.last = { path: relativePath, mode: REVEAL_MODE_IDS[payload.mode], fly: false, shown: !!switched, flown: false }; }
       return;
     }
-    revealInScene(payload.path);
+    // #635: the host asked to fly there too (the Code-XR IDE).
+    if (fly) {
+      flyToFileInScene(payload.path);
+      return;
+    }
+    var shown = revealInScene(payload.path);
+    revealState.last = { path: relativePath, mode: revealMode(), fly: false, shown: !!shown, flown: false };
   }
 
   function registerSceneReveal(attempt) {
@@ -201,12 +241,15 @@
   root.CodeXRSceneReveal = {
     reveal: revealInScene,
     focus: focusInScene,
+    flyTo: flyToFileInScene,
+    /** The last reveal the room asked for: { path, mode, fly, shown, flown } (null before one). */
+    lastReveal: function () { return revealState.last ? Object.assign({}, revealState.last) : null; },
     clear: clearRevealMarker,
     __testing: {
       chartElementForPath: chartElementForPath,
       normalizeRevealPath: normalizeRevealPath,
       revealInMode: revealInMode,
-      reset: function () { cancelRevealPoll(); clearRevealMarker(); revealState.registered = false; }
+      reset: function () { cancelRevealPoll(); clearRevealMarker(); revealState.registered = false; revealState.last = null; }
     }
   };
   if (root.document) { registerSceneReveal(0); }

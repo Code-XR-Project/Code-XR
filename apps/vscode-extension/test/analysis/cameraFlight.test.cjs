@@ -81,11 +81,12 @@ function loadRuntime(sceneSetup, { raf = true } = {}) {
         addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
         createElement: () => ({ setAttribute() {} }),
     };
+    const winListeners = {};
     const window = {
         document,
         AFRAME: { THREE: { Vector3 } },
         performance: { now: () => 0 },
-        addEventListener() {},
+        addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
         matchMedia: () => ({ matches: false }),
         cancelAnimationFrame() {},
     };
@@ -106,6 +107,7 @@ function loadRuntime(sceneSetup, { raf = true } = {}) {
             return count;
         },
         key(key) { (docListeners.keydown || []).forEach((fn) => fn({ key, target: { tagName: 'CANVAS' } })); },
+        fireWindow(type) { (winListeners[type] || []).forEach((fn) => fn({ type })); },
     };
 }
 
@@ -277,6 +279,20 @@ test('any input of the viewer hands the camera back at once', () => {
     assert.equal(runtime.api.getCameraFlightState().active, true, 'a press alone is not a drag');
     setup.scene.fire('enter-vr');
     assert.equal(runtime.api.getCameraFlightState().reason, 'immersive', 'entering VR ends the flight');
+});
+
+test('another local view taking the camera ends the flight as followed, not as a hand-back (#352 self-view)', () => {
+    const setup = makeScene();
+    const runtime = loadRuntime(setup);
+    runtime.api.flyCameraTo(box(3, 0, -6, 0.5));
+    runtime.drain(16, 5);
+    runtime.fireWindow('codexr-self-view-applied');
+    const state = runtime.api.getCameraFlightState();
+    assert.equal(state.reason, 'followed');
+    assert.equal(state.handBacks, 0);
+    runtime.api.flyCameraTo(box(3, 0, -6, 0.5));
+    runtime.api.cancelCameraFlight('anything');
+    assert.equal(runtime.api.getCameraFlightState().reason, 'cancelled');
 });
 
 test('never in a headset, a cut under reduced motion, and nothing to fly to declines', () => {

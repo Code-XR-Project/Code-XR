@@ -33,6 +33,7 @@ relative to the project root, relative to the analysed folder, or absolute.
 | `get_file_risk` | `path` (required) | **The one to call before editing a file.** Joins the Code Forecast, architecture smells, metrics, per-function metrics (where measured) and history anomalies into a `HIGH / MEDIUM / LOW` level, "Be careful because" reasons, "Before editing" precautions and the facts behind them. |
 | `get_forecast` | `target` (`fix` default, or `change`), `path`, `limit` | Top files by bug-fix or change probability for the next window, with weather, the history features that drive each, and the back-test quality of both models against their naive baselines, plus a verdict on how far to trust the ranking. |
 | `get_knowledge` | `filter` (`all` default, `orphaned`, `single-owner`), `path`, `limit` | The Knowledge layer of the forecast (#640): the truck factor, the authors (name, initials, files owned, active or not) and the files nobody active knows or only one active person knows, busiest first. `get_file_risk` adds *nobody active knows it* / *only one active person knows it (ask them to review)* from the same data. |
+| `get_health_timeline` | `span` (default 6, max 20) | How the project's health moved (#654, [docs/forecast](../forecast/README.md#health-timeline-654)): the headline trend ("Truck factor went 3 -> 1 in the last 6 windows (worse)"), per-metric trends, one row per forecast window (truck factor active and all-time, orphaned and single-owner files, storms of the model of that time) and the evolution movie's unusual events placed on their window. |
 | `get_architecture_smells` | `kind` (`cycle`, `hub`, `sdp-violation`), `path`, `limit` | The `architectureSmells` report of `dependency-graph.json` (#624): cycles with one concrete loop, hubs, Stable Dependencies Principle violations, ranked by severity. |
 | `get_evolution_anomalies` | `path`, `kind`, `limit` | The `anomalies` of the last project-evolution manifest (#622): churn bursts, complexity spikes, file growth, file-count jumps, mass deletes/renames, with commit, date, z-score and the files responsible. |
 | `get_metrics` | `path` | One file's metrics, or totals and averages for a folder / the project. |
@@ -188,6 +189,8 @@ tools use the same queries:
 6. Ask "Ask Code-XR for the project briefing" → `get_project_briefing`
    returns the ranked list (the same as the **Code-XR: Project Briefing**
    panel, docs/briefing/README.md).
+   Ask "Is the project getting riskier?" → `get_health_timeline` with the
+   trend and the table per window.
 7. Close the analysis server → the tools answer "No Code-XR analysis is open".
 8. VS Code < 1.101 (e.g. 1.98): the extension activates normally and no MCP
    server is offered.
