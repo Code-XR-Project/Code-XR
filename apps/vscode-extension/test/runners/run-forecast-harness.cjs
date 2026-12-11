@@ -27,6 +27,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
 const { readFlight, waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
+const { emulateHeadset, exitHeadset, headsetStats } = require('../helpers/headsetEmulation.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const samplePath = path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-dataset.json');
@@ -1251,6 +1252,39 @@ async function runOverlayScenario(browser, port) {
     await context.close();
 }
 
+/**
+ * #707 (VR review, frameloop): "Show in XR" with a fly asked for while the
+ * user is in a headset. The flight is desktop-only, so it is dropped (the
+ * file stays focused); it used to wait on window animation frames, which a
+ * headset does not fire during an immersive session, and then fly the
+ * camera after exit-vr. test/helpers/headsetEmulation.cjs holds the window's
+ * frames for the session and answers them on exit, as a headset does.
+ */
+async function runHeadsetScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    const target = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().files[0].path);
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    await waitFor(page, () => window.CodeXRAnalysisModeRuntime.getState().mode === 'selection');
+    await emulateHeadset(page);
+    const flightsBefore = (await readFlight(page)).flights;
+    await page.evaluate((file) => window.CodeXRForecastRuntime.reveal(file, { fly: true }), target);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getState().buildings > 0
+        && window.CodeXRAnalysisModeRuntime.getState().mode === 'forecast');
+    await sleep(1500);
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.getState().focusPath), target, 'the file stays focused in the headset');
+    assert.equal((await readFlight(page)).flights, flightsBefore, 'no flight inside the headset');
+    assert.ok((await headsetStats(page)).sessionFrames > 0);
+    await exitHeadset(page);
+    // The old poll needed five more steady frames after exit before flying;
+    // a software-rendered page runs a few frames a second.
+    await sleep(6000);
+    const after = await readFlight(page);
+    assert.equal(after.flights, flightsBefore, `the dropped flight is not replayed after exit-vr: ${JSON.stringify({ flights: after.flights, label: after.label })}`);
+    await context.close();
+    console.log('[forecast-harness] headset: a fly asked for in VR is dropped, not replayed after exit.');
+}
+
 async function runErrorScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '&fail=' + encodeURIComponent('Code forecast learns from Git history, and this folder is not inside a Git repository.'));
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().hint === 'No forecast');
@@ -1319,6 +1353,7 @@ async function main() {
                 await runOverlayScenario(browser, port);
                 await runTourScenario(browser, port);
                 await runErrorScenario(browser, port);
+                await runHeadsetScenario(browser, port);
             }
             if (process.argv.includes('--video')) { await recordVideo(browser, port); }
         } catch (error) {

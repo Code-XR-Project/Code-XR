@@ -914,7 +914,7 @@ test('a viewer auto-joins by default and settles to idle when the broadcast ends
 // transcript is hashed, so refreshUi can be split into flags / visibility /
 // glyphs / styles with proof that every write happens identically and in
 // the same order.
-function screenChromeTranscript(config, steps) {
+function screenChromeTranscript(config, steps, setup) {
     const log = [];
     const elements = [];
     const vector = () => ({ x: 0, y: 0, z: 0, set() {}, copy() {} });
@@ -959,6 +959,7 @@ function screenChromeTranscript(config, steps) {
         setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: () => 0, cancelAnimationFrame() {}, addEventListener() {},
         console: { log() {}, warn() {}, error() {} },
     };
+    setup?.(win, scene);
     const runtime = runtimeModule.createRuntime(win);
     const transcript = [];
     const record = (label, action) => {
@@ -1018,4 +1019,34 @@ test('the screen chrome renders identically through every state (characterizatio
         { broadcast: [broadcastScreen.length, digest(broadcastScreen)], fixed: [fixedScreen.length, digest(fixedScreen)] },
         SCREEN_CHROME_CHARACTERIZATION,
     );
+});
+
+// #707 (VR review, frameloop): a standalone headset fires no window animation
+// frames while an immersive session presents; only the XR session's loop
+// runs. The face-camera, follow and drag loops waited on the window's frames,
+// so in VR screens stopped turning to the user and drags froze.
+test('screen loops run on the XR session frames while a headset presents', () => {
+    const sessionFrames = [];
+    const windowFrames = [];
+    screenChromeTranscript({ screenId: 'headset-loop' }, [
+        ['look-at off', (screen) => screen.toggleLookAtCamera()],
+        ['look-at on', (screen) => screen.toggleLookAtCamera()],
+    ], (win, scene) => {
+        // Window frames are requested and never answered, as on a Quest.
+        win.requestAnimationFrame = (callback) => { windowFrames.push(callback); return windowFrames.length; };
+        scene.xrSession = {
+            requestAnimationFrame(callback) { sessionFrames.push(callback); return sessionFrames.length; },
+            cancelAnimationFrame() {},
+            addEventListener() {}, removeEventListener() {},
+        };
+    });
+    assert.ok(sessionFrames.length >= 1, 'the face-camera loop asks the XR session for its next frame');
+    // Driving only the session's frames keeps the loop alive: each frame
+    // schedules the next one on the session again.
+    for (let frame = 0; frame < 3; frame += 1) {
+        const pending = sessionFrames.splice(0);
+        assert.ok(pending.length >= 1, `frame ${frame}: the loop is still scheduled on the session`);
+        pending.forEach((callback) => callback(frame * 11));
+    }
+    assert.ok(sessionFrames.length >= 1, 'still running after three session frames');
 });
