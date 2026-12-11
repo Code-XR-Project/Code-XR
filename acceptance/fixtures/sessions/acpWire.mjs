@@ -86,3 +86,12 @@ export function agentEnd(id, summary) {
 export function message(value) {
     return [{ acp: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: value } } }];
 }
+
+/**
+ * An MCP tool: Claude Code's adapter names it `mcp__<server>__<tool>` in
+ * `_meta.claudeCode.toolName`, kind `other`, the answer as text.
+ */
+export function mcp(id, server, toolName, input, answer, { parent } = {}) {
+    return tool(id, { title: `mcp__${server}__${toolName}`, kind: 'other', toolName: `mcp__${server}__${toolName}`, rawInput: input, parent },
+        { content: [text(answer)] });
+}

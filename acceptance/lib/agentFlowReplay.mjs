@@ -44,7 +44,8 @@ function toFloorFunctions(parseFunctionMetrics, payload) {
 /**
  * @param {import('./project.mjs').DemoProject} project
  * @param {object[]} entries from a session fixture ({ acp } | { event } | { disk })
- * @param {{ chatId?: string, title?: string, start?: number, stepMs?: number, discovery?: object, hiddenFile?: string }} options
+ * @param {{ chatId?: string, title?: string, start?: number, stepMs?: number, discovery?: object, hiddenFile?: string, mcpServers?: string[] }} options
+ *   mcpServers: what the IDE seeds every chat with (the real IDE: ['code-xr'], AF10/#601)
  */
 export async function replayIdeChat(project, entries, options = {}) {
     const m = await modules();
@@ -61,7 +62,10 @@ export async function replayIdeChat(project, entries, options = {}) {
         now,
         functions: async (paths) => toFloorFunctions(m.parseFunctionMetrics, project.functions(paths)),
     });
-    const feed = new m.AgentFlowFeed(now, options.hiddenFile ? { hiddenFile: options.hiddenFile } : {});
+    const feed = new m.AgentFlowFeed(now, {
+        ...(options.hiddenFile ? { hiddenFile: options.hiddenFile } : {}),
+        ...(options.mcpServers ? { mcpServers: () => options.mcpServers } : {}),
+    });
     const chatId = options.chatId ?? '0f8c1f3e-5b8a-4c39-9a51-acce97a2c001';
     const state = {
         id: chatId, agentId: 'claude-code', agentName: 'Claude Code', title: options.title ?? 'Live demo',
