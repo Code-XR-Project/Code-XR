@@ -172,7 +172,7 @@
         });
         this.currentDataset = dataset;
         this.currentView = view;
-        var notice = renderBudgetNotice(dataset.budget);
+        var notice = renderBudgetNotice(dataset.budget) || emptyScopeNotice(dataset, view);
         if (notice || state.renderBudgetNotice) { setStatus(notice, false); }
         state.renderBudgetNotice = notice;
         // Drop any breadcrumb that isn't the tracked one before (re)building —
