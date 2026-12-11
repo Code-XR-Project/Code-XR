@@ -192,7 +192,7 @@ export function createCodexrMcpServer(options: CodexrMcpOptions, queries: readon
             name: CODEXR_MCP_NAME,
             title: 'Code-XR analysis',
             version: CODEXR_MCP_VERSION,
-            instructions: `Read-only Code-XR context of the project at ${options.root}: code metrics, complexity hot spots, the dependency graph and its architecture smells, the Code Forecast (which files are likely to need a bug fix or change next, learned from Git history, with who knows each file and the truck factor) and unusual events in the Git evolution. At the start of a session, get_project_briefing ranks what to look at today across all of them. Before editing a file, call get_file_risk with its path. Paths may be relative to the project root. Each answer starts with the age of the analysis.`,
+            instructions: `Read-only Code-XR context of the project at ${options.root}: code metrics, complexity hot spots, the dependency graph and its architecture smells, the Code Forecast (which files are likely to need a bug fix or change next, learned from Git history, with who knows each file and the truck factor) and unusual events in the Git evolution. At the start of a session, get_project_briefing ranks what to look at today across all of them; get_health_timeline says whether the project is getting riskier or healthier over its history. Before editing a file, call get_file_risk with its path. Paths may be relative to the project root. Each answer starts with the age of the analysis.`,
         },
         queries.map((query) => queryHandler(query, options)),
     );

@@ -325,3 +325,17 @@ test('#646 the VS Code command picks the live analysis, shows the shared page an
         assert.equal(drafts.length, 1);
     });
 });
+
+test('#654 the headline carries the health timeline\'s trend, in the text and the page', () => {
+    const files = [forecastFile('a.ts', 'storm')];
+    const health = { model: 'replay-v1', windows: [3, 3, 2, 1].map((truckFactor, window) => ({ window, truckFactor, orphaned: 0, singleOwner: 1, storms: null })) };
+    const briefing = buildProjectBriefing({ records: [], forecast: { ...forecastOf(files, knowledgeOf([], 0, 1)), health }, graph: null, movie: null });
+    assert.equal(briefing.headline.trend, 'Truck factor went 3 -> 1 in the last 3 windows (worse)');
+    assert.match(briefingText(briefing), /\nTrend: Truck factor went 3 -> 1 in the last 3 windows \(worse\)\.\n/);
+    assert.match(briefingPageHtml(briefing, { nonce: 'n', cspSource: 'vscode-resource:' }), /<p class="trend trend-worse" data-trend="worse">Trend: Truck factor went 3 -&#62; 1 in the last 3 windows \(worse\)<\/p>/);
+    const better = { model: 'replay-v1', windows: [1, 2].map((truckFactor, window) => ({ window, truckFactor, orphaned: 0, singleOwner: 1, storms: null })) };
+    assert.match(briefingPageHtml(buildProjectBriefing({ records: [], forecast: { ...forecastOf(files), health: better }, graph: null, movie: null }), { nonce: 'n', cspSource: 'x' }), /data-trend="better"/);
+    const without = buildProjectBriefing({ records: [], forecast: forecastOf(files), graph: null, movie: null });
+    assert.equal(without.headline.trend, null, 'a forecast from before #654: no trend');
+    assert.doesNotMatch(briefingText(without), /Trend:/);
+});
