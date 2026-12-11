@@ -7,6 +7,13 @@
  *   node test/runners/run-xr-perf-benchmark.cjs                  measure, write JSON + Markdown
  *   node test/runners/run-xr-perf-benchmark.cjs --runs 3         median of 3 runs per scenario
  *   node test/runners/run-xr-perf-benchmark.cjs --baseline a.json   also print a before/after table
+ *   node test/runners/run-xr-perf-benchmark.cjs --scenarios replay,forecast-weather   only these scenarios
+ *
+ * The first three scenarios are the Agent Flow ones the XR performance epic
+ * (#470, #621) measured; keep them unchanged so numbers stay comparable. The
+ * others (#660) put the night-10dic layers under the same instrument: Agent
+ * Flow with forecast weather and the Director, the Code Forecast city per
+ * layer, and the dependency graph with and without the smells overlay.
  *
  * Output goes to $XR_PERF_OUT_DIR when set, else output/xr-perf/.
  *
@@ -195,7 +202,69 @@ const SCENARIOS = [
     { id: 'paused', label: 'Session open, paused at its end', toggles: {}, play: false, seconds: 5 },
     { id: 'replay', label: 'Full replay from step 0', toggles: {}, play: true, seconds: 30 },
     { id: 'replay-all-layers', label: 'Full replay, heat + blast + rings on', toggles: { heat: true, blast: true, rings: true }, play: true, seconds: 30 },
+    { id: 'replay-forecast', label: 'Agent Flow full replay, forecast weather on (#629)', query: 'dataset=forecast-dataset.json', toggles: {}, play: true, seconds: 30 },
+    { id: 'replay-forecast-director', label: 'Agent Flow full replay, forecast weather + Director camera (#620)', query: 'dataset=forecast-dataset.json', toggles: {}, play: true, director: true, seconds: 30 },
+    { id: 'forecast-weather', label: 'Code Forecast city, weather layer (clouds, rain, bolts)', page: 'forecast', layer: 'weather', seconds: 10 },
+    { id: 'forecast-knowledge', label: 'Code Forecast city, knowledge layer (#640)', page: 'forecast', layer: 'knowledge', seconds: 10 },
+    { id: 'forecast-tour', label: 'Code Forecast city, weather layer + Briefing tour flying (#646)', page: 'forecast', layer: 'weather', tour: true, seconds: 15 },
+    { id: 'dependency', label: 'Dependency graph (smells fixture), overlay off', page: 'dependency', smells: false, seconds: 10 },
+    { id: 'dependency-smells', label: 'Dependency graph, architecture smells overlay on (#624)', page: 'dependency', smells: true, seconds: 10 },
 ];
+
+const SMELLS_DATASET = './xr-mode-dependency-smells.json';
+
+/** Agent Flow harness: the sample session (or ?dataset=...), from the overview camera. */
+async function openAgentFlow(page, port, scenario) {
+    const query = scenario.query ? `${scenario.query}&` : '';
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?${query}bust=${Date.now()}`);
+    await page.waitForFunction(() => window.CodeXRAgentFlowRuntime?.getState?.().sources > 0, null, { timeout: 60000 });
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.camera('overview'); });
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.openSample());
+    await page.waitForFunction(() => window.CodeXRAgentFlowRuntime.getState().steps > 0, null, { timeout: 60000 });
+    await page.evaluate((toggles) => {
+        Object.entries(toggles).forEach(([key, value]) => window.CodeXRAgentFlowRuntime.setToggle(key, value));
+        if (Object.keys(toggles).length) { window.CodeXRAgentFlowRuntime.seek(0); }
+    }, scenario.toggles || {});
+}
+
+/** Code Forecast harness: the sample city on the requested layer, default camera (city and panel). */
+async function openForecast(page, port, scenario) {
+    await page.goto(`http://127.0.0.1:${port}/test/manual/forecast-harness.html?bust=${Date.now()}`);
+    await page.waitForFunction(() => window.CodeXRForecastRuntime?.getState?.().buildings > 0, null, { timeout: 60000 });
+    await page.evaluate((layer) => { window.CodeXRForecastHarness.hideControls(); window.CodeXRForecastRuntime.setLayer(layer); }, scenario.layer);
+    await page.waitForFunction((layer) => window.CodeXRForecastRuntime.getState().layer === layer, scenario.layer, { timeout: 10000 });
+    if (!scenario.tour) { return; }
+    await page.waitForFunction(() => window.CodeXRForecastRuntime.getTourState().briefingItems > 0, null, { timeout: 20000 });
+}
+
+/** XR mode harness in the dependency graph, on the smells fixture, overlay on or off. */
+async function openDependency(page, port, scenario) {
+    await page.addInitScript((url) => { window.__DEP_STATE = { datasetUrl: url, projectDatasetUrl: url }; }, SMELLS_DATASET);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/xr-mode-cycle-harness.html?bust=${Date.now()}`);
+    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded
+        && window.CodeXRDependencyGraphRuntime?.getState?.().snapshot, null, { timeout: 60000 });
+    await page.evaluate(() => window.CodeXRDependencyGraphRuntime.__testing.selectDependencyMode());
+    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph'
+        && !window.CodeXRAnalysisModeRuntime.getState().transitioning
+        && Object.keys(document.getElementById('codexrDependencyGraph')?.components?.['codexr-dependency-graph']?.nodes || {}).length > 0, null, { timeout: 60000 });
+    if (!scenario.smells) { return; }
+    await page.evaluate(() => document.querySelector('[data-codexr-smells-toggle]').dispatchEvent(new Event('click')));
+    await page.waitForFunction(() => document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph']
+        .getDebugSnapshot().smells.enabled, null, { timeout: 20000 });
+}
+
+const OPENERS = { 'agent-flow': openAgentFlow, forecast: openForecast, dependency: openDependency };
+
+/** Starts what the scenario measures: the Agent Flow replay, and the Director over it. */
+async function startScenario(page, scenario) {
+    await page.evaluate(({ play, director, tour }) => {
+        window.__xrPerf.frames = [];
+        window.__xrPerf.recording = true;
+        if (play) { window.CodeXRAgentFlowRuntime.seek(0); window.CodeXRAgentFlowRuntime.play(); }
+        if (director) { window.CodeXRAgentFlowRuntime.setDirector(true); }
+        if (tour) { window.CodeXRForecastRuntime.startTour(); }
+    }, { play: !!scenario.play, director: !!scenario.director, tour: !!scenario.tour });
+}
 
 async function runScenario(browser, port, scenario) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
@@ -206,22 +275,10 @@ async function runScenario(browser, port, scenario) {
         return route.fulfill({ path: path.join(VENDOR, 'fonts', name) });
     });
     await page.addInitScript(instrument);
-    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`);
-    await page.waitForFunction(() => window.CodeXRAgentFlowRuntime?.getState?.().sources > 0, null, { timeout: 60000 });
-    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.camera('overview'); });
-    await page.evaluate(() => window.CodeXRAgentFlowHarness.openSample());
-    await page.waitForFunction(() => window.CodeXRAgentFlowRuntime.getState().steps > 0, null, { timeout: 60000 });
-    await page.evaluate((toggles) => {
-        Object.entries(toggles).forEach(([key, value]) => window.CodeXRAgentFlowRuntime.setToggle(key, value));
-        if (Object.keys(toggles).length) { window.CodeXRAgentFlowRuntime.seek(0); }
-    }, scenario.toggles);
+    await OPENERS[scenario.page || 'agent-flow'](page, port, scenario);
     await sleep(2500);
     const compiledBefore = await page.evaluate(() => window.__xrPerf.counters.programs);
-    await page.evaluate((play) => {
-        window.__xrPerf.frames = [];
-        window.__xrPerf.recording = true;
-        if (play) { window.CodeXRAgentFlowRuntime.seek(0); window.CodeXRAgentFlowRuntime.play(); }
-    }, scenario.play);
+    await startScenario(page, scenario);
     const started = Date.now();
     let counts = null;
     while (Date.now() - started < scenario.seconds * 1000) {
@@ -274,7 +331,7 @@ const METRICS = [
 
 function markdown(report, baseline) {
     const lines = [`# XR performance benchmark`, '', `Commit ${report.commit}, ${report.runs} run(s) per scenario, ${report.date}.`, ''];
-    for (const scenario of SCENARIOS) {
+    for (const scenario of SCENARIOS.filter((entry) => report.scenarios[entry.id])) {
         const now = report.scenarios[scenario.id];
         const before = baseline?.scenarios?.[scenario.id];
         lines.push(`## ${scenario.label}`, '');
@@ -322,6 +379,10 @@ async function main() {
     const runs = runsArg > 0 ? Math.max(1, Number(process.argv[runsArg + 1]) || 1) : 1;
     const baselineArg = process.argv.indexOf('--baseline');
     const baseline = baselineArg > 0 ? JSON.parse(fs.readFileSync(process.argv[baselineArg + 1], 'utf8')) : null;
+    const scenariosArg = process.argv.indexOf('--scenarios');
+    const wanted = scenariosArg > 0 ? process.argv[scenariosArg + 1].split(',') : null;
+    const selected = SCENARIOS.filter((scenario) => !wanted || wanted.includes(scenario.id));
+    if (!selected.length) { throw new Error(`no scenario matches --scenarios ${wanted}`); }
     require('../manual/buildAssembledRuntimes.cjs').buildAssembledRuntimes();
     const server = createServer();
     const port = await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -331,7 +392,7 @@ async function main() {
     try { commit = require('node:child_process').execSync('git rev-parse --short HEAD', { cwd: projectRoot }).toString().trim(); } catch { /* not a checkout */ }
     const report = { commit, runs, date: new Date().toISOString(), scenarios: {} };
     try {
-        for (const scenario of SCENARIOS) {
+        for (const scenario of selected) {
             const results = [];
             for (let run = 0; run < runs; run += 1) {
                 results.push(await runScenario(browser, port, scenario));
@@ -350,7 +411,7 @@ async function main() {
     console.log(table);
 }
 
-module.exports = { SCENARIOS, METRICS, summarize, percentile };
+module.exports = { SCENARIOS, OPENERS, METRICS, summarize, percentile };
 
 if (require.main === module) {
     main().catch((error) => { console.error(error); process.exit(1); });

@@ -485,6 +485,17 @@ async function runDependencyScenarios(browser) {
   }, debug.toString(), { timeout: 10000 });
   const first = await page.evaluate(debug);
   assert.ok(first.sdpEdges >= 1, `an amber SDP edge between two folders: ${JSON.stringify(first)}`);
+  // The overlay rebuilds on every render-budget refresh (every few seconds).
+  // It must keep its materials: a disposed ShaderMaterial drops its shader
+  // cache entry, so each rebuild linked the pulse program again on screen (#660).
+  const reused = await page.evaluate(() => {
+    const component = document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'];
+    const before = [component.smellOverlay.cycle, component.smellOverlay.glow, component.smellOverlay.rings];
+    component.refreshVisualBudget();
+    const after = [component.smellOverlay.cycle, component.smellOverlay.glow, component.smellOverlay.rings];
+    return { rebuilt: after.every((mesh, i) => mesh !== before[i]), sameMaterials: after.every((mesh, i) => mesh.material === before[i].material) };
+  });
+  assert.deepEqual(reused, { rebuilt: true, sameMaterials: true }, 'a budget refresh rebuilds the overlay meshes but keeps their materials');
   const rows = await page.evaluate(() => [...document.querySelectorAll('[data-codexr-smells-board] [data-smell-id]')]
     .map((row) => row.getAttribute('data-smell-id')));
   assert.deepEqual(rows, ['cycle:1', 'cycle:2', 'hub:file:util/log.ts', 'sdp:file:core/model.ts|file:util/format.ts'],
