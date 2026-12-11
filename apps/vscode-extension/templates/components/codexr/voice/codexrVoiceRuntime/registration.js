@@ -37,6 +37,7 @@
     consented: false,
     pendingStart: false,
     vrConsentArmedAt: 0,
+    vrNoticeToken: 0,
     keyHeld: false,
     hud: null,
     listener: null,
@@ -348,6 +349,9 @@
     var list = Array.isArray(alternatives) ? alternatives : [alternatives];
     var command = pickCommand(list);
     if (!command) { return null; }
+    // A new command answers a still-open AI card for an earlier sentence: "not now".
+    // Left up, it sat over the scene and its "Use the AI" later sent the stale sentence.
+    if (voice.hud?.consentKind?.() === 'ai') { voice.hud.hideConsent(); }
     var typed = options?.typed === true;
     var executor = currentExecutor();
     var plan = interpreter.interpretLocal(command, list, { lang: voice.lang, files: viewFiles(executor) });
@@ -419,6 +423,8 @@
     }
     if (event.key === 'Escape') {
       if (voice.hud.isHelpOpen()) { voice.hud.hideHelp(); }
+      // The box stays open after a command; once a click took the focus out of it, Esc still closes it.
+      voice.hud.closeCommandBox();
       if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); voice.pendingStart = false; }
       voice.listener?.abort();
       return;
@@ -440,21 +446,39 @@
 
   // ---- Controllers (headset) ---------------------------------------------------
 
+  /**
+   * Shows a VR notice (or clears it with ''), cleared after `ms` when given. Each
+   * call takes a new token, so a timer only ever clears its own notice, never a
+   * newer one that replaced it (#747). `onExpire` runs when its own timer clears it.
+   */
+  function showVrNotice(key, ms, onExpire) {
+    var token = voice.vrNoticeToken = voice.vrNoticeToken + 1;
+    voice.hud.setVrNotice(key);
+    if (key && ms) {
+      root.setTimeout(function () {
+        if (voice.vrNoticeToken !== token) { return; }
+        voice.vrNoticeToken += 1;
+        voice.hud.setVrNotice('');
+        if (onExpire) { onExpire(); }
+      }, ms);
+    }
+  }
+
   function onControllerDown() {
     if (!voice.listener?.supported) {
-      voice.hud.setVrNotice('vrUnsupported');
-      root.setTimeout(function () { voice.hud.setVrNotice(''); }, 4000);
+      showVrNotice('vrUnsupported', 4000);
       return;
     }
     if (!voice.listener.local && !voice.consented) {
       // The consent card is DOM and invisible in a headset: a second press within the window is the consent.
       if (voice.vrConsentArmedAt && Date.now() - voice.vrConsentArmedAt < VR_CONSENT_WINDOW_MS) {
         voice.vrConsentArmedAt = 0;
-        voice.hud.setVrNotice('');
+        showVrNotice('');
         grantConsent();
       } else {
         voice.vrConsentArmedAt = Date.now();
-        voice.hud.setVrNotice('vrConsent');
+        // The window closes with the notice on it: no "press again" left once a press no longer consents.
+        showVrNotice('vrConsent', VR_CONSENT_WINDOW_MS, function () { voice.vrConsentArmedAt = 0; });
         return;
       }
     }
@@ -530,8 +554,7 @@
     if (status?.state === 'downloading') { voice.hud.setDownload(status); return; }
     var immersive = !!root.document?.querySelector?.('a-scene')?.is?.('vr-mode');
     if (immersive) {
-      voice.hud.setVrNotice('vrModel');
-      root.setTimeout(function () { voice.hud.setVrNotice(''); }, 5000);
+      showVrNotice('vrModel', 5000);
       return;
     }
     if (voice.speechDeclined) {
@@ -695,7 +718,13 @@
       aiFailure: aiFailure,
       showLive: showLive,
       /** Tests: a stand-in HUD for showLive without a document. */
-      setHudForTests: function (hud) { voice.hud = hud; }
+      setHudForTests: function (hud) { voice.hud = hud; },
+      /** Tests: a stand-in recognizer for the controller path (#707). */
+      setListenerForTests: function (listener) { voice.listener = listener; },
+      onControllerDown: onControllerDown,
+      showVrNotice: showVrNotice,
+      buildVrCaption: buildVrCaption,
+      VR_CONSENT_WINDOW_MS: VR_CONSENT_WINDOW_MS
     }
   };
 

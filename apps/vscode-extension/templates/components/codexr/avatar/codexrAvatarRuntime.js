@@ -145,15 +145,35 @@
     return entity;
   }
 
-  function cloneVector(value, fallback) {
-    if (!value || typeof value !== 'object') {
-      return { ...(fallback || { x: 0, y: 0, z: 0 }) };
+  // Visibility is decided every frame for every remote avatar part; writing
+  // it through setAttribute only when it actually changes keeps a crowded
+  // session from flooding A-Frame's attribute machinery each frame (PRF-6).
+  function setVisible(entity, visible) {
+    if (!entity) {
+      return;
     }
-    return {
-      x: Number.isFinite(value.x) ? value.x : 0,
-      y: Number.isFinite(value.y) ? value.y : 0,
-      z: Number.isFinite(value.z) ? value.z : 0,
-    };
+    const value = visible === true;
+    if (entity.object3D && entity.object3D.visible === value) {
+      return;
+    }
+    entity.setAttribute('visible', value);
+  }
+
+  // One scratch vector per role, per avatar: tick runs every frame for every
+  // remote person, so it allocates nothing once warm (PRF-6).
+  function scratchVector(component, key) {
+    if (!component.scratch) {
+      component.scratch = {};
+    }
+    if (!component.scratch[key]) {
+      component.scratch[key] = new global.THREE.Vector3();
+    }
+    return component.scratch[key];
+  }
+
+  // A malformed coordinate from the wire reads as 0, never NaN.
+  function finiteOr(value) {
+    return Number.isFinite(value) ? value : 0;
   }
 
   function resolveAnimationClip(model, preferredNames, fallbackIndex) {
@@ -389,21 +409,21 @@
 
       tick: function (time, delta) {
         if (!this.target?.head?.position || !global.THREE) {
-          this.el.setAttribute('visible', false);
+          setVisible(this.el, false);
           return;
         }
-        this.el.setAttribute('visible', true);
+        setVisible(this.el, true);
         const factor = 1 - Math.exp(-Math.max(1, this.data.smoothing) * Math.max(0.001, delta / 1000));
-        const bodyPose = this.target.body?.position ? this.target.body : null;
-        const headPosition = bodyPose
-          ? cloneVector(bodyPose.position)
-          : {
-              ...cloneVector(this.target.head.position),
-              y: Number(this.target.head.position.y || 1.6) - 1.6,
-            };
+        // The body root is the EYE point (the model hangs EYE_HEIGHT below
+        // it). Peers publish it as `body`; without one, the head is that
+        // point too — subtracting an eye height here sank the avatar twice.
+        const eye = this.target.body?.position || this.target.head.position;
         const bodyPosition = this.bodyRoot.object3D.position;
-        const previousPosition = bodyPosition.clone();
-        bodyPosition.lerp(new global.THREE.Vector3(headPosition.x, headPosition.y, headPosition.z), factor);
+        const previousPosition = scratchVector(this, 'previous').copy(bodyPosition);
+        bodyPosition.lerp(
+          scratchVector(this, 'target').set(finiteOr(eye.x), finiteOr(eye.y), finiteOr(eye.z)),
+          factor,
+        );
 
         // Shortest arc: a person turning from 179 to -179 degrees turns two
         // degrees, not a full circle the wrong way (COLLAB-ROOM-8).
@@ -431,14 +451,16 @@
         }
       },
 
+      // Pose only: whether a hand shows is decided once, in updateLod.
       updateHand: function (entity, pose, factor) {
-        const visible = !this.modelActive && !!pose?.position;
-        entity.setAttribute('visible', visible);
-        if (!visible) {
+        if (!pose?.position) {
           return;
         }
-        const position = cloneVector(pose.position);
-        entity.object3D.position.lerp(new global.THREE.Vector3(position.x, position.y, position.z), factor);
+        const position = pose.position;
+        entity.object3D.position.lerp(
+          scratchVector(this, 'hand').set(finiteOr(position.x), finiteOr(position.y), finiteOr(position.z)),
+          factor,
+        );
         if (pose.rotation) {
           entity.object3D.rotation.set(
             global.THREE.MathUtils.degToRad(pose.rotation.x || 0),
@@ -457,8 +479,8 @@
         if (!camera || !this.labelRoot?.object3D) {
           return;
         }
-        const labelPosition = this.labelRoot.object3D.getWorldPosition(new global.THREE.Vector3());
-        const cameraPosition = camera.getWorldPosition(new global.THREE.Vector3());
+        const labelPosition = this.labelRoot.object3D.getWorldPosition(scratchVector(this, 'label'));
+        const cameraPosition = camera.getWorldPosition(scratchVector(this, 'camera'));
         const yaw = Math.atan2(
           cameraPosition.x - labelPosition.x,
           cameraPosition.z - labelPosition.z,
@@ -467,29 +489,35 @@
         this.labelRoot.object3D.rotation.set(0, yaw - this.bodyRoot.object3D.rotation.y, 0);
       },
 
+      // Owns every visibility decision of the avatar's parts, each written
+      // once per frame and only when it changes (PRF-6).
       updateLod: function () {
+        const hasLeft = !!this.target?.leftHand?.position;
+        const hasRight = !!this.target?.rightHand?.position;
         const camera = this.el.sceneEl?.camera;
         if (!camera) {
+          setVisible(this.leftHandEl, !this.modelActive && hasLeft);
+          setVisible(this.rightHandEl, !this.modelActive && hasRight);
           return;
         }
-        const distance = camera.getWorldPosition(new global.THREE.Vector3())
+        const distance = camera.getWorldPosition(scratchVector(this, 'lodCamera'))
           .distanceTo(this.bodyRoot.object3D.position);
         this.faceLabelToCamera(camera);
         const hidden = distance > this.data.hideDistance;
-        this.bodyRoot.setAttribute('visible', !hidden);
-        this.leftHandEl.setAttribute('visible', !hidden && !!this.target?.leftHand?.position);
-        this.rightHandEl.setAttribute('visible', !hidden && !!this.target?.rightHand?.position);
+        setVisible(this.bodyRoot, !hidden);
         if (hidden) {
+          setVisible(this.leftHandEl, false);
+          setVisible(this.rightHandEl, false);
           return;
         }
         const modelReady = !!this.modelEl.getObject3D('mesh');
         const useModel = modelReady && distance <= this.data.lodDistance;
         this.modelActive = useModel;
-        this.modelEl.setAttribute('visible', useModel);
-        this.proceduralRoot.setAttribute('visible', !useModel);
-        this.leftHandEl.setAttribute('visible', !useModel && !!this.target?.leftHand?.position);
-        this.rightHandEl.setAttribute('visible', !useModel && !!this.target?.rightHand?.position);
-        this.labelRoot.setAttribute('visible', distance <= this.data.lodDistance * 1.5);
+        setVisible(this.modelEl, useModel);
+        setVisible(this.proceduralRoot, !useModel);
+        setVisible(this.leftHandEl, !useModel && hasLeft);
+        setVisible(this.rightHandEl, !useModel && hasRight);
+        setVisible(this.labelRoot, distance <= this.data.lodDistance * 1.5);
       },
 
       playAnimation: function (state) {

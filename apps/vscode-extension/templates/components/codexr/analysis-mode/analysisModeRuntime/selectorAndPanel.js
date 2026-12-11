@@ -293,15 +293,32 @@
     return { ok: true, id: id, label: option.label };
   }
 
+  /**
+   * The selector's height for `count` options. It was a fixed 3.35, sized for
+   * four options: with six registered (agent flow and forecast joined later)
+   * the last two buttons, and the tooltip under a disabled one, hung below
+   * the panel. The column is laid out from the top edge, so the headline and
+   * the first option keep their old distance from the title.
+   */
+  function getSelectorPanelHeight(count) {
+    var rows = Math.max(1, Number(count) || 1);
+    return Math.max(SELECTOR_LAYOUT.minHeight,
+      SELECTOR_LAYOUT.firstOptionFromTop + (rows - 1) * SELECTOR_LAYOUT.optionStep + SELECTOR_LAYOUT.bottomPadding);
+  }
+
   function renderModeOptions() {
     if (!state.panelRoot) { return; }
     while (state.panelRoot.firstChild) {
       state.panelRoot.removeChild(state.panelRoot.firstChild);
     }
+    var options = listSelectorOptions();
+    var panelHeight = getSelectorPanelHeight(options.length);
+    var top = panelHeight / 2;
+    root.CodeXRMappingUiRuntime?.setPanelViewHeight?.('visualization-mode', panelHeight);
     var headline = getSelectorHeadline();
     state.panelRoot.appendChild(createEntity('a-text', {
       value: headline.value,
-      position: '0 1.18 0.02',
+      position: '0 ' + (top - SELECTOR_LAYOUT.headlineFromTop) + ' 0.02',
       width: 5.5,
       color: headline.color,
       align: 'center',
@@ -309,13 +326,13 @@
       'wrap-count': 52,
       'data-codexr-mode-selector-status': headline.tone
     }));
-    var options = listSelectorOptions();
     options.forEach(function (option, index) {
       var shown = option;
       if (state.lastError?.mode === option.id && option.disabled !== true) {
         shown = Object.assign({}, option, { label: 'Retry: ' + option.label });
       }
-      state.panelRoot.appendChild(createModeButton(shown, 0.55 - (index * 0.62)));
+      state.panelRoot.appendChild(createModeButton(shown,
+        top - SELECTOR_LAYOUT.firstOptionFromTop - (index * SELECTOR_LAYOUT.optionStep)));
     });
   }
 
@@ -425,7 +442,7 @@
       buttonWidth: 0.9,
       buttonColor: MODE_ACCENT_BY_ID[state.mode] || MODE_ACCENT_BY_ID.single,
       headerButton: true,
-      panelHeight: 3.35,
+      panelHeight: getSelectorPanelHeight(listSelectorOptions().length),
       content: state.panelRoot,
       onShow: function () {
         state.selectionPanelView = 'visualization-mode';
@@ -505,6 +522,11 @@
       reason: context?.reason || ''
     });
     if (previousMode !== mode) {
+      // A camera flight (fly-to, a smell, an anomaly, a tour stop) frames
+      // something of the mode being left: it must not carry the camera on
+      // into the next analysis, where it lands on nothing. The camera stays
+      // where it is; a new mode's own flight (a reveal) starts after this.
+      root.CodeXRCommonRuntime?.cancelCameraFlight?.();
       var capturedState = await invokeSafely(lifecycles[previousMode], 'captureState', {
         from: previousMode,
         to: mode,

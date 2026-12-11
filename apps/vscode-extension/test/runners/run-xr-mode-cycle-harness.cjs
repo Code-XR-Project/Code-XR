@@ -448,6 +448,60 @@ async function runDependencyScenarios(browser) {
   assert.equal(budgeted.outsideTable, 0, 'every node stays on the table');
   assert.deepEqual(errors, []);
 
+  // MOD-6/PRF-5: once every node has reached its highlight, the per-tick ease
+  // writes no material at all (it rewrote three properties per node per frame).
+  const highlightWrites = await page.evaluate(async () => {
+    const component = document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'];
+    const frames = (count) => new Promise((resolve) => {
+      let left = count;
+      const step = () => { left -= 1; if (left <= 0) { resolve(); } else { window.requestAnimationFrame(step); } };
+      window.requestAnimationFrame(step);
+    });
+    const records = Object.values(component.nodes);
+    let writes = 0;
+    const originals = records.map((record) => {
+      const original = record.el.setAttribute;
+      record.el.setAttribute = function (name) { if (name === 'material') { writes += 1; } return original.apply(this, arguments); };
+      return original;
+    });
+    const settle = async () => {
+      for (let wait = 0; wait < 400 && component.transition; wait += 1) { await frames(1); }
+      // The ease converges in well under 60 calls; run them here, not on the clock.
+      for (let i = 0; i < 80; i += 1) { component.updateHighlightTransition(); }
+      await frames(2);
+    };
+    const measure = async () => {
+      writes = 0;
+      const started = performance.now();
+      for (let i = 0; i < 60; i += 1) { component.updateHighlightTransition(); }
+      const msPerCall = (performance.now() - started) / 60;
+      await frames(6);
+      return { writes, msPerCall: Math.round(msPerCall * 1000) / 1000 };
+    };
+    try {
+      await settle();
+      const idle = await measure();
+      const id = records[0].data.id;
+      component.togglePinnedSelection({ type: 'node', id });
+      await settle();
+      const dimmed = records.filter((record) => Number(record.el.getAttribute('material').opacity) === 0.18).length;
+      const lit = Number(component.nodes[id].el.getAttribute('material').opacity);
+      const selected = await measure();
+      component.togglePinnedSelection({ type: 'node', id });
+      await settle();
+      const restored = records.filter((record) => Number(record.el.getAttribute('material').opacity) !== 1).length;
+      return { nodes: records.length, idle, selected, dimmed, lit, restored };
+    } finally {
+      records.forEach((record, index) => { record.el.setAttribute = originals[index]; });
+    }
+  });
+  console.log(`[xr-mode-harness] highlight ease at ${highlightWrites.nodes} nodes: ${JSON.stringify(highlightWrites)}`);
+  assert.equal(highlightWrites.idle.writes, 0, `a settled graph writes no node material: ${JSON.stringify(highlightWrites)}`);
+  assert.equal(highlightWrites.selected.writes, 0, `a settled selection writes no node material: ${JSON.stringify(highlightWrites)}`);
+  assert.ok(highlightWrites.dimmed > 0, 'a pinned node still dims the unrelated ones to 0.18');
+  assert.equal(highlightWrites.lit, 1, 'and keeps itself at full opacity');
+  assert.equal(highlightWrites.restored, 0, 'unpinning brings every node back to full opacity');
+
   // 3. Entering and leaving three times does not leak layout workers (DEPGRAPH-6).
   for (let cycle = 0; cycle < 3; cycle += 1) {
     await leaveDependencies(page);
@@ -485,6 +539,26 @@ async function runDependencyScenarios(browser) {
   }, debug.toString(), { timeout: 10000 });
   const first = await page.evaluate(debug);
   assert.ok(first.sdpEdges >= 1, `an amber SDP edge between two folders: ${JSON.stringify(first)}`);
+  // #789: the board stands clear of the table; its lower half used to go
+  // through the table top and hide the footer that explains a smell.
+  const clearance = await page.evaluate(() => {
+    const THREE = window.AFRAME.THREE;
+    const bounds = (element) => {
+      const box = new THREE.Box3();
+      element.object3D.updateMatrixWorld(true);
+      element.object3D.traverse((node) => {
+        if (!node.isMesh || !node.geometry) { return; }
+        for (let up = node; up; up = up.parent) { if (!up.visible) { return; } }
+        node.geometry.computeBoundingBox();
+        box.union(node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld));
+      });
+      return box;
+    };
+    const board = bounds(document.querySelector('[data-codexr-smells-board]'));
+    const table = bounds(document.getElementById('codexrAnalysisTable'));
+    return { intersects: board.intersectsBox(table), board: board.max.x, table: table.min.x };
+  });
+  assert.equal(clearance.intersects, false, `the smells board does not go through the table: ${JSON.stringify(clearance)}`);
   // The overlay rebuilds on every render-budget refresh (every few seconds).
   // It must keep its materials: a disposed ShaderMaterial drops its shader
   // cache entry, so each rebuild linked the pulse program again on screen (#660).
@@ -543,9 +617,30 @@ async function runDependencyScenarios(browser) {
   assert.ok(Math.hypot(smellFlight.target.x - logCentre.x, smellFlight.target.y - logCentre.y, smellFlight.target.z - logCentre.z) < 0.05,
     'a hub smell frames its hub module');
   await assertHandBack(page, () => page.evaluate(() => window.CodeXRSceneReveal.focus('util/format.ts')), 'reveal focus');
+  // Night 11-dic: a flight of the graph must not outlive the graph. Leaving
+  // the mode mid-flight ends it where the camera is, instead of landing on a
+  // node the next analysis does not draw.
+  const before = await page.evaluate(() => window.CodeXRCommonRuntime.getCameraFlightState().flights);
+  await page.evaluate(() => {
+    const el = document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'].nodes['file:util/log.ts'].el;
+    window.CodeXRCommonRuntime.flyCameraToObjects([el], { label: 'harness: slow graph flight', ms: 8000, reduced: false });
+  });
+  await page.waitForFunction((n) => {
+    const flight = window.CodeXRCommonRuntime.getCameraFlightState();
+    return flight.flights > n && flight.active && flight.t > 0.02;
+  }, before, { timeout: 10000 });
+  await leaveDependencies(page);
+  const ended = await page.evaluate(() => window.CodeXRCommonRuntime.getCameraFlightState());
+  assert.equal(ended.active, false, 'leaving the mode ends its camera flight');
+  assert.equal(ended.reason, 'cancelled');
+  assert.ok(ended.t < 0.9, `the flight did not run to its end (t ${ended.t})`);
+  const rigAt = () => page.evaluate(() => { const p = document.getElementById('rig').object3D.position; return [p.x, p.y, p.z]; });
+  const stopped = await rigAt();
+  await page.waitForTimeout(600);
+  assert.deepEqual(await rigAt(), stopped, 'the camera stays where the flight was left');
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry, smells overlay).');
+  console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry, smells overlay, flight ends with the mode).');
 }
 
 runPlaywrightIfAvailable().catch((error) => {

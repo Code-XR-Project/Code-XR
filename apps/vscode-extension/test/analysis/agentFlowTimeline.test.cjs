@@ -219,3 +219,37 @@ test('the step label names a delete or a move, not the shell tool that ran it', 
     assert.equal(api.stepVerb(line.steps[1], data.files[line.steps[1].files[0]]), 'Delete');
     assert.equal(api.stepVerb(line.steps[2], data.files[line.steps[2].files[0]]), 'Move');
 });
+
+test('a deleted file keeps its real size until the delete, then has none; a recreated one starts from its new content', () => {
+    // A file gone at the end carries its base size: its delta took it to zero.
+    const events = [
+        { type: 'turn-start', at: 0, prompt: 'Drop it' },
+        { type: 'step', at: 1, id: 'r', kind: 'read', locations: [{ path: 'src/old.ts' }] },
+        { type: 'step', at: 2, id: 'e', kind: 'write', locations: [{ path: 'src/old.ts' }], added: 10, removed: 0 },
+        { type: 'step', at: 3, id: 'd', kind: 'write', locations: [{ path: 'src/old.ts' }], deleted: ['src/old.ts'] },
+    ];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/old.ts', loc: 40 }, { path: 'src/keep.ts', loc: 80 }], revision: 1 });
+    const api = runtime();
+    const data = api.normalizeDataset(dataset);
+    const index = data.files.findIndex((file) => file.path === 'src/old.ts');
+    assert.equal(data.files[index].deleted, true);
+    const at = (step) => api.stateAt(data, step).files[index];
+    assert.equal(at(0).loc, 40, 'before any write: the measured size, not twice it');
+    assert.equal(at(0).height, data.files[index].h, 'and the building stands at its analysed height');
+    assert.equal(at(1).loc, 50, 'the edit adds its own lines');
+    assert.equal(at(2).loc, 0, 'the delete leaves nothing');
+    assert.equal(at(2).deleted, true);
+
+    // Deleted then written again: the new file has the new content's size.
+    const file = (i, extra) => ({ index: i, path: `f${i}.ts`, loc: 25, x: i, z: 0, w: 0.1, d: 0.1, h: 0.1, existed: true, ...extra });
+    const again = api.normalizeDataset({
+        files: [file(0, { delta: { codeLines: -15, complexity: 0 } })],
+        steps: [
+            { seq: 0, kind: 'write', files: [0], deleted: [0] },
+            { seq: 1, kind: 'write', files: [0], created: [0], added: 25, removed: 0 },
+        ],
+    });
+    assert.equal(api.stateAt(again, -1).files[0].loc, 40);
+    assert.equal(api.stateAt(again, 0).files[0].deleted, true);
+    assert.equal(api.stateAt(again, 1).files[0].loc, 25, 'recreated with 25 lines, not an interpolation');
+});

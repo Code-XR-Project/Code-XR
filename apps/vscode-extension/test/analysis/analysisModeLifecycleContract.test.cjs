@@ -38,6 +38,7 @@ function bootRuntime(options = {}) {
   const sent = [];
   const entityRuntimes = [];
   let panelView = null;
+  const panelHeights = [];
   const context = {
     setTimeout,
     clearTimeout,
@@ -52,6 +53,7 @@ function bootRuntime(options = {}) {
     CodeXRMappingUiRuntime: {
       isPanelReady() { return true; },
       registerPanelView(view) { panelView = view; return () => {}; },
+      setPanelViewHeight(id, height) { if (id === 'visualization-mode') { panelHeights.push(height); } return true; },
       setPanelViewButtonColor() {},
       setChartEntityIds() {},
     },
@@ -70,6 +72,7 @@ function bootRuntime(options = {}) {
     runtime,
     sent,
     get panelView() { return panelView; },
+    panelHeights,
     analysisView: () => entityRuntimes.find(candidate => candidate.entityKind === 'analysis-view'),
     headline() {
       const text = panelView?.content?.children?.find(child => child.attributes['data-codexr-mode-selector-status']);
@@ -269,4 +272,25 @@ test('a room snapshot after a server restart is applied even with a lower view r
   await tick(5);
   assert.equal(runtime.getState().mode, 'historical-compare');
   assert.equal(runtime.getState().lastAuthoritativeViewRevision, 3);
+});
+
+test('the selector panel grows with its options: none of them, nor a disabled one\'s tooltip, hangs below it', () => {
+  const booted = bootRuntime();
+  const { runtime } = booted;
+  [['dependency-graph', 'Dependency graph'], ['agent-flow', 'Agent flow'], ['forecast', 'Code forecast'],
+    ['historical-compare', 'Historical comparison'], ['project-evolution', 'Project evolution']]
+    .forEach(([id, label]) => runtime.registerModeOption({ id, label, disabled: true, disabledReason: 'No Git repository.', onSelect() {} }));
+  const height = booted.panelHeights.at(-1);
+  assert.ok(height > 3.35, `six options need more than the old fixed 3.35 (got ${height})`);
+  const children = booted.panelView.content.children;
+  const options = children.filter(child => child.attributes['data-codexr-mode-option']);
+  assert.equal(options.length, 6);
+  const y = (element) => Number(String(element.attributes.position).split(' ')[1]);
+  for (const option of options) {
+    const tooltip = option.children.find(child => child.attributes['data-codexr-mode-disabled-tooltip']);
+    const lowest = y(option) + (tooltip ? y(tooltip) - 0.25 : -option.attributes.height / 2);
+    assert.ok(lowest >= -height / 2, `${option.attributes['data-codexr-mode-option']} reaches ${lowest.toFixed(2)}, below the panel's ${(-height / 2).toFixed(2)}`);
+  }
+  const headline = children.find(child => child.attributes['data-codexr-mode-selector-status']);
+  assert.ok(y(headline) < height / 2 && y(headline) > y(options[0]), 'the headline stays inside the top, above the first option');
 });

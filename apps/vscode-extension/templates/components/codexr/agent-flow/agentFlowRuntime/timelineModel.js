@@ -238,24 +238,50 @@
     });
     var plan = {};
     Object.keys(writes).forEach(function (key) {
+      var index = Number(key);
       var list = writes[key];
-      var file = files[Number(key)];
+      var file = files[index];
+      var deletes = function (step) { return Array.isArray(step.deletes) && step.deletes.indexOf(index) >= 0; };
+      // A file gone at the end carries its last measured size (the base
+      // analysis): its delta took it to zero, so that size is where it started.
+      // Read as the end state, it doubled the building and its LOC before the delete.
+      var goneAtEnd = !!file.deleted && deletes(list[list.length - 1]);
+      var sizeDelta = file.delta ? file.delta.codeLines : null;
+      var baseLoc = file.created ? 0 : Math.max(0, goneAtEnd ? toNumber(file.loc, 0) : file.loc - (sizeDelta === null ? 0 : sizeDelta));
+      // A delete takes whatever is left down to zero; a write knows its own diff.
+      var running = 0;
       var nets = list.map(function (step) {
-        return step.added === undefined && step.removed === undefined
-          ? null : toNumber(step.added, 0) - toNumber(step.removed, 0);
+        var net = deletes(step) ? -(baseLoc + running)
+          : (step.added === undefined && step.removed === undefined ? null : toNumber(step.added, 0) - toNumber(step.removed, 0));
+        running += net || 0;
+        return net;
       });
       var exact = nets.every(function (net) { return net !== null; });
       var sumNet = exact ? nets.reduce(function (a, b) { return a + b; }, 0) : 0;
-      var totalDelta = file.delta ? file.delta.codeLines : sumNet;
-      var running = 0;
+      // Gone at the end means zero lines at the end, whatever the delta says.
+      var totalDelta = goneAtEnd && !file.created ? -baseLoc : (sizeDelta === null ? sumNet : sizeDelta);
+      if (sizeDelta === null && !file.created && !goneAtEnd) { baseLoc = Math.max(0, file.loc - totalDelta); }
+      running = 0;
       var shares = {};
+      // Exact diffs give the size after every write; the measured delta, when
+      // it differs, scales them. A file that ends where it began (created then
+      // removed) has no net to share out, but its sizes are still known.
+      var locs = exact ? {} : null;
+      var scale = exact && sumNet !== 0 && !goneAtEnd ? totalDelta / sumNet : 1;
       list.forEach(function (step, order) {
         running += exact ? nets[order] : 0;
         shares[step.index] = exact && sumNet !== 0 ? running / sumNet : (order + 1) / list.length;
+        if (locs) { locs[step.index] = Math.max(0, baseLoc + running * scale); }
       });
-      plan[key] = { shares: shares, totalDelta: totalDelta, baseLoc: file.created ? 0 : Math.max(0, file.loc - totalDelta) };
+      plan[key] = { shares: shares, locs: locs, totalDelta: totalDelta, baseLoc: baseLoc };
     });
     return plan;
+  }
+
+  /** A file's lines of code right after its write at `stepIndex` (see buildWritePlan). */
+  function writePlanLoc(entry, stepIndex) {
+    if (entry.locs && entry.locs[stepIndex] !== undefined) { return entry.locs[stepIndex]; }
+    return Math.max(0, entry.baseLoc + entry.totalDelta * toNumber(entry.shares[stepIndex], 1));
   }
 
   /** Ordered steps with turn boundaries and per-step targets. */
@@ -501,9 +527,9 @@
     fileState.lastKind = step.kind;
     if (step.kind === 'write') {
       var entry = plan[file.index];
-      var share = entry ? toNumber(entry.shares[step.index], 1) : 1;
-      fileState.height = entry ? heightForLoc(file, entry.baseLoc + entry.totalDelta * share) : file.h;
-      fileState.loc = entry ? Math.max(0, Math.round(entry.baseLoc + entry.totalDelta * share)) : toNumber(file.loc, 0);
+      var written = entry ? writePlanLoc(entry, step.index) : null;
+      fileState.height = entry ? heightForLoc(file, written) : file.h;
+      fileState.loc = entry ? Math.round(written) : toNumber(file.loc, 0);
       // Something written to exists: a write after a delete brings the file back.
       fileState.visible = true;
       fileState.deleted = false;

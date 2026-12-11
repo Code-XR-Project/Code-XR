@@ -342,6 +342,27 @@ async function runScenario(browser, port) {
     state = await stepTo(18, 900);
     assert.ok(state.scaffolds >= 1);
     await shot(page, '05-create-foundation');
+    // Every crane hangs the same cable geometry, and scaffolds put up again
+    // and again (seek back, play the writes) add nothing the city keeps until
+    // the session closes: one cable per scaffold stayed on the GPU before.
+    const cityResources = () => page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const city = runtime.__testing.getView().city.state;
+        const cables = new Set();
+        Object.values(city.scaffolds).forEach((scaffold) => {
+            scaffold.crane?.traverse((node) => { if (node.isLine) { cables.add(node.geometry); } });
+        });
+        return { tracked: city.disposables.length, cables: cables.size, cranes: Object.values(city.scaffolds).filter((scaffold) => scaffold.crane).length };
+    });
+    const cranesBefore = await cityResources();
+    assert.ok(cranesBefore.cranes >= 1 && cranesBefore.cables === 1, `one shared crane cable (${JSON.stringify(cranesBefore)})`);
+    await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        // Seeks only: settleView's fake clock would hold the hover poll off for the checks below.
+        [14, 15, 16, 17, 18, 14, 15, 16, 17, 18].forEach((index) => { runtime.seek(index); });
+    });
+    const cranesAfter = await cityResources();
+    assert.equal(cranesAfter.tracked, cranesBefore.tracked, 'scaffolds rebuilt by seeking leak no resources into the city');
 
     // Permission wait: the worker holds up an amber "!".
     state = await stepTo(19, 700);
@@ -930,6 +951,52 @@ async function runScenario(browser, port) {
     });
     assert.ok(ringsCulled.seen, `turn rings are drawn once switched on: ${JSON.stringify(ringsCulled)}`);
 
+    // PRF-4: with multiviewStereo a headset draws every program under its own
+    // multiview key, so the warm-up must run again once in VR, from a tick
+    // (only an XR frame has the multiview target bound), never from renderAt.
+    const warmup = await page.evaluate(async () => {
+        const scene = document.querySelector('a-scene');
+        const renderer = scene.renderer;
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const calls = [];
+        let inTick = false;
+        const compile = renderer.compile;
+        const tick = scene.tick;
+        renderer.compile = function () { calls.push(inTick ? 'tick' : 'outside'); return compile.apply(this, arguments); };
+        scene.tick = function () { inTick = true; try { return tick.apply(this, arguments); } finally { inTick = false; } };
+        const frame = () => new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        try {
+            await frame();
+            const idle = calls.length;
+            scene.addState('vr-mode');
+            scene.emit('enter-vr');
+            const armed = view.needsShaderWarmup === true;
+            // A step drawn while presenting (a playback timer) leaves the warm-up to the next tick.
+            const xr = renderer.xr;
+            const presenting = Object.getOwnPropertyDescriptor(xr, 'isPresenting');
+            Object.defineProperty(xr, 'isPresenting', { configurable: true, get: () => true });
+            try { window.CodeXRAgentFlowRuntime.seek(2); } finally {
+                if (presenting) { Object.defineProperty(xr, 'isPresenting', presenting); } else { delete xr.isPresenting; }
+            }
+            const afterRender = calls.length;
+            const stillArmed = view.needsShaderWarmup === true;
+            await frame();
+            await frame();
+            return { idle, armed, afterRender, stillArmed, calls: calls.slice(), cleared: view.needsShaderWarmup === false };
+        } finally {
+            renderer.compile = compile;
+            scene.tick = tick;
+            scene.removeState('vr-mode');
+            scene.emit('exit-vr');
+        }
+    });
+    assert.equal(warmup.idle, 0, `no warm-up while nothing changed: ${JSON.stringify(warmup)}`);
+    assert.ok(warmup.armed, 'enter-vr re-arms the shader warm-up');
+    assert.equal(warmup.afterRender, 0, 'a step drawn while presenting does not compile outside the XR frame');
+    assert.ok(warmup.stillArmed, 'the warm-up stays armed for the next tick');
+    assert.deepEqual(warmup.calls, ['tick'], `the warm-up runs once, from the next tick: ${JSON.stringify(warmup)}`);
+    assert.ok(warmup.cleared, 'and is disarmed after it ran');
+
     const errors = logs.filter((line) => line.startsWith('pageerror') || (line.startsWith('error') && /AgentFlow|agentFlow/.test(line)));
     assert.deepEqual(errors, [], 'no page errors');
     console.log(`[agent-flow-harness] OK: ${state.buildings} buildings, ${state.steps} steps, screenshots in ${screenshotRoot}`);
@@ -1058,6 +1125,29 @@ async function runMcpScenario(browser, port) {
         const entry = window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((e) => e.id === id);
         return entry && entry.dx === 0 && entry.dy === 0;
     }, plateId, 20000);
+
+    // Seen from the overview, the step label's home (the band over the worked
+    // spot) lines up with the saucer under it: the small name tag, which may
+    // only step a few centimetres, used to stay under the card (#611). It now
+    // has a few spots further out, under and beside its saucer.
+    for (const index of [1, 11, 22]) {
+        await page.evaluate((i) => {
+            const runtime = window.CodeXRAgentFlowRuntime;
+            runtime.seek(i);
+            runtime.__testing.settleView();
+            window.CodeXRAgentFlowHarness.camera('overview');
+            runtime.__testing.getView().placer.refresh();
+        }, index);
+        await sleep(1500);
+        await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements().some((entry) => entry.id.startsWith('ufo-tag:')), undefined, 20000);
+        // A pass is sliced over frames (#675): give it time to settle, then read it.
+        const crowdedNow = () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements()
+            .filter((entry) => (entry.id.startsWith('ufo-tag:') || entry.id === 'step-label') && entry.overlaps > 0);
+        await page.waitForFunction(`(${crowdedNow})().length === 0`, undefined, { timeout: 20000, polling: 250 }).catch(() => {});
+        const crowded = await page.evaluate(`(${crowdedNow})()`);
+        assert.deepEqual(crowded, [], `step ${index} from the overview: no UFO tag or step label overlaps another label`);
+    }
+    await shot(page, '28-overview-ufo-tag-clear');
     assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
     await page.close();
 }

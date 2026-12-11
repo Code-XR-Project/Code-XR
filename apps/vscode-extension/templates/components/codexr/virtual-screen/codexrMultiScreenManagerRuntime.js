@@ -26,6 +26,28 @@
     bottomPadding: 0.2,
   };
 
+  // Text widths on the wall panel (A-Frame `width` at the default wrap-count
+  // 40, so one character is about width / 40.5 m). The panel hangs on the back
+  // wall ~13.3 m from the spawn point: 3.8 m gives a character ~0.4 deg there,
+  // the least that reads in a headset (2.2 gave 0.23 deg). Each label still fits
+  // its button ("Bring" ~0.39 m on 0.52, "Min" ~0.28 m on 0.32); the status line
+  // stays small, it is secondary and long. Pinned by vrTextLegibility.test.cjs.
+  const PANEL_TEXT = {
+    title: 5.4,
+    addButton: 4,
+    heading: 3.8,
+    button: 3.8,
+    name: 3.8,
+    status: 1.75,
+    // Names longer than this are cut with an ellipsis so they never run under the buttons.
+    nameMaxChars: 24,
+  };
+
+  function fitPanelName(value) {
+    const text = String(value ?? '');
+    return text.length > PANEL_TEXT.nameMaxChars ? `${text.slice(0, PANEL_TEXT.nameMaxChars - 1).trimEnd()}\u2026` : text;
+  }
+
   // Accent colours per screen kind (matches the CodeXR legend palette).
   const PANEL_KINDS = {
     fixed: { label: 'Fixed', color: '#22D3EE' },
@@ -218,7 +240,7 @@
         title.setAttribute('value', 'Virtual screens');
         title.setAttribute('align', 'center');
         title.setAttribute('color', '#F8FAFC');
-        title.setAttribute('width', '5.4');
+        title.setAttribute('width', String(PANEL_TEXT.title));
         title.setAttribute('position', `0 ${PANEL_LAYOUT.titleY} 0.03`);
 
         const titleRule = document.createElement('a-plane');
@@ -234,13 +256,13 @@
         addButton.setAttribute('height', '0.32');
         addButton.setAttribute('color', '#1d4ed8');
         addButton.setAttribute('position', `0 ${PANEL_LAYOUT.addButtonY} 0.03`);
-        addButton.setAttribute('text', 'value: + Add screen; align: center; color: #F8FAFC; width: 3.3;');
+        addButton.setAttribute('text', `value: + Add screen; align: center; color: #F8FAFC; width: ${PANEL_TEXT.addButton};`);
 
         const activeTitle = document.createElement('a-text');
         activeTitle.setAttribute('value', 'ACTIVE SCREENS');
         activeTitle.setAttribute('align', 'left');
         activeTitle.setAttribute('color', '#7DD3FC');
-        activeTitle.setAttribute('width', '2.6');
+        activeTitle.setAttribute('width', String(PANEL_TEXT.heading));
         activeTitle.setAttribute('position', `${-PANEL_LAYOUT.rowWidth / 2} ${PANEL_LAYOUT.headingY} 0.03`);
 
         this.panelEntriesRoot = document.createElement('a-entity');
@@ -265,7 +287,7 @@
         btn.setAttribute('height', '0.24');
         btn.setAttribute('color', color);
         btn.setAttribute('position', position);
-        btn.setAttribute('text', `value: ${label}; align: center; color: #f8fafc; width: 2.2;`);
+        btn.setAttribute('text', `value: ${label}; align: center; color: #f8fafc; width: ${PANEL_TEXT.button};`);
         btn.addEventListener('click', onClick);
         return btn;
       },
@@ -452,17 +474,17 @@
           chip.setAttribute('material', `color: ${kind.color}; opacity: 0.95; shader: flat;`);
 
           const name = document.createElement('a-text');
-          name.setAttribute('value', entry.displayName);
+          name.setAttribute('value', fitPanelName(entry.displayName));
           name.setAttribute('align', 'left');
           name.setAttribute('color', '#F8FAFC');
-          name.setAttribute('width', '2.4');
+          name.setAttribute('width', String(PANEL_TEXT.name));
           name.setAttribute('position', `${-half + 0.18} 0.062 0.02`);
 
           const status = document.createElement('a-text');
           status.setAttribute('value', this.buildRowStatus(entry, state, kind));
           status.setAttribute('align', 'left');
           status.setAttribute('color', '#94A3B8');
-          status.setAttribute('width', '1.75');
+          status.setAttribute('width', String(PANEL_TEXT.status));
           status.setAttribute('position', `${-half + 0.18} -0.075 0.02`);
 
           const bringBtn = this.makeButton('Bring', '#2563eb', '0.78 0 0.02', 0.52, () => {

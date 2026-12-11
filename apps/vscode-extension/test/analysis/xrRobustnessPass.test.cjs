@@ -344,6 +344,8 @@ test('DEPGRAPH-7: a click during a re-analysis says "Busy, please wait" and the 
     };
     vm.runInNewContext([
         "var BUSY_STATUS_MESSAGE = 'Busy, please wait...';",
+        'var STATUS_WRAP_SHORT = 42; var STATUS_WRAP_LONG = 76;',
+        extractFunction(source, 'function statusWrapCount(message)'),
         extractFunction(source, 'function setStatus(message, error)'),
         extractFunction(source, 'function setTransitionLocked(locked, message)'),
         extractFunction(source, 'function publishState(patch)'),
