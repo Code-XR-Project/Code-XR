@@ -150,3 +150,25 @@ test('S13 DEPGRAPH-8: a new project revision drops the cached file datasets; ope
   helpers.openFile('b.ts');
   assert.equal(JSON.stringify(sent), JSON.stringify([['dependency-file-scope-request', { relativePath: 'b.ts' }]]));
 });
+
+test('an empty scope says so instead of an unexplained bare table; smell counts agree with their nouns', () => {
+  const { helpers } = loadRuntime();
+  const portal = { id: 'scope:parent:a', kind: 'group', syntheticKind: 'parent', metrics: {} };
+  const externals = { id: 'codexr:external-summary', kind: 'external', syntheticExternal: true, metrics: {} };
+  assert.match(helpers.emptyScopeNotice({ nodes: [] }, { scope: { kind: 'directory', relativePath: '' } }), /^Nothing to draw: this folder has no source files/);
+  assert.match(helpers.emptyScopeNotice({ nodes: [portal, externals] }, { scope: { kind: 'directory', relativePath: 'a' } }), /^Nothing to draw/);
+  assert.match(helpers.emptyScopeNotice({ nodes: [] }, { scope: { kind: 'file', relativePath: 'a.ts' } }), /^No symbols or relations/);
+  assert.equal(helpers.emptyScopeNotice({ nodes: [file('f:a', 'a.ts')] }, { scope: { kind: 'directory', relativePath: '' } }), '');
+
+  assert.equal(helpers.smellSummaryLine({ summary: { cycles: 1, hubs: 1, sdpViolations: 1, modules: 1 } }),
+    '1 cycle · 1 hub · 1 SDP violation · 1 module');
+  assert.equal(helpers.smellSummaryLine({ summary: { cycles: 2, hubs: 0, sdpViolations: 3, modules: 16 } }),
+    '2 cycles · 0 hubs · 3 SDP violations · 16 modules');
+
+  // A long status (the budget notice) switches to the small type that fits the
+  // panel's last row in two lines; a short one keeps the large type.
+  const notice = helpers.renderBudgetNotice({ shownNodes: 600, totalNodes: 1500, shownEdges: 942, totalEdges: 1500 });
+  assert.ok(Math.ceil(notice.length / helpers.statusWrapCount(notice)) <= 2, `${notice.length} chars fit two lines`);
+  assert.equal(helpers.statusWrapCount('Dependency graph refreshed.'), 42);
+  assert.ok(Math.ceil(helpers.emptyScopeNotice({ nodes: [] }, {}).length / helpers.statusWrapCount(helpers.emptyScopeNotice({ nodes: [] }, {}))) <= 2);
+});

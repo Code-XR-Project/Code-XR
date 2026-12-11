@@ -249,7 +249,9 @@
     if (shown <= 1) { return; }
     var counts = frames.slice(0, shown).map(function (frame) { return Number(frame?.itemCount) || 0; });
     var peak = Math.max.apply(null, counts.concat([1]));
-    var maxHeight = 0.32;
+    // The tallest bar stops under the "Files per frame" label (y 0.2, left
+    // edge = the first bar): at 0.32 the label was drawn across frame 1's bar.
+    var maxHeight = 0.24;
     refs.sparkBars.forEach(function (bar, index) {
       var active = index < shown;
       setNodeVisible(bar, active);
