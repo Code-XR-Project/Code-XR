@@ -414,7 +414,7 @@ async function runLocalSpeechScenario(browser, server) {
             };
             window.__speech = { state: 'absent', downloads: 0, requests: [] };
             window.CodeXRVoiceSpeechHost = {
-                status: () => ({ state: window.__speech.state, model: { label: 'Whisper base (multilingual)', megabytes: 80, source: 'huggingface.co/onnx-community/whisper-base' } }),
+                status: () => ({ state: window.__speech.state, model: { label: 'Whisper small (multilingual)', megabytes: 250, source: 'huggingface.co/onnx-community/whisper-small' } }),
                 download: (onStatus) => new Promise((resolve) => {
                     window.__speech.downloads++;
                     let received = 0;
@@ -444,8 +444,8 @@ async function runLocalSpeechScenario(browser, server) {
     assert.equal((await voiceState()).engine, 'local');
     assert.equal(await page.evaluate(() => globalThis.sessionStorage.getItem('codexr:voice:browser-failed')), 'true');
     const card = await page.textContent('[data-codexr-voice="consent"]');
-    assert.match(card, /80 MB/);
-    assert.match(card, /huggingface\.co\/onnx-community\/whisper-base/);
+    assert.match(card, /250 MB/);
+    assert.match(card, /huggingface\.co\/onnx-community\/whisper-small/);
     assert.match(card, /nunca sale de este ordenador/);
     assert.equal(await page.evaluate(() => window.__speech.downloads + window.__micCalls), 0, 'nothing downloaded, microphone untouched before consent');
     await shot(page, '10-speech-model-consent');
