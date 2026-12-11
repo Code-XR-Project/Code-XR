@@ -485,6 +485,26 @@ async function runDependencyScenarios(browser) {
   }, debug.toString(), { timeout: 10000 });
   const first = await page.evaluate(debug);
   assert.ok(first.sdpEdges >= 1, `an amber SDP edge between two folders: ${JSON.stringify(first)}`);
+  // #789: the board stands clear of the table; its lower half used to go
+  // through the table top and hide the footer that explains a smell.
+  const clearance = await page.evaluate(() => {
+    const THREE = window.AFRAME.THREE;
+    const bounds = (element) => {
+      const box = new THREE.Box3();
+      element.object3D.updateMatrixWorld(true);
+      element.object3D.traverse((node) => {
+        if (!node.isMesh || !node.geometry) { return; }
+        for (let up = node; up; up = up.parent) { if (!up.visible) { return; } }
+        node.geometry.computeBoundingBox();
+        box.union(node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld));
+      });
+      return box;
+    };
+    const board = bounds(document.querySelector('[data-codexr-smells-board]'));
+    const table = bounds(document.getElementById('codexrAnalysisTable'));
+    return { intersects: board.intersectsBox(table), board: board.max.x, table: table.min.x };
+  });
+  assert.equal(clearance.intersects, false, `the smells board does not go through the table: ${JSON.stringify(clearance)}`);
   // The overlay rebuilds on every render-budget refresh (every few seconds).
   // It must keep its materials: a disposed ShaderMaterial drops its shader
   // cache entry, so each rebuild linked the pulse program again on screen (#660).
