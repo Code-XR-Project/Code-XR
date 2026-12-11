@@ -62,6 +62,15 @@
   //    the `local` reference space would deliver a pose of y ≈ 0 and the user
   //    would enter at floor level. Quest and the WebXR emulator both provide
   //    `local-floor`, which A-Frame requests by default.
+  //
+  // 5. Vertical flight on a desktop screen (#679). movement-controls keeps
+  //    the desktop rig on its own plane (fly: false), so anything that lifts
+  //    it (a camera flight, the Agent Flow Director, a fly-to) used to leave
+  //    the viewer up there for good. E / PageUp raise the rig and Q /
+  //    PageDown lower it while held, at `verticalSpeed` m/s, never below
+  //    `minY` (the floor plus a little) nor above `maxY`. Off inside an
+  //    immersive session (the sticks fly there), while typing in a field and
+  //    with a modifier held, so no browser or editor shortcut is taken.
 
   // Per-hand locomotion gate. While a controller is doing something that
   // OWNS its thumbstick (today: dragging a virtual screen, where the stick
@@ -171,6 +180,70 @@
     }
   }
 
+  function isImmersive(sceneEl) {
+    return !!sceneEl && typeof sceneEl.is === 'function' && (sceneEl.is('vr-mode') || sceneEl.is('ar-mode'));
+  }
+
+  const VERTICAL_UP_KEYS = { e: true, pageup: true };
+  const VERTICAL_DOWN_KEYS = { q: true, pagedown: true };
+
+  function isEditableTarget(target) {
+    const tag = String((target && target.tagName) || '').toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || !!(target && target.isContentEditable);
+  }
+
+  // Job 5: the keys only record what is held; tick() moves the rig.
+  function bindVerticalKeys(component) {
+    const doc = root.document;
+    if (!doc || typeof doc.addEventListener !== 'function') {
+      return;
+    }
+    component.onVerticalKeyDown = function (event) {
+      if (!component.data.verticalKeys || event.ctrlKey || event.metaKey || event.altKey
+        || isEditableTarget(event.target) || isImmersive(component.el.sceneEl)) {
+        return;
+      }
+      const key = String(event.key || '').toLowerCase();
+      if (VERTICAL_UP_KEYS[key]) {
+        component.vertical.up = true;
+      } else if (VERTICAL_DOWN_KEYS[key]) {
+        component.vertical.down = true;
+      } else {
+        return;
+      }
+      // PageUp / PageDown would otherwise scroll the page hosting the scene.
+      if (key.indexOf('page') === 0 && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+      }
+    };
+    component.onVerticalKeyUp = function (event) {
+      const key = String(event.key || '').toLowerCase();
+      if (VERTICAL_UP_KEYS[key]) { component.vertical.up = false; }
+      if (VERTICAL_DOWN_KEYS[key]) { component.vertical.down = false; }
+    };
+    component.onVerticalBlur = function () {
+      component.vertical.up = false;
+      component.vertical.down = false;
+    };
+    doc.addEventListener('keydown', component.onVerticalKeyDown);
+    doc.addEventListener('keyup', component.onVerticalKeyUp);
+    if (typeof root.addEventListener === 'function') {
+      root.addEventListener('blur', component.onVerticalBlur);
+    }
+  }
+
+  function unbindVerticalKeys(component) {
+    const doc = root.document;
+    if (!doc || !component.onVerticalKeyDown) {
+      return;
+    }
+    doc.removeEventListener('keydown', component.onVerticalKeyDown);
+    doc.removeEventListener('keyup', component.onVerticalKeyUp);
+    if (typeof root.removeEventListener === 'function') {
+      root.removeEventListener('blur', component.onVerticalBlur);
+    }
+  }
+
   // AR loses the environment's lights: aframe-environment-component parents
   // its hemisphere + directional lights under #env, #env carries
   // hide-on-enter-ar, and three.js does not descend into invisible nodes —
@@ -226,16 +299,38 @@
         arZ: { type: 'number', default: 0 },
         arRecenter: { type: 'boolean', default: true },
         autoFly: { type: 'boolean', default: true },
+        verticalKeys: { type: 'boolean', default: true },
+        verticalSpeed: { type: 'number', default: 2.5 },
+        minY: { type: 'number', default: 0.4 },
+        maxY: { type: 'number', default: 40 },
       },
 
       init: function () {
         this.savedPose = null;
         this.savedFly = null;
+        this.vertical = { up: false, down: false };
         bindImmersiveSessionLifecycle(this);
+        bindVerticalKeys(this);
       },
 
       remove: function () {
         unbindImmersiveSessionLifecycle(this);
+        unbindVerticalKeys(this);
+      },
+
+      tick: function (time, delta) {
+        const vertical = this.vertical;
+        if (!vertical || vertical.up === vertical.down) {
+          return;
+        }
+        const sceneEl = this.el.sceneEl;
+        const object3D = this.el.object3D;
+        if (!object3D || isImmersive(sceneEl)) {
+          return;
+        }
+        const step = this.data.verticalSpeed * Math.min(100, Math.max(0, Number(delta) || 0)) / 1000;
+        const y = object3D.position.y + (vertical.up ? step : -step);
+        object3D.position.y = Math.max(this.data.minY, Math.min(this.data.maxY, y));
       },
 
       onEnterVR: function () {
