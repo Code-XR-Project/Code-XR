@@ -217,7 +217,9 @@
         );
         var layoutNodes = dataset.nodes.filter(function (node) { return !node.syntheticExternal; });
         var metricScales = buildMetricScales(layoutNodes, view.mapping);
-        var maxMetric = Math.max.apply(Math, layoutNodes.map(function (node) {
+        var maxMetric = Math.max.apply(Math, layoutNodes.filter(function (node) {
+          return !isScaleNeutralNode(node);
+        }).map(function (node) {
           return Number(node.metrics?.[view.mapping?.size || 'degree'] || 0);
         }).concat([1]));
         var visuals = {};
@@ -351,7 +353,8 @@
           if (!node || !visual) { return; }
           targetIds.add(id);
           var p = positions[id];
-          var mappedHeight = (Math.max(0, Number(node.metrics?.[heightMetric] || 0)) / heightMaximum) * GRAPH_HEIGHT;
+          // Clamped: a scale-neutral portal may exceed the axis it does not size.
+          var mappedHeight = Math.min(1, Math.max(0, Number(node.metrics?.[heightMetric] || 0)) / heightMaximum) * GRAPH_HEIGHT;
           var targetPosition = new root.THREE.Vector3(p.x, p.y + mappedHeight, p.z);
           var record = self.nodes[id];
           if (!record) {
