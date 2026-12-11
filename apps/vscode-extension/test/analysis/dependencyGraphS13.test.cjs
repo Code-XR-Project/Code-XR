@@ -75,6 +75,41 @@ test('S13 DEPGRAPH-5: a view over the render budget keeps 600 nodes and says so'
 });
 
 
+test('a budgeted graph is scaled by its real nodes: the "N more" portal neither sizes the axes nor leaves the table', () => {
+  const captured = {};
+  const { helpers } = loadRuntime({
+    Blob: function Blob(parts) { captured.source = parts.join(''); },
+    URL: { createObjectURL: () => 'blob:layout', revokeObjectURL() {} },
+    Worker: function Worker() {},
+  });
+  // Real fan-in/out stay under 7 and 5; the portal gathers hundreds of neighbours.
+  const nodes = Array.from({ length: 3000 }, (_unused, index) => file(`f:${index}`, `src/f${index}.ts`, { fanIn: index % 7, fanOut: index % 5 }));
+  const edges = Array.from({ length: 3000 }, (_unused, index) => edge(`f:${index}`, `f:${(index * 7 + 1) % 3000}`));
+  const budgeted = helpers.applyRenderBudget(nodes, edges);
+  const withMetrics = helpers.aggregateMetricsFromEdges(budgeted.nodes, budgeted.edges);
+  const rest = withMetrics.find((node) => node.syntheticKind === 'budget-rest');
+  assert.ok(rest.metrics.fanIn > 100 && rest.metrics.fanOut > 100, 'the portal does gather hundreds of neighbours');
+  const scales = helpers.buildMetricScales(withMetrics, { x: 'fanOut', z: 'fanIn', height: 'fanIn' });
+  assert.ok(scales.x.maximum <= 5, `X axis sized by the real fan-out: ${scales.x.maximum}`);
+  assert.ok(scales.z.maximum <= 10 && scales.y.maximum <= 10, `Z/Y axes sized by the real fan-in: ${scales.z.maximum}/${scales.y.maximum}`);
+  // A folder box is data, not a portal: it still sizes the axes.
+  const folder = { id: 'scope:directory:big', kind: 'group', syntheticKind: 'directory', metrics: { fanIn: 40, fanOut: 0 } };
+  assert.ok(helpers.buildMetricScales([folder], { x: 'fanOut', z: 'fanIn', height: 'fanIn' }).z.maximum >= 40);
+
+  // The metric-space worker clamps the portal to the far edge of the table.
+  helpers.createLayoutWorker();
+  const self = {};
+  vm.runInNewContext(captured.source, { self, Math });
+  let positions = null;
+  self.postMessage = (message) => { positions = message.positions; };
+  self.onmessage({ data: { nodes: withMetrics, edges: budgeted.edges, layout: 'metric-space', mapping: { x: 'fanOut', z: 'fanIn' }, scales, width: 4.7, depth: 2.35, generation: 1 } });
+  const points = Object.values(positions);
+  assert.ok(points.every((point) => Math.abs(point.x) <= 4.7 / 2 + 1e-9 && Math.abs(point.z) <= 2.35 / 2 + 1e-9), 'every node on the table');
+  const distinctX = new Set(points.map((point) => point.x.toFixed(3)));
+  assert.ok(distinctX.size >= 5, `the real nodes spread over the X axis: ${distinctX.size} columns`);
+});
+
+
 test('S13 DEPGRAPH-5/6: the force layout uses the edges and the whole table; the Blob URL is revoked', () => {
   const captured = {};
   const { helpers } = loadRuntime({

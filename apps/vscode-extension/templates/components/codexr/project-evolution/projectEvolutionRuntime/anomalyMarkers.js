@@ -156,6 +156,7 @@
     var strongest = anomaliesAtFrame(index)[0];
     if (strongest) {
       setStatus(describeAnomaly(strongest, 54), 'info');
+      state.anomalyStatus = { frameIndex: index, text: state.status };
     }
     return Promise.resolve(seek(index));
   }
@@ -255,6 +256,16 @@
   // entity), so it follows the chart wherever it is moved, adds nothing to
   // the evolution root, and disappears with the building if Babia drops it.
   var HIGHLIGHT_BEACON_SIZE = 0.32;
+
+  // The anomaly a jump described stays on the status line only while its
+  // frame is the one shown: stepping, scrubbing or playing to another frame
+  // left "F6 Churn burst ..." under frame 7. A newer message is left alone.
+  function releaseAnomalyStatus(frameIndex) {
+    var shown = state.anomalyStatus;
+    if (!shown || shown.frameIndex === frameIndex) { return; }
+    state.anomalyStatus = null;
+    if (state.status === shown.text) { setStatus('', 'info'); }
+  }
 
   function clearAnomalyHighlight() {
     (refs.anomalyHighlights || []).forEach(function (entry) {
