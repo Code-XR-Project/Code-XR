@@ -73,11 +73,9 @@
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   text-align: left;
-  text-transform: uppercase;
 }
 .kb-table th:first-child { border-top-left-radius: var(--radius-md); }
 .kb-table th:last-child { border-top-right-radius: var(--radius-md); }
@@ -99,8 +97,6 @@
   background: none;
   color: inherit;
   font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
   cursor: pointer;
 }
 .kb-sort:hover { background: var(--hover); color: var(--fg); }
