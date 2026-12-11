@@ -137,17 +137,22 @@
    */
   function flyToFocusWhenSettled(v, attempt, previous, still) {
     if (v !== view || !state.active || !state.focusPath) { return; }
+    var common = root.CodeXRCommonRuntime;
+    // The flight is desktop-only: in a headset it is dropped (the tooltip and
+    // the selection stay), never kept waiting to replay after exit-vr.
+    if (common?.isImmersiveScene?.(sceneEl())) { return; }
     var index = v.files.findIndex(function (file) { return file.path === state.focusPath; });
     if (index < 0) { return; }
     var bounds = buildingWorldBounds(v, index);
-    var raf = root.requestAnimationFrame;
     var steady = bounds && previous && ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'].every(function (key) { return Math.abs(bounds[key] - previous[key]) < 1e-3; });
     var count = steady && refs.root?.hasLoaded !== false ? still + 1 : 0;
-    if (typeof raf !== 'function' || count >= 5 || attempt >= 240) {
+    if (typeof common?.requestSceneFrame !== 'function' || count >= 5 || attempt >= 240) {
       flyToBuilding(v, index);
       return;
     }
-    raf.call(root, function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
+    // A scene frame: window frames stop inside a headset, which used to park
+    // this poll for the whole session and fly the camera after exit-vr.
+    common.requestSceneFrame(sceneEl(), function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
   }
 
   function tickView(timeMs) {
