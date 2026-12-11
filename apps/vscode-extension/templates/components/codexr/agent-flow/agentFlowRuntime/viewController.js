@@ -69,6 +69,8 @@
     updateUnreadHalos(v, []);
     clearTimelineGraphics(v);
     v.unbindLegendClicks?.();
+    v.raycasterObserver?.disconnect?.();
+    v.raycasterObserver = null;
     v.placer?.dispose();
     v.placer = null;
     v.pin = null;
@@ -351,11 +353,11 @@
       if ((followRoofs || v.accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
-    guardTick(v, 'director', function () { tickDirector(v, dt, time || 0); });
+    guardTick(v, 'director', tickDirector, dt, now);
     faceLegends(v, camera);
     followViewer(v);
     // Last: every label has its home for this frame; the placer keeps them readable (#611).
-    guardTick(v, 'labels', function () { v.placer?.tick(time || 0, dt); });
+    guardTick(v, 'labels', tickLabels, now, dt);
     pollHover(v, time || 0);
     // Re-armed by enter-vr: compiled here, inside the frame, never from a timer.
     if (v.needsShaderWarmup && v.cityState) {
@@ -368,3 +370,5 @@
   function xrPresenting(v) {
     return !!v?.rootEl?.sceneEl?.renderer?.xr?.isPresenting;
   }
+
+  function tickLabels(v, now, dt) { v.placer?.tick(now, dt); }
