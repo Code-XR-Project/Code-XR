@@ -3,6 +3,7 @@
   "parts": [
     "grammar.js",
     "nameMatcher.js",
+    "interpreter.js",
     "executor.js",
     "recognition.js",
     "hud.js",

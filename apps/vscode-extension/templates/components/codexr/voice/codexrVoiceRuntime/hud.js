@@ -36,6 +36,10 @@
     '.cxv-caption[data-kind="interim"]{font-style:italic;color:#cbd5e1}',
     '.cxv-caption[data-kind="final"]{color:#f8fafc}',
     '.cxv-caption[data-kind="hint"]{color:#cbd5e1;font-size:13px}',
+    '.cxv-caption[data-kind="understood"]{color:#f8fafc}',
+    '.cxv-caption[data-kind="thinking"]{color:#cbd5e1;font-style:italic}',
+    '.cxv-help .cxv-free{margin:0 0 16px;padding:10px 12px;border:1px solid rgba(148,163,184,.25);border-radius:10px;font-size:13px;line-height:1.45;color:#cbd5e1}',
+    '.cxv-help .cxv-free b{color:#f8fafc;font-weight:600}',
     '.cxv-caption .cxv-label{display:block;font-size:10px;font-style:normal;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:3px}',
     '.cxv-toast{display:none;align-items:flex-start;gap:9px;padding:10px 14px;font-size:14px;line-height:1.35;max-width:460px}',
     '.cxv-toast[data-shown="true"]{display:flex}',
@@ -86,7 +90,13 @@
       consentTitle: 'Use voice commands?',
       consentBody: 'Your browser turns speech into text with its own speech service (in Chrome that service is online). Code-XR records nothing and sends nothing itself.',
       consentYes: 'Enable voice', consentNo: 'Not now',
-      helpTitle: 'Voice commands', helpSub: 'Hold V (or click the microphone) and say one of these. In a headset, hold Y or B. Everything also works typed: press /.',
+      helpTitle: 'Voice commands', helpSub: 'Hold V (or click the microphone) and speak. In a headset, hold Y or B. Everything also works typed: press /.',
+      freeTitle: 'Say it your way.', freeBody: 'You do not need these exact phrases: Code-XR also understands free sentences, in English or Spanish, and can do several things at once.',
+      freeAi: 'When it still does not understand, it can ask the AI of your editor (Claude Code or the editor\u2019s language model), only if you allow it.',
+      understood: 'Understood', thinking: 'Asking the AI',
+      aiConsentTitle: 'Ask the AI to interpret this?',
+      aiConsentBody: 'No built-in phrase matched. Code-XR can ask the AI connected to your editor (Claude Code, or the editor\u2019s language model), which is an online service. It sends only your sentence, the list of actions, the current analysis and the file names on show, never file contents. Turn it off any time: "turn off AI interpretation".',
+      aiConsentYes: 'Use the AI', aiConsentNo: 'Not now',
       helpClose: 'Close', helpLangHint: 'Spanish phrases work too: switch the chip to ES.',
       vrConsent: 'Voice uses the browser speech service. Press again to enable.',
       vrUnsupported: 'Voice is not available in this browser'
@@ -101,11 +111,22 @@
       consentTitle: '¿Usar órdenes de voz?',
       consentBody: 'Tu navegador convierte la voz en texto con su propio servicio (en Chrome, un servicio en línea). Code-XR no graba ni envía nada por su cuenta.',
       consentYes: 'Activar voz', consentNo: 'Ahora no',
-      helpTitle: 'Órdenes de voz', helpSub: 'Mantén V (o haz clic en el micrófono) y di una de estas. Con casco, mantén Y o B. Todo funciona también escrito: pulsa /.',
+      helpTitle: 'Órdenes de voz', helpSub: 'Mantén V (o haz clic en el micrófono) y habla. Con casco, mantén Y o B. Todo funciona también escrito: pulsa /.',
+      freeTitle: 'Dilo a tu manera.', freeBody: 'No hace falta usar estas frases exactas: Code-XR también entiende frases libres, en español o en inglés, y puede hacer varias cosas a la vez.',
+      freeAi: 'Si aun así no entiende, puede preguntar a la IA de tu editor (Claude Code o el modelo de lenguaje del editor), solo si tú lo permites.',
+      understood: 'Entendido', thinking: 'Preguntando a la IA',
+      aiConsentTitle: '¿Pedir a la IA que lo interprete?',
+      aiConsentBody: 'Ninguna frase integrada encaja. Code-XR puede preguntar a la IA conectada a tu editor (Claude Code o el modelo de lenguaje del editor), que es un servicio en línea. Solo envía tu frase, la lista de acciones, el análisis actual y los nombres de los archivos que se ven, nunca su contenido. Desactívala cuando quieras: "desactiva la IA".',
+      aiConsentYes: 'Usar la IA', aiConsentNo: 'Ahora no',
       helpClose: 'Cerrar', helpLangHint: 'Las frases en inglés también funcionan: cambia el chip a EN.',
       vrConsent: 'La voz usa el servicio de voz del navegador. Pulsa otra vez para activarla.',
       vrUnsupported: 'La voz no está disponible en este navegador'
     }
+  };
+
+  var FREE_EXAMPLES = {
+    en: ['I want to see which files are the most complex', 'show me how the dependencies evolved', 'take me to the parser and turn on the heat map'],
+    es: ['quiero ver qué ficheros son más complejos', 'enséñame cómo han ido cambiando las dependencias', 'llévame al parser y pon el mapa de calor']
   };
 
   function hudText(lang, key) { return (HUD_TEXT[lang] || HUD_TEXT.en)[key] || HUD_TEXT.en[key]; }
@@ -243,11 +264,45 @@
       if (!vrPanel || !vrPanel.immersive) { return; }
       var lines = [];
       if (vrPanel.override) { lines.push(vrPanel.override); }
-      if (caption.getAttribute('data-kind')) { lines.push((listening ? '\u25CF ' : '') + caption.textContent.replace(/^(Listening|Heard|Typed|Escuchando|Oído|Escrito)/, '')); }
+      if (caption.getAttribute('data-kind')) { lines.push((listening ? '\u25CF ' : '') + caption.textContent.replace(/^(Listening|Heard|Typed|Understood|Asking the AI|Escuchando|Oído|Escrito|Entendido|Preguntando a la IA)/, '')); }
       if (toast.getAttribute('data-shown') === 'true') { lines.push(toast.textContent); }
       var value = lines.filter(Boolean).slice(-2).join('\n');
       vrPanel.text.setAttribute('value', value);
       vrPanel.panel.setAttribute('visible', value ? 'true' : 'false');
+    }
+
+    // The consent card: `kind` '' is the voice consent (#619), 'ai' the AI one (#682).
+    var pendingCardAnswer = null;
+    function showCard(kind, prefix, answer) {
+      if (pendingCardAnswer) { var previous = pendingCardAnswer; pendingCardAnswer = null; previous(false); }
+      consent.innerHTML = '';
+      var dataPrefix = kind ? kind + '-' : '';
+      var title = el(doc, 'strong', '');
+      title.textContent = hudText(lang, prefix + 'Title');
+      var text = el(doc, 'span', '');
+      text.textContent = hudText(lang, prefix + 'Body');
+      var actions = el(doc, 'div', 'cxv-actions');
+      var yes = el(doc, 'button', 'cxv-btn cxv-primary', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-yes' });
+      yes.textContent = hudText(lang, prefix + 'Yes');
+      var no = el(doc, 'button', 'cxv-btn', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-no' });
+      no.textContent = hudText(lang, prefix + 'No');
+      function reply(accepted) {
+        if (pendingCardAnswer !== answer) { return; }
+        pendingCardAnswer = null;
+        consent.setAttribute('data-shown', 'false');
+        answer(accepted);
+      }
+      yes.addEventListener('click', function () { reply(true); });
+      no.addEventListener('click', function () { reply(false); });
+      actions.appendChild(yes);
+      actions.appendChild(no);
+      consent.appendChild(title);
+      consent.appendChild(text);
+      consent.appendChild(actions);
+      consent.setAttribute('data-kind', kind || 'voice');
+      consent.setAttribute('data-shown', 'true');
+      pendingCardAnswer = answer;
+      yes.focus?.();
     }
 
     var api = {
@@ -267,6 +322,10 @@
       setInterim: function (text) { setCaptionContent(hudText(lang, 'listening'), text + '\u2026', 'interim'); },
       setHeard: function (text, typed) { setCaptionContent(hudText(lang, typed ? 'typed' : 'heard'), '\u201C' + text + '\u201D', 'final'); },
       setHint: function (text) { setCaptionContent('', text, text ? 'hint' : null); },
+      /** #682: what the interpreter understood, before and while it runs. */
+      setUnderstood: function (text) { setCaptionContent(hudText(lang, 'understood'), text, 'understood'); },
+      /** #682: the host's AI is working on it. */
+      setThinking: function (text) { setCaptionContent(hudText(lang, 'thinking'), '\u201C' + text + '\u201D\u2026', 'thinking'); },
       clearCaption: function () { setCaptionContent('', '', null); },
       showResult: function (result, heard) {
         if (!result) { return; }
@@ -293,29 +352,12 @@
         }, TOAST_MS);
         updateVr();
       },
-      showConsent: function () {
-        consent.innerHTML = '';
-        var title = el(doc, 'strong', '');
-        title.textContent = hudText(lang, 'consentTitle');
-        var text = el(doc, 'span', '');
-        text.textContent = hudText(lang, 'consentBody');
-        var actions = el(doc, 'div', 'cxv-actions');
-        var yes = el(doc, 'button', 'cxv-btn cxv-primary', { type: 'button', 'data-codexr-voice': 'consent-yes' });
-        yes.textContent = hudText(lang, 'consentYes');
-        var no = el(doc, 'button', 'cxv-btn', { type: 'button', 'data-codexr-voice': 'consent-no' });
-        no.textContent = hudText(lang, 'consentNo');
-        yes.addEventListener('click', function () { api.hideConsent(); callbacks.onConsent?.(true); });
-        no.addEventListener('click', function () { api.hideConsent(); callbacks.onConsent?.(false); });
-        actions.appendChild(yes);
-        actions.appendChild(no);
-        consent.appendChild(title);
-        consent.appendChild(text);
-        consent.appendChild(actions);
-        consent.setAttribute('data-shown', 'true');
-        yes.focus?.();
-      },
-      hideConsent: function () { consent.setAttribute('data-shown', 'false'); },
+      showConsent: function () { showCard('', 'consent', function (accepted) { callbacks.onConsent?.(accepted); }); },
+      /** #682: the AI consent card, same place and pattern as the voice one; `answer(accepted)`. */
+      showAiConsent: function (answer) { showCard('ai', 'aiConsent', answer); },
+      hideConsent: function () { consent.setAttribute('data-shown', 'false'); if (pendingCardAnswer) { var answer = pendingCardAnswer; pendingCardAnswer = null; answer(false); } },
       isConsentOpen: function () { return consent.getAttribute('data-shown') === 'true'; },
+      consentKind: function () { return consent.getAttribute('data-shown') === 'true' ? consent.getAttribute('data-kind') || 'voice' : null; },
       openCommandBox: function () {
         box.setAttribute('data-shown', 'true');
         input.focus();
@@ -335,6 +377,11 @@
         title.textContent = hudText(shown, 'helpTitle');
         var sub = el(doc, 'p', 'cxv-sub');
         sub.textContent = hudText(shown, 'helpSub');
+        var free = el(doc, 'div', 'cxv-free', { 'data-codexr-voice': 'help-free' });
+        var freeTitle = el(doc, 'b', '');
+        freeTitle.textContent = hudText(shown, 'freeTitle') + ' ';
+        free.appendChild(freeTitle);
+        free.appendChild(doc.createTextNode(hudText(shown, 'freeBody') + ' ' + FREE_EXAMPLES[shown].map(function (phrase) { return '\u201C' + phrase + '\u201D'; }).join(', ') + '. ' + hudText(shown, 'freeAi')));
         var grid = el(doc, 'div', 'cxv-grid');
         grammar.HELP_SECTIONS.forEach(function (section) {
           var block = el(doc, 'section', '');
@@ -360,6 +407,7 @@
         foot.appendChild(close);
         card.appendChild(title);
         card.appendChild(sub);
+        card.appendChild(free);
         card.appendChild(grid);
         card.appendChild(foot);
         help.appendChild(card);

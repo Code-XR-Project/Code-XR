@@ -10,6 +10,12 @@
   var HOLD_TO_TALK_MS = 400;
   var VR_CONSENT_WINDOW_MS = 10000;
   var HISTORY_LIMIT = 20;
+  // #682: AI interpretation. Consent: 'granted' | 'revoked' (absent: ask on first use).
+  var AI_CONSENT_KEY = 'codexr:voice:ai-consent';
+  var AI_TIMEOUT_MS = 15000;
+  var AI_MAX_FILES = 200;
+  var AI_MAX_UTTERANCE = 300;
+  var MODE_SETTLE_MS = 10000;
   var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
 
   var voice = {
@@ -22,6 +28,8 @@
     hud: null,
     listener: null,
     executor: null,
+    aiPending: null,
+    aiSequence: 0,
     history: []
   };
 
@@ -52,20 +60,235 @@
     return best;
   }
 
+  function recordAndAnnounce(entry) {
+    voice.history.push(entry);
+    if (voice.history.length > HISTORY_LIMIT) { voice.history.shift(); }
+    try {
+      root.document?.dispatchEvent?.(new root.CustomEvent('codexr-voice-command', { detail: { command: entry.command, result: entry.result, source: entry.source, actions: entry.actions } }));
+    } catch (error) { /* no CustomEvent: nothing listens anyway */ }
+  }
+
+  function currentExecutor() {
+    // Without a document nothing mounts (unit tests); the executor still gets the AI switch.
+    if (!voice.executor) { voice.executor = createVoiceExecutor(root, { setAiInterpretation: setAiInterpretation }); }
+    return voice.executor;
+  }
+
+  function activeModeId() {
+    try { return root.CodeXRAnalysisModeRuntime?.getState?.()?.mode || 'single'; } catch (error) { return 'single'; }
+  }
+
+  function viewFiles(executor) {
+    try { return executor.currentFileNames(activeModeId()) || []; } catch (error) { return []; }
+  }
+
+  // ---- Running a plan (#682) ------------------------------------------------
+  // One grammar command runs exactly as before. Several actions (the local
+  // scorer or the AI) run in order; after a mode switch the next action waits
+  // until the new analysis is on the table, or "open the evolution and play"
+  // would play the old view.
+
+  function waitForMode(mode, done) {
+    var started = Date.now();
+    (function poll() {
+      var state = {};
+      try { state = root.CodeXRAnalysisModeRuntime?.getState?.() || {}; } catch (error) { state = {}; }
+      if ((state.mode === mode && !state.transitioning) || Date.now() - started > MODE_SETTLE_MS) { root.setTimeout(done, 150); return; }
+      root.setTimeout(poll, 100);
+    })();
+  }
+
+  function combine(results, understood) {
+    var ok = results.length > 0 && results.every(function (result) { return result.ok; });
+    return {
+      ok: ok,
+      intent: results.length === 1 ? results[0].intent : 'sequence',
+      message: results.map(function (result) { return result.message; }).join(' \u00B7 '),
+      results: results.slice(),
+      understood: understood
+    };
+  }
+
+  function runPlan(plan, heard, typed, extra) {
+    var executor = currentExecutor();
+    var actions = plan.actions;
+    var understood = plan.source === 'grammar' ? '' : interpreter.describeActions(actions, plan.lang);
+    if (understood) { voice.hud?.setUnderstood(interpreter.describeActions(actions, plan.lang, true)); } else { voice.hud?.setHeard(heard, typed); }
+    var results = [];
+    var entry = { at: Date.now(), heard: heard, typed: typed, source: plan.source, command: actions[0], actions: actions, result: null };
+    if (extra?.reply) { entry.reply = extra.reply; }
+    function finish() {
+      entry.result = actions.length === 1 && plan.source === 'grammar' ? results[0] : combine(results, understood);
+      entry.done = true;
+      voice.hud?.showResult(entry.result, heard);
+      recordAndAnnounce(entry);
+      return entry.result;
+    }
+    function step(index) {
+      for (var at = index; at < actions.length; at++) {
+        var result = executor.execute(actions[at]);
+        if (result) { results.push(result); }
+        if (actions[at].intent === 'mode' && result?.ok && at < actions.length - 1) {
+          voice.hud?.showResult(combine(results, understood), heard);
+          waitForMode(actions[at].mode, function () { step(at + 1); });
+          return null;
+        }
+      }
+      return finish();
+    }
+    var immediate = step(0);
+    if (immediate) { return immediate; }
+    // Still running: what ran so far, flagged pending.
+    return Object.assign(combine(results, understood), { pending: true });
+  }
+
+  // ---- AI interpretation (#682) ---------------------------------------------
+
+  function aiConsent() { return readStorage(AI_CONSENT_KEY); }
+
+  /** The host transport: a test or embedder hook first, else the collaboration room to the analysis server. */
+  function aiTransport() {
+    var hook = root.CodeXRVoiceAiHost;
+    if (typeof hook?.interpret === 'function') { return function (request) { return Promise.resolve(hook.interpret(request)); }; }
+    var client = root.CodeXRCollaborationRuntime?.getClient?.(root);
+    if (typeof client?.sendMessage !== 'function' || typeof client?.onMessage !== 'function') { return null; }
+    return function (request) {
+      return new Promise(function (resolve) {
+        var off = client.onMessage('voice-interpret-result', function (message) {
+          var payload = message?.payload && typeof message.payload === 'object' ? message.payload : (message || {});
+          if (payload.requestId !== request.requestId) { return; }
+          off();
+          resolve(payload);
+        });
+        if (client.sendMessage('voice-interpret', request) === false) { off(); resolve({ ok: false, reason: 'no-connection' }); }
+      });
+    };
+  }
+
+  var AI_FAILURES = {
+    en: {
+      unavailable: 'No AI is available in this editor{detail}. Only the built-in phrases and keywords work.',
+      'no-connection': 'Not connected to the editor, so the AI cannot be asked.',
+      refused: 'AI interpretation only works on the computer that runs Code-XR.',
+      busy: 'The AI is still answering the previous command.',
+      timeout: 'The AI did not answer within 15 seconds. Try again or use a shorter command.',
+      failed: 'The AI could not interpret it{detail}.',
+      empty: 'The AI did not find an action for "{heard}".',
+      off: 'No command in "{heard}". AI interpretation is off (say "turn on AI interpretation").',
+      declined: 'No command in "{heard}". Say "help" for examples'
+    },
+    es: {
+      unavailable: 'No hay ninguna IA disponible en este editor{detail}. Solo funcionan las frases y palabras clave integradas.',
+      'no-connection': 'No hay conexión con el editor, así que no se puede preguntar a la IA.',
+      refused: 'La interpretación con IA solo funciona en el ordenador que ejecuta Code-XR.',
+      busy: 'La IA todavía está respondiendo a la orden anterior.',
+      timeout: 'La IA no ha respondido en 15 segundos. Inténtalo de nuevo o usa una orden más corta.',
+      failed: 'La IA no ha podido interpretarlo{detail}.',
+      empty: 'La IA no ha encontrado ninguna acción para "{heard}".',
+      off: 'No hay ninguna orden en "{heard}". La interpretación con IA está desactivada (di "activa la IA").',
+      declined: 'No hay ninguna orden en "{heard}". Di "ayuda" para ver ejemplos'
+    }
+  };
+
+  function aiFailure(reason, lang, heard, detail) {
+    var table = AI_FAILURES[lang] || AI_FAILURES.en;
+    var template = table[reason] || table.failed;
+    var cleanDetail = typeof detail === 'string' && detail ? ': ' + detail.slice(0, 160) : '';
+    return template.replace('{heard}', heard).replace('{detail}', cleanDetail);
+  }
+
+  function showUnknown(reason, command, typed) {
+    var result = { ok: false, intent: 'unknown', message: aiFailure(reason, command.lang, command.heard) };
+    voice.hud?.setHeard(command.heard, typed);
+    voice.hud?.showResult(result, command.heard);
+    recordAndAnnounce({ at: Date.now(), heard: command.heard, typed: typed, source: 'none', command: command, actions: [], result: result, done: true });
+    return result;
+  }
+
+  function askAi(command, typed) {
+    var transport = aiTransport();
+    var heard = command.heard;
+    var lang = command.lang;
+    var executor = currentExecutor();
+    var requestId = 'vi-' + (++voice.aiSequence) + '-' + Date.now().toString(36);
+    var files = viewFiles(executor).slice(0, AI_MAX_FILES);
+    var entry = { at: Date.now(), heard: heard, typed: typed, source: 'ai', command: command, actions: [], result: null };
+    function fail(reason, detail) {
+      var result = { ok: false, intent: 'interpret', message: aiFailure(reason, lang, heard, detail), reason: reason };
+      entry.result = result;
+      entry.done = true;
+      voice.hud?.showResult(result, heard);
+      recordAndAnnounce(entry);
+      return result;
+    }
+    if (!transport) { return fail('no-connection'); }
+    if (voice.aiPending) { return fail('busy'); }
+    voice.aiPending = requestId;
+    voice.hud?.setThinking(heard);
+    var timer = root.setTimeout(function () { finish({ ok: false, reason: 'timeout' }); }, AI_TIMEOUT_MS);
+    function finish(answer) {
+      if (voice.aiPending !== requestId) { return; }
+      voice.aiPending = null;
+      root.clearTimeout(timer);
+      if (!answer || answer.ok !== true) { fail(answer?.reason || 'failed', answer?.detail); return; }
+      var checked = interpreter.validateActions(answer.actions, lang, heard);
+      if (!checked.actions.length) { fail('empty'); return; }
+      var reply = typeof answer.reply === 'string' ? answer.reply.replace(/[\u0000-\u001f]/g, ' ').slice(0, 200) : '';
+      runPlan({ source: 'ai', actions: checked.actions, lang: lang }, heard, typed, { reply: reply, dropped: checked.dropped });
+    }
+    try {
+      transport({ requestId: requestId, utterance: heard.slice(0, AI_MAX_UTTERANCE), lang: lang, mode: activeModeId(), files: files })
+        .then(finish, function (error) { finish({ ok: false, reason: 'failed', detail: String(error?.message || error) }); });
+    } catch (error) {
+      finish({ ok: false, reason: 'failed', detail: String(error?.message || error) });
+    }
+    return { ok: true, intent: 'interpret', pending: true, message: voice.hud ? '' : 'pending' };
+  }
+
+  /** Layer (c): only after (a) and (b) found nothing, and only with consent. */
+  function interpretWithAi(command, typed) {
+    var consent = aiConsent();
+    if (consent === 'granted') { return askAi(command, typed); }
+    if (consent === 'revoked') { return showUnknown('off', command, typed); }
+    var immersive = !!root.document?.querySelector?.('a-scene')?.is?.('vr-mode');
+    if (!voice.hud || immersive) { return showUnknown('declined', command, typed); }
+    voice.hud.setHeard(command.heard, typed);
+    voice.hud.showAiConsent(function (accepted) {
+      if (!accepted) { showUnknown('declined', command, typed); return; }
+      writeStorage(AI_CONSENT_KEY, 'granted');
+      askAi(command, typed);
+    });
+    return { ok: false, intent: 'interpret', pending: true, consent: 'asking', message: '' };
+  }
+
+  /** "turn on / off AI interpretation": 'granted', 'revoked' or 'asking' (the card is shown). */
+  function setAiInterpretation(enabled) {
+    if (!enabled) {
+      writeStorage(AI_CONSENT_KEY, 'revoked');
+      return 'revoked';
+    }
+    if (aiConsent() === 'granted') { return 'granted'; }
+    if (!voice.hud) { return 'asking'; }
+    root.setTimeout(function () {
+      voice.hud.showAiConsent(function (accepted) {
+        if (accepted) {
+          writeStorage(AI_CONSENT_KEY, 'granted');
+          voice.hud.showResult({ ok: true, intent: 'ai', message: say(voice.lang, 'aiOn') });
+        }
+      });
+    }, 0);
+    return 'asking';
+  }
+
   function handleTranscript(alternatives, options) {
     var list = Array.isArray(alternatives) ? alternatives : [alternatives];
     var command = pickCommand(list);
     if (!command) { return null; }
-    var executor = voice.executor || createVoiceExecutor(root, {});
-    voice.hud?.setHeard(command.heard, options?.typed === true);
-    var result = executor.execute(command);
-    voice.hud?.showResult(result, command.heard);
-    voice.history.push({ at: Date.now(), heard: command.heard, typed: options?.typed === true, command: command, result: result });
-    if (voice.history.length > HISTORY_LIMIT) { voice.history.shift(); }
-    try {
-      root.document?.dispatchEvent?.(new root.CustomEvent('codexr-voice-command', { detail: { command: command, result: result } }));
-    } catch (error) { /* no CustomEvent: nothing listens anyway */ }
-    return result;
+    var typed = options?.typed === true;
+    var executor = currentExecutor();
+    var plan = interpreter.interpretLocal(command, list, { lang: voice.lang, files: viewFiles(executor) });
+    if (plan.source === 'none') { return interpretWithAi(command, typed); }
+    return runPlan(plan, command.heard, typed);
   }
 
   // ---- Listening ------------------------------------------------------------
@@ -214,7 +437,8 @@
     });
     voice.executor = createVoiceExecutor(root, {
       showHelp: function (lang) { voice.hud.showHelp(lang); },
-      hideHelp: function () { voice.hud.hideHelp(); }
+      hideHelp: function () { voice.hud.hideHelp(); },
+      setAiInterpretation: setAiInterpretation
     });
     voice.listener = createSpeechListener(root, {
       onStart: function () { voice.hud.setListening(true); },
@@ -245,6 +469,13 @@
 
   root.CodeXRVoiceRuntime = {
     grammar: grammar,
+    interpreter: interpreter,
+    /** Layers (a) and (b) on a text without running anything: { source, actions, lang }. */
+    interpret: function (text, options) {
+      var command = grammar.parseCommand(text, { lang: voice.lang });
+      return interpreter.interpretLocal(command, [text], Object.assign({ lang: voice.lang }, options || {}));
+    },
+    setAiInterpretation: setAiInterpretation,
     parse: function (text, options) { return grammar.parseCommand(text, Object.assign({ lang: voice.lang }, options || {})); },
     /** Runs a command as if typed in the command box. */
     run: function (text) { return handleTranscript([text], { typed: true }); },
@@ -264,6 +495,8 @@
         listening: !!voice.listener?.isListening(),
         lang: voice.lang,
         consented: voice.consented,
+        aiConsent: aiConsent() || 'unset',
+        aiPending: !!voice.aiPending,
         helpOpen: !!voice.hud?.isHelpOpen(),
         commandBoxOpen: !!voice.hud?.isCommandBoxOpen(),
         last: voice.history.length ? voice.history[voice.history.length - 1] : null,
@@ -277,7 +510,8 @@
       stepSpeed: stepSpeed,
       say: say,
       MESSAGES: MESSAGES,
-      pickCommand: pickCommand
+      pickCommand: pickCommand,
+      aiFailure: aiFailure
     }
   };
 

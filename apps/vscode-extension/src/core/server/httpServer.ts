@@ -9,6 +9,8 @@ import { CollaborationProfileManager } from '../collaboration/collaborationProfi
 import { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
+import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
+import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
 import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
@@ -672,7 +674,7 @@ export class HttpServer {
         return `${protocol}://${req.headers.host || `localhost:${this.config.port}`}`;
     }
 
-    /** Room messages for the analysis; #16 "Open in editor" is answered for every analysis and every host. */
+    /** Room messages for the analysis; #16 "Open in editor" and #682 "voice-interpret" are answered for every analysis and every host. */
     private handleRoomMessage(
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
@@ -680,6 +682,9 @@ export class HttpServer {
         if (message.type === 'open-in-editor') {
             const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleOpenInEditorMessage(messageContext, message.payload, root);
+        }
+        if (message.type === VOICE_INTERPRET_MESSAGE) {
+            return handleVoiceInterpretMessage(messageContext, message.payload);
         }
         return this.analysisRouter.handleCollaborationMessage(messageContext, message);
     }
