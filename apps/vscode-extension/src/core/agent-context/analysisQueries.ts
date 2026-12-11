@@ -5,9 +5,11 @@ import {
 import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS } from './metricReports';
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
 import { knowledgeFilterOf, knowledgeReport } from './knowledgeReports';
+import { healthTimelineReport } from './healthReports';
 import { clip, limitArg, stringArg } from './queryArgs';
 import { buildProjectBriefing } from '../briefing/projectBriefing';
 import { briefingText } from '../briefing/briefingText';
+import { briefingLocaleOf } from '../briefing/briefingLocale';
 
 /**
  * Code-XR's analysis queries for AI agents (#632): one definition per query
@@ -76,11 +78,18 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         name: 'get_project_briefing',
         title: 'Brief me on the whole project',
         description: 'The Code-XR project briefing, the morning "what to look at today" list: merges the Code Forecast (storm and rain files), its Knowledge layer (orphaned and single-owner files, truck factor), the architecture smells (dependency cycles, hubs) and recent unusual Git history events into one ranked list. A file several analyses point at is one item with every reason, ranked higher. Each item has a HIGH/MEDIUM/LOW level, its reasons and what to do today. Works with whatever analyses exist and says which are missing. Call it at the start of a session; then get_file_risk for one file in depth.',
-        parameters: { type: 'object', properties: { limit: limitProperty(8, 30) } },
+        parameters: {
+            type: 'object',
+            properties: {
+                limit: limitProperty(8, 30),
+                locale: { type: 'string', description: 'Language of the briefing text: en (default) or es (Spanish). File paths and identifiers are never translated.', enum: ['en', 'es'] },
+            },
+        },
         summary: () => 'the project briefing',
         async run(args, root) {
             const [records, forecast, graph, movie] = await Promise.all([readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root)]);
-            return clip(briefingText(buildProjectBriefing({ records, forecast, graph, movie }, { limit: limitArg(args, 8, 30) })));
+            const locale = briefingLocaleOf(stringArg(args, 'locale', false));
+            return clip(briefingText(buildProjectBriefing({ records, forecast, graph, movie }, { limit: limitArg(args, 8, 30), locale })));
         },
     },
     {
@@ -142,6 +151,20 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 throw new Error(NO_FORECAST);
             }
             return clip(knowledgeReport(dataset, filter, limitArg(args, 15, 60), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_health_timeline',
+        title: 'How the project\'s health moved',
+        description: 'The health timeline of Code-XR\'s Code Forecast (#654), replayed from the project\'s Git history window by window: the truck factor (active and all-time), the orphaned and single-owner files, and how many files were storms (likely bug-fix hot spots) for the model of that time, plus the unusual events of the project-evolution movie placed on the windows. Starts with the headline trend ("Truck factor went 3 -> 1 in the last 6 windows"). Use it to tell whether the project is getting riskier or healthier, not only where the risk is today.',
+        parameters: { type: 'object', properties: { span: { type: 'integer', description: 'Windows the trends look back over (default 6, 1..20).' } } },
+        summary: () => 'the health timeline',
+        async run(args, root) {
+            const [dataset, movie] = await Promise.all([readForecast(root), readEvolutionManifest(root)]);
+            if (!dataset) {
+                throw new Error(NO_FORECAST);
+            }
+            return clip(healthTimelineReport(dataset, movie, limitArg({ limit: args['span'] }, 6, 20)));
         },
     },
     {
@@ -294,7 +317,8 @@ function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): str
     const knowledge = forecast.knowledge
         ? ` Knowledge (get_knowledge): truck factor ${forecast.knowledge.truckFactor.value}, ${forecast.knowledge.orphaned} orphaned files.`
         : '';
-    return `Code Forecast (get_forecast): ${detail}.${knowledge}`;
+    const health = forecast.health ? ` Health timeline (get_health_timeline): ${forecast.health.windows.length} windows.` : '';
+    return `Code Forecast (get_forecast): ${detail}.${knowledge}${health}`;
 }
 
 function evolutionStatus(movie: Awaited<ReturnType<typeof readEvolutionManifest>>): string {

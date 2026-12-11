@@ -31,6 +31,12 @@ const REVEAL_SCENE_MODES: readonly RevealSceneMode[] = ['forecast', 'dependency-
 export interface RevealInSceneOptions {
     readonly mode?: RevealSceneMode;
     readonly fly?: boolean;
+    /**
+     * #646: with `mode: 'forecast'`, start the Briefing tour instead of
+     * focusing the file (the Project Briefing's "Tour in XR"; the file only
+     * picks which running scenes are asked).
+     */
+    readonly tour?: true;
 }
 
 /** The options a command argument carries, or none: menus pass other things (a group id, a list of URIs). */
@@ -43,6 +49,7 @@ export function revealOptionsOf(value: unknown): RevealInSceneOptions {
     return {
         ...(mode ? { mode } : {}),
         ...(record['fly'] === true ? { fly: true } : {}),
+        ...(mode === 'forecast' && record['tour'] === true ? { tour: true } : {}),
     };
 }
 

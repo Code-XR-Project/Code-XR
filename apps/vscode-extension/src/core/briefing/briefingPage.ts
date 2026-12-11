@@ -1,5 +1,5 @@
 import type { BriefingAnalysisLine, BriefingItem, BriefingSource, ProjectBriefing } from './briefingModels';
-import { SOURCE_LABELS, XR_MODE_LABELS } from './briefingShared';
+import { briefingStrings, type BriefingStrings } from './briefingLocale';
 
 /**
  * The Project briefing panel (#646): one self-contained HTML page, shared by
@@ -17,7 +17,7 @@ import { SOURCE_LABELS, XR_MODE_LABELS } from './briefingShared';
  * webview, else to `window.parent` (the IDE's iframe host).
  */
 
-export type BriefingActionKind = 'open' | 'xr' | 'agent' | 'refresh' | 'copy';
+export type BriefingActionKind = 'open' | 'xr' | 'agent' | 'refresh' | 'copy' | 'tour';
 
 export interface BriefingAction {
     readonly type: 'briefing-action';
@@ -26,7 +26,9 @@ export interface BriefingAction {
     readonly itemId?: string;
 }
 
-const ACTIONS: readonly BriefingActionKind[] = ['open', 'xr', 'agent', 'refresh', 'copy'];
+const ACTIONS: readonly BriefingActionKind[] = ['open', 'xr', 'agent', 'refresh', 'copy', 'tour'];
+/** The actions that may come without an item (the whole briefing). */
+const ITEMLESS_ACTIONS: readonly BriefingActionKind[] = ['refresh', 'copy', 'agent', 'tour'];
 
 /** Whether a message from the page is a well-formed action (about an item of `briefing`, when it names one). */
 export function isBriefingAction(value: unknown, briefing?: ProjectBriefing): value is BriefingAction {
@@ -39,7 +41,7 @@ export function isBriefingAction(value: unknown, briefing?: ProjectBriefing): va
     }
     const itemId = record['itemId'];
     if (itemId === undefined) {
-        return record['action'] === 'refresh' || record['action'] === 'copy' || record['action'] === 'agent';
+        return ITEMLESS_ACTIONS.includes(record['action'] as BriefingActionKind);
     }
     return typeof itemId === 'string' && (!briefing || briefing.items.some((item) => item.id === itemId));
 }
@@ -57,6 +59,7 @@ const ICONS: Readonly<Record<string, string>> = {
     metrics: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
     open: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
     xr: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+    tour: '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>',
     agent: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
@@ -66,9 +69,13 @@ function icon(name: string): string {
     return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONS[name] ?? ''}</svg>`;
 }
 
-const KIND_WORDS: Readonly<Record<BriefingItem['kind'], string>> = { file: 'File', cycle: 'Cycle', author: 'People', event: 'History event' };
-const LEVEL_WORDS: Readonly<Record<BriefingItem['level'], string>> = { HIGH: 'High', MEDIUM: 'Medium', LOW: 'Low' };
-const HEALTH_WORDS: Readonly<Record<ProjectBriefing['headline']['health'], string>> = { act: 'Act today', watch: 'Keep an eye', calm: 'Calm' };
+/** #654: the health timeline's trend under the summary, red when worse, green when better. */
+function trendLine(headline: ProjectBriefing['headline'], t: BriefingStrings): string {
+    if (!headline.trend) { return ''; }
+    // A briefing written before N29 has no direction: read it off the English sentence.
+    const tone = headline.trendDirection ?? (/\(worse\)$/.test(headline.trend) ? 'worse' : /\(better\)$/.test(headline.trend) ? 'better' : 'same');
+    return `<p class="trend trend-${tone}" data-trend="${tone}">${escapeHtml(t.page.trend)} ${escapeHtml(headline.trend)}</p>`;
+}
 
 function titleHtml(item: BriefingItem): string {
     if (item.kind !== 'file') {
@@ -79,40 +86,40 @@ function titleHtml(item: BriefingItem): string {
     return `<span class="path"><span class="dir">${escapeHtml(dir)}</span><span class="base">${escapeHtml(item.title.slice(slash + 1))}</span></span>`;
 }
 
-function sourceChip(source: BriefingSource): string {
-    return `<span class="chip src-${source}">${icon(source)}${escapeHtml(SOURCE_LABELS[source])}</span>`;
+function sourceChip(source: BriefingSource, t: BriefingStrings): string {
+    return `<span class="chip src-${source}">${icon(source)}${escapeHtml(t.sources[source])}</span>`;
 }
 
 function button(action: BriefingActionKind, label: string, itemId?: string, title?: string): string {
     return `<button type="button" class="action" data-action="${action}"${itemId ? ` data-item="${escapeHtml(itemId)}"` : ''}${title ? ` title="${escapeHtml(title)}"` : ''}>${icon(action)}<span>${escapeHtml(label)}</span></button>`;
 }
 
-function cardHtml(item: BriefingItem): string {
+function cardHtml(item: BriefingItem, t: BriefingStrings): string {
     const reasons = item.reasons.map((reason) => `<li class="src-${reason.source}"><span class="tag">${escapeHtml(reason.label)}</span><span class="why">${escapeHtml(reason.text)}</span></li>`).join('');
     const related = item.kind !== 'file' && item.related.length > 0
-        ? `<div class="related">${item.related.slice(0, 6).map((file) => `<code>${escapeHtml(file)}</code>`).join('')}${item.related.length > 6 ? `<span class="more">+${item.related.length - 6} more</span>` : ''}</div>`
+        ? `<div class="related">${item.related.slice(0, 6).map((file) => `<code>${escapeHtml(file)}</code>`).join('')}${item.related.length > 6 ? `<span class="more">${escapeHtml(t.page.more(item.related.length - 6))}</span>` : ''}</div>`
         : '';
     const actions = [
-        item.path ? button('open', item.kind === 'file' ? 'Open file' : 'Open first file', item.id, item.path) : '',
-        item.xrMode ? button('xr', `Show in XR`, item.id, XR_MODE_LABELS[item.xrMode]) : '',
-        button('agent', 'Ask agent', item.id, 'Drafts a prompt with this item'),
+        item.path ? button('open', item.kind === 'file' ? t.page.openFile : t.page.openFirstFile, item.id, item.path) : '',
+        item.xrMode ? button('xr', t.page.showInXr, item.id, t.xrModes[item.xrMode]) : '',
+        button('agent', t.page.askAgent, item.id, t.page.askAgentTitle),
     ].join('');
     return `<li class="card level-${item.level.toLowerCase()} kind-${item.kind}" data-rank="${item.rank}">
 <div class="rank" aria-hidden="true">${item.rank}</div>
 <div class="body">
-<div class="top"><span class="pill">${LEVEL_WORDS[item.level]}</span><span class="kind">${KIND_WORDS[item.kind]}</span><span class="score" title="Briefing score">score ${item.score}</span><span class="sources">${item.sources.map(sourceChip).join('')}</span></div>
+<div class="top"><span class="pill">${escapeHtml(t.page.levels[item.level])}</span><span class="kind">${escapeHtml(t.page.kinds[item.kind])}</span><span class="score" title="${escapeHtml(t.page.scoreTitle)}">${escapeHtml(t.page.score(item.score))}</span><span class="sources">${item.sources.map((source) => sourceChip(source, t)).join('')}</span></div>
 <h2>${titleHtml(item)}</h2>
 <div class="bar" aria-hidden="true"><i></i></div>
 <ul class="reasons">${reasons}</ul>
 ${related}
-<p class="advice"><strong>Today:</strong> ${escapeHtml(item.advice)}</p>
+<p class="advice"><strong>${escapeHtml(t.page.today)}</strong> ${escapeHtml(item.advice)}</p>
 <div class="actions">${actions}</div>
 </div>
 </li>`;
 }
 
-function analysisTile(line: BriefingAnalysisLine): string {
-    return `<li class="tile src-${line.source}${line.available ? '' : ' is-missing'}">${icon(line.source)}<div><b>${escapeHtml(SOURCE_LABELS[line.source])}</b><span>${escapeHtml(line.text)}</span></div></li>`;
+function analysisTile(line: BriefingAnalysisLine, t: BriefingStrings): string {
+    return `<li class="tile src-${line.source}${line.available ? '' : ' is-missing'}">${icon(line.source)}<div><b>${escapeHtml(t.sources[line.source])}</b><span>${escapeHtml(line.text)}</span></div></li>`;
 }
 
 /** Each card's score bar width, as rules of the nonce'd style block: the CSP refuses style attributes. */
@@ -151,6 +158,7 @@ body {
 .health-act { --h: var(--red); } .health-watch { --h: var(--orange); } .health-calm { --h: var(--green); }
 h1 { font-size: 1.75em; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
 .summary { color: var(--muted); margin: 4px 0 16px; max-width: 72ch; }
+.trend { margin: -10px 0 16px; font-weight: 600; font-size: 0.92em; } .trend-worse { color: var(--red); } .trend-better { color: var(--green); } .trend-same { color: var(--muted); }
 .tiles { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .tile { display: flex; gap: 9px; align-items: flex-start; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); border-top: 3px solid var(--c); }
 .tile .icon { color: var(--c); width: 18px; height: 18px; margin-top: 1px; }
@@ -225,22 +233,29 @@ export interface BriefingPageOptions {
 /** The panel page for `briefing`. */
 export function briefingPageHtml(briefing: ProjectBriefing, options: BriefingPageOptions): string {
     const nonce = options.nonce.replace(/[^A-Za-z0-9+/=_-]/g, '');
+    const t = briefingStrings(briefing.locale);
     const { headline } = briefing;
     const eyebrow = [
-        '<span>Code-XR</span><span aria-hidden="true">/</span><span>Project briefing</span>',
+        `<span>Code-XR</span><span aria-hidden="true">/</span><span>${escapeHtml(t.page.title)}</span>`,
         briefing.projectName ? `<span aria-hidden="true">/</span><span>${escapeHtml(briefing.projectName)}</span>` : '',
         briefing.head ? `<span aria-hidden="true">/</span><code>${escapeHtml(briefing.head)}</code>` : '',
     ].join('');
     const cards = briefing.items.length > 0
-        ? `<ol class="cards">${briefing.items.map(cardHtml).join('\n')}</ol>`
-        : '<p class="empty">Nothing crosses the briefing\'s bar. The analyses below say what they looked at.</p>';
+        ? `<ol class="cards">${briefing.items.map((item) => cardHtml(item, t)).join('\n')}</ol>`
+        : `<p class="empty">${escapeHtml(t.page.empty)}</p>`;
+    const toolbar = [
+        briefing.items.some((item) => item.path) ? button('tour', t.page.tour, undefined, t.page.tourTitle) : '',
+        button('refresh', t.page.refresh),
+        button('copy', t.page.copy, undefined, t.page.copyTitle),
+        button('agent', t.page.askBriefing),
+    ].join('');
     return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${t.locale}">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Project briefing</title>
+<title>${escapeHtml(t.page.title)}</title>
 <style nonce="${nonce}">${STYLE}
 ${barRules(briefing.items)}
 </style>
@@ -248,13 +263,13 @@ ${barRules(briefing.items)}
 <body>
 <main class="page">
 <div class="eyebrow">${eyebrow}</div>
-<div class="headline"><div><h1>${escapeHtml(headline.title)}</h1></div><span class="health health-${headline.health}">${HEALTH_WORDS[headline.health]}</span></div>
-<p class="summary">${escapeHtml(headline.summary)}</p>
-<ul class="tiles">${briefing.analyses.map(analysisTile).join('')}</ul>
-<div class="toolbar"><h3>What to look at today</h3><div class="group">${button('refresh', 'Refresh')}${button('copy', 'Copy for an agent', undefined, 'The same text get_project_briefing returns')}${button('agent', 'Ask agent about the briefing')}</div></div>
+<div class="headline"><div><h1>${escapeHtml(headline.title)}</h1></div><span class="health health-${headline.health}">${escapeHtml(t.page.health[headline.health])}</span></div>
+<p class="summary">${escapeHtml(headline.summary)}</p>${trendLine(headline, t)}
+<ul class="tiles">${briefing.analyses.map((line) => analysisTile(line, t)).join('')}</ul>
+<div class="toolbar"><h3>${escapeHtml(t.page.lookAtToday)}</h3><div class="group">${toolbar}</div></div>
 ${cards}
-${briefing.missing.length > 0 ? `<p class="missing">Not available yet: ${escapeHtml(briefing.missing.join('; '))}.</p>` : ''}
-<p class="foot">${briefing.items.length} of ${briefing.candidates} items above the bar. A file several analyses point at is one card with every reason; agents get the same list from <code>get_project_briefing</code>.${options.builtAt ? ` Built ${escapeHtml(options.builtAt)}.` : ''}</p>
+${briefing.missing.length > 0 ? `<p class="missing">${escapeHtml(t.page.notAvailable(briefing.missing))}</p>` : ''}
+<p class="foot">${t.page.footer(briefing.items.length, briefing.candidates)}${options.builtAt ? escapeHtml(t.page.built(options.builtAt)) : ''}</p>
 </main>
 <script nonce="${nonce}">${SCRIPT}</script>
 </body>

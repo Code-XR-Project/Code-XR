@@ -1,13 +1,15 @@
+import { headlineHealthTrend } from '../forecast/forecastHealth';
 import type { ArchitectureSmell } from '../dependencies/architectureSmells';
 import type { ForecastDataset, ForecastFile, ForecastKnowledge } from '../forecast/forecastModels';
 import type {
     BriefingAnalysisLine, BriefingGraph, BriefingHeadline, BriefingInputs, BriefingItem, BriefingMovie, BriefingOptions, BriefingReason, ProjectBriefing,
 } from './briefingModels';
 import {
-    anomalyKindText, anomalyPaths, authorName, CYCLE_WEIGHT, cycleLoopText, fileNodePath, frameWhenText, isRecentFrame, joinNames, KIND_ORDER,
-    normalizePath, percent, plural, round1, sourcesOf, weakFixModel, briefingLevel, type Draft,
+    anomalyKindText, anomalyPaths, authorName, CYCLE_WEIGHT, cycleLoopText, fileNodePath, frameWhenText, isRecentFrame, KIND_ORDER,
+    normalizePath, percent, round1, sourcesOf, weakFixModel, briefingLevel, type Draft,
 } from './briefingShared';
-import { fileItems } from './fileItems';
+import { briefingLocaleOf, briefingStrings, type BriefingStrings } from './briefingLocale';
+import { fileItems, makeReason } from './fileItems';
 
 /**
  * The Project briefing (#646): the night's analyses merged into one ranked
@@ -43,7 +45,7 @@ function hotMembers(paths: readonly string[], forecast: ForecastDataset | null):
     return forecast.files.filter((file) => (file.weather === 'storm' || file.weather === 'rain') && paths.includes(normalizePath(file.path)));
 }
 
-function cycleItems(inputs: BriefingInputs): Draft[] {
+function cycleItems(inputs: BriefingInputs, t: BriefingStrings): Draft[] {
     const graph = inputs.graph;
     const cycles = (graph?.architectureSmells?.smells ?? []).filter((smell): smell is ArchitectureSmell => smell.kind === 'cycle');
     if (!graph) {
@@ -54,22 +56,21 @@ function cycleItems(inputs: BriefingInputs): Draft[] {
         const hot = hotMembers(members, inputs.forecast);
         const loop = cycle.loop && cycle.loop.length > 0 ? cycleLoopText(graph, cycle.loop) : members.join(', ');
         const reasons: BriefingReason[] = [
-            { source: 'smells', label: 'cycle', weight: (CYCLE_WEIGHT[cycle.severity] ?? 1) + 1, text: `${cycle.nodeIds.length} modules depend on each other in a loop (${cycle.severity}): ${loop}` },
+            makeReason(t, 'smells', 'cycle', (CYCLE_WEIGHT[cycle.severity] ?? 1) + 1, t.cycleReason(cycle.nodeIds.length, cycle.severity, loop)),
         ];
         if (hot.length > 0) {
-            reasons.push({ source: 'forecast', label: 'busy members', weight: Math.min(3, hot.length), text: `${plural(hot.length, 'of its modules is', 'of its modules are')} in the forecast's storm or rain: ${hot.slice(0, 3).map((file) => `${normalizePath(file.path)} (${file.weather})`).join(', ')}` });
+            reasons.push(makeReason(t, 'forecast', 'busy members', Math.min(3, hot.length),
+                t.busyMembers(hot.slice(0, 3).map((file) => ({ path: normalizePath(file.path), weather: file.weather })), hot.length)));
         }
         const first = cycle.loop?.[0] ? fileNodePath(graph, cycle.loop[0]) : members[0] ?? null;
         return {
             id: `cycle:${cycle.id}`,
             kind: 'cycle',
-            title: `Dependency cycle of ${cycle.nodeIds.length} modules`,
+            title: t.cycleTitle(cycle.nodeIds.length),
             score: round1(reasons.reduce((sum, reason) => sum + reason.weight, 0) + (hot.length > 0 ? 1 : 0)),
             sources: sourcesOf(reasons),
             reasons,
-            advice: hot.length > 0
-                ? 'Its modules are changing anyway: this is a cheap week to break the loop (move the shared type out, or invert one import).'
-                : 'Do not add imports between its modules; break the loop when one of them next changes.',
+            advice: hot.length > 0 ? t.advice.cycleHot : t.advice.cycleCold,
             path: first,
             related: members,
             xrMode: 'dependency-graph',
@@ -80,19 +81,13 @@ function cycleItems(inputs: BriefingInputs): Draft[] {
 
 const TRUCK_SCORE: readonly number[] = [6, 5, 3];
 
-function truckReasons(knowledge: ForecastKnowledge, score: number): BriefingReason[] {
+function truckReasons(knowledge: ForecastKnowledge, score: number, t: BriefingStrings): BriefingReason[] {
     const truck = knowledge.truckFactor;
-    const names = truck.authors.map((index) => authorName(knowledge, index));
-    const reasons: BriefingReason[] = [{
-        source: 'knowledge',
-        label: 'truck factor',
-        weight: score,
-        text: truck.value === 0
-            ? `Truck factor 0: ${percent(truck.orphanedShare)} of the files already have no active owner`
-            : `Truck factor ${truck.value}: if ${joinNames(names)} left, ${percent(truck.orphanedShare)} of the files would have no active owner`,
-    }];
+    const names = truck.authors.map((index) => authorName(knowledge, index, t));
+    const reasons: BriefingReason[] = [makeReason(t, 'knowledge', 'truck factor', score,
+        truck.value === 0 ? t.truckZero(percent(truck.orphanedShare)) : t.truckReason(truck.value, names, percent(truck.orphanedShare)))];
     if (knowledge.orphaned > 0) {
-        reasons.push({ source: 'knowledge', label: 'orphaned files', weight: 0, text: `${knowledge.orphaned} of ${knowledge.files} files (${percent(knowledge.orphaned / knowledge.files)}) already have no active owner` });
+        reasons.push(makeReason(t, 'knowledge', 'orphaned files', 0, t.orphanedFiles(knowledge.orphaned, knowledge.files, percent(knowledge.orphaned / knowledge.files))));
     }
     return reasons;
 }
@@ -106,12 +101,12 @@ function busiestOwnedBy(forecast: ForecastDataset, authors: readonly number[]): 
         .map((file) => normalizePath(file.path));
 }
 
-function truckTitle(knowledge: ForecastKnowledge): string {
+function truckTitle(knowledge: ForecastKnowledge, t: BriefingStrings): string {
     const truck = knowledge.truckFactor;
-    return truck.value === 0 ? 'Nobody active owns most files' : `Truck factor ${truck.value}: ${joinNames(truck.authors.map((index) => authorName(knowledge, index)))}`;
+    return truck.value === 0 ? t.truckTitleZero : t.truckTitle(truck.value, truck.authors.map((index) => authorName(knowledge, index, t)));
 }
 
-function authorItems(inputs: BriefingInputs): Draft[] {
+function authorItems(inputs: BriefingInputs, t: BriefingStrings): Draft[] {
     const forecast = inputs.forecast;
     const knowledge = forecast?.status === 'ready' ? forecast.knowledge : undefined;
     if (!forecast || !knowledge || knowledge.files === 0) {
@@ -126,11 +121,11 @@ function authorItems(inputs: BriefingInputs): Draft[] {
     return [{
         id: 'author:truck-factor',
         kind: 'author',
-        title: truckTitle(knowledge),
+        title: truckTitle(knowledge, t),
         score,
         sources: ['knowledge'],
-        reasons: truckReasons(knowledge, score),
-        advice: `Spread the knowledge where it matters: pair a second person on the busiest files they own${busiest.length > 0 ? ` (${busiest.join(', ')})` : ''}.`,
+        reasons: truckReasons(knowledge, score, t),
+        advice: t.advice.truck(busiest),
         path: busiest[0] ?? null,
         related: busiest,
         xrMode: 'forecast',
@@ -139,7 +134,7 @@ function authorItems(inputs: BriefingInputs): Draft[] {
 
 const EVENT_SCORE: Readonly<Record<string, number>> = { extreme: 5, strong: 4, notable: 2 };
 
-function eventItems(inputs: BriefingInputs, recentFrames: number): Draft[] {
+function eventItems(inputs: BriefingInputs, recentFrames: number, t: BriefingStrings): Draft[] {
     const movie = inputs.movie;
     if (!movie) {
         return [];
@@ -150,15 +145,17 @@ function eventItems(inputs: BriefingInputs, recentFrames: number): Draft[] {
             const files = anomalyPaths(anomaly, inputs.records);
             const frame = movie.frames[anomaly.frameIndex];
             const subject = (frame?.source?.description ?? '').replace(/^\d{4}-\d{2}-\d{2}\s*/, '');
-            const when = frameWhenText(movie, anomaly.frameIndex);
+            const when = frameWhenText(movie, anomaly.frameIndex, t);
+            const kind = anomalyKindText(anomaly.kind, t);
             return {
                 id: `event:${anomaly.frameIndex}:${anomaly.kind}`,
                 kind: 'event',
-                title: `${anomalyKindText(anomaly.kind)} at ${when}`,
+                title: t.eventTitle(kind, when),
                 score: EVENT_SCORE[anomaly.level] ?? 2,
                 sources: ['history'],
-                reasons: [{ source: 'history', label: anomaly.level, weight: EVENT_SCORE[anomaly.level] ?? 2, text: `${anomaly.explanation} (z=${anomaly.severity})${subject ? `, in "${subject}"` : ''}` }],
-                advice: 'Recent bursts are where regressions hide: skim that commit\'s diff and check its files have tests.',
+                reasons: [makeReason(t, 'history', anomaly.level, EVENT_SCORE[anomaly.level] ?? 2,
+                    t.eventReason({ kind, files: files.length, z: anomaly.severity, explanation: anomaly.explanation, subject }))],
+                advice: t.advice.event,
                 path: files[0] ?? null,
                 related: files.slice(0, 8),
                 xrMode: 'evolution',
@@ -170,66 +167,71 @@ function eventItems(inputs: BriefingInputs, recentFrames: number): Draft[] {
 
 // ------------------------------------------------------------------ headline and analyses
 
-function forecastLine(forecast: ForecastDataset | null): BriefingAnalysisLine {
+function forecastLine(forecast: ForecastDataset | null, t: BriefingStrings): BriefingAnalysisLine {
     if (forecast?.status !== 'ready') {
-        return { source: 'forecast', available: false, text: forecast?.message ?? 'Not computed yet: open the Forecast mode in the XR scene once' };
+        return { source: 'forecast', available: false, text: t.forecastMissing(forecast?.message ?? null) };
     }
     const weather = (name: string): number => forecast.files.filter((file) => file.weather === name).length;
-    const weak = weakFixModel(forecast) ? ' (the bug-fix model is weak on this history)' : '';
-    return { source: 'forecast', available: true, text: `${plural(weather('storm'), 'storm')} and ${weather('rain')} rain among ${forecast.files.length} files, learned from ${forecast.history.commits} commits${weak}` };
+    return { source: 'forecast', available: true, text: t.forecastLine(weather('storm'), weather('rain'), forecast.files.length, forecast.history.commits, weakFixModel(forecast)) };
 }
 
-function knowledgeLine(forecast: ForecastDataset | null): BriefingAnalysisLine {
+function knowledgeLine(forecast: ForecastDataset | null, t: BriefingStrings): BriefingAnalysisLine {
     const ready = forecast?.status === 'ready';
     const knowledge = ready ? forecast?.knowledge : undefined;
     if (!knowledge) {
-        return { source: 'knowledge', available: false, text: ready ? 'The forecast predates the Knowledge layer: recompute it' : 'Comes with the Code Forecast' };
+        return { source: 'knowledge', available: false, text: t.knowledgeMissing(ready) };
     }
-    return { source: 'knowledge', available: true, text: `Truck factor ${knowledge.truckFactor.value}; ${plural(knowledge.orphaned, 'orphaned file')}, ${knowledge.singleOwner} with a single active owner` };
+    return { source: 'knowledge', available: true, text: t.knowledgeLine(knowledge.truckFactor.value, knowledge.orphaned, knowledge.singleOwner) };
 }
 
-function smellsLine(graph: BriefingGraph | null): BriefingAnalysisLine {
+function smellsLine(graph: BriefingGraph | null, t: BriefingStrings): BriefingAnalysisLine {
     const smells = graph?.architectureSmells?.summary;
     if (!smells) {
-        return { source: 'smells', available: false, text: graph ? 'The dependency graph carries no smells' : 'The dependency graph is still computing' };
+        return { source: 'smells', available: false, text: t.smellsMissing(!!graph) };
     }
-    return { source: 'smells', available: true, text: `${plural(smells.cycles, 'cycle')} (${smells.modulesInCycles} modules), ${plural(smells.hubs, 'hub')}, ${plural(smells.sdpViolations, 'SDP violation')}` };
+    return { source: 'smells', available: true, text: t.smellsLine(smells.cycles, smells.modulesInCycles, smells.hubs, smells.sdpViolations) };
 }
 
-function historyLine(movie: BriefingMovie | null, recentFrames: number): BriefingAnalysisLine {
+function historyLine(movie: BriefingMovie | null, recentFrames: number, t: BriefingStrings): BriefingAnalysisLine {
     if (!movie || movie.frames.length === 0) {
-        return { source: 'history', available: false, text: 'The project-evolution movie is not made yet' };
+        return { source: 'history', available: false, text: t.historyMissing };
     }
     const recent = movie.anomalies.filter((anomaly) => isRecentFrame(movie, anomaly.frameIndex, recentFrames)).length;
-    return { source: 'history', available: true, text: `${plural(movie.anomalies.length, 'unusual event')} over ${movie.frames.length} snapshots, ${recent} in the last ${recentFrames}` };
+    return { source: 'history', available: true, text: t.historyLine(movie.anomalies.length, movie.frames.length, recent, recentFrames) };
 }
 
-function analysisLines(inputs: BriefingInputs, recentFrames: number): BriefingAnalysisLine[] {
-    return [forecastLine(inputs.forecast), knowledgeLine(inputs.forecast), smellsLine(inputs.graph), historyLine(inputs.movie, recentFrames)];
+function analysisLines(inputs: BriefingInputs, recentFrames: number, t: BriefingStrings): BriefingAnalysisLine[] {
+    return [forecastLine(inputs.forecast, t), knowledgeLine(inputs.forecast, t), smellsLine(inputs.graph, t), historyLine(inputs.movie, recentFrames, t)];
 }
 
-function missingOf(inputs: BriefingInputs): string[] {
+function missingOf(inputs: BriefingInputs, t: BriefingStrings): string[] {
     return [
-        inputs.forecast ? '' : 'Code Forecast and Knowledge (open the Forecast mode once)',
-        inputs.graph ? '' : 'architecture smells (dependency graph still computing)',
-        inputs.movie ? '' : 'evolution anomalies (movie not made yet)',
+        inputs.forecast ? '' : t.missing.forecast,
+        inputs.graph ? '' : t.missing.graph,
+        inputs.movie ? '' : t.missing.movie,
     ].filter(Boolean);
 }
 
-function headlineOf(items: readonly BriefingItem[], analyses: number): BriefingHeadline {
+function headlineOf(items: readonly BriefingItem[], analyses: number, t: BriefingStrings): BriefingHeadline {
     const high = items.filter((item) => item.level === 'HIGH').length;
     const top = items[0];
-    const lead = top ? `Start with ${top.title}: ${top.reasons.slice(0, 3).map((reason) => reason.label).join(', ')}.` : '';
+    const lead = top ? t.lead(top.title, top.reasons.slice(0, 3).map((reason) => reason.label)) : '';
     if (analyses === 0) {
-        return { health: 'calm', title: 'No analysis to brief from yet', summary: 'Only the metrics are there: open the Code Forecast, the Dependency graph or the Project evolution in the XR scene once.' };
+        return { health: 'calm', title: t.noAnalysisTitle, summary: t.noAnalysisSummary };
     }
     if (high > 0) {
-        return { health: 'act', title: `${plural(high, 'thing needs', 'things need')} attention today`, summary: `${lead}${items.length > high ? ` ${items.length - high} more to keep an eye on.` : ''}` };
+        return { health: 'act', title: t.actTitle(high), summary: `${lead}${items.length > high ? t.more(items.length - high) : ''}` };
     }
     if (items.length > 0) {
-        return { health: 'watch', title: `${plural(items.length, 'thing')} to keep an eye on`, summary: lead };
+        return { health: 'watch', title: t.watchTitle(items.length), summary: lead };
     }
-    return { health: 'calm', title: 'Nothing stands out today', summary: 'No storm, cycle, knowledge gap or recent burst crosses the briefing\'s bar.' };
+    return { health: 'calm', title: t.calmTitle, summary: t.calmSummary };
+}
+
+/** #654: the headline trend, from the forecast's health timeline, and whether it is good news. */
+function trendOf(forecast: ForecastDataset | null, t: BriefingStrings): Pick<BriefingHeadline, 'trend' | 'trendDirection'> {
+    const best = forecast?.status === 'ready' ? headlineHealthTrend(forecast.health) : null;
+    return best ? { trend: t.trend(best), trendDirection: best.direction } : { trend: null, trendDirection: null };
 }
 
 function compareDrafts(a: Draft, b: Draft): number {
@@ -269,21 +271,24 @@ function diversify(sorted: readonly Draft[], limit: number): Draft[] {
 export function buildProjectBriefing(inputs: BriefingInputs, options: BriefingOptions = {}): ProjectBriefing {
     const limit = Math.min(30, Math.max(1, Math.trunc(options.limit ?? DEFAULT_LIMIT)));
     const recentFrames = Math.max(1, Math.trunc(options.recentFrames ?? DEFAULT_RECENT_FRAMES));
+    const locale = briefingLocaleOf(options.locale);
+    const t = briefingStrings(locale);
     const drafts = [
-        ...fileItems(inputs, recentFrames),
-        ...cycleItems(inputs),
-        ...authorItems(inputs),
-        ...eventItems(inputs, recentFrames),
+        ...fileItems(inputs, recentFrames, t),
+        ...cycleItems(inputs, t),
+        ...authorItems(inputs, t),
+        ...eventItems(inputs, recentFrames, t),
     ].filter((draft) => draft.score >= MIN_SCORE).sort(compareDrafts);
     const items = diversify(drafts, limit).map((draft, index): BriefingItem => ({ ...draft, rank: index + 1, level: briefingLevel(draft.score) }));
-    const analyses = analysisLines(inputs, recentFrames);
+    const analyses = analysisLines(inputs, recentFrames, t);
     return {
+        locale,
         projectName: inputs.forecast?.rootName ?? '',
         head: inputs.forecast?.history.head ? inputs.forecast.history.head.slice(0, 7) : null,
-        headline: headlineOf(items, analyses.filter((line) => line.available).length),
+        headline: { ...headlineOf(items, analyses.filter((line) => line.available).length, t), ...trendOf(inputs.forecast, t) },
         items,
         candidates: drafts.length,
         analyses,
-        missing: missingOf(inputs),
+        missing: missingOf(inputs, t),
     };
 }
