@@ -317,8 +317,7 @@
     var consent = aiConsent();
     if (consent === 'granted') { return askAi(command, typed); }
     if (consent === 'revoked') { return showUnknown('off', command, typed); }
-    var immersive = !!root.document?.querySelector?.('a-scene')?.is?.('vr-mode');
-    if (!voice.hud || immersive) { return showUnknown('declined', command, typed); }
+    if (!voice.hud || isImmersive()) { return showUnknown('declined', command, typed); }
     voice.hud.setHeard(command.heard, typed);
     voice.hud.showAiConsent(function (accepted) {
       if (!accepted) { showUnknown('declined', command, typed); return; }
@@ -588,8 +587,7 @@
   /** The local engine's model is not ready: offer the download (once a session), or show its progress. */
   function onModelStatus(status) {
     if (status?.state === 'downloading') { voice.hud.setDownload(status); return; }
-    var immersive = !!root.document?.querySelector?.('a-scene')?.is?.('vr-mode');
-    if (immersive) {
+    if (isImmersive()) {
       showVrNotice('vrModel', 5000);
       return;
     }
@@ -762,6 +760,7 @@
       buildVrCaption: buildVrCaption,
       buildVrHelp: buildVrHelp,
       openHelp: openHelp,
+      onModelStatus: onModelStatus,
       closeHelp: closeHelp,
       VR_HELP_MS: VR_HELP_MS,
       VR_CONSENT_WINDOW_MS: VR_CONSENT_WINDOW_MS
