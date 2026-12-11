@@ -14,7 +14,8 @@ import type { ToolContext } from '../src/main/agents/tools/toolTypes.ts';
 import { joinArgs, splitArgs } from '../src/shared/argLine.ts';
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-mcp-'));
-after(() => fs.rmSync(base, { recursive: true, force: true }));
+// Windows keeps a temp dir busy for a moment after a spawned server exits: retry instead of failing the file.
+after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 const cipher: SecretCipher = {
     isAvailable: () => true,
