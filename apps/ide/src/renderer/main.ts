@@ -41,6 +41,8 @@ import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
 import { openRiskPick, type RiskPickDeps } from './riskLensPick.ts';
 import { createBriefingInput } from './briefingView.ts';
 import { BRIEFING_TAB_ID } from '../shared/briefing.ts';
+import { createConnectorsInput } from './connectors/connectorsView.ts';
+import { CONNECTORS_TAB_ID } from './connectors/connectorsModel.ts';
 import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
@@ -262,6 +264,8 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
         // #646: a restored Project Briefing tab reads the window's analysis again.
         editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID ? briefingInput : null));
+        // #708: a restored Connectors tab reads every connector again.
+        editors.registerCustomEditor((id) => (id === CONNECTORS_TAB_ID ? connectorsInput : null));
         // #711: a restored Settings tab.
         editors.registerCustomEditor((id) => (id === SETTINGS_TAB_ID ? settingsEditor.input : null));
         // #765: a restored Keyboard Shortcuts tab.
@@ -1173,7 +1177,7 @@ extensions.contextKeys.addProvider((key) => {
 workbenchContextChanged = () => extensions.contextKeys.changed();
 extensions.contextKeys.onDidChange(() => editors?.refreshTitleActions());
 registerDebugCommands(registry, debug, () => folderIsOpen, () => (editors?.activeLineCount() ?? null) !== null, () => workbench.showView('debug'));
-registerAgentCommands(registry, { showAgents: () => workbench.showView('agents'), addProvider: () => agentsView.addProvider(), newChat: () => void agentsView.newChat() });
+registerAgentCommands(registry, { showAgents: () => workbench.showView('agents'), addProvider: () => agentsView.addProvider(), newChat: () => void agentsView.newChat(), openConnectors: () => openConnectors() });
 registerWorkbenchCommands(registry, {
     openCommandPalette: () => quickInput.open(COMMAND_PREFIX),
     goToLine: () => quickInput.open(LINE_PREFIX),
@@ -1385,6 +1389,7 @@ const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     writeClipboard: (text) => api.app.writeClipboard(text),
     reviewEdit,
     showScene: () => showCodeXr('scene'),
+    openConnectors: () => openConnectors(),
     listFiles: async () => (await api.workspace.listFiles()).files,
     activeSelection: () => {
         const selection = editors?.activeSelection();
@@ -1461,6 +1466,7 @@ const agentWorkbench = installAgentWorkbench({
         await api.workspace.openRecent(folder);
     },
     runInTerminal: (label, start) => terminal.runTask(label, start),
+    openConnectors: () => openConnectors(),
     // #527: the regression chip under a turn quotes the Problems limits in force.
     metricThresholds: () => metricThresholds,
     analyseProject: () => {
@@ -1497,6 +1503,20 @@ const briefingInput = createBriefingInput({
         return () => offs.forEach((off) => off());
     },
 });
+// #708: the Connectors tab: agents, model providers and MCP servers in one place.
+const connectorsInput = createConnectorsInput({
+    agentSessions: api.agentSessions,
+    agents: api.agents,
+    onStatus: (message) => workbench.setStatus(message),
+    runInTerminal: (label, start) => terminal.runTask(label, start),
+    refreshChatsAgents: (probe) => agentWorkbench.sessions.refreshAgents(probe),
+    onAgentsChanged: () => void agentsView.refresh().catch(() => undefined),
+    showExtensions: () => workbench.showView('extensions'),
+    showAgentsView: () => workbench.showView('agents'),
+});
+function openConnectors(): void {
+    void editorGroup().then((group) => group.openCustom(connectorsInput, { preview: false }));
+}
 function openProjectBriefing(): void {
     void editorGroup().then((group) => group.openCustom(briefingInput, { preview: false }));
 }

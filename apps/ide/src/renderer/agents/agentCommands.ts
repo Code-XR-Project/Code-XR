@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CommandDefinition, CommandRegistry } from '../commands/commandRegistry.ts';
 
 /** What the agent commands act on, handed in by main.ts. */
@@ -5,6 +6,8 @@ export interface AgentCommandTargets {
     showAgents(): void;
     addProvider(): void;
     newChat(): void;
+    /** #708: the Connectors tab. */
+    openConnectors?(): void;
 }
 
 /** The AI agent hub's entries in the command palette. */
@@ -29,6 +32,7 @@ export function agentCommands(targets: AgentCommandTargets): CommandDefinition[]
                 targets.addProvider();
             },
         },
+        ...(targets.openConnectors ? [{ id: 'agents.openConnectors', category: 'Agents', title: t('command.agents.openConnectors'), run: () => targets.openConnectors?.() }] : []),
     ];
 }
 

@@ -1,0 +1,540 @@
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
+import type { AgentSessionsApi, AgentView } from '../../shared/agentSession.ts';
+import type { AgentsApi, McpServerView } from '../../shared/agents.ts';
+import type { TerminalCreated } from '../../shared/api.ts';
+import { el, icon } from '../dom.ts';
+import type { CustomEditorInput, CustomEditorView } from '../editor/customEditor.ts';
+import { agentActions, errorText, type AgentSetupDeps } from '../agentFirst/agentSetup.ts';
+import { localModelForm } from '../agentFirst/localModelForm.ts';
+import { createProvidersSection } from '../agents/providersSection.ts';
+import { createMcpSection } from '../agents/mcpSection.ts';
+import { createUsageSection } from '../agents/usageSection.ts';
+import { connectorCardElement, withOverflow } from './connectorCard.ts';
+import {
+    acpAgents, agentCard, CONNECTOR_FILTERS, CONNECTORS_TAB_ID, filterLabel, matchesFilter, mcpHealth, parseFilter, sortCards, summarize, summaryText,
+    type ConnectorFilter, type ConnectorHealth,
+} from './connectorsModel.ts';
+import './connectors.css';
+
+/**
+ * #708: the Connectors page, an editor tab (`connectors:`) that gathers what
+ * was spread over the Chats view (the CLI agents and local models) and the
+ * Agents view (model providers, MCP servers, usage). Nothing is duplicated:
+ * an agent's buttons are `agentActions` of the Chats view, the providers are
+ * providersSection.ts drawn as cards, the MCP servers are mcpSection.ts
+ * mounted as it is, the usage is usageSection.ts. The page adds what none of
+ * them had: one summary of what works and what needs the person, a filter,
+ * and one card shape for everything.
+ */
+
+export interface ConnectorsDeps {
+    readonly agentSessions: AgentSessionsApi;
+    readonly agents: AgentsApi;
+    onStatus(message: string): void;
+    /** #297: a terminal sign-in runs in a terminal of its own in the panel. */
+    runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
+    /** The Chats view's agent list reloads (and probes) too, so both places agree. */
+    refreshChatsAgents(probe: boolean): Promise<void>;
+    /** A provider or an MCP server changed: the Agents view reloads. */
+    onAgentsChanged(): void;
+    showExtensions(): void;
+    showAgentsView(): void;
+}
+
+const FILTER_KEY = 'codexr.connectors.filter';
+
+type SectionId = 'agents' | 'providers' | 'mcp' | 'extensions';
+const SECTION_TITLES: Readonly<Record<SectionId, MessageKey>> = {
+    agents: 'connectors.section.agents',
+    providers: 'connectors.section.providers',
+    mcp: 'connectors.section.mcp',
+    extensions: 'connectors.section.extensions',
+};
+const SECTION_TEXTS: Readonly<Record<SectionId, MessageKey>> = {
+    agents: 'connectors.section.agentsText',
+    providers: 'connectors.section.providersText',
+    mcp: 'connectors.section.mcpText',
+    extensions: 'connectors.section.extensionsText',
+};
+const ICONS = {
+    refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+    plus: 'M12 5v14M5 12h14',
+    arrow: 'M5 12h14M13 6l6 6-6 6',
+} as const;
+
+/** The tab's glyph: a plug. */
+const PLUG_ICON = 'M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4';
+
+let pageCounter = 0;
+
+export function createConnectorsInput(deps: ConnectorsDeps): CustomEditorInput {
+    return {
+        id: CONNECTORS_TAB_ID,
+        title: t('connectors.title'),
+        iconPath: PLUG_ICON,
+        create(): CustomEditorView {
+            return createConnectorsPage(deps);
+        },
+    };
+}
+
+function readFilter(): ConnectorFilter {
+    try {
+        return parseFilter(localStorage.getItem(FILTER_KEY));
+    } catch {
+        return 'all';
+    }
+}
+
+function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
+    const page = ++pageCounter;
+    const idOf = (name: string): string => `cn-${page}-${name}`;
+    let filter: ConnectorFilter = readFilter();
+    let agents: readonly AgentView[] = [];
+    let agentsError: string | null = null;
+    let mcpServers: readonly McpServerView[] = [];
+    const checking = new Set<string>();
+    let disposed = false;
+
+    const button = (text: string, options: { title?: string; className?: string; icon?: string; testid?: string } = {}): HTMLButtonElement => el('button', {
+        className: options.className ?? 'ui-button is-sm cn-action',
+        attrs: { type: 'button', ...(options.title ? { title: options.title } : {}), ...(options.testid ? { 'data-testid': options.testid } : {}) },
+    }, [...(options.icon ? [icon(options.icon, 'cn-icon')] : []), el('span', { text })]);
+
+    // ---- Header -------------------------------------------------------------
+    const summary = el('p', { className: 'cn-summary', attrs: { role: 'status', 'data-testid': 'cn-summary' } });
+    const filterButtons = CONNECTOR_FILTERS.map((value) => {
+        const chip = el('button', { className: 'cn-chip', text: filterLabel(value), attrs: { type: 'button', 'data-filter': value, 'aria-pressed': String(value === filter) } });
+        chip.addEventListener('click', () => setFilter(value));
+        return chip;
+    });
+    const refreshAll = button(t('connectors.refresh'), { title: t('connectors.refreshTitle'), icon: ICONS.refresh, testid: 'cn-refresh' });
+    refreshAll.addEventListener('click', () => void reloadAll());
+    const header = el('header', { className: 'cn-header' }, [
+        el('div', { className: 'cn-header-top' }, [
+            el('div', { className: 'cn-header-text' }, [
+                el('h1', { className: 'cn-title', text: t('connectors.title'), attrs: { id: idOf('title') } }),
+                el('p', { className: 'cn-lead', text: t('connectors.description') }),
+            ]),
+            el('div', { className: 'cn-header-tools' }, [refreshAll]),
+        ]),
+        el('div', { className: 'cn-header-bar' }, [
+            summary,
+            el('div', { className: 'ui-segmented cn-chips', attrs: { role: 'group', 'aria-label': t('connectors.filterLabel'), 'data-testid': 'cn-filters' } }, filterButtons),
+        ]),
+    ]);
+
+    // ---- Sections -------------------------------------------------------------
+    const navCounts = new Map<SectionId, HTMLElement>();
+    const sections = new Map<SectionId, HTMLElement>();
+    function section(id: SectionId, actions: readonly HTMLElement[], body: readonly HTMLElement[]): HTMLElement {
+        const headingId = idOf(`${id}-heading`);
+        const count = el('span', { className: 'cn-section-count', attrs: { 'aria-hidden': 'true' } });
+        navCounts.set(id, count);
+        const node = el('section', { className: 'cn-section', attrs: { 'aria-labelledby': headingId, 'data-section': id, 'data-testid': `cn-section-${id}` } }, [
+            el('header', { className: 'cn-section-head' }, [
+                el('div', { className: 'cn-section-text' }, [
+                    el('h2', { className: 'cn-section-title', attrs: { id: headingId } }, [el('span', { text: t(SECTION_TITLES[id]) }), count]),
+                    el('p', { className: 'cn-section-lead', text: t(SECTION_TEXTS[id]) }),
+                ]),
+                ...(actions.length > 0 ? [el('div', { className: 'cn-section-actions' }, [...actions])] : []),
+            ]),
+            ...body,
+        ]);
+        sections.set(id, node);
+        return node;
+    }
+
+    // AI agents.
+    const agentGrid = el('div', { className: 'cn-grid', attrs: { 'data-testid': 'cn-agents' } });
+    const agentNotice = el('div', { className: 'cn-notice-slot' });
+    const localSlot = el('div', { className: 'cn-form-slot', attrs: { 'data-testid': 'cn-local-slot' } });
+    const checkAll = button(t('connectors.checkAll'), { title: t('connectors.checkAllTitle'), icon: ICONS.refresh, testid: 'cn-check-all' });
+    checkAll.addEventListener('click', () => void probeAll());
+    const addLocal = button(t('connectors.addLocal'), { title: t('connectors.addLocalTitle'), icon: ICONS.plus, className: 'ui-button is-primary is-sm cn-action', testid: 'cn-add-local' });
+    addLocal.addEventListener('click', () => openLocalForm(null));
+
+    // Model providers: the Agents view's section, drawn as cards.
+    const providers = createProvidersSection(deps.agents, {
+        onStatus: deps.onStatus,
+        onChanged: () => {
+            deps.onAgentsChanged();
+            scheduleCounts();
+        },
+    }, { layout: 'cards' });
+    const addProvider = button(t('connectors.addProvider'), { icon: ICONS.plus, className: 'ui-button is-primary is-sm cn-action', testid: 'cn-add-provider' });
+    addProvider.addEventListener('click', () => providers.addProvider());
+    const usage = createUsageSection(deps.agents, { onStatus: deps.onStatus });
+    const usageDetails = el('details', { className: 'cn-usage', attrs: { 'data-testid': 'cn-usage' } }, [
+        el('summary', { className: 'cn-usage-summary', text: t('connectors.usage') }),
+        el('div', { className: 'cn-usage-body' }, [usage.element]),
+    ]);
+    usageDetails.addEventListener('toggle', () => {
+        if (usageDetails.open) {
+            usage.refresh().catch((error: unknown) => deps.onStatus(errorText(error)));
+        }
+    });
+
+    // MCP servers: mounted as it is (its inside belongs to mcpSection.ts).
+    const mcp = createMcpSection(deps.agents, {
+        onStatus: deps.onStatus,
+        onChanged: () => {
+            deps.onAgentsChanged();
+            void loadMcp();
+        },
+    });
+    const mcpMount = el('div', { className: 'cn-mcp-mount', attrs: { 'data-testid': 'cn-mcp' } }, [mcp.element]);
+    const mcpFilterEmpty = el('div', { attrs: { hidden: '' } });
+    const providersFilterEmpty = el('div', { attrs: { hidden: '' } });
+    const agentsRefreshMcp = button(t('connectors.refresh'), { icon: ICONS.refresh, title: t('connectors.refreshTitle'), testid: 'cn-mcp-refresh' });
+    agentsRefreshMcp.addEventListener('click', () => void Promise.all([mcp.refresh(), loadMcp()]).catch((error: unknown) => deps.onStatus(errorText(error))));
+
+    // Extensions: a card that opens the Extensions view.
+    const openExtensions = button(t('connectors.extensions.open'), { icon: ICONS.arrow, testid: 'cn-open-extensions' });
+    openExtensions.addEventListener('click', () => deps.showExtensions());
+    const extensionsCard = el('article', { className: 'ui-card cn-card cn-link-card', attrs: { 'aria-labelledby': idOf('ext-title'), 'data-kind': 'extensions' } }, [
+        el('header', { className: 'cn-card-head' }, [
+            el('span', { className: 'cn-tile', text: 'EX', attrs: { 'aria-hidden': 'true', 'data-kind': 'extensions' } }),
+            el('div', { className: 'cn-card-title' }, [
+                el('h4', { className: 'cn-card-name', text: t('connectors.extensions.cardTitle'), attrs: { id: idOf('ext-title') } }),
+                el('span', { className: 'cn-card-kind', text: 'Open VSX' }),
+            ]),
+        ]),
+        el('p', { className: 'cn-card-text', text: t('connectors.extensions.cardText') }),
+        el('div', { className: 'cn-card-actions' }, [openExtensions]),
+    ]);
+
+    const sectionList = el('div', { className: 'cn-sections' }, [
+        section('agents', [checkAll, addLocal], [agentNotice, localSlot, agentGrid]),
+        section('providers', [addProvider], [providers.element, providersFilterEmpty, usageDetails]),
+        section('mcp', [agentsRefreshMcp], [mcpMount, mcpFilterEmpty]),
+        section('extensions', [], [el('div', { className: 'cn-grid' }, [extensionsCard])]),
+    ]);
+
+    // In-page navigation: a column on wide tabs, a strip on narrow ones.
+    const navButtons = (['agents', 'providers', 'mcp', 'extensions'] as const).map((id) => {
+        const count = el('span', { className: 'cn-nav-count', attrs: { 'data-testid': `cn-nav-count-${id}` } });
+        navCounts.set(`nav-${id}` as SectionId, count);
+        const item = el('button', { className: 'cn-nav-item', attrs: { type: 'button', 'data-section': id } }, [el('span', { className: 'cn-nav-label', text: t(SECTION_TITLES[id]) }), count]);
+        item.addEventListener('click', () => {
+            const target = sections.get(id);
+            target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            target?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+            markNav(id);
+        });
+        return item;
+    });
+    const nav = el('nav', { className: 'cn-nav', attrs: { 'aria-label': t('connectors.navLabel') } }, navButtons);
+    for (const node of sectionList.querySelectorAll<HTMLElement>('.cn-section-title')) {
+        node.tabIndex = -1;
+    }
+    function markNav(id: SectionId): void {
+        for (const item of navButtons) {
+            if (item.dataset['section'] === id) {
+                item.setAttribute('aria-current', 'true');
+            } else {
+                item.removeAttribute('aria-current');
+            }
+        }
+    }
+    markNav('agents');
+
+    const scroller = el('div', { className: 'cn-scroll' }, [
+        el('div', { className: 'cn-frame' }, [header, el('div', { className: 'cn-body' }, [nav, sectionList])]),
+    ]);
+    const element = el('div', { className: 'cn-page', attrs: { 'aria-labelledby': idOf('title'), role: 'region', 'data-testid': 'connectors-view' } }, [scroller]);
+
+    // The section in view lights its nav entry up.
+    let scrollFrame = 0;
+    scroller.addEventListener('scroll', () => {
+        if (scrollFrame) {
+            return;
+        }
+        scrollFrame = requestAnimationFrame(() => {
+            scrollFrame = 0;
+            const top = scroller.getBoundingClientRect().top + 96;
+            let current: SectionId = 'agents';
+            for (const [id, node] of sections) {
+                if (node.getBoundingClientRect().top <= top) {
+                    current = id;
+                }
+            }
+            if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
+                current = 'extensions';
+            }
+            markNav(current);
+        });
+    });
+
+    // ---- Agents -------------------------------------------------------------
+    const setupDeps: AgentSetupDeps = {
+        api: deps.agentSessions,
+        onStatus: deps.onStatus,
+        ...(deps.runInTerminal ? { runInTerminal: deps.runInTerminal } : {}),
+        refresh: async (probe) => {
+            await loadAgents(probe);
+            await deps.refreshChatsAgents(false).catch(() => undefined);
+        },
+        replace: (view) => {
+            checking.delete(view.ref);
+            agents = agents.map((other) => (other.ref === view.ref ? view : other));
+            renderAgents();
+            void deps.refreshChatsAgents(false).catch(() => undefined);
+        },
+        editLocal: (agent) => openLocalForm(agent),
+    };
+
+    function closeLocalForm(): void {
+        localSlot.replaceChildren();
+        addLocal.disabled = false;
+    }
+    function openLocalForm(editing: AgentView | null): void {
+        addLocal.disabled = true;
+        const form = localModelForm(editing, {
+            api: deps.agentSessions,
+            onStatus: deps.onStatus,
+            onSaved: () => {
+                closeLocalForm();
+                void setupDeps.refresh(false);
+            },
+            onClose: () => {
+                closeLocalForm();
+                addLocal.focus();
+            },
+        });
+        localSlot.replaceChildren(el('div', { className: 'cn-form-panel', attrs: { role: 'group', 'aria-label': editing ? t('connectors.localForm.edit', { name: editing.name }) : t('connectors.localForm.add') } }, [
+            el('p', { className: 'cn-form-title', text: editing ? t('connectors.localForm.edit', { name: editing.name }) : t('connectors.localForm.add') }),
+            form,
+        ]));
+        localSlot.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        form.querySelector<HTMLElement>(editing ? 'input[data-testid="af-local-model"]' : 'button[data-testid="af-local-detect"]')?.focus();
+    }
+
+    function renderAgents(): void {
+        if (agentsError !== null) {
+            const retry = button(t('connectors.error.retry'), { className: 'ui-button is-primary is-sm cn-action' });
+            retry.addEventListener('click', () => void loadAgents(false));
+            agentNotice.replaceChildren(emptyState(t('connectors.error.title'), agentsError, [retry], 'crit'));
+            agentGrid.replaceChildren();
+            updateCounts();
+            return;
+        }
+        const acp = acpAgents(agents);
+        const builtins = agents.filter((agent) => agent.kind === 'builtin');
+        const cards = sortCards(acp.map((agent) => agentCard(agent, checking.has(agent.ref))));
+        const byKey = new Map(acp.map((agent) => [`agent:${agent.ref}`, agent]));
+        const shown = cards.filter((card) => matchesFilter(card.health, filter));
+        const nodes = shown.map((card) => {
+            const agent = byKey.get(card.key);
+            const actions = agent ? withOverflow(agentActions(agent, setupDeps), agent.name) : null;
+            const node = connectorCardElement(card, actions ? [actions] : []);
+            if (agent) {
+                node.dataset['ref'] = agent.ref;
+            }
+            return node;
+        });
+        if (builtins.length > 0 && filter !== 'attention') {
+            const open = button(t('connectors.builtin.open'), { icon: ICONS.arrow });
+            open.addEventListener('click', () => deps.showAgentsView());
+            nodes.push(connectorCardElement({
+                key: 'agent:builtin', kind: 'agent', name: t('connectors.kind.builtin'), monogram: 'XR', kindLabel: 'Code-XR IDE',
+                tone: 'idle', statusWord: t('connectors.builtin.count', { count: builtins.length }), health: 'idle',
+                description: t('connectors.builtin.text', { names: builtins.map((agent) => agent.name).join(', ') }), facts: [],
+            }, [open]));
+        }
+        agentGrid.replaceChildren(...nodes);
+        if (acp.length === 0) {
+            const add = button(t('connectors.addLocal'), { className: 'ui-button is-primary is-sm cn-action', icon: ICONS.plus });
+            add.addEventListener('click', () => openLocalForm(null));
+            agentNotice.replaceChildren(emptyState(t('connectors.empty.agentsTitle'), t('connectors.empty.agentsText'), [add]));
+        } else if (shown.length === 0) {
+            agentNotice.replaceChildren(filterEmpty());
+        } else {
+            agentNotice.replaceChildren();
+        }
+        updateCounts();
+    }
+
+    async function loadAgents(probe = false): Promise<void> {
+        try {
+            agents = await deps.agentSessions.listAgents();
+            agentsError = null;
+        } catch (error) {
+            agentsError = errorText(error);
+        }
+        if (disposed) {
+            return;
+        }
+        renderAgents();
+        if (probe) {
+            await probeAll();
+        }
+    }
+
+    async function probeAll(): Promise<void> {
+        const targets = acpAgents(agents).filter((agent) => agent.availability !== 'missing');
+        for (const agent of targets) {
+            checking.add(agent.ref);
+        }
+        checkAll.disabled = targets.length > 0;
+        renderAgents();
+        await Promise.all(targets.map((agent) => deps.agentSessions.probeAgent(agent.ref).then((view) => {
+            agents = agents.map((other) => (other.ref === view.ref ? view : other));
+        }).catch((error: unknown) => deps.onStatus(`${agent.name}: ${errorText(error)}`)).finally(() => {
+            checking.delete(agent.ref);
+            if (!disposed) {
+                renderAgents();
+            }
+        })));
+        checkAll.disabled = false;
+        void deps.refreshChatsAgents(false).catch(() => undefined);
+    }
+
+    // ---- MCP and providers: counts and filter over their own markup ----------
+    async function loadMcp(): Promise<void> {
+        try {
+            mcpServers = await deps.agents.listMcpServers();
+        } catch {
+            mcpServers = [];
+        }
+        if (!disposed) {
+            applyFilter();
+        }
+    }
+
+    function applyFilter(): void {
+        // Providers: each card says its health.
+        const providerCards = [...providers.element.querySelectorAll<HTMLElement>('.cn-card[data-health]')];
+        let providersShown = 0;
+        for (const card of providerCards) {
+            const shown = matchesFilter(card.dataset['health'] as ConnectorHealth, filter);
+            card.hidden = !shown;
+            providersShown += shown ? 1 : 0;
+        }
+        setFilterEmpty(providersFilterEmpty, providerCards.length > 0 && providersShown === 0);
+        // MCP: the rows of mcpSection.ts carry their server's id; the health comes from the list read here.
+        const health = mcpHealth(mcpServers);
+        const rows = [...mcpMount.querySelectorAll<HTMLElement>('[data-mcp-id]')];
+        let mcpShown = 0;
+        for (const row of rows) {
+            const shown = matchesFilter(health.get(row.dataset['mcpId'] ?? '') ?? 'idle', filter);
+            row.hidden = !shown;
+            mcpShown += shown ? 1 : 0;
+        }
+        setFilterEmpty(mcpFilterEmpty, rows.length > 0 && mcpShown === 0);
+        updateCounts();
+    }
+
+    function setFilterEmpty(slot: HTMLElement, empty: boolean): void {
+        slot.hidden = !empty;
+        slot.replaceChildren(...(empty ? [filterEmpty()] : []));
+    }
+
+    function filterEmpty(): HTMLElement {
+        const all = button(t('connectors.empty.showAll'));
+        all.addEventListener('click', () => setFilter('all'));
+        return emptyState(t('connectors.empty.filterTitle'), filter === 'connected' ? t('connectors.empty.filterConnected') : t('connectors.empty.filterAttention'), [all], 'quiet');
+    }
+
+    function updateCounts(): void {
+        const agentHealths = acpAgents(agents).map((agent) => agentCard(agent, checking.has(agent.ref)).health);
+        const providerHealths = [...providers.element.querySelectorAll<HTMLElement>('.cn-card[data-health]')].map((card) => card.dataset['health'] as ConnectorHealth);
+        const mcpHealths = mcpServers.map((server) => mcpHealth([server]).get(server.id) ?? 'idle');
+        const all = summarize([...agentHealths, ...providerHealths, ...mcpHealths]);
+        summary.textContent = summaryText(all);
+        summary.dataset['attention'] = String(all.attention);
+        const counts: Record<SectionId, ConnectorHealth[]> = { agents: agentHealths, providers: providerHealths, mcp: mcpHealths, extensions: [] };
+        for (const id of ['agents', 'providers', 'mcp'] as const) {
+            const list = counts[id];
+            const attention = list.filter((health) => health === 'attention').length;
+            for (const node of [navCounts.get(id), navCounts.get(`nav-${id}` as SectionId)]) {
+                if (!node) {
+                    continue;
+                }
+                node.textContent = list.length > 0 ? String(list.length) : '';
+                node.dataset['attention'] = String(attention > 0);
+                node.title = summaryText(summarize(list));
+            }
+        }
+    }
+
+    // The two mounted sections redraw themselves after an edit: filter and count again.
+    let countsFrame = 0;
+    function scheduleCounts(): void {
+        if (countsFrame || disposed) {
+            return;
+        }
+        countsFrame = requestAnimationFrame(() => {
+            countsFrame = 0;
+            applyFilter();
+        });
+    }
+    const observer = new MutationObserver(() => scheduleCounts());
+    observer.observe(providers.element, { childList: true, subtree: true });
+    observer.observe(mcpMount, { childList: true, subtree: true });
+
+    function setFilter(next: ConnectorFilter): void {
+        filter = next;
+        try {
+            localStorage.setItem(FILTER_KEY, next);
+        } catch {
+            // A preference only.
+        }
+        for (const chip of filterButtons) {
+            chip.setAttribute('aria-pressed', String(chip.dataset['filter'] === next));
+        }
+        element.dataset['filter'] = next;
+        renderAgents();
+        applyFilter();
+    }
+    element.dataset['filter'] = filter;
+
+    async function reloadAll(probe = false): Promise<void> {
+        refreshAll.disabled = true;
+        try {
+            await Promise.all([
+                loadAgents(probe),
+                providers.refresh().catch((error: unknown) => deps.onStatus(errorText(error))),
+                mcp.refresh().catch((error: unknown) => deps.onStatus(errorText(error))),
+                loadMcp(),
+                usageDetails.open ? usage.refresh().catch(() => undefined) : Promise.resolve(),
+            ]);
+        } finally {
+            refreshAll.disabled = false;
+            applyFilter();
+        }
+    }
+
+    const offMessages = deps.agentSessions.onMessage((message) => {
+        if (message.kind === 'agents-changed' && !disposed) {
+            void loadAgents(false);
+        }
+    });
+
+    renderAgents();
+
+    return {
+        element,
+        onShow(): void {
+            // Read again each time the tab comes back: the Chats and Agents views may have changed things meanwhile.
+            void reloadAll(false);
+        },
+        dispose(): void {
+            disposed = true;
+            observer.disconnect();
+            offMessages();
+            if (countsFrame) {
+                cancelAnimationFrame(countsFrame);
+            }
+        },
+    };
+}
+
+/** An empty or error state: what happened, what to do, and the button that does it. */
+function emptyState(title: string, text: string, actions: readonly HTMLElement[], tone: 'normal' | 'crit' | 'quiet' = 'normal'): HTMLElement {
+    return el('div', { className: `ui-empty cn-empty${tone === 'crit' ? ' is-error' : ''}`, attrs: { 'data-tone': tone, ...(tone === 'crit' ? { role: 'alert' } : {}) } }, [
+        el('p', { className: 'ui-empty-title', text: title }),
+        el('p', { className: 'ui-empty-text', text }),
+        ...(actions.length > 0 ? [el('div', { className: 'ui-empty-actions' }, [...actions])] : []),
+    ]);
+}

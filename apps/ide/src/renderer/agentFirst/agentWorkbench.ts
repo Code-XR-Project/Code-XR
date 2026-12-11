@@ -63,6 +63,8 @@ export interface AgentWorkbenchOptions {
     openProject(root: string): Promise<void>;
     /** #297: runs a sign-in program in a terminal of its own (`TerminalPanel.runTask`). */
     runInTerminal(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
+    /** #708: opens the Connectors page. */
+    openConnectors?(): void;
     /** Runs the XR analysis of the open folder (the dock's button). */
     analyseProject(): void;
     /** Whether a folder is open in this window. */
@@ -476,6 +478,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         runInTerminal: options.runInTerminal,
         extraSections: [instructions.element],
         openBuiltinAgents: () => workbench.showView('agents'),
+        ...(options.openConnectors ? { openConnectors: options.openConnectors } : {}),
         onRemoved: (id) => tabClosers.get(id)?.(),
         openBoard: () => void openBoard().catch((error: unknown) => options.onStatus(errorText(error))),
         onAttention: (counts) => {

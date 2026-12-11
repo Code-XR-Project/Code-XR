@@ -1,0 +1,313 @@
+/*
+ * #708: the Connectors page. Built on the shared controls of controls.css
+ * (ui-card, ui-button, ui-dot, ui-segmented, ui-empty); this file only lays
+ * the page out and draws what is its own (monogram tiles, facts, the in-page
+ * nav). Tokens only: no hex, no px type sizes or radii (designTokens.test.ts).
+ * The page adapts to its own width (container queries), not the window's:
+ * the tab can sit in a narrow split group.
+ */
+
+.cn-page {
+  height: 100%;
+  min-width: 0;
+  background: var(--editor);
+  color: var(--fg);
+  container: cn-page / inline-size;
+}
+.cn-scroll { height: 100%; overflow: auto; }
+.cn-frame {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5) var(--space-8);
+}
+
+/* ---- Header ---------------------------------------------------------------- */
+.cn-header {
+  display: grid;
+  gap: var(--space-4);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+.cn-header-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-4); }
+.cn-header-text { min-width: 0; flex: 1 1 260px; }
+.cn-title {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-display);
+  line-height: 1.2;
+}
+.cn-lead { margin: var(--space-1) 0 0; max-width: 64ch; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; text-wrap: pretty; }
+.cn-header-tools { display: flex; gap: var(--space-2); flex: none; }
+.cn-header-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.cn-chips { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.cn-summary { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--fg); font-variant-numeric: tabular-nums; }
+
+/* ---- Body: nav column + sections ------------------------------------------ */
+.cn-body { display: grid; grid-template-columns: 1fr; gap: var(--space-5); padding-top: var(--space-5); }
+.cn-nav {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--line);
+}
+.cn-nav-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cn-nav-item:hover { background: var(--hover); color: var(--fg); }
+.cn-nav-item[aria-current='true'] { background: var(--active); color: var(--fg); font-weight: var(--fw-medium); }
+.cn-nav-count { min-width: 1.5em; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
+.cn-nav-count[data-attention='true'] { color: var(--warn); font-weight: var(--fw-semibold); }
+
+@container cn-page (min-width: 860px) {
+  .cn-frame { padding: var(--space-7) var(--space-7) var(--space-8); }
+  .cn-body { grid-template-columns: 184px minmax(0, 1fr); gap: var(--space-7); }
+  .cn-nav {
+    position: sticky;
+    top: var(--space-5);
+    align-self: start;
+    flex-direction: column;
+    overflow: visible;
+    padding: 0;
+    border: 0;
+  }
+  .cn-nav-item { width: 100%; }
+}
+
+.cn-sections { display: grid; gap: var(--space-7); min-width: 0; }
+.cn-section { display: grid; gap: var(--space-4); min-width: 0; scroll-margin-top: var(--space-5); }
+.cn-section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); }
+.cn-section-text { min-width: 0; flex: 1 1 320px; }
+.cn-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-tight);
+}
+.cn-section-title:focus-visible { outline-offset: 2px; }
+.cn-section-count { color: var(--muted); font-size: var(--fs-md); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.cn-section-lead { margin: var(--space-1) 0 0; max-width: 72ch; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; text-wrap: pretty; }
+.cn-section-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.cn-action svg, .cn-icon { width: 14px; height: 14px; }
+
+/* ---- Cards ----------------------------------------------------------------- */
+.cn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-3);
+}
+.cn-grid:empty { display: none; }
+.cn-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.cn-card:hover, .cn-card:focus-within { border-color: var(--line-strong); }
+.cn-card[data-health='attention'] { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.cn-card[data-tone='crit'] { border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+.cn-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
+.cn-tile {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--inset);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-caps);
+}
+.cn-card[data-health='connected'] .cn-tile { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.cn-card-title { display: grid; min-width: 0; }
+.cn-card-name {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cn-card-kind { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.cn-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: start;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+.cn-status[data-tone='ok'] { color: var(--fg); }
+.cn-status[data-tone='warn'] { color: var(--warn); }
+.cn-status[data-tone='crit'] { color: var(--crit); }
+.cn-status[data-tone='busy'] .cn-dot { animation: cn-pulse 1.2s var(--ease-in-out) infinite; }
+@keyframes cn-pulse { 50% { opacity: 0.35; } }
+:root[data-reduce-motion] .cn-status .cn-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cn-status .cn-dot { animation: none; } }
+
+.cn-card-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.cn-problem {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--crit);
+  border-radius: var(--radius-sm);
+  background: var(--crit-soft);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.cn-card[data-tone='warn'] .cn-problem { border-left-color: var(--warn); background: var(--warn-soft); }
+.cn-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.cn-facts dt { color: var(--muted); }
+.cn-facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-mono { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.6; }
+.cn-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.cn-card-actions:empty { display: none; }
+/* The agent's own buttons (agentSetup.ts, shared with the Chats view) take the page's button look here. */
+.cn-card .af-agent-setup { display: grid; gap: var(--space-2); width: 100%; }
+.cn-card .af-agent-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.cn-card .af-agent-actions .af-small-button { min-height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--radius); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.cn-card .af-agent-setup:has(.af-agent-actions:empty):has(.af-install[hidden]) { display: none; }
+.cn-card-actions:has(> .af-agent-setup:only-child .af-agent-actions:empty):has(.af-install[hidden]) { display: none; }
+.cn-card .af-install { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--inset); }
+
+/* ---- Forms opened in the page (local model, provider) ----------------------- */
+.cn-form-slot:empty { display: none; }
+.cn-form-panel, .cn-form {
+  max-width: 640px;
+  padding: var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+.cn-form-panel .agents-form, .cn-form-panel form { margin: 0; padding: 0; border: 0; background: none; }
+.cn-form-title { margin: 0 0 var(--space-3); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.cn-providers { display: grid; gap: var(--space-3); }
+.cn-providers .agents-store-note { margin: 0; padding: var(--space-2) var(--space-3); border-left: 2px solid var(--warn); background: var(--warn-soft); color: var(--fg); }
+
+/* ---- Empty and filter states ---------------------------------------------- */
+.cn-empty { padding: var(--space-6) var(--space-5); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); }
+.cn-empty[data-tone='quiet'] { padding: var(--space-5); }
+.cn-empty.is-error { border-style: solid; border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+.cn-notice-slot:empty { display: none; }
+
+/* ---- Usage, collapsed under the providers ---------------------------------- */
+.cn-usage { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.cn-usage-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h, var(--control-h));
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  list-style: none;
+}
+.cn-usage-summary::-webkit-details-marker { display: none; }
+.cn-usage-summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.cn-usage[open] > .cn-usage-summary::before { transform: rotate(45deg); }
+.cn-usage-body { padding: 0 var(--space-4) var(--space-4); }
+/* The section brings its own title; the summary already says it. */
+.cn-usage-body > .agents-section > h3:first-child { display: none; }
+.cn-usage-body > .agents-section { margin: 0; padding: 0; border: 0; }
+
+/* ---- MCP servers, mounted from mcpSection.ts ------------------------------- */
+.cn-mcp-mount > .agents-section > h3:first-child { display: none; }
+.cn-mcp-mount > .agents-section { margin: 0; padding: 0; border: 0; }
+.cn-mcp-mount .agents-provider-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+.cn-mcp-mount .agents-provider-list > li {
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+.cn-mcp-mount .agents-provider-list > li[data-status='error'] { border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
+.cn-mcp-mount .agents-block-button { margin: 0; width: auto; }
+.cn-mcp-mount .env-actions { gap: var(--space-2); }
+.cn-mcp-mount .agents-provider .env-actions .secondary-button,
+.cn-mcp-mount .agents-block-button { min-height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--radius); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.cn-mcp-mount .agents-provider .env-actions { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.cn-mcp-mount .agents-form { max-width: 640px; padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); }
+
+.cn-link-card { max-width: 520px; }
+
+/* ---- Card overflow menu and in-card edit ----------------------------------- */
+.cn-card-actions .cn-more, .cn-card .af-agent-actions .cn-more { margin-left: auto; }
+.cn-more svg { stroke-width: 2.6; }
+.cn-card.is-editing > .cn-card-actions { display: none; }
+.cn-card-form:empty { display: none; }
+.cn-card-form { padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.cn-card-form .agents-form, .cn-card-form .cn-form { max-width: none; margin: 0; padding: 0; border: 0; background: none; }
+/* Remove in the mounted MCP rows (mcpSection.ts): red text, no red frame. */
+.cn-mcp-mount .agents-provider .env-actions button[data-action='remove'] { border-color: transparent; background: none; color: var(--crit); }
+.cn-mcp-mount .agents-provider .env-actions button[data-action='remove']:hover:not(:disabled) { background: var(--crit-soft); }
+
+/* ---- The tab's glyph (customEditor iconPath) -------------------------------- */
+.editor-tab svg.tab-glyph { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.editor-tab[aria-selected='true'] svg.tab-glyph { color: var(--fg); }

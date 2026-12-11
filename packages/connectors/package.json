@@ -1,0 +1,10 @@
+{
+  "name": "@codexr/connectors",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Connection state shared by the Code-XR IDE's Connectors page and the VS Code extension's AI agents view (#708, #782): status mapping, summary, monograms and CLI-agent detection. Plain JavaScript with type declarations, no host imports.",
+  "license": "GPL-3.0-only",
+  "exports": {
+    "./*": "./src/*"
+  }
+}
