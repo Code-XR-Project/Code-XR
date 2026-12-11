@@ -777,7 +777,7 @@
         }
         // Its home; the placer (#611) nudges it aside when a roof, a saucer or a card covers it.
         placeLabel(v, 'ufo-tag:' + worker.actor, worker.tag, {
-          width: worker.tagWidth || 0.3, height: 0.046 * 1.9, priority: LABEL_PRIORITY.ufoTag, allowBelow: true, candidates: 'near'
+          width: worker.tagWidth || 0.3, height: 0.046 * 1.9, priority: LABEL_PRIORITY.ufoTag, candidates: UFO_TAG_CANDIDATES
         }, { x: tagX, y: tagY, z: tagZ });
         faceYaw(worker.tag, camera);
       }
@@ -791,6 +791,18 @@
     });
     if (moved) { refreshTrail(v); }
   }
+
+  // Where a UFO's name tag may go when its home is covered, in tag sizes
+  // (dx widths along the viewer's right, dy heights up), nearest first: the
+  // common 'near' ring and the spots under the saucer, then a step further
+  // out. Seen from above, the step label's card (three tags wide) lines up
+  // with the saucer under it, and none of the near spots clears it (#611).
+  var UFO_TAG_CANDIDATES = [
+    [0, 0.6], [0.6, 0], [-0.6, 0], [0, 1.2], [0.6, 0.6], [-0.6, 0.6],
+    [0, -0.6], [0.6, -0.6], [-0.6, -0.6],
+    [0, -1.2], [1.15, -0.6], [-1.15, -0.6], [1.15, 0], [-1.15, 0], [0, -1.8], [1.7, -0.6], [-1.7, -0.6],
+    [1.7, 0], [-1.7, 0], [1.15, -1.2], [-1.15, -1.2], [0, -2.4], [2.3, -0.6], [-2.3, -0.6], [2.3, 0], [-2.3, 0]
+  ];
 
   /**
    * The tractor beam of a hovering UFO: fades in once it stops over a
