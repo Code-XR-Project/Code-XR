@@ -153,7 +153,7 @@ test('protocol validation: ids, languages, indexes, base64 and size', () => {
     assert.deepEqual(protocol.parseSpeechRequest({ requestId: 'vs-1', action: 'download' }), { requestId: 'vs-1', action: 'download' });
     assert.equal(protocol.parseSpeechRequest({ requestId: 'vs-1', action: 'delete' }), null);
     assert.equal(protocol.cleanTranscript(42), '');
-    assert.match(protocol.speechModelUrl('onnx/encoder_model_quantized.onnx'), /^https:\/\/huggingface\.co\/onnx-community\/whisper-base\/resolve\/main\/onnx\/encoder_model_quantized\.onnx$/);
+    assert.match(protocol.speechModelUrl('onnx/encoder_model_quantized.onnx'), /^https:\/\/huggingface\.co\/onnx-community\/whisper-small\/resolve\/main\/onnx\/encoder_model_quantized\.onnx$/);
 });
 
 function fakeFetch(calls, { failOn } = {}) {
@@ -183,8 +183,13 @@ test('the host service: unavailable without the engine, absent until asked, then
     const service = localSpeech.createLocalSpeechService({ engineDir: withEngineDir(t), modelRoot, fetchImpl: fakeFetch(calls) });
     const absent = service.status();
     assert.equal(absent.state, 'absent');
-    assert.deepEqual(absent.model, { label: 'Whisper base (multilingual)', megabytes: 80, source: 'huggingface.co/onnx-community/whisper-base' });
+    assert.deepEqual(absent.model, { label: 'Whisper small (multilingual)', megabytes: 250, source: 'huggingface.co/onnx-community/whisper-small' });
     assert.equal(calls.length, 0, 'asking for the status touches no network');
+
+    // #692: the whisper-base an earlier build downloaded is deleted once small is in place.
+    const oldBase = path.join(modelRoot, 'onnx-community', 'whisper-base');
+    fs.mkdirSync(path.join(oldBase, 'onnx'), { recursive: true });
+    fs.writeFileSync(path.join(oldBase, 'onnx', 'encoder_model_quantized.onnx'), 'old');
 
     const progress = [];
     const first = service.download((status) => progress.push(status.state));
@@ -194,12 +199,13 @@ test('the host service: unavailable without the engine, absent until asked, then
     assert.equal(await second, done, 'one download at a time');
     assert.equal(done.state, 'ready');
     assert.equal(calls.length, protocol.SPEECH_MODEL.files.length);
-    assert.ok(calls.every((url) => url.startsWith('https://huggingface.co/onnx-community/whisper-base/resolve/main/')));
+    assert.ok(calls.every((url) => url.startsWith('https://huggingface.co/onnx-community/whisper-small/resolve/main/')));
     const dir = localSpeech.speechModelDir(modelRoot);
     for (const file of protocol.SPEECH_MODEL.files) {
         assert.ok(fs.existsSync(path.join(dir, file)), file);
     }
     assert.ok(!fs.existsSync(`${dir}.partial`));
+    assert.ok(!fs.existsSync(oldBase), 'the superseded model is removed');
     assert.ok(progress.every((state) => state === 'downloading'));
     assert.equal((await service.download()).state, 'ready', 'a second download is a no-op');
     assert.equal(calls.length, protocol.SPEECH_MODEL.files.length);
@@ -226,7 +232,7 @@ test('transcription: only with the model, through the engine bundle, one at a ti
         return {
             async createTranscriber(options) {
                 created++;
-                assert.deepEqual(options, { modelRoot, modelId: 'onnx-community/whisper-base', dtype: 'q8', threads: Math.max(1, Math.min(4, (os.cpus().length || 2) - 1)) });
+                assert.deepEqual(options, { modelRoot, modelId: 'onnx-community/whisper-small', dtype: 'q8', threads: Math.max(1, Math.min(4, (os.cpus().length || 2) - 1)) });
                 return { async transcribe(audio, lang) { seen.push([audio.length, lang]); return lang === 'es' ? ' Muestra el grafo.' : 'show the graph'; } };
             },
         };
@@ -295,7 +301,7 @@ test('room handlers: guests are refused, status and download answer the asking p
     const local = sender();
     await bridge.handleVoiceSpeechMessage(local.value, { requestId: 'vs-2', action: 'status' }, () => service);
     assert.equal(local.sent.at(-1).payload.state, 'absent');
-    assert.equal(local.sent.at(-1).payload.model.megabytes, 80);
+    assert.equal(local.sent.at(-1).payload.model.megabytes, 250);
     assert.equal(service.warms, 1, '#692: the status request (first press) warms the engine');
     await bridge.handleVoiceSpeechMessage(local.value, { requestId: 'vs-3', action: 'download' }, () => service);
     const states = local.sent.slice(1).map((message) => message.payload.state);
