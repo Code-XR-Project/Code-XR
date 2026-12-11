@@ -15,6 +15,7 @@
  *   node test/runners/run-forecast-harness.cjs            run the scenario
  *   node test/runners/run-forecast-harness.cjs --serve    only serve the page
  *   node test/runners/run-forecast-harness.cjs --tour     only the Briefing tour
+ *   node test/runners/run-forecast-harness.cjs --lifecycle  only leaving / re-entering the mode
  *   node test/runners/run-forecast-harness.cjs --video    also record a short webm of the storm
  *
  * Screenshots go to $FORECAST_SHOT_DIR when set, else
@@ -385,6 +386,53 @@ async function runKnowledgeScenario(browser, port) {
     const after = await page.evaluate(() => Array.from(window.CodeXRForecastRuntime.__testing.getView().rainPositions.slice(0, 12)));
     assert.notDeepEqual(before, after, 'the rain falls again');
     await context.close();
+}
+
+// ---- Mode lifecycle (night 11-dic) ------------------------------------------------
+
+/**
+ * The analysis surface shows a root's whole tree when it mounts it, so the
+ * runtime must mount its root once: mounting it again on every entity update
+ * re-showed the weather in the Knowledge layer. And a tour asked for while
+ * the city loads is dropped when the viewer leaves the mode first.
+ */
+async function runLifecycleScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    await sleep(300);
+    const mounts = await page.evaluate(() => window.CodeXRForecastHarnessStubs.mounts());
+    // The server publishes the entity again (here: the same ready revision, as the briefing does).
+    await page.evaluate(() => window.CodeXRForecastHarnessStubs.publishEntity({ status: 'ready', revision: 1, datasetUrl: 'forecast/sample-dataset.json', briefingUrl: 'forecast/sample-briefing.json' }));
+    await sleep(400);
+    let state = await snapshot(page);
+    assert.equal(state.knowledge.weatherVisible, false, 'an entity update keeps the weather hidden in the Knowledge layer');
+    assert.equal(await page.evaluate(() => window.CodeXRForecastHarnessStubs.mounts()), mounts, 'an entity update does not mount the root again');
+    // Leave and come back: the Knowledge layer is restored without the sky.
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('forecast'));
+    await waitFor(page, () => window.CodeXRForecastRuntime.getState().buildings > 0);
+    await sleep(400);
+    state = await snapshot(page);
+    assert.equal(state.layer, 'knowledge');
+    assert.equal(state.knowledge.weatherVisible, false, 'back in the mode, the Knowledge layer shows no weather');
+    await shot(page, '40-lifecycle-knowledge-reentry');
+    await context.close();
+
+    // A slow forecast: a tour asked for while it loads, then the viewer leaves.
+    const slow = await openPage(browser, port, '&delay=2500');
+    await waitFor(slow.page, () => window.CodeXRForecastRuntime?.getState?.().active === true);
+    const asked = await slow.page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(asked.pending, true, 'the tour waits for the city');
+    await slow.page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    assert.equal((await slow.page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).pending, false, 'leaving drops the pending tour');
+    await slow.page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('forecast'));
+    await waitFor(slow.page, () => window.CodeXRForecastRuntime.getState().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await sleep(600);
+    assert.equal((await slow.page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).active, false, 'no tour starts on a later visit');
+    await slow.context.close();
+    console.log('[forecast-harness] lifecycle: root mounted once, Knowledge layer kept on update and re-entry, pending tour dropped on leave');
 }
 
 // ---- Briefing tour (#646) --------------------------------------------------------
@@ -1215,9 +1263,12 @@ async function main() {
         try {
             if (process.argv.includes('--tour')) {
                 await runTourScenario(browser, port);
+            } else if (process.argv.includes('--lifecycle')) {
+                await runLifecycleScenario(browser, port);
             } else {
                 await runScenario(browser, port);
                 await runKnowledgeScenario(browser, port);
+                await runLifecycleScenario(browser, port);
                 await runHealthScenario(browser, port);
                 await runOverlayScenario(browser, port);
                 await runTourScenario(browser, port);

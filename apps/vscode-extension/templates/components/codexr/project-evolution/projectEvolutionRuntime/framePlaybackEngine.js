@@ -298,6 +298,7 @@
       // The previous frame's anomaly highlight never outlives it (#622).
       clearAnomalyHighlight();
     }
+    releaseAnomalyStatus(state.frameIndex);
     var requestedFrameIndex = state.frameIndex;
     state.seekInFlight += 1;
     try {
