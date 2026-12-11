@@ -645,6 +645,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'chat.agentMode': 'Modo del agente',
     'chat.send': 'Enviar',
     'chat.sendTitle': 'Enviar (Entrar)',
+    'chat.sendTitleCtrl': 'Enviar (Ctrl+Entrar; Entrar empieza una línea nueva)',
     'chat.stop': 'Detener',
     'chat.stopTitle': 'Detener (Esc dos veces)',
     'chat.queue': 'Poner el mensaje en cola (se envía cuando el agente termine)',
