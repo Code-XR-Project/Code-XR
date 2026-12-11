@@ -2280,6 +2280,53 @@
     return launchCameraFlight(scene, rig, Object.assign({ arcMax: 0.3 }, o));
   }
 
+  /**
+   * The rig's own pose (its position and rotation, plus the look-controls
+   * pitch / yaw when they drive the view), to put it back exactly with
+   * restoreRigPose; null without a camera. Unlike readCameraPose it does not
+   * depend on where the head sits inside the rig, so it survives entering a
+   * headset session, where the device pose owns the head.
+   */
+  function readRigPose() {
+    const rig = cameraRig(sceneElement());
+    const body = rig?.body?.object3D;
+    if (!body) { return null; }
+    return {
+      x: body.position.x, y: body.position.y, z: body.position.z,
+      rx: body.rotation.x, ry: body.rotation.y, rz: body.rotation.z,
+      pitch: rig.look ? rig.look.pitchObject.rotation.x : null,
+      yaw: rig.look ? rig.look.yawObject.rotation.y : null
+    };
+  }
+
+  /**
+   * Puts the rig back at a readRigPose snapshot at once. Used when an
+   * immersive session takes the camera from a desktop camera move (the
+   * Director, the Briefing tour): the session must start where the viewer
+   * was before the move, never at the last shot, which can sit over or inside
+   * the table. Inside a session the codexr-immersive-rig re-takes the
+   * restored pose as the one to return to on exit (adoptEntryPose), whichever
+   * enter-vr handler ran first. Returns false when there was nothing to do.
+   */
+  function restoreRigPose(pose) {
+    const keys = ['x', 'y', 'z', 'rx', 'ry', 'rz'];
+    if (!pose || !keys.every(function (key) { return Number.isFinite(pose[key]); })) { return false; }
+    const scene = sceneElement();
+    const rig = cameraRig(scene);
+    const body = rig?.body?.object3D;
+    if (!body) { return false; }
+    body.position.set(pose.x, pose.y, pose.z);
+    body.rotation.set(pose.rx, pose.ry, pose.rz);
+    if (rig.look && Number.isFinite(pose.pitch) && Number.isFinite(pose.yaw)) {
+      rig.look.pitchObject.rotation.x = pose.pitch;
+      rig.look.yawObject.rotation.y = pose.yaw;
+    }
+    if (isImmersiveScene(scene)) {
+      rig.body.components?.['codexr-immersive-rig']?.adoptEntryPose?.();
+    }
+    return true;
+  }
+
   // ---- Panels out of the shot (#680) ---------------------------------------
 
   // The scene's floating UI: the controller panel and its toggle, the
@@ -2591,6 +2638,8 @@
     readCameraPose: readCameraPose,
     createPanelDucker: createPanelDucker,
     flyCameraToPose: flyCameraToPose,
+    readRigPose: readRigPose,
+    restoreRigPose: restoreRigPose,
     /** Ends a flight: 'cancelled' (voice "reset view"), or 'followed' when another local view (#352) took the camera. */
     cancelCameraFlight: function (reason) { return endCameraFlight(reason === 'followed' ? 'followed' : 'cancelled'); },
     getCameraFlightState: getCameraFlightState,
