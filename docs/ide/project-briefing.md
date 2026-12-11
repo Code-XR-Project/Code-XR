@@ -3,7 +3,8 @@
 **Code-XR: Project Briefing** (command palette) opens an editor tab with the
 project's briefing: a headline ("N things need attention today"), one card per
 source (Code Forecast, Knowledge, Architecture, History) and the ranked items,
-each with **Open**, **Show in XR** and **Ask agent**. It is the same briefing
+each with **Open**, **Show in XR** and **Ask agent**, and **Tour in XR** in its
+toolbar (the Briefing tour, below). It is the same briefing
 as VS Code's Project Briefing panel and the agents' `get_project_briefing`
 tool, built by the shared core (`@codexr/core/briefing/*`), so the three never
 rank differently.
@@ -12,7 +13,7 @@ rank differently.
 
 | Piece | Where | What it does |
 |---|---|---|
-| Sources | `main/analysis/briefingService.ts` | `readRiskSources(dir)` (`core/agent-context/riskLens`) on the window's analysis folder (the scene's output directory), then `buildProjectBriefing(sources)` (`core/briefing/projectBriefing`). No `data.json` yet → the tab says there is nothing to brief from. |
+| Sources | `main/analysis/briefingService.ts` | `readRiskSources(dir)` (`core/agent-context/riskLens`) on the window's analysis folder (the scene's output directory), then `buildProjectBriefing(sources, { locale })` (`core/briefing/projectBriefing`) in the IDE's display language, plus the English one for **Copy**. No `data.json` yet → the tab says there is nothing to brief from. |
 | Page | same | `briefingPageHtml(briefing, { nonce })` (`core/briefing/briefingPage`), with a `<style nonce>` that sets the `--vscode-*` variables and `color-scheme` from the workbench. |
 | Actions | same (`BriefingPages`) | The page posts its actions to `window.parent` (it has no `acquireVsCodeApi` here). The renderer forwards each message to main, which validates it with `isBriefingAction(data, briefing)` against **the briefing this window shows** and answers with a command, or null. |
 | Tab | `renderer/briefingView.ts` | A custom editor (`briefing:project`) holding the page in `<iframe sandbox="allow-scripts" srcdoc>`: no same origin, so the page cannot reach `window.codexr`. Messages are taken only from that frame. |
@@ -34,7 +35,18 @@ Commands:
   The status line says "Showing … in the XR scene." or that no scene shows it.
 - **agent**: `briefingAgentPrompt(item, briefing)` (or the whole briefing)
   drafted in the built-in agent's composer, never sent.
-- **copy**: `briefingText(briefing)` to the clipboard.
+- **tour** (#646, N31): **Tour in XR** ("Recorrido en XR"): the Briefing tour
+  (`docs/briefing/tour.md`) in the window's scene. The command carries the
+  first item with a file; the renderer calls
+  `revealInScene(path, { mode: 'forecast', tour: true })`, main keeps `tour`
+  only with the forecast (`toRevealOptions`, `shared/riskLens.ts`) and the
+  shared server passes it in the `reveal-in-scene` payload, where
+  `sceneReveal.js` starts the tour instead of focusing the file. The status
+  line says "Starting the Briefing tour in the XR scene." or that no scene
+  shows the file.
+- **copy**: `briefingText(agentBriefing)`, the **English** briefing (byte for
+  byte what `get_project_briefing` returns by default), to the clipboard; the
+  status line is `briefingStrings(locale).panel.copied`.
 - **refresh**: rebuilds the page.
 
 The tab also rebuilds itself when it is shown again after a theme change, and
@@ -61,10 +73,40 @@ Only that exact constant script may run; `security.ts` accepts only
 matches the page's single script. Any change to the page's script changes the
 hash with it (it is computed at start, not copied).
 
+## Language (#646, N29 port)
+
+The briefing follows the IDE's display language (`getLocale()`, the `locale`
+setting or the OS): main builds it with `briefingLocaleOf(locale)` (Spanish
+for `es`, else English), so the page (`<html lang>`, headline, cards, buttons)
+and the agent drafts are Spanish in a Spanish IDE. The tab's title comes from
+`briefingStrings(locale).panel.tabTitle` (`ProjectBriefingResult.title`; the
+IDE catalogue's `briefing.tabTitle` holds the same words, checked by
+`test/briefing.test.ts`, for the moment before main answers). **Copy for an
+agent** stays English. The IDE's own notices (no analysis yet, no scene) keep
+the IDE catalogue, whose wording names the IDE's actions, not VS Code's.
+
+## The Briefing tour and the health timeline in the IDE (#646, #654)
+
+The IDE runs the same analysis server as VS Code (`wireForecast`), so a ready
+forecast writes `forecast/briefing-<rev>.json` and its Spanish twin
+`briefing-<rev>.es.json` beside the dataset, and the stable
+`/forecast/forecast.json` with its `health` windows; the forecast panel shows
+the Health card and the project evolution's HUD its health strip.
+
+The tour's own language is the **scene page's** (`document.documentElement.lang`,
+else `navigator.language`), not the IDE's `locale` setting: in the acceptance
+run (an IDE set to Spanish on an English system) the briefing tab is Spanish
+and the scene pane's tour runs in English. A browser view in Spanish reads the
+Spanish briefing (`briefing-<rev>.es.json`).
+
+One local view drives the camera (#352): the IDE's pane runs the tour, and a
+browser view of the same scene on this machine starts it too and hands it
+over (`getTourState().endReason === 'followed'`).
+
 ## Limits
 
-- The page's own text is English (the core page is shared with VS Code); the
-  IDE's tab title, notices and status lines are in English and Spanish.
+- The tour's language in the IDE's pane follows the pane's page language,
+  not the IDE's `locale` setting (above).
 - A live theme switch is applied when the tab is shown again or refreshed, not
   while it is in front.
 
@@ -77,6 +119,13 @@ hash with it (it is computed at start, not copied).
   extra commits): opens the tab from the palette, presses Show in XR and Ask
   agent inside the frame, then a light-theme window and Refresh. Manual rows
   3.9 and 3.11 in [tauri-test-guide.md](tauri-test-guide.md).
+- Acceptance: `ide-briefing-tour` (same lab, the IDE in Spanish): the server
+  serves `/forecast/forecast.json` with health windows and the tour's briefing
+  in English and Spanish; the forecast panel shows the Health card; "Informe
+  del proyecto" opens the briefing in Spanish (tab title, `lang="es"`,
+  "Recorrido en XR"); pressing it starts the tour in the scene (status line,
+  the scene's `lastReveal()` and `getTourState()`; the IDE's pane keeps the
+  camera), and the project evolution shows the health line.
 - Acceptance: `ide-briefing-modes` (same lab): with the scene on the Code
   forecast, Show in XR on the dependency-cycle card switches the IDE's scene
   to the Dependency graph and flies to the cycle's first file; a forecast card
