@@ -263,6 +263,7 @@
       syncActiveChartDataSlice: syncActiveChartDataSlice,
       PANEL_LAYOUT: PANEL_LAYOUT,
       getGridButtonWidth: getGridButtonWidth,
+      getOptionLabelWrapCount: getOptionLabelWrapCount,
       getGridButtonX: getGridButtonX
     }
   };
