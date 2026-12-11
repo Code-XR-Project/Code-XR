@@ -7,7 +7,8 @@ import { JsonKeyValueStore } from '../src/main/core/jsonStore.ts';
 import { KeyVault, type SecretCipher } from '../src/main/agents/keyVault.ts';
 import { contentText, McpClient } from '../src/main/agents/mcp/mcpClient.ts';
 import { httpTransport, processInvocation, quoteForCmd, readEvents, stdioTransport } from '../src/main/agents/mcp/mcpTransports.ts';
-import { agentToolName, commandLine, McpRegistry } from '../src/main/agents/mcp/mcpRegistry.ts';
+import { agentToolName, commandLine, isAllowedEnvName, McpRegistry } from '../src/main/agents/mcp/mcpRegistry.ts';
+import { McpLog } from '../src/main/agents/mcp/mcpLog.ts';
 import { ToolCatalog } from '../src/main/agents/tools/toolCatalog.ts';
 import type { ToolContext } from '../src/main/agents/tools/toolTypes.ts';
 import { joinArgs, splitArgs } from '../src/shared/argLine.ts';
@@ -27,6 +28,7 @@ const SERVER = `
 const readline = require('node:readline');
 process.stdout.write('a log line that is not JSON\\n');
 process.stderr.write('fake server started\\n');
+if (process.env.FAKE_SECRET) process.stderr.write('secret length ' + process.env.FAKE_SECRET.length + '\\n');
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');
 readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const message = JSON.parse(line);
@@ -149,9 +151,9 @@ describe('MCP registry (A12)', () => {
             vault: new KeyVault(path.join(base, `${name}-keys.json`), cipher),
             cwd: base,
             env: { PATH: process.env['PATH'] ?? '' },
-            confirmCommand: ({ commandLine: line }) => {
-                asked.push(line);
-                return Promise.resolve(confirm(line));
+            confirmCommands: (servers) => {
+                asked.push(...servers.map((server) => server.commandLine));
+                return Promise.resolve(servers.every((server) => confirm(server.commandLine)));
             },
         });
         return { registry, asked };
@@ -224,5 +226,204 @@ describe('MCP registry (A12)', () => {
         assert.deepEqual(splitArgs('-y "@scope/pkg" \'/a b/c\' --x=""'), ['-y', '@scope/pkg', '/a b/c', '--x=']);
         const args = ['-y', 'a b', 'say "hi"', ''];
         assert.deepEqual(splitArgs(joinArgs(args)), args);
+    });
+});
+
+describe('MCP registry: secrets, tool switches, test and log (#710)', () => {
+    const make = (name: string, confirm: (line: string) => boolean = () => true) => {
+        const asked: { commandLine: string; envNames: readonly string[] }[][] = [];
+        let clock = 1000;
+        const registry = new McpRegistry({
+            store: new JsonKeyValueStore(path.join(base, `${name}.json`)),
+            vault: new KeyVault(path.join(base, `${name}-keys.json`), cipher),
+            cwd: base,
+            env: { PATH: process.env['PATH'] ?? '' },
+            confirmCommands: (servers) => {
+                asked.push([...servers]);
+                return Promise.resolve(servers.every((server) => confirm(server.commandLine)));
+            },
+            now: () => (clock += 25),
+        });
+        return { registry, asked };
+    };
+    const fake = { name: 'Fake', transport: 'stdio' as const, command: process.execPath, args: [serverFile], enabled: true };
+
+    it('keeps env values in the vault, shows only names, passes them to the process, and confirms the names', async () => {
+        const { registry, asked } = make('env');
+        const saved = await registry.save({ ...fake, env: { FAKE_SECRET: 'sk-very-secret-1', EMPTY_ONE: '' } });
+        assert.deepEqual(asked[0]?.[0]?.envNames, ['FAKE_SECRET', 'EMPTY_ONE']);
+        assert.deepEqual(saved.env, [{ name: 'FAKE_SECRET', set: true }, { name: 'EMPTY_ONE', set: false }]);
+        assert.ok(!JSON.stringify(saved).includes('sk-very-secret-1'));
+        assert.ok(!JSON.stringify(registry.list()).includes('sk-very-secret-1'));
+        assert.ok(!fs.readFileSync(path.join(base, 'env.json'), 'utf8').includes('sk-very-secret-1'), 'mcp.json holds names only');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.match(registry.log(saved.id).text, /secret length 16/, 'the process got the value');
+        assert.doesNotMatch(registry.log(saved.id).text, /sk-very-secret-1/, 'the log names the variables, never their values');
+        assert.match(registry.log(saved.id).text, /\(env: FAKE_SECRET, EMPTY_ONE\)/);
+
+        // null keeps the value; the same names ask nothing again.
+        const kept = await registry.save({ ...fake, env: { FAKE_SECRET: null, EMPTY_ONE: null } }, saved.id);
+        assert.equal(asked.length, 1);
+        assert.deepEqual(kept.env.map((item) => item.set), [true, false]);
+        // An absent env keeps everything too.
+        await registry.save({ ...fake, name: 'Fake renamed' }, saved.id);
+        assert.equal(asked.length, 1);
+        // A new name is a different command environment: asked again; a dropped name loses its value.
+        const changed = await registry.save({ ...fake, env: { FAKE_SECRET: null, OTHER: 'x' } }, saved.id);
+        assert.equal(asked.length, 2);
+        assert.deepEqual(changed.env, [{ name: 'FAKE_SECRET', set: true }, { name: 'OTHER', set: true }]);
+        await registry.save({ ...fake, env: { EMPTY_ONE: null } }, saved.id);
+        const back = await registry.save({ ...fake, env: { FAKE_SECRET: null } }, saved.id);
+        assert.deepEqual(back.env, [{ name: 'FAKE_SECRET', set: false }], 'a removed variable lost its stored value');
+        await registry.remove(saved.id);
+        await registry.closeAll();
+    });
+
+    it('refuses variables that change what the confirmed command runs, and bad names', async () => {
+        const { registry, asked } = make('unsafe-env');
+        for (const name of ['LD_PRELOAD', 'NODE_OPTIONS', 'PATH', 'DYLD_INSERT_LIBRARIES', 'PYTHONSTARTUP']) {
+            await assert.rejects(registry.save({ ...fake, env: { [name]: 'x' } }), /changes what the command runs/, name);
+            assert.equal(isAllowedEnvName(name), false);
+        }
+        await assert.rejects(registry.save({ ...fake, env: { '1BAD': 'x' } }), /not a valid environment variable/);
+        await assert.rejects(registry.save({ ...fake, env: { OK: 3 } }), /Invalid value/);
+        assert.equal(asked.length, 0, 'refused before asking');
+        assert.equal(isAllowedEnvName('GITHUB_TOKEN'), true);
+    });
+
+    it('turns tools off for agents, lists them as off, and keeps the switch across refreshes', async () => {
+        const { registry } = make('switches');
+        const saved = await registry.save(fake);
+        const off = await registry.setToolEnabled(saved.id, 'fail', false);
+        assert.deepEqual(off.tools.map((tool) => [tool.toolName, tool.enabled]), [['echo', true], ['fail', false], ['hang', true], ['ask', true]]);
+        assert.deepEqual(registry.tools().map((tool) => tool.name), ['mcp__fake__echo', 'mcp__fake__hang', 'mcp__fake__ask']);
+        const refreshed = await registry.refresh(saved.id);
+        assert.equal(refreshed.tools.find((tool) => tool.toolName === 'fail')?.enabled, false, 'survives a refresh of the tool list');
+        const catalog = new ToolCatalog([]);
+        catalog.addSource(() => registry.tools());
+        assert.equal(catalog.get('mcp__fake__fail'), undefined, 'not offered to agents');
+
+        const allOff = await registry.setToolEnabled(saved.id, null, false);
+        assert.ok(allOff.tools.every((tool) => !tool.enabled));
+        assert.deepEqual(registry.tools(), []);
+        const allOn = await registry.setToolEnabled(saved.id, null, true);
+        assert.ok(allOn.tools.every((tool) => tool.enabled));
+        await assert.rejects(registry.setToolEnabled(saved.id, 'echo', 'yes'), /Invalid tool switch/);
+        await assert.rejects(registry.setToolEnabled('nope', 'echo', true), /Unknown MCP server/);
+        await registry.closeAll();
+    });
+
+    it('tests a connection: tools found and time taken, or the error in plain words', async () => {
+        const { registry } = make('test');
+        const saved = await registry.save({ ...fake, enabled: false });
+        const result = await registry.test(saved.id);
+        assert.equal(result.ok, true);
+        assert.equal(result.toolCount, 4);
+        assert.equal(result.ms, 25);
+        assert.equal(result.serverInfo, 'fake 1.0');
+        assert.equal(result.server.status, 'stopped', 'a server that is off is closed again after its test');
+        assert.equal(result.server.tools.length, 4);
+        assert.equal(result.server.serverInfo, 'fake 1.0');
+
+        const broken = await registry.save({ name: 'Broken', transport: 'stdio', command: process.execPath, args: ['-e', 'process.stderr.write("missing API key\\nsecond line\\n"); process.exit(2)'], enabled: true });
+        const failed = await registry.test(broken.id);
+        assert.equal(failed.ok, false);
+        assert.match(failed.error ?? '', /exited with code 2.*missing API key/);
+        assert.equal(failed.server.status, 'error');
+        const log = registry.log(broken.id);
+        assert.match(log.text, /missing API key\nsecond line/);
+        assert.match(log.text, /\[\d\d:\d\d:\d\d\] Failed: /);
+        await registry.closeAll();
+    });
+
+    it('bounds the log by lines and characters', () => {
+        const log = new McpLog(5, 1000);
+        log.write('one\ntwo\nthr');
+        log.write('ee\r\nfour\n');
+        assert.equal(log.text(), 'one\ntwo\nthree\nfour');
+        assert.equal(log.truncated, false);
+        log.write('5\n6\n7\n');
+        assert.equal(log.text(), 'three\nfour\n5\n6\n7');
+        assert.equal(log.truncated, true);
+        assert.deepEqual(log.tail(2), ['6', '7']);
+        const small = new McpLog(100, 50);
+        small.write(`${'x'.repeat(30)}\n${'y'.repeat(30)}\n`);
+        assert.equal(small.text(), 'y'.repeat(30));
+        const long = new McpLog();
+        long.write(`${'z'.repeat(5000)}\n`);
+        assert.ok(long.text().length < 2100 && long.text().endsWith('[cut]'));
+        long.note('Connected', new Date(2026, 11, 11, 9, 5, 7));
+        assert.ok(long.text().endsWith('[09:05:07] Connected'));
+    });
+
+    it('previews a pasted configuration without its secrets, and imports the chosen servers after one confirmation', async () => {
+        const { registry, asked } = make('import');
+        const existing = await registry.save({ name: 'memory', transport: 'http', url: 'https://example.com/mcp', enabled: false });
+        const json = JSON.stringify({
+            mcpServers: {
+                fake: { command: process.execPath, args: [serverFile], env: { FAKE_SECRET: 'pasted-secret-value' } },
+                remote: { url: 'https://mcp.example.com/mcp', headers: { Authorization: 'Bearer pasted-token-123' }, disabled: true },
+                memory: { url: 'https://example.com/mcp' },
+                legacy: { type: 'sse', url: 'https://example.com/sse' },
+                preload: { command: 'node', args: ['x.js'], env: { LD_PRELOAD: '/tmp/evil.so' } },
+            },
+        });
+        const preview = registry.previewImport(json);
+        assert.equal(preview.format, 'mcpServers');
+        assert.ok(!JSON.stringify(preview).includes('pasted-secret-value'), 'no env value in the preview');
+        assert.ok(!JSON.stringify(preview).includes('pasted-token-123'), 'no token in the preview');
+        const byKey = Object.fromEntries(preview.entries.map((entry) => [entry.key, entry]));
+        assert.deepEqual(byKey['fake']?.envNames, ['FAKE_SECRET']);
+        assert.equal(byKey['remote']?.hasToken, true);
+        assert.equal(byKey['memory']?.duplicateOf, 'memory');
+        assert.equal(byKey['legacy']?.importable, false);
+
+        const first = await registry.importServers(json, ['fake']);
+        assert.deepEqual(first.skipped, []);
+        assert.equal(asked.length, 1, 'one dialog for the import');
+        assert.equal(asked[0]?.length, 1);
+        assert.deepEqual(asked[0]?.[0]?.envNames, ['FAKE_SECRET']);
+        let listed = registry.list();
+        const imported = listed.find((server) => server.name === 'fake');
+        assert.ok(imported);
+        assert.equal(imported.status, 'ready');
+        assert.deepEqual(imported.env, [{ name: 'FAKE_SECRET', set: true }]);
+        assert.ok(!fs.readFileSync(path.join(base, 'import.json'), 'utf8').includes('pasted-secret-value'));
+
+        const outcome = await registry.importServers(json, ['remote', 'memory', 'legacy', 'preload', 'fake']);
+        assert.deepEqual(outcome.imported.map((server) => [server.name, server.enabled, server.hasToken]), [['remote', false, true]]);
+        assert.deepEqual(outcome.skipped.map((item) => item.key).sort(), ['fake', 'legacy', 'memory', 'preload']);
+        assert.match(outcome.skipped.find((item) => item.key === 'preload')?.reason ?? '', /LD_PRELOAD is not allowed/);
+        assert.equal(asked.length, 1, 'nothing local left to confirm: no second dialog');
+        listed = registry.list();
+        assert.deepEqual(listed.map((server) => server.name), ['memory', 'fake', 'remote']);
+        assert.ok(listed.some((server) => server.id === existing.id));
+        await registry.closeAll();
+    });
+
+    it('imports nothing when the person cancels the dialog, and rejects bad input', async () => {
+        const { registry } = make('import-cancel', () => false);
+        const json = '{ "mcpServers": { "a": { "command": "npx", "args": ["-y", "pkg-a"] } } }';
+        await assert.rejects(registry.importServers(json, ['a']), /not approved/);
+        assert.deepEqual(registry.list(), []);
+        await assert.rejects(registry.importServers(json, 'a'), /Invalid selection/);
+        await assert.rejects(registry.importServers(42, ['a']), /as text/);
+        await assert.rejects(registry.importServers('{', ['a']), /Not valid JSON/);
+        assert.equal(registry.previewImport('{"x": 1}').error?.startsWith('No MCP servers found'), true);
+    });
+
+    it('reads servers saved before #710 (no env names, no switches)', async () => {
+        const file = path.join(base, 'legacy-store.json');
+        fs.writeFileSync(file, JSON.stringify({ servers: [{ id: 'old', name: 'Old', slug: 'old', transport: 'stdio', command: 'npx', args: [], url: '', enabled: false, tools: [{ name: 't', description: 'd', inputSchema: {} }] }] }));
+        const registry = new McpRegistry({
+            store: new JsonKeyValueStore(file),
+            vault: new KeyVault(path.join(base, 'legacy-keys.json'), cipher),
+            cwd: base,
+            env: {},
+            confirmCommands: () => Promise.resolve(true),
+        });
+        const [view] = registry.list();
+        assert.deepEqual(view?.env, []);
+        assert.equal(view?.tools[0]?.enabled, true);
     });
 });

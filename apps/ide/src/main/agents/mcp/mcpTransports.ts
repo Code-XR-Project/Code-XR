@@ -33,7 +33,13 @@ export function quoteForCmd(arg: string): string {
     return quoted.replace(CMD_META, '^$1');
 }
 
-export function stdioTransport(command: string, args: readonly string[], options: { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly spawn?: SpawnProcess }): McpTransport & { readonly stderrTail: () => string } {
+export function stdioTransport(command: string, args: readonly string[], options: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly spawn?: SpawnProcess;
+    /** #710: every stderr chunk, for the server's bounded log. */
+    readonly onStderr?: (chunk: string) => void;
+}): McpTransport & { readonly stderrTail: () => string } {
     let child: ChildProcessWithoutNullStreams | null = null;
     let stderr = '';
     return {
@@ -71,6 +77,7 @@ export function stdioTransport(command: string, args: readonly string[], options
                 proc.stderr.setEncoding('utf8');
                 proc.stderr.on('data', (chunk: string) => {
                     stderr = (stderr + chunk).slice(-STDERR_TAIL_CHARS);
+                    options.onStderr?.(chunk);
                 });
                 proc.once('spawn', () => resolve());
                 proc.once('error', (error) => {

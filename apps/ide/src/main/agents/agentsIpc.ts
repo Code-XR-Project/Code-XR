@@ -56,6 +56,11 @@ export function registerAgentHandlers(
     handle(AGENT_IPC_CHANNELS.agentsSaveMcpServer, (_event, input, id) => mcp.save(input, id));
     handle(AGENT_IPC_CHANNELS.agentsRemoveMcpServer, (_event, id) => mcp.remove(id));
     handle(AGENT_IPC_CHANNELS.agentsRefreshMcpServer, (_event, id) => mcp.refresh(id));
+    handle(AGENT_IPC_CHANNELS.agentsSetMcpToolEnabled, (_event, id, tool, enabled) => mcp.setToolEnabled(id, tool, enabled));
+    handle(AGENT_IPC_CHANNELS.agentsTestMcpServer, (_event, id) => mcp.test(id));
+    handle(AGENT_IPC_CHANNELS.agentsMcpServerLog, (_event, id) => mcp.log(id));
+    handle(AGENT_IPC_CHANNELS.agentsPreviewMcpImport, (_event, json) => mcp.previewImport(json));
+    handle(AGENT_IPC_CHANNELS.agentsImportMcpServers, (_event, json, keys) => mcp.importServers(json, keys));
 
     handle(AGENT_IPC_CHANNELS.agentsUsage, () => usage.summary());
     handle(AGENT_IPC_CHANNELS.agentsSavePrices, (_event, prices) => usage.savePrices(prices));

@@ -4,7 +4,11 @@
  * shows; `{name}` placeholders are filled by `t(key, { name })`. Adding a
  * key here makes every other catalogue fail to compile until it has it.
  */
+import { mcpEn } from './mcp.en.ts';
+
 export const en = {
+    // #709/#710: the MCP panel (its own module, mcp.en.ts).
+    ...mcpEn,
     // Native application menu (main process).
     'menu.file': 'File',
     'menu.openFolder': 'Open Folder...',
