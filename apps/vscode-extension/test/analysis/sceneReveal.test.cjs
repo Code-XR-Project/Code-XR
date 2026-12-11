@@ -152,6 +152,13 @@ test('#178 only a page on this machine listens for reveal-in-scene', () => {
     listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py' } });
     assert.deepEqual(element.events, ['mouseenter']);
 
+    // #646: the Project Briefing's "Tour in XR" starts the Briefing tour; plain forecast reveals still focus the file.
+    const calls = [];
+    local.sandbox.CodeXRForecastRuntime = { startTour: () => calls.push('startTour'), reveal: (file) => calls.push(`reveal:${file}`) };
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py', mode: 'forecast', tour: true } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py', mode: 'forecast' } });
+    assert.deepEqual(calls, ['startTour', 'reveal:src/a.py']);
+
     const remoteListeners = {};
     loadScene({ hostname: 'abc.trycloudflare.com', client: { onMessage(type, listener) { remoteListeners[type] = listener; } } });
     assert.deepEqual(remoteListeners, {});

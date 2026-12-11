@@ -392,10 +392,35 @@ function readTour(page) {
         });
         const cardEl = view && view.tourCard ? view.tourCard.el.object3D : null;
         const card = cardEl ? inView(cardEl.getWorldPosition(new THREE.Vector3())) : false;
+        // The card's lower edge against the highest cloud top, both in world y (N24: no puff covers its footer).
+        let cardBottom = null;
+        let cloudTop = null;
+        if (cardEl && cardEl.visible) {
+            cardEl.updateMatrixWorld(true);
+            const half = (view.tourCard.height * cardEl.scale.y) / 2;
+            cardBottom = cardEl.parent.localToWorld(cardEl.position.clone().setY(cardEl.position.y - half)).y;
+        }
+        if (view && view.clouds && view.clouds.count) {
+            const m = new THREE.Matrix4();
+            const p = new THREE.Vector3();
+            const q = new THREE.Quaternion();
+            const sc = new THREE.Vector3();
+            view.clouds.updateMatrixWorld(true);
+            cloudTop = -Infinity;
+            for (let i = 0; i < view.clouds.count; i += 1) {
+                view.clouds.getMatrixAt(i, m);
+                m.decompose(p, q, sc);
+                cloudTop = Math.max(cloudTop, view.clouds.localToWorld(p.clone().setY(p.y + sc.y)).y);
+            }
+        }
         const hud = document.querySelector('[data-codexr-tour="hud"]');
         const button = document.querySelector('[data-codexr-tour="button"]');
+        const narrate = document.querySelector('[data-tour-action="narrate"]');
         return {
             ...tour,
+            cardBottom,
+            cloudTop,
+            narrateButton: narrate ? { shown: narrate.style.display !== 'none', pressed: narrate.getAttribute('aria-pressed') === 'true', label: narrate.textContent } : null,
             buildingsInView: buildings,
             cardInView: card,
             lit: view && view.tourHighlight ? Object.keys(view.tourHighlight).length : 0,
@@ -418,6 +443,24 @@ function assertStopInView(tour, label) {
     assert.equal(tour.cardInView, true, `${label}: the caption card is in the picture`);
     assert.ok(tour.buildingsInView.every(Boolean), `${label}: every building of the stop is in the picture (${JSON.stringify(tour.buildingsInView)})`);
     assert.equal(tour.lit, tour.highlighted, `${label}: the stop's files are lit`);
+    if (tour.cloudTop !== null) {
+        assert.ok(tour.cardBottom > tour.cloudTop, `${label}: the card sits above every cloud (bottom ${tour.cardBottom?.toFixed(3)} vs cloud top ${tour.cloudTop.toFixed(3)})`);
+    }
+}
+
+/** N24: the next card is not up before the camera arrives; it fades in once it has landed. */
+async function assertCardWaitsForLanding(page, index, label) {
+    await waitFor(page, (i) => {
+        const tour = window.CodeXRForecastRuntime.getTourState();
+        return tour.active && tour.index === i && tour.phase === 'flying';
+    }, index, 15000);
+    const flying = await readTour(page);
+    assert.equal(flying.card, false, `${label}: no card while the camera is still on its way`);
+    await waitForStop(page, index);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    const landed = await readTour(page);
+    assert.equal(landed.card, true, `${label}: the card is up once the camera has landed`);
+    assert.equal(landed.cardAlpha, 1, `${label}: and fully faded in`);
 }
 
 async function runTourScenario(browser, port) {
@@ -437,8 +480,11 @@ async function runTourScenario(browser, port) {
     const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
     assert.equal(started.started, true);
     assert.equal(started.stops, 9, 'the intro and the eight briefing items (every file of the sample is in the city)');
+    assert.equal((await readTour(page)).card, false, 'the intro card waits for the camera');
     assertFramed(await waitForFlightEnd(page, flights), 'tour intro');
     tour = await waitForStop(page, 0);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    tour = await readTour(page);
     assert.equal(tour.kind, 'intro');
     assert.equal(tour.framing, 'wide');
     assertStopInView(tour, 'intro');
@@ -450,7 +496,8 @@ async function runTourScenario(browser, port) {
 
     // Auto-advance (a short dwell so the harness does not wait 6 s a stop): the cycle frames its files.
     await page.evaluate(() => { window.CodeXRForecastRuntime.__testing.TOUR.dwellMs = 1200; });
-    tour = await waitForStop(page, 1);
+    await assertCardWaitsForLanding(page, 1, 'cycle');
+    tour = await readTour(page);
     assert.equal(tour.kind, 'cycle');
     assert.equal(tour.framing, 'group');
     assert.equal(tour.indices.length, 3, 'the cycle frames its three files');
@@ -541,7 +588,10 @@ async function runTourScenario(browser, port) {
     let cut = await readFlight(page);
     assert.equal(cut.flights, flights + 1);
     assert.equal(cut.reason, 'cut', 'reduced motion: the intro is a cut');
-    assert.equal((await readTour(page)).phase, 'dwell', 'a cut lands at once');
+    tour = await readTour(page);
+    assert.equal(tour.phase, 'dwell', 'a cut lands at once');
+    assert.equal(tour.card, true, 'reduced motion: the card is up with the cut');
+    assert.equal(tour.cardAlpha, 1, 'reduced motion: no fade');
     await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
     cut = await readFlight(page);
     assert.equal(cut.reason, 'cut', 'reduced motion: the next stop is a cut too');
@@ -561,6 +611,153 @@ async function runTourScenario(browser, port) {
     await bare.context.close();
 
     await runTourBannerScenario(browser, port);
+    await runNarrationScenario(browser, port);
+    await runSpanishTourScenario(browser, port);
+}
+
+/**
+ * N29: a Spanish page (navigator.language es-ES) fetches the Spanish twin of
+ * the briefing (sample-briefing.es.json, as the server writes
+ * briefing-<rev>.es.json), and the cards, the HUD and the narration speak
+ * Spanish. The scene font is ASCII only, so the 3D card folds accents; the
+ * HUD (HTML) keeps them.
+ */
+async function runSpanishTourScenario(browser, port) {
+    const spanish = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.es.json'), 'utf8'));
+    const voices = [{ name: 'Local English', lang: 'en-US', localService: true }, { name: 'Local Spanish', lang: 'es-ES', localService: true }];
+    const { page, context } = await openWithVoices(browser, port, voices, { 'codexr:tour-narrate': '1' }, { locale: 'es-ES' });
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    let tour = await readTour(page);
+    assert.equal(tour.locale, 'es', 'a Spanish page reads the Spanish briefing');
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(started.started, true);
+    tour = await waitForStop(page, 0);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    tour = await readTour(page);
+    assert.match(tour.hud.text, /RECORRIDO DEL INFORME\s*1 \/ 9/);
+    assert.ok(tour.hud.text.includes(spanish.headline.title), 'the HUD title is the Spanish headline, accents included');
+    assert.match(tour.hud.text, /Atrás.*Pausa.*Siguiente.*Parar.*Narrando/s);
+    const card = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.equal(card.footer, 'Parada 1 de 9  -  toda la ciudad');
+    assert.deepEqual(card.rows.map((row) => row.label), ['Hoy', 'Tendencia', 'Recorrido'], 'the opening card carries the health trend');
+    const drawn = await page.evaluate(() => [...document.querySelectorAll('[data-codexr-tour="card"] a-text')].map((el) => el.getAttribute('text')?.value ?? el.getAttribute('value')).filter(Boolean));
+    assert.ok(drawn.some((value) => /^Parada 1 de 9/.test(value)), `the 3D card prints the Spanish footer (${drawn.join(' | ')})`);
+    assert.ok(drawn.every((value) => /^[\x20-\x7e]*$/.test(value)), `the 3D card only prints what the ASCII font has (${drawn.join(' | ')})`);
+    await waitFor(page, () => window.__spoken.length >= 1, null, 5000);
+    const spoken = await page.evaluate(() => window.__spoken[0]);
+    assert.equal(spoken.voice, 'Local Spanish');
+    assert.ok(spoken.text.startsWith('Parada 1 de 9. '), spoken.text);
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(500);
+    await shot(page, '28-tour-es-intro');
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    tour = await waitForStop(page, 2);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    const fileCard = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.equal(fileCard.title, 'agent-context/riskReports.ts', 'file paths are never translated');
+    assert.equal(fileCard.chips[0].text, 'ALTO  6.0');
+    assertStopInView(await readTour(page), 'Spanish file stop');
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(500);
+    await shot(page, '29-tour-es-file');
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+}
+
+/**
+ * N24 narration. speechSynthesis is replaced before the page loads by a stub
+ * that records what it is asked to say: headless Chromium has no voices, and
+ * the point is which voice and which words, not the audio.
+ */
+async function openWithVoices(browser, port, voices, storage = {}, contextOptions = {}) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, ...contextOptions });
+    await context.addInitScript(({ list, stored }) => {
+        for (const [key, value] of Object.entries(stored)) { window.localStorage.setItem(key, value); }
+        window.__spoken = [];
+        window.__cancelled = 0;
+        const synth = {
+            getVoices: () => list.map((voice) => ({ ...voice })),
+            speak(utterance) {
+                window.__spoken.push({ text: utterance.text, voice: utterance.voice ? utterance.voice.name : null, lang: utterance.lang });
+                setTimeout(() => utterance.onend && utterance.onend(), window.__speakMs || 300);
+            },
+            cancel() { window.__cancelled += 1; },
+            pause() {},
+            resume() {},
+            addEventListener() {},
+        };
+        Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => synth });
+        window.SpeechSynthesisUtterance = function SpeechSynthesisUtterance(text) { this.text = text; };
+    }, { list: voices, stored: storage });
+    const page = await context.newPage();
+    page.on('pageerror', (error) => fs.appendFileSync(path.join(outputRoot, 'browser-console.log'), `pageerror: ${error.message}\n`, 'utf8'));
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/forecast-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    return { page, context };
+}
+
+async function runNarrationScenario(browser, port) {
+    const LOCAL = { name: 'Local English', lang: 'en-US', localService: true, default: true, voiceURI: 'local-en' };
+    const REMOTE = { name: 'Cloud English', lang: 'en-US', localService: false, default: false, voiceURI: 'cloud-en' };
+
+    // A local voice: the toggle is offered, off by default, and nothing is said until it is pressed.
+    let { page, context } = await openWithVoices(browser, port, [REMOTE, LOCAL]);
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    await waitForStop(page, 0);
+    let tour = await readTour(page);
+    assert.equal(tour.narrationAvailable, true);
+    assert.deepEqual(tour.narrateButton, { shown: true, pressed: false, label: 'Narrate' }, 'the Narrate toggle is offered, off');
+    assert.equal(tour.narrate, false, 'narration is off by default');
+    assert.deepEqual(await page.evaluate(() => window.__spoken), [], 'off: nothing is spoken');
+    await page.evaluate(() => { window.__speakMs = 60000; }); // a long sentence: still speaking when the tour stops
+    await page.click('[data-tour-action="narrate"]');
+    tour = await readTour(page);
+    assert.equal(tour.speaking, true);
+    assert.deepEqual(tour.narrateButton, { shown: true, pressed: true, label: 'Narrating' });
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('codexr:tour-narrate')), '1', 'the choice is remembered');
+    let spoken = await page.evaluate(() => window.__spoken);
+    assert.equal(spoken.length, 1, 'switching it on reads the stop the tour is on');
+    assert.equal(spoken[0].voice, 'Local English', 'only a voice of this machine, never the network one');
+    assert.match(spoken[0].text, /^Stop 1 of 9\. /);
+    // The next stop is read on landing, not before.
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    assert.equal((await page.evaluate(() => window.__spoken)).length, 1, 'nothing is read while the camera flies');
+    await waitForStop(page, 1);
+    spoken = await page.evaluate(() => window.__spoken);
+    assert.equal(spoken.length, 2);
+    assert.match(spoken[1].text, /^Stop 2 of 9\. Number 1: /, 'the stop title');
+    assert.ok(spoken[1].text.split('. ').length >= 3, 'and its first reason');
+    assert.equal((await readTour(page)).speaking, true);
+    const cancelled = await page.evaluate(() => window.__cancelled);
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    assert.ok(await page.evaluate(() => window.__cancelled) > cancelled, 'stopping the tour silences it');
+    await context.close();
+
+    // Remembered: on the next visit the tour narrates from its first stop.
+    ({ page, context } = await openWithVoices(browser, port, [LOCAL], { 'codexr:tour-narrate': '1' }));
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    await waitForStop(page, 0);
+    spoken = await page.evaluate(() => window.__spoken);
+    assert.equal(spoken.length, 1, 'the stored choice narrates from the first stop');
+    assert.equal((await readTour(page)).narrateButton.pressed, true);
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+
+    // Only network voices: no toggle at all, and nothing is ever spoken, whatever was stored.
+    ({ page, context } = await openWithVoices(browser, port, [REMOTE], { 'codexr:tour-narrate': '1' }));
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    await waitForStop(page, 0);
+    tour = await readTour(page);
+    assert.equal(tour.narrationAvailable, false);
+    assert.equal(tour.narrateButton.shown, false, 'no local voice: the toggle is hidden');
+    assert.equal(tour.narrate, false);
+    assert.deepEqual(await page.evaluate(() => window.__spoken), [], 'a network voice is never used');
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+    console.log('[forecast-harness] narration: local voice only, off by default, remembered, hidden without a local voice');
 }
 
 /**

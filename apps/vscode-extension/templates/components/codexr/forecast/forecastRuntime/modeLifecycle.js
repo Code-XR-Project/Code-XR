@@ -536,6 +536,8 @@
     pauseTour: pauseTour,
     resumeTour: resumeTour,
     getTourState: getTourState,
+    /** Reads each stop aloud with a local voice (persisted; ignored without one); returns whether it is on. */
+    setNarration: setNarration,
     __testing: {
       MODE: MODE,
       CITY: CITY,
@@ -570,6 +572,13 @@
       wrapText: wrapText,
       shortenPaths: shortenPaths,
       cityIndexOf: cityIndexOf,
+      pickNarrationVoice: pickNarrationVoice,
+      narrationText: narrationText,
+      TOUR_TEXT: TOUR_TEXT,
+      tourLocaleOf: tourLocaleOf,
+      sceneText: sceneText,
+      localizedBriefingUrl: localizedBriefingUrl,
+      introCardModel: introCardModel,
       TOUR: TOUR,
       TOUR_CARD: TOUR_CARD,
       shortPath: shortPath,

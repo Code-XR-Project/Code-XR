@@ -23,6 +23,7 @@ const { briefingText, briefingAgentPrompt } = core('briefing', 'briefingText.js'
 const { briefingPageHtml, isBriefingAction, escapeHtml } = core('briefing', 'briefingPage.js');
 const { readRiskSources } = core('agent-context', 'riskLens.js');
 const { findQuery } = core('agent-context', 'analysisQueries.js');
+const { BRIEFING_STRINGS, BRIEFING_LOCALES, briefingLocaleOf, briefingStrings } = core('briefing', 'briefingLocale.js');
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'agent-context');
 const sourcesPromise = readRiskSources(FIXTURE);
@@ -234,12 +235,13 @@ test('#646 the panel page: nonce CSP, no inline styles, escaped text, one card p
     assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u, 'no emoji (uiPolicy)');
     assert.ok(isBriefingAction({ type: 'briefing-action', action: 'open', itemId: 'file:core/cart.ts' }, briefing));
     assert.ok(isBriefingAction({ type: 'briefing-action', action: 'refresh' }, briefing));
+    assert.ok(isBriefingAction({ type: 'briefing-action', action: 'tour' }, briefing), '#646: Tour in XR is about the whole briefing');
     assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'open', itemId: 'file:not-there.ts' }, briefing));
     assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'rm -rf' }, briefing));
     assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'open' }, briefing), 'open needs an item');
     assert.ok(!isBriefingAction(null));
     const empty = briefingPageHtml(buildProjectBriefing({ records: [], forecast: null, graph: null, movie: null }), { nonce: 'n' });
-    assert.match(empty, /Nothing crosses the briefing's bar/);
+    assert.match(empty, /Nothing crosses the briefing(?:'|&#39;)s bar/); // catalogue copy is escaped like every other string
     assert.match(empty, /Not available yet:/);
 });
 
@@ -316,6 +318,12 @@ test('#646 the VS Code command picks the live analysis, shows the shared page an
             await panels[0].send({ type: 'briefing-action', action: 'xr', itemId });
             assert.deepEqual(fake.executedCommands.filter((call) => call.id === 'codeXR.analysis.revealInScene').at(-1).args[1], { mode });
         }
+        // #646: Tour in XR goes through the same reveal command, anchored on the first item with a file.
+        assert.match(panels[0].webview.html, /data-action="tour"/);
+        await panels[0].send({ type: 'briefing-action', action: 'tour' });
+        const tour = fake.executedCommands.filter((call) => call.id === 'codeXR.analysis.revealInScene').at(-1);
+        assert.deepEqual(tour.args[1], { mode: 'forecast', tour: true });
+        assert.equal(tour.args[0].fsPath, path.join(root, 'core', 'cart.ts'));
         await panels[0].send({ type: 'briefing-action', action: 'agent', itemId: 'file:core/cart.ts' });
         assert.match(drafts[0].text, /core\/cart\.ts/);
         assert.equal(drafts[0].what, 'briefing item #1');
@@ -338,4 +346,162 @@ test('#654 the headline carries the health timeline\'s trend, in the text and th
     const without = buildProjectBriefing({ records: [], forecast: forecastOf(files), graph: null, movie: null });
     assert.equal(without.headline.trend, null, 'a forecast from before #654: no trend');
     assert.doesNotMatch(briefingText(without), /Trend:/);
+});
+
+// ------------------------------------------------------------------ N29: Spanish end to end
+
+/** Every leaf of a catalogue: `path -> typeof` (and the arity of a function). */
+function catalogueShape(value, prefix = '') {
+    if (typeof value === 'function') { return { [prefix]: `function/${value.length}` }; }
+    if (Array.isArray(value)) { return { [prefix]: `array/${value.length}` }; }
+    if (value && typeof value === 'object') {
+        return Object.assign({}, ...Object.keys(value).sort().map((key) => catalogueShape(value[key], prefix ? `${prefix}.${key}` : key)));
+    }
+    return { [prefix]: typeof value };
+}
+
+test('N29 the catalogue: both locales have every key, with the same types and function arities, and no empty string', () => {
+    assert.deepEqual([...BRIEFING_LOCALES], ['en', 'es']);
+    const en = catalogueShape(BRIEFING_STRINGS.en);
+    const es = catalogueShape(BRIEFING_STRINGS.es);
+    assert.deepEqual(Object.keys(es), Object.keys(en), 'the same keys in both locales');
+    assert.deepEqual(es, en, 'the same types and arities');
+    assert.ok(Object.keys(en).length > 100, `the whole user-facing surface is in the catalogue (${Object.keys(en).length} leaves)`);
+    const strings = (value) => typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
+    for (const locale of BRIEFING_LOCALES) {
+        assert.ok(strings(BRIEFING_STRINGS[locale]).every((text) => text.trim().length > 0), `${locale}: no empty string`);
+    }
+    assert.equal(briefingStrings('es'), BRIEFING_STRINGS.es);
+    for (const [value, locale] of [['es', 'es'], ['es-ES', 'es'], ['es_MX', 'es'], ['ES-419', 'es'], ['en', 'en'], ['en-GB', 'en'], ['et', 'en'], ['eus', 'en'], ['', 'en'], [undefined, 'en'], [42, 'en']]) {
+        assert.equal(briefingLocaleOf(value), locale, String(value));
+    }
+});
+
+/** What must not change with the language: which items, in which order, with which evidence. */
+function structureOf(briefing) {
+    return {
+        candidates: briefing.candidates,
+        health: briefing.headline.health,
+        trendDirection: briefing.headline.trendDirection,
+        hasTrend: briefing.headline.trend !== null,
+        missing: briefing.missing.length, // the names of the missing analyses are prose
+        analyses: briefing.analyses.map((line) => [line.source, line.available]),
+        items: briefing.items.map((item) => ({
+            id: item.id, kind: item.kind, rank: item.rank, score: item.score, level: item.level, sources: item.sources,
+            path: item.path, related: item.related, xrMode: item.xrMode,
+            reasons: item.reasons.map((reason) => [reason.source, reason.key, reason.weight]),
+        })),
+    };
+}
+
+function spanishFixture() {
+    const files = [forecastFile('core/cart.ts', 'storm'), forecastFile('core/pay.ts', 'rain'), forecastFile('ui/view.ts', 'cloud')];
+    const health = { model: 'replay-v1', windows: [3, 3, 2, 1].map((truckFactor, window) => ({ window, truckFactor, orphaned: 0, singleOwner: 1, storms: null })) };
+    return { records: [], forecast: { ...forecastOf(files, knowledgeOf([], 0, 1)), health }, graph: null, movie: null };
+}
+
+test('N29 buildProjectBriefing({ locale: "es" }): the same items, scores and evidence, Spanish words, untranslated paths', async () => {
+    for (const inputs of [await sourcesPromise, spanishFixture()]) {
+        const en = buildProjectBriefing(inputs);
+        const es = buildProjectBriefing(inputs, { locale: 'es' });
+        assert.equal(en.locale, 'en');
+        assert.equal(es.locale, 'es');
+        assert.deepEqual(structureOf(es), structureOf(en), 'only the words change');
+        assert.ok(es.items.length > 0);
+        assert.notEqual(es.headline.title, en.headline.title);
+        for (const [index, item] of es.items.entries()) {
+            for (const [r, reason] of item.reasons.entries()) {
+                assert.notEqual(reason.text, en.items[index].reasons[r].text, `${item.id}: a Spanish reason`);
+            }
+            if (item.path) { assert.equal(item.path, en.items[index].path, 'paths are never translated'); }
+            if (item.kind === 'file') { assert.equal(item.title, en.items[index].title, 'a file item is titled by its path'); }
+        }
+        // No English sentence leaks through the Spanish briefing (identifiers such as "truck factor" and SDP stay).
+        const prose = JSON.stringify([es.headline, es.items.map((item) => [item.reasons.map((reason) => reason.text), item.advice]), es.analyses.map((line) => line.text)]);
+        const leak = prose.match(/\b(?:the|files?|today|forecast|went|windows|because|before|would|change|unusual)\b/i);
+        assert.equal(leak, null, `an English word in the Spanish briefing: ${leak?.[0]} in ${prose}`);
+    }
+    // Unknown locales fall back to English rather than failing.
+    assert.equal(buildProjectBriefing(spanishFixture(), { locale: 'fr' }).locale, 'en');
+});
+
+test('N29 the Spanish headline trend (#654), text and page', () => {
+    const es = buildProjectBriefing(spanishFixture(), { locale: 'es' });
+    assert.equal(es.headline.trend, 'Truck factor: de 3 a 1 en las últimas 3 ventanas (peor)');
+    assert.equal(es.headline.trendDirection, 'worse');
+    const text = briefingText(es);
+    assert.match(text, /\nTendencia: Truck factor: de 3 a 1 en las últimas 3 ventanas \(peor\)\.\n/);
+    assert.match(text, /^Informe del proyecto demo en abcdef1: /);
+    assert.match(text, /core\/cart\.ts/);
+    const html = briefingPageHtml(es, { nonce: 'n', cspSource: 'x' });
+    assert.match(html, /<html lang="es">/);
+    assert.match(html, /<p class="trend trend-worse" data-trend="worse">Tendencia: Truck factor: de 3 a 1/);
+    for (const label of ['Recorrido en XR', 'Actualizar', 'Copiar para un agente', 'Abrir archivo', 'Ver en XR', 'Preguntar al agente', 'Hoy:']) {
+        assert.ok(html.includes(escapeHtml(label)), `the Spanish page says "${label}"`);
+    }
+    assert.doesNotMatch(html, />(?:Refresh|Open file|Show in XR|Ask agent|Today:|Tour in XR)</, 'no English button or label left');
+    assert.match(html, /data-path="core\/cart\.ts"|<code>core\/cart\.ts<\/code>|core\/cart\.ts/);
+    const steady = { model: 'replay-v1', windows: [2, 2, 2].map((truckFactor, window) => ({ window, truckFactor, orphaned: 4, singleOwner: 1, storms: null })) };
+    const same = buildProjectBriefing({ ...spanishFixture(), forecast: { ...spanishFixture().forecast, health: steady } }, { locale: 'es' });
+    assert.ok(same.headline.trend === null || /se mantiene en/.test(same.headline.trend), same.headline.trend);
+});
+
+test('N29 the agent text: English by default, Spanish on request, the per-card prompt in the briefing\'s language', async () => {
+    const sources = await sourcesPromise;
+    const es = buildProjectBriefing(sources, { locale: 'es' });
+    const item = es.items[0];
+    const prompt = briefingAgentPrompt(item, es);
+    assert.ok(prompt.includes(item.path ?? item.title), 'the prompt names the item untranslated');
+    assert.notEqual(prompt, briefingAgentPrompt(buildProjectBriefing(sources).items[0], buildProjectBriefing(sources)));
+    const query = findQuery('get_project_briefing');
+    assert.deepEqual(query.parameters.properties.locale.enum, ['en', 'es']);
+    assert.equal(await query.run({ limit: 3 }, FIXTURE), briefingText(buildProjectBriefing(sources, { limit: 3 })), 'English unless asked');
+    const spanish = await query.run({ limit: 3, locale: 'es' }, FIXTURE);
+    assert.equal(spanish, briefingText(buildProjectBriefing(sources, { limit: 3, locale: 'es' })));
+    assert.match(spanish, /^Informe del proyecto/);
+    assert.equal(await query.run({ limit: 3, locale: 'de' }, FIXTURE), briefingText(buildProjectBriefing(sources, { limit: 3 })), 'an unknown locale is English');
+});
+
+test('N29 the VS Code panel follows vscode.env.language; "Copy for an agent" stays English', async () => {
+    const panels = [];
+    const drafts = [];
+    const fake = createFakeVscode({
+        overrides: {
+            ViewColumn: { One: 1, Active: -1, Beside: -2 },
+            env: { language: 'es-ES' },
+            window: {
+                createWebviewPanel: (viewType, title) => {
+                    const listeners = [];
+                    const panel = {
+                        viewType, title,
+                        webview: { html: '', onDidReceiveMessage: (listener) => { listeners.push(listener); return { dispose() {} }; } },
+                        reveal() {}, onDidDispose() { return { dispose() {} }; },
+                        send: async (message) => { listeners.forEach((listener) => listener(message)); await new Promise((resolve) => setImmediate(resolve)); },
+                    };
+                    panels.push(panel);
+                    return panel;
+                },
+            },
+            workspace: { workspaceFolders: [] },
+        },
+    });
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const { showProjectBriefing, NO_BRIEFING_ANALYSIS } = requireOut('features/ai-agents/services/briefingPanel.js');
+        assert.equal(NO_BRIEFING_ANALYSIS, BRIEFING_STRINGS.en.panel.noAnalysis);
+        await showProjectBriefing({ sessions: () => [], deliverDraft: async () => undefined });
+        assert.equal(fake.messages.at(-1).message, BRIEFING_STRINGS.es.panel.noAnalysis);
+        const root = path.resolve('/work/shop/src');
+        const sessions = [{ targetPath: root, targetType: 'directory', status: 'monitoring', staticDir: FIXTURE, startedAt: 1 }];
+        await showProjectBriefing({ sessions: () => sessions, deliverDraft: async (text, what) => { drafts.push({ text, what }); } });
+        assert.equal(panels[0].title, 'Informe del proyecto');
+        assert.match(panels[0].webview.html, /<html lang="es">/);
+        assert.match(panels[0].webview.html, /Recorrido en XR/);
+        assert.match(panels[0].webview.html, /data-item="file:core\/cart\.ts"/, 'item ids are the same in every language');
+        await panels[0].send({ type: 'briefing-action', action: 'agent' });
+        assert.match(drafts[0].text, /^Informe del proyecto shop en /);
+        assert.match(drafts[0].text, /Repasa conmigo este informe/);
+        await panels[0].send({ type: 'briefing-action', action: 'copy' });
+        assert.match(fake.clipboard, /^Project briefing of shop/, 'agents get the English text, as get_project_briefing returns it');
+        assert.equal(fake.clipboard, briefingText({ ...buildProjectBriefing(await sourcesPromise), projectName: buildProjectBriefing(await sourcesPromise).projectName || 'shop' }));
+    });
 });
