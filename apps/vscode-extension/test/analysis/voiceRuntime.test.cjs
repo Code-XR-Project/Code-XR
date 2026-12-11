@@ -668,3 +668,15 @@ test('AI interpretation: revoked consent, no AI in the host, an empty answer and
     assert.equal(scene.runtime.getState().aiConsent, 'revoked');
     assert.equal(runtime.__testing.aiFailure('timeout', 'es', 'x'), 'La IA no ha respondido en 15 segundos. Inténtalo de nuevo o usa una orden más corta.');
 });
+
+// 11-Dec manual test: Adrián's own phrasings, typos and missing accents included.
+test('free language: "Abreme el analisi de agente" and "muéstrame el análisis de agentes" open Agent Flow', () => {
+    const files = ['src/agents/agentRunner.ts', 'src/analysis/analysisMode.ts', 'src/parser.ts'];
+    for (const text of ['Abreme el analisi de agente', 'muéstrame el análisis de agentes', 'enséñame el análisis de agentes']) {
+        const plan = runtime.interpreter.interpretLocal(grammar.parseCommand(text), [text], { lang: 'es', files });
+        assert.deepEqual([...plan.actions].map((action) => action.intent + ':' + (action.mode || action.query || '')), ['mode:agent-flow'], text);
+    }
+    // A focus on a real file still focuses.
+    const focus = runtime.interpreter.interpretLocal(grammar.parseCommand('muéstrame parser'), ['muéstrame parser'], { lang: 'es', files });
+    assert.equal(focus.actions[0].intent, 'focus');
+});
