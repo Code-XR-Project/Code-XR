@@ -32,6 +32,8 @@ import { createTurnRail } from './turnRail.ts';
 import { createSubagentStrip } from './subagentsView.ts';
 import { renderCompaction } from './compactionView.ts';
 import { contextWarning } from './contextModel.ts';
+import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
+import { composerKeyAction, toolCardOpen } from '../../shared/workbenchPreferences.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -107,6 +109,11 @@ const ICONS = {
     down: 'M12 5v14M6 13l6 6 6-6',
     more: 'M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z',
 } as const;
+
+/** #713: the Send button's tooltip names the key the chat.sendKey setting picked. */
+function sendTitle(): string {
+    return currentChatPreferences().sendKey === 'ctrlEnter' ? t('chat.sendTitleCtrl') : t('chat.sendTitle');
+}
 
 /** Makes each chat's slash popup id unique: several chats can be open at once. */
 let slashPopupCount = 0;
@@ -337,7 +344,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const queueNote = el('p', { className: 'af-queue muted', attrs: { hidden: '', 'data-testid': 'af-queue' } });
     const modeSelect = el('select', { className: 'af-select', attrs: { 'aria-label': t('chat.agentMode'), hidden: '', 'data-testid': 'af-mode' } });
     const optionsSlot = el('span', { className: 'af-options' });
-    const sendButton = el('button', { className: 'af-send', attrs: { type: 'button', 'aria-label': t('chat.send'), title: t('chat.sendTitle'), 'data-testid': 'af-send' } }, [icon(ICONS.send)]);
+    const sendButton = el('button', { className: 'af-send', attrs: { type: 'button', 'aria-label': t('chat.send'), title: sendTitle(), 'data-testid': 'af-send' } }, [icon(ICONS.send)]);
     const composer = el('div', { className: 'af-composer' }, [
         bar.chips,
         el('div', { className: 'af-input-wrap' }, [input, bar.popup, slashPopup]),
@@ -571,7 +578,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             body.append(el('pre', { className: 'af-tool-raw', text: item.rawInput }));
         }
         // Edits and running commands open by default: they are what the person reviews.
-        const open = item.content.some((block) => block.type === 'diff' || block.type === 'terminal') || item.status === 'failed';
+        // #713: or as the chat.toolCalls setting says.
+        const open = toolCardOpen(currentChatPreferences().toolCalls, item.content.some((block) => block.type === 'diff' || block.type === 'terminal') || item.status === 'failed');
         const card = el('details', { className: 'af-tool', attrs: { 'data-kind': item.toolKind, 'data-status': item.status, 'data-testid': 'af-tool' } }, [head, body]);
         card.open = open;
         return card;
@@ -886,7 +894,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         sendButton.replaceChildren(icon(action === 'stop' ? ICONS.stop : ICONS.send));
         const label = action === 'stop' ? t('chat.stop') : action === 'queue' ? t('chat.queue') : t('chat.send');
         sendButton.setAttribute('aria-label', label);
-        sendButton.title = action === 'stop' ? t('chat.stopTitle') : action === 'queue' ? label : t('chat.sendTitle');
+        sendButton.title = action === 'stop' ? t('chat.stopTitle') : action === 'queue' ? label : sendTitle();
         sendButton.disabled = action === 'none';
         sendButton.dataset['action'] = action;
         const armed = escapeArmedAt !== null;
@@ -1163,9 +1171,15 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         if (bar.handleKey(event)) {
             return;
         }
-        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        // #713: Enter or Ctrl/Cmd+Enter sends, as the chat.sendKey setting says.
+        const keyAction = composerKeyAction(event, currentChatPreferences().sendKey);
+        if (keyAction === 'send') {
             event.preventDefault();
             submit();
+            return;
+        }
+        if (keyAction === 'newline') {
+            // The textarea's own Enter: a new line.
             return;
         }
         if (event.key === 'Escape' && !event.isComposing) {
@@ -1177,6 +1191,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         }
     });
     sendButton.addEventListener('click', submit);
+    // #713: the tooltip follows a change of chat.sendKey.
+    const stopPreferences = onChatPreferences(() => updateSendButton());
 
     // ---- Lifecycle ---------------------------------------------------------
     /** #510: never rejects: a failure shows the error notice with Retry (or, over a chat on screen, a status message). */
@@ -1250,6 +1266,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         reload,
         dispose(): void {
             disposed = true;
+            stopPreferences();
             stopSceneSync?.();
             sceneButtons.clear();
             disarmEscape();

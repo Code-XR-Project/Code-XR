@@ -23,7 +23,10 @@ import { createBoardView, type BoardView } from './boardView.ts';
 import { BOARD_TAB_ID } from './boardModel.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
-import { shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
+import { agentNoticeKind, shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
+import { shouldPlayAgentSound } from '../../shared/workbenchPreferences.ts';
+import { currentChatPreferences } from '../preferences/applyPreferences.ts';
+import { playAgentChime } from '../preferences/agentSound.ts';
 import { lastTurnEndIndex, turnHighlightFiles } from './turnHighlightModel.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import './agentFirst.css';
@@ -674,6 +677,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         const { sessionId, event } = message;
         const visible = activeChatId === sessionId && document.hasFocus();
         notifySystem(sessionId, event);
+        // #713: the chime of notifications.agentSound (off by default).
+        const soundKind = agentNoticeKind(event);
+        if (shouldPlayAgentSound(soundKind, document.hasFocus(), currentChatPreferences())) {
+            playAgentChime(soundKind === 'finished' ? 'up' : 'down');
+        }
         // #540: the in-app toast says what the system notification says (agents.notify.*), in the IDE's language.
         if (event.type === 'permission' && !visible) {
             notify(sessionId, 'warning', 'approval');
