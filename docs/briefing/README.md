@@ -19,7 +19,8 @@ It is shown three ways, all from the same core:
   ([code-xr-mcp.md](../agents/code-xr-mcp.md)) returns the same list as text;
 - **Code-XR IDE**: the same panel HTML (see "IDE port" below);
 - **XR scene**: the **Briefing tour** walks the forecast city through the top
-  items with a caption card per stop ([tour.md](tour.md)).
+  items with a caption card per stop ([tour.md](tour.md)); the panel's
+  **Tour in XR** starts it in the running scene.
 
 
 ## Where the code lives
@@ -107,7 +108,7 @@ advice, the files a cycle / truck factor / event involves, and the actions:
 | Action | VS Code |
 |---|---|
 | Open file | opens `item.path` under the analysed folder |
-| Show in XR | `codeXR.analysis.revealInScene` with `{ mode: 'forecast' }` for forecast and knowledge items (the scene switches to the Code Forecast and focuses the file); other items mark the file in the mode on show (the scene reveal only knows the forecast mode today) |
+| Show in XR | `codeXR.analysis.revealInScene` with `{ mode: item.xrMode }`: `'forecast'` for forecast and knowledge items (the scene switches to the Code Forecast and focuses the file), `'dependency-graph'` for cycles (the scene opens the dependency graph and marks the file's node once drawn), `'evolution'` for history events (the scene opens the project evolution). A mode the scene cannot open falls back to marking the file in the mode on show (#646, `docs/editor/risk-lens.md`) |
 | Ask agent | drafts a prompt (`briefingAgentPrompt`) with the item and the tool to call first, through the same "Ask agent" draft as the risk lens |
 | Refresh / Copy for an agent / Ask agent about the briefing | rebuild; copy `briefingText`; draft a prompt with the whole briefing |
 
@@ -139,7 +140,7 @@ The IDE (branch `ide`) needs:
    - listens for `message` events, validates them with
      `isBriefingAction(data, briefing)` and maps `open` (Monaco opens
      `item.path` under the analysed folder), `xr` (the IDE's reveal-in-scene,
-     with `mode: 'forecast'` when `item.xrMode === 'forecast'`), `agent`
+     with `mode: item.xrMode`), `agent`
      (`briefingAgentPrompt(item, briefing)` into the built-in agent's input),
      `copy` (`briefingText(briefing)` to the clipboard) and `refresh`.
 3. Theme: set the `--vscode-*` variables the page reads on the iframe's root

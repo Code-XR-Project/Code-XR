@@ -10,7 +10,11 @@
   var REVEAL_MARKER_ID = 'codexr-reveal-marker';
   var REVEAL_DURATION_MS = 8000;
   var REVEAL_COLOR = '#2fb0ff';
-  var revealState = { marker: null, target: null, timer: null, registered: false, bounds: null };
+  var revealState = { marker: null, target: null, timer: null, registered: false, bounds: null, poll: null };
+  // #646: the briefing's "Show in XR" names the analysis to switch to first.
+  var REVEAL_MODE_IDS = { 'dependency-graph': 'dependency-graph', evolution: 'project-evolution' };
+  var REVEAL_POLL_MS = 250;
+  var REVEAL_POLL_LIMIT = 60;
 
   function revealIsLocalPage() {
     var host = String(root.location?.hostname || '');
@@ -134,6 +138,58 @@
     return { shown: shown, flight: flight };
   }
 
+  function cancelRevealPoll() {
+    if (revealState.poll) { root.clearTimeout?.(revealState.poll); }
+    revealState.poll = null;
+  }
+
+  // The graph draws its nodes a moment after the mode switch: wait for the
+  // file's node (about 15 s at most), then mark it as a plain reveal would.
+  function awaitDependencyNode(relativePath, attempt) {
+    revealState.poll = null;
+    var target = revealMode() === 'dependency-graph' ? dependencyElementForPath(relativePath) : null;
+    if (target) { showRevealMarker(target); return; }
+    if (attempt < REVEAL_POLL_LIMIT) {
+      revealState.poll = root.setTimeout?.(function () { awaitDependencyNode(relativePath, attempt + 1); }, REVEAL_POLL_MS) || null;
+    }
+  }
+
+  /**
+   * #646: switches the scene to the analysis the editor named, as a click on
+   * the selector would, then marks the file there (the dependency graph; the
+   * project evolution has no per-file mark). When the mode cannot be opened
+   * (missing, disabled) the file is marked in the analysis on show.
+   */
+  function revealInMode(path, requested) {
+    var modeId = REVEAL_MODE_IDS[requested];
+    var runtime = root.CodeXRAnalysisModeRuntime;
+    if (!modeId || typeof runtime?.selectModeOption !== 'function') { return revealInScene(path); }
+    if (revealMode() !== modeId && !(runtime.selectModeOption(modeId) || {}).ok) { return revealInScene(path); }
+    var relativePath = normalizeRevealPath(path);
+    if (modeId === 'dependency-graph' && relativePath) { awaitDependencyNode(relativePath, 0); }
+    return true;
+  }
+
+  function onRevealMessage(message) {
+    cancelRevealPoll();
+    var payload = message?.payload || {};
+    // #646: the Project Briefing's "Tour in XR" starts the Briefing tour (it opens the forecast itself).
+    if (payload.mode === 'forecast' && payload.tour === true && root.CodeXRForecastRuntime?.startTour) {
+      root.CodeXRForecastRuntime.startTour();
+      return;
+    }
+    // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
+    if (payload.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {
+      root.CodeXRForecastRuntime.reveal(normalizeRevealPath(payload.path));
+      return;
+    }
+    if (REVEAL_MODE_IDS[payload.mode]) {
+      revealInMode(payload.path, payload.mode);
+      return;
+    }
+    revealInScene(payload.path);
+  }
+
   function registerSceneReveal(attempt) {
     if (revealState.registered || !revealIsLocalPage()) { return; }
     var client = root.CodeXRCollaborationRuntime?.getClient?.(root);
@@ -144,19 +200,7 @@
       return;
     }
     revealState.registered = true;
-    client.onMessage(REVEAL_MESSAGE, function (message) {
-      // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
-      // #646: the Project Briefing's "Tour in XR" starts the Briefing tour (it opens the forecast itself).
-      if (message?.payload?.mode === 'forecast' && message.payload.tour === true && root.CodeXRForecastRuntime?.startTour) {
-        root.CodeXRForecastRuntime.startTour();
-        return;
-      }
-      if (message?.payload?.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {
-        root.CodeXRForecastRuntime.reveal(normalizeRevealPath(message.payload.path));
-        return;
-      }
-      revealInScene(message?.payload?.path);
-    });
+    client.onMessage(REVEAL_MESSAGE, onRevealMessage);
   }
 
   root.CodeXRSceneReveal = {
@@ -166,7 +210,8 @@
     __testing: {
       chartElementForPath: chartElementForPath,
       normalizeRevealPath: normalizeRevealPath,
-      reset: function () { clearRevealMarker(); revealState.registered = false; }
+      revealInMode: revealInMode,
+      reset: function () { cancelRevealPoll(); clearRevealMarker(); revealState.registered = false; }
     }
   };
   if (root.document) { registerSceneReveal(0); }

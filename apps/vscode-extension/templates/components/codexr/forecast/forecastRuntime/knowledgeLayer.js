@@ -15,7 +15,7 @@
   var OWNER_OTHER = '#7d8796';
   var GHOST = { color: '#dbe4f0', opacity: 0.26, grow: 1.14, lift: 0.012, tint: '#4a5566', tintMix: 0.8, swatch: '#66727f' };
   var DIM = { color: '#151d29', mix: 0.78 };
-  var BANNER = { y: 1.2, width: 4.6, height: 0.5 };
+  var BANNER = { y: 1.2, width: 4.6, height: 0.5, reserve: 0.16 };
   var LEGEND_OWNERS = 5;
 
   function finiteIndex(value, length) {
@@ -230,7 +230,8 @@
   }
 
   function buildBanner(v) {
-    var banner = entity('a-entity', { position: '0 ' + BANNER.y + ' ' + (CITY.z - CITY.depth / 2 - 0.15), visible: 'false' });
+    var home = { x: 0, y: BANNER.y, z: CITY.z - CITY.depth / 2 - 0.15 };
+    var banner = entity('a-entity', { position: home.x + ' ' + home.y + ' ' + home.z, visible: 'false' });
     banner.appendChild(entity('a-plane', { width: BANNER.width, height: BANNER.height, material: 'color: #0b1220; opacity: 0.9; transparent: true; shader: flat' }));
     banner.appendChild(entity('a-plane', { position: (-BANNER.width / 2 + 0.012) + ' 0 0.001', width: 0.024, height: BANNER.height, material: 'color: ' + OWNER_PALETTE[0] + '; shader: flat' }));
     v.bannerTitle = text('', (-BANNER.width / 2 + 0.14) + ' 0.1 0.002', 2.6, '#f8fafc', 'left', 22);
@@ -240,6 +241,13 @@
     refs.root.appendChild(banner);
     v.overlayEls.push(banner);
     v.banner = banner;
+    // #651: placed first and never moved; the file card steps aside from it.
+    // The placer sees labels as facing the viewer; the banner is a fixed,
+    // wide plane whose near end looks taller from the side, so it reserves a
+    // margin round itself.
+    placeOverlay(v, 'banner', banner, {
+      width: BANNER.width + BANNER.reserve, height: BANNER.height + BANNER.reserve, priority: OVERLAY_PRIORITY.banner, candidates: [[0, 0]]
+    }, home);
   }
 
   /** Owner swatches on the caption lectern, beside the weather legend it replaces. */
@@ -273,7 +281,12 @@
     if (v.ghosts) { v.ghosts.visible = knowledge; }
     setNodeVisible(v.weatherLegend, !knowledge);
     setNodeVisible(v.knowledgeLegend, knowledge);
-    setNodeVisible(v.banner, knowledge && !!v.dataset.knowledge);
+    // During a Briefing tour the banner stands down: the tour frames each stop
+    // with its own caption card, which the banner would sit behind, and the
+    // truck factor is one of the tour's stops anyway (#646 x #651).
+    setNodeVisible(v.banner, knowledge && !!v.dataset.knowledge && !state.touring);
+    // The banner appearing or going changes where the card may sit (#651).
+    v.placer?.refresh();
     paintCity(v);
     renderOverlays(v);
     var focus = state.focusPath ? v.files.findIndex(function (file) { return file.path === state.focusPath; }) : -1;

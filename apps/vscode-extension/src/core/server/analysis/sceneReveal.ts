@@ -14,12 +14,19 @@ import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 export const REVEAL_IN_SCENE_MESSAGE = 'reveal-in-scene';
 
 /**
- * #637: how to reveal. `mode: 'forecast'` (the editor's risk lens, "Show in
- * XR") switches the scene to the Code Forecast and focuses the file's
- * building; without it the scene marks the file in the mode on show.
+ * The analysis a reveal asks the scene to switch to first. `forecast` (#637,
+ * the risk lens) focuses the file's building in the Code Forecast;
+ * `dependency-graph` (#646, a briefing cycle item) switches to the dependency
+ * graph and marks the file's node once it is drawn; `evolution` (#646, a
+ * briefing history event) switches to the project evolution.
  */
+export type RevealSceneMode = 'forecast' | 'dependency-graph' | 'evolution';
+
+const REVEAL_SCENE_MODES: readonly RevealSceneMode[] = ['forecast', 'dependency-graph', 'evolution'];
+
+/** How to reveal: without `mode` the scene marks the file in the analysis on show. */
 export interface RevealInSceneOptions {
-    readonly mode?: 'forecast';
+    readonly mode?: RevealSceneMode;
     /**
      * #646: with `mode: 'forecast'`, start the Briefing tour instead of
      * focusing the file (the Project Briefing's "Tour in XR"; the file only
@@ -30,10 +37,12 @@ export interface RevealInSceneOptions {
 
 /** The options a command argument carries, or none: menus pass other things (a group id, a list of URIs). */
 export function revealOptionsOf(value: unknown): RevealInSceneOptions {
-    if (!value || typeof value !== 'object' || Array.isArray(value) || (value as Record<string, unknown>)['mode'] !== 'forecast') {
+    const options = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+    const mode = REVEAL_SCENE_MODES.find((candidate) => candidate === options['mode']);
+    if (!mode) {
         return {};
     }
-    return (value as Record<string, unknown>)['tour'] === true ? { mode: 'forecast', tour: true } : { mode: 'forecast' };
+    return mode === 'forecast' && options['tour'] === true ? { mode, tour: true } : { mode };
 }
 
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */

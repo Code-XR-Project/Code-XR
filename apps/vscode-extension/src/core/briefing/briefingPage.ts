@@ -27,6 +27,8 @@ export interface BriefingAction {
 }
 
 const ACTIONS: readonly BriefingActionKind[] = ['open', 'xr', 'agent', 'refresh', 'copy', 'tour'];
+/** The actions that may come without an item (the whole briefing). */
+const ITEMLESS_ACTIONS: readonly BriefingActionKind[] = ['refresh', 'copy', 'agent', 'tour'];
 
 /** Whether a message from the page is a well-formed action (about an item of `briefing`, when it names one). */
 export function isBriefingAction(value: unknown, briefing?: ProjectBriefing): value is BriefingAction {
@@ -39,7 +41,7 @@ export function isBriefingAction(value: unknown, briefing?: ProjectBriefing): va
     }
     const itemId = record['itemId'];
     if (itemId === undefined) {
-        return record['action'] === 'refresh' || record['action'] === 'copy' || record['action'] === 'agent' || record['action'] === 'tour';
+        return ITEMLESS_ACTIONS.includes(record['action'] as BriefingActionKind);
     }
     return typeof itemId === 'string' && (!briefing || briefing.items.some((item) => item.id === itemId));
 }
