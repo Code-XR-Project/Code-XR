@@ -248,7 +248,7 @@ export function summaryText(summary: ConnectorSummary): string {
     if (summary.connected === 0 && summary.attention === 0) {
         return t('connectors.summaryNone');
     }
-    const parts = [t('connectors.summaryConnected', { count: summary.connected })];
+    const parts = [summary.connected === 1 ? t('connectors.summaryConnectedOne') : t('connectors.summaryConnected', { count: summary.connected })];
     if (summary.attention > 0) {
         parts.push(summary.attention === 1 ? t('connectors.summaryAttentionOne') : t('connectors.summaryAttentionMany', { count: summary.attention }));
     }

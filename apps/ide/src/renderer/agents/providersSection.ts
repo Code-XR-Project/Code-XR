@@ -57,13 +57,13 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
         : el('ul', { className: 'agents-provider-list', attrs: { 'data-testid': 'agents-providers' } });
     const emptyText = 'No provider yet. Add one with your own API key: calls go straight from this computer to the provider.';
     const addButton = el('button', { className: 'primary-button', text: 'Add provider', attrs: { type: 'button', 'data-action': 'add-provider' } });
-    const emptyAdd = el('button', { className: 'primary-button', text: 'Add provider', attrs: { type: 'button', 'data-action': 'add-provider-empty' } });
+    const emptyAdd = el('button', { className: cards ? 'ui-button is-primary is-sm' : 'primary-button', text: 'Add provider', attrs: { type: 'button', 'data-action': 'add-provider-empty' } });
     emptyAdd.addEventListener('click', () => openForm(null));
     const empty = cards
-        ? el('div', { className: 'cn-empty', attrs: { 'data-testid': 'cn-providers-empty' } }, [
-            el('p', { className: 'cn-empty-title', text: t('connectors.section.providers') }),
-            el('p', { className: 'cn-empty-text', text: emptyText }),
-            el('div', { className: 'cn-empty-actions' }, [emptyAdd]),
+        ? el('div', { className: 'ui-empty cn-empty', attrs: { 'data-testid': 'cn-providers-empty' } }, [
+            el('p', { className: 'ui-empty-title', text: t('connectors.empty.providersTitle') }),
+            el('p', { className: 'ui-empty-text', text: emptyText }),
+            el('div', { className: 'ui-empty-actions' }, [emptyAdd]),
         ])
         : el('p', { className: 'muted side-note', text: emptyText });
     const formSlot = el('div', { className: cards ? 'cn-form-slot' : '' });
@@ -147,7 +147,7 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
     /** #708: a provider as a connector card (the Connectors page); the same Test, Edit and Remove. */
     function renderCard(provider: ProviderView): HTMLElement {
         const action = (label: string, title: string, onClick: (button: HTMLButtonElement) => void, extra = ''): HTMLButtonElement => {
-            const button = el('button', { className: `secondary-button cn-action${extra}`, text: label, attrs: { type: 'button', title, 'data-action': label.toLowerCase() } });
+            const button = el('button', { className: `ui-button is-sm cn-action${extra}`, text: label, attrs: { type: 'button', title, 'data-action': label.toLowerCase() } });
             button.addEventListener('click', () => onClick(button));
             return button;
         };

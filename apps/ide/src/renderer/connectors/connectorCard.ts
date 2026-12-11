@@ -16,7 +16,7 @@ export function connectorCardElement(card: ConnectorCard, actions: readonly HTML
         ]))]
         : [];
     return el('article', {
-        className: 'cn-card',
+        className: 'ui-card cn-card',
         attrs: { 'aria-labelledby': nameId, 'data-connector': card.key, 'data-kind': card.kind, 'data-health': card.health, 'data-tone': card.tone, 'data-testid': 'cn-card' },
     }, [
         el('header', { className: 'cn-card-head' }, [
@@ -39,7 +39,7 @@ let cardCounter = 0;
 /** A small dot and the word that says the same thing. */
 export function statusElement(tone: ConnectorCard['tone'], word: string): HTMLElement {
     return el('span', { className: 'cn-status', attrs: { 'data-tone': tone, 'data-testid': 'cn-status' } }, [
-        el('span', { className: 'cn-dot', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { className: `ui-dot is-${tone} cn-dot`, attrs: { 'aria-hidden': 'true' } }),
         el('span', { className: 'cn-status-word', text: word }),
     ]);
 }

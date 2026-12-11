@@ -94,7 +94,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     let disposed = false;
 
     const button = (text: string, options: { title?: string; className?: string; icon?: string; testid?: string } = {}): HTMLButtonElement => el('button', {
-        className: options.className ?? 'secondary-button cn-action',
+        className: options.className ?? 'ui-button is-sm cn-action',
         attrs: { type: 'button', ...(options.title ? { title: options.title } : {}), ...(options.testid ? { 'data-testid': options.testid } : {}) },
     }, [...(options.icon ? [icon(options.icon, 'cn-icon')] : []), el('span', { text })]);
 
@@ -117,7 +117,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         ]),
         el('div', { className: 'cn-header-bar' }, [
             summary,
-            el('div', { className: 'cn-chips', attrs: { role: 'group', 'aria-label': t('connectors.filterLabel'), 'data-testid': 'cn-filters' } }, filterButtons),
+            el('div', { className: 'ui-segmented cn-chips', attrs: { role: 'group', 'aria-label': t('connectors.filterLabel'), 'data-testid': 'cn-filters' } }, filterButtons),
         ]),
     ]);
 
@@ -148,7 +148,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     const localSlot = el('div', { className: 'cn-form-slot', attrs: { 'data-testid': 'cn-local-slot' } });
     const checkAll = button(t('connectors.checkAll'), { title: t('connectors.checkAllTitle'), icon: ICONS.refresh, testid: 'cn-check-all' });
     checkAll.addEventListener('click', () => void probeAll());
-    const addLocal = button(t('connectors.addLocal'), { title: t('connectors.addLocalTitle'), icon: ICONS.plus, className: 'primary-button cn-action', testid: 'cn-add-local' });
+    const addLocal = button(t('connectors.addLocal'), { title: t('connectors.addLocalTitle'), icon: ICONS.plus, className: 'ui-button is-primary is-sm cn-action', testid: 'cn-add-local' });
     addLocal.addEventListener('click', () => openLocalForm(null));
 
     // Model providers: the Agents view's section, drawn as cards.
@@ -159,7 +159,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             scheduleCounts();
         },
     }, { layout: 'cards' });
-    const addProvider = button(t('connectors.addProvider'), { icon: ICONS.plus, className: 'primary-button cn-action', testid: 'cn-add-provider' });
+    const addProvider = button(t('connectors.addProvider'), { icon: ICONS.plus, className: 'ui-button is-primary is-sm cn-action', testid: 'cn-add-provider' });
     addProvider.addEventListener('click', () => providers.addProvider());
     const usage = createUsageSection(deps.agents, { onStatus: deps.onStatus });
     const usageDetails = el('details', { className: 'cn-usage', attrs: { 'data-testid': 'cn-usage' } }, [
@@ -189,7 +189,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     // Extensions: a card that opens the Extensions view.
     const openExtensions = button(t('connectors.extensions.open'), { icon: ICONS.arrow, testid: 'cn-open-extensions' });
     openExtensions.addEventListener('click', () => deps.showExtensions());
-    const extensionsCard = el('article', { className: 'cn-card cn-link-card', attrs: { 'aria-labelledby': idOf('ext-title'), 'data-kind': 'extensions' } }, [
+    const extensionsCard = el('article', { className: 'ui-card cn-card cn-link-card', attrs: { 'aria-labelledby': idOf('ext-title'), 'data-kind': 'extensions' } }, [
         el('header', { className: 'cn-card-head' }, [
             el('span', { className: 'cn-tile', text: 'EX', attrs: { 'aria-hidden': 'true', 'data-kind': 'extensions' } }),
             el('div', { className: 'cn-card-title' }, [
@@ -309,7 +309,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
 
     function renderAgents(): void {
         if (agentsError !== null) {
-            const retry = button(t('connectors.error.retry'), { className: 'primary-button cn-action' });
+            const retry = button(t('connectors.error.retry'), { className: 'ui-button is-primary is-sm cn-action' });
             retry.addEventListener('click', () => void loadAgents(false));
             agentNotice.replaceChildren(emptyState(t('connectors.error.title'), agentsError, [retry], 'crit'));
             agentGrid.replaceChildren();
@@ -341,7 +341,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         }
         agentGrid.replaceChildren(...nodes);
         if (acp.length === 0) {
-            const add = button(t('connectors.addLocal'), { className: 'primary-button cn-action', icon: ICONS.plus });
+            const add = button(t('connectors.addLocal'), { className: 'ui-button is-primary is-sm cn-action', icon: ICONS.plus });
             add.addEventListener('click', () => openLocalForm(null));
             agentNotice.replaceChildren(emptyState(t('connectors.empty.agentsTitle'), t('connectors.empty.agentsText'), [add]));
         } else if (shown.length === 0) {
@@ -534,9 +534,9 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
 
 /** An empty or error state: what happened, what to do, and the button that does it. */
 function emptyState(title: string, text: string, actions: readonly HTMLElement[], tone: 'normal' | 'crit' | 'quiet' = 'normal'): HTMLElement {
-    return el('div', { className: 'cn-empty', attrs: { 'data-tone': tone, ...(tone === 'crit' ? { role: 'alert' } : {}) } }, [
-        el('p', { className: 'cn-empty-title', text: title }),
-        el('p', { className: 'cn-empty-text', text }),
-        ...(actions.length > 0 ? [el('div', { className: 'cn-empty-actions' }, [...actions])] : []),
+    return el('div', { className: `ui-empty cn-empty${tone === 'crit' ? ' is-error' : ''}`, attrs: { 'data-tone': tone, ...(tone === 'crit' ? { role: 'alert' } : {}) } }, [
+        el('p', { className: 'ui-empty-title', text: title }),
+        el('p', { className: 'ui-empty-text', text }),
+        ...(actions.length > 0 ? [el('div', { className: 'ui-empty-actions' }, [...actions])] : []),
     ]);
 }
