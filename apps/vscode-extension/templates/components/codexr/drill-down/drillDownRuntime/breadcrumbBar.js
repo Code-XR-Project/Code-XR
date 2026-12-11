@@ -174,7 +174,7 @@
     if (!card) { return; }
     setNodeVisible(card.el, true);
     var pending = entityState.pending || {};
-    setText(card.title, (pending.kind === 'file' ? 'Analyzing file ' : 'Analyzing folder ') + compact(pending.relativePath || entityState.rootLabel || '', 36));
+    setText(card.title, (pending.kind === 'file' ? 'Analyzing file ' : 'Analyzing folder ') + compactMiddle(pending.relativePath || entityState.rootLabel || '', 36));
     var elapsed = entityState.startedAt ? formatElapsed(now() - entityState.startedAt) : '';
     setText(card.detail, 'Only new or changed files go to the analyzer' + (elapsed ? '  ·  ' + elapsed : ''));
     startLoadingTicker();

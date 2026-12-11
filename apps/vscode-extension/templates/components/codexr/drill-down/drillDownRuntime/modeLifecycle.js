@@ -228,7 +228,10 @@
       faceYaw: faceYaw,
       drillChartSpec: drillChartSpec,
       controllerSchemaFor: controllerSchemaFor,
-      tableScope: tableScope
+      tableScope: tableScope,
+      compactMiddle: compactMiddle,
+      cardTitle: cardTitle,
+      cardSubtitle: cardSubtitle
     },
     destroy: function () {
       stopLoadingTicker();
