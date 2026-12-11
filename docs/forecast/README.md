@@ -515,6 +515,118 @@ and two findings in `get_file_risk`: *nobody active knows it* (weight 2) and
   building: owners and shares. Press **Show names**, then select an author:
   their files stay lit. Press **Weather**: the sky comes back.
 
+## Health timeline (#654)
+
+How the project's health moved, not only where the risk is today: one point
+per forecast window (the same 10 windows the model trains on), oldest first.
+
+| Series | Meaning |
+|---|---|
+| `truckFactor` / `truckFactorClassic` | The Knowledge layer's truck factor at the end of the window: inactive authors counted as gone / everyone present |
+| `orphaned` | Files with no active significant author at that point |
+| `singleOwner`, `singleOwnerShare` | Files exactly one active person knows, and their share of the files alive then |
+| `storms` | Files the fix model *of that time* would have called a storm (top 10 at twice the mean bug-fix probability, the city's own rule); `null` for the first two windows |
+
+### Method
+
+`buildHealthTimeline` (`src/core/forecast/forecastHealth.ts`, pure, shared by
+both hosts) replays the forecast's own mining. There is **no second Git walk**:
+
+- **Knowledge per window.** `buildForecastKnowledge` runs on the commits up
+  to the window's last commit, over the files of that window's snapshot. Each
+  file's change log (`touchIndex` / `touchWho`) is cut at that commit, so a
+  later commit never leaks into an earlier point. The test that proves it:
+  a history cut after window 4 yields exactly the first five points of the
+  full run.
+- **Storms per window.** The learner the forecast chose for the fix target is
+  trained on windows `0..t-1`. Their labels come from windows up to `t`, all
+  known at its end. It then scores the files at the end of `t` and applies
+  `weatherFor`.
+- **The last point is computed on the city's own files**, so it equals the
+  dataset's `knowledge` block and the storms of today's city (asserted).
+- `trend` is the headline sentence over the last 6 windows. It names the
+  truck factor when it moved, otherwise the metric that moved most, with
+  *(worse)* or *(better)*: "Truck factor went 3 -> 1 in the last 6 windows
+  (worse)". It comes from `healthTrendSentence`, which the briefing uses too.
+
+Cost: one fix model fit and one Knowledge pass per window. On `psf/requests`
+(4,885 commits) the whole forecast builds in 1.2 s; on Code-XR's shallow clone
+(281 commits, 1,268 files) in 7 s.
+
+### Dataset fields (schemaVersion stays 1)
+
+`ForecastDataset.health` is `{ model: 'replay-v1', windows, trend }`. Each
+window carries `window`, `startAt`, `endAt`, `endCommit`, `files` and the
+series above. It is absent in older datasets and when the Knowledge layer is
+skipped (`knowledge: false`, the evaluation harness). The scene asks for a
+Recompute when it is absent.
+
+### Where it shows
+
+- **Forecast panel, Health card** (`forecastRuntime/healthCard.js`): at the
+  foot of the panel, in both layers. It shows the title ("Health over 10
+  windows of 25 commits"), the trend in red, green or grey, and the shared
+  health strip with the last window highlighted. The panel grew from 8.4 to
+  10.0 m; its content sits 0.8 higher.
+- **Project-evolution HUD** (`projectEvolutionRuntime/healthHud.js`): under
+  the frame lines while the movie plays.
+  - The line reads "Health, window 6 of 10. <trend>" and the strip highlights
+    the window that holds the frame on show. The frame's window comes from its
+    commit timestamp (else its day) via `CodeXRCommonRuntime.healthWindowAt`.
+  - It reads the stable `/forecast/forecast.json` that `ForecastService`
+    already writes, once per showing of the HUD. Without a forecast it shows a
+    hint instead of the strip.
+- **Shared strip**: `CodeXRCommonRuntime.createHealthStrip` /
+  `healthStripModel`. It draws three rows (truck factor, orphaned, storms),
+  one bar per window, and the current value with its change from the
+  previous window.
+- **Briefing**: the headline's `trend`, rendered as "Trend: ..." under the
+  summary (docs/briefing/README.md).
+- **Agents**: `get_health_timeline` (docs/agents/code-xr-mcp.md). It returns
+  the trend, the per-metric trends, a table per window and the evolution
+  movie's anomalies (#622) placed on their window.
+
+### Results
+
+| Repository | Commits read | Truck factor over the 10 windows | Orphaned | Headline |
+|---|---|---|---|---|
+| Code-XR (shallow clone) | 281 | 1 throughout | 0 -> 10 in the last window | Orphaned files went 0 -> 10 in the last 6 windows (worse) |
+| psf/requests | 4,885 (cap) | 1 ... 1, 3, 2, 2 | 0 -> 2 | Truck factor went 1 -> 2 in the last 6 windows (better) |
+
+### Test guide
+
+- `test/analysis/forecastHealth.test.cjs` covers:
+  - an author leaving drops the truck factor at the right window (window 5:
+    her last commit is in window 2, inactive after 3);
+  - no point sees a later commit;
+  - the dataset block (deterministic, the last point equals the Knowledge
+    layer, storms from the chosen model, skipped with `knowledge: false`);
+  - trends and the headline sentence;
+  - anomalies placed on windows.
+- `test/analysis/healthRuntime.test.cjs`: the strip model, `healthWindowAt`,
+  the Health card model and normalisation, and the HUD's frame-to-window
+  model.
+- `test/ai_agents/agentContextQueries.test.cjs` and `codexrMcpServer.test.cjs`:
+  `get_health_timeline`. `projectBriefing.test.cjs`: the headline trend.
+- Harness, forecast: `node test/runners/run-forecast-harness.cjs` checks the
+  Health card (title, the host's trend, one bar per window and series, the
+  last window highlighted, kept in Knowledge) and takes screenshots `20` and
+  `21`. `FORECAST_DATASET=<file>.json` runs it on another full dataset.
+- Harness, evolution: `node test/runners/run-project-evolution-harness.cjs`
+  plays a movie whose three frames fall in three health windows. While it
+  plays, the strip shows and the highlighted window follows the playhead
+  (frames 1, 2, 3 -> windows 1, 2, 3).
+  `EVOLUTION_MOVIE_DIR=<revision dir from buildEvolutionAnomalyShowcase.cjs>`
+  with `EVOLUTION_HEALTH_DATASET=<forecast.json>` plays real data.
+- Sample: `node test/manual/forecast/buildSampleDataset.cjs <repo>
+  --health-only` refreshes the sample's `health` block only.
+- Manual (2 minutes):
+  1. Open the Forecast mode, then press **Recompute** if the panel's foot
+     says so. The Health card shows the trend and three rows of bars.
+  2. Open **Project evolution** and press play. Under the frame lines the
+     health line names the window and the highlighted bar moves with the
+     movie.
+
 ## Limitations
 
 - **Heuristic labels.** A "fix" is a commit whose subject says fix, bug,

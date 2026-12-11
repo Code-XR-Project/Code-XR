@@ -4,7 +4,8 @@
  "headline": {
   "health": "act",
   "title": "5 things need attention today",
-  "summary": "Start with Dependency cycle of 3 modules: cycle, busy members. 3 more to keep an eye on."
+  "summary": "Start with Dependency cycle of 3 modules: cycle, busy members. 3 more to keep an eye on.",
+  "trend": "Orphaned files went 0 -> 10 in the last 6 windows (worse)"
  },
  "items": [
   {

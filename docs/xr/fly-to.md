@@ -11,6 +11,8 @@ Story #635 (epic #617). On a desktop screen, every "take me there" in Code-XR fl
 
 The Agent Flow Director camera (#620) moves with the same mover, so there is one implementation of the flight in the codebase.
 
+A host may also ask an editor reveal to fly (`fly: true`): the **Code-XR IDE** does, for "Reveal Active File in XR Scene", the risk lens's and the Project Briefing's "Show in XR" (on the IDE branch, #657); VS Code's reveal keeps marking only (see "Reveal with fly" below).
+
 ## Rules
 
 - **Desktop only.** In an immersive session (VR or AR) the headset owns the head pose: the flight declines (`{ flown: false, reason: 'immersive' }`) and every entry point keeps its old behaviour, the mark (reveal cone and ring, pinned card, white building, anomaly beacons). Entering VR mid-flight ends it.
@@ -51,12 +53,21 @@ Given world bounds `{ minX..maxZ }` and the viewer's eye:
 
 Entry points:
 
-- `CodeXRSceneReveal.focus(path)` (analysis-table runtime, `sceneReveal.js`): the "Reveal in XR scene" marker plus the flight, framing the element together with the cone over it; `{ shown, flight }`. The editor's own "Reveal in XR scene" (`reveal-in-scene`) still only marks.
+- `CodeXRSceneReveal.focus(path)` (analysis-table runtime, `sceneReveal.js`): the "Reveal in XR scene" marker plus the flight, framing the element together with the cone over it; `{ shown, flight }`. The editor's own "Reveal in XR scene" (`reveal-in-scene`) only marks, unless the host asks for a flight (`fly: true`, the IDE).
+- `CodeXRSceneReveal.flyTo(path)`: the voice routing for a reveal with `fly: true` (focus in the classic analysis and the dependency graph, `flyToFile` in the forecast, `flyToFiles` in the evolution movie); `CodeXRSceneReveal.lastReveal()` is the last reveal the room asked for, `{ path, mode, fly, shown, flown }`.
 - `architectureSmells.js` `flyToSmell` (dependency-graph runtime), after the row's reveal.
 - `CodeXRForecastRuntime.flyToFile(path)` / `listFiles()` and the top-10 row click (`controllerPanel.js` `focusRow`; unpinning a row does not fly). A click on a building does not fly: the building is already under the pointer.
 - `CodeXRProjectEvolutionRuntime.focusAnomaly(anomalyOrRank)` (the row click), `flyToFiles(paths, label)`, `listFiles()`; `getAnomalyState().lastFlight`.
 - Voice `runFocus` (`executor.js`) routes by mode to the three above; the toast says "Flying to <path>" when the camera flies, "Focused on <path>" when it only marks (a headset).
 - Agent Flow `directorCamera.js`: `directorMover()` creates the shared mover with the Director's own ease, flight length and 420 ms follow; its planner and shots are unchanged.
+
+## Reveal with fly (#635, shared with the Code-XR IDE)
+
+The Code-XR IDE's scene pane is a desktop view, so the IDE asks every reveal to fly. The scene side is shared:
+
+- `RevealInSceneOptions.fly` (`core/server/analysis/sceneReveal.ts`): the server adds `fly: true` to the `reveal-in-scene` payload; `revealOptionsOf` passes it through. The IDE's IPC handler sets it (on the IDE branch, #657); VS Code's reveal does not, and keeps marking only.
+- In the scene, `fly: true` without a mode routes like voice "fly to"; with `mode: 'dependency-graph'` (#646, a briefing cycle item) the scene switches to the graph and flies once the file's node is drawn; with `mode: 'forecast'` (risk lens, briefing) `CodeXRForecastRuntime.reveal(path, { fly })` flies at once when the city is on show, or switches to the forecast and flies **once the city has settled**: a new city is still being mounted on the table, so the flight waits until the building's world bounds hold still for five frames (at most ~4 s).
+- **Several local views, one camera (#352).** The IDE's pane and a localhost browser tab share one camera (`self-view`). Both receive the reveal and both fly; when one view's camera is handed to the other, the collaboration runtime dispatches `codexr-self-view-applied` on the window and that view's flight ends as **`followed`** (not a hand-back), then follows the leader to its pose. The event keeps the collaboration runtime free of `common/` names (it also loads in the DOM scene). A follower ends on the leader's framing, which can differ from its own (another aspect ratio; in the force-3d dependency graph each view lays out its own nodes).
 
 ## Tests
 
@@ -69,6 +80,8 @@ Entry points:
   - `node test/runners/run-project-evolution-harness.cjs`: the anomaly row jumps to the frame and frames the centroid of the responsible buildings; W hands back.
   - `node test/runners/run-agent-flow-harness.cjs --director`: the Director on the shared mover, unchanged.
   - `node test/runners/run-forecast-harness.cjs --tour`: the Briefing tour (#646, [briefing/tour.md](../briefing/tour.md)), one `flyCameraTo` per stop framing the stop and its card; W mid-flight and any input during a stop end the tour.
+- `test/analysis/sceneReveal.test.cjs` (`fly: true` routing per mode, a plain reveal never flies), `test/analysis/forecastRuntime.test.cjs` (fly on open), `test/servers/sceneReveal.test.cjs` (`revealOptionsOf`), `test/analysis/collaborationRuntime.test.cjs` and `cameraFlight.test.cjs` (`followed`).
+- Acceptance in the real IDE: `ide-fly-to` on the IDE branch (#657).
 
 ## Known limits / follow-ups
 

@@ -99,7 +99,9 @@ evolution movie are computed in the background.
 
 ## The panel
 
-Header: project, head commit, the headline with its health badge, one tile per
+Header: project, head commit, the headline with its health badge, the trend
+line of the forecast's health timeline (#654, red when worse, green when
+better; absent for a forecast from before it), one tile per
 analysis (what it found, or why it is not there). Then the ranked cards: rank,
 level, kind, score, the source chips, the title (a file path shows its folder
 dimmed), a score bar, one line per reason with a coloured tag, the "Today:"
@@ -157,6 +159,8 @@ Automated:
   actions), `get_project_briefing`, and the VS Code command against
   `fakeVscode`.
 - `test/ai_agents/codexrMcpServer.test.cjs`: `get_project_briefing` over MCP.
+- `projectBriefing.test.cjs` "#654": the headline's `trend` from the health
+  timeline, in the text ("Trend: ...") and the page (`data-trend`).
 - Browser: `node test/runners/run-briefing-harness.cjs [--analysis <dir>]`
   renders the panel in Chromium under Light+ and Dark+, checks one card per
   item, no horizontal overflow (also at 440 px), the theme background and the
