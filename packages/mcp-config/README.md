@@ -14,6 +14,6 @@ Rules the catalogue keeps (checked by the tests): unique ids and monograms, `npx
 ## Consumers
 
 - **Code-XR IDE** (`apps/ide`): imported as `@codexr/mcp-config/<module>.ts` (alias in `scripts/viteConfigs.mjs`, `tsconfig.*.json` and the unit-test loader). The MCP panel (`src/renderer/agents/mcpSection.ts`) shows the catalogue and the import dialog; the main process (`src/main/agents/mcp/mcpRegistry.ts`) parses imports again itself, since the page is not trusted.
-- **VS Code extension**: the "Add MCP Server from Catalog" command (branch `night/cs-mcp-ext`).
+- **VS Code extension**: not wired into a command yet. The extension compiles `src/` as CommonJS with `rootDir: src` (tsc and ts-loader), while this package is ESM TypeScript with `.ts` import specifiers (what the IDE and Node's type stripping need), so importing it from `src/` needs a build decision first: either a `paths` alias plus `rewriteRelativeImportExtensions` and a wider `rootDir`, or a webpack-only alias with the type declarations generated as the IDE does for the extension's core. The planned "Code-XR: Add MCP Server from Catalog…" command (QuickPick over `MCP_CATALOG`, then `vsCodeSnippet` + `addToVsCodeMcpJson` into the user or workspace `mcp.json`, opened unsaved for the person to review) only needs those two calls once the import works. The extension's unit run already exercises the package (`apps/vscode-extension/test/mcp_config/mcpConfigPackage.test.cjs`).
 
 Tests live with the IDE (`apps/ide/test/mcpConfig.test.ts`).
