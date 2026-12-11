@@ -165,18 +165,23 @@ function trendWeight(trend: HealthTrend): number {
  * nothing moved; null without a timeline.
  */
 export function healthTrendSentence(health: ForecastHealth | null | undefined, span: number = 6): string | null {
-    const trends = (['truckFactor', 'orphaned', 'singleOwner', 'storms'] as const)
-        .map((metric) => healthTrend(health, metric, span))
-        .filter((trend): trend is HealthTrend => trend !== null);
-    if (!trends.length) {
+    const best = headlineHealthTrend(health, span);
+    if (!best) {
         return null;
     }
-    const best = trends.slice().sort((a, b) => trendWeight(b) - trendWeight(a))[0];
     const windows = `the last ${best.windows} window${best.windows === 1 ? '' : 's'}`;
     if (best.direction === 'same') {
         return `${best.label} held at ${best.to} over ${windows}`;
     }
     return `${best.label} went ${best.from} -> ${best.to} in ${windows} (${best.direction})`;
+}
+
+/** The trend the headline names: the truck factor when it moved, else the metric that moved most; null without a timeline. */
+export function headlineHealthTrend(health: ForecastHealth | null | undefined, span: number = 6): HealthTrend | null {
+    const trends = (['truckFactor', 'orphaned', 'singleOwner', 'storms'] as const)
+        .map((metric) => healthTrend(health, metric, span))
+        .filter((trend): trend is HealthTrend => trend !== null);
+    return trends.length ? trends.slice().sort((a, b) => trendWeight(b) - trendWeight(a))[0] : null;
 }
 
 // ------------------------------------------------------------------ anomalies

@@ -1,11 +1,13 @@
 {
+ "locale": "en",
  "projectName": "Code-XR",
  "head": "dca8a12",
  "headline": {
   "health": "act",
   "title": "5 things need attention today",
   "summary": "Start with Dependency cycle of 3 modules: cycle, busy members. 3 more to keep an eye on.",
-  "trend": "Orphaned files went 0 -> 10 in the last 6 windows (worse)"
+  "trend": "Orphaned files went 0 -> 10 in the last 6 windows (worse)",
+  "trendDirection": "worse"
  },
  "items": [
   {
@@ -20,12 +22,14 @@
    "reasons": [
     {
      "source": "smells",
+     "key": "cycle",
      "label": "cycle",
      "weight": 3,
      "text": "3 modules depend on each other in a loop (medium): apps/vscode-extension/src/core/agent-context/analysisQueries.ts -> apps/vscode-extension/src/core/agent-context/riskReports.ts -> apps/vscode-extension/src/core/agent-context/analysisFiles.ts -> apps/vscode-extension/src/core/agent-context/analysisQueries.ts"
     },
     {
      "source": "forecast",
+     "key": "busy members",
      "label": "busy members",
      "weight": 3,
      "text": "3 of its modules are in the forecast's storm or rain: apps/vscode-extension/src/core/agent-context/analysisFiles.ts (rain), apps/vscode-extension/src/core/agent-context/analysisQueries.ts (rain), apps/vscode-extension/src/core/agent-context/riskReports.ts (storm)"
@@ -54,12 +58,14 @@
    "reasons": [
     {
      "source": "forecast",
+     "key": "storm",
      "label": "storm",
      "weight": 3,
      "text": "Code Forecast storm: 28% chance of a bug fix in the next window (rank 1 of 410)"
     },
     {
      "source": "smells",
+     "key": "in a cycle",
      "label": "in a cycle",
      "weight": 2,
      "text": "Inside a dependency cycle of 3 modules (medium)"
@@ -84,12 +90,14 @@
    "reasons": [
     {
      "source": "forecast",
+     "key": "storm",
      "label": "storm",
      "weight": 3,
      "text": "Code Forecast storm: 21% chance of a bug fix in the next window (rank 10 of 410)"
     },
     {
      "source": "history",
+     "key": "recent burst",
      "label": "recent burst",
      "weight": 2,
      "text": "Took part in 1 unusual history event (strongest: churn burst at 2026-12-08 #6, z=6.4)"
@@ -114,12 +122,14 @@
    "reasons": [
     {
      "source": "forecast",
+     "key": "storm",
      "label": "storm",
      "weight": 3,
      "text": "Code Forecast storm: 23% chance of a bug fix in the next window (rank 8 of 410)"
     },
     {
      "source": "history",
+     "key": "recent burst",
      "label": "recent burst",
      "weight": 2,
      "text": "Took part in 1 unusual history event (strongest: churn burst at 2026-12-08 #6, z=6.4)"
@@ -144,12 +154,14 @@
    "reasons": [
     {
      "source": "forecast",
+     "key": "storm",
      "label": "storm",
      "weight": 3,
      "text": "Code Forecast storm: 27% chance of a bug fix in the next window (rank 3 of 410)"
     },
     {
      "source": "history",
+     "key": "recent burst",
      "label": "recent burst",
      "weight": 2,
      "text": "Took part in 1 unusual history event (strongest: churn burst at 2026-12-08 #6, z=6.4)"
@@ -174,12 +186,14 @@
    "reasons": [
     {
      "source": "forecast",
+     "key": "rain",
      "label": "rain",
      "weight": 2,
      "text": "Code Forecast rain: 37% chance of changing again soon (rank 34 of 410)"
     },
     {
      "source": "smells",
+     "key": "in a cycle",
      "label": "in a cycle",
      "weight": 2,
      "text": "Inside a dependency cycle of 3 modules (medium)"
@@ -203,6 +217,7 @@
    "reasons": [
     {
      "source": "knowledge",
+     "key": "truck factor",
      "label": "truck factor",
      "weight": 5,
      "text": "Truck factor 1: if Claude (C.) left, 53% of the files would have no active owner"
@@ -230,6 +245,7 @@
    "reasons": [
     {
      "source": "history",
+     "key": "strong",
      "label": "strong",
      "weight": 4,
      "text": "+1,180 / -240 LOC across 3 files, 5.2x the usual frame (z=6.4), in \"Agent Flow: the director films the construction site\""

@@ -13,7 +13,11 @@
  * are small synthetic stand-ins over files the sample city draws (the
  * harness has no dependency graph or evolution movie), so the tour shows
  * every kind of stop. test/analysis/forecastBriefingTour.test.cjs checks the
- * committed file is exactly what this builds.
+ * committed files are exactly what this builds.
+ *
+ * N29: also sample-briefing.es.json, the Spanish twin the server writes as
+ * briefing-<rev>.es.json; a Spanish harness page (Playwright locale es-ES)
+ * fetches it the way the scene does.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -62,18 +66,25 @@ function sampleBriefingInputs() {
     return { records: [], forecast: sample, graph, movie };
 }
 
-function buildSampleBriefing() {
+function buildSampleBriefing(locale = 'en') {
     const { buildProjectBriefing } = require(path.join(projectRoot, 'out', 'core', 'briefing', 'projectBriefing.js'));
     const { TOUR_BRIEFING_LIMIT } = require(path.join(projectRoot, 'out', 'core', 'server', 'analysis', 'forecastBriefing.js'));
-    return buildProjectBriefing(sampleBriefingInputs(), { limit: TOUR_BRIEFING_LIMIT });
+    return buildProjectBriefing(sampleBriefingInputs(), { limit: TOUR_BRIEFING_LIMIT, locale });
 }
 
-module.exports = { sampleBriefingInputs, buildSampleBriefing };
+/** The committed fixture of `locale`: sample-briefing.json, sample-briefing.es.json. */
+function sampleBriefingPath(locale = 'en') {
+    return path.join(__dirname, locale === 'en' ? 'sample-briefing.json' : `sample-briefing.${locale}.json`);
+}
+
+module.exports = { sampleBriefingInputs, buildSampleBriefing, sampleBriefingPath, SAMPLE_LOCALES: ['en', 'es'] };
 
 if (require.main === module) {
-    const briefing = buildSampleBriefing();
-    const target = path.join(__dirname, 'sample-briefing.json');
-    fs.writeFileSync(target, `${JSON.stringify(briefing, null, 1)}\n`);
-    console.log(`[briefing-sample] ${briefing.items.length} items -> ${target}`);
-    briefing.items.forEach((item) => console.log(`  ${item.rank}. ${item.kind} ${item.title} (${item.level}, ${item.score})`));
+    for (const locale of module.exports.SAMPLE_LOCALES) {
+        const briefing = buildSampleBriefing(locale);
+        const target = sampleBriefingPath(locale);
+        fs.writeFileSync(target, `${JSON.stringify(briefing, null, 1)}\n`);
+        console.log(`[briefing-sample] ${locale}: ${briefing.items.length} items -> ${target}`);
+        briefing.items.forEach((item) => console.log(`  ${item.rank}. ${item.kind} ${item.title} (${item.level}, ${item.score})`));
+    }
 }
