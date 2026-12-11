@@ -1,4 +1,4 @@
-import { MCP_CATALOG_CATEGORIES, resolveCatalogEntry, searchCatalog, type LocalizedText, type McpCatalogCategory, type McpCatalogEntry } from '@codexr/mcp-config/catalog.ts';
+import { MCP_CATALOG_CATEGORIES, resolveCatalogEntry, searchCatalog, type LocalizedText, type McpCatalogCategory, type McpCatalogEntry } from '@codexr/mcp-config/catalog.js';
 import type { AgentsApi, McpServerView } from '../../shared/agents.ts';
 import { joinArgs } from '../../shared/argLine.ts';
 import { getLocale, t, type MessageKey } from '../../shared/i18n/i18n.ts';

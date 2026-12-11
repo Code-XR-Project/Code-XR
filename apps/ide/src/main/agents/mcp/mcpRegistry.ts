@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { parseMcpConfig, type ImportedMcpServer, type McpImportEntry } from '@codexr/mcp-config/importConfig.ts';
+import { parseMcpConfig, type ImportedMcpServer, type McpImportEntry } from '@codexr/mcp-config/importConfig.js';
 import type {
     McpEnvView, McpImportOutcome, McpImportPreview, McpServerInput, McpServerLog, McpServerStatus, McpServerView, McpTestResult, McpToolView, McpTransport as TransportKind,
 } from '../../../shared/agents.ts';

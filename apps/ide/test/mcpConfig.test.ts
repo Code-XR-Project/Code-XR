@@ -5,10 +5,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { argPlaceholders, catalogEntry, MCP_CATALOG, MCP_CATALOG_CATEGORIES, resolveCatalogEntry, searchCatalog } from '@codexr/mcp-config/catalog.ts';
-import { isAcceptableUrl, parseMcpConfig, suggestServerName } from '@codexr/mcp-config/importConfig.ts';
-import { parseJsonc, stripJsonc } from '@codexr/mcp-config/jsonc.ts';
-import { addToVsCodeMcpJson, vsCodeMcpJsonNames, vsCodeSnippet } from '@codexr/mcp-config/vscodeConfig.ts';
+import { argPlaceholders, catalogEntry, MCP_CATALOG, MCP_CATALOG_CATEGORIES, resolveCatalogEntry, searchCatalog } from '@codexr/mcp-config/catalog.js';
+import { isAcceptableUrl, parseMcpConfig, suggestServerName } from '@codexr/mcp-config/importConfig.js';
+import { parseJsonc, stripJsonc } from '@codexr/mcp-config/jsonc.js';
+import { addToVsCodeMcpJson, vsCodeMcpJsonNames, vsCodeSnippet } from '@codexr/mcp-config/vscodeConfig.js';
 
 const PACKAGE_SRC = path.join(import.meta.dirname, '..', '..', '..', 'packages', 'mcp-config', 'src');
 

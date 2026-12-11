@@ -8,7 +8,7 @@ const ALIAS = /^@codexr\/(core|logging)\/(.+)$/;
 /** #311: the shared local-models package, imported as `@codexr/local-models/<module>.ts`. */
 const LOCAL_MODELS_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'local-models', 'src');
 const LOCAL_MODELS_ALIAS = /^@codexr\/local-models\/(.+)$/;
-/** #709: the shared MCP configuration package, imported as `@codexr/mcp-config/<module>.ts`. */
+/** #709: the shared MCP configuration package, imported as `@codexr/mcp-config/<module>.js`: plain JavaScript with ES module syntax in a typeless package, like user-preferences. */
 const MCP_CONFIG_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'mcp-config', 'src');
 const MCP_CONFIG_ALIAS = /^@codexr\/mcp-config\/(.+)$/;
 /** #714: the shared user preferences, plain JavaScript with ES module syntax in a typeless package (said here, so Node does not guess). */
@@ -18,7 +18,11 @@ const USER_PREFERENCES_ALIAS = /^@codexr\/user-preferences\/(.+)$/;
 export async function resolve(specifier, context, nextResolve) {
     const mcp = MCP_CONFIG_ALIAS.exec(specifier);
     if (mcp) {
-        return { url: pathToFileURL(path.join(MCP_CONFIG_SRC, mcp[1])).href, shortCircuit: true, format: 'module-typescript' };
+        return { url: pathToFileURL(path.join(MCP_CONFIG_SRC, mcp[1])).href, shortCircuit: true, format: 'module' };
+    }
+    // Its modules import their siblings as `./<module>.js`; say they are ES modules too.
+    if (specifier.startsWith('.') && context.parentURL?.startsWith(pathToFileURL(MCP_CONFIG_SRC).href)) {
+        return { url: new URL(specifier, context.parentURL).href, shortCircuit: true, format: 'module' };
     }
     const local = LOCAL_MODELS_ALIAS.exec(specifier);
     if (local) {

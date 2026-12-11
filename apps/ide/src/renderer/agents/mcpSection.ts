@@ -1,4 +1,4 @@
-import { catalogEntry } from '@codexr/mcp-config/catalog.ts';
+import { catalogEntry } from '@codexr/mcp-config/catalog.js';
 import type { AgentsApi, McpServerView, McpTestResult } from '../../shared/agents.ts';
 import type { CodeXRApi } from '../../shared/api.ts';
 import { joinArgs } from '../../shared/argLine.ts';
