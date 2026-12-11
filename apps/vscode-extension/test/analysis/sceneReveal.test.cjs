@@ -283,3 +283,58 @@ test('#646 mode "evolution" opens the project evolution; a disabled mode marks t
     assert.deepEqual(refused.selected, ['dependency-graph']);
     assert.deepEqual(fallback.events, ['mouseenter'], 'marked in the chart on show');
 });
+
+test('#635 a reveal with fly: true also flies the desktop camera, routed by mode like voice "fly to"', () => {
+    const flights = [];
+    const flyCameraTo = (bounds, options) => { flights.push({ bounds, label: options.label }); return { flown: true, reason: 'flying' }; };
+    // Classic analysis: the table's focus, framing the element and the cone over it.
+    let listeners = {};
+    const classic = loadScene({ client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    classic.sandbox.CodeXRCommonRuntime = { flyCameraTo };
+    const element = bar(classic.chart, { raw: { relativePath: 'src/a.py' }, box: { min: { x: 1, y: 0, z: 1 }, max: { x: 2, y: 3, z: 2 } } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py', fly: true } });
+    assert.deepEqual(element.events, ['mouseenter'], 'still marked');
+    assert.equal(flights.length, 1);
+    assert.equal(flights[0].label, 'src/a.py');
+    assert.ok(flights[0].bounds.maxY > 3, 'the cone is in the frame');
+    assert.deepEqual({ ...classic.sandbox.CodeXRSceneReveal.lastReveal() }, { path: 'src/a.py', mode: 'single', fly: true, shown: true, flown: true });
+    // Without fly the editor's reveal only marks (VS Code).
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py' } });
+    assert.equal(flights.length, 1);
+    assert.equal(classic.sandbox.CodeXRSceneReveal.lastReveal().flown, false);
+
+    // The forecast city and the evolution movie fly with their own runtimes.
+    const calls = [];
+    listeners = {};
+    const forecast = loadScene({ mode: 'forecast', client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    forecast.sandbox.CodeXRForecastRuntime = {
+        flyToFile: (file) => { calls.push(['flyToFile', file]); return { shown: true, flight: { flown: true } }; },
+        reveal: (file, options) => { calls.push(['reveal', file, options.fly]); return true; },
+    };
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: './src/b.py', fly: true } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/b.py', mode: 'forecast', fly: true } });
+    assert.deepEqual(calls.map((call) => [...call]), [['flyToFile', 'src/b.py'], ['reveal', 'src/b.py', true]]);
+
+    listeners = {};
+    const evolution = loadScene({ mode: 'project-evolution', client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    evolution.sandbox.CodeXRProjectEvolutionRuntime = { flyToFiles: (files, label) => { calls.push(['flyToFiles', [...files], label]); return { files: 1, flown: true }; } };
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/c.py', fly: true } });
+    assert.deepEqual([...calls.at(-1)], ['flyToFiles', ['src/c.py'], 'src/c.py']);
+    assert.equal(evolution.sandbox.CodeXRSceneReveal.lastReveal().flown, true);
+});
+
+test('#635 + #646 mode "dependency-graph" with fly flies to the node once the graph draws it', () => {
+    const listeners = {};
+    const local = loadScene({ client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const flights = [];
+    local.sandbox.CodeXRCommonRuntime = { flyCameraTo: (bounds, options) => { flights.push(options.label); return { flown: true, reason: 'flying' }; } };
+    const state = withModeRuntime(local);
+    const node = graphNode();
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.ts', mode: 'dependency-graph', fly: true } });
+    assert.deepEqual(state.selected, ['dependency-graph']);
+    assert.deepEqual(flights, [], 'no node yet, no flight');
+    local.setGraph({ components: { 'codexr-dependency-graph': { revealFile: (file) => (file === 'src/a.ts' ? node : null) } } });
+    local.timers.filter((timer) => !timer.cleared && timer.delay === 250).at(-1).callback();
+    assert.deepEqual(flights, ['src/a.ts']);
+    assert.deepEqual({ ...local.sandbox.CodeXRSceneReveal.lastReveal() }, { path: 'src/a.ts', mode: 'dependency-graph', fly: true, shown: true, flown: true });
+});
