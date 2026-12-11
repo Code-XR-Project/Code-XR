@@ -170,11 +170,10 @@ test('history: lines of code and touches at the playhead, not the end state (leg
     assert.equal(before.files[CREATED].loc, 0, 'a created file has no lines before it is written');
     const end = api.stateAt(dataset, 999, timeline);
     assert.equal(end.files[EDITED].loc, edited.loc, 'the analysed size at the end');
-    // The sample writes the created file at step 18 and again at step 30, where it is moved away:
-    // its lines grow with its writes and reach the whole delta at the last one.
-    const firstWrite = api.stateAt(dataset, 18, timeline).files[CREATED].loc;
-    assert.ok(firstWrite > 0 && firstWrite <= created.delta.codeLines, 'lines once written');
-    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, created.delta.codeLines);
+    // The sample writes the created file at step 18 (+58) and moves it away at step 30:
+    // it has its whole content once written, and no lines once it is gone.
+    assert.equal(api.stateAt(dataset, 18, timeline).files[CREATED].loc, created.delta.codeLines, 'lines once written');
+    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, 0, 'moved away: nothing left at the old path');
     const midway = api.stateAt(dataset, 10, timeline).files[EDITED];
     assert.ok(midway.touches.reads <= end.files[EDITED].touches.reads && midway.touches.writes < end.files[EDITED].touches.writes, 'fewer actions earlier in the chat');
 });
