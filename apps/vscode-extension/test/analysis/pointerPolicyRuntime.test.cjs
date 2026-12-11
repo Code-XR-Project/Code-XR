@@ -322,7 +322,7 @@ test('using the left controller hands it the pointer, and back again', () => {
     assertSingleActivePointer(pointers, 'right');
 });
 
-test('any deliberate use counts: buttons and a pushed thumbstick', () => {
+test('any press counts: buttons and grips hand over, a thumbstick never does', () => {
     const { sceneEl, pointers, flush, simulateLaserControlsInjection } = createHarness();
     sceneEl.emit('enter-vr');
     ['left', 'right'].forEach((side) => {
@@ -335,14 +335,88 @@ test('any deliberate use counts: buttons and a pushed thumbstick', () => {
     flush();
     assertSingleActivePointer(pointers, 'left');
 
-    pointers.right.emit('thumbstickmoved', { x: 0, y: -1 });
+    pointers.right.emit('gripdown');
     flush();
     assertSingleActivePointer(pointers, 'right');
 
-    // Stick noise must not steal the pointer mid-gesture.
-    pointers.left.emit('thumbstickmoved', { x: 0.05, y: -0.02 });
+    // RIG-1: aframe-extras walks with the LEFT stick and turns with the right
+    // one. A full stick push is locomotion, not pointing, so the laser stays
+    // on the aiming hand while the user walks or turns.
+    pointers.left.emit('thumbstickmoved', { x: 0, y: -1 });
     flush();
     assertSingleActivePointer(pointers, 'right');
+    pointers.left.emit('triggerdown');
+    flush();
+    pointers.right.emit('thumbstickmoved', { x: 1, y: 0 });
+    flush();
+    assertSingleActivePointer(pointers, 'left');
+});
+
+// A-Frame's cursor stores the element under its ray on triggerdown and only
+// clicks on triggerup when the same one is still there; mocks of the parts of
+// the raycaster and cursor components that contract touches.
+function attachRayAndCursor(el, target) {
+    el.components = {
+        raycaster: {
+            get data() { return el.attrs.raycaster; },
+            checks: 0,
+            checkIntersections() {
+                this.checks += 1;
+                if (el.attrs.raycaster && el.attrs.raycaster.enabled) {
+                    el.components.cursor.intersectedEl = target;
+                }
+            },
+        },
+        cursor: { isCursorDown: false, cursorDownEl: null, intersectedEl: null },
+    };
+    // The cursor's own triggerdown listener (registered after the policy's).
+    el.addEventListener('triggerdown', () => {
+        const cursor = el.components.cursor;
+        cursor.isCursorDown = true;
+        cursor.cursorDownEl = cursor.intersectedEl;
+    });
+}
+
+test('a trigger pull on the idle hand promotes it synchronously and arms its cursor', () => {
+    const { sceneEl, pointers, flush, simulateLaserControlsInjection } = createHarness();
+    sceneEl.emit('enter-vr');
+    ['left', 'right'].forEach((side) => {
+        pointers[side].emit('controllerconnected');
+        simulateLaserControlsInjection(pointers[side]);
+    });
+    flush();
+    assertSingleActivePointer(pointers, 'right');
+
+    const target = { id: 'chart' };
+    attachRayAndCursor(pointers.left, target);
+    pointers.left.emit('triggerdown');
+    // No flush: the cursor read its target during this very dispatch.
+    assertSingleActivePointer(pointers, 'left');
+    assert.equal(pointers.left.components.raycaster.checks, 1, 'the promoted ray tested its objects on the press');
+    assert.equal(pointers.left.components.cursor.cursorDownEl, target,
+        'triggerup can only click if the cursor saw the target on triggerdown');
+});
+
+test('a cursor that handled the press first is still armed with the target', () => {
+    const { sceneEl, pointers, flush, simulateLaserControlsInjection } = createHarness();
+    sceneEl.emit('enter-vr');
+    ['left', 'right'].forEach((side) => {
+        pointers[side].emit('controllerconnected');
+        simulateLaserControlsInjection(pointers[side]);
+    });
+    flush();
+
+    // Listener order reversed: the cursor ran before the policy and stored
+    // cursorDownEl = null from the disabled ray.
+    const target = { id: 'chart' };
+    const left = pointers.left;
+    const policyListeners = left.listeners.triggerdown.slice();
+    left.listeners.triggerdown = [];
+    attachRayAndCursor(left, target);
+    left.listeners.triggerdown.push(...policyListeners);
+    left.emit('triggerdown');
+    assertSingleActivePointer(pointers, 'left');
+    assert.equal(left.components.cursor.cursorDownEl, target);
 });
 
 test('the hand you last used keeps the pointer through a laser-controls re-injection', () => {
