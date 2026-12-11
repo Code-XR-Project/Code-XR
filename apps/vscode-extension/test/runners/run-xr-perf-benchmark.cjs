@@ -75,8 +75,32 @@ function instrument() {
             return original.apply(this, arguments);
         };
     }
-    const bench = { counters, recording: false, frames: [] };
+    const bench = { counters, recording: false, frames: [], placerMs: 0, placerTicks: 0 };
     window.__xrPerf = bench;
+    // The shared label placer (#611, #675): every placer a scene creates has
+    // its tick timed, so one frame's placer cost (a whole overlap check, or
+    // one slice of it) is measured on its own. The common runtime assigns
+    // window.CodeXRCommonRuntime once; the setter wraps it as it lands.
+    let commonRuntime;
+    Object.defineProperty(window, 'CodeXRCommonRuntime', {
+        configurable: true,
+        get() { return commonRuntime; },
+        set(api) {
+            commonRuntime = api;
+            const create = api?.createLabelPlacer;
+            if (typeof create !== 'function' || create.__xrPerf) { return; }
+            api.createLabelPlacer = function () {
+                const placer = create.apply(this, arguments);
+                const tick = placer.tick;
+                placer.tick = function () {
+                    const start = performance.now();
+                    try { return tick.apply(this, arguments); } finally { bench.placerMs += performance.now() - start; bench.placerTicks += 1; }
+                };
+                return placer;
+            };
+            api.createLabelPlacer.__xrPerf = true;
+        },
+    });
     (function hook() {
         const scene = document.querySelector('a-scene');
         if (!scene || !scene.renderer || !scene.tick || !window.AFRAME) { setTimeout(hook, 30); return; }
@@ -88,8 +112,10 @@ function instrument() {
         const flush = () => {
             if (frame && bench.recording) {
                 frame.frameMs = frame.tickMs + frame.renderMs + frame.tockMs;
+                frame.placerMs = bench.placerMs;
                 bench.frames.push(frame);
             }
+            bench.placerMs = 0;
             frame = { tickMs: 0, renderMs: 0, tockMs: 0, raycastMs: 0, raycasts: 0, drawCalls: 0, triangles: 0, allocBytes: 0, uploadBytes: 0 };
         };
         const tick = scene.tick.bind(scene);
@@ -173,6 +199,7 @@ function summarize(frames, counts, programsCompiled, seconds) {
     const ticks = frames.map((f) => f.tickMs);
     const frameTimes = frames.map((f) => f.frameMs || 0);
     const raycasts = frames.map((f) => f.raycastMs || 0);
+    const placer = frames.map((f) => f.placerMs || 0);
     return {
         frames: frames.length,
         drawCallsAvg: round(avg('drawCalls'), 1),
@@ -192,6 +219,10 @@ function summarize(frames, counts, programsCompiled, seconds) {
         raycastMsAvg: round(avg('raycastMs'), 3),
         raycastMsP95: round(percentile(raycasts, 0.95), 3),
         raycastsPerFrame: round(avg('raycasts'), 2),
+        placerMsAvg: round(placer.reduce((sum, value) => sum + value, 0) / Math.max(1, placer.length), 3),
+        placerMsP99: round(percentile(placer, 0.99), 2),
+        placerMsMax: round(Math.max(0, ...placer), 2),
+        placerFramesOver2Ms: placer.filter((value) => value > 2).length,
         allocKBPerFrame: round(avg('allocBytes') / 1024, 1),
         allocMBPerSecond: round(frames.reduce((s, f) => s + f.allocBytes, 0) / 1e6 / seconds),
         uploadKBPerFrame: round(avg('uploadBytes') / 1024, 1),
@@ -324,6 +355,10 @@ const METRICS = [
     ['raycastMsAvg', 'Raycast / frame (avg ms)'],
     ['raycastMsP95', 'Raycast / frame (p95 ms)'],
     ['raycastsPerFrame', 'Raycaster checks / frame'],
+    ['placerMsAvg', 'Label placer / frame (avg ms)'],
+    ['placerMsP99', 'Label placer / frame (p99 ms)'],
+    ['placerMsMax', 'Label placer, worst frame (ms)'],
+    ['placerFramesOver2Ms', 'Frames where the placer took > 2 ms'],
     ['allocKBPerFrame', 'JS garbage / frame (KB)'],
     ['allocMBPerSecond', 'JS garbage / second (MB)'],
     ['uploadKBPerFrame', 'GPU buffer upload / frame (KB)'],

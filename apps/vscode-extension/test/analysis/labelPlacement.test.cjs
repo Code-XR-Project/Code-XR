@@ -14,7 +14,9 @@ function placerWith(three, options) {
     const previous = globalThis.THREE;
     globalThis.THREE = three;
     try {
-        return runtime.createLabelPlacer(options);
+        // A clock that never moves: each check ends in the tick that starts it,
+        // whatever the machine's load (the slicing tests pass their own clock).
+        return runtime.createLabelPlacer({ now: () => 0, ...options });
     } finally {
         if (previous) { globalThis.THREE = previous; } else { delete globalThis.THREE; }
     }
