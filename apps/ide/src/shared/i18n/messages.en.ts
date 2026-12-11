@@ -770,6 +770,7 @@ export const en = {
     'chat.agentMode': 'Agent mode',
     'chat.send': 'Send',
     'chat.sendTitle': 'Send (Enter)',
+    'chat.sendTitleCtrl': 'Send (Ctrl+Enter; Enter starts a new line)',
     'chat.stop': 'Stop',
     'chat.stopTitle': 'Stop (Esc twice)',
     'chat.queue': 'Queue message (sent when the agent finishes)',

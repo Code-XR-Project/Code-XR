@@ -138,7 +138,7 @@ describe('Settings view rows (#18)', () => {
 
     it('filters on every word and groups by category', () => {
         const groups = settingRows(snapshot, 'user', 'font size');
-        assert.deepEqual(groups.map((group) => group.category), ['Editor', 'Terminal']);
+        assert.deepEqual(groups.map((group) => group.category), ['Editor', 'Terminal', 'Appearance', 'Chat']);
         assert.equal(matchesFilter(SETTINGS[0] ?? SETTINGS[1]!, 'zzz'), false);
     });
 
