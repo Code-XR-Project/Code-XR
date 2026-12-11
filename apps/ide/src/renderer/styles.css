@@ -360,8 +360,8 @@ body {
 .side-bar-subtitle {
   font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: normal;
+ 
   color: var(--muted);
   margin: 20px 12px 6px;
 }
@@ -404,8 +404,8 @@ body {
   font: inherit;
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  letter-spacing: normal;
+ 
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease-out);
 }
@@ -887,7 +887,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   color: var(--fg);
   font: inherit;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out);
 }
 .codexr-avatar-card:hover { background: var(--hover); border-color: var(--line-strong); }
 .codexr-avatar-card.is-selected {
@@ -1338,8 +1338,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   margin: 8px 12px 4px;
   font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: normal;
+ 
   color: var(--muted);
 }
 .terminal-menu-item {
@@ -1478,7 +1478,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   border-radius: var(--radius-sm);
   background: var(--line);
 }
-.progress-bar { height: 100%; width: 0; background: var(--accent); transition: width 0.2s ease; }
+.progress-bar { height: 100%; width: 0; background: var(--accent); transition: width var(--dur-slow) var(--ease-out); }
 .progress-track.is-indeterminate .progress-bar { position: absolute; width: 30%; animation: progress-slide 1.2s ease-in-out infinite; }
 @keyframes progress-slide { from { left: -30%; } to { left: 100%; } }
 @keyframes notification-spin { to { transform: rotate(360deg); } }
@@ -1572,7 +1572,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .search-form { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 8px; }
 .search-query-block { display: flex; align-items: flex-start; gap: 2px; margin-left: -8px; }
 .search-replace-toggle { flex-shrink: 0; margin-top: 2px; }
-.search-replace-toggle svg { transition: transform 0.1s ease; }
+.search-replace-toggle svg { transition: transform var(--dur-fast) var(--ease-out); }
 .search-replace-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
 .search-fields { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .search-row { display: flex; align-items: center; gap: 2px; min-width: 0; position: relative; }
@@ -1793,7 +1793,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .agents-message { display: grid; gap: 4px; min-width: 0; }
 .agents-message.is-user { padding: 6px 8px; border-radius: var(--radius-md); background: var(--hover); }
 .agents-message-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 24px; }
-.agents-message-author { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.agents-message-author { font-size: var(--fs-xs); font-weight: 600; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--muted); }
 .agents-message.is-assistant .agents-message-author { color: var(--accent); }
 .agents-message-body { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
 .agents-message-body > :first-child { margin-top: 0; }
@@ -1844,7 +1844,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .chat-tool { border-left: 2px solid var(--line); padding-left: 6px; font-size: var(--fs-sm); }
 .chat-tool-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; cursor: pointer; list-style: none; }
 .chat-tool-head::-webkit-details-marker { display: none; }
-.chat-tool-status { flex: none; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.chat-tool-status { flex: none; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--muted); }
 .chat-tool-status.is-done { color: var(--accent); }
 .chat-tool-status.is-error, .chat-tool-status.is-denied { color: var(--crit); }
 .chat-tool-status.is-running { color: var(--warn); }
@@ -1866,7 +1866,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .edit-review { grid-area: editor; z-index: 40; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--editor); border-top: 2px solid var(--warn); }
 .edit-review-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .edit-review-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
-.edit-review-kicker { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--warn); }
+.edit-review-kicker { font-size: var(--fs-xs); font-weight: 600; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--warn); }
 .edit-review-path { font-family: var(--font-mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .edit-review-summary { flex-basis: 100%; }
 .edit-review > .error { margin: 0; padding: 6px 12px; }
@@ -1961,7 +1961,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .welcome-build { margin-top: 8px; color: var(--muted); }
 .welcome-build > summary { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; font-size: var(--fs-sm); cursor: pointer; list-style: none; }
 .welcome-build > summary::-webkit-details-marker { display: none; }
-.welcome-build > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 0.1s; }
+.welcome-build > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease-out); }
 .welcome-build[open] > summary::before { transform: rotate(45deg); }
 .welcome-build > summary:hover { color: var(--fg); }
 .welcome-build > p { margin: 8px 0 0; font-size: var(--fs-sm); }
