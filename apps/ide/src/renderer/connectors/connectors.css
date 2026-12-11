@@ -219,8 +219,6 @@
 .cn-card .af-agent-setup { display: grid; gap: var(--space-2); width: 100%; }
 .cn-card .af-agent-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
 .cn-card .af-agent-actions .af-small-button { min-height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--radius); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.cn-card .af-agent-actions .af-install-button { border-color: transparent; background: var(--button-bg); color: var(--on-accent); }
-.cn-card .af-agent-actions .af-install-button:hover:not(:disabled) { background: var(--button-hover); }
 .cn-card .af-agent-setup:has(.af-agent-actions:empty):has(.af-install[hidden]) { display: none; }
 .cn-card-actions:has(> .af-agent-setup:only-child .af-agent-actions:empty):has(.af-install[hidden]) { display: none; }
 .cn-card .af-install { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--inset); }
@@ -298,3 +296,18 @@
 .cn-mcp-mount .agents-form { max-width: 640px; padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); }
 
 .cn-link-card { max-width: 520px; }
+
+/* ---- Card overflow menu and in-card edit ----------------------------------- */
+.cn-card-actions .cn-more, .cn-card .af-agent-actions .cn-more { margin-left: auto; }
+.cn-more svg { stroke-width: 2.6; }
+.cn-card.is-editing > .cn-card-actions { display: none; }
+.cn-card-form:empty { display: none; }
+.cn-card-form { padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.cn-card-form .agents-form, .cn-card-form .cn-form { max-width: none; margin: 0; padding: 0; border: 0; background: none; }
+/* Remove in the mounted MCP rows (mcpSection.ts): red text, no red frame. */
+.cn-mcp-mount .agents-provider .env-actions button[data-action='remove'] { border-color: transparent; background: none; color: var(--crit); }
+.cn-mcp-mount .agents-provider .env-actions button[data-action='remove']:hover:not(:disabled) { background: var(--crit-soft); }
+
+/* ---- The tab's glyph (customEditor iconPath) -------------------------------- */
+.editor-tab svg.tab-glyph { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.editor-tab[aria-selected='true'] svg.tab-glyph { color: var(--fg); }

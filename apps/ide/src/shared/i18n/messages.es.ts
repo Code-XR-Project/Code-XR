@@ -519,6 +519,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'connectors.error.retry': 'Reintentar',
     'connectors.localForm.add': 'Añadir un modelo local',
     'connectors.localForm.edit': 'Editar {name}',
+    'connectors.moreActions': 'Más acciones de {name}',
     'connectors.manage': 'Gestionar en Conectores',
     'connectors.manageTitle': 'Abre la página Conectores: agentes, proveedores y servidores MCP en un solo sitio',
     'connectors.sectionCount': '{count} en esta sección',

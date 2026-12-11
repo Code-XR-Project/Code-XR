@@ -516,6 +516,7 @@ export const en = {
     'connectors.error.retry': 'Try again',
     'connectors.localForm.add': 'Add a local model',
     'connectors.localForm.edit': 'Edit {name}',
+    'connectors.moreActions': 'More actions for {name}',
     'connectors.manage': 'Manage in Connectors',
     'connectors.manageTitle': 'Open the Connectors page: agents, providers and MCP servers in one place',
     'connectors.sectionCount': '{count} in this section',

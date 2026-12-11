@@ -3,7 +3,7 @@ import { el } from '../dom.ts';
 import { askConfirm } from '../confirmDialog.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { providerCard, type ProviderTest } from '../connectors/connectorsModel.ts';
-import { connectorCardElement } from '../connectors/connectorCard.ts';
+import { connectorCardElement, overflowButton } from '../connectors/connectorCard.ts';
 
 /**
  * The "AI providers" section of the Agents view (story A1): the providers the
@@ -164,7 +164,7 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
                 void refresh();
             });
         });
-        const remove = action('Remove', `Remove ${provider.label} and delete its key`, () => {
+        const removeProvider = (): void => {
             void askConfirm(`Remove ${provider.label} and delete its API key from this computer?`).then((yes) => {
                 if (!yes) {
                     return;
@@ -176,15 +176,28 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
                     return refresh();
                 }, (error: unknown) => callbacks.onStatus(String(error)));
             });
-        }, ' is-danger');
-        const card = connectorCardElement(providerCard(provider, lastTests.get(provider.id)), [test, action('Edit', `Change ${provider.label}'s name, endpoint or key`, () => openForm(provider)), remove]);
+        };
+        // #708: Remove sits in the card's "More actions" menu, away from Test and Edit.
+        const more = overflowButton(provider.label, () => [{ label: 'Remove...', testId: 'cn-menu-remove', run: removeProvider }]);
+        const editSlot = el('div', { className: 'cn-card-form', attrs: { 'data-testid': 'cn-provider-edit' } });
+        const card = connectorCardElement(providerCard(provider, lastTests.get(provider.id)), [test, action('Edit', `Change ${provider.label}'s name, endpoint or key`, () => openForm(provider, editSlot)), more]);
+        card.append(editSlot);
         card.dataset['providerId'] = provider.id;
         return card;
     }
 
-    /** The add/edit form, shown in place above the Add button. */
-    function openForm(existing: ProviderView | null): void {
+    /**
+     * The add/edit form, shown in place above the Add button; #708: an edit
+     * from a card opens inside that card (`host`), its buttons hidden meanwhile.
+     */
+    function openForm(existing: ProviderView | null, host: HTMLElement = formSlot): void {
         addButton.hidden = true;
+        formSlot.replaceChildren();
+        for (const open of list.querySelectorAll<HTMLElement>('.cn-card-form')) {
+            open.replaceChildren();
+        }
+        const card = host === formSlot ? null : host.closest<HTMLElement>('.cn-card');
+        card?.classList.add('is-editing');
         const kindSelect = el('select', { className: 'agents-input', attrs: { id: ids('agents-kind'), 'data-testid': 'agents-kind' } },
             PROVIDER_KINDS.map((kind) => el('option', { text: PROVIDER_DESCRIPTORS[kind].label, attrs: { value: kind } })));
         kindSelect.value = existing?.kind ?? 'anthropic';
@@ -223,10 +236,18 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
         ]);
         const close = (): void => {
             key.value = '';
-            formSlot.replaceChildren();
+            host.replaceChildren();
+            card?.classList.remove('is-editing');
             addButton.hidden = false;
         };
         cancel.addEventListener('click', close);
+        form.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && card) {
+                event.stopPropagation();
+                close();
+                card.querySelector<HTMLElement>('button[data-action="edit"]')?.focus();
+            }
+        });
         form.addEventListener('submit', (event) => {
             event.preventDefault();
             const kind = kindSelect.value as ProviderKind;
@@ -254,7 +275,7 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
                 error.textContent = failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(failure);
             }).finally(() => { save.disabled = false; });
         });
-        formSlot.replaceChildren(form);
+        host.replaceChildren(form);
         (existing ? key : kindSelect).focus();
     }
 

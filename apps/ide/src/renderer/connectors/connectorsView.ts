@@ -9,7 +9,7 @@ import { localModelForm } from '../agentFirst/localModelForm.ts';
 import { createProvidersSection } from '../agents/providersSection.ts';
 import { createMcpSection } from '../agents/mcpSection.ts';
 import { createUsageSection } from '../agents/usageSection.ts';
-import { connectorCardElement } from './connectorCard.ts';
+import { connectorCardElement, withOverflow } from './connectorCard.ts';
 import {
     acpAgents, agentCard, CONNECTOR_FILTERS, CONNECTORS_TAB_ID, filterLabel, matchesFilter, mcpHealth, parseFilter, sortCards, summarize, summaryText,
     type ConnectorFilter, type ConnectorHealth,
@@ -62,13 +62,16 @@ const ICONS = {
     arrow: 'M5 12h14M13 6l6 6-6 6',
 } as const;
 
+/** The tab's glyph: a plug. */
+const PLUG_ICON = 'M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4';
+
 let pageCounter = 0;
 
 export function createConnectorsInput(deps: ConnectorsDeps): CustomEditorInput {
     return {
         id: CONNECTORS_TAB_ID,
         title: t('connectors.title'),
-        iconName: 'connectors',
+        iconPath: PLUG_ICON,
         create(): CustomEditorView {
             return createConnectorsPage(deps);
         },
@@ -323,7 +326,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         const shown = cards.filter((card) => matchesFilter(card.health, filter));
         const nodes = shown.map((card) => {
             const agent = byKey.get(card.key);
-            const actions = agent ? agentActions(agent, setupDeps) : null;
+            const actions = agent ? withOverflow(agentActions(agent, setupDeps), agent.name) : null;
             const node = connectorCardElement(card, actions ? [actions] : []);
             if (agent) {
                 node.dataset['ref'] = agent.ref;
