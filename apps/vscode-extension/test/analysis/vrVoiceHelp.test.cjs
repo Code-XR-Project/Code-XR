@@ -124,3 +124,19 @@ test('"turn on AI interpretation" in VR opens no DOM card and says where to acce
     runAll();
     assert.equal(desktop.aiCards, 1);
 });
+
+test('ar-mode counts as immersive for the AI consent card and the speech-model card too', () => {
+    setScene('ar-mode');
+    const hud = fakeHud();
+    hud.setHeard = () => {};
+    hud.showSpeechConsent = () => { hud.speechCards = (hud.speechCards || 0) + 1; };
+    // An unmatched command with AI consent unset: declined, no DOM card.
+    const result = voice.run('zzqx blorf wibble');
+    assert.equal(hud.aiCards, 0, 'no AI consent card in AR');
+    assert.equal(result.ok, false);
+    // The local model is missing: the VR notice, not the download card.
+    voice.__testing.onModelStatus({ state: 'missing' });
+    assert.equal(hud.speechCards || 0, 0, 'no model download card in AR');
+    assert.equal(hud.notices.at(-1).key, 'vrModel');
+    runAll();
+});
