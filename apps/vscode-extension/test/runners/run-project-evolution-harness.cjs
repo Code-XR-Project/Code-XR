@@ -801,11 +801,14 @@ async function runAnomalyScenario(browser, port) {
   await page.waitForTimeout(800);
   state = await anomalyState();
   assert.ok(state.highlightedFiles.includes(GROWN_FILE), 'jumping back restores the highlight');
+  assert.match(state.status, new RegExp(`^F${ANOMALY_FRAME + 1} `), 'the jump describes the anomaly on the status line');
 
   // #635: a row of the anomaly list jumps to the frame and flies the desktop
   // camera to the responsible buildings (the centroid of their boxes).
   await page.evaluate(() => window.CodeXRProjectEvolutionRuntime.seek(7));
   await waitForApplied(7);
+  // #757: the description belonged to that frame and goes with it.
+  assert.doesNotMatch((await anomalyState()).status, new RegExp(`^F${ANOMALY_FRAME + 1} `), 'no anomaly text under another frame');
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(screenshotRoot, 'anomaly-fly-before.png') });
   const flightsBefore = (await readFlight(page)).flights;
