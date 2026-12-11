@@ -58,7 +58,7 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
         if (step.state === 'done') {
             return [];
         }
-        const open = el('button', { className: 'primary-button af-small-button', text: t('menu.openFolder'), attrs: { type: 'button', 'data-testid': 'af-guide-open-folder' } });
+        const open = el('button', { className: 'ui-button is-primary is-sm', text: t('menu.openFolder'), attrs: { type: 'button', 'data-testid': 'af-guide-open-folder' } });
         open.addEventListener('click', () => deps.openFolder());
         return [el('div', { className: 'af-guide-actions' }, [open])];
     }
@@ -77,13 +77,15 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
                 chosen = agent.ref;
                 render();
             });
-            return el('li', { className: 'af-guide-agent', attrs: { 'data-availability': agent.availability, 'data-ref': agent.ref } }, [
+            // #719: one row per agent; the long explanation (and the manual install command) is the row's tooltip.
+            const detail = agent.detail && agent.availability !== 'available' && agent.availability !== 'ready' ? agent.detail : null;
+            return el('li', { className: 'af-guide-agent', attrs: { 'data-availability': agent.availability, 'data-ref': agent.ref, ...(detail ? { title: detail } : {}) } }, [
                 el('label', { className: 'af-guide-agent-main' }, [
                     radio,
                     el('span', { className: 'af-agent-name', text: agent.name }),
                     el('span', { className: 'af-badge', attrs: { 'data-availability': agent.availability }, text: availabilityLabel(agent) }),
                 ]),
-                ...(agent.detail && agent.availability !== 'available' && agent.availability !== 'ready' ? [el('p', { className: 'muted af-agent-detail', text: agent.detail })] : []),
+                ...(detail ? [el('p', { className: 'sr-only', text: detail })] : []),
                 agentActions(agent, deps.setup),
             ]);
         }))];
@@ -91,7 +93,7 @@ export function createGettingStartedView(deps: GettingStartedDeps): GettingStart
 
     function chatBody(step: OnboardingStep): HTMLElement[] {
         const agent = guideAgent({ agents: deps.agents(), chosen });
-        const start = el('button', { className: 'primary-button af-small-button', text: agent ? t('guide.startChatWith', { name: agent.name }) : t('guide.startChat'), attrs: { type: 'button', 'data-testid': 'af-guide-start' } });
+        const start = el('button', { className: 'ui-button is-primary is-sm', text: agent ? t('guide.startChatWith', { name: agent.name }) : t('guide.startChat'), attrs: { type: 'button', 'data-testid': 'af-guide-start' } });
         start.disabled = !agent || !deps.hasFolder();
         start.title = !deps.hasFolder() ? t('guide.openFolderFirst') : !agent ? t('guide.agentFirst') : '';
         start.addEventListener('click', () => {
