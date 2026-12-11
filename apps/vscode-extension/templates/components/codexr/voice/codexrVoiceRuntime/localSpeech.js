@@ -20,6 +20,8 @@
   var LOCAL_CHUNK_BYTES = LOCAL_SAMPLE_RATE * 2 * 3;
   var LOCAL_RESULT_TIMEOUT_MS = 45000;
   var LOCAL_STATUS_TIMEOUT_MS = 8000;
+  // #697: while the key is held, the new audio goes to the host this often for a live transcript.
+  var LOCAL_PIECE_SECONDS = 0.8;
 
   /**
    * Windowed-sinc low-pass (7.2 kHz) and resampling to 16 kHz (#692: the first
@@ -97,7 +99,12 @@
       return {
         status: function () { return Promise.resolve(hook.status()); },
         download: function (onStatus) { return Promise.resolve(hook.download(onStatus)); },
-        transcribe: function (request) { return Promise.resolve(hook.transcribe(request)); }
+        transcribe: function (request) { return Promise.resolve(hook.transcribe(request)); },
+        partial: function (piece, onText) {
+          if (typeof hook.partial !== 'function') { return null; }
+          Promise.resolve(hook.partial(piece)).then(function (text) { if (typeof text === 'string' && text) { onText(text); } }, function () { /* live text is best effort */ });
+          return null;
+        }
       };
     }
     var client = scope.CodeXRCollaborationRuntime?.getClient?.(scope);
@@ -136,6 +143,19 @@
             if (sent === false) { off(); resolve({ ok: false, reason: 'no-connection' }); return; }
           }
         });
+      },
+      // #697: one piece of the audio being recorded; the first one of a press subscribes to its live
+      // results and returns the unsubscribe function.
+      partial: function (piece, onText) {
+        var off = null;
+        if (piece.seq === 0) {
+          off = client.onMessage('voice-transcribe-partial-result', function (message) {
+            var payload = payloadOf(message);
+            if (payload.requestId === piece.requestId && typeof payload.text === 'string' && payload.text) { onText(payload.text); }
+          });
+        }
+        client.sendMessage('voice-transcribe-partial', piece);
+        return off;
       }
     };
   }
@@ -145,7 +165,7 @@
   }
 
   /** Microphone capture: start() resolves once recording; stop() resolves with { samples, rate } (the raw device rate). */
-  function createAudioCapture(scope, onLimit) {
+  function createAudioCapture(scope, onLimit, onPiece) {
     var stream = null;
     var context = null;
     var source = null;
@@ -153,6 +173,19 @@
     var frames = [];
     var length = 0;
     var limitTimer = null;
+    var sentFrames = 0;
+    var unsentLength = 0;
+
+    /** #697: the audio recorded since the last piece, at 16 kHz, to onPiece. */
+    function flushPiece(rate) {
+      var pending = frames.slice(sentFrames);
+      sentFrames = frames.length;
+      unsentLength = 0;
+      var raw = new Float32Array(pending.reduce(function (sum, frame) { return sum + frame.length; }, 0));
+      var offset = 0;
+      pending.forEach(function (frame) { raw.set(frame, offset); offset += frame.length; });
+      try { onPiece(downsampleTo16k(raw, rate)); } catch (error) { /* live text is best effort */ }
+    }
 
     function release() {
       if (limitTimer) { scope.clearTimeout(limitTimer); limitTimer = null; }
@@ -171,6 +204,8 @@
       start: function () {
         frames = [];
         length = 0;
+        sentFrames = 0;
+        unsentLength = 0;
         return scope.navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (media) {
           stream = media;
           var Context = scope.AudioContext || scope.webkitAudioContext;
@@ -182,6 +217,8 @@
             var input = event.inputBuffer.getChannelData(0);
             frames.push(new Float32Array(input));
             length += input.length;
+            unsentLength += input.length;
+            if (onPiece && unsentLength >= LOCAL_PIECE_SECONDS * context.sampleRate) { flushPiece(context.sampleRate); }
           };
           source.connect(processor);
           processor.connect(context.destination);
@@ -214,8 +251,27 @@
     var stopWanted = false;
     var modelReady = false;
     var lang = 'en';
+    // #697: the live transcript of the press being recorded.
+    var live = null;
+
+    function stopLive() {
+      if (live?.off) { try { live.off(); } catch (error) { /* gone */ } }
+      live = null;
+    }
+
+    /** One piece of the audio being recorded, to the host; its text comes back through handlers.onPartial. */
+    function sendPiece(samples) {
+      var transport = live && state === 'recording' ? getTransport() : null;
+      if (!transport || typeof transport.partial !== 'function' || !samples.length) { return; }
+      var current = live;
+      var off = transport.partial({ requestId: current.requestId, lang: lang, seq: current.seq++, pcm: bytesToBase64(encodePcm16(samples)) }, function (text) {
+        if (live === current && state === 'recording') { handlers.onPartial?.(text); }
+      });
+      if (typeof off === 'function') { current.off = off; }
+    }
 
     function end(delivered) {
+      stopLive();
       state = 'idle';
       handlers.onEnd?.(delivered);
     }
@@ -240,7 +296,8 @@
     }
 
     function record() {
-      capture = createAudioCapture(scope, function () { if (state === 'recording') { finish(); } });
+      live = { requestId: speechRequestId('vp'), seq: 0, off: null };
+      capture = createAudioCapture(scope, function () { if (state === 'recording') { finish(); } }, handlers.onPartial ? sendPiece : null);
       return capture.start().then(function () {
         if (state !== 'starting') { capture.abort(); return; }
         state = 'recording';
@@ -254,6 +311,7 @@
     }
 
     function finish() {
+      stopLive();
       var recorded = capture.stop();
       capture = null;
       var samples = downsampleTo16k(recorded.samples, recorded.rate);
