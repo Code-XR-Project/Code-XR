@@ -111,10 +111,10 @@
       var frames = state.result?.frames || [];
       // Seeking is locked while a chart/mapping change is being applied.
       if (!frames.length || state.applyingMapping) { return; }
-      var localX = resolveLocalX(event, strip);
-      var ratio = Math.min(1, Math.max(0, (localX + (store.width / 2)) / store.width));
+      var index = timelineClickFrame(event, strip, store.width, frames.length);
+      if (index === null) { return; }
       stop();
-      seek(Math.round(ratio * (frames.length - 1)));
+      seek(index);
     });
     barRoot.appendChild(strip);
     store.ticks = [];
@@ -143,12 +143,23 @@
   }
 
   // Pointer x in the strip's own frame, so a click maps to a frame index.
+  // A click with no intersection point (a synthetic click, one routed by
+  // keyboard or voice) has no x at all: null, never 0 — reading it as 0 seeked
+  // the movie to its middle frame.
   function resolveLocalX(event, strip) {
     var point = event?.detail?.intersection?.point;
-    if (!point || !strip.object3D) { return 0; }
-    var local = point.clone ? point.clone() : null;
-    if (!local || !strip.object3D.worldToLocal) { return 0; }
-    return strip.object3D.worldToLocal(local).x;
+    if (!point || typeof point.clone !== 'function' || !strip?.object3D?.worldToLocal) { return null; }
+    var x = strip.object3D.worldToLocal(point.clone()).x;
+    return Number.isFinite(x) ? x : null;
+  }
+
+  // The frame a click on a `width`-wide strip asks for, or null to ignore it.
+  function timelineClickFrame(event, strip, width, count) {
+    if (!count) { return null; }
+    var localX = resolveLocalX(event, strip);
+    if (localX === null) { return null; }
+    var ratio = Math.min(1, Math.max(0, (localX + (width / 2)) / width));
+    return Math.round(ratio * (count - 1));
   }
 
   function renderTimelineBar(store) {

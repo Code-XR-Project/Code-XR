@@ -579,6 +579,36 @@ async function runScenario(browser) {
         'real VR: left line stays off after IWER re-announces the controller');
     assert.equal(state.pointers.right.showLine, true, 'real VR: the active line stays on');
 
+    // --- Walking does not move the laser (RIG-1). aframe-extras hard-wires
+    // the LEFT stick to walking and the right one to turning, so a stick push
+    // is locomotion, never pointing: it must not hand the laser to the hand
+    // that walks. ---
+    await run('CodeXRImmersiveHarness.stick("left", 0, -1)');
+    await settle();
+    assert.equal(await active(), 'right', 'real VR: walking with the left stick keeps the laser on the right hand');
+    await run('CodeXRImmersiveHarness.stick("left", 0, 0)');
+
+    // --- The first trigger pull on the idle hand clicks (RIG-1). Through the
+    // REAL cursor: triggerdown, a frame later triggerup. A-Frame's cursor only
+    // clicks when the element under the ray at triggerdown is the one under
+    // it at triggerup, so the idle hand's raycaster has to be live (and have
+    // tested its objects) by the time the cursor reads it on triggerdown. ---
+    await run('CodeXRImmersiveHarness.aimAt("left", "chartStandIn")');
+    const pullBefore = (await snap()).clicks.chartStandIn;
+    await run('CodeXRImmersiveHarness.triggerDown("left")');
+    await page.waitForTimeout(60);
+    await run('CodeXRImmersiveHarness.triggerUp("left")');
+    await settle();
+    state = await snap();
+    assert.equal(await active(), 'left', 'real VR: the pull on the idle hand promotes it');
+    assert.equal(state.clicks.chartStandIn, pullBefore + 1,
+        'real VR: the first trigger pull on the idle hand must click exactly once '
+        + `(clicks ${pullBefore} -> ${state.clicks.chartStandIn})`);
+    await run('CodeXRImmersiveHarness.resetAim("left")');
+    await run('CodeXRImmersiveHarness.trigger("right")');
+    await settle();
+    assert.equal(await active(), 'right', 'real VR: right takes the pointer back');
+
     // --- Ghost line: demote a laser WHILE it is intersecting something. ---
     // A-Frame's raycaster queues its line redraw with setTimeout on every
     // intersecting tick and redraws without re-checking showLine, so the
