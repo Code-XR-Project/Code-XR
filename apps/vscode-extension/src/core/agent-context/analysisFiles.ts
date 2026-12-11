@@ -133,7 +133,7 @@ export interface EvolutionFrame {
     readonly label?: string;
     readonly date?: string;
     readonly url?: string;
-    readonly source?: { readonly commitSha?: string; readonly description?: string };
+    readonly source?: { readonly commitSha?: string; readonly description?: string; readonly timestamp?: number };
 }
 
 export interface EvolutionMovie {

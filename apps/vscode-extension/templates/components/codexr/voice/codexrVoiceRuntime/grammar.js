@@ -144,6 +144,16 @@
     rule('help', 'en', '^(?:help|help me|what can i say|what can you do|what do you understand|(?:show |list )?(?:the )?(?:voice )?commands|how does this work)$', function () { return { open: true }; }),
     rule('help', 'es', '^(?:ayuda|ayudame|que puedo decir|que puedes hacer|que entiendes|(?:muestra |lista )?(?:los )?comandos(?: de voz)?|como funciona)$', function () { return { open: true }; }),
 
+    // Briefing tour (#646): before playback, so "stop the tour" is not a pause.
+    rule('tour', 'en', '^(?:(?:start|begin|run|play|open|launch|give me|show me|take me (?:on|through)|walk me through) (?:the |a |my |today s )?(?:(?:morning |project )?briefing(?: tour)?|tour)|brief me|briefing tour)$', function () { return { action: 'start' }; }),
+    rule('tour', 'es', '^(?:(?:empieza|empezar|comienza|comenzar|inicia|iniciar|arranca|arrancar|abre|dame|muestrame|haz) (?:el |un |mi )?(?:informe|recorrido|briefing|resumen)(?: del (?:dia|proyecto|informe))?|informe del dia|recorrido del informe)$', function () { return { action: 'start' }; }),
+    rule('tour', 'en', '^(?:stop|end|exit|quit|cancel|close|leave|finish) (?:the )?(?:briefing(?: tour)?|tour)$', function () { return { action: 'stop' }; }),
+    rule('tour', 'es', '^(?:para|parar|deten|detener|detente|termina|terminar|acaba|acabar|cancela|cancelar|cierra|cerrar|sal del|salir del) (?:el )?(?:informe|recorrido|briefing)$', function () { return { action: 'stop' }; }),
+    rule('tour', 'en', '^(?:next (?:stop|item|point)|skip (?:this )?(?:stop|item))$', function () { return { action: 'next' }; }),
+    rule('tour', 'es', '^(?:siguiente (?:parada|punto|elemento)|(?:la )?proxima parada|salta esta parada)$', function () { return { action: 'next' }; }),
+    rule('tour', 'en', '^previous (?:stop|item|point)$', function () { return { action: 'previous' }; }),
+    rule('tour', 'es', '^(?:parada|punto|elemento) anterior$', function () { return { action: 'previous' }; }),
+
     // Jump to start / end.
     rule('seek', 'en', '^(?:(?:jump|go|skip|go back|move|return|rewind) )?(?:to )?(?:the )?(?:very )?(?:start|beginning|first frame|first step)$|^(?:rewind|restart|start over|from the (?:start|beginning))$', function () { return { to: 'start' }; }),
     rule('seek', 'es', '^(?:(?:ve|ir|salta|saltar|vuelve|volver|rebobina|regresa) )?(?:al |a la |hasta el |hasta la )?(?:principio|inicio|comienzo|primer fotograma|primer paso)$|^(?:rebobina|rebobinar|desde el principio|empieza de nuevo|otra vez)$', function () { return { to: 'start' }; }),
@@ -267,11 +277,13 @@
     ['play', 'en'], ['pause', 'en'], ['faster', 'en'], ['slower', 'en'], ['real time', 'en'], ['jump to start', 'en'],
     ['jump to end', 'en'], ['next frame', 'en'], ['previous frame', 'en'], ['reset view', 'en'], ['hide labels', 'en'],
     ['show labels', 'en'], ['what can i say', 'en'], ['help', 'en'], ['show heat map', 'en'], ['hide trail', 'en'],
+    ['start the briefing', 'en'], ['stop the tour', 'en'], ['next stop', 'en'],
     ['muestra el grafo de dependencias', 'es'], ['grafo de dependencias', 'es'], ['analisis clasico', 'es'],
     ['comparacion historica', 'es'], ['evolucion del proyecto', 'es'], ['flujo de agentes', 'es'], ['pronostico', 'es'], ['reproduce', 'es'],
     ['pausa', 'es'], ['mas rapido', 'es'], ['mas lento', 'es'], ['tiempo real', 'es'], ['al principio', 'es'], ['al final', 'es'],
     ['siguiente', 'es'], ['anterior', 'es'], ['restablece la vista', 'es'], ['oculta las etiquetas', 'es'],
-    ['muestra las etiquetas', 'es'], ['que puedo decir', 'es'], ['ayuda', 'es']
+    ['muestra las etiquetas', 'es'], ['que puedo decir', 'es'], ['ayuda', 'es'],
+    ['empieza el informe', 'es'], ['termina el recorrido', 'es'], ['siguiente parada', 'es']
   ];
   var VOCABULARY = (function () {
     var words = {};
@@ -374,6 +386,7 @@
     { title: { en: 'Switch analysis', es: 'Cambiar de análisis' }, en: ['show dependency graph', 'classic analysis', 'historical comparison', 'project evolution', 'agent flow', 'code forecast'], es: ['muestra el grafo de dependencias', 'análisis clásico', 'comparación histórica', 'evolución del proyecto', 'flujo de agentes', 'pronóstico'] },
     { title: { en: 'Playback', es: 'Reproducción' }, en: ['play', 'pause', 'faster', 'slower', 'speed two', 'real time', 'jump to start', 'jump to end', 'next'], es: ['reproduce', 'pausa', 'más rápido', 'más lento', 'velocidad dos', 'tiempo real', 'al principio', 'al final', 'siguiente'] },
     { title: { en: 'Find things', es: 'Encontrar' }, en: ['focus on parser', 'fly to analysis mode runtime', 'find the src folder'], es: ['enfoca parser', 'vuela a analysis mode runtime', 'busca la carpeta src'] },
+    { title: { en: 'Briefing tour', es: 'Recorrido del informe' }, en: ['start the briefing', 'next', 'pause', 'stop tour'], es: ['empieza el informe', 'siguiente', 'pausa', 'termina el recorrido'] },
     { title: { en: 'View', es: 'Vista' }, en: ['reset view', 'hide labels', 'show heat map', 'hide trail'], es: ['restablece la vista', 'oculta las etiquetas', 'muestra el mapa de calor', 'quita la estela'] },
     { title: { en: 'Help', es: 'Ayuda' }, en: ['what can I say', 'close help'], es: ['qué puedo decir', 'cierra la ayuda'] }
   ];

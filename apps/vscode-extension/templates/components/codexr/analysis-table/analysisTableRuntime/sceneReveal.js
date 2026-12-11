@@ -203,6 +203,12 @@
   function onRevealMessage(message) {
     cancelRevealPoll();
     var payload = message?.payload || {};
+    // #646: the Project Briefing's "Tour in XR" starts the Briefing tour (it opens the forecast itself).
+    if (payload.mode === 'forecast' && payload.tour === true && root.CodeXRForecastRuntime?.startTour) {
+      var started = root.CodeXRForecastRuntime.startTour();
+      revealState.last = { path: normalizeRevealPath(payload.path), mode: 'forecast', fly: false, shown: !!started?.started, flown: null, tour: true };
+      return;
+    }
     var fly = payload.fly === true;
     var relativePath = normalizeRevealPath(payload.path);
     // #637: the editor's risk lens asks for the Code Forecast, focused on the file.

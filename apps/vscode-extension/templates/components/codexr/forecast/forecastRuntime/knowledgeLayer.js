@@ -281,7 +281,10 @@
     if (v.ghosts) { v.ghosts.visible = knowledge; }
     setNodeVisible(v.weatherLegend, !knowledge);
     setNodeVisible(v.knowledgeLegend, knowledge);
-    setNodeVisible(v.banner, knowledge && !!v.dataset.knowledge);
+    // During a Briefing tour the banner stands down: the tour frames each stop
+    // with its own caption card, which the banner would sit behind, and the
+    // truck factor is one of the tour's stops anyway (#646 x #651).
+    setNodeVisible(v.banner, knowledge && !!v.dataset.knowledge && !state.touring);
     // The banner appearing or going changes where the card may sit (#651).
     v.placer?.refresh();
     paintCity(v);

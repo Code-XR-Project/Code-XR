@@ -71,6 +71,12 @@
     layer: 'weather',
     showNames: false,
     focusAuthor: null,
+    // The Briefing tour (#646): the briefing the server attached, and a tour asked for before the city was up.
+    briefing: null,
+    briefingKey: '',
+    briefingGeneration: 0,
+    tourPending: false,
+    touring: false,
     motion: true,
     status: '',
     statusError: false,

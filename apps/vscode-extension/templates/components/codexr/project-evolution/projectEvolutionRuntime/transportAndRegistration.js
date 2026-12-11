@@ -331,6 +331,11 @@
     previousFrame: previousFrame,
     setSpeed: setSpeed,
     __testing: {
+      // Health strip (#654).
+      healthHudModel: healthHudModel,
+      healthOfDataset: healthOfDataset,
+      frameTimeMs: frameTimeMs,
+      getHealth: function () { return state.health || null; },
       isHierarchicalBoatsChart: isHierarchicalBoatsChart,
       frameUrlWithCache: frameUrlWithCache,
       bridgeUrl: bridgeUrl,

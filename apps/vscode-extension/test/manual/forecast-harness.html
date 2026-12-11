@@ -56,6 +56,11 @@
       <button onclick="CodeXRForecastHarness.camera('storm')">storm</button>
       <button onclick="CodeXRForecastHarness.camera('panel')">panel</button>
     </div>
+    <div class="row">
+      <button onclick="CodeXRForecastRuntime.startTour()">briefing tour</button>
+      <button onclick="CodeXRForecastRuntime.nextStop()">next stop</button>
+      <button onclick="CodeXRForecastRuntime.stopTour()">stop tour</button>
+    </div>
     <div id="status" data-testid="forecast-harness-status">booting...</div>
   </div>
 
@@ -83,6 +88,8 @@
       // ?dataset=<file>.json (under forecast/) and ?fail=<message> change what the server answers.
       var SAMPLE_FILE = (/[?&]dataset=([\w.-]+\.json)/.exec(win.location.search) || [])[1] || 'sample-dataset.json';
       var FAIL = (/[?&]fail=([^&]+)/.exec(win.location.search) || [])[1] || null;
+      // ?briefing=<file>.json (under forecast/), or none: the Project briefing the server attaches (#646).
+      var BRIEFING = (/[?&]briefing=([\w.-]+)/.exec(win.location.search) || [])[1] || 'sample-briefing.json';
       var listeners = {};
       var entityRuntimes = {};
       var sent = [];
@@ -107,7 +114,14 @@
                 return;
               }
               revision += 1;
-              publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE });
+              publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: null });
+              // The server builds the briefing after the forecast and publishes the entity again.
+              if (BRIEFING !== 'none') {
+                var briefed = revision;
+                setTimeout(function () {
+                  if (briefed === revision) { publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: 'forecast/' + BRIEFING }); }
+                }, 60);
+              }
             }, 120);
           }, 30);
           return true;

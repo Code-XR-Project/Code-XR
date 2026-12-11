@@ -9,12 +9,14 @@
  * screenshots.
  *
  *   npm run compile-tests
- *   node test/runners/run-briefing-harness.cjs [--analysis <dir>] [--out <dir>] [--limit 8]
+ *   node test/runners/run-briefing-harness.cjs [--analysis <dir>] [--out <dir>] [--limit 8] [--locale es]
  *
  * Without --analysis it reads the agent-context fixture. A real analysis of
  * this repository: test/manual/agent-context/buildDemoAnalysis.cjs plus
  * test/manual/buildEvolutionAnomalyShowcase.cjs into one folder.
- * Screenshots go to --out (default output/briefing-harness).
+ * Screenshots go to --out (default output/briefing-harness). --locale es
+ * renders the Spanish page (what VS Code in Spanish shows, N29) and checks
+ * its language, its buttons and that file paths stay untranslated.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -89,7 +91,9 @@ async function main() {
     const prefix = argument('prefix', '');
     fs.mkdirSync(out, { recursive: true });
 
-    const briefing = buildProjectBriefing(await readRiskSources(analysis), { limit });
+    const locale = argument('locale', 'en');
+    const briefing = buildProjectBriefing(await readRiskSources(analysis), { limit, locale });
+    assert.equal(briefing.locale, locale === 'es' ? 'es' : 'en');
     const named = briefing.projectName && briefing.projectName !== 'src' ? briefing : { ...briefing, projectName: argument('name', briefing.projectName) };
     const html = briefingPageHtml(named, { nonce: 'harness', builtAt: new Date().toISOString().slice(0, 16).replace('T', ' ') });
     console.log(`[briefing] ${briefing.headline.title}; ${briefing.items.length} of ${briefing.candidates} items`);
@@ -99,6 +103,13 @@ async function main() {
         for (const theme of ['light', 'dark']) {
             const { context, page, errors } = await render(browser, html, theme, { width: 1100, height: 900 });
             assert.equal(await page.locator('li.card').count(), briefing.items.length);
+            assert.equal(await page.evaluate(() => document.documentElement.lang), briefing.locale);
+            if (briefing.locale === 'es') {
+                const toolbar = await page.locator('.toolbar').innerText();
+                for (const label of ['Actualizar', 'Copiar para un agente']) { assert.ok(toolbar.includes(label), `the Spanish toolbar has "${label}"`); }
+                const firstFile = briefing.items.find((item) => item.path);
+                if (firstFile) { assert.ok((await page.locator('body').innerText()).includes(firstFile.path), 'file paths are not translated'); }
+            }
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
             assert.equal(overflow, false, 'no horizontal overflow');
             const background = await page.evaluate(() => window.getComputedStyle(document.body).backgroundColor);
