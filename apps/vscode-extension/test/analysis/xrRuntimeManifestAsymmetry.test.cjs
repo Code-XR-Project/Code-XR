@@ -59,6 +59,7 @@ const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'codexrGitRefPickerRuntime.js',
     'codexrImmersiveRigRuntime.js',
     'codexrLogoRuntime.js',
+    'codexrTextFontRuntime.js',
     'codexrMultiScreenManagerRuntime.js',
     'codexrPointerPolicyRuntime.js',
     'codexrRoomRuntime.js',

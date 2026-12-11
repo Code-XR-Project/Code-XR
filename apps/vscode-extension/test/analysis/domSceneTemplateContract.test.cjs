@@ -40,6 +40,8 @@ const COMMON_RUNTIME_FOLDER = 'templates/components/common';
 // scene knows the runtime by - the global it publishes or the A-Frame component
 // the template attaches - and is the canary proving a haystack is that runtime.
 const DOM_SCENE_RUNTIMES = [
+    // #664: first, so every text of the scene (avatar name tags included) gets the font.
+    { script: 'codexrTextFontRuntime.js', identity: /\bCodeXRTextFont\b/ },
     { script: 'codexrAvatarRuntime.js', identity: /\bCodeXRAvatarRuntime\b/ },
     { script: 'codexrCollaborationRuntime.js', identity: /\bCodeXRCollaborationRuntime\b/ },
     { script: 'virtualScreenRuntime.js', identity: /\bCodeXRVirtualScreenRuntime\b/ },

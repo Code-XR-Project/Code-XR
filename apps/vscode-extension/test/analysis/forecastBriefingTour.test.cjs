@@ -307,7 +307,7 @@ test('N29 Spanish caption cards: the frame, the chips and the rows in Spanish, f
     assert.ok(t.narrationText(stops[0], 0, stops.length, es, 'es').startsWith('Parada 1 de 9. 5 cosas necesitan atención hoy.'));
 });
 
-test('N29 the 3D card folds what the ASCII scene font cannot draw; the HUD keeps it', () => {
+test('N29/#664 the 3D card goes through sceneText (here without the text font: the ASCII fallback)', () => {
     assert.equal(t.sceneText('¿Qué pasó? ¡Atención, Adrián! «ñandú» – …'), 'Que paso? Atencion, Adrian! "nandu" - ...');
     assert.equal(t.sceneText('Plain ASCII stays (z=6.4) -> ok'), 'Plain ASCII stays (z=6.4) -> ok');
     assert.equal(t.sceneText(null), '');

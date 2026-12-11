@@ -95,17 +95,6 @@
     return briefing && TOUR_TEXT[briefing.locale] ? briefing.locale : pageLanguage();
   }
 
-  /**
-   * The scene's msdf font is ASCII only ("Adrián" would print "Adrin",
-   * knowledgeLayer.js): the 3D card folds accents and drops the Spanish
-   * opening marks. The HUD is HTML and keeps them.
-   */
-  function sceneText(value) {
-    var text = String(value == null ? '' : value);
-    if (text.normalize) { text = text.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-    return text.replace(/[¿¡]/g, '').replace(/[«»“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...');
-  }
-
   var tour = {
     active: false,
     paused: false,
