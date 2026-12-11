@@ -146,6 +146,11 @@
     revealState.registered = true;
     client.onMessage(REVEAL_MESSAGE, function (message) {
       // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
+      // #646: the Project Briefing's "Tour in XR" starts the Briefing tour (it opens the forecast itself).
+      if (message?.payload?.mode === 'forecast' && message.payload.tour === true && root.CodeXRForecastRuntime?.startTour) {
+        root.CodeXRForecastRuntime.startTour();
+        return;
+      }
       if (message?.payload?.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {
         root.CodeXRForecastRuntime.reveal(normalizeRevealPath(message.payload.path));
         return;

@@ -234,6 +234,7 @@ test('#646 the panel page: nonce CSP, no inline styles, escaped text, one card p
     assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u, 'no emoji (uiPolicy)');
     assert.ok(isBriefingAction({ type: 'briefing-action', action: 'open', itemId: 'file:core/cart.ts' }, briefing));
     assert.ok(isBriefingAction({ type: 'briefing-action', action: 'refresh' }, briefing));
+    assert.ok(isBriefingAction({ type: 'briefing-action', action: 'tour' }, briefing), '#646: Tour in XR is about the whole briefing');
     assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'open', itemId: 'file:not-there.ts' }, briefing));
     assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'rm -rf' }, briefing));
     assert.ok(!isBriefingAction({ type: 'briefing-action', action: 'open' }, briefing), 'open needs an item');
@@ -309,6 +310,12 @@ test('#646 the VS Code command picks the live analysis, shows the shared page an
         await panels[0].send({ type: 'briefing-action', action: 'xr', itemId: 'file:core/cart.ts' });
         const reveal = fake.executedCommands.find((call) => call.id === 'codeXR.analysis.revealInScene');
         assert.deepEqual(reveal.args[1], { mode: 'forecast' });
+        // #646: Tour in XR goes through the same reveal command, anchored on the first item with a file.
+        assert.match(panels[0].webview.html, /data-action="tour"/);
+        await panels[0].send({ type: 'briefing-action', action: 'tour' });
+        const tour = fake.executedCommands.filter((call) => call.id === 'codeXR.analysis.revealInScene').at(-1);
+        assert.deepEqual(tour.args[1], { mode: 'forecast', tour: true });
+        assert.equal(tour.args[0].fsPath, path.join(root, 'core', 'cart.ts'));
         await panels[0].send({ type: 'briefing-action', action: 'agent', itemId: 'file:core/cart.ts' });
         assert.match(drafts[0].text, /core\/cart\.ts/);
         assert.equal(drafts[0].what, 'briefing item #1');

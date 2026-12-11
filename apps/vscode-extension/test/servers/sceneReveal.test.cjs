@@ -42,6 +42,9 @@ test('#178 every running scene that holds the file is asked, the others are not'
 test('#637 the risk lens asks for the forecast mode; menu arguments carry no options', () => {
     const { revealOptionsOf } = require('../../out/core/server/analysis/sceneReveal.js');
     assert.deepEqual(revealOptionsOf({ mode: 'forecast' }), { mode: 'forecast' });
+    assert.deepEqual(revealOptionsOf({ mode: 'forecast', tour: true }), { mode: 'forecast', tour: true }, '#646: Tour in XR');
+    assert.deepEqual(revealOptionsOf({ tour: true }), {}, 'a tour needs the forecast');
+    assert.deepEqual(revealOptionsOf({ mode: 'forecast', tour: 'yes' }), { mode: 'forecast' });
     assert.deepEqual(revealOptionsOf({ groupId: 0 }), {}, 'the editor tab menu passes a group id');
     assert.deepEqual(revealOptionsOf([{ fsPath: '/a' }]), {}, 'the explorer passes the selected URIs');
     assert.deepEqual(revealOptionsOf({ mode: 'other' }), {});

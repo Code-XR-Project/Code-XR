@@ -501,6 +501,8 @@
     pauseTour: pauseTour,
     resumeTour: resumeTour,
     getTourState: getTourState,
+    /** Reads each stop aloud with a local voice (persisted; ignored without one); returns whether it is on. */
+    setNarration: setNarration,
     __testing: {
       MODE: MODE,
       CITY: CITY,
@@ -532,6 +534,8 @@
       wrapText: wrapText,
       shortenPaths: shortenPaths,
       cityIndexOf: cityIndexOf,
+      pickNarrationVoice: pickNarrationVoice,
+      narrationText: narrationText,
       TOUR: TOUR,
       shortPath: shortPath,
       seededRandom: seededRandom,

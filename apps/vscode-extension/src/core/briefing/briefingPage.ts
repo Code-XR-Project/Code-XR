@@ -17,7 +17,7 @@ import { SOURCE_LABELS, XR_MODE_LABELS } from './briefingShared';
  * webview, else to `window.parent` (the IDE's iframe host).
  */
 
-export type BriefingActionKind = 'open' | 'xr' | 'agent' | 'refresh' | 'copy';
+export type BriefingActionKind = 'open' | 'xr' | 'agent' | 'refresh' | 'copy' | 'tour';
 
 export interface BriefingAction {
     readonly type: 'briefing-action';
@@ -26,7 +26,7 @@ export interface BriefingAction {
     readonly itemId?: string;
 }
 
-const ACTIONS: readonly BriefingActionKind[] = ['open', 'xr', 'agent', 'refresh', 'copy'];
+const ACTIONS: readonly BriefingActionKind[] = ['open', 'xr', 'agent', 'refresh', 'copy', 'tour'];
 
 /** Whether a message from the page is a well-formed action (about an item of `briefing`, when it names one). */
 export function isBriefingAction(value: unknown, briefing?: ProjectBriefing): value is BriefingAction {
@@ -39,7 +39,7 @@ export function isBriefingAction(value: unknown, briefing?: ProjectBriefing): va
     }
     const itemId = record['itemId'];
     if (itemId === undefined) {
-        return record['action'] === 'refresh' || record['action'] === 'copy' || record['action'] === 'agent';
+        return record['action'] === 'refresh' || record['action'] === 'copy' || record['action'] === 'agent' || record['action'] === 'tour';
     }
     return typeof itemId === 'string' && (!briefing || briefing.items.some((item) => item.id === itemId));
 }
@@ -57,6 +57,7 @@ const ICONS: Readonly<Record<string, string>> = {
     metrics: '<path d="M5 20V11M12 20V5M19 20v-6"/>',
     open: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
     xr: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+    tour: '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>',
     agent: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
@@ -251,7 +252,7 @@ ${barRules(briefing.items)}
 <div class="headline"><div><h1>${escapeHtml(headline.title)}</h1></div><span class="health health-${headline.health}">${HEALTH_WORDS[headline.health]}</span></div>
 <p class="summary">${escapeHtml(headline.summary)}</p>
 <ul class="tiles">${briefing.analyses.map(analysisTile).join('')}</ul>
-<div class="toolbar"><h3>What to look at today</h3><div class="group">${button('refresh', 'Refresh')}${button('copy', 'Copy for an agent', undefined, 'The same text get_project_briefing returns')}${button('agent', 'Ask agent about the briefing')}</div></div>
+<div class="toolbar"><h3>What to look at today</h3><div class="group">${briefing.items.some((item) => item.path) ? button('tour', 'Tour in XR', undefined, 'Opens the XR scene in the Code forecast and walks the camera through these items') : ''}${button('refresh', 'Refresh')}${button('copy', 'Copy for an agent', undefined, 'The same text get_project_briefing returns')}${button('agent', 'Ask agent about the briefing')}</div></div>
 ${cards}
 ${briefing.missing.length > 0 ? `<p class="missing">Not available yet: ${escapeHtml(briefing.missing.join('; '))}.</p>` : ''}
 <p class="foot">${briefing.items.length} of ${briefing.candidates} items above the bar. A file several analyses point at is one card with every reason; agents get the same list from <code>get_project_briefing</code>.${options.builtAt ? ` Built ${escapeHtml(options.builtAt)}.` : ''}</p>

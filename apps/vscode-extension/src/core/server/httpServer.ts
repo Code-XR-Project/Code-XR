@@ -362,7 +362,7 @@ export class HttpServer {
         }
         this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
             type: REVEAL_IN_SCENE_MESSAGE,
-            payload: { path: scenePath, ...(options.mode ? { mode: options.mode } : {}) },
+            payload: { path: scenePath, ...(options.mode ? { mode: options.mode } : {}), ...(options.mode && options.tour ? { tour: true } : {}) },
         });
         return true;
     }

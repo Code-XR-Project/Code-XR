@@ -20,13 +20,20 @@ export const REVEAL_IN_SCENE_MESSAGE = 'reveal-in-scene';
  */
 export interface RevealInSceneOptions {
     readonly mode?: 'forecast';
+    /**
+     * #646: with `mode: 'forecast'`, start the Briefing tour instead of
+     * focusing the file (the Project Briefing's "Tour in XR"; the file only
+     * picks which running scenes are asked).
+     */
+    readonly tour?: true;
 }
 
 /** The options a command argument carries, or none: menus pass other things (a group id, a list of URIs). */
 export function revealOptionsOf(value: unknown): RevealInSceneOptions {
-    return value && typeof value === 'object' && !Array.isArray(value) && (value as Record<string, unknown>)['mode'] === 'forecast'
-        ? { mode: 'forecast' }
-        : {};
+    if (!value || typeof value !== 'object' || Array.isArray(value) || (value as Record<string, unknown>)['mode'] !== 'forecast') {
+        return {};
+    }
+    return (value as Record<string, unknown>)['tour'] === true ? { mode: 'forecast', tour: true } : { mode: 'forecast' };
 }
 
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */

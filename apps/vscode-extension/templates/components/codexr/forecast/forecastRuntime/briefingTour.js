@@ -8,7 +8,8 @@
   // docs/xr/fly-to.md): desktop only, a cut under reduced motion, and any
   // input of the viewer's own ends the tour and leaves them the camera.
 
-  var TOUR = { dwellMs: 6000, maxItems: 8, cardScale: 0.75, wideCardScale: 1.25, progressEveryMs: 60 };
+  var TOUR = { dwellMs: 6000, maxItems: 8, cardScale: 0.75, wideCardScale: 1.25, progressEveryMs: 60, fadeMs: 380, cloudClearance: 0.07, narrationMaxMs: 20000 };
+  var NARRATE_KEY = 'codexr:tour-narrate';
   var TOUR_CARD = { width: 2.4, pad: 0.1, lineStep: 0.078, rowGap: 0.04, maxLines: 10, maxLabels: 5, maxChips: 5, valueChars: 60, titleChars: 30, subtitleChars: 60 };
   var TOUR_FRAMING = {
     building: { elevation: 0.62, margin: 1.45, minDistance: 1.8 },
@@ -36,6 +37,13 @@
     lastProgress: 0,
     flightId: 0,
     flights: 0,
+    fade: 1,
+    speaking: false,
+    speakingSince: 0,
+    utterance: null,
+    spoken: 0,
+    narrate: null,
+    voices: null,
     endReason: '',
     pose: null,
     hud: null,
@@ -412,12 +420,16 @@
       z = CITY.z + sz / stop.indices.length;
       roof += 0.42;
     }
+    // Above every cloud: a puff between the camera (higher up, looking down) and the card would
+    // otherwise cover its footer. The stem grows to match.
+    roof = Math.max(roof, cloudTop(v) + TOUR.cloudClearance);
     var half = (TOUR_CARD.width * scale) / 2;
     x = Math.max(-CITY.width / 2 + half, Math.min(CITY.width / 2 - half, x));
     var y = roof + (card.height * scale) / 2;
     card.el.setAttribute('position', x + ' ' + y + ' ' + z);
     var single = stop.indices.length === 1 ? buildingTop(v, stop.indices[0]) : null;
-    setNodeVisible(card.stem, !!single);
+    card.stemWanted = !!single;
+    setNodeVisible(card.stem, false);
     if (single) {
       var length = Math.max(0.01, roof - single.y);
       card.stem.setAttribute('position', single.x + ' ' + single.y + ' ' + (CITY.z + single.z));
@@ -434,6 +446,44 @@
     var halfH = (card.height * scale) / 2;
     // Its yaw turns to the camera: wide enough on both x and z for any heading.
     return { minX: center.x - half, minY: center.y - halfH, minZ: center.z - half * 0.6, maxX: center.x + half, maxY: center.y + halfH, maxZ: center.z + half * 0.6 };
+  }
+
+  /** The highest cloud top of the city (root coordinates; the city group only shifts z), with the bob. */
+  function cloudTop(v) {
+    if (v.cloudTopY === undefined) {
+      var top = 0;
+      (v.weather?.puffs || []).forEach(function (puff) {
+        top = Math.max(top, puff.cell.y + puff.dy + puff.scale * 0.62 + 0.01);
+      });
+      v.cloudTopY = top;
+    }
+    return v.cloudTopY;
+  }
+
+  /**
+   * The card's opacity, 0..1, on every material under it (planes and MSDF
+   * text alike), against each material's own opacity: it fades in when the
+   * camera lands, never before.
+   */
+  function setCardAlpha(card, alpha) {
+    if (!card) { return; }
+    [card.el, card.stem].forEach(function (node) {
+      node?.object3D?.traverse?.(function (object) {
+        var materials = Array.isArray(object.material) ? object.material : (object.material ? [object.material] : []);
+        materials.forEach(function (material) {
+          var uniform = material.uniforms?.opacity;
+          if (material.userData.codexrTourBase === undefined) {
+            material.userData.codexrTourBase = uniform ? uniform.value : material.opacity;
+          }
+          if (!material.transparent) {
+            material.transparent = true;
+            material.needsUpdate = true;
+          }
+          if (uniform) { uniform.value = material.userData.codexrTourBase * alpha; } else { material.opacity = material.userData.codexrTourBase * alpha; }
+        });
+      });
+    });
+    card.alpha = alpha;
   }
 
   function faceTourCard(v) {
@@ -566,7 +616,10 @@
     setTourHighlight(view, stop.highlight);
     fillTourCard(card, tourCardModel(stop, tour.index, tour.stops.length, state.briefing));
     var cardBounds = placeTourCard(view, stop, card);
-    setNodeVisible(card.el, true);
+    // The card waits for the camera: hidden in flight, faded in on landing.
+    stopNarration();
+    setNodeVisible(card.el, false);
+    tour.fade = 0;
     var bounds = unionBounds(stopTargetBounds(view, stop), cardBounds);
     var id = ++tour.flightId;
     tour.flights += 1;
@@ -599,8 +652,17 @@
     tour.phase = 'dwell';
     tour.dwell = 0;
     tour.lastTime = 0;
+    var card = view?.tourCard;
+    if (card) {
+      setNodeVisible(card.el, true);
+      setNodeVisible(card.stem, !!card.stemWanted);
+      // Reduced motion: no fade, the card is simply there.
+      tour.fade = state.motion ? 0 : 1;
+      setCardAlpha(card, tour.fade);
+    }
     faceTourCard(view);
     tour.pose = readTourPose();
+    narrateStop();
     renderTourHud();
   }
 
@@ -633,6 +695,7 @@
     var flight = common?.getCameraFlightState?.();
     if (flight?.active && String(flight.label || '').indexOf('briefing:') === 0) { common.cancelCameraFlight?.(); }
     unbindTourInput();
+    stopNarration();
     if (view) {
       setTourHighlight(view, null);
       if (view.tourCard) {
@@ -648,6 +711,7 @@
   function pauseTour() {
     if (!tour.active) { return false; }
     tour.paused = true;
+    if (tour.speaking) { try { speech()?.pause(); } catch { /* not pausable */ } }
     renderTourHud();
     return true;
   }
@@ -656,6 +720,7 @@
     if (!tour.active) { return false; }
     tour.paused = false;
     tour.lastTime = 0;
+    if (tour.speaking) { try { speech()?.resume(); } catch { /* not resumable */ } }
     renderTourHud();
     return true;
   }
@@ -681,9 +746,15 @@
     var clock = Number.isFinite(timeMs) ? timeMs : 0;
     var dt = tour.lastTime ? Math.max(0, Math.min(100, clock - tour.lastTime)) : 0;
     tour.lastTime = clock;
+    if (tour.fade < 1) {
+      tour.fade = Math.min(1, tour.fade + dt / TOUR.fadeMs);
+      setCardAlpha(view.tourCard, tour.fade);
+    }
     if (tour.paused) { return; }
     tour.dwell += dt;
-    if (tour.dwell >= TOUR.dwellMs) { nextStop(); return; }
+    // A stop being read aloud waits for its sentence (never past narrationMaxMs).
+    var narrating = tour.speaking && Date.now() - tour.speakingSince < TOUR.narrationMaxMs;
+    if (tour.dwell >= TOUR.dwellMs && !narrating) { nextStop(); return; }
     if (clock - tour.lastProgress >= TOUR.progressEveryMs) {
       tour.lastProgress = clock;
       var progress = tour.dwell / TOUR.dwellMs;
@@ -707,12 +778,108 @@
       highlighted: stop ? stop.highlight.length : 0,
       indices: stop ? stop.indices.slice() : [],
       card: !!(tour.active && view?.tourCard?.el?.object3D?.visible),
+      cardAlpha: tour.active && view?.tourCard ? Number((view.tourCard.alpha ?? 0).toFixed(3)) : 0,
+      narrate: narrationEnabled(),
+      narrationAvailable: localVoices().length > 0,
+      speaking: tour.speaking,
+      spoken: tour.spoken,
       dwell: Math.round(tour.dwell),
       flights: tour.flights,
       endReason: tour.endReason,
       pending: !!state.tourPending,
       briefingItems: state.briefing ? state.briefing.items.length : 0
     };
+  }
+
+  // ---- Narration (optional; local voices only) ---------------------------------------
+  // Off by default, remembered per browser. The browser's own speechSynthesis
+  // with voices that run on this machine (localService), never a network
+  // voice: with no local voice the toggle is not offered at all.
+
+  function speech() {
+    var synth = root.speechSynthesis;
+    return synth && typeof synth.speak === 'function' && typeof root.SpeechSynthesisUtterance === 'function' ? synth : null;
+  }
+
+  function allVoices() {
+    try { return Array.prototype.slice.call(speech()?.getVoices?.() || []); } catch { return []; }
+  }
+
+  function localVoices() {
+    return allVoices().filter(function (voice) { return voice && voice.localService === true; });
+  }
+
+  function pageLanguage() {
+    var lang = String(doc()?.documentElement?.lang || root.navigator?.language || 'en').toLowerCase();
+    return lang.indexOf('es') === 0 ? 'es' : 'en';
+  }
+
+  /** The local voice for `lang` (else a local English one, else any local one); null when none is local (pure). */
+  function pickNarrationVoice(voices, lang) {
+    var local = (voices || []).filter(function (voice) { return voice && voice.localService === true; });
+    var match = function (prefix) { return local.find(function (voice) { return String(voice.lang || '').toLowerCase().indexOf(prefix) === 0; }) || null; };
+    return match(lang) || match('en') || local[0] || null;
+  }
+
+  /** What a stop says (pure): its place in the tour, its title and its first reason. */
+  function narrationText(stop, position, total, briefing, lang) {
+    var es = lang === 'es';
+    var sentence = function (text) { var clean = String(text || '').trim().replace(/[.\s]+$/, ''); return clean ? clean + '.' : ''; };
+    var head = (es ? 'Parada ' : 'Stop ') + (position + 1) + (es ? ' de ' : ' of ') + total + '.';
+    if (stop.kind === 'intro') {
+      return [head, sentence(briefing.headline.title), sentence(shortenPaths(briefing.headline.summary))].filter(Boolean).join(' ');
+    }
+    var item = stop.item;
+    var title = item.kind === 'file' ? String(item.title).split('/').pop() : item.title;
+    var reason = item.reasons[0] ? sentence(shortenPaths(item.reasons[0].text)) : '';
+    return [head, sentence((es ? 'Número ' : 'Number ') + item.rank + ': ' + title), reason].filter(Boolean).join(' ');
+  }
+
+  function narrationEnabled() {
+    if (tour.narrate === null) {
+      try { tour.narrate = root.localStorage?.getItem?.(NARRATE_KEY) === '1'; } catch { tour.narrate = false; }
+    }
+    return !!tour.narrate && localVoices().length > 0;
+  }
+
+  function setNarration(on) {
+    tour.narrate = !!on;
+    try { root.localStorage?.setItem?.(NARRATE_KEY, on ? '1' : '0'); } catch { /* private mode: for this visit only */ }
+    if (!on) { stopNarration(); } else if (tour.active && tour.phase === 'dwell') { narrateStop(); }
+    renderTourHud();
+    return narrationEnabled();
+  }
+
+  function narrateStop() {
+    var synth = speech();
+    var stop = tour.stops[tour.index];
+    if (!synth || !stop || !narrationEnabled()) { return; }
+    var lang = pageLanguage();
+    var voice = pickNarrationVoice(localVoices(), lang);
+    if (!voice) { return; }
+    stopNarration();
+    var utterance = new root.SpeechSynthesisUtterance(narrationText(stop, tour.index, tour.stops.length, state.briefing, lang));
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+    var done = function () {
+      if (tour.utterance !== utterance) { return; }
+      tour.utterance = null;
+      tour.speaking = false;
+    };
+    utterance.onend = done;
+    utterance.onerror = done;
+    tour.utterance = utterance;
+    tour.speaking = true;
+    tour.speakingSince = Date.now();
+    tour.spoken = (tour.spoken || 0) + 1;
+    synth.speak(utterance);
+  }
+
+  function stopNarration() {
+    if (!tour.utterance) { return; }
+    tour.utterance = null;
+    tour.speaking = false;
+    try { speech()?.cancel(); } catch { /* nothing to cancel */ }
   }
 
   // ---- The desktop HUD -------------------------------------------------------------------
@@ -729,6 +896,7 @@
     '.cxt-title{flex:1;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.cxt-hud button{font:600 12px/1 "Segoe UI",system-ui,sans-serif;color:#e2e8f0;background:#1e293b;border:1px solid rgba(148,163,184,.35);border-radius:8px;padding:8px 11px;cursor:pointer}',
     '.cxt-hud button:hover{background:#334155}',
+    '.cxt-hud button[aria-pressed="true"]{background:#0369a1;border-color:#38bdf8}',
     '.cxt-track{height:3px;background:rgba(51,65,85,.7)}',
     '.cxt-bar{height:3px;width:0;background:' + ACCENT + '}'
   ].join('');
@@ -752,7 +920,8 @@
       + '<button type="button" data-tour-action="previous" title="Previous stop">Back</button>'
       + '<button type="button" data-tour-action="pause"></button>'
       + '<button type="button" data-tour-action="next" title="Next stop">Next</button>'
-      + '<button type="button" data-tour-action="stop" title="End the tour and keep the camera here">Stop</button></div>'
+      + '<button type="button" data-tour-action="stop" title="End the tour and keep the camera here">Stop</button>'
+      + '<button type="button" data-tour-action="narrate" aria-pressed="false" title="Read each stop aloud with a voice of this computer">Narrate</button></div>'
       + '<div class="cxt-track"><div class="cxt-bar"></div></div>';
     hud.addEventListener('click', function (event) {
       var action = event.target?.getAttribute?.('data-tour-action');
@@ -760,7 +929,11 @@
       if (action === 'next') { nextStop(); }
       if (action === 'stop') { stopTour('stopped'); }
       if (action === 'pause') { if (tour.paused) { resumeTour(); } else { pauseTour(); } }
+      if (action === 'narrate') { setNarration(!narrationEnabled()); }
     });
+    // Voices often arrive after the page: offer the toggle once a local one shows up.
+    var synth = speech();
+    if (synth?.addEventListener) { synth.addEventListener('voiceschanged', renderTourHud); }
     d.body.appendChild(hud);
     tour.hud = {
       el: hud,
@@ -768,6 +941,7 @@
       count: hud.querySelector('.cxt-tag b'),
       title: hud.querySelector('.cxt-title'),
       pause: hud.querySelector('[data-tour-action="pause"]'),
+      narrate: hud.querySelector('[data-tour-action="narrate"]'),
       bar: hud.querySelector('.cxt-bar')
     };
     return tour.hud;
@@ -784,6 +958,10 @@
     hud.count.textContent = (tour.index + 1) + ' / ' + tour.stops.length;
     hud.title.textContent = model ? model.hudTitle : '';
     hud.pause.textContent = tour.paused ? 'Resume' : 'Pause';
+    var narrate = narrationEnabled();
+    hud.narrate.style.display = localVoices().length ? '' : 'none';
+    hud.narrate.setAttribute('aria-pressed', narrate ? 'true' : 'false');
+    hud.narrate.textContent = narrate ? 'Narrating' : 'Narrate';
     if (tour.phase !== 'dwell') { hud.bar.style.width = '0%'; }
   }
 
