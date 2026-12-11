@@ -930,6 +930,52 @@ async function runScenario(browser, port) {
     });
     assert.ok(ringsCulled.seen, `turn rings are drawn once switched on: ${JSON.stringify(ringsCulled)}`);
 
+    // PRF-4: with multiviewStereo a headset draws every program under its own
+    // multiview key, so the warm-up must run again once in VR, from a tick
+    // (only an XR frame has the multiview target bound), never from renderAt.
+    const warmup = await page.evaluate(async () => {
+        const scene = document.querySelector('a-scene');
+        const renderer = scene.renderer;
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const calls = [];
+        let inTick = false;
+        const compile = renderer.compile;
+        const tick = scene.tick;
+        renderer.compile = function () { calls.push(inTick ? 'tick' : 'outside'); return compile.apply(this, arguments); };
+        scene.tick = function () { inTick = true; try { return tick.apply(this, arguments); } finally { inTick = false; } };
+        const frame = () => new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        try {
+            await frame();
+            const idle = calls.length;
+            scene.addState('vr-mode');
+            scene.emit('enter-vr');
+            const armed = view.needsShaderWarmup === true;
+            // A step drawn while presenting (a playback timer) leaves the warm-up to the next tick.
+            const xr = renderer.xr;
+            const presenting = Object.getOwnPropertyDescriptor(xr, 'isPresenting');
+            Object.defineProperty(xr, 'isPresenting', { configurable: true, get: () => true });
+            try { window.CodeXRAgentFlowRuntime.seek(2); } finally {
+                if (presenting) { Object.defineProperty(xr, 'isPresenting', presenting); } else { delete xr.isPresenting; }
+            }
+            const afterRender = calls.length;
+            const stillArmed = view.needsShaderWarmup === true;
+            await frame();
+            await frame();
+            return { idle, armed, afterRender, stillArmed, calls: calls.slice(), cleared: view.needsShaderWarmup === false };
+        } finally {
+            renderer.compile = compile;
+            scene.tick = tick;
+            scene.removeState('vr-mode');
+            scene.emit('exit-vr');
+        }
+    });
+    assert.equal(warmup.idle, 0, `no warm-up while nothing changed: ${JSON.stringify(warmup)}`);
+    assert.ok(warmup.armed, 'enter-vr re-arms the shader warm-up');
+    assert.equal(warmup.afterRender, 0, 'a step drawn while presenting does not compile outside the XR frame');
+    assert.ok(warmup.stillArmed, 'the warm-up stays armed for the next tick');
+    assert.deepEqual(warmup.calls, ['tick'], `the warm-up runs once, from the next tick: ${JSON.stringify(warmup)}`);
+    assert.ok(warmup.cleared, 'and is disarmed after it ran');
+
     const errors = logs.filter((line) => line.startsWith('pageerror') || (line.startsWith('error') && /AgentFlow|agentFlow/.test(line)));
     assert.deepEqual(errors, [], 'no page errors');
     console.log(`[agent-flow-harness] OK: ${state.buildings} buildings, ${state.steps} steps, screenshots in ${screenshotRoot}`);
