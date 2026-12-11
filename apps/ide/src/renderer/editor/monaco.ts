@@ -48,7 +48,65 @@ for (const defaults of [monaco.typescript.typescriptDefaults, monaco.typescript.
 /** #257: a colour theme of an extension, defined by extensions/themeController.ts; it wins over the OS scheme. */
 let themeOverride: string | null = null;
 const systemQuery = window.matchMedia('(prefers-color-scheme: dark)');
-const applyTheme = (): void => monaco.editor.setTheme(themeOverride ?? (systemQuery.matches ? 'vs-dark' : 'vs'));
+/**
+ * #705: the built-in editor themes take the workbench's surfaces, lines and
+ * accent from the design tokens (styles.css), so the editor sits on the same
+ * graphite as the rest of the window and follows the accent preference.
+ * Read at apply time: the tokens change with the OS theme and the settings.
+ */
+function token(name: string, fallback: string): string {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
+}
+
+function defineWorkbenchTheme(dark: boolean): string {
+    const name = dark ? 'codexr-dark' : 'codexr-light';
+    const editor = token('--editor', dark ? '#17181b' : '#ffffff');
+    const line = token('--line', dark ? '#232428' : '#e6e6e9');
+    const hover = token('--hover', dark ? '#1f2024' : '#ededef');
+    const active = token('--active', dark ? '#26272c' : '#e4e6eb');
+    const accent = token('--accent', dark ? '#6aa5ff' : '#1b58c9');
+    const muted = token('--muted', dark ? '#a0a1a8' : '#55565e');
+    const subtle = token('--fg-subtle', dark ? '#6c6d75' : '#8a8a93');
+    const overlay = token('--overlay', dark ? '#1f2024' : '#ffffff');
+    const fg = token('--fg', dark ? '#ececee' : '#18181b');
+    monaco.editor.defineTheme(name, {
+        base: dark ? 'vs-dark' : 'vs',
+        inherit: true,
+        rules: [],
+        colors: {
+            'editor.background': editor,
+            'editor.foreground': fg,
+            'editorLineNumber.foreground': subtle,
+            'editorLineNumber.activeForeground': muted,
+            'editor.lineHighlightBackground': hover,
+            'editor.lineHighlightBorder': editor,
+            'editor.selectionBackground': `${accent}40`,
+            'editor.inactiveSelectionBackground': `${accent}24`,
+            'editorCursor.foreground': accent,
+            'editorIndentGuide.background1': line,
+            'editorIndentGuide.activeBackground1': active,
+            'editorWhitespace.foreground': line,
+            'editorGutter.background': editor,
+            'editorWidget.background': overlay,
+            'editorWidget.border': line,
+            'editorSuggestWidget.background': overlay,
+            'editorSuggestWidget.border': line,
+            'editorSuggestWidget.selectedBackground': active,
+            'editorHoverWidget.background': overlay,
+            'editorHoverWidget.border': line,
+            'minimap.background': editor,
+            'scrollbarSlider.background': `${muted}33`,
+            'scrollbarSlider.hoverBackground': `${muted}55`,
+            'scrollbarSlider.activeBackground': `${muted}77`,
+            'editorOverviewRuler.border': editor,
+            'focusBorder': accent,
+        },
+    });
+    return name;
+}
+
+const applyTheme = (): void => monaco.editor.setTheme(themeOverride ?? defineWorkbenchTheme(systemQuery.matches));
 let following = false;
 
 /** Light or dark, following the operating system like the rest of the workbench (or an extension's theme, #257). */
@@ -57,6 +115,8 @@ export function followSystemTheme(): void {
     if (!following) {
         following = true;
         systemQuery.addEventListener('change', applyTheme);
+        // #705: the accent preference is an attribute on <html>; the editor follows it.
+        new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-accent'] });
     }
 }
 
