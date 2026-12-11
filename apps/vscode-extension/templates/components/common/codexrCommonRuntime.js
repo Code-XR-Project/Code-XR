@@ -404,6 +404,8 @@
   // it faces the camera while staying upright. Rotating a GROUP of legend cards
   // this way keeps their relative layout rigid — they follow the user without
   // ever rotating into each other.
+  let faceCameraYawScratch = null;
+
   function faceCameraYaw(entity, scene) {
     if (!entity || !entity.object3D || !root.THREE) {
       return false;
@@ -412,7 +414,8 @@
     if (!camera || !camera.getWorldPosition) {
       return false;
     }
-    const cameraPosition = new root.THREE.Vector3();
+    // Scratch: dependency-graph legends call this every tick.
+    const cameraPosition = faceCameraYawScratch || (faceCameraYawScratch = new root.THREE.Vector3());
     camera.getWorldPosition(cameraPosition);
     const parent = entity.object3D.parent;
     if (parent) {
@@ -1330,7 +1333,7 @@
      * null when three's own test should run (instanced, skinned, batched or
      * custom raycast objects).
      */
-    function meshWorldSphere(object) {
+    function meshWorldSphere(object, reuse) {
       if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || object.isBatchedMesh
         || object.raycast !== T.Mesh?.prototype?.raycast || !object.geometry || !T.Sphere) {
         return null;
@@ -1342,7 +1345,7 @@
       if (!geometry.boundingSphere || !Number.isFinite(geometry.boundingSphere.radius)) {
         return null;
       }
-      return new T.Sphere().copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
+      return (reuse || new T.Sphere()).copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
     }
 
     /**
@@ -1375,8 +1378,14 @@
      */
     function blockedBy(roots) {
       let occluders = null;
-      let spheres = null;
-      let stale = false;
+      // One sphere per mesh, refreshed in place the first time a slice tests
+      // that mesh (lazily, so a slice that stops early on its budget, or a ray
+      // blocked by the first mesh, never pays for the rest), and allocated
+      // once per pass instead of once per mesh per slice.
+      const spheres = [];
+      const pool = [];
+      const freshIn = [];
+      let slice = 0;
       const test = function (eye, point) {
         const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -1389,12 +1398,6 @@
         raycaster.far = distance - 0.005;
         if (!occluders) {
           occluders = collectOccluders(roots);
-          // One sphere per mesh per slice, instead of one per mesh per ray.
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
-        } else if (stale) {
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
         }
         const origin = raycaster.ray.origin;
         const direction = raycaster.ray.direction;
@@ -1403,6 +1406,12 @@
           // Raycaster.intersectObject's own layer test, kept.
           if (object.layers && !object.layers.test(raycaster.layers)) {
             continue;
+          }
+          if (freshIn[r] !== slice) {
+            // Same sphere as before for the whole slice: matrices do not move within one tick.
+            freshIn[r] = slice;
+            spheres[r] = meshWorldSphere(object, pool[r]);
+            if (spheres[r]) { pool[r] = spheres[r]; }
           }
           if (spheres[r] && sphereOffRay(origin, direction, raycaster.far, spheres[r])) {
             continue;
@@ -1417,7 +1426,7 @@
         }
         return false;
       };
-      test.newSlice = function () { stale = true; };
+      test.newSlice = function () { slice += 1; };
       return test;
     }
 

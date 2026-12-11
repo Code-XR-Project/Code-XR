@@ -58,6 +58,11 @@
       },
       updateFocusEdges: function () {
         if (!root.THREE) { return; }
+        // Scratch vectors: this runs every tick for every focus edge.
+        var scratch = this.focusEdgeScratch || (this.focusEdgeScratch = {
+          direction: new root.THREE.Vector3(), normalized: new root.THREE.Vector3(),
+          midpoint: new root.THREE.Vector3(), up: new root.THREE.Vector3(0, 1, 0)
+        });
         (this.focusEdgeObjects || []).forEach(function (focus) {
           var source = this.nodes[focus.record.data.source]?.el?.object3D?.position;
           var target = this.nodes[focus.record.data.target]?.el?.object3D?.position;
@@ -66,18 +71,18 @@
             focus.arrow.visible = false;
             return;
           }
-          var direction = target.clone().sub(source);
+          var direction = scratch.direction.copy(target).sub(source);
           var length = Math.max(.001, direction.length());
-          var normalized = direction.clone().normalize();
-          var midpoint = source.clone().add(target).multiplyScalar(.5);
+          var normalized = scratch.normalized.copy(direction).normalize();
+          var midpoint = scratch.midpoint.copy(source).add(target).multiplyScalar(.5);
           var width = Math.max(.009, Number(focus.record.style?.width || .006) * 1.85);
           focus.body.visible = true;
           focus.body.position.copy(midpoint);
-          focus.body.quaternion.setFromUnitVectors(new root.THREE.Vector3(0, 1, 0), normalized);
+          focus.body.quaternion.setFromUnitVectors(scratch.up, normalized);
           focus.body.scale.set(width / .01, length, width / .01);
           focus.arrow.visible = true;
           focus.arrow.position.copy(target).addScaledVector(normalized, -.075);
-          focus.arrow.quaternion.setFromUnitVectors(new root.THREE.Vector3(0, 1, 0), normalized);
+          focus.arrow.quaternion.setFromUnitVectors(scratch.up, normalized);
           focus.arrow.scale.setScalar(Math.max(.9, width / .012));
         }, this);
       },
@@ -283,26 +288,67 @@
         }, this);
         this.flushEdgeBatches();
       },
+      // Eases every node toward its highlight (opacity + colour). Runs every
+      // tick, so it allocates nothing and writes nothing once a node has
+      // converged: a node is skipped until its target, its colour or a layout
+      // transition (which writes the same material) changes it again. A write
+      // that would not change the value is not made either.
       updateHighlightTransition: function () {
-        Object.keys(this.nodes).forEach(function (nodeId) {
-          var record = this.nodes[nodeId];
+        var T = root.THREE;
+        var scratch = this.highlightScratch || (T ? (this.highlightScratch = {
+          target: new T.Color(), current: new T.Color(), white: new T.Color('#ffffff')
+        }) : null);
+        // A transition writes opacity and colour every frame, and its last
+        // frame lands after our last pass: recheck everything until one tick after.
+        var transitioning = !!this.transition;
+        var recheck = transitioning || !!this.highlightRecheck;
+        this.highlightRecheck = transitioning;
+        var nodes = this.nodes;
+        for (var nodeId in nodes) {
+          if (!Object.prototype.hasOwnProperty.call(nodes, nodeId)) { continue; }
+          var record = nodes[nodeId];
+          if (!recheck && record.highlightSettled
+            && record.highlightSettledTarget === record.highlightTarget
+            && record.highlightSettledColor === record.highlightColor
+            && record.highlightSettledBase === record.baseColor) {
+            continue;
+          }
+          record.highlightSettledTarget = record.highlightTarget;
+          record.highlightSettledColor = record.highlightColor;
+          record.highlightSettledBase = record.baseColor;
           var material = record.el.getAttribute('material') || {};
-          var current = Number(material.opacity ?? 1);
+          var before = Number(material.opacity ?? 1);
+          var current = before;
           var target = Number(record.highlightTarget ?? 1);
           if (Math.abs(current - target) < .01) { current = target; }
           else { current += (target - current) * .16; }
-          record.el.setAttribute('material', 'opacity', current);
-          record.el.setAttribute('material', 'transparent', current < .999);
-          if (root.THREE && record.baseColor) {
-            var targetColor = new root.THREE.Color(record.baseColor);
-            if (record.highlightColor) {
-              targetColor.lerp(new root.THREE.Color('#ffffff'), .28);
-            }
-            var currentColor = new root.THREE.Color(material.color || record.baseColor);
-            currentColor.lerp(targetColor, .18);
-            record.el.setAttribute('material', 'color', '#' + currentColor.getHexString());
+          var settled = current === before;
+          if (!settled) { record.el.setAttribute('material', 'opacity', current); }
+          if (material.transparent !== (current < .999)) {
+            record.el.setAttribute('material', 'transparent', current < .999);
+            settled = false;
           }
-        }, this);
+          if (scratch && record.baseColor) {
+            if (record.highlightBaseKey !== record.baseColor) {
+              record.highlightBaseKey = record.baseColor;
+              record.highlightBaseParsed = new T.Color(record.baseColor);
+            }
+            var targetColor = scratch.target.copy(record.highlightBaseParsed);
+            if (record.highlightColor) {
+              targetColor.lerp(scratch.white, .28);
+            }
+            var currentColor = scratch.current.set(material.color || record.baseColor);
+            var previousHex = currentColor.getHexString();
+            currentColor.lerp(targetColor, .18);
+            var nextHex = currentColor.getHexString();
+            // Unchanged at 8 bits per channel: the ease has reached its fixed point.
+            if (nextHex !== previousHex || typeof material.color !== 'string' || material.color.toLowerCase() !== '#' + nextHex) {
+              record.el.setAttribute('material', 'color', '#' + nextHex);
+              settled = settled && nextHex === previousHex;
+            }
+          }
+          record.highlightSettled = settled;
+        }
       },
       disposeSingleHalo: function (halo) {
         if (!halo) { return; }

@@ -448,6 +448,60 @@ async function runDependencyScenarios(browser) {
   assert.equal(budgeted.outsideTable, 0, 'every node stays on the table');
   assert.deepEqual(errors, []);
 
+  // MOD-6/PRF-5: once every node has reached its highlight, the per-tick ease
+  // writes no material at all (it rewrote three properties per node per frame).
+  const highlightWrites = await page.evaluate(async () => {
+    const component = document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'];
+    const frames = (count) => new Promise((resolve) => {
+      let left = count;
+      const step = () => { left -= 1; if (left <= 0) { resolve(); } else { window.requestAnimationFrame(step); } };
+      window.requestAnimationFrame(step);
+    });
+    const records = Object.values(component.nodes);
+    let writes = 0;
+    const originals = records.map((record) => {
+      const original = record.el.setAttribute;
+      record.el.setAttribute = function (name) { if (name === 'material') { writes += 1; } return original.apply(this, arguments); };
+      return original;
+    });
+    const settle = async () => {
+      for (let wait = 0; wait < 400 && component.transition; wait += 1) { await frames(1); }
+      // The ease converges in well under 60 calls; run them here, not on the clock.
+      for (let i = 0; i < 80; i += 1) { component.updateHighlightTransition(); }
+      await frames(2);
+    };
+    const measure = async () => {
+      writes = 0;
+      const started = performance.now();
+      for (let i = 0; i < 60; i += 1) { component.updateHighlightTransition(); }
+      const msPerCall = (performance.now() - started) / 60;
+      await frames(6);
+      return { writes, msPerCall: Math.round(msPerCall * 1000) / 1000 };
+    };
+    try {
+      await settle();
+      const idle = await measure();
+      const id = records[0].data.id;
+      component.togglePinnedSelection({ type: 'node', id });
+      await settle();
+      const dimmed = records.filter((record) => Number(record.el.getAttribute('material').opacity) === 0.18).length;
+      const lit = Number(component.nodes[id].el.getAttribute('material').opacity);
+      const selected = await measure();
+      component.togglePinnedSelection({ type: 'node', id });
+      await settle();
+      const restored = records.filter((record) => Number(record.el.getAttribute('material').opacity) !== 1).length;
+      return { nodes: records.length, idle, selected, dimmed, lit, restored };
+    } finally {
+      records.forEach((record, index) => { record.el.setAttribute = originals[index]; });
+    }
+  });
+  console.log(`[xr-mode-harness] highlight ease at ${highlightWrites.nodes} nodes: ${JSON.stringify(highlightWrites)}`);
+  assert.equal(highlightWrites.idle.writes, 0, `a settled graph writes no node material: ${JSON.stringify(highlightWrites)}`);
+  assert.equal(highlightWrites.selected.writes, 0, `a settled selection writes no node material: ${JSON.stringify(highlightWrites)}`);
+  assert.ok(highlightWrites.dimmed > 0, 'a pinned node still dims the unrelated ones to 0.18');
+  assert.equal(highlightWrites.lit, 1, 'and keeps itself at full opacity');
+  assert.equal(highlightWrites.restored, 0, 'unpinning brings every node back to full opacity');
+
   // 3. Entering and leaving three times does not leak layout workers (DEPGRAPH-6).
   for (let cycle = 0; cycle < 3; cycle += 1) {
     await leaveDependencies(page);
