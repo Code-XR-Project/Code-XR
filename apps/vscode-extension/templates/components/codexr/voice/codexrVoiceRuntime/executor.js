@@ -60,6 +60,13 @@
       tourStop: 'Stop {n} of {count}: {title}',
       tourPaused: 'Briefing tour paused',
       tourResumed: 'Briefing tour resumed',
+      directorOn: 'Director camera on',
+      directorOff: 'Director camera off',
+      directorMode: 'The Director camera is an agent flow option',
+      directorImmersive: 'The Director camera is for desktop screens: not available in VR / AR',
+      aiOn: 'AI interpretation on: when no phrase matches, your words go to the AI of your editor',
+      aiAsk: 'AI interpretation needs your consent first',
+      aiOff: 'AI interpretation off: only the built-in phrases and keywords are used',
       unknown: 'No command in "{heard}". Say "help" for examples',
       failed: 'That did not work: {detail}'
     },
@@ -113,6 +120,13 @@
       tourStop: 'Parada {n} de {count}: {title}',
       tourPaused: 'Recorrido en pausa',
       tourResumed: 'Recorrido reanudado',
+      directorOn: 'Cámara director activada',
+      directorOff: 'Cámara director desactivada',
+      directorMode: 'La cámara director es una opción del flujo de agentes',
+      directorImmersive: 'La cámara director es para pantallas de escritorio: no está disponible en RV / RA',
+      aiOn: 'Interpretación con IA activada: si ninguna frase encaja, tus palabras van a la IA de tu editor',
+      aiAsk: 'La interpretación con IA necesita antes tu consentimiento',
+      aiOff: 'Interpretación con IA desactivada: solo se usan las frases y palabras clave integradas',
       unknown: 'No hay ninguna orden en "{heard}". Di "ayuda" para ver ejemplos',
       failed: 'No ha funcionado: {detail}'
     }
@@ -439,6 +453,25 @@
       return done('help', true, say(command.lang, 'helpOpen'));
     }
 
+    // #682: the Director camera, the panel's own "Director (C)" button.
+    function runDirector(command) {
+      var lang = command.lang;
+      var agent = root.CodeXRAgentFlowRuntime;
+      if (activeMode() !== 'agent-flow' || typeof agent?.setDirector !== 'function') { return done('director', false, say(lang, 'directorMode')); }
+      var enabled = command.enabled !== false;
+      var now = agent.setDirector(enabled);
+      if (enabled && now !== true) { return done('director', false, say(lang, 'directorImmersive'), { enabled: false }); }
+      return done('director', true, say(lang, enabled ? 'directorOn' : 'directorOff'), { enabled: enabled });
+    }
+
+    // #682: AI interpretation on/off; the consent lives in registration.js.
+    function runAi(command) {
+      var enabled = command.enabled !== false;
+      var state = helpHooks.setAiInterpretation?.(enabled);
+      if (enabled && state === 'asking') { return done('ai', true, say(command.lang, 'aiAsk'), { enabled: false, asking: true }); }
+      return done('ai', true, say(command.lang, enabled ? 'aiOn' : 'aiOff'), { enabled: enabled });
+    }
+
     var HANDLERS = {
       'mode': runMode,
       'play': runPlayback,
@@ -451,7 +484,9 @@
       'reset-view': runResetView,
       'overlay': runOverlay,
       'help': runHelp,
-      'tour': runTour
+      'tour': runTour,
+      'director': runDirector,
+      'ai': runAi
     };
 
     /** Runs one parsed command; never throws. */

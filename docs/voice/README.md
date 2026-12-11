@@ -1,6 +1,6 @@
 # Voice commands in the XR scene
 
-Story #619 (epic #617). Drive the scene by voice ("show dependency graph", "play", "faster", "focus on parser", "reset view") or, where the browser has no speech recognition, by typing the same commands. Manual checks: [test-guide.md](test-guide.md).
+Story #619 (epic #617). Drive the scene by voice ("show dependency graph", "play", "faster", "focus on parser", "reset view") or, where the browser has no speech recognition, by typing the same commands. Since #682 the phrases below are no longer required: free sentences in English or Spanish are interpreted too ([Free language](#free-language-682)). Manual checks: [test-guide.md](test-guide.md).
 
 ## Using it
 
@@ -33,7 +33,9 @@ The help card ("help", "what can I say", "ayuda", "qué puedo decir") lists exam
 | Labels | hide labels / legends / tooltips | oculta las etiquetas | Clears the reveal marker, the dependency graph's legends and any open Babia legend. "show labels" answers with a hint (labels appear on hover) |
 | Agent flow overlays | show heat map, hide trail, toggle rings, blast radius on, see through off | muestra el mapa de calor, quita la estela | `CodeXRAgentFlowRuntime.setToggle(key, on)`: the panel's toggle buttons |
 | Briefing tour (#646) | start the briefing, brief me, next stop, previous stop, stop tour (while a tour runs, next / back / pause / play drive it) | empieza el informe, dame el informe del día, siguiente parada, parada anterior, termina el recorrido | `CodeXRForecastRuntime.startTour` / `nextStop` / `previousStop` / `pauseTour` / `resumeTour` / `stopTour`; from another mode it opens the Code forecast first ([briefing/tour.md](../briefing/tour.md)) |
-| Help | help, what can I say, close help | ayuda, qué puedo decir, cierra la ayuda | The help card |
+| Director camera (agent flow, #682) | director on, turn off the director | activa el director, desactiva el director | `CodeXRAgentFlowRuntime.setDirector(true/false)`: the panel's Director button. Desktop only: in VR / AR it answers that it is not available |
+| AI interpretation (#682) | turn on AI interpretation, turn off AI interpretation | activa la IA, desactiva la IA | The AI consent (below): "off" revokes it, "on" shows the consent card |
+| Help | help, what can I say, close help | ayuda, qué puedo decir, cierra la ayuda | The help card (it also explains that free language works) |
 
 Commands that do not apply to the current analysis say so ("Playback works in project evolution and agent flow", "Generate a project evolution movie first", "Focus works in the classic analysis, the dependency graph, the forecast and project evolution") instead of failing silently.
 
@@ -45,6 +47,48 @@ Commands that do not apply to the current analysis say so ("Playback works in pr
 - If nothing matches exactly: each unknown word of five letters or more is corrected to the one vocabulary word within edit distance 1 (2 from eight letters) — "dependancy" becomes "dependency" — and then the whole utterance is compared with canonical phrases (similarity 0.75 or more): "pase" is "pause". The browser's three alternatives are tried in order and an exact command beats a focus, which beats a fuzzy guess.
 - File and folder names are matched against the files of the current view (the chart's rows in the classic analysis, the loaded dataset in the dependency graph, so files inside a collapsed folder count). Names are split into words the way they are said (camelCase, snake_case, kebab-case, dots, digits), "dot"/"punto" and "slash"/"barra" become characters, and the score combines whole-name similarity with word coverage; words that only name a parent folder ("core parser") add a little. A folder resolves to one of its files for the marker. Below 0.6 nothing is picked.
 
+## Free language (#682)
+
+You do not have to learn the phrases. A sentence the grammar does not match goes through three layers, in order:
+
+1. **The grammar**, exactly as above (fuzzy passes included). A grammar "focus" whose name matches no file on show ("show me which files are the most complex") is not taken as a focus: the sentence goes on to layer 2, and only if that finds nothing does the focus answer "No file sounds like ...".
+2. **A local scorer** (`interpreter.js`, pure, nothing leaves the page). The sentence is split into clauses at commas and at "and", "then", "y", "luego", "después"...; each clause is tried against the grammar first, then against keyword, synonym and stem cues in both languages. A mode needs a score of 3 and a lead of 1 over the next mode, otherwise nothing is guessed; playback, speed, overlays, the Director, the briefing tour, reset and help each need one clear cue. At most four actions, the mode switch first.
+3. **The AI of the host**, only when 1 and 2 found nothing **and** the person consented. The answer is validated against the action catalogue; anything else is dropped.
+
+What the local scorer understands, for example:
+
+| Said | Understood |
+|---|---|
+| enséñame cómo han ido cambiando las dependencias / I want to see how dependencies evolved | project evolution (how something changed outweighs what changed) |
+| quiero ver qué ficheros son más complejos / show me which files are the most complex | classic analysis |
+| enséñame qué ficheros van a cambiar más / show me which files are the riskiest | Code forecast |
+| muéstrame las relaciones entre módulos, quién importa a quién | dependency graph |
+| compara esta versión con la anterior | historical comparison |
+| qué ha hecho Claude | agent flow |
+| llévame al parser y pon el mapa de calor | focus parser + heat map on |
+| abre la evolución del proyecto y dale al play / open the evolution and play it | project evolution + play (play waits until the evolution is on the table) |
+| quiero ver la película del proyecto a doble velocidad | project evolution + speed 2x |
+| pon la cámara automática / quita la estela y activa el director | Director on / trail off + Director on |
+
+Before it runs, the caption shows what was understood: *Entendido: abrir la evolución del proyecto + reproducir* (*Understood: ...* in English). The toast then lists each action's result. After a mode switch the next action waits (up to 10 s) until the new analysis is on the table.
+
+### The AI path
+
+| | |
+|---|---|
+| Scene → host | room message `voice-interpret` { requestId, utterance (≤ 300 chars), lang, mode, files (≤ 200 relative paths of the current view) } over the collaboration room, answered to that peer only with `voice-interpret-result` { requestId, ok, actions, reply } or { ok: false, reason }. A page that defines `window.CodeXRVoiceAiHost.interpret(request)` (the harness, or an embedder) is used instead |
+| Server (shared core) | `core/server/analysis/voiceInterpretBridge.ts`: refuses a peer that is not on this machine (a guest through a tunnel or the LAN), one request at a time per peer, re-checks and truncates the request, builds the prompt (`core/voice/voiceIntentCatalogue.ts`), calls `CodeXRHost.interpretWithAi`, validates the answer against the catalogue |
+| VS Code extension | `app/host/vscodeAiInterpreter.ts`: the person's own Claude Code (`claude` on PATH), else VS Code's language model API (`vscode.lm.selectChatModels`, for example GitHub Copilot, which shows VS Code's own permission prompt the first time) |
+| Code-XR IDE | the IDE host's `interpretWithAi`: Claude Code, from PATH or the copy the IDE installed for its agent chat (IDE line only) |
+| Claude Code call | `core/voice/claudeCodeInterpreter.ts`, shared: `claude -p --output-format json --model haiku --tools "" --strict-mcp-config --no-session-persistence --system-prompt ... --json-schema ...`, prompt on stdin, in an empty temporary folder. No tools, no MCP servers, no session saved, so it can neither read nor run anything; an older CLI that rejects a flag is retried once with `-p --output-format json`. It uses the person's own Claude Code sign-in; Code-XR stores no key |
+| Timeouts | the host stops waiting after 14 s, the scene after 15 s ("The AI did not answer within 15 seconds ...") |
+
+The prompt carries only the utterance, the action catalogue, the current analysis and the file names on show, never file contents. The reply is checked twice (server and scene) against the same catalogue: an unknown intent, a missing or extra field, a value outside its list or range drops that action, and nothing is ever run as code. With no AI in the host the scene says so plainly ("No AI is available in this editor: install Claude Code (the claude command) or a VS Code chat model such as GitHub Copilot. Only the built-in phrases and keywords work.").
+
+### Consent
+
+The first time a sentence reaches layer 3 a card in the HUD (same place and pattern as the voice consent) explains what would be sent and that the AI provider is an online service: **Use the AI** / **Not now**. Nothing is sent before **Use the AI**; the choice is stored as `codexr:voice:ai-consent = granted`. "Not now" is not remembered (the card comes back next time). "turn off AI interpretation" / "desactiva la IA" stores `revoked`: from then on an unmatched sentence just says AI interpretation is off, until "turn on AI interpretation" / "activa la IA" shows the card again. In a headset, where the card cannot be seen, layer 3 only runs if consent was already given on the desktop. No telemetry: nothing is logged or sent anywhere else.
+
 ## Where it lives
 
 `apps/vscode-extension/templates/components/codexr/voice/codexrVoiceRuntime/` (multi-part runtime, assembled into `codexrVoiceRuntime.js`):
@@ -53,10 +97,11 @@ Commands that do not apply to the current analysis say so ("Playback works in pr
 |---|---|
 | `grammar.js` | Opens the IIFE. Pure: normalisation, phrase tables, rules, fuzzy passes, help examples. `parseCommand(text)` |
 | `nameMatcher.js` | Pure: `buildNameCandidates(paths)`, `matchName(query, candidates)` |
+| `interpreter.js` | Pure (#682): `ACTION_CATALOGUE`, `validateAction(s)`, `splitClauses`, `scoreUtterance`, `interpretLocal(command, alternatives, { files })`, `describeActions` |
 | `executor.js` | Maps intents onto the existing runtime calls (table above); messages in EN/ES |
 | `recognition.js` | Web Speech wrapper (`SpeechRecognition` / `webkitSpeechRecognition`), one utterance per press, interim + up to three final alternatives |
 | `hud.js` | Microphone button with listening ring (static ring under `prefers-reduced-motion`), live caption, result toast, EN/ES chip, consent card, typed box, help card, in-headset caption panel |
-| `registration.js` | Keys (V, /, Esc), controller buttons, consent, public API `window.CodeXRVoiceRuntime`; closes the IIFE |
+| `registration.js` | Keys (V, /, Esc), controller buttons, consent, the three-layer plan runner and the AI request (#682), public API `window.CodeXRVoiceRuntime`; closes the IIFE |
 
 It is injected into every XR analysis scene (file, directory and project analyses share `templates/xr/file/xr-visualization.html`): `src/core/analysis/scene-assets/voiceComponentAsset.ts`, the copy step and required list of `fileXRParser.ts`, the asset list of `directoryXRParser.ts`, and the script tag after the drill-down runtime. It loads last among the mode runtimes because it only calls their public APIs at command time. The DOM visualization scene does not load it.
 
@@ -64,12 +109,14 @@ Two small public additions were needed so the voice path calls the same code as 
 
 ### API
 
-`window.CodeXRVoiceRuntime`: `run(text)` (as typed), `handleTranscript(alternatives)` (as spoken), `parse(text)`, `startListening()`, `stopListening()`, `openCommandBox()`, `showHelp(lang)`, `hideHelp()`, `setLang('en'|'es')`, `getState()` (supported, listening, lang, consented, last command and result, history). Every executed command also dispatches a `codexr-voice-command` DOM event with `{ command, result }`.
+`window.CodeXRVoiceRuntime`: `run(text)` (as typed; for a sentence that needs the AI or waits on a mode switch it returns `pending: true` and the history entry completes later with `done: true`), `interpret(text, { files })` (layers 1 and 2 without running anything), `setAiInterpretation(enabled)`, `interpreter`, `handleTranscript(alternatives)` (as spoken), `parse(text)`, `startListening()`, `stopListening()`, `openCommandBox()`, `showHelp(lang)`, `hideHelp()`, `setLang('en'|'es')`, `getState()` (supported, listening, lang, consented, `aiConsent`, `aiPending`, last command and result, history; each entry carries `source`: grammar, local, ai or none, and `actions`). Every executed command also dispatches a `codexr-voice-command` DOM event with `{ command, result }`.
 
 ## Tests
 
 - `apps/vscode-extension/test/analysis/voiceRuntime.test.cjs` (unit, in the default gate): grammar in both languages for every intent, fuzzy passes, help phrases all parse exactly, name matcher, executor against fake runtimes (asserting the exact calls), listener event handling.
-- `apps/vscode-extension/test/runners/run-voice-harness.cjs` (Playwright Chromium): loads the runtime into the mode-cycle and Agent Flow harness pages with a fake `webkitSpeechRecognition` that emits transcripts, and checks the consent gate, "show dependency graph" really switching the mode, "focus on server" placing the reveal marker, typed Spanish commands, WASD isolation while typing, help, Agent Flow play/pause/speed/seek/toggles, and the unsupported-browser path. `--shots DIR` writes showcase screenshots.
+- `apps/vscode-extension/test/analysis/voiceIntentCatalogue.test.cjs` (unit, #682): the host catalogue equals the browser one, request and answer validation, the prompt builder, the Claude Code call against a fake process (empty folder, stdin, timeout, missing CLI, retry for an old CLI), the VS Code adapter's fallback to `vscode.lm`, and the room handler (local only, one at a time, validated answers).
+- `voiceRuntime.test.cjs` also covers the local scorer in both languages and multi-clause sentences, the browser validator, the Director and AI phrases, and the AI path against a fake host (consent, revoked, unavailable, invalid answers, play waiting for the mode switch).
+- `apps/vscode-extension/test/runners/run-voice-harness.cjs` (Playwright Chromium): loads the runtime into the mode-cycle and Agent Flow harness pages with a fake `webkitSpeechRecognition` that emits transcripts, and checks the consent gate, "show dependency graph" really switching the mode, "focus on server" placing the reveal marker, typed Spanish commands, WASD isolation while typing, help, Agent Flow play/pause/speed/seek/toggles, and the unsupported-browser path, and (#682) a free-language scenario with a fake host interpreter: a Spanish sentence understood locally, the AI consent card (nothing sent before it), the thinking caption, an invalid action dropped, the request carrying only the five fields, the 15 s timeout, revoking with "desactiva la IA", and the help card's free-language note. `--shots DIR` writes showcase screenshots.
 
 ## Known limits
 
