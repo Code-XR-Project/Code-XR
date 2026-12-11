@@ -680,3 +680,14 @@ test('free language: "Abreme el analisi de agente" and "muéstrame el análisis 
     const focus = runtime.interpreter.interpretLocal(grammar.parseCommand('muéstrame parser'), ['muéstrame parser'], { lang: 'es', files });
     assert.equal(focus.actions[0].intent, 'focus');
 });
+
+// #692: how local Whisper writes these phrases (capitals, final dot, "agent flow" spelt by ear).
+test('free language: Whisper spellings of "agent flow" and "hazme un resumen" are understood', () => {
+    const files = ['src/parser.ts'];
+    const intentOf = (text, lang) => [...runtime.interpreter.interpretLocal(grammar.parseCommand(text), [text], { lang, files }).actions]
+        .map((action) => action.intent + ':' + (action.mode || action.action || ''));
+    for (const text of ['Abre el ajen flow.', 'Pon el eigen flow.', 'Abre el agente flou.', 'Open the eigen flow.']) {
+        assert.deepEqual(intentOf(text, /open/i.test(text) ? 'en' : 'es'), ['mode:agent-flow'], text);
+    }
+    assert.deepEqual(intentOf('Hazme un resumen del proyecto.', 'es'), ['tour:start']);
+});

@@ -48,11 +48,25 @@ test('PCM: 16-bit little-endian round trip, clamped, and an odd byte count refus
     assert.equal(protocol.pcm16ToFloat32(new Uint8Array(3)), null);
 });
 
-test('downsampling to 16 kHz: length and averaging, and the scene does exactly what the host does', () => {
+function amplitude(samples, from = 200, to = samples.length - 200) {
+    let peak = 0;
+    for (let at = from; at < to; at++) { peak = Math.max(peak, Math.abs(samples[at])); }
+    return peak;
+}
+
+function sine(frequency, length, rate, gain = 0.5) {
+    return Float32Array.from({ length }, (_, index) => gain * Math.sin((2 * Math.PI * frequency * index) / rate));
+}
+
+test('downsampling to 16 kHz: length, speech kept, the band above 8 kHz filtered out, and the scene does exactly what the host does', () => {
     const input = tone(48000);
     const host = protocol.downsampleTo16k(input, 48000);
     assert.equal(host.length, 16000);
-    assert.ok(Math.abs(host[10] - (input[30] + input[31] + input[32]) / 3) < 1e-6);
+    assert.ok(Math.abs(amplitude(host) - 0.5) < 0.02, `a 440 Hz tone keeps its level (${amplitude(host)})`);
+    // #692: what the box filter folded back over the speech band.
+    assert.ok(amplitude(protocol.downsampleTo16k(sine(12000, 48000, 48000), 48000)) < 0.02, '12 kHz is gone at 48 kHz');
+    assert.ok(amplitude(protocol.downsampleTo16k(sine(10000, 44100, 44100), 44100)) < 0.03, '10 kHz is gone at 44.1 kHz');
+    assert.ok(amplitude(protocol.downsampleTo16k(sine(3000, 48000, 48000), 48000)) > 0.45, '3 kHz (consonants) is kept');
     assert.equal(protocol.downsampleTo16k(Float32Array.from([1, 2]), 16000).length, 2, '16 kHz input is kept');
     const odd = protocol.downsampleTo16k(tone(44100, 44100), 44100);
     assert.equal(odd.length, 16000);
@@ -60,7 +74,57 @@ test('downsampling to 16 kHz: length and averaging, and the scene does exactly w
     const runtime = browserRuntime();
     const scene = runtime.__testing.downsampleTo16k(input, 48000);
     assert.deepEqual(Array.from(scene), Array.from(host));
+    assert.deepEqual(Array.from(runtime.__testing.downsampleTo16k(tone(44100, 44100), 44100)), Array.from(odd));
     assert.deepEqual(Array.from(runtime.__testing.encodePcm16(host)), Array.from(protocol.float32ToPcm16(host)));
+});
+
+test('#692 speech preparation: silence cut with a margin, quiet speech raised, noise not blown up, no speech is null', () => {
+    const rate = protocol.SPEECH_SAMPLE_RATE;
+    const noise = (length, gain) => Float32Array.from({ length }, (_, index) => gain * Math.sin(index * 12.9898) * Math.sin(index * 0.37));
+    // One second of near silence, 1.5 s of quiet speech-like tone, two seconds of near silence.
+    const quiet = sine(300, rate * 1.5, rate, 0.1);
+    const clip = new Float32Array(rate * 4.5);
+    clip.set(noise(clip.length, 0.001));
+    for (let at = 0; at < quiet.length; at++) { clip[rate + at] += quiet[at]; }
+    const prepared = protocol.prepareSpeechAudio(clip);
+    assert.ok(prepared, 'speech is found');
+    const seconds = prepared.length / rate;
+    assert.ok(seconds > 1.9 && seconds < 2.3, `1.5 s of speech plus the margins, not 4.5 s (${seconds})`);
+    assert.ok(Math.abs(amplitude(prepared, 0, prepared.length) - 0.9) < 0.01, 'the peak is brought to 0.9');
+
+    assert.equal(protocol.prepareSpeechAudio(new Float32Array(rate * 2)), null, 'digital silence');
+    assert.equal(protocol.prepareSpeechAudio(noise(rate * 2, 0.002)), null, 'room hiss');
+    assert.equal(protocol.prepareSpeechAudio(new Float32Array(100)), null, 'shorter than a frame');
+    const click = new Float32Array(rate);
+    click.set(sine(1000, 800, rate, 0.8), 4000);
+    assert.equal(protocol.prepareSpeechAudio(click), null, 'a 50 ms click is not speech');
+
+    // Very quiet speech is raised at most 12x.
+    const faint = protocol.prepareSpeechAudio(sine(300, rate, rate, 0.01));
+    assert.ok(faint && Math.abs(amplitude(faint, 0, faint.length) - 0.12) < 0.01);
+    assert.equal(protocol.maxTranscriptTokens(rate * 2), 40);
+    assert.equal(protocol.maxTranscriptTokens(rate * 30), 224);
+});
+
+test('#692 transcript cleaning: Whisper\'s sign-offs over silence, decoding loops and noise-only answers', () => {
+    const cases = [
+        ['  [Música]  Muestra el grafo\nde dependencias. ', 'Muestra el grafo de dependencias.'],
+        ['Subtítulos realizados por la comunidad de Amara.org', ''],
+        ['Muestra el grafo. Subtítulos realizados por la comunidad de Amara.org', 'Muestra el grafo.'],
+        ['¡Gracias por ver el video!', ''],
+        ['Gracias.', ''],
+        [' you', ''],
+        ['Thank you for watching.', ''],
+        ['...', ''],
+        ['\u266A \u266A \u266A', ''],
+        ['pon pon pon pon pon el mapa de calor', 'pon el mapa de calor'],
+        ['Abre el análisis de agentes de agentes de agentes de agentes.', 'Abre el análisis de agentes.'],
+        ['Pon la velocidad a dos, por favor.', 'Pon la velocidad a dos, por favor.'],
+        ['muy muy bien', 'muy muy bien'],
+    ];
+    for (const [raw, clean] of cases) {
+        assert.equal(protocol.cleanTranscript(raw), clean, raw);
+    }
 });
 
 test('the scene chunks 30 seconds into ten room messages the host accepts, each under the room limit', () => {
@@ -88,7 +152,6 @@ test('protocol validation: ids, languages, indexes, base64 and size', () => {
     }
     assert.deepEqual(protocol.parseSpeechRequest({ requestId: 'vs-1', action: 'download' }), { requestId: 'vs-1', action: 'download' });
     assert.equal(protocol.parseSpeechRequest({ requestId: 'vs-1', action: 'delete' }), null);
-    assert.equal(protocol.cleanTranscript('  [Música]  Muestra el grafo\nde dependencias. '), 'Muestra el grafo de dependencias.');
     assert.equal(protocol.cleanTranscript(42), '');
     assert.match(protocol.speechModelUrl('onnx/encoder_model_quantized.onnx'), /^https:\/\/huggingface\.co\/onnx-community\/whisper-base\/resolve\/main\/onnx\/encoder_model_quantized\.onnx$/);
 });
@@ -163,7 +226,7 @@ test('transcription: only with the model, through the engine bundle, one at a ti
         return {
             async createTranscriber(options) {
                 created++;
-                assert.deepEqual(options, { modelRoot, modelId: 'onnx-community/whisper-base', dtype: 'q8', threads: 2 });
+                assert.deepEqual(options, { modelRoot, modelId: 'onnx-community/whisper-base', dtype: 'q8', threads: Math.max(1, Math.min(4, (os.cpus().length || 2) - 1)) });
                 return { async transcribe(audio, lang) { seen.push([audio.length, lang]); return lang === 'es' ? ' Muestra el grafo.' : 'show the graph'; } };
             },
         };
@@ -173,8 +236,12 @@ test('transcription: only with the model, through the engine bundle, one at a ti
     await service.download();
     const results = await Promise.all([service.transcribe(new Float32Array(16000), 'es'), service.transcribe(new Float32Array(8000), 'en')]);
     assert.deepEqual(results, [' Muestra el grafo.', 'show the graph']);
-    assert.deepEqual(seen, [[16000, 'es'], [8000, 'en']]);
+    // #692: the download warms the engine with a second of silence before the first real transcription.
+    assert.deepEqual(seen, [[16000, 'en'], [16000, 'es'], [8000, 'en']]);
     assert.equal(created, 1, 'the engine loads once');
+    service.warm();
+    await service.transcribe(new Float32Array(4000), 'es');
+    assert.equal(seen.length, 4, 'warm is a no-op once warm');
 });
 
 function sender(local = true, peerId = 'peer-1') {
@@ -195,6 +262,8 @@ function fakeService(state = 'ready', transcribe = async () => 'muestra el grafo
             return { state: 'ready', model: protocol.speechModelSummary() };
         },
         transcribe: async (samples, lang) => { audio.push([samples.length, lang]); return transcribe(samples, lang); },
+        warms: 0,
+        warm() { this.warms++; },
     };
 }
 
@@ -227,6 +296,7 @@ test('room handlers: guests are refused, status and download answer the asking p
     await bridge.handleVoiceSpeechMessage(local.value, { requestId: 'vs-2', action: 'status' }, () => service);
     assert.equal(local.sent.at(-1).payload.state, 'absent');
     assert.equal(local.sent.at(-1).payload.model.megabytes, 80);
+    assert.equal(service.warms, 1, '#692: the status request (first press) warms the engine');
     await bridge.handleVoiceSpeechMessage(local.value, { requestId: 'vs-3', action: 'download' }, () => service);
     const states = local.sent.slice(1).map((message) => message.payload.state);
     assert.ok(states.includes('downloading'));
@@ -261,6 +331,14 @@ test('room handlers: chunks are reassembled per peer and transcribed once; error
     const silent = sender(true, 'peer-5');
     await sendAudio(silent.value, fakeService('ready', async () => ' [BLANK_AUDIO] '), 'vt-6', chunksOf(1));
     assert.equal(silent.sent.at(-1).payload.reason, 'empty');
+
+    // #692: silence never reaches the model.
+    const hush = sender(true, 'peer-8');
+    const quietService = fakeService('ready');
+    const zeros = Buffer.from(new Uint8Array(protocol.SPEECH_SAMPLE_RATE * 2)).toString('base64');
+    await sendAudio(hush.value, quietService, 'vt-8', [zeros]);
+    assert.equal(hush.sent.at(-1).payload.reason, 'empty');
+    assert.equal(quietService.audio.length, 0);
 
     const broken = sender(true, 'peer-6');
     await sendAudio(broken.value, fakeService('ready', async () => { throw new Error('engine crashed'); }), 'vt-7', chunksOf(1));

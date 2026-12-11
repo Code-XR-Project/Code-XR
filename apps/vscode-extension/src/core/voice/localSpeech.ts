@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import { createRequire } from 'module';
 import * as path from 'path';
 import { SPEECH_MODEL, speechModelSummary, speechModelUrl, type SpeechLang } from './speechProtocol';
@@ -54,6 +55,14 @@ export interface LocalSpeechService {
     /** Downloads the model (single flight); `onProgress` gets each status while it runs. */
     download(onProgress?: (status: SpeechStatus) => void): Promise<SpeechStatus>;
     transcribe(audio: Float32Array, lang: SpeechLang): Promise<string>;
+    /**
+     * #692: loads the engine and runs it once on a second of silence, in the
+     * background, so the first real transcription does not pay the model load
+     * and the WebAssembly warm-up. Called when the scene asks for the status
+     * (the press of the microphone) and after a download; a no-op once warm or
+     * while the model is not ready.
+     */
+    warm(): void;
 }
 
 export const SPEECH_ENGINE_FILE = 'whisperEngine.js';
@@ -72,6 +81,11 @@ function isModelComplete(modelRoot: string): boolean {
 function defaultLoadEngine(file: string): SpeechEngineModule {
     // Resolved at run time, so neither webpack nor Vite pulls the engine into the host bundle.
     return createRequire(file)(file) as SpeechEngineModule;
+}
+
+/** Up to four threads, leaving one core to the editor and the scene. */
+function defaultThreads(): number {
+    return Math.max(1, Math.min(4, (os.cpus().length || 2) - 1));
 }
 
 function errorText(error: unknown): string {
@@ -138,6 +152,7 @@ class LocalSpeech implements LocalSpeechService {
     private lastError = '';
     private transcriber: Promise<SpeechTranscriber> | null = null;
     private queue: Promise<unknown> = Promise.resolve();
+    private warmed = false;
 
     constructor(private readonly options: LocalSpeechOptions) {
         this.engineFile = path.join(options.engineDir, SPEECH_ENGINE_FILE);
@@ -185,6 +200,17 @@ class LocalSpeech implements LocalSpeechService {
         return run;
     }
 
+    warm(): void {
+        if (this.warmed || this.status().state !== 'ready') {
+            return;
+        }
+        this.warmed = true;
+        const run = this.queue.then(() => this.engine()).then((instance) => instance.transcribe(new Float32Array(16_000), 'en'));
+        this.queue = run.catch(() => {
+            this.warmed = false;
+        });
+    }
+
     private async fetchAll(onProgress?: (value: SpeechStatus) => void): Promise<SpeechStatus> {
         let reportedAt = 0;
         await fetchModel(this.options.fetchImpl ?? fetch, this.options.modelRoot, (count) => {
@@ -195,6 +221,7 @@ class LocalSpeech implements LocalSpeechService {
             }
         });
         this.downloading = null;
+        this.warm();
         return this.status();
     }
 
@@ -205,7 +232,7 @@ class LocalSpeech implements LocalSpeechService {
                 modelRoot: this.options.modelRoot,
                 modelId: SPEECH_MODEL.id,
                 dtype: SPEECH_MODEL.dtype,
-                threads: this.options.threads ?? 2,
+                threads: this.options.threads ?? defaultThreads(),
             }))
             .catch((error: unknown) => {
                 this.transcriber = null;
