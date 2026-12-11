@@ -414,7 +414,10 @@ async function runHealthScenario(browser, port) {
     await sleep(500);
     assert.equal(await page.evaluate(() => document.querySelector('[data-codexr-role="forecast health-trend"]').getAttribute('value')), health.trend, 'the card stays in the Knowledge layer');
     await shot(page, '21-health-card-knowledge');
+    await context.close();
+}
 
+/**
  * #651: the file card pinned from outside (editor "Show in XR", the risk
  * lens, the project briefing) and the truck-factor banner of the Knowledge
  * layer never overlap on screen. Every file of the sample is revealed in
