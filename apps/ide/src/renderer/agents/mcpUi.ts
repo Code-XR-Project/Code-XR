@@ -22,7 +22,7 @@ export const ICON = {
 } as const;
 
 export function svg(path: string): SVGSVGElement {
-    return icon(path, 'mcp-icon');
+    return icon(path, path === ICON.more ? 'mcp-icon mcp-icon-more' : 'mcp-icon');
 }
 
 export type ButtonKind = 'default' | 'primary' | 'ghost' | 'danger';

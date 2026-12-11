@@ -71,7 +71,7 @@ export const mcpEn = {
     'mcp.catalog.customize': 'Edit command first',
     'mcp.catalog.required': 'Required',
     'mcp.catalog.optional': 'Optional',
-    'mcp.catalog.secret': 'Kept in the system keychain',
+    'mcp.catalog.secret': 'Kept in the system keychain.',
     'mcp.catalog.missing': 'Fill in {field}.',
     'mcp.category.code': 'Code',
     'mcp.category.browser': 'Browser and web',

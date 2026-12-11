@@ -68,7 +68,7 @@ export const mcpEs: Readonly<Record<keyof typeof mcpEn, string>> = {
     'mcp.catalog.customize': 'Editar el comando antes',
     'mcp.catalog.required': 'Obligatorio',
     'mcp.catalog.optional': 'Opcional',
-    'mcp.catalog.secret': 'Se guarda en el llavero del sistema',
+    'mcp.catalog.secret': 'Se guarda en el llavero del sistema.',
     'mcp.catalog.missing': 'Rellena {field}.',
     'mcp.category.code': 'Código',
     'mcp.category.browser': 'Navegador y web',

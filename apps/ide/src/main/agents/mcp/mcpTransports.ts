@@ -81,7 +81,9 @@ export function stdioTransport(command: string, args: readonly string[], options
                 });
                 proc.once('spawn', () => resolve());
                 proc.once('error', (error) => {
-                    const reason = `Could not start ${command}: ${error.message}`;
+                    const reason = (error as NodeJS.ErrnoException).code === 'ENOENT'
+                        ? `Could not start ${command}: the command was not found. Is it installed and on the PATH?`
+                        : `Could not start ${command}: ${error.message}`;
                     onClose(reason);
                     reject(new Error(reason));
                 });
