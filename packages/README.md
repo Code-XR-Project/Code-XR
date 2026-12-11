@@ -1,6 +1,12 @@
-# Shared packages (planned)
+# Shared packages
 
-`packages/*` is a workspace glob in the root `package.json`. It is empty today, by design.
+`packages/*` is a workspace glob in the root `package.json`.
+
+| Package | Contains | Used by |
+|---|---|---|
+| [`user-preferences`](user-preferences/) | User preferences both hosts offer (#714): the XR scene's voice defaults, their validation and the payload the core writes into each scene. Plain JavaScript + declarations, no host imports. | VS Code extension (`codeXR.voice.*`); Code-XR IDE (`@codexr/user-preferences/*` alias) |
+
+The two larger extractions below are still planned.
 
 The target is two packages that both apps (the VS Code extension and the future IDE) depend on:
 
