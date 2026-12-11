@@ -123,6 +123,16 @@ The probe that tracks new programs by id saw the overlay's programs relink 3 tim
   CPU stays low (tick p95 1.3 ms). Sharing the dimming material across buildings would bring the draw calls back down. This is noted as a follow-up, not fixed here.
 - **The dependency graph** draws one mesh with its own material per node (about 187 draw calls for 4,140 triangles). That predates tonight. It still links about 3 basic-material programs per 10 s on its own, because `refreshVisualBudget()` recreates edge and focus materials whose program variant has no other user. The smells fix covers only the overlay's share. Instancing the nodes and keeping the graph's materials across a budget refresh are follow-ups.
 
+## After the measurement
+
+#662 (Briefing tour polish) and #663 (Briefing in Spanish) landed after the
+sweep above and were merged in at `2e610f6a`. On that state:
+- the gate passes, with 1772/1772 tests;
+- the four harnesses those PRs touch pass: forecast, briefing, voice and mode cycle;
+- a single bench run of the forecast scenarios gives the same counts (weather 39.6 draw calls; tour 113.9, with 0 shader compiles).
+
+The Agent Flow full harness and the full bench were not run again on this state.
+
 ## Not covered
 
 - `run-core-smoke` needs the analysis venv.
