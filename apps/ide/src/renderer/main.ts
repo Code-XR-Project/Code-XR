@@ -81,7 +81,7 @@ import { createSettingsEditor, SETTINGS_TAB_ID } from './settings/settingsEditor
 import { createKeybindingsEditor } from './settings/keybindingsEditor.ts';
 import { KEYBINDINGS_JSON_TAB_ID, KEYBINDINGS_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
-    ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
+    ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, REMEMBER_DECISIONS_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
 } from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
@@ -778,6 +778,7 @@ function applySettings(report: SettingsReport): void {
     editors?.applySettings(report.effective);
     showAutoSave(report);
     offerLanguageReload(report);
+    offerClearDecisions(report);
     terminal.setFontSize(settingOf<number>(report, 'terminal.integrated.fontSize'));
     terminal.setScreenReaderMode(accessibilityModes(settingOf<string>(report, ACCESSIBILITY_SUPPORT_SETTING)).terminalScreenReader);
     metricThresholds = {
@@ -1020,6 +1021,38 @@ function configureDisplayLanguage(): void {
 
 /** CI13 (#405): a changed display language shows once the window reloads, which asks about unsaved editors first. */
 const languageChanged = createLanguageReloadTracker();
+/**
+ * #770: turning "Remember 'Always' answers" off stops new ones being stored;
+ * the ones given before still apply, so the person is offered to revoke them.
+ */
+let rememberDecisionsWas: boolean | null = null;
+function offerClearDecisions(report: SettingsReport): void {
+    const on = settingOf<boolean>(report, REMEMBER_DECISIONS_SETTING) !== false;
+    const was = rememberDecisionsWas;
+    rememberDecisionsWas = on;
+    if (was !== true || on) {
+        return;
+    }
+    api.agentSessions.listDecisions().then((list) => {
+        if (list.length === 0) {
+            return;
+        }
+        notifications.notify('info', t('permissions.offerClear', { count: list.length }), {
+            actions: [{
+                label: t('permissions.offerClearAction'),
+                run: async () => {
+                    try {
+                        const count = await api.agentSessions.clearDecisions();
+                        workbench.setStatus(t('permissions.revokedAll', { count }));
+                    } catch (error) {
+                        notifications.notify('error', String(error));
+                    }
+                },
+            }],
+        });
+    }, () => undefined);
+}
+
 function offerLanguageReload(report: SettingsReport): void {
     const value = settingOf<string>(report, LOCALE_SETTING);
     if (!languageChanged(value)) {
@@ -1513,6 +1546,7 @@ const connectorsInput = createConnectorsInput({
     onAgentsChanged: () => void agentsView.refresh().catch(() => undefined),
     showExtensions: () => workbench.showView('extensions'),
     showAgentsView: () => workbench.showView('agents'),
+    rememberDecisionsEnabled: () => settingsReport === null || settingOf<boolean>(settingsReport, REMEMBER_DECISIONS_SETTING) !== false,
 });
 function openConnectors(): void {
     void editorGroup().then((group) => group.openCustom(connectorsInput, { preview: false }));

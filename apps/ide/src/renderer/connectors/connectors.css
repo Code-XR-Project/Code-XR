@@ -297,6 +297,60 @@
 
 .cn-link-card { max-width: 520px; }
 
+/* ---- #770: remembered "always" answers ------------------------------------- */
+.cn-remembered {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.cn-remembered:hover { text-decoration-color: currentColor; }
+.cn-perm { display: grid; gap: var(--space-3); }
+.cn-perm-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+.cn-perm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--control-h-sm);
+}
+.cn-perm-toolbar[hidden] { display: none; }
+.cn-perm-total, .cn-perm-question { color: var(--muted); font-size: var(--fs-sm); }
+.cn-perm-question { color: var(--fg); font-weight: var(--fw-medium); }
+.cn-perm-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.cn-perm-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.cn-perm-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.cn-perm-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+.cn-perm-row[aria-busy='true'] { opacity: 0.6; }
+.cn-perm-what { display: grid; gap: var(--space-1); min-width: 0; }
+.cn-perm-kind { font-size: var(--fs-md); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-perm-when { color: var(--muted); font-size: var(--fs-xs); }
+.cn-perm-badge { white-space: nowrap; }
+
 /* ---- Card overflow menu and in-card edit ----------------------------------- */
 .cn-card-actions .cn-more, .cn-card .af-agent-actions .cn-more { margin-left: auto; }
 .cn-more svg { stroke-width: 2.6; }
