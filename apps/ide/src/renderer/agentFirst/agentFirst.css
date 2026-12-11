@@ -45,11 +45,14 @@
   .workbench.mode-agent:not(.has-scene) .af-dock { display: none; }
 }
 .af-dock-head { display: flex; align-items: center; gap: 8px; min-height: var(--header-h); padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); background: var(--chrome); font-weight: 600; }
-.af-dock-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; }
-.af-dock-body p { margin: 0; max-width: 340px; line-height: 1.5; }
-.af-dock-body .primary-button { width: auto; margin: 0; }
-.af-dock-art { width: 72px; height: 72px; opacity: 0.6; }
-.af-dock-art path { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-linejoin: round; }
+/* #720: the dock's waiting state is the shared empty-state pattern: an icon tile, a title, a muted
+   text, the action. Drawn in CSS so the markup (agentWorkbench.ts) stays as it is. */
+.af-dock-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-7) var(--space-5); text-align: center; color: var(--muted); }
+.af-dock-body h3 { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); color: var(--fg); text-wrap: balance; }
+.af-dock-body p { margin: 0; max-width: 340px; font-size: var(--fs-md); line-height: 1.5; text-wrap: pretty; }
+.af-dock-body .primary-button { width: auto; margin: var(--space-2) 0 0; }
+.af-dock-art { box-sizing: border-box; width: 44px; height: 44px; margin-bottom: var(--space-1); padding: 11px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
+.af-dock-art path { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .af-live { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
 .af-live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .af-live[data-state='running'] { color: var(--accent); }

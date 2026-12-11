@@ -742,6 +742,9 @@ body {
 /* Side-bar views (#15): one pane per activity item. */
 .side-pane[hidden] { display: none; }
 .side-note { margin: 12px; }
+/* #720: the shared empty state, a little tighter in a side-bar column. */
+.side-pane .ui-empty { padding: var(--space-6) var(--space-4); }
+.side-pane .ui-empty-text { font-size: var(--fs-sm); }
 .secondary-button { border-color: var(--line-strong); background: var(--raised); color: var(--fg); }
 .secondary-button:hover:not(:disabled) { background: var(--hover); border-color: var(--fg-subtle); }
 .primary-button:disabled, .secondary-button:disabled { opacity: 0.5; cursor: default; }
@@ -800,7 +803,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   letter-spacing: 0;
 }
 .codexr-badge[hidden] { display: none; }
-.codexr-empty { margin: 0 12px; }
+/* #720: an empty section of the Code-XR view is a quiet well, not a loose line of text. */
+.codexr-empty { margin: 2px 12px 6px; padding: 10px var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); text-align: center; line-height: 1.45; text-wrap: pretty; }
 /* #397 (CI5): rows of the Code-XR view (servers and their people, analyses), tree-like. */
 .codexr-list, .codexr-participants { list-style: none; margin: 0; padding: 0; }
 .codexr-list[hidden], .codexr-participants[hidden], .codexr-empty[hidden] { display: none; }
@@ -1077,10 +1081,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   @keyframes scene-status-updated { from { background: var(--active); color: var(--fg); } }
 }
 .scene-slot { display: flex; }
-.scene-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; color: var(--muted); }
-.scene-placeholder[hidden], .scene-placeholder-actions[hidden] { display: none; }
-.scene-placeholder-text { margin: 0; }
-.scene-placeholder-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.scene-placeholder { flex: 1; padding: var(--space-4); }
+.scene-placeholder[hidden], .scene-placeholder-actions[hidden], .scene-placeholder > [hidden] { display: none; }
+.scene-placeholder-spinner { width: 18px; height: 18px; margin-bottom: var(--space-1); }
 @media (max-width: 720px) {
   .workbench.has-scene { --scene-col: minmax(0, 1fr); }
 }
@@ -1630,6 +1633,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .search-label { display: flex; flex-direction: column; gap: 2px; }
 .search-summary { margin: 0 12px 6px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .search-summary:empty { display: none; }
+/* #720: a running search shows the shared spinner before its count. */
+.search-summary[data-busy] { display: flex; align-items: center; gap: var(--space-2); }
+.search-summary[data-busy]::before { content: ''; flex: none; width: 12px; height: 12px; border: 1.5px solid var(--line-strong); border-top-color: var(--accent); border-radius: var(--radius-pill); animation: ui-spin 0.9s linear infinite; }
+:root[data-reduce-motion] .search-summary[data-busy]::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { .search-summary[data-busy]::before { animation: none; } }
 .search-results { display: flex; flex-direction: column; }
 .search-file, .search-match {
   display: flex;

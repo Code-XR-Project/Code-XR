@@ -5,7 +5,8 @@
 //   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
 //
 // Names for --only: trust, home, chat, editor, classic, palette, panel, menu (explorer context
-// menu), toast (an error toast), guide (Getting Started tab), tour (welcome card and a step), views.
+// menu), toast (an error toast), guide (Getting Started tab), tour (welcome card and a step),
+// nosearch (Search with no results), views.
 //
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
@@ -173,6 +174,19 @@ async function run(theme) {
                 await pressKeys(ide, 'Escape');
                 await sleep(300);
             }
+        }
+        if (wanted('nosearch')) {
+            // Search with no results: the empty state of a side-bar view.
+            await ide.exec(() => {
+                if (!document.querySelector('[data-testid="search-query"]')?.offsetParent) { document.querySelector('button[data-view="search"]')?.click(); }
+                const field = document.querySelector('[data-testid="search-query"]');
+                field.value = 'zzqx-nothing-matches';
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                return true;
+            });
+            await sleep(1500);
+            await shot(ide, theme, '15-search-empty');
         }
         if (wanted('views')) {
             for (const view of ['scm', 'codexr', 'extensions', 'agents']) {

@@ -153,6 +153,8 @@ export const en = {
     'search.excludeExample': 'e.g. *.test.ts, docs',
     'search.toggleReplace': 'Toggle Replace',
     'search.results': 'Search results',
+    'search.noResults': 'No results',
+    'search.failed': 'The search failed',
     'scm.commit': 'Commit',
     'scm.changes': 'Changes',
     'scm.commitMessage': 'Commit message',
