@@ -237,3 +237,13 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## Inter (the interface typeface)
+
+- Project: Inter 4 (variable, weight axis), by Rasmus Andersson and the Inter Project Authors, as packaged by Fontsource (`@fontsource-variable/inter` 5.3.1, Latin and Latin Extended subsets)
+- Source: https://github.com/rsms/inter
+- License: SIL Open Font License 1.1
+
+Usage in this package:
+
+- `src/renderer/fonts/inter-latin-wght-normal.woff2` and `inter-latin-ext-wght-normal.woff2`, unmodified, with the licence in `src/renderer/fonts/Inter-OFL.txt`. The renderer's stylesheet loads them for every interface text (epic #705); the editor and the terminal keep their monospace fonts.
