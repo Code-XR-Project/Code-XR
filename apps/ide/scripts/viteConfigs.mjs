@@ -24,6 +24,8 @@ export const CORE_SRC = path.resolve(IDE_ROOT, '..', 'vscode-extension', 'src', 
 export const LOGGING_SRC = path.resolve(IDE_ROOT, '..', 'vscode-extension', 'src', 'platform', 'logging');
 /** #311: local models (presets, discovery, agent loop), shared with the VS Code extension. Pure TypeScript, bundled from source. */
 export const LOCAL_MODELS_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'local-models', 'src');
+/** #709: the MCP server catalogue and the config import parser, shared with the VS Code extension. Pure TypeScript, bundled from source. */
+export const MCP_CONFIG_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'mcp-config', 'src');
 
 const BUILTIN_EXTERNALS = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 /**
@@ -56,7 +58,7 @@ export function nodeTargetConfig(target, opts = {}) {
             },
         },
         ssr: { noExternal: true },
-        resolve: { alias: [{ find: /^@codexr\/core\//, replacement: `${CORE_SRC}/` }, { find: /^@codexr\/logging\//, replacement: `${LOGGING_SRC}/` }, { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` }] },
+        resolve: { alias: [{ find: /^@codexr\/core\//, replacement: `${CORE_SRC}/` }, { find: /^@codexr\/logging\//, replacement: `${LOGGING_SRC}/` }, { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` }, { find: /^@codexr\/mcp-config\//, replacement: `${MCP_CONFIG_SRC}/` }] },
     };
 }
 
@@ -223,6 +225,8 @@ export function rendererConfig(opts = {}) {
         resolve: { alias: [
             // #311: the local-model presets and endpoint rules, for the add-local-model form.
             { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` },
+            // #709: the MCP catalogue and the JSON import parser, for the MCP panel.
+            { find: /^@codexr\/mcp-config\//, replacement: `${MCP_CONFIG_SRC}/` },
             { find: /^@codexr\/core\/metrics\//, replacement: `${CORE_SRC}/metrics/` },
             // #19: the QR code of the headset address, shared with the extension.
             { find: /^@codexr\/core\/xr\//, replacement: `${CORE_SRC}/xr/` },

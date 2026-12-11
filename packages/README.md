@@ -5,6 +5,7 @@
 | Package | Contains | Used by |
 |---|---|---|
 | [`local-models`](local-models/) | Local models as agents (epic #310): server presets, endpoint rules, discovery, the agent loop and the coding tools. Plain TypeScript, no host imports. | Code-XR IDE (`@codexr/local-models/*` alias); VS Code extension in 1.3.0 (#315) |
+| [`mcp-config`](mcp-config/) | MCP servers (#709): the curated catalogue of well-known servers, the parser for pasted `mcpServers` / `mcp.json` JSON, and the VS Code `mcp.json` snippet. Plain TypeScript, no host imports. | Code-XR IDE (`@codexr/mcp-config/*` alias); VS Code extension ("Add MCP Server from Catalog") |
 
 The two larger extractions below are still planned.
 
