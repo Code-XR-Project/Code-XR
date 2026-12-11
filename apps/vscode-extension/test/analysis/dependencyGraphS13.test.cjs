@@ -75,6 +75,41 @@ test('S13 DEPGRAPH-5: a view over the render budget keeps 600 nodes and says so'
 });
 
 
+test('a budgeted graph is scaled by its real nodes: the "N more" portal neither sizes the axes nor leaves the table', () => {
+  const captured = {};
+  const { helpers } = loadRuntime({
+    Blob: function Blob(parts) { captured.source = parts.join(''); },
+    URL: { createObjectURL: () => 'blob:layout', revokeObjectURL() {} },
+    Worker: function Worker() {},
+  });
+  // Real fan-in/out stay under 7 and 5; the portal gathers hundreds of neighbours.
+  const nodes = Array.from({ length: 3000 }, (_unused, index) => file(`f:${index}`, `src/f${index}.ts`, { fanIn: index % 7, fanOut: index % 5 }));
+  const edges = Array.from({ length: 3000 }, (_unused, index) => edge(`f:${index}`, `f:${(index * 7 + 1) % 3000}`));
+  const budgeted = helpers.applyRenderBudget(nodes, edges);
+  const withMetrics = helpers.aggregateMetricsFromEdges(budgeted.nodes, budgeted.edges);
+  const rest = withMetrics.find((node) => node.syntheticKind === 'budget-rest');
+  assert.ok(rest.metrics.fanIn > 100 && rest.metrics.fanOut > 100, 'the portal does gather hundreds of neighbours');
+  const scales = helpers.buildMetricScales(withMetrics, { x: 'fanOut', z: 'fanIn', height: 'fanIn' });
+  assert.ok(scales.x.maximum <= 5, `X axis sized by the real fan-out: ${scales.x.maximum}`);
+  assert.ok(scales.z.maximum <= 10 && scales.y.maximum <= 10, `Z/Y axes sized by the real fan-in: ${scales.z.maximum}/${scales.y.maximum}`);
+  // A folder box is data, not a portal: it still sizes the axes.
+  const folder = { id: 'scope:directory:big', kind: 'group', syntheticKind: 'directory', metrics: { fanIn: 40, fanOut: 0 } };
+  assert.ok(helpers.buildMetricScales([folder], { x: 'fanOut', z: 'fanIn', height: 'fanIn' }).z.maximum >= 40);
+
+  // The metric-space worker clamps the portal to the far edge of the table.
+  helpers.createLayoutWorker();
+  const self = {};
+  vm.runInNewContext(captured.source, { self, Math });
+  let positions = null;
+  self.postMessage = (message) => { positions = message.positions; };
+  self.onmessage({ data: { nodes: withMetrics, edges: budgeted.edges, layout: 'metric-space', mapping: { x: 'fanOut', z: 'fanIn' }, scales, width: 4.7, depth: 2.35, generation: 1 } });
+  const points = Object.values(positions);
+  assert.ok(points.every((point) => Math.abs(point.x) <= 4.7 / 2 + 1e-9 && Math.abs(point.z) <= 2.35 / 2 + 1e-9), 'every node on the table');
+  const distinctX = new Set(points.map((point) => point.x.toFixed(3)));
+  assert.ok(distinctX.size >= 5, `the real nodes spread over the X axis: ${distinctX.size} columns`);
+});
+
+
 test('S13 DEPGRAPH-5/6: the force layout uses the edges and the whole table; the Blob URL is revoked', () => {
   const captured = {};
   const { helpers } = loadRuntime({
@@ -149,4 +184,26 @@ test('S13 DEPGRAPH-8: a new project revision drops the cached file datasets; ope
 
   helpers.openFile('b.ts');
   assert.equal(JSON.stringify(sent), JSON.stringify([['dependency-file-scope-request', { relativePath: 'b.ts' }]]));
+});
+
+test('an empty scope says so instead of an unexplained bare table; smell counts agree with their nouns', () => {
+  const { helpers } = loadRuntime();
+  const portal = { id: 'scope:parent:a', kind: 'group', syntheticKind: 'parent', metrics: {} };
+  const externals = { id: 'codexr:external-summary', kind: 'external', syntheticExternal: true, metrics: {} };
+  assert.match(helpers.emptyScopeNotice({ nodes: [] }, { scope: { kind: 'directory', relativePath: '' } }), /^Nothing to draw: this folder has no source files/);
+  assert.match(helpers.emptyScopeNotice({ nodes: [portal, externals] }, { scope: { kind: 'directory', relativePath: 'a' } }), /^Nothing to draw/);
+  assert.match(helpers.emptyScopeNotice({ nodes: [] }, { scope: { kind: 'file', relativePath: 'a.ts' } }), /^No symbols or relations/);
+  assert.equal(helpers.emptyScopeNotice({ nodes: [file('f:a', 'a.ts')] }, { scope: { kind: 'directory', relativePath: '' } }), '');
+
+  assert.equal(helpers.smellSummaryLine({ summary: { cycles: 1, hubs: 1, sdpViolations: 1, modules: 1 } }),
+    '1 cycle · 1 hub · 1 SDP violation · 1 module');
+  assert.equal(helpers.smellSummaryLine({ summary: { cycles: 2, hubs: 0, sdpViolations: 3, modules: 16 } }),
+    '2 cycles · 0 hubs · 3 SDP violations · 16 modules');
+
+  // A long status (the budget notice) switches to the small type that fits the
+  // panel's last row in two lines; a short one keeps the large type.
+  const notice = helpers.renderBudgetNotice({ shownNodes: 600, totalNodes: 1500, shownEdges: 942, totalEdges: 1500 });
+  assert.ok(Math.ceil(notice.length / helpers.statusWrapCount(notice)) <= 2, `${notice.length} chars fit two lines`);
+  assert.equal(helpers.statusWrapCount('Dependency graph refreshed.'), 42);
+  assert.ok(Math.ceil(helpers.emptyScopeNotice({ nodes: [] }, {}).length / helpers.statusWrapCount(helpers.emptyScopeNotice({ nodes: [] }, {}))) <= 2);
 });

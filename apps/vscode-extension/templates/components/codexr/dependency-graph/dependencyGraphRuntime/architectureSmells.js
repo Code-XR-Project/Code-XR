@@ -12,7 +12,11 @@
   var SMELL_COLORS = { cycle: '#fb7185', hub: '#7dd3fc', sdp: '#f59e0b' };
   var SMELL_SEVERITY_COLORS = { high: '#fb7185', medium: '#fbbf24', low: '#94a3b8' };
   var SMELL_KIND_TAGS = { cycle: 'CYCLE', hub: 'HUB', 'sdp-violation': 'SDP' };
-  var SMELL_BOARD = { x: -3.95, y: 1.38, z: 0.25, yaw: 28, width: 2.7, rowHeight: 0.27, rows: 8 };
+  // The board stands beside the table, clear of it: at x -3.95 its 2.7 m
+  // width (turned 28 degrees) reached 0.5 m over the table's left edge (3.3)
+  // and its lower half went through the table top, which hid the footer
+  // that explains the hovered smell.
+  var SMELL_BOARD = { x: -4.65, y: 1.38, z: 0.25, yaw: 28, width: 2.7, rowHeight: 0.27, rows: 8 };
   var SMELL_FALLBACK_LIMITS = { cycleEdges: 240, sdpEdges: 40, rings: 40, animate: true };
   var smellState = { enabled: false, focusId: null, hoverId: null, page: 0, pendingRevealId: null };
 
@@ -232,8 +236,14 @@
     ) || SMELL_FALLBACK_LIMITS;
   }
 
+  // The MediaQueryList, kept: its `matches` is live, and the smell overlay asks every tick.
+  var reducedMotionQuery;
+
   function prefersReducedMotion() {
-    return !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (reducedMotionQuery === undefined) {
+      reducedMotionQuery = root.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
+    }
+    return !!reducedMotionQuery?.matches;
   }
 
   function cyclePulseMaterial(opacity, additive) {
@@ -520,8 +530,13 @@
 
   function smellSummaryLine(report) {
     var summary = report.summary || {};
-    return summary.cycles + ' cycles · ' + summary.hubs + ' hubs · ' + summary.sdpViolations
-      + ' SDP violations · ' + summary.modules + ' modules';
+    // "1 hubs", "1 cycles": each count agrees with its noun.
+    var count = function (value, singular, plural) {
+      var number = Number(value) || 0;
+      return number + ' ' + (number === 1 ? singular : plural);
+    };
+    return count(summary.cycles, 'cycle', 'cycles') + ' · ' + count(summary.hubs, 'hub', 'hubs') + ' · '
+      + count(summary.sdpViolations, 'SDP violation', 'SDP violations') + ' · ' + count(summary.modules, 'module', 'modules');
   }
 
   function smellBoardRow(overlay, smell, y) {

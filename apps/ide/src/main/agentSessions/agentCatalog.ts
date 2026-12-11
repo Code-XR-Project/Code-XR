@@ -5,6 +5,7 @@ import { AGENT_PRESET_IDS, type AcpAgentDefinition, type AgentAvailability, type
 import { isLocalServerId, LOCAL_SERVER_PRESETS, normalizeLocalBaseUrl } from '@codexr/local-models/servers.ts';
 import type { AgentLaunch } from './acpConnection.ts';
 import { API_KEY_ENV, type AuthMethodSpec } from './acpMapping.ts';
+import { findOnPath as sharedFindOnPath } from '@codexr/connectors/cliAgents.js';
 
 /**
  * AF1/AF2: the agents a chat can use. Three presets the IDE knows how to
@@ -109,28 +110,13 @@ export const diskProbe: FileProbe = {
     },
 };
 
-/** Looks `name` up on PATH (with PATHEXT on Windows), as a shell would. */
-export async function findOnPath(name: string, env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform, probe: FileProbe): Promise<string | null> {
-    const api = platform === 'win32' ? path.win32 : path.posix;
-    const pathValue = Object.entries(env).find(([key]) => (platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH'))?.[1] ?? '';
-    const extensions = platform === 'win32'
-        ? ['', ...(Object.entries(env).find(([key]) => key.toUpperCase() === 'PATHEXT')?.[1] ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean).map((ext) => ext.toLowerCase())]
-        : [''];
-    for (const dir of pathValue.split(platform === 'win32' ? ';' : ':')) {
-        if (!dir.trim()) {
-            continue;
-        }
-        for (const ext of extensions) {
-            if (platform === 'win32' && ext === '' && !/\.[A-Za-z0-9]+$/.test(name)) {
-                continue;
-            }
-            const candidate = api.join(dir.replace(/^"|"$/g, ''), name + ext);
-            if (await probe.isExecutable(candidate)) {
-                return candidate;
-            }
-        }
-    }
-    return null;
+/**
+ * Looks `name` up on PATH (with PATHEXT on Windows), as a shell would. #782:
+ * the lookup is packages/connectors, shared with the VS Code extension's
+ * Connectors group.
+ */
+export function findOnPath(name: string, env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform, probe: FileProbe): Promise<string | null> {
+    return sharedFindOnPath(name, env, platform, (file) => probe.isExecutable(file));
 }
 
 /** The bin script a package declares under `binName` (or its only bin). */

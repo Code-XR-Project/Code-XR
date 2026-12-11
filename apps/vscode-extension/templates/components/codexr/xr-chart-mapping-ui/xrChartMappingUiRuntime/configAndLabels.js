@@ -164,6 +164,20 @@
     return (getPanelContentWidth() - PANEL_LAYOUT.buttonGap * (safeCols - 1)) / safeCols;
   }
 
+  // Option labels advance `width / wrap-count` per glyph (A-Frame text). With
+  // the default wrap-count of 40, a two-column grid (five fields or fewer,
+  // e.g. boats' Windows and Glow) drew its labels half again as large as the
+  // three-column rows and taller than the 0.22 plate. The glyph is capped at
+  // the three-column size; narrower four-column plates keep shrinking theirs.
+  var OPTION_LABEL_TEXT_RATIO = 1.9;
+  var OPTION_LABEL_WRAP_COUNT = 40;
+
+  function getOptionLabelWrapCount(buttonWidth) {
+    var maxGlyph = getGridButtonWidth(3) * OPTION_LABEL_TEXT_RATIO / OPTION_LABEL_WRAP_COUNT;
+    var textWidth = Math.max(0, Number(buttonWidth) || 0) * OPTION_LABEL_TEXT_RATIO;
+    return Math.max(OPTION_LABEL_WRAP_COUNT, Math.ceil(textWidth / maxGlyph - 1e-9));
+  }
+
   function getGridButtonX(colIndex, buttonWidth) {
     return PANEL_LAYOUT.left + colIndex * (buttonWidth + PANEL_LAYOUT.buttonGap) + buttonWidth * 0.5;
   }

@@ -127,6 +127,10 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Inicia cada chat de Claude Code con Remote Control, para seguirlo desde claude.ai/code o la app móvil de Claude sin pulsar nada. Preguntar (lo predeterminado) pregunta una vez, en el primer chat de Claude Code. El código sigue ejecutándose en este equipo; los mensajes pasan por los servidores de Anthropic. Necesita iniciar sesión con claude.ai. Dejar de compartir en un chat lo termina para ese chat.',
         optionLabels: ['Preguntar una vez', 'Siempre', 'Nunca'],
     },
+    'agents.rememberDecisions': {
+        title: 'Recordar las respuestas "Siempre"',
+        description: 'Cuando respondes a una petición de un agente con Permitir siempre o Rechazar siempre, se recuerda para ese agente y ese tipo de herramienta (editar, ejecutar un comando, descargar...) y no se vuelve a preguntar. Desactivado, esa respuesta vale solo para esa petición, y las recordadas antes se pueden revocar en Conectores > Permisos.',
+    },
     'agents.systemNotifications': {
         title: 'Notificaciones del sistema',
         description: 'Cuando un agente termina, falla o necesita tu aprobación mientras la ventana del IDE está en segundo plano, muestra una notificación del sistema operativo (al hacer clic se abre el chat). Las aprobaciones además hacen parpadear la barra de tareas o rebotar el Dock. La notificación dentro del IDE se muestra igualmente.',

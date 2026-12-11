@@ -65,7 +65,7 @@ export default {
             const malformed = '{\n  "editor.fontSize": 15,\n  "editor.wordWrap": "on"\n  "terminal.integrated.fontSize": 13\n}\n';
             fs.writeFileSync(settingsFile, malformed);
             xkey(ide, 'ctrl+comma');
-            await ide.waitFor(() => Boolean(document.querySelector('[data-testid="settings-view"]')?.offsetParent), { timeout: 10000, what: 'the Settings view (Ctrl+,)' });
+            await ide.waitFor(() => Boolean(document.querySelector('[data-testid="settings-editor"]')?.offsetParent), { timeout: 10000, what: 'the Settings tab (Ctrl+,)' });
             const minimap = () => ide.exec((checked) => {
                 const box = document.querySelector('[data-testid="settings-row"][data-key="editor.minimap.enabled"] input[type=checkbox]');
                 box.scrollIntoView({ block: 'center' });

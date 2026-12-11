@@ -4,7 +4,10 @@ import {
     ACTIVITY_BAR_WIDTH, clampPanel, clampScene, clampSideBar, DEFAULT_LAYOUT, LIMITS, parseLayout, serializeLayout, STATUS_BAR_HEIGHT,
     NARROW_WINDOW_MAX_WIDTH, sideBarShownWidth,
 } from '../src/renderer/layout/layoutModel.ts';
-import { CHORD_TIMEOUT_MS, createKeyDispatcher, formatKeybinding, parseChord, type StrokeBinding } from '../src/renderer/commands/keybindings.ts';
+import { CHORD_TIMEOUT_MS, createKeyDispatcher, formatKeybinding, MENU_ECHO_MS, parseChord, parseKeybinding, routeMenuCommand, type StrokeBinding } from '../src/renderer/commands/keybindings.ts';
+import { menuAccelerator } from '../src/shared/keybindings.ts';
+import { createCommandRegistry } from '../src/renderer/commands/commandRegistry.ts';
+import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
 
 const wide = { width: 1600, height: 1000 };
 
@@ -111,6 +114,53 @@ describe('chords (#169)', () => {
         const terminal = harness(false);
         terminal.press('k', 'KeyK', { ctrl: true });
         assert.equal(terminal.press('z', 'KeyZ'), null);
+    });
+
+    it('finishes a chord whose second key the menu took, and lets a menu key alone run the menu (#807)', () => {
+        let clock = 0;
+        const dispatcher = createKeyDispatcher(() => clock);
+        const bindings: StrokeBinding[] = [{ id: 'workbench.openKeybindings', strokes: parseChord('CmdOrCtrl+K CmdOrCtrl+S', 'linux') }];
+        const ctrlK = { key: 'k', code: 'KeyK', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false };
+        const ctrlS = parseKeybinding('CmdOrCtrl+S', 'linux');
+        // A single Ctrl+S from the menu: the menu's command.
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'menu' });
+        // Ctrl+K, then the menu takes Ctrl+S: the chord's command, once.
+        assert.equal(dispatcher.dispatch(ctrlK, bindings, true), null);
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'chord', id: 'workbench.openKeybindings' });
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'menu' });
+        // Another menu key ends the chord; so does the timeout.
+        dispatcher.dispatch(ctrlK, bindings, true);
+        assert.deepEqual(dispatcher.menuStroke(parseKeybinding('CmdOrCtrl+O', 'linux')), { kind: 'menu' });
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'menu' });
+        dispatcher.dispatch(ctrlK, bindings, true);
+        clock += CHORD_TIMEOUT_MS + 1;
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'menu' });
+        // Where the page sees the key too and finishes the chord, the menu's copy of that key runs nothing.
+        dispatcher.dispatch(ctrlK, bindings, true);
+        assert.deepEqual(dispatcher.dispatch({ ...ctrlK, key: 's', code: 'KeyS' }, bindings, true), { kind: 'chord', id: 'workbench.openKeybindings' });
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'swallow' });
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'menu' });
+        dispatcher.dispatch(ctrlK, bindings, true);
+        dispatcher.dispatch({ ...ctrlK, key: 's', code: 'KeyS' }, bindings, true);
+        clock += MENU_ECHO_MS + 1;
+        assert.deepEqual(dispatcher.menuStroke(ctrlS), { kind: 'menu' });
+    });
+
+    it('routes File > Save from its accelerator to Ctrl+K Ctrl+S while that chord waits (#807)', () => {
+        const registry = createCommandRegistry(undefined, 'linux');
+        const targets = new Proxy({}, { get: () => () => true }) as WorkbenchCommandTargets;
+        for (const command of workbenchCommands(targets)) {
+            registry.register(command);
+        }
+        const dispatcher = createKeyDispatcher();
+        const route = (id: string): string | null => routeMenuCommand(dispatcher, id, menuAccelerator(registry.keybindings(id)), 'linux');
+        const chords = registry.list().flatMap((command) => registry.keybindings(command.id).map((key) => ({ id: command.id, strokes: parseChord(key, 'linux') })));
+        assert.equal(route('file.save'), 'file.save');
+        dispatcher.dispatch({ key: 'k', code: 'KeyK', ctrlKey: true, metaKey: false, altKey: false, shiftKey: false }, chords, true);
+        assert.equal(route('file.save'), 'workbench.openKeybindings');
+        assert.equal(route('file.save'), 'file.save');
+        // A command without a menu key is never routed.
+        assert.equal(route('view.toggleZenMode'), 'view.toggleZenMode');
     });
 
     it('still runs single-stroke keys', () => {

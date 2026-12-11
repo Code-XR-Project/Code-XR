@@ -209,10 +209,28 @@ export const CHORD_TIMEOUT_MS = 3000;
  */
 export interface KeyDispatcher {
     dispatch(event: KeyEventLike, bindings: readonly StrokeBinding[], canStartChord: boolean): { readonly kind: 'single' | 'chord'; readonly id: string } | null;
+    /**
+     * #807: the native menu ran a command from its accelerator, `stroke`. The
+     * page never saw that key (on Linux and Windows the menu takes it first),
+     * so a chord waiting for it would never finish: Ctrl+K Ctrl+S saved.
+     * `chord`: the stroke finishes the pending chord, run that command instead
+     * of the menu's; `swallow`: the page already finished a chord with this
+     * very key a moment ago (a platform that delivers it to both), run nothing;
+     * `menu`: run the menu's command. Any pending chord ends.
+     */
+    menuStroke(stroke: ParsedKeybinding): { readonly kind: 'chord'; readonly id: string } | { readonly kind: 'swallow' | 'menu' };
+}
+
+/** How long after a chord finished by a key the same key from the menu is taken as that key (#807). */
+export const MENU_ECHO_MS = 1000;
+
+function sameStroke(a: ParsedKeybinding, b: ParsedKeybinding): boolean {
+    return a.ctrl === b.ctrl && a.meta === b.meta && a.alt === b.alt && a.shift === b.shift && a.key === b.key;
 }
 
 export function createKeyDispatcher(now: () => number = () => Date.now()): KeyDispatcher {
     let pending: { readonly candidates: readonly StrokeBinding[]; readonly until: number } | null = null;
+    let finished: { readonly stroke: ParsedKeybinding; readonly at: number } | null = null;
     return {
         dispatch(event, bindings, canStartChord) {
             if (isModifierKey(event)) {
@@ -224,7 +242,8 @@ export function createKeyDispatcher(now: () => number = () => Date.now()): KeyDi
                 const second = now() <= until
                     ? candidates.find((binding) => binding.strokes[1] !== undefined && matchesKeybinding(event, binding.strokes[1]))
                     : undefined;
-                if (second) {
+                if (second?.strokes[1]) {
+                    finished = { stroke: second.strokes[1], at: now() };
                     return { kind: 'chord', id: second.id };
                 }
             }
@@ -238,7 +257,41 @@ export function createKeyDispatcher(now: () => number = () => Date.now()): KeyDi
             }
             return null;
         },
+        menuStroke(stroke) {
+            const waiting = pending;
+            pending = null;
+            if (waiting && now() <= waiting.until) {
+                const second = waiting.candidates.find((binding) => binding.strokes[1] !== undefined && sameStroke(binding.strokes[1], stroke));
+                if (second) {
+                    finished = null;
+                    return { kind: 'chord', id: second.id };
+                }
+            }
+            const echo = finished !== null && now() - finished.at <= MENU_ECHO_MS && sameStroke(finished.stroke, stroke);
+            finished = null;
+            return echo ? { kind: 'swallow' } : { kind: 'menu' };
+        },
     };
+}
+
+/**
+ * #807: the command to run for a command the application menu sent, given
+ * the key the menu listens for on it (`menuKey`, undefined: none): the chord
+ * that key finishes, nothing when it echoes a chord the page finished, or the
+ * menu's command.
+ */
+export function routeMenuCommand(dispatcher: KeyDispatcher, id: string, menuKey: string | undefined, platform: KeyPlatform): string | null {
+    if (menuKey === undefined) {
+        return id;
+    }
+    let stroke: ParsedKeybinding;
+    try {
+        stroke = parseKeybinding(menuKey, platform);
+    } catch {
+        return id;
+    }
+    const routed = dispatcher.menuStroke(stroke);
+    return routed.kind === 'chord' ? routed.id : routed.kind === 'swallow' ? null : id;
 }
 
 /** One stroke as Monaco's keybinding API names it (`KeyMod` flags and a `KeyCode` member name). */

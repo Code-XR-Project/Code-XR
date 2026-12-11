@@ -12,6 +12,8 @@ export interface SettingText {
     readonly description: string;
     /** One per option, in the setting's order, when the setting has option labels. */
     readonly optionLabels?: readonly string[];
+    /** #711: more words the search finds the setting by, in this language (added to the English ones). */
+    readonly keywords?: readonly string[];
 }
 
 interface SettingCatalogue {
@@ -32,6 +34,7 @@ interface LocalizableSetting {
     readonly description: string;
     readonly type: string;
     readonly options?: readonly string[];
+    readonly keywords?: readonly string[];
 }
 
 /** A setting with its title, description, category and option labels in `locale` (the display language by default). */
@@ -46,5 +49,6 @@ export function localizedSetting<T extends LocalizableSetting>(setting: T, local
         return { ...setting, category };
     }
     const labels = setting.type === 'enum' && text.optionLabels && text.optionLabels.length === setting.options?.length ? { optionLabels: text.optionLabels } : {};
-    return { ...setting, title: text.title, description: text.description, category, ...labels };
+    const keywords = text.keywords ? { keywords: [...(setting.keywords ?? []), ...text.keywords] } : {};
+    return { ...setting, title: text.title, description: text.description, category, ...labels, ...keywords };
 }
