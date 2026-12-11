@@ -4,11 +4,13 @@ import { getLogger } from '../../../platform/logging/sink';
 import { localSpeechFor, type LocalSpeechService, type SpeechStatus } from '../../voice/localSpeech';
 import {
     SPEECH_MAX_BYTES,
+    VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE,
     VOICE_SPEECH_STATUS_MESSAGE,
     VOICE_TRANSCRIBE_RESULT_MESSAGE,
     cleanTranscript,
     echoRequestId,
     parseSpeechRequest,
+    parsePartialPiece,
     parseTranscribeChunk,
     pcm16ToFloat32,
     prepareSpeechAudio,
@@ -138,6 +140,8 @@ export async function handleVoiceTranscribeMessage(sender: VoiceSpeechSender, pa
 }
 
 async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudio, speech: LocalSpeechService): Promise<void> {
+    // #697: the key is released, the live transcript of this press ends here.
+    liveByPeer.delete(sender.peerId);
     const state = speech.status().state;
     if (state !== 'ready') {
         replyTranscript(sender, audio.requestId, { ok: false, reason: state === 'unavailable' ? 'unavailable' : 'model-missing', state });
@@ -170,8 +174,96 @@ async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudi
     }
 }
 
+// ---- #697: live (partial) transcript while the key is held ------------------
+
+interface LiveAudio {
+    readonly requestId: string;
+    readonly lang: TranscribeChunk['lang'];
+    readonly parts: Buffer[];
+    bytes: number;
+    /** A transcription of this stream is running. */
+    running: boolean;
+    /** Audio arrived while it ran: transcribe again when it ends. */
+    dirty: boolean;
+    lastText: string;
+}
+
+const liveByPeer = new Map<string, LiveAudio>();
+
+function replyPartial(sender: VoiceSpeechSender, requestId: string, text: string): void {
+    sender.send({ type: VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE, payload: { requestId, text } });
+}
+
+/**
+ * One piece of the audio being recorded. Pieces come in order; the host
+ * keeps one transcription of the audio so far in flight per peer (Whisper
+ * is far slower than real time on a laptop CPU, so a piece that lands
+ * while one runs only marks the stream dirty) and answers each new text.
+ * Errors are silent: the final transcript on release still says what went
+ * wrong. Always returns true.
+ */
+export async function handleVoicePartialMessage(sender: VoiceSpeechSender, payload: unknown, service: () => LocalSpeechService = speechService): Promise<boolean> {
+    if (!sender.local) {
+        return true;
+    }
+    const piece = parsePartialPiece(payload);
+    if (!piece) {
+        liveByPeer.delete(sender.peerId);
+        return true;
+    }
+    let live = liveByPeer.get(sender.peerId);
+    if (piece.seq === 0) {
+        live = { requestId: piece.requestId, lang: piece.lang, parts: [], bytes: 0, running: false, dirty: false, lastText: '' };
+        liveByPeer.set(sender.peerId, live);
+    }
+    if (!live || live.requestId !== piece.requestId || live.parts.length !== piece.seq) {
+        liveByPeer.delete(sender.peerId);
+        return true;
+    }
+    const part = Buffer.from(piece.pcm, 'base64');
+    if (live.bytes + part.length > SPEECH_MAX_BYTES) {
+        return true;
+    }
+    live.parts.push(part);
+    live.bytes += part.length;
+    if (live.running) {
+        live.dirty = true;
+        return true;
+    }
+    await runPartial(sender, live, service());
+    return true;
+}
+
+async function runPartial(sender: VoiceSpeechSender, live: LiveAudio, speech: LocalSpeechService): Promise<void> {
+    const isCurrent = (): boolean => liveByPeer.get(sender.peerId) === live;
+    if (speech.status().state !== 'ready') {
+        return;
+    }
+    live.running = true;
+    try {
+        do {
+            live.dirty = false;
+            const samples = pcm16ToFloat32(Buffer.concat(live.parts));
+            const speechOnly = samples ? prepareSpeechAudio(samples) : null;
+            if (!speechOnly) {
+                continue;
+            }
+            const text = cleanTranscript(await speech.transcribe(speechOnly, live.lang));
+            if (isCurrent() && text && text !== live.lastText) {
+                live.lastText = text;
+                replyPartial(sender, live.requestId, text);
+            }
+        } while (live.dirty && isCurrent());
+    } catch (error) {
+        logger.debug('Live transcription skipped:', error);
+    } finally {
+        live.running = false;
+    }
+}
+
 /** Tests: forget half-received audio. */
 export function resetVoiceSpeechBridgeForTests(): void {
     pendingByPeer.clear();
     transcribing.clear();
+    liveByPeer.clear();
 }

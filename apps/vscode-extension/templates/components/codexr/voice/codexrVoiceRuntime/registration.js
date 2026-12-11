@@ -124,6 +124,23 @@
     };
   }
 
+  /**
+   * #697: what is being understood while the person speaks (Web Speech
+   * interim results and the local engine's partial transcripts): the words,
+   * and the command the grammar or the local scorer already makes of them.
+   * Nothing runs until the key is released; the AI is never asked here.
+   */
+  function showLive(text) {
+    var words = String(text || '').trim();
+    if (!words) { return; }
+    var understood = '';
+    try {
+      var plan = interpreter.interpretLocal(grammar.parseCommand(words, { lang: voice.lang }), [words], { lang: voice.lang, files: viewFiles(currentExecutor()) });
+      if (plan?.actions?.length) { understood = interpreter.describeActions(plan.actions, plan.lang || voice.lang, true); }
+    } catch (error) { understood = ''; }
+    voice.hud.setInterim(words, understood);
+  }
+
   function runPlan(plan, heard, typed, extra) {
     var executor = currentExecutor();
     var actions = plan.actions;
@@ -544,7 +561,7 @@
     });
     voice.browserListener = createSpeechListener(root, {
       onStart: function () { voice.hud.setListening(true); },
-      onInterim: function (text) { voice.hud.setInterim(text); },
+      onInterim: showLive,
       onFinal: function (alternatives) { handleTranscript(alternatives, { typed: false }); },
       onError: function (code) {
         if (fallBackToLocal(code)) { return; }
@@ -554,6 +571,7 @@
     });
     voice.localListener = createLocalSpeechListener(root, {
       onStart: function () { voice.hud.setListening(true); },
+      onPartial: showLive,
       onTranscribing: function () { voice.hud.setListening(false); voice.hud.setTranscribing(); },
       onFinal: function (alternatives) { handleTranscript(alternatives, { typed: false }); },
       onError: function (code, detail) {
@@ -632,7 +650,10 @@
       say: say,
       MESSAGES: MESSAGES,
       pickCommand: pickCommand,
-      aiFailure: aiFailure
+      aiFailure: aiFailure,
+      showLive: showLive,
+      /** Tests: a stand-in HUD for showLive without a document. */
+      setHudForTests: function (hud) { voice.hud = hud; }
     }
   };
 

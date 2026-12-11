@@ -11,8 +11,8 @@ import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority'
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
 import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
-import { handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
-import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE } from '../voice/speechProtocol';
+import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
+import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
 import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
@@ -693,6 +693,9 @@ export class HttpServer {
         }
         if (message.type === VOICE_TRANSCRIBE_MESSAGE) {
             return handleVoiceTranscribeMessage(messageContext, message.payload);
+        }
+        if (message.type === VOICE_TRANSCRIBE_PARTIAL_MESSAGE) {
+            return handleVoicePartialMessage(messageContext, message.payload);
         }
         return this.analysisRouter.handleCollaborationMessage(messageContext, message);
     }

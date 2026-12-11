@@ -335,7 +335,10 @@
           setCaptionContent('', '', null);
         }
       },
-      setInterim: function (text) { setCaptionContent(hudText(lang, 'listening'), text + '\u2026', 'interim'); },
+      // #697: the words heard so far, and the command they already make when the interpreter understands them.
+      setInterim: function (text, understood) {
+        setCaptionContent(hudText(lang, 'listening'), text + '\u2026' + (understood ? ' \u2192 ' + understood : ''), 'interim');
+      },
       setHeard: function (text, typed) { setCaptionContent(hudText(lang, typed ? 'typed' : 'heard'), '\u201C' + text + '\u201D', 'final'); },
       setHint: function (text) { setCaptionContent('', text, text ? 'hint' : null); },
       /** #682: what the interpreter understood, before and while it runs. */
