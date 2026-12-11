@@ -15,6 +15,7 @@ import { plainCoreText } from '../../shared/output.ts';
 import { JsonKeyValueStore } from './jsonStore.ts';
 import { log } from '../log.ts';
 import { openInWindowEditor, openWorkspaceRoots } from '../workspace/workspaceWindows.ts';
+import { interpretInIde } from './ideAiInterpreter.ts';
 
 /**
  * The IDE's implementation of the core's host seam (#15; the extension's is
@@ -39,6 +40,8 @@ export interface IdeHostOptions {
     readonly installRoot: string;
     readonly mode: HostMode;
     readonly events: HostEvents;
+    /** #682: `<userData>/agent-packages`, where the Claude Code agent the IDE installed lives; none in the smoke run. */
+    readonly agentPackagesDir?: string | undefined;
 }
 
 const NOOP_DISPOSABLE: HostDisposable = { dispose(): void { /* nothing to release */ } };
@@ -126,6 +129,13 @@ export function createIdeHost(options: IdeHostOptions): CodeXRHost {
         workspaceFolders: () => openWorkspaceRoots(),
         // #16: "Open in editor" sent through the analysis server (a scene opened outside the IDE's own view).
         openInEditor: async (absolutePath: string, line?: number) => openInWindowEditor(absolutePath, line),
+        // #682: free-language scene commands, interpreted by the person's own Claude Code.
+        interpretWithAi: (request) => interpretInIde(request, {
+            env: process.env,
+            platform: process.platform,
+            arch: process.arch,
+            packagesDir: options.agentPackagesDir,
+        }),
         signal(signal: HostSignal): void {
             // The extension maps these to tree refreshes and context keys; the
             // IDE's views pull their state instead, so nothing listens yet.

@@ -60,6 +60,8 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
         storageDir,
         installRoot,
         mode: app.isPackaged ? 'production' : 'development',
+        // #682: the Claude Code the IDE installed for its agent chat (agentSessionsRuntime.ts uses the same folder).
+        agentPackagesDir: options.isSmoke ? undefined : path.join(app.getPath('userData'), 'agent-packages'),
         events: {
             notify: (severity, message) => broadcast(IPC_EVENTS.hostNotification, { severity, message } satisfies HostNotification),
             progress: (update) => {
