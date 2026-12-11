@@ -45,15 +45,13 @@ const ACTIVITY: readonly ActivityItem[] = [
 ];
 
 /**
- * `keybindings` has no activity item of its own: it is part of Settings (#18, part 3).
  * `agents` has none either (#396): the IDE's own agents open from Chats ("IDE agents: Open")
  * and the command palette. `ext:<id>`: an extension's view container (#261).
  */
-export type ViewId = 'chats' | 'explorer' | 'search' | 'scm' | 'debug' | 'codexr' | 'agents' | 'extensions' | 'settings' | 'keybindings' | `ext:${string}`;
+export type ViewId = 'chats' | 'explorer' | 'search' | 'scm' | 'debug' | 'codexr' | 'agents' | 'extensions' | 'settings' | `ext:${string}`;
 
 /** The views without an activity item of their own: the item that lights up while they show, and their name. */
 const HIDDEN_VIEWS: ReadonlyMap<ViewId, { readonly activity: ViewId; readonly label: MessageKey }> = new Map<ViewId, { readonly activity: ViewId; readonly label: MessageKey }>([
-    ['keybindings', { activity: 'settings', label: 'view.keyboardShortcuts' }],
     ['agents', { activity: 'chats', label: 'view.agents' }],
 ]);
 
@@ -103,8 +101,6 @@ export interface Workbench {
      * (settings/settingsEditor.ts), not a side-bar pane: the item opens the tab and leaves the side bar as it is.
      */
     onSettingsActivity(listener: () => void): void;
-    /** The Keyboard Shortcuts pane (#18, part 3, settings/keybindingsView.ts), shown under the Settings item. */
-    readonly keybindingsView: HTMLElement;
     /** Shows a view in the side bar, as clicking its activity item does. */
     showView(id: ViewId): void;
     /** CI12: the side-bar view on screen, or null while the side bar is hidden. */
@@ -198,9 +194,8 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     const codexrView = el('div', { className: 'side-pane codexr-pane', attrs: { 'data-view': 'codexr', 'data-testid': 'analysis-view' } });
     const agentsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'agents', 'data-testid': 'agents-view' } });
     const extensionsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'extensions', 'data-testid': 'extensions-view' } });
-    const keybindingsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'keybindings', 'data-testid': 'keybindings-view' } });
-    const panes = new Map<ViewId, HTMLElement>([['chats', chatsView], ['explorer', explorerPane], ['search', searchView], ['scm', scmPane], ['debug', debugPane], ['codexr', codexrView], ['agents', agentsView], ['extensions', extensionsView], ['keybindings', keybindingsView]]);
-    const sideBarFrame = el('aside', { className: 'side-bar', attrs: { 'aria-label': t('view.explorer'), 'data-testid': 'side-bar' } }, [chatsView, explorerPane, searchView, scmPane, debugPane, codexrView, agentsView, extensionsView, keybindingsView]);
+    const panes = new Map<ViewId, HTMLElement>([['chats', chatsView], ['explorer', explorerPane], ['search', searchView], ['scm', scmPane], ['debug', debugPane], ['codexr', codexrView], ['agents', agentsView], ['extensions', extensionsView]]);
+    const sideBarFrame = el('aside', { className: 'side-bar', attrs: { 'aria-label': t('view.explorer'), 'data-testid': 'side-bar' } }, [chatsView, explorerPane, searchView, scmPane, debugPane, codexrView, agentsView, extensionsView]);
     const labels = new Map<ViewId, string>(ACTIVITY.map((item) => [item.id as ViewId, t(item.label)]));
     for (const [id, hidden] of HIDDEN_VIEWS) {
         labels.set(id, t(hidden.label));
@@ -379,7 +374,6 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         onSettingsActivity(listener: () => void): void {
             settingsActivity = listener;
         },
-        keybindingsView,
         showView: (id: ViewId) => showView(id),
         get currentView() {
             return layout.sideBarVisible && !layout.zen ? shownView : null;

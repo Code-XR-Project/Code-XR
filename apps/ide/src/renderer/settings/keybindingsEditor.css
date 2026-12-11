@@ -1,0 +1,210 @@
+/*
+ * #765: the Keyboard Shortcuts editor tab (settings/keybindingsEditor.ts).
+ * The header reuses the Settings tab's (settingsEditor.css: se-*); this
+ * sheet lays out the table: one row per command, the keys as key caps
+ * (ui-kbd), the when-clause, the source and the actions. When the tab is
+ * narrow the table becomes a stack of blocks. Tokens only (styles.css).
+ */
+
+.keybindings-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--editor);
+  color: var(--fg);
+  container: kb-editor / inline-size;
+}
+
+.kb-frame { max-width: 1240px; }
+.kb-body { padding-top: var(--space-4); padding-bottom: var(--space-8); }
+
+.kb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Record Keys: a toggle at the right end of the search box. */
+.kb-search-input { padding-right: calc(var(--space-8) * 3); }
+.kb-record {
+  position: absolute;
+  top: 50%;
+  right: var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-3);
+  transform: translateY(-50%);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.kb-record:hover { background: var(--hover); color: var(--fg); }
+.kb-record.is-active { border-color: var(--accent-line); background: var(--accent-soft); color: var(--fg); }
+.kb-record svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The table. */
+.kb-table {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  border-spacing: 0;
+  background: var(--panel);
+  table-layout: fixed;
+  font-size: var(--fs-md);
+}
+.kb-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: calc(var(--row-h) + var(--space-3));
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-caps);
+  text-align: left;
+  text-transform: uppercase;
+}
+.kb-table th:first-child { border-top-left-radius: var(--radius-md); }
+.kb-table th:last-child { border-top-right-radius: var(--radius-md); }
+.kb-col-command { width: 34%; }
+.kb-col-key { width: 24%; }
+.kb-col-when { width: 18%; }
+.kb-col-source { width: 10%; }
+.kb-col-actions { width: calc(var(--control-h-sm) * 4 + var(--space-6)); }
+
+.kb-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control-h-sm);
+  margin-left: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.kb-sort:hover { background: var(--hover); color: var(--fg); }
+.kb-sort.is-sorted { color: var(--fg); }
+/* The direction: a small chevron, up when ascending. */
+.kb-sort-mark { width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; opacity: 0; transform: translateY(2px) rotate(-135deg); }
+.kb-sort.is-sorted .kb-sort-mark { opacity: 1; }
+.kb-sort.is-descending .kb-sort-mark { transform: translateY(-2px) rotate(45deg); }
+
+.kb-table td { padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); vertical-align: middle; }
+.kb-table tbody tr:last-child td { border-bottom: 0; }
+.kb-row { transition: background-color var(--dur-fast) var(--ease-out); cursor: default; }
+.kb-row:hover { background: var(--hover); }
+.kb-row:focus { outline: 1px solid transparent; }
+.kb-row:focus-visible, .kb-row.is-active { background: var(--active); box-shadow: inset 0 0 0 1px var(--focus); }
+/* Changed by the user: an accent bar on the left edge, besides the User badge. */
+.kb-row.is-modified td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.kb-row.is-recording { background: var(--active); }
+
+.kb-command { min-width: 0; }
+.kb-title { overflow: hidden; font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.kb-category { color: var(--muted); font-weight: var(--fw-regular); }
+.kb-id { display: block; margin-top: 2px; overflow: hidden; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+
+.kb-keys { min-width: 0; }
+.kb-binding { position: relative; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 2px var(--space-3) 2px 0; }
+.kb-caps { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.kb-stroke { display: inline-flex; align-items: center; gap: 3px; }
+.kb-conflict { margin-left: var(--space-1); }
+.kb-drop {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.kb-drop svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.kb-drop:hover { background: var(--hover); color: var(--fg); }
+.kb-row:hover .kb-drop, .kb-row:focus-within .kb-drop, .kb-drop:focus-visible { opacity: 1; }
+.kb-none { color: var(--muted); }
+
+.kb-when-clause { display: block; overflow: hidden; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.kb-default { color: var(--muted); font-size: var(--fs-sm); }
+
+.kb-actions { text-align: right; white-space: nowrap; }
+.kb-action { opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.kb-action svg { width: 14px; height: 14px; }
+.kb-row:hover .kb-action, .kb-row:focus-within .kb-action, .kb-row.is-active .kb-action, .kb-row:focus .kb-action, .kb-action:focus-visible { opacity: 1; }
+/* Reset stays visible on a changed row: the way back is never hidden. */
+.kb-row.is-modified .kb-action[data-testid='keybinding-reset'] { opacity: 1; }
+
+/* Recording a key: the field, the caps it holds so far, then a line with the hint and the conflict. */
+.kb-recorder-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.kb-recorder { width: min(220px, 100%); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); font-family: var(--font-mono); }
+.kb-detail td { padding-top: 0; background: var(--active); }
+.kb-recorder-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.kb-conflict-note { margin: var(--space-1) 0 0; color: var(--warn); font-size: var(--fs-sm); }
+.kb-conflict-note:empty { display: none; }
+
+.kb-empty { padding-top: var(--space-8); }
+
+@media (prefers-reduced-motion: reduce) {
+  .kb-row, .kb-drop, .kb-action, .kb-record { transition: none; }
+}
+
+/* A middling tab: less padding, the When column narrower. */
+@container kb-editor (max-width: 1040px) {
+  .kb-frame { padding-inline: var(--space-6); }
+  .kb-col-command { width: 36%; }
+  .kb-col-when { width: 16%; }
+}
+
+/* A narrow tab: the header wraps and each row becomes a block (command, keys, when, actions). */
+@container kb-editor (max-width: 719px) {
+  .kb-frame { padding-inline: var(--space-4); }
+  .keybindings-editor .se-header { padding-top: var(--space-4); }
+  .keybindings-editor .se-heading { font-size: var(--fs-xl); }
+  .keybindings-editor .se-searchbar { flex-wrap: wrap; margin-top: var(--space-3); }
+  .keybindings-editor .se-search { flex: 1 1 100%; }
+  .kb-record-label { display: none; }
+  .kb-search-input { padding-right: calc(var(--space-8) + var(--space-3)); }
+  .kb-table, .kb-table tbody { display: block; }
+  .kb-table thead { display: block; }
+  .kb-table thead tr { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+  .kb-table th { position: static; height: auto; padding: 0; border: 0; }
+  .kb-col-when, .kb-col-actions { display: none; }
+  .kb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--line); }
+  .kb-table tbody tr:last-child { border-bottom: 0; }
+  .kb-table td { padding: 0; border: 0; }
+  .kb-row .kb-command { grid-column: 1; }
+  .kb-row .kb-source { grid-column: 2; grid-row: 1; }
+  .kb-row .kb-keys, .kb-row .kb-when { grid-column: 1 / -1; }
+  .kb-row .kb-when:has(.kb-none) { display: none; }
+  .kb-row .kb-actions { grid-column: 1 / -1; text-align: left; }
+  .kb-action, .kb-drop { opacity: 1; }
+  .kb-row.is-modified { box-shadow: inset 2px 0 0 var(--accent); }
+  .kb-row.is-modified td:first-child { box-shadow: none; }
+  .kb-detail { display: block; padding: 0 var(--space-3) var(--space-3); }
+  .kb-detail td { display: block; }
+}
