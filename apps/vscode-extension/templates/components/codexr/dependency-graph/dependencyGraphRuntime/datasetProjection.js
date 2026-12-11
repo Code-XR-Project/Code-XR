@@ -475,6 +475,19 @@
     return 'Showing ' + budget.shownNodes + ' of ' + budget.totalNodes + ' nodes and '
       + budget.shownEdges + ' of ' + budget.totalEdges + ' relations (render budget). Open a folder or hide externals for the rest.';
   }
+  // An empty scope said only "Dependency graph refreshed." over a bare table,
+  // which reads as a broken view. Portals and the externals summary are not
+  // modules of the scope, so a scope holding only those is empty too.
+  function emptyScopeNotice(dataset, view) {
+    var modules = (dataset?.nodes || []).filter(function (node) {
+      return !node.syntheticKind && !node.syntheticExternal;
+    });
+    if (modules.length) { return ''; }
+    if (view?.scope?.kind === 'file') {
+      return 'No symbols or relations were found in this file.';
+    }
+    return 'Nothing to draw: this folder has no source files in a language with dependency support.';
+  }
   function filteredDataset() {
     if (!state.snapshot) { return { nodes: [], edges: [] }; }
     var scope = state.snapshot.scope || { kind: 'directory', relativePath: '' };

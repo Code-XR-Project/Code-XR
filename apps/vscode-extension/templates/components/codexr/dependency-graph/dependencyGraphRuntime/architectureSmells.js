@@ -520,8 +520,13 @@
 
   function smellSummaryLine(report) {
     var summary = report.summary || {};
-    return summary.cycles + ' cycles · ' + summary.hubs + ' hubs · ' + summary.sdpViolations
-      + ' SDP violations · ' + summary.modules + ' modules';
+    // "1 hubs", "1 cycles": each count agrees with its noun.
+    var count = function (value, singular, plural) {
+      var number = Number(value) || 0;
+      return number + ' ' + (number === 1 ? singular : plural);
+    };
+    return count(summary.cycles, 'cycle', 'cycles') + ' · ' + count(summary.hubs, 'hub', 'hubs') + ' · '
+      + count(summary.sdpViolations, 'SDP violation', 'SDP violations') + ' · ' + count(summary.modules, 'module', 'modules');
   }
 
   function smellBoardRow(overlay, smell, y) {
