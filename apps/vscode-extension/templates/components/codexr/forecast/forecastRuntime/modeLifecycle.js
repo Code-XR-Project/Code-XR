@@ -293,8 +293,12 @@
       setNodeVisible(refs.hint.el, false);
     }
     var surface = root.CodeXRAnalysisSurfaceRuntime;
+    // Mount once per root: mountRoot shows the root's WHOLE tree (every
+    // Object3D visible), so calling it again on each entity update re-showed
+    // what the city hides on purpose: the weather in the Knowledge layer, the
+    // unlit bolts, the hidden cards and plates.
     if (surface?.mountRoot) {
-      surface.mountRoot(MODE, refs.root);
+      if (!refs.root.parentNode) { surface.mountRoot(MODE, refs.root); }
     } else if (refs.root.parentNode !== sceneEl()) {
       sceneEl()?.appendChild(refs.root);
     }
@@ -339,6 +343,11 @@
   function deactivate() {
     state.active = false;
     state.loadGeneration += 1;
+    // A tour or a flight asked for while the city was still loading belongs
+    // to this visit: leaving first cancels it, or it fired on a later visit
+    // nobody asked it for. (disposeCurrentView only ends a running tour.)
+    stopTour('view');
+    state.flyOnOpen = false;
     removeRoot();
     restoreOriginal();
     renderPanel();
