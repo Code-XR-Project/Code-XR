@@ -8,7 +8,8 @@ import { pickAnalysisState, type SessionSummary } from '../../../core/agent-cont
 import { briefingPageHtml, isBriefingAction, type BriefingAction } from '../../../core/briefing/briefingPage';
 import type { BriefingItem, ProjectBriefing } from '../../../core/briefing/briefingModels';
 import { buildProjectBriefing } from '../../../core/briefing/projectBriefing';
-import { briefingAgentPrompt, briefingText } from '../../../core/briefing/briefingText';
+import { briefingAgentPrompt, briefingGoThrough, briefingText } from '../../../core/briefing/briefingText';
+import { BRIEFING_STRINGS, briefingLocaleOf, briefingStrings, type BriefingLocale } from '../../../core/briefing/briefingLocale';
 import { getLogger } from '../../../platform/logging/sink';
 import { sessionSummaries } from './codexrMcpProvider';
 
@@ -22,11 +23,17 @@ import { sessionSummaries } from './codexrMcpProvider';
  * posts actions; this file maps them onto VS Code: open the file, reveal it
  * in the running scene (`{ mode: 'forecast' }` when the item is a forecast
  * one), draft an agent prompt, copy the agent text, rebuild.
+ *
+ * #646 (N29): the page, the messages and the agent drafts follow VS Code's
+ * display language (`vscode.env.language`: Spanish for es-*, else English).
+ * "Copy for an agent" stays English, byte for byte what get_project_briefing
+ * returns by default.
  */
 
 const logger = getLogger('AGENT_CONTEXT');
 
-export const NO_BRIEFING_ANALYSIS = 'Code-XR has nothing to brief from: run an XR analysis of the project folder (for example "Code-XR: Analyze Project (XR)") and keep it open. Open the Code Forecast in the scene once for the forecast and knowledge parts.';
+/** The English message; the panel shows `briefingStrings(locale).panel.noAnalysis`. */
+export const NO_BRIEFING_ANALYSIS = BRIEFING_STRINGS.en.panel.noAnalysis;
 /** features/analysis/commands/revealInSceneCommand.ts, by id (a feature never imports another). */
 const REVEAL_IN_SCENE_COMMAND = 'codeXR.analysis.revealInScene';
 
@@ -60,14 +67,24 @@ interface Shown {
     readonly panel: vscode.WebviewPanel;
     target: BriefingTarget;
     briefing: ProjectBriefing;
+    /** The same briefing in English: "Copy for an agent" (get_project_briefing's default text). */
+    agentBriefing: ProjectBriefing;
 }
 
 let shown: Shown | undefined;
 
-async function build(target: BriefingTarget): Promise<ProjectBriefing> {
+/** The panel's language: VS Code's display language. */
+function panelLocale(): BriefingLocale {
+    return briefingLocaleOf(vscode.env.language);
+}
+
+/** The briefing in `locale`, plus the English one agents get. */
+async function build(target: BriefingTarget, locale: BriefingLocale): Promise<{ briefing: ProjectBriefing; agentBriefing: ProjectBriefing }> {
     const sources = await readRiskSources(target.analysisDir);
-    const briefing = buildProjectBriefing(sources);
-    return briefing.projectName ? briefing : { ...briefing, projectName: path.basename(target.targetRoot) };
+    const named = (briefing: ProjectBriefing): ProjectBriefing =>
+        briefing.projectName ? briefing : { ...briefing, projectName: path.basename(target.targetRoot) };
+    const briefing = named(buildProjectBriefing(sources, { locale }));
+    return { briefing, agentBriefing: locale === 'en' ? briefing : named(buildProjectBriefing(sources, { locale: 'en' })) };
 }
 
 function render(state: Shown): void {
@@ -78,7 +95,7 @@ function render(state: Shown): void {
 function agentDraft(state: Shown, item: BriefingItem | undefined): { text: string; what: string } {
     return item
         ? { text: briefingAgentPrompt(item, state.briefing), what: `briefing item #${item.rank}` }
-        : { text: `${briefingText(state.briefing)}\n\nGo through this briefing with me: which item should we start with today, and what is the first concrete step?`, what: 'the project briefing' };
+        : { text: `${briefingText(state.briefing)}\n\n${briefingGoThrough(state.briefing)}`, what: 'the project briefing' };
 }
 
 type ActionHandler = (state: Shown, item: BriefingItem | undefined, host: BriefingPanelHost) => Promise<void>;
@@ -114,11 +131,11 @@ const ACTION_HANDLERS: Readonly<Record<BriefingAction['action'], ActionHandler>>
         await host.deliverDraft(draft.text, draft.what);
     },
     copy: async (state) => {
-        await vscode.env.clipboard.writeText(briefingText(state.briefing));
-        vscode.window.setStatusBarMessage('Code-XR: project briefing copied', 3000);
+        await vscode.env.clipboard.writeText(briefingText(state.agentBriefing));
+        vscode.window.setStatusBarMessage(briefingStrings(state.briefing.locale).panel.copied, 3000);
     },
     refresh: async (state) => {
-        state.briefing = await build(state.target);
+        Object.assign(state, await build(state.target, panelLocale()));
         render(state);
     },
 };
@@ -130,24 +147,25 @@ function handle(state: Shown, action: BriefingAction, host: BriefingPanelHost): 
 export async function showProjectBriefing(host: BriefingPanelHost): Promise<void> {
     const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
     const target = pickBriefingTarget(folders, host.sessions(), (dir) => fs.existsSync(path.join(dir, 'data.json')));
+    const locale = panelLocale();
     if (!target) {
-        void vscode.window.showInformationMessage(NO_BRIEFING_ANALYSIS);
+        void vscode.window.showInformationMessage(briefingStrings(locale).panel.noAnalysis);
         return;
     }
-    const briefing = await build(target);
+    const built = await build(target, locale);
     if (shown) {
         shown.target = target;
-        shown.briefing = briefing;
+        Object.assign(shown, built);
         render(shown);
         shown.panel.reveal(vscode.ViewColumn.Active);
         return;
     }
-    const panel = vscode.window.createWebviewPanel('codexrProjectBriefing', 'Project Briefing', vscode.ViewColumn.Active, {
+    const panel = vscode.window.createWebviewPanel('codexrProjectBriefing', briefingStrings(locale).panel.tabTitle, vscode.ViewColumn.Active, {
         enableScripts: true,
         localResourceRoots: [],
         retainContextWhenHidden: false,
     });
-    const state: Shown = { panel, target, briefing };
+    const state: Shown = { panel, target, ...built };
     shown = state;
     render(state);
     const subscription = panel.webview.onDidReceiveMessage((message: unknown) => {

@@ -1,6 +1,7 @@
 import type { ForecastDataset, ForecastKnowledge } from '../forecast/forecastModels';
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
 import type { BriefingGraph, BriefingItem, BriefingItemKind, BriefingLevel, BriefingMovie, BriefingReason, BriefingRecord, BriefingSource, BriefingXrMode } from './briefingModels';
+import { BRIEFING_STRINGS, type BriefingStrings } from './briefingLocale';
 
 /**
  * Helpers the Project briefing (#646) shares between its file items
@@ -21,9 +22,6 @@ export function briefingLevel(score: number): BriefingLevel {
     return score >= 6 ? 'HIGH' : score >= 3 ? 'MEDIUM' : 'LOW';
 }
 
-export function joinNames(names: readonly string[]): string {
-    return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 export function numeric(record: BriefingRecord | undefined, key: string): number | null {
     const value = record?.[key];
@@ -40,9 +38,9 @@ export function weakFixModel(forecast: ForecastDataset): boolean {
     return !beats && backtest.auc < 0.6;
 }
 
-export function authorName(knowledge: ForecastKnowledge, index: number): string {
+export function authorName(knowledge: ForecastKnowledge, index: number, t: BriefingStrings): string {
     const author = knowledge.authors[index];
-    return author ? `${author.name} (${author.initials})` : 'an unknown author';
+    return author ? `${author.name} (${author.initials})` : t.unknownAuthor;
 }
 
 /**
@@ -86,22 +84,13 @@ export function isRecentFrame(movie: BriefingMovie, frameIndex: number, recentFr
     return frameIndex >= movie.frames.length - recentFrames;
 }
 
-export function frameWhenText(movie: BriefingMovie, frameIndex: number): string {
+export function frameWhenText(movie: BriefingMovie, frameIndex: number, t: BriefingStrings): string {
     const frame = movie.frames[frameIndex];
-    return [frame?.date, frame?.label].filter(Boolean).join(' ') || `snapshot ${frameIndex + 1}`;
+    return [frame?.date, frame?.label].filter(Boolean).join(' ') || t.snapshot(frameIndex + 1);
 }
 
-export const KIND_WORDS: Readonly<Record<string, string>> = {
-    'churn-burst': 'Churn burst',
-    'complexity-spike': 'Complexity spike',
-    'file-growth': 'File growth',
-    'file-count-jump': 'File-count jump',
-    'mass-delete': 'Mass delete',
-    'mass-rename': 'Mass rename',
-};
-
-export function anomalyKindText(kind: string): string {
-    return KIND_WORDS[kind] ?? kind;
+export function anomalyKindText(kind: string, t: BriefingStrings): string {
+    return t.anomalyKinds[kind] ?? kind;
 }
 
 export function sourcesOf(reasons: readonly BriefingReason[]): BriefingSource[] {
@@ -112,18 +101,7 @@ export function sourcesOf(reasons: readonly BriefingReason[]): BriefingSource[] 
 
 export type Draft = Omit<BriefingItem, 'rank' | 'level'>;
 
-/** The source of an item's mode, as the scene names it. */
-export const XR_MODE_LABELS: Readonly<Record<BriefingXrMode, string>> = {
-    forecast: 'Code Forecast',
-    'dependency-graph': 'Dependency graph',
-    evolution: 'Project evolution',
-};
+/** The English names of the modes and sources (the catalogue has every locale's; briefingLocale.ts). */
+export const XR_MODE_LABELS: Readonly<Record<BriefingXrMode, string>> = BRIEFING_STRINGS.en.xrModes;
 
-export const SOURCE_LABELS: Readonly<Record<BriefingSource, string>> = {
-    forecast: 'Forecast',
-    knowledge: 'Knowledge',
-    smells: 'Architecture',
-    history: 'History',
-    metrics: 'Metrics',
-};
-
+export const SOURCE_LABELS: Readonly<Record<BriefingSource, string>> = BRIEFING_STRINGS.en.sources;

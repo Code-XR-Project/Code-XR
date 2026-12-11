@@ -86,11 +86,37 @@ serves.
    `buildProjectBriefing(sources, { limit: 8 })`, the same pure core call as
    the Project Briefing panel and `get_project_briefing`. Without a
    `data.json` it briefs from the forecast just computed. It writes
-   `forecast/briefing-<revision>.json` under the static root.
+   `forecast/briefing-<revision>.json` under the static root, and (N29) its
+   Spanish twin `forecast/briefing-<revision>.es.json` built from the same
+   inputs with `locale: 'es'`. The entity names the English file only.
 3. `ForecastService.attachBriefing(revision, url)` sets `briefingUrl` (only
    if that revision is still current) and the entity is published again.
 4. The runtime fetches it like the dataset (`?revision=` cache key), once
-   per revision, and drops it when a new forecast comes without one.
+   per revision, and drops it when a new forecast comes without one. On a
+   Spanish page (`<html lang>`, else `navigator.language`) it fetches the
+   `.es.json` twin first and falls back to the English file (an older
+   server).
+
+### Languages (N29)
+
+The cards, the HUD and the narration follow the briefing's own language
+(`briefing.locale`), else the page's. The briefing's texts arrive already
+translated; the tour's frame around them (footer "Parada 3 de 9", the kind,
+level and source chips, "Hoy" / "Tendencia" / "Recorrido", the plan, the
+HUD buttons) is `TOUR_TEXT` in `briefingTour.js`, English and Spanish with
+the same keys and arities (`forecastBriefingTour.test.cjs` "N29"). The
+spoken hint names the Spanish voice commands ("siguiente", "termina el
+recorrido"), which the voice grammar already understands.
+
+The scene's msdf font is ASCII only (the reason `knowledgeLayer.js` strips
+accents from author names): the 3D card folds accents and drops "¿¡"
+(`sceneText`), so it reads "atencion" where the HUD, which is HTML, reads
+"atención". A Latin-1 msdf font would lift that; it is not in this change.
+The forecast panel's own *Briefing tour* button stays English, like the rest
+of that panel.
+
+The opening card also shows #654's health trend (`headline.trend`) as a
+"Trend" / "Tendencia" row, orange when worse, green when better.
 
 `core/server` may now import `core/agent-context` and `core/briefing`
 (`test/tooling/folderDependencies.json`).
@@ -171,6 +197,14 @@ toggle and no speech when the only voices are network ones. Unit tests:
 `pickNarrationVoice`, `narrationText`, the panel's `tour` action and the
 reveal option.
 
+N29 adds a Spanish run (Playwright context `locale: 'es-ES'`): the page
+fetches `sample-briefing.es.json` (the Spanish fixture the same builder
+writes), the HUD reads "RECORRIDO DEL INFORME" with Spanish buttons and the
+accented headline, the opening card carries "Hoy" / "Tendencia" /
+"Recorrido", the 3D card prints only ASCII, the narration uses the local
+Spanish voice, and a file stop keeps its path untranslated
+(`28-tour-es-intro.png`, `29-tour-es-file.png`).
+
 Manual, in a real scene (about 3 minutes, desktop browser):
 
 1. Analyse a folder inside a Git repository, open the XR scene, switch to
@@ -214,7 +248,8 @@ The IDE needs the runtime parts (`briefingTour.js`, the forecast manifest,
 server, the same wiring: after a ready forecast call
 `writeForecastBriefing(staticRoot, revision, service.getDataset())` and
 `service.attachBriefing(revision, url)` (or reuse `wireForecast`, which does
-both).
+both). N29: `writeForecastBriefing` writes the Spanish twin itself, so
+reusing it is enough; the runtime picks the file from the page language.
 
 N24 polish: the shared page (`briefingPage.ts`) already renders the *Tour in
 XR* button, so the IDE tab shows it; the IDE's briefing action handler (on
@@ -227,6 +262,5 @@ and the narration are runtime-only (`briefingTour.js`) and come with it.
 
 - A cycle frames its files in the forecast city; in the dependency graph it
   could frame the modules themselves (the architecture-smells fly-to).
-- The narration reads the reasons in English on a Spanish page (the
-  briefing is built in English); only the frame ("Parada ... de ...") is
-  translated.
+- The 3D card prints Spanish without accents (ASCII msdf font, see
+  "Languages"); a Latin-1 font would fix it.

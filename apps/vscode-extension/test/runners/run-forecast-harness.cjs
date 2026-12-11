@@ -612,6 +612,57 @@ async function runTourScenario(browser, port) {
 
     await runTourBannerScenario(browser, port);
     await runNarrationScenario(browser, port);
+    await runSpanishTourScenario(browser, port);
+}
+
+/**
+ * N29: a Spanish page (navigator.language es-ES) fetches the Spanish twin of
+ * the briefing (sample-briefing.es.json, as the server writes
+ * briefing-<rev>.es.json), and the cards, the HUD and the narration speak
+ * Spanish. The scene font is ASCII only, so the 3D card folds accents; the
+ * HUD (HTML) keeps them.
+ */
+async function runSpanishTourScenario(browser, port) {
+    const spanish = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.es.json'), 'utf8'));
+    const voices = [{ name: 'Local English', lang: 'en-US', localService: true }, { name: 'Local Spanish', lang: 'es-ES', localService: true }];
+    const { page, context } = await openWithVoices(browser, port, voices, { 'codexr:tour-narrate': '1' }, { locale: 'es-ES' });
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    let tour = await readTour(page);
+    assert.equal(tour.locale, 'es', 'a Spanish page reads the Spanish briefing');
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(started.started, true);
+    tour = await waitForStop(page, 0);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    tour = await readTour(page);
+    assert.match(tour.hud.text, /RECORRIDO DEL INFORME\s*1 \/ 9/);
+    assert.ok(tour.hud.text.includes(spanish.headline.title), 'the HUD title is the Spanish headline, accents included');
+    assert.match(tour.hud.text, /Atrás.*Pausa.*Siguiente.*Parar.*Narrando/s);
+    const card = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.equal(card.footer, 'Parada 1 de 9  -  toda la ciudad');
+    assert.deepEqual(card.rows.map((row) => row.label), ['Hoy', 'Tendencia', 'Recorrido'], 'the opening card carries the health trend');
+    const drawn = await page.evaluate(() => [...document.querySelectorAll('[data-codexr-tour="card"] a-text')].map((el) => el.getAttribute('text')?.value ?? el.getAttribute('value')).filter(Boolean));
+    assert.ok(drawn.some((value) => /^Parada 1 de 9/.test(value)), `the 3D card prints the Spanish footer (${drawn.join(' | ')})`);
+    assert.ok(drawn.every((value) => /^[\x20-\x7e]*$/.test(value)), `the 3D card only prints what the ASCII font has (${drawn.join(' | ')})`);
+    await waitFor(page, () => window.__spoken.length >= 1, null, 5000);
+    const spoken = await page.evaluate(() => window.__spoken[0]);
+    assert.equal(spoken.voice, 'Local Spanish');
+    assert.ok(spoken.text.startsWith('Parada 1 de 9. '), spoken.text);
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(500);
+    await shot(page, '28-tour-es-intro');
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    tour = await waitForStop(page, 2);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    const fileCard = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.equal(fileCard.title, 'agent-context/riskReports.ts', 'file paths are never translated');
+    assert.equal(fileCard.chips[0].text, 'ALTO  6.0');
+    assertStopInView(await readTour(page), 'Spanish file stop');
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(500);
+    await shot(page, '29-tour-es-file');
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
 }
 
 /**
@@ -619,8 +670,8 @@ async function runTourScenario(browser, port) {
  * that records what it is asked to say: headless Chromium has no voices, and
  * the point is which voice and which words, not the audio.
  */
-async function openWithVoices(browser, port, voices, storage = {}) {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+async function openWithVoices(browser, port, voices, storage = {}, contextOptions = {}) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, ...contextOptions });
     await context.addInitScript(({ list, stored }) => {
         for (const [key, value] of Object.entries(stored)) { window.localStorage.setItem(key, value); }
         window.__spoken = [];

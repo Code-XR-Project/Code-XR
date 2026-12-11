@@ -21,10 +21,90 @@
   var LEVEL_COLOR = { HIGH: '#f97316', MEDIUM: '#f59e0b', LOW: '#38bdf8' };
   var HEALTH_COLOR = { act: '#f97316', watch: '#f59e0b', calm: '#34d399' };
   var SOURCE_COLOR = { forecast: '#60a5fa', knowledge: '#c084fc', smells: '#f472b6', history: '#fbbf24', metrics: '#94a3b8' };
-  var SOURCE_WORD = { forecast: 'forecast', knowledge: 'knowledge', smells: 'smells', history: 'history', metrics: 'metrics' };
-  var KIND_WORD = { file: 'File', cycle: 'Dependency cycle', author: 'Knowledge risk', event: 'History event' };
-  var LEVEL_WORD = { HIGH: 'HIGH', MEDIUM: 'MEDIUM', LOW: 'LOW' };
-  var FRAMING_NOTE = { building: 'its building', group: 'its files in the city', wide: 'the whole city' };
+  var TREND_COLOR = { worse: '#f97316', better: '#34d399', same: '#94a3b8' };
+  // The tour's own words, English and Spanish (N29). The briefing's texts
+  // arrive already in the scene's language (`briefing-<rev>.es.json`, written
+  // by forecastBriefing.ts); these are the card's and the HUD's frame around
+  // them. Same keys and arities in both (forecastBriefingTour.test.cjs).
+  var TOUR_TEXT = {
+    en: {
+      sources: { forecast: 'forecast', knowledge: 'knowledge', smells: 'smells', history: 'history', metrics: 'metrics' },
+      kinds: { file: 'File', cycle: 'Dependency cycle', author: 'Knowledge risk', event: 'History event' },
+      levels: { HIGH: 'HIGH', MEDIUM: 'MEDIUM', LOW: 'LOW' },
+      framing: { building: 'its building', group: 'its files in the city', wide: 'the whole city' },
+      health: { act: 'ACT TODAY', watch: 'KEEP AN EYE', calm: 'CALM' },
+      stop: function (n, total) { return 'Stop ' + n + ' of ' + total; },
+      planWord: function (kind, count) { return count + ' ' + { file: 'file', cycle: 'cycle', author: 'knowledge risk', event: 'history event' }[kind] + (count === 1 ? '' : 's'); },
+      plan: function (stops, plan) { return stops + ' stops: ' + plan + '. Say "next" or "stop tour".'; },
+      lit: function (count) { return count + (count === 1 ? ' file' : ' files') + ' lit in the city'; },
+      briefing: 'Project briefing',
+      subtitle: function (name) { return 'Project briefing' + (name ? ' of ' + name : ''); },
+      today: 'Today',
+      trend: 'Trend',
+      tour: 'Tour',
+      number: function (rank) { return 'Number ' + rank; },
+      hud: {
+        region: 'Briefing tour', tag: 'BRIEFING TOUR',
+        back: 'Back', backTitle: 'Previous stop', next: 'Next', nextTitle: 'Next stop',
+        stop: 'Stop', stopTitle: 'End the tour and keep the camera here',
+        pause: 'Pause', resume: 'Resume',
+        narrate: 'Narrate', narrating: 'Narrating', narrateTitle: 'Read each stop aloud with a voice of this computer'
+      }
+    },
+    es: {
+      sources: { forecast: 'pronóstico', knowledge: 'conocimiento', smells: 'arquitectura', history: 'historial', metrics: 'métricas' },
+      kinds: { file: 'Archivo', cycle: 'Ciclo de dependencias', author: 'Riesgo de conocimiento', event: 'Evento del historial' },
+      levels: { HIGH: 'ALTO', MEDIUM: 'MEDIO', LOW: 'BAJO' },
+      framing: { building: 'su edificio', group: 'sus archivos en la ciudad', wide: 'toda la ciudad' },
+      health: { act: 'ACTÚA HOY', watch: 'VIGILAR', calm: 'EN CALMA' },
+      stop: function (n, total) { return 'Parada ' + n + ' de ' + total; },
+      planWord: function (kind, count) {
+        var one = count === 1;
+        return count + ' ' + {
+          file: one ? 'archivo' : 'archivos',
+          cycle: one ? 'ciclo' : 'ciclos',
+          author: one ? 'riesgo de conocimiento' : 'riesgos de conocimiento',
+          event: one ? 'evento del historial' : 'eventos del historial'
+        }[kind];
+      },
+      plan: function (stops, plan) { return stops + ' paradas: ' + plan + '. Di "siguiente" o "termina el recorrido".'; },
+      lit: function (count) { return count + (count === 1 ? ' archivo iluminado' : ' archivos iluminados') + ' en la ciudad'; },
+      briefing: 'Informe del proyecto',
+      subtitle: function (name) { return 'Informe del proyecto' + (name ? ' ' + name : ''); },
+      today: 'Hoy',
+      trend: 'Tendencia',
+      tour: 'Recorrido',
+      number: function (rank) { return 'Número ' + rank; },
+      hud: {
+        region: 'Recorrido del informe', tag: 'RECORRIDO DEL INFORME',
+        back: 'Atrás', backTitle: 'Parada anterior', next: 'Siguiente', nextTitle: 'Parada siguiente',
+        stop: 'Parar', stopTitle: 'Termina el recorrido y deja la cámara aquí',
+        pause: 'Pausa', resume: 'Seguir',
+        narrate: 'Narrar', narrating: 'Narrando', narrateTitle: 'Lee cada parada en voz alta con una voz de este equipo'
+      }
+    }
+  };
+
+  /** 'es' for a Spanish locale tag, else 'en' (the briefing core's briefingLocaleOf). */
+  function tourLocaleOf(value) {
+    return /^es(?:[-_]|$)/i.test(String(value || '')) ? 'es' : 'en';
+  }
+
+  /** The tour's language: the briefing's own, else the page's. */
+  function tourLang(briefing) {
+    return briefing && TOUR_TEXT[briefing.locale] ? briefing.locale : pageLanguage();
+  }
+
+  /**
+   * The scene's msdf font is ASCII only ("Adrián" would print "Adrin",
+   * knowledgeLayer.js): the 3D card folds accents and drops the Spanish
+   * opening marks. The HUD is HTML and keeps them.
+   */
+  function sceneText(value) {
+    var text = String(value == null ? '' : value);
+    if (text.normalize) { text = text.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    return text.replace(/[¿¡]/g, '').replace(/[«»“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...');
+  }
 
   var tour = {
     active: false,
@@ -77,12 +157,16 @@
     });
     var headline = raw.headline && typeof raw.headline === 'object' ? raw.headline : {};
     return {
+      locale: TOUR_TEXT[raw.locale] ? raw.locale : null,
       projectName: String(raw.projectName || ''),
       head: typeof raw.head === 'string' && raw.head ? raw.head : null,
       headline: {
         health: HEALTH_COLOR[headline.health] ? headline.health : 'watch',
         title: String(headline.title || ''),
-        summary: String(headline.summary || '')
+        summary: String(headline.summary || ''),
+        // #654's Health-timeline trend, already a sentence in the briefing's language.
+        trend: typeof headline.trend === 'string' && headline.trend ? headline.trend : null,
+        trendDirection: TREND_COLOR[headline.trendDirection] ? headline.trendDirection : null
       },
       items: items
     };
@@ -164,49 +248,56 @@
   /** The caption card of a stop (pure): what the card and the HUD print. */
   function tourCardModel(stop, position, total, briefing) {
     var chars = TOUR_CARD.valueChars;
-    var footer = 'Stop ' + (position + 1) + ' of ' + total + '  -  ' + FRAMING_NOTE[stop.framing];
-    if (stop.kind === 'intro') {
-      var headline = briefing.headline;
-      var counts = {};
-      briefing.items.forEach(function (item) { counts[item.kind] = (counts[item.kind] || 0) + 1; });
-      var plan = ['file', 'cycle', 'author', 'event'].filter(function (kind) { return counts[kind]; }).map(function (kind) {
-        return counts[kind] + ' ' + { file: 'file', cycle: 'cycle', author: 'knowledge risk', event: 'history event' }[kind] + (counts[kind] === 1 ? '' : 's');
-      }).join(', ');
-      return {
-        accent: HEALTH_COLOR[headline.health],
-        badge: String(total - 1),
-        title: compact(headline.title || 'Project briefing', TOUR_CARD.titleChars),
-        subtitle: compact('Project briefing' + (briefing.projectName ? ' of ' + briefing.projectName : '') + (briefing.head ? '  @ ' + briefing.head : ''), TOUR_CARD.subtitleChars),
-        chips: [{ text: { act: 'ACT TODAY', watch: 'KEEP AN EYE', calm: 'CALM' }[headline.health], color: HEALTH_COLOR[headline.health] }],
-        rows: [
-          { label: 'Today', color: HEALTH_COLOR[headline.health], lines: wrapText(shortenPaths(headline.summary), chars, 3) },
-          { label: 'Tour', color: ACCENT, lines: wrapText((total - 1) + ' stops: ' + plan + '. Say "next" or "stop tour".', chars, 2) }
-        ],
-        footer: footer,
-        hudTitle: headline.title || 'Project briefing'
-      };
-    }
+    var words = TOUR_TEXT[tourLang(briefing)];
+    var footer = words.stop(position + 1, total) + '  -  ' + words.framing[stop.framing];
+    if (stop.kind === 'intro') { return introCardModel(briefing, total, words, footer); }
     var item = stop.item;
     var accent = LEVEL_COLOR[item.level];
     var rows = item.reasons.slice(0, 3).map(function (reason) {
       return { label: reason.label, color: SOURCE_COLOR[reason.source] || ACCENT, lines: wrapText(shortenPaths(reason.text), chars, 2) };
     });
-    if (item.advice) { rows.push({ label: 'Today', color: accent, lines: wrapText(shortenPaths(item.advice), chars, 2) }); }
+    if (item.advice) { rows.push({ label: words.today, color: accent, lines: wrapText(shortenPaths(item.advice), chars, 2) }); }
     var title = item.kind === 'file' ? shortPath(item.title, TOUR_CARD.titleChars) : compact(item.title, TOUR_CARD.titleChars);
     var subtitle = item.kind === 'file'
       ? (item.title.length > TOUR_CARD.subtitleChars ? '...' + item.title.slice(-(TOUR_CARD.subtitleChars - 3)) : item.title)
-      : KIND_WORD[item.kind] + (stop.highlight.length ? '  -  ' + stop.highlight.length + (stop.highlight.length === 1 ? ' file' : ' files') + ' lit in the city' : '');
+      : words.kinds[item.kind] + (stop.highlight.length ? '  -  ' + words.lit(stop.highlight.length) : '');
     return {
       accent: accent,
       badge: '#' + item.rank,
       title: title,
       subtitle: subtitle,
-      chips: [{ text: LEVEL_WORD[item.level] + '  ' + fixed(item.score, 1), color: accent }].concat(item.sources.slice(0, TOUR_CARD.maxChips - 1).map(function (source) {
-        return { text: SOURCE_WORD[source] || source, color: SOURCE_COLOR[source] || ACCENT };
+      chips: [{ text: words.levels[item.level] + '  ' + fixed(item.score, 1), color: accent }].concat(item.sources.slice(0, TOUR_CARD.maxChips - 1).map(function (source) {
+        return { text: words.sources[source] || source, color: SOURCE_COLOR[source] || ACCENT };
       })),
       rows: rows,
       footer: footer,
       hudTitle: '#' + item.rank + '  ' + (item.kind === 'file' ? shortPath(item.title, 48) : item.title)
+    };
+  }
+
+  /** The opening card (pure): the headline, #654's health trend when there is one, and the plan. */
+  function introCardModel(briefing, total, words, footer) {
+    var chars = TOUR_CARD.valueChars;
+    var headline = briefing.headline;
+    var counts = {};
+    briefing.items.forEach(function (item) { counts[item.kind] = (counts[item.kind] || 0) + 1; });
+    var plan = ['file', 'cycle', 'author', 'event'].filter(function (kind) { return counts[kind]; }).map(function (kind) {
+      return words.planWord(kind, counts[kind]);
+    }).join(', ');
+    var rows = [{ label: words.today, color: HEALTH_COLOR[headline.health], lines: wrapText(shortenPaths(headline.summary), chars, 3) }];
+    if (headline.trend) {
+      rows.push({ label: words.trend, color: TREND_COLOR[headline.trendDirection] || TREND_COLOR.same, lines: wrapText(headline.trend, chars, 2) });
+    }
+    rows.push({ label: words.tour, color: ACCENT, lines: wrapText(words.plan(total - 1, plan), chars, 3) });
+    return {
+      accent: HEALTH_COLOR[headline.health],
+      badge: String(total - 1),
+      title: compact(headline.title || words.briefing, TOUR_CARD.titleChars),
+      subtitle: compact(words.subtitle(briefing.projectName) + (briefing.head ? '  @ ' + briefing.head : ''), TOUR_CARD.subtitleChars),
+      chips: [{ text: words.health[headline.health], color: HEALTH_COLOR[headline.health] }],
+      rows: rows,
+      footer: footer,
+      hudTitle: headline.title || words.briefing
     };
   }
 
@@ -296,24 +387,25 @@
     card.badge.setAttribute('position', (left + 0.15) + ' ' + (top - 0.24) + ' 0.003');
     card.badge.setAttribute('material', 'color', model.accent);
     card.badgeText.setAttribute('position', (left + 0.15) + ' ' + (top - 0.24) + ' 0.005');
-    setText(card.badgeText, model.badge);
+    setText(card.badgeText, sceneText(model.badge));
     card.title.setAttribute('position', (left + 0.38) + ' ' + (top - 0.19) + ' 0.004');
     card.subtitle.setAttribute('position', (left + 0.38) + ' ' + (top - 0.32) + ' 0.004');
-    setText(card.title, model.title);
-    setText(card.subtitle, model.subtitle);
+    setText(card.title, sceneText(model.title));
+    setText(card.subtitle, sceneText(model.subtitle));
     var x = left;
     card.chips.forEach(function (chip, i) {
       var entry = model.chips[i];
       setNodeVisible(chip.back, !!entry);
       setNodeVisible(chip.text, !!entry);
       if (!entry) { return; }
-      var width = entry.text.length * 0.034 + 0.12;
+      var chipText = sceneText(entry.text);
+      var width = chipText.length * 0.034 + 0.12;
       var y = top - 0.5;
       chip.back.setAttribute('width', width);
       chip.back.setAttribute('position', (x + width / 2) + ' ' + y + ' 0.002');
       chip.back.setAttribute('material', 'color', entry.color);
       chip.text.setAttribute('position', (x + width / 2) + ' ' + y + ' 0.004');
-      setText(chip.text, entry.text, i === 0 ? '#ffffff' : '#e2e8f0');
+      setText(chip.text, chipText, i === 0 ? '#ffffff' : '#e2e8f0');
       x += width + 0.05;
     });
     card.divider.setAttribute('position', '0 ' + (top - 0.6) + ' 0.002');
@@ -327,11 +419,11 @@
       label.dot.setAttribute('position', (left + 0.022) + ' ' + y + ' 0.004');
       label.dot.setAttribute('material', 'color', row.color);
       label.text.setAttribute('position', (left + 0.07) + ' ' + y + ' 0.004');
-      setText(label.text, compact(row.label, 14), row.color);
+      setText(label.text, sceneText(compact(row.label, 14)), row.color);
       row.lines.forEach(function (value, n) {
         var line = card.lines[lineIndex++];
         line.setAttribute('position', (left + 0.56) + ' ' + (y - n * TOUR_CARD.lineStep) + ' 0.004');
-        setText(line, value);
+        setText(line, sceneText(value));
         setNodeVisible(line, true);
       });
       y -= row.lines.length * TOUR_CARD.lineStep + TOUR_CARD.rowGap;
@@ -339,7 +431,7 @@
     for (; lineIndex < card.lines.length; lineIndex += 1) { setNodeVisible(card.lines[lineIndex], false); }
     var bottom = -top;
     card.footer.setAttribute('position', left + ' ' + (bottom + 0.15) + ' 0.004');
-    setText(card.footer, model.footer);
+    setText(card.footer, sceneText(model.footer));
     card.track.setAttribute('position', '0 ' + (bottom + 0.06) + ' 0.003');
     card.fill.setAttribute('material', 'color', model.accent);
     setTourProgress(card, 0);
@@ -799,7 +891,8 @@
       flights: tour.flights,
       endReason: tour.endReason,
       pending: !!state.tourPending,
-      briefingItems: state.briefing ? state.briefing.items.length : 0
+      briefingItems: state.briefing ? state.briefing.items.length : 0,
+      locale: state.briefing ? tourLang(state.briefing) : null
     };
   }
 
@@ -822,8 +915,7 @@
   }
 
   function pageLanguage() {
-    var lang = String(doc()?.documentElement?.lang || root.navigator?.language || 'en').toLowerCase();
-    return lang.indexOf('es') === 0 ? 'es' : 'en';
+    return tourLocaleOf(doc()?.documentElement?.lang || root.navigator?.language || 'en');
   }
 
   /** The local voice for `lang` (else a local English one, else any local one); null when none is local (pure). */
@@ -835,16 +927,16 @@
 
   /** What a stop says (pure): its place in the tour, its title and its first reason. */
   function narrationText(stop, position, total, briefing, lang) {
-    var es = lang === 'es';
+    var words = TOUR_TEXT[lang] || TOUR_TEXT.en;
     var sentence = function (text) { var clean = String(text || '').trim().replace(/[.\s]+$/, ''); return clean ? clean + '.' : ''; };
-    var head = (es ? 'Parada ' : 'Stop ') + (position + 1) + (es ? ' de ' : ' of ') + total + '.';
+    var head = words.stop(position + 1, total) + '.';
     if (stop.kind === 'intro') {
       return [head, sentence(briefing.headline.title), sentence(shortenPaths(briefing.headline.summary))].filter(Boolean).join(' ');
     }
     var item = stop.item;
     var title = item.kind === 'file' ? String(item.title).split('/').pop() : item.title;
     var reason = item.reasons[0] ? sentence(shortenPaths(item.reasons[0].text)) : '';
-    return [head, sentence((es ? 'Número ' : 'Number ') + item.rank + ': ' + title), reason].filter(Boolean).join(' ');
+    return [head, sentence(words.number(item.rank) + ': ' + title), reason].filter(Boolean).join(' ');
   }
 
   function narrationEnabled() {
@@ -866,7 +958,8 @@
     var synth = speech();
     var stop = tour.stops[tour.index];
     if (!synth || !stop || !narrationEnabled()) { return; }
-    var lang = pageLanguage();
+    // The language the briefing was written in: a Spanish voice for the Spanish file.
+    var lang = tourLang(state.briefing);
     var voice = pickNarrationVoice(localVoices(), lang);
     if (!voice) { return; }
     stopNarration();
@@ -926,14 +1019,17 @@
     hud.className = 'cxt-hud';
     hud.setAttribute('data-codexr-tour', 'hud');
     hud.setAttribute('role', 'region');
-    hud.setAttribute('aria-label', 'Briefing tour');
-    hud.innerHTML = '<div class="cxt-row"><span class="cxt-dot"></span><span class="cxt-tag">BRIEFING TOUR<b></b></span>'
+    var words = TOUR_TEXT[tourLang(state.briefing)].hud;
+    hud.setAttribute('aria-label', words.region);
+    hud.setAttribute('lang', tourLang(state.briefing));
+    // Every string is a TOUR_TEXT constant: nothing from the briefing goes through innerHTML.
+    hud.innerHTML = '<div class="cxt-row"><span class="cxt-dot"></span><span class="cxt-tag">' + words.tag + '<b></b></span>'
       + '<span class="cxt-title"></span>'
-      + '<button type="button" data-tour-action="previous" title="Previous stop">Back</button>'
+      + '<button type="button" data-tour-action="previous" title="' + words.backTitle + '">' + words.back + '</button>'
       + '<button type="button" data-tour-action="pause"></button>'
-      + '<button type="button" data-tour-action="next" title="Next stop">Next</button>'
-      + '<button type="button" data-tour-action="stop" title="End the tour and keep the camera here">Stop</button>'
-      + '<button type="button" data-tour-action="narrate" aria-pressed="false" title="Read each stop aloud with a voice of this computer">Narrate</button></div>'
+      + '<button type="button" data-tour-action="next" title="' + words.nextTitle + '">' + words.next + '</button>'
+      + '<button type="button" data-tour-action="stop" title="' + words.stopTitle + '">' + words.stop + '</button>'
+      + '<button type="button" data-tour-action="narrate" aria-pressed="false" title="' + words.narrateTitle + '">' + words.narrate + '</button></div>'
       + '<div class="cxt-track"><div class="cxt-bar"></div></div>';
     hud.addEventListener('click', function (event) {
       var action = event.target?.getAttribute?.('data-tour-action');
@@ -954,7 +1050,8 @@
       title: hud.querySelector('.cxt-title'),
       pause: hud.querySelector('[data-tour-action="pause"]'),
       narrate: hud.querySelector('[data-tour-action="narrate"]'),
-      bar: hud.querySelector('.cxt-bar')
+      bar: hud.querySelector('.cxt-bar'),
+      lang: tourLang(state.briefing)
     };
     return tour.hud;
   }
@@ -969,11 +1066,12 @@
     hud.bar.style.background = model ? model.accent : ACCENT;
     hud.count.textContent = (tour.index + 1) + ' / ' + tour.stops.length;
     hud.title.textContent = model ? model.hudTitle : '';
-    hud.pause.textContent = tour.paused ? 'Resume' : 'Pause';
+    var words = TOUR_TEXT[hud.lang].hud;
+    hud.pause.textContent = tour.paused ? words.resume : words.pause;
     var narrate = narrationEnabled();
     hud.narrate.style.display = localVoices().length ? '' : 'none';
     hud.narrate.setAttribute('aria-pressed', narrate ? 'true' : 'false');
-    hud.narrate.textContent = narrate ? 'Narrating' : 'Narrate';
+    hud.narrate.textContent = narrate ? words.narrating : words.narrate;
     if (tour.phase !== 'dwell') { hud.bar.style.width = '0%'; }
   }
 
@@ -1001,6 +1099,11 @@
 
   // ---- Loading the briefing ------------------------------------------------------------------
 
+  /** `/forecast/briefing-3.json` -> `/forecast/briefing-3.es.json` for 'es' (forecastBriefingName); English is the URL itself. */
+  function localizedBriefingUrl(url, lang) {
+    return lang === 'en' || !/\.json(?=$|[?#])/.test(url) ? url : url.replace(/\.json(?=$|[?#])/, '.' + lang + '.json');
+  }
+
   /** Follows the entity's `briefingUrl`: fetched once per revision, dropped when the forecast has none. */
   function syncBriefing(shared) {
     var url = shared && shared.status === 'ready' ? shared.briefingUrl : null;
@@ -1014,8 +1117,14 @@
       renderPanel();
       return;
     }
-    root.fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'revision=' + shared.revision, { cache: 'no-store' })
-      .then(function (response) { return response.ok ? response.json() : null; })
+    var fetchJson = function (address) {
+      return root.fetch(address + (address.indexOf('?') >= 0 ? '&' : '?') + 'revision=' + shared.revision, { cache: 'no-store' })
+        .then(function (response) { return response.ok ? response.json() : null; });
+    };
+    // A Spanish page reads the Spanish twin; an older server without one falls back to English.
+    var localized = localizedBriefingUrl(url, pageLanguage());
+    var load = localized === url ? fetchJson(url) : fetchJson(localized).catch(function () { return null; }).then(function (raw) { return raw || fetchJson(url); });
+    load
       .then(function (raw) {
         if (generation !== state.briefingGeneration) { return; }
         state.briefing = normalizeBriefing(raw);

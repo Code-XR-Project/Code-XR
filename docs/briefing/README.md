@@ -30,6 +30,7 @@ It is shown three ways, all from the same core:
 | `apps/vscode-extension/src/core/briefing/briefingModels.ts` | Types: the structural inputs (`BriefingInputs`: records, forecast, graph, movie, each optional), `BriefingItem`, `ProjectBriefing`. |
 | `apps/vscode-extension/src/core/briefing/projectBriefing.ts` | `buildProjectBriefing(inputs, { limit, recentFrames })`: pure and deterministic. |
 | `apps/vscode-extension/src/core/briefing/fileItems.ts` | The file items: every reason each analysis gives about a file, merged into one item per file. |
+| `apps/vscode-extension/src/core/briefing/briefingLocale.ts` | N29: the catalogue of every user-facing string in English and Spanish (`BRIEFING_STRINGS`, `briefingStrings(locale)`, `briefingLocaleOf(tag)`); see "Languages" below. |
 | `apps/vscode-extension/src/core/briefing/briefingShared.ts` | Shared helpers (paths, plurals, levels, labels of sources and XR modes). |
 | `apps/vscode-extension/src/core/briefing/briefingText.ts` | `briefingText` (the `get_project_briefing` answer) and `briefingAgentPrompt` (a card's "Ask agent"). |
 | `apps/vscode-extension/src/core/briefing/briefingPage.ts` | `briefingPageHtml(briefing, { nonce })`, the panel page for both hosts, and `isBriefingAction` to validate what it posts. |
@@ -97,6 +98,48 @@ The summary starts with the top item and its strongest reasons.
 comes from opening the Forecast mode once; the dependency graph and the
 evolution movie are computed in the background.
 
+## Languages (N29)
+
+The briefing is bilingual: `buildProjectBriefing(inputs, { locale: 'es' })`
+builds it in Spanish, the default is English. Every user-facing string the
+core produces (titles, reasons and their labels, advice, the headline and its
+#654 trend line, the analysis tiles, the missing-analysis hints, the page's
+buttons, the agent text and prompts, the panel's messages) comes from one
+catalogue, `core/briefing/briefingLocale.ts`. The briefing records its
+language (`ProjectBriefing.locale`), so `briefingText`, `briefingAgentPrompt`,
+`briefingGoThrough` and `briefingPageHtml` follow it (`<html lang="es">`).
+
+Rules:
+
+- **Only the words change.** The items, their order, scores, levels, paths
+  and reason weights are the same in every language; the logic reads
+  `BriefingReason.key` (stable id), never `label` (display text).
+- **Never translated:** file paths, identifiers, commit hashes and subjects,
+  author names, tool names (`get_project_briefing`), numbers, and the terms
+  "truck factor", "churn" and "SDP".
+- **English is byte-for-byte what it was** before the catalogue (the
+  existing tests and the committed sample prove it).
+- A history event's reason is composed from the anomaly's fields in Spanish
+  ("Pico de churn: 3 archivos, z=6.4, en el commit «...»"): the evolution
+  analysis writes its explanation sentence in English only. Likewise a
+  forecast error message is not passed through in Spanish; a generic hint
+  points at the forecast panel.
+
+Where the language comes from:
+
+| Host | Language |
+|---|---|
+| VS Code panel | `vscode.env.language` (es-* -> Spanish). "Copy for an agent" stays English: it is the text `get_project_briefing` returns by default. |
+| `get_project_briefing` | English unless the agent passes `locale: "es"`. |
+| Briefing tour (scene) | The page language; the server writes `briefing-<rev>.json` and `briefing-<rev>.es.json` (see [tour.md](tour.md)). |
+| Code-XR IDE | Its UI locale (see "IDE port"). |
+
+`projectBriefing.test.cjs` "N29" checks the catalogue's parity (same keys,
+types and function arities in both languages, no empty string), that a
+Spanish briefing has the same structure as the English one with no English
+sentence left, the Spanish page, text and trend, `get_project_briefing` with
+`locale`, and the VS Code panel under `env.language = 'es-ES'`.
+
 ## The panel
 
 Header: project, head commit, the headline with its health badge, the trend
@@ -129,12 +172,16 @@ The IDE (branch `ide`) needs:
    `get_project_briefing` entry in `core/agent-context/analysisQueries.ts`
    (plus the one-line MCP `instructions` change in `codexrMcpServer.ts`). The
    IDE's agent tools and MCP server get the query for free from
-   `ANALYSIS_QUERIES`.
+   `ANALYSIS_QUERIES`. N29: `briefingLocale.ts` is the seventh file; the
+   query accepts `locale` the same way in the IDE.
 2. A command-palette entry "Project briefing" whose handler:
    - takes the current analysis folder (the one the IDE's O22 state file
      names) and calls `readRiskSources(dir)` from
      `@codexr/core/agent-context/riskLens`, then
-     `buildProjectBriefing(sources)` from `@codexr/core/briefing/projectBriefing`;
+     `buildProjectBriefing(sources, { locale: briefingLocaleOf(<IDE UI locale>) })` from
+     `@codexr/core/briefing/projectBriefing` (N29; `briefingLocaleOf` from
+     `@codexr/core/briefing/briefingLocale`; the panel messages are in
+     `briefingStrings(locale).panel`);
    - renders `briefingPageHtml(briefing, { nonce })` from
      `@codexr/core/briefing/briefingPage` in a panel (a sandboxed iframe with
      `srcdoc` and `allow-scripts`, or an Electron `BrowserView`). Without
@@ -144,7 +191,8 @@ The IDE (branch `ide`) needs:
      `item.path` under the analysed folder), `xr` (the IDE's reveal-in-scene,
      with `mode: item.xrMode`), `agent`
      (`briefingAgentPrompt(item, briefing)` into the built-in agent's input),
-     `copy` (`briefingText(briefing)` to the clipboard) and `refresh`.
+     `copy` (`briefingText` of the briefing built with `locale: 'en'`, so agents
+     get the same text as `get_project_briefing`) and `refresh`.
 3. Theme: set the `--vscode-*` variables the page reads on the iframe's root
    from the IDE theme, or let the fallbacks follow `prefers-color-scheme`.
 
@@ -158,6 +206,8 @@ Automated:
   determinism and limit, the text and agent prompt, the page (CSP, escaping,
   actions), `get_project_briefing`, and the VS Code command against
   `fakeVscode`.
+- Spanish panel: `node test/runners/run-briefing-harness.cjs --locale es --prefix es-`
+  (checks `lang="es"`, the Spanish toolbar and untranslated paths).
 - `test/ai_agents/codexrMcpServer.test.cjs`: `get_project_briefing` over MCP.
 - `projectBriefing.test.cjs` "#654": the headline's `trend` from the health
   timeline, in the text ("Trend: ...") and the page (`data-trend`).
