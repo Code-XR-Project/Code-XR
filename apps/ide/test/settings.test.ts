@@ -10,7 +10,7 @@ import {
 import { FOLDER_SETTINGS_PATH, memoryStorage, SettingsService } from '../src/main/settings/settingsService.ts';
 import { Workspace } from '../src/main/workspace/workspace.ts';
 import {
-    controlProblem, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingErrorReason, settingRows, themeChoices,
+    controlProblem, defaultAgentOptions, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingErrorReason, settingRows, themeChoices,
 } from '../src/renderer/settings/settingsModel.ts';
 import { categoryIcon, categorySlug, orderCategories } from '../src/renderer/settings/settingsCategories.ts';
 import { withHints } from '../src/renderer/settings/settingsHints.ts';
@@ -144,7 +144,7 @@ describe('Settings view rows (#18)', () => {
 
     it('filters on every word and groups by category', () => {
         const groups = settingRows(snapshot, 'user', 'font size');
-        assert.deepEqual(groups.map((group) => group.category), ['Editor', 'Terminal', 'Appearance', 'Chat']);
+        assert.deepEqual(groups.map((group) => group.category), ['Appearance', 'Editor', 'Chat', 'Terminal']);
         assert.equal(matchesFilter(SETTINGS[0] ?? SETTINGS[1]!, 'zzz'), false);
     });
 
@@ -172,10 +172,10 @@ describe('the colour theme setting (#171)', () => {
 
     it('shows read-only on the Folder tab and lists the picker\'s choices', () => {
         const snapshot = resolveSettings({ [COLOR_THEME_SETTING]: 'light' }, { [COLOR_THEME_SETTING]: 'dark' });
-        const folderRow = settingRows(snapshot, 'folder', 'theme').flatMap((group) => group.rows)[0];
+        const folderRow = settingRows(snapshot, 'folder', 'theme').flatMap((group) => group.rows).find((row) => row.setting.key === COLOR_THEME_SETTING);
         assert.deepEqual([folderRow?.value, folderRow?.modified, folderRow?.readOnly], ['light', false, true]);
         assert.match(folderRow?.note ?? '', /every window/);
-        const userRow = settingRows(snapshot, 'user', 'theme').flatMap((group) => group.rows)[0];
+        const userRow = settingRows(snapshot, 'user', 'theme').flatMap((group) => group.rows).find((row) => row.setting.key === COLOR_THEME_SETTING);
         assert.deepEqual([userRow?.value, userRow?.modified, userRow?.readOnly, userRow?.note], ['light', true, false, null]);
         assert.deepEqual(themeChoices('dark').map((choice) => [choice.id, choice.description ?? '']), [['system', ''], ['dark', 'current'], ['light', '']]);
     });
@@ -280,5 +280,33 @@ describe('the Settings editor (#711)', () => {
         assert.match(controlProblem(fontSize, 'abc') ?? '', /from 6 to 72/);
         const family = SETTINGS.find((setting) => setting.key === 'editor.fontFamily')!;
         assert.equal(controlProblem(family, 'x'.repeat(301)), 'Too long.');
+    });
+});
+
+describe('the Default Agent list (#713, #711)', () => {
+    const agents = [{ ref: 'acp:claude-code', name: 'Claude Code' }, { ref: 'acp:codex', name: 'Codex' }];
+
+    it('offers Automatic and the agents, and picks the agent a name or an id names', () => {
+        const empty = defaultAgentOptions(agents, '');
+        assert.deepEqual(empty.options.map((option) => option.value), ['', 'acp:claude-code', 'acp:codex']);
+        assert.equal(empty.selected, '');
+        assert.equal(defaultAgentOptions(agents, 'Claude Code').selected, 'acp:claude-code');
+        assert.equal(defaultAgentOptions(agents, 'codex').selected, 'acp:codex');
+    });
+
+    it('keeps a stored agent that is not installed as an option of its own', () => {
+        const kept = defaultAgentOptions(agents, 'gemini-cli');
+        assert.equal(kept.selected, 'gemini-cli');
+        assert.match(kept.options.at(-1)?.label ?? '', /gemini-cli \(not installed\)/);
+        assert.equal(kept.options.length, 4);
+    });
+
+    it('has the hints of the new preferences', () => {
+        const accent = withHints(SETTINGS.find((setting) => setting.key === 'workbench.accentColor')!);
+        assert.equal(enumControl(accent), 'segmented');
+        assert.ok(accent.keywords?.includes('color'));
+        const chat = withHints(SETTINGS.find((setting) => setting.key === 'chat.fontSize')!);
+        assert.equal(chat.type === 'number' ? chat.unit : null, 'px');
+        assert.ok(settingRows(resolveSettings({}, null), 'user', 'zoom').some((group) => group.rows.some((row) => row.setting.key === 'workbench.interfaceSize')));
     });
 });

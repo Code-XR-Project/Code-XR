@@ -829,6 +829,11 @@ const settingsEditor = createSettingsEditor({
     onError: (message) => notifications.notify('error', message),
     openFolderFile: openFolderSettingsFile,
     openKeybindings: () => registry.execute('workbench.openKeybindings'),
+    // #713: the Default Agent list offers the agents a chat can start.
+    listAgents: () => api.agentSessions.listAgents().then((list) => list.filter((agent) => agent.kind === 'acp' && agent.availability !== 'missing')),
+    // #708: the Connectors tab, when this build has it (agents.openConnectors).
+    openConnectors: () => registry.execute('agents.openConnectors'),
+    canOpenConnectors: () => registry.get('agents.openConnectors') !== undefined,
 });
 function openSettingsEditor(): void {
     void editorGroup().then((group) => {

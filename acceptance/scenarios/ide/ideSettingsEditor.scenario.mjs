@@ -150,6 +150,26 @@ export default {
                     return current;
                 });
 
+                await evidence.check(`[${theme}] Appearance comes first, with segmented controls; Default Agent is a list of the agents`, async () => {
+                    await ide.exec(() => document.querySelector('[data-testid="settings-nav"] [data-category="Appearance"]')?.click());
+                    await sleep(300);
+                    const state = await ide.exec(() => ({
+                        first: document.querySelector('[data-testid="settings-nav"] .se-nav-item')?.dataset.category,
+                        current: document.querySelector('[data-testid="settings-nav"] [aria-current="true"]')?.dataset.category,
+                        segmented: document.querySelectorAll('[data-testid="settings-editor"] [data-category="Appearance"] .ui-segmented').length,
+                        agentControl: document.querySelector('[data-testid="settings-editor"] [data-key="agents.defaultAgent"]:not([data-testid])')?.tagName,
+                        agentOptions: [...document.querySelectorAll('[data-testid="settings-editor"] select[data-key="agents.defaultAgent"] option')].map((option) => option.textContent),
+                    }));
+                    assert.equal(state.first, 'Appearance');
+                    assert.equal(state.current, 'Appearance');
+                    assert.ok(state.segmented >= 3, `segmented controls: ${state.segmented}`);
+                    assert.equal(state.agentControl, 'SELECT');
+                    assert.match(state.agentOptions[0] ?? '', /Automatic/);
+                    return state;
+                });
+                await closeToasts(ide).catch(() => undefined);
+                await shot('appearance', 'The Appearance category');
+
                 await evidence.check(`[${theme}] At 900 px the categories become a strip above the settings`, async () => {
                     await ide.exec(() => { document.querySelector('[data-testid="settings-editor"] .se-body').scrollTop = 0; });
                     const size = await setWindowSize(ide, 900, 900);

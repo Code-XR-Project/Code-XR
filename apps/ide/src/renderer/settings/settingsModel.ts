@@ -3,6 +3,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import { localizedSetting } from '../../shared/i18n/settingsText.ts';
 import { orderCategories } from './settingsCategories.ts';
 import { withHints } from './settingsHints.ts';
+import { preferredAgentRef } from '../../shared/workbenchPreferences.ts';
 
 /**
  * The Settings editor (#18, #711) as data: which settings a search shows,
@@ -259,4 +260,36 @@ export function themeChoices(current: ColorTheme): { readonly id: ColorTheme; re
 export function settingErrorReason(error: unknown): string {
     const text = error instanceof Error ? error.message : String(error);
     return text.replace(/^(Error: )?Error invoking remote method '[^']*': (Error: )?/, '');
+}
+
+/** #713: an agent the Default Agent list offers. */
+export interface AgentChoice {
+    readonly ref: string;
+    readonly name: string;
+}
+
+/**
+ * #713: the options of the Default Agent list: Automatic (the empty value),
+ * then each agent a chat can start (an ACP agent that is not missing), and a
+ * stored value that names none of them, kept as its own option so it is
+ * neither lost nor shown as something else. `selected` is the option the
+ * list shows for `value` (a name or an id picks its agent's option).
+ */
+export function defaultAgentOptions(agents: readonly AgentChoice[], value: string): { readonly options: readonly { readonly value: string; readonly label: string }[]; readonly selected: string } {
+    const options: { value: string; label: string }[] = [{ value: '', label: t('settings.defaultAgent.auto') }];
+    for (const agent of agents) {
+        if (!options.some((option) => option.value === agent.ref)) {
+            options.push({ value: agent.ref, label: agent.name });
+        }
+    }
+    const trimmed = value.trim();
+    if (trimmed === '') {
+        return { options, selected: '' };
+    }
+    const match = preferredAgentRef(trimmed, agents);
+    if (match) {
+        return { options, selected: match };
+    }
+    options.push({ value: trimmed, label: t('settings.defaultAgent.unavailable', { agent: trimmed }) });
+    return { options, selected: trimmed };
 }

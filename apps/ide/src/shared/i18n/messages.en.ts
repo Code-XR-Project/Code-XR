@@ -931,6 +931,10 @@ export const en = {
     'settings.numberRange': 'A number from {min} to {max}.',
     'settings.tooLong': 'Too long.',
     // #711: the Settings editor tab.
+    'settings.defaultAgent.auto': 'Automatic (the agent you used last)',
+    'settings.defaultAgent.unavailable': '{agent} (not installed)',
+    'settings.manageConnectors': 'Manage connectors',
+    'settings.manageConnectorsTitle': 'Agents: Open Connectors (MCP servers and integrations)',
     'settings.wholeNumber': 'A whole number from {min} to {max}.',
     'settings.searchPlaceholder': 'Search settings',
     'settings.modifiedFilter': 'Modified',

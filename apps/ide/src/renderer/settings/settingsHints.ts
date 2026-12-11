@@ -49,6 +49,22 @@ const HINTS: Readonly<Record<string, SettingHint>> = {
     'terminal.integrated.fontSize': { unit: 'px', keywords: ['text size'] },
     'run.pythonInterpreter': { keywords: ['python', 'venv', 'path'] },
     'run.nodeInterpreter': { keywords: ['node', 'typescript', 'path'] },
+    // #712, #713, #714: the preferences added with the Settings editor.
+    'workbench.accentColor': { keywords: ['colour', 'color', 'theme', 'highlight'], control: 'segmented' },
+    'workbench.density': { keywords: ['compact', 'spacing', 'padding', 'rows'] },
+    'workbench.interfaceSize': { keywords: ['zoom', 'scale', 'font size', 'text size'] },
+    'workbench.reduceMotion': { keywords: ['animation', 'transitions', 'accessibility'] },
+    'workbench.interfaceFont': { keywords: ['typeface', 'font family', 'ui font'] },
+    'chat.fontSize': { unit: 'px', keywords: ['text size', 'messages', 'zoom'] },
+    'chat.sendKey': { keywords: ['enter', 'submit', 'keyboard', 'new line', 'shortcut'] },
+    'chat.toolCalls': { keywords: ['tools', 'cards', 'collapse', 'expand', 'fold'] },
+    'agents.defaultAgent': { keywords: ['claude', 'codex', 'gemini', 'new chat', 'model'] },
+    'notifications.agentSound': { keywords: ['sound', 'chime', 'audio', 'beep'] },
+    'notifications.onlyWhenUnfocused': { keywords: ['sound', 'focus', 'background'] },
+    'voice.enabled': { keywords: ['microphone', 'speech', 'voice commands'] },
+    'voice.language': { keywords: ['speech', 'locale', 'language'] },
+    'voice.engine': { keywords: ['speech to text', 'stt', 'recognition', 'whisper'] },
+    'voice.aiInterpretation': { keywords: ['ai', 'interpret', 'llm', 'commands'] },
 };
 
 /** The setting with the editor's hints filled in where the schema leaves them out. */

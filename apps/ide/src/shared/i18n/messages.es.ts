@@ -934,6 +934,10 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'settings.numberRange': 'Un número entre {min} y {max}.',
     'settings.tooLong': 'Demasiado largo.',
     // #711: the Settings editor tab.
+    'settings.defaultAgent.auto': 'Automático (el último agente que usaste)',
+    'settings.defaultAgent.unavailable': '{agent} (no instalado)',
+    'settings.manageConnectors': 'Gestionar conectores',
+    'settings.manageConnectorsTitle': 'Agentes: Abrir conectores (servidores MCP e integraciones)',
     'settings.wholeNumber': 'Un número entero entre {min} y {max}.',
     'settings.searchPlaceholder': 'Buscar en la configuración',
     'settings.modifiedFilter': 'Modificadas',

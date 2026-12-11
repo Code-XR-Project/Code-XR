@@ -7,8 +7,9 @@ import { tablistKeyTarget, tablistTabStop } from '../tablistKeyModel.ts';
 import { categoryIcon, categorySlug } from './settingsCategories.ts';
 import {
     controlProblem, enumControl, highlightRanges, parseControlValue, parseSettingsQuery, settingCategories, settingErrorReason, settingRows,
-    type SettingGroup, type SettingRow,
+    defaultAgentOptions, type AgentChoice, type SettingGroup, type SettingRow,
 } from './settingsModel.ts';
+import { DEFAULT_AGENT_SETTING } from '../../shared/workbenchPreferences.ts';
 import './settingsEditor.css';
 
 /**
@@ -38,6 +39,7 @@ const SEARCH = 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L21 21';
 const CLEAR = 'M6 6l12 12M18 6L6 18';
 const KEYBOARD = 'M3 7h18v10H3zM6 10h1M9 10h1M12 10h1M15 10h1M18 10h0M7 14h10';
 const JSON_FILE = 'M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2';
+const CONNECTORS = 'M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5';
 const EMPTY = 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L21 21M8 10.5h5';
 
 export interface SettingsEditorDeps {
@@ -47,6 +49,11 @@ export interface SettingsEditorDeps {
     openFolderFile(): void;
     /** Opens the Keyboard Shortcuts view. */
     openKeybindings(): void;
+    /** #713: the agents a chat can start, for the Default Agent list (absent: the setting stays a text field). */
+    listAgents?(): Promise<readonly AgentChoice[]>;
+    /** The Connectors tab (Agents: Open Connectors), linked from the Agents category; absent or false: no link. */
+    openConnectors?(): void;
+    canOpenConnectors?(): boolean;
 }
 
 export interface SettingsEditor {
@@ -88,6 +95,16 @@ let viewCount = 0;
 
 export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
     let report: SettingsReport = { ...resolveSettings({}, null), errors: [] };
+    /** #713: the agents of the Default Agent list, read again each time a view comes on screen. */
+    let agents: readonly AgentChoice[] = [];
+    let agentsLoaded = false;
+    function loadAgents(): void {
+        deps.listAgents?.().then((list) => {
+            agents = list;
+            agentsLoaded = true;
+            for (const view of views) { view.redraw(); }
+        }, () => undefined);
+    }
     const views = new Set<{ redraw(): void; focusSearch(query?: string): void }>();
     let lastShown: { focusSearch(query?: string): void } | null = null;
 
@@ -305,6 +322,16 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
         function control(row: SettingRow, describedBy: string): { node: HTMLElement; wide: boolean } {
             const { setting } = row;
             const id = domId(setting.key);
+            if (setting.key === DEFAULT_AGENT_SETTING && setting.type === 'string' && deps.listAgents) {
+                // #713: the agents a chat can start, not a free text field (a stored name keeps working).
+                const { options, selected } = defaultAgentOptions(agents, String(row.value));
+                const select = el('select', { className: 'ui-input se-select', attrs: { id, 'data-key': setting.key, 'aria-describedby': describedBy, 'aria-busy': String(!agentsLoaded) } },
+                    options.map((option) => el('option', { text: option.label, attrs: { value: option.value } })));
+                select.value = selected;
+                select.disabled = row.readOnly;
+                select.addEventListener('change', () => update(setting, select.value === '' ? null : select.value));
+                return { node: select, wide: false };
+            }
             switch (setting.type) {
                 case 'boolean': {
                     const box = el('input', {
@@ -463,6 +490,16 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             nav.hidden = items.length === 0;
         }
 
+        /** Links beside a category's heading: the Agents category leads to the Connectors tab. */
+        function sectionActions(category: string): HTMLElement[] {
+            if (category !== 'Agents' || !deps.openConnectors || deps.canOpenConnectors?.() === false) {
+                return [];
+            }
+            const link = linkButton(t('settings.manageConnectors'), CONNECTORS, 'settings-open-connectors', () => deps.openConnectors?.());
+            link.title = t('settings.manageConnectorsTitle');
+            return [link];
+        }
+
         function renderEmpty(searching: boolean): HTMLElement {
             const actions: HTMLElement[] = [];
             if (searching) {
@@ -523,7 +560,10 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
                     className: 'se-section',
                     attrs: { 'data-category': group.id, 'aria-labelledby': `${prefix}-cat-${categorySlug(group.id)}` },
                 }, [
-                    el('h2', { className: 'se-section-title', text: group.category, attrs: { id: `${prefix}-cat-${categorySlug(group.id)}` } }),
+                    el('div', { className: 'se-section-head' }, [
+                        el('h2', { className: 'se-section-title', text: group.category, attrs: { id: `${prefix}-cat-${categorySlug(group.id)}` } }),
+                        ...sectionActions(group.id),
+                    ]),
                     el('div', { className: 'se-rows' }, group.rows.map((row) => renderRow(row, parsed.terms))),
                 ]))));
             body.scrollTop = scrollTop;
@@ -553,6 +593,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             element,
             onShow: () => {
                 lastShown = handle;
+                loadAgents();
                 render();
             },
             focus: () => handle.focusSearch(),
