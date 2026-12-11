@@ -108,7 +108,7 @@ export function buildHealthTimeline(input: HealthTimelineInput): ForecastHealth 
     for (let t = 0; t < input.mining.windows; t += 1) {
         windows.push(healthWindow(input, t));
     }
-    return { model: 'replay-v1', windows };
+    return { model: 'replay-v1', windows, trend: healthTrendSentence({ model: 'replay-v1', windows }) };
 }
 
 // ------------------------------------------------------------------ reading it

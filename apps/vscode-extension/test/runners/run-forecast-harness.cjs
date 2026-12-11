@@ -4,7 +4,8 @@
  * the weather city builds from the sample forecast (the real forecast of the
  * Code-XR repository, trimmed): one building per file, storms with bolts
  * that flash, rain that falls, the top-10 plates, the hover card, the panel,
- * reduced motion, the Knowledge layer (#640) and the error path. Takes
+ * reduced motion, the Knowledge layer (#640), the Health card (#654) and the
+ * error path. Takes
  * screenshots on the way. FORECAST_DATASET=<file>.json (under
  * test/manual/forecast/) runs the Knowledge scenario on another dataset.
  *
@@ -368,6 +369,53 @@ async function runKnowledgeScenario(browser, port) {
     await context.close();
 }
 
+/**
+ * #654: the Health card at the foot of the panel: the title, the trend
+ * sentence the host wrote, one bar per window and series in the shared
+ * health strip, the last window highlighted. With FORECAST_DATASET the card
+ * shows that dataset's own health (the real-data screenshots).
+ */
+async function runHealthScenario(browser, port) {
+    const datasetFile = process.env.FORECAST_DATASET ? path.join(projectRoot, 'test', 'manual', 'forecast', process.env.FORECAST_DATASET) : samplePath;
+    const dataset = JSON.parse(fs.readFileSync(datasetFile, 'utf8'));
+    const health = dataset.health;
+    assert.ok(health && health.windows.length >= 2, 'the dataset carries a health timeline');
+    const { page, context } = await openPage(browser, port, process.env.FORECAST_DATASET ? `&dataset=${process.env.FORECAST_DATASET}` : '');
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('panel'));
+    await sleep(600);
+    const card = await page.evaluate(() => {
+        const panel = document.getElementById('harnessControllerPanel');
+        const strip = panel.querySelector('[data-codexr-role="forecast health-strip"]');
+        const bars = Array.from(strip.querySelectorAll('[data-codexr-health-bar]')).filter((bar) => bar.object3D?.visible === true);
+        return {
+            texts: Array.from(panel.querySelectorAll('a-text')).map((node) => node.getAttribute('value')).filter(Boolean),
+            trend: panel.querySelector('[data-codexr-role="forecast health-trend"]').getAttribute('value'),
+            stripVisible: strip.object3D?.visible === true,
+            bars: bars.length,
+            current: bars.filter((bar) => bar.getAttribute('data-codexr-health-current') === 'true').map((bar) => bar.getAttribute('data-codexr-health-bar')),
+            values: Object.fromEntries(Array.from(strip.querySelectorAll('[data-codexr-health-value]')).map((node) => [node.getAttribute('data-codexr-health-value'), node.getAttribute('value')])),
+        };
+    });
+    const windows = health.windows.length;
+    const last = health.windows[windows - 1];
+    assert.ok(card.texts.includes(`Health over ${windows} windows of ${dataset.history.windowSize} commits`), 'the card title');
+    assert.equal(card.trend, health.trend, 'the host\'s trend sentence');
+    assert.equal(card.stripVisible, true);
+    assert.equal(card.bars, windows * 3, 'one bar per window and series');
+    assert.deepEqual(card.current, ['truckFactor', 'orphaned', 'storms'], 'the last window is highlighted in each row');
+    assert.match(card.values.truckFactor, new RegExp(`^${last.truckFactor}( |$)`));
+    assert.match(card.values.orphaned, new RegExp(`^${last.orphaned}( |$)`));
+    console.log(`[forecast-harness] #654: ${windows} windows, trend "${health.trend}"`);
+    await shot(page, '20-health-card');
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    await sleep(500);
+    assert.equal(await page.evaluate(() => document.querySelector('[data-codexr-role="forecast health-trend"]').getAttribute('value')), health.trend, 'the card stays in the Knowledge layer');
+    await shot(page, '21-health-card-knowledge');
+    await context.close();
+}
+
 async function runErrorScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '&fail=' + encodeURIComponent('Code forecast learns from Git history, and this folder is not inside a Git repository.'));
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().hint === 'No forecast');
@@ -424,6 +472,7 @@ async function main() {
         try {
             await runScenario(browser, port);
             await runKnowledgeScenario(browser, port);
+            await runHealthScenario(browser, port);
             await runErrorScenario(browser, port);
             if (process.argv.includes('--video')) { await recordVideo(browser, port); }
         } catch (error) {

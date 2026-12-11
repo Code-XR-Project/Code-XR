@@ -283,6 +283,8 @@ export interface ForecastHealthWindow {
 export interface ForecastHealth {
     model: 'replay-v1';
     windows: ForecastHealthWindow[];
+    /** The headline trend over the last 6 windows ("Truck factor went 3 -> 1 in the last 6 windows (worse)"), for the scene. */
+    trend?: string | null;
 }
 
 export interface ForecastDataset {

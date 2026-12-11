@@ -433,7 +433,6 @@ export function buildForecastDataset(input: ForecastBuildInput): ForecastDataset
         models: { change: change.summary, fix: fix.summary },
         files,
         top: { change: byRank('rankChange'), fix: byRank('rankFix') },
-        // The health timeline (#654) replays the same mining window by window, with the fix model chosen above.
         ...(knowledge ? { knowledge: knowledge.knowledge, health: buildHealthTimeline({ commits: input.commits, mining, present, knowledge: input.knowledge || undefined, fixLearner: productLearners(input).find((entry) => entry.id === fix.summary.model)?.learner, weather: weatherFor }) } : {}),
     };
 }

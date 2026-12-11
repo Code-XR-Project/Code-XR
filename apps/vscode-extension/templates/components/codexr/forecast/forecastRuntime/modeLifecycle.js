@@ -50,6 +50,7 @@
       history: raw.history && typeof raw.history === 'object' ? raw.history : {},
       models: raw.models && raw.models.change && raw.models.fix ? raw.models : null,
       metricsSource: raw.metricsSource === 'analysis' ? 'analysis' : 'git',
+      health: normalizeHealth(raw.health),
       files: files
     };
   }
@@ -489,6 +490,8 @@
       ROOT_POSITION: ROOT_POSITION,
       state: state,
       normalizeDataset: normalizeDataset,
+      healthCardModel: healthCardModel,
+      normalizeHealth: normalizeHealth,
       normalizeEntity: normalizeEntity,
       layoutCity: layoutCity,
       squarify: squarify,
