@@ -432,7 +432,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             const descriptionId = domId(setting.key, '-description');
             const reset = el('button', {
                 className: 'ui-button is-ghost is-icon is-sm settings-reset se-reset',
-                attrs: { type: 'button', title: t('settings.reset'), 'aria-label': t('settings.resetNamed', { setting: setting.title }) },
+                attrs: { type: 'button', id: domId(setting.key, '-reset'), title: t('settings.reset'), 'aria-label': t('settings.resetNamed', { setting: setting.title }) },
             }, [icon(RESET)]);
             reset.hidden = !row.modified;
             reset.addEventListener('click', () => update(setting, null));
@@ -548,7 +548,10 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             modifiedCount.hidden = totalModified === 0;
             clear.hidden = query === '';
 
-            const focused = document.activeElement instanceof HTMLElement && content.contains(document.activeElement) ? document.activeElement.id : null;
+            const focusedElement = document.activeElement instanceof HTMLElement && content.contains(document.activeElement) ? document.activeElement : null;
+            const focused = focusedElement?.id || null;
+            // Typing not committed yet (no Enter, no blur) survives a redraw from elsewhere.
+            const draft = focusedElement instanceof HTMLInputElement && focusedElement.classList.contains('se-input') ? focusedElement.value : null;
             const scrollTop = body.scrollTop;
             const groups = settingRows(report, scope, query, { modifiedOnly });
             const shown = groups.reduce((sum, group) => sum + group.rows.length, 0);
@@ -568,7 +571,20 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
                 ]))));
             body.scrollTop = scrollTop;
             if (focused) {
-                content.querySelector<HTMLElement>(`#${CSS.escape(focused)}`)?.focus();
+                let target = content.querySelector<HTMLElement>(`#${CSS.escape(focused)}`);
+                // A reset that pressed itself away (the setting is back to its default): the focus goes to the setting's control.
+                if (focused.endsWith('-reset') && (target === null || target.hidden)) {
+                    target = content.querySelector<HTMLElement>(`#${CSS.escape(focused.slice(0, -'-reset'.length))}`);
+                    // A segmented control's id is its group: its pressed option takes the focus.
+                    if (target?.getAttribute('role') === 'group') {
+                        target = target.querySelector<HTMLElement>('button[aria-pressed="true"]') ?? target.querySelector<HTMLElement>('button');
+                    }
+                }
+                target?.focus();
+                if (draft !== null && target instanceof HTMLInputElement && target.value !== draft) {
+                    target.value = draft;
+                    target.dispatchEvent(new Event('input'));
+                }
             }
             active = null;
             if (pinned && groups.some((group) => group.id === pinned?.category)) {

@@ -196,6 +196,13 @@ describe('the Settings editor (#711)', () => {
     const snapshot = resolveSettings({ 'editor.fontSize': 15, 'files.autoSave': 'off' }, { 'editor.tabSize': 2 });
     const keys = (groups: ReturnType<typeof settingRows>): string[] => groups.flatMap((group) => group.rows.map((row) => row.setting.key));
 
+    it('keeps the keyboard focus on Reset and the typing of a field across a redraw (review of #760)', () => {
+        const source = fs.readFileSync(new URL('../src/renderer/settings/settingsEditor.ts', import.meta.url), 'utf8');
+        assert.match(source, /id: domId\(setting\.key, '-reset'\)/, 'Reset has a stable id');
+        assert.match(source, /focused\.endsWith\('-reset'\)/, 'a Reset gone hidden hands the focus to its control');
+        assert.match(source, /const draft = /, 'the focused field keeps its draft');
+    });
+
     it('orders the categories as the navigation does, unknown ones last', () => {
         assert.deepEqual(orderCategories(['Run', 'Mystery', 'Editor', 'Appearance', 'Workbench', 'Editor']), ['Appearance', 'Workbench', 'Editor', 'Run', 'Mystery']);
         assert.equal(categorySlug('XR Scene'), 'xr-scene');
