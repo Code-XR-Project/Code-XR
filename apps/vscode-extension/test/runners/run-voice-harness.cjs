@@ -185,6 +185,21 @@ async function runModeScenario(browser, server) {
     const rigZ = await page.evaluate(() => document.getElementById('rig').getAttribute('position').z);
     await sleep(300);
     assert.equal(await page.evaluate(() => document.getElementById('rig').getAttribute('position').z), rigZ, 'typing does not walk the rig');
+    // A movement key held while "/" opens the box is released inside it: the
+    // release must still reach the scene, or the camera walks on by itself.
+    await page.keyboard.press('Escape');
+    await page.mouse.click(700, 120);
+    const headZ = () => page.evaluate(() => document.getElementById('head').object3D.position.z);
+    await page.keyboard.down('w');
+    await sleep(150);
+    await page.keyboard.press('/');
+    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
+    await page.keyboard.up('w');
+    // wasd-controls eases out for a moment after a release; held, it never stops.
+    await sleep(1500);
+    const releasedAt = await headZ();
+    await sleep(500);
+    assert.ok(Math.abs((await headZ()) - releasedAt) < 0.01, 'a key released in the command box stops the walk');
     await page.fill('[data-codexr-voice="command-box"] input', '');
     await page.keyboard.type('vuelve al análisis clásico');
     await page.keyboard.press('Enter');
