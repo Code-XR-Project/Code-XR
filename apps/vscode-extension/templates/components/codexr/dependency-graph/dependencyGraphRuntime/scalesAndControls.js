@@ -64,7 +64,18 @@
     return numeric.toFixed(1).replace(/\.0$/, '');
   }
 
+  // Navigation portals (the parent folder, the other project files, the "N
+  // more" node of the render budget) sum whole parts of the project, so their
+  // fan-in/out dwarfs every real node: on a budgeted graph the "2400 more"
+  // node set the axes alone and flattened the other 599 into one corner.
+  // They are drawn clamped to the axes instead of sizing them.
+  var SCALE_NEUTRAL_KINDS = { parent: true, 'internal-files': true, 'budget-rest': true };
+  function isScaleNeutralNode(node) {
+    return !!node && SCALE_NEUTRAL_KINDS[node.syntheticKind] === true;
+  }
+
   function buildMetricScales(nodes, mapping) {
+    nodes = (nodes || []).filter(function (node) { return !isScaleNeutralNode(node); });
     return {
       x: computeNiceScale(getMetricMaximum(nodes, mapping?.x || 'fanOut'), AXIS_TICK_COUNT),
       z: computeNiceScale(getMetricMaximum(nodes, mapping?.z || 'fanIn'), AXIS_TICK_COUNT),
@@ -459,9 +470,9 @@
       'Hover nodes or edges for details. Click once to pin and again to release.',
       rowPosition(0, PANEL_ROWS.hover), 5.9, '#cbd5e1', 'center', 74
     ));
-    refs.status = state.loadError
-      ? text(state.loadError, rowPosition(0, PANEL_ROWS.status), 5.6, '#fca5a5')
-      : text(state.renderBudgetNotice || state.snapshot.message || '', rowPosition(0, PANEL_ROWS.status), 5.6, '#fde68a');
+    var statusMessage = state.loadError || state.renderBudgetNotice || state.snapshot.message || '';
+    refs.status = text(statusMessage, rowPosition(0, PANEL_ROWS.status), 5.6,
+      state.loadError ? '#fca5a5' : '#fde68a', 'center', statusWrapCount(statusMessage));
     refs.controls.appendChild(refs.status);
   }
 
@@ -497,7 +508,7 @@
       'if(layout==="hierarchical"){var incoming={};n.forEach(function(x){incoming[x.id]=0;});e.forEach(function(x){incoming[x.target]=(incoming[x.target]||0)+1;});',
       'var levels={};n.forEach(function(x){var l=Math.min(6,incoming[x.id]||0);(levels[l]||(levels[l]=[])).push(x);});',
       'Object.keys(levels).forEach(function(k){var a=levels[k];a.forEach(function(x,i){out[x.id]={x:-w/2+(Number(k)+.5)*(w/7),y:.12+(i%4)*.18,z:-d/2+((i+.5)/a.length)*d};});});',
-      '}else if(layout==="metric-space"){var xMetric=m.x||"fanOut",zMetric=m.z||"fanIn",maxX=Math.max(1,Number(s.x&&s.x.maximum||1)),maxZ=Math.max(1,Number(s.z&&s.z.maximum||1));n.forEach(function(x){out[x.id]={x:-w/2+(Number(x.metrics[xMetric]||0)/maxX)*w,y:.12,z:-d/2+(Number(x.metrics[zMetric]||0)/maxZ)*d};});',
+      '}else if(layout==="metric-space"){var xMetric=m.x||"fanOut",zMetric=m.z||"fanIn",maxX=Math.max(1,Number(s.x&&s.x.maximum||1)),maxZ=Math.max(1,Number(s.z&&s.z.maximum||1));n.forEach(function(x){var mx=x.metrics||{};out[x.id]={x:-w/2+Math.min(1,Number(mx[xMetric]||0)/maxX)*w,y:.12,z:-d/2+Math.min(1,Number(mx[zMetric]||0)/maxZ)*d};});',
       // force-3d: a deterministic Fruchterman-Reingold pass over the table's
       // own width and depth, seeded on a sunflower spiral. It used to ignore the
       // edges and put every node past the 16th on one circle (DEPGRAPH-5).

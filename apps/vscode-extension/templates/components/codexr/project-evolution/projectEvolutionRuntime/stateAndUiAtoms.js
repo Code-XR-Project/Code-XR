@@ -79,6 +79,9 @@
     // Files whose buildings carry the anomaly highlight right now (#622).
     highlightedFiles: [],
     lastAnomalyFlight: null,
+    // The status line an anomaly jump wrote, and its frame: cleared once the
+    // movie moves to another frame, or it described a frame no longer shown.
+    anomalyStatus: null,
     unregisterPanelView: null,
     unregisterModeOption: null,
     unregisterLifecycle: null,

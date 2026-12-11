@@ -41,6 +41,8 @@ import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
 import { openRiskPick, type RiskPickDeps } from './riskLensPick.ts';
 import { createBriefingInput } from './briefingView.ts';
 import { BRIEFING_TAB_ID } from '../shared/briefing.ts';
+import { createConnectorsInput } from './connectors/connectorsView.ts';
+import { CONNECTORS_TAB_ID } from './connectors/connectorsModel.ts';
 import { displayPath } from './agentFirst/chatModel.ts';
 import { createEditReviewer } from './agents/editReview.ts';
 import { registerAgentCommands } from './agents/agentCommands.ts';
@@ -52,7 +54,7 @@ import type { CustomEditorInput } from './editor/customEditor.ts';
 import type { OutlineController } from './editor/outlineController.ts';
 import { createOutlineView } from './outline/outlineView.ts';
 import { createCommandRegistry } from './commands/commandRegistry.ts';
-import { installKeybindings } from './commands/keybindingService.ts';
+import { installKeybindings, type KeybindingService } from './commands/keybindingService.ts';
 import { formatKeybinding } from './commands/keybindings.ts';
 import { COMMAND_PREFIX, LINE_PREFIX, paletteView, WORKSPACE_SYMBOL_PREFIX } from './commands/paletteModel.ts';
 import { createQuickOpenFiles } from './quickOpenFiles.ts';
@@ -75,11 +77,11 @@ import { afterIdle } from './startup/idle.ts';
 import { startEditorWorkerEarly } from './editor/editorWorkerSlot.ts';
 import { editorWarmUpWanted } from './startup/editorWarmUpPolicy.ts';
 import { benchOptions } from './bench/benchOptions.ts';
-import { createSettingsView } from './settings/settingsView.ts';
-import { createKeybindingsView } from './settings/keybindingsView.ts';
-import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
+import { createSettingsEditor, SETTINGS_TAB_ID } from './settings/settingsEditor.ts';
+import { createKeybindingsEditor } from './settings/keybindingsEditor.ts';
+import { KEYBINDINGS_JSON_TAB_ID, KEYBINDINGS_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
-    ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
+    ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, REMEMBER_DECISIONS_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
 } from '../shared/settings.ts';
 import { themeChoices } from './settings/settingsModel.ts';
@@ -123,8 +125,9 @@ function layoutStorage(): Storage | null {
 }
 const workbench = renderWorkbench(root, layoutStorage());
 startupMark('shell-drawn');
-// #153: VS Code-style notifications, kept clear of the scene view (a native view drawn over the page).
-const notifications = createNotificationCenter(document.body);
+// #153: VS Code-style notifications, kept clear of the scene view (a native view drawn over the page)
+// and, #720, of the chat composer: over a chat they rise above it instead of covering it.
+const notifications = createNotificationCenter(document.body, { avoid: '.af-composer, .agents-composer' });
 new ResizeObserver(() => notifications.setRightInset(workbench.sceneArea.hidden ? 0 : workbench.sceneArea.getBoundingClientRect().width))
     .observe(workbench.sceneArea);
 const appInfo = api.app.getInfo();
@@ -261,6 +264,12 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
         // #646: a restored Project Briefing tab reads the window's analysis again.
         editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID ? briefingInput : null));
+        // #708: a restored Connectors tab reads every connector again.
+        editors.registerCustomEditor((id) => (id === CONNECTORS_TAB_ID ? connectorsInput : null));
+        // #711: a restored Settings tab.
+        editors.registerCustomEditor((id) => (id === SETTINGS_TAB_ID ? settingsEditor.input : null));
+        // #765: a restored Keyboard Shortcuts tab.
+        editors.registerCustomEditor((id) => (id === KEYBINDINGS_TAB_ID ? keybindingsEditor.input : null));
         // CI14 (#406): keybindings.json as text, and Monaco's own actions following the user's keys.
         const jsonInput = keybindingsJson.keybindingsJsonInput({
             api: api.keybindings,
@@ -765,10 +774,11 @@ function applySettings(report: SettingsReport): void {
     // #712/#713: appearance on <html>, the chat's text size, send key, tool cards, default agent and sound.
     applyPreferences(report.effective);
     workbenchContextChanged();
-    settingsView.show(report);
+    settingsEditor.show(report);
     editors?.applySettings(report.effective);
     showAutoSave(report);
     offerLanguageReload(report);
+    offerClearDecisions(report);
     terminal.setFontSize(settingOf<number>(report, 'terminal.integrated.fontSize'));
     terminal.setScreenReaderMode(accessibilityModes(settingOf<string>(report, ACCESSIBILITY_SUPPORT_SETTING)).terminalScreenReader);
     metricThresholds = {
@@ -821,12 +831,25 @@ function openFolderSettingsFile(): void {
         (error: unknown) => workbench.setStatus(`Could not open the folder settings: ${String(error)}`),
     );
 }
-const settingsView = createSettingsView(workbench.settingsView, api.settings, {
+// #711: Settings in an editor tab (Preferences: Open Settings, Ctrl/Cmd+, and the gear of the activity bar).
+const settingsEditor = createSettingsEditor({
+    api: api.settings,
     onError: (message) => notifications.notify('error', message),
     openFolderFile: openFolderSettingsFile,
     openKeybindings: () => registry.execute('workbench.openKeybindings'),
-    isShown: () => !workbench.settingsView.hidden,
+    // #713: the Default Agent list offers the agents a chat can start.
+    listAgents: () => api.agentSessions.listAgents().then((list) => list.filter((agent) => agent.kind === 'acp' && agent.availability !== 'missing')),
+    // #708: the Connectors tab, when this build has it (agents.openConnectors).
+    openConnectors: () => registry.execute('agents.openConnectors'),
+    canOpenConnectors: () => registry.get('agents.openConnectors') !== undefined,
 });
+function openSettingsEditor(): void {
+    void editorGroup().then((group) => {
+        group.openCustom(settingsEditor.input, { preview: false });
+        settingsEditor.focusSearch();
+    });
+}
+workbench.onSettingsActivity(openSettingsEditor);
 api.settings.onDidChange(applySettings);
 
 // #174: the bottom panel and its views. #137: the terminal; xterm.js loads with the first terminal.
@@ -998,6 +1021,38 @@ function configureDisplayLanguage(): void {
 
 /** CI13 (#405): a changed display language shows once the window reloads, which asks about unsaved editors first. */
 const languageChanged = createLanguageReloadTracker();
+/**
+ * #770: turning "Remember 'Always' answers" off stops new ones being stored;
+ * the ones given before still apply, so the person is offered to revoke them.
+ */
+let rememberDecisionsWas: boolean | null = null;
+function offerClearDecisions(report: SettingsReport): void {
+    const on = settingOf<boolean>(report, REMEMBER_DECISIONS_SETTING) !== false;
+    const was = rememberDecisionsWas;
+    rememberDecisionsWas = on;
+    if (was !== true || on) {
+        return;
+    }
+    api.agentSessions.listDecisions().then((list) => {
+        if (list.length === 0) {
+            return;
+        }
+        notifications.notify('info', t('permissions.offerClear', { count: list.length }), {
+            actions: [{
+                label: t('permissions.offerClearAction'),
+                run: async () => {
+                    try {
+                        const count = await api.agentSessions.clearDecisions();
+                        workbench.setStatus(t('permissions.revokedAll', { count }));
+                    } catch (error) {
+                        notifications.notify('error', String(error));
+                    }
+                },
+            }],
+        });
+    }, () => undefined);
+}
+
 function offerLanguageReload(report: SettingsReport): void {
     const value = settingOf<string>(report, LOCALE_SETTING);
     if (!languageChanged(value)) {
@@ -1155,7 +1210,7 @@ extensions.contextKeys.addProvider((key) => {
 workbenchContextChanged = () => extensions.contextKeys.changed();
 extensions.contextKeys.onDidChange(() => editors?.refreshTitleActions());
 registerDebugCommands(registry, debug, () => folderIsOpen, () => (editors?.activeLineCount() ?? null) !== null, () => workbench.showView('debug'));
-registerAgentCommands(registry, { showAgents: () => workbench.showView('agents'), addProvider: () => agentsView.addProvider(), newChat: () => void agentsView.newChat() });
+registerAgentCommands(registry, { showAgents: () => workbench.showView('agents'), addProvider: () => agentsView.addProvider(), newChat: () => void agentsView.newChat(), openConnectors: () => openConnectors() });
 registerWorkbenchCommands(registry, {
     openCommandPalette: () => quickInput.open(COMMAND_PREFIX),
     goToLine: () => quickInput.open(LINE_PREFIX),
@@ -1265,10 +1320,7 @@ registerWorkbenchCommands(registry, {
     toggleZenMode: () => workbench.layout.toggleZen(),
     resetLayout: () => workbench.layout.reset(),
     focusLatestNotification: () => { notifications.focusLatest(); },
-    openSettings: () => {
-        workbench.showView('settings');
-        settingsView.focus();
-    },
+    openSettings: openSettingsEditor,
     openFolderSettingsFile: () => openFolderSettingsFile(),
     selectColorTheme,
     configureDisplayLanguage,
@@ -1279,12 +1331,7 @@ registerWorkbenchCommands(registry, {
             }
         });
     },
-    openKeybindings: () => {
-        workbench.showView('keybindings');
-        keybindingsView.focus();
-        // A hand edit of keybindings.json shows up when the view opens.
-        void loadKeybindings();
-    },
+    openKeybindings: openKeybindingsEditor,
     openKeybindingsFile: () => {
         void editorGroup().then((group) => {
             if (keybindingsJsonTab) {
@@ -1305,10 +1352,15 @@ registerWorkbenchCommands(registry, {
 function keybindingsJsonActive(): boolean {
     return editors?.activeTabId() === KEYBINDINGS_JSON_TAB_ID;
 }
+// #807: a menu command may be the second stroke of a chord the menu's accelerator took first.
+let keybindingService: KeybindingService | null = null;
 api.commands.onCommand((command: IdeCommand) => {
-    registry.execute(command);
+    const routed = keybindingService ? keybindingService.routeMenuCommand(command) : command;
+    if (routed !== null) {
+        registry.execute(routed);
+    }
 });
-void appInfo.then((info) => { platform = info.platform; }, () => undefined).finally(() => installKeybindings(registry, platform));
+void appInfo.then((info) => { platform = info.platform; }, () => undefined).finally(() => { keybindingService = installKeybindings(registry, platform); });
 
 // #18, part 3: the user's keybindings. The main process stores the rules;
 // the registry applies them, and the menu is told which keys it now owns.
@@ -1325,7 +1377,7 @@ function applyKeybindings(report: KeybindingsReport): void {
     registry.setUserKeybindings(report.entries);
     pushMenuAccelerators();
     applyEditorKeys?.();
-    keybindingsView.show(report);
+    keybindingsEditor.show(report);
 }
 function loadKeybindings(): Promise<void> {
     const asked = keybindingsApplied;
@@ -1335,25 +1387,25 @@ function loadKeybindings(): Promise<void> {
         }
     }, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
 }
-const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.keybindings, registry, platform, {
+// #765: Keyboard Shortcuts is an editor tab (it was a side-bar pane under Settings).
+const keybindingsEditor = createKeybindingsEditor({
+    api: api.keybindings,
+    source: registry,
+    platform: () => platform,
+    formatKey: (key) => formatKeybinding(key, platform),
     onError: (message) => notifications.notify('error', message),
-    openSettings: () => {
-        workbench.showView('settings');
-        settingsView.focus();
-    },
+    openSettings: openSettingsEditor,
     onRecording: (recording) => pushMenuAccelerators(recording),
     openJson: () => registry.execute('workbench.openKeybindingsFile'),
-    formatKey: (key) => formatKeybinding(key, platform),
-    isShown: () => !workbench.keybindingsView.hidden,
 });
-// #499: the two panes draw when they come on screen (with the pane, before anything reads it).
-workbench.onDidChangeView((id) => {
-    if (id === 'settings') {
-        settingsView.shown();
-    } else if (id === 'keybindings') {
-        keybindingsView.shown();
-    }
-});
+function openKeybindingsEditor(): void {
+    void editorGroup().then((group) => {
+        group.openCustom(keybindingsEditor.input, { preview: false });
+        keybindingsEditor.focusSearch();
+    });
+    // A hand edit of keybindings.json shows up when the tab opens.
+    void loadKeybindings();
+}
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();
 
@@ -1375,6 +1427,7 @@ const agentsView = createAgentsView(workbench.agentsView, api.agents, {
     writeClipboard: (text) => api.app.writeClipboard(text),
     reviewEdit,
     showScene: () => showCodeXr('scene'),
+    openConnectors: () => openConnectors(),
     listFiles: async () => (await api.workspace.listFiles()).files,
     activeSelection: () => {
         const selection = editors?.activeSelection();
@@ -1451,6 +1504,7 @@ const agentWorkbench = installAgentWorkbench({
         await api.workspace.openRecent(folder);
     },
     runInTerminal: (label, start) => terminal.runTask(label, start),
+    openConnectors: () => openConnectors(),
     // #527: the regression chip under a turn quotes the Problems limits in force.
     metricThresholds: () => metricThresholds,
     analyseProject: () => {
@@ -1487,6 +1541,21 @@ const briefingInput = createBriefingInput({
         return () => offs.forEach((off) => off());
     },
 });
+// #708: the Connectors tab: agents, model providers and MCP servers in one place.
+const connectorsInput = createConnectorsInput({
+    agentSessions: api.agentSessions,
+    agents: api.agents,
+    onStatus: (message) => workbench.setStatus(message),
+    runInTerminal: (label, start) => terminal.runTask(label, start),
+    refreshChatsAgents: (probe) => agentWorkbench.sessions.refreshAgents(probe),
+    onAgentsChanged: () => void agentsView.refresh().catch(() => undefined),
+    showExtensions: () => workbench.showView('extensions'),
+    showAgentsView: () => workbench.showView('agents'),
+    rememberDecisionsEnabled: () => settingsReport === null || settingOf<boolean>(settingsReport, REMEMBER_DECISIONS_SETTING) !== false,
+});
+function openConnectors(): void {
+    void editorGroup().then((group) => group.openCustom(connectorsInput, { preview: false }));
+}
 function openProjectBriefing(): void {
     void editorGroup().then((group) => group.openCustom(briefingInput, { preview: false }));
 }

@@ -23,6 +23,10 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.removeLocalModel, (event, id) => service.removeLocalModel(portOf(event.sender), id));
     handle(C.listLocalModels, (event, server, baseUrl, apiKey, id) => service.listLocalModels(portOf(event.sender), server, baseUrl, apiKey, id));
     handle(C.detectLocalServers, (event) => service.detectLocalServers(portOf(event.sender)));
+    // #770: the remembered "always" answers: list, revoke one, revoke all.
+    handle(C.listDecisions, () => service.listDecisions());
+    handle(C.revokeDecision, (_event, agentRef, toolKind) => service.revokeDecision(agentRef, toolKind));
+    handle(C.clearDecisions, () => service.clearDecisions());
     handle(C.login, (event, ref, methodId, cols, rows) => service.login(portOf(event.sender), ref, methodId, cols, rows));
     handle(C.signInWithKey, (event, ref, methodId, apiKey) => service.signInWithKey(portOf(event.sender), ref, methodId, apiKey));
     handle(C.forgetKey, (event, ref) => service.forgetKey(portOf(event.sender), ref));

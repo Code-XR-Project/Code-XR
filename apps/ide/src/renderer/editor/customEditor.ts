@@ -49,6 +49,8 @@ export interface CustomEditorInput {
     readonly title: string;
     /** The file name whose icon the tab shows (the title when absent). */
     readonly iconName?: string;
+    /** #708: a line glyph (an SVG path on a 24-unit grid, drawn with the tab's text colour) instead of a file icon, for tabs that are not files. */
+    readonly iconPath?: string;
     /** Set for a viewer of a workspace file (the id is then that path): the tab follows the file on disk and is watched. */
     readonly filePath?: string;
     /** Other workspace files the tab follows on disk (a comparison of two files); `fileChanged` fires for them too. */

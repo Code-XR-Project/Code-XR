@@ -1,5 +1,5 @@
 import type { CommandRegistry } from './commandRegistry.ts';
-import { createKeyDispatcher, monacoStrokes, parseChord, type KeyPlatform, type StrokeBinding } from './keybindings.ts';
+import { createKeyDispatcher, monacoStrokes, parseChord, routeMenuCommand, type KeyPlatform, type StrokeBinding } from './keybindings.ts';
 import { canonicalKeybinding, menuAccelerator } from '../../shared/keybindings.ts';
 import { keyOwner } from '../../shared/defaultKeybindings.ts';
 
@@ -30,7 +30,18 @@ import { keyOwner } from '../../shared/defaultKeybindings.ts';
  * workbench does not take it. Only commands that can run now are matched, so
  * two commands may share a key in different contexts.
  */
-export function installKeybindings(registry: CommandRegistry, platform: KeyPlatform, target: Window = window): () => void {
+export interface KeybindingService {
+    /**
+     * #807: a command the application menu sends. When it came from the menu's
+     * accelerator while a chord waits for that same key (Ctrl+K, then Ctrl+S,
+     * which File > Save owns), the chord's command runs instead. Returns the
+     * command to run, or null for none.
+     */
+    routeMenuCommand(id: string): string | null;
+    dispose(): void;
+}
+
+export function installKeybindings(registry: CommandRegistry, platform: KeyPlatform, target: Window = window): KeybindingService {
     const dispatcher = createKeyDispatcher();
     // Rebuilt on each key press: a few dozen commands, and commands can come
     // and go (the AI agents register theirs later), so nothing goes stale.
@@ -89,5 +100,9 @@ export function installKeybindings(registry: CommandRegistry, platform: KeyPlatf
         }
     };
     target.addEventListener('keydown', onKeyDown, true);
-    return () => target.removeEventListener('keydown', onKeyDown, true);
+    return {
+        // The key the menu listens for on this command: the one `menuAccelerators` hands the menu (main.ts).
+        routeMenuCommand: (id) => routeMenuCommand(dispatcher, id, menuAccelerator(registry.keybindings(id)), platform),
+        dispose: () => target.removeEventListener('keydown', onKeyDown, true),
+    };
 }

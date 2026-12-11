@@ -677,6 +677,8 @@ export type AgentSessionMessage =
      */
     | { readonly kind: 'sessions-activity'; readonly sessionIds: readonly string[] }
     | { readonly kind: 'agents-changed' }
+    /** #770: the remembered "always" answers changed (one added, revoked or cleared). */
+    | { readonly kind: 'decisions-changed' }
     | ({ readonly kind: 'install-progress' } & InstallProgress)
     /** #523: the person clicked this chat's system notification: open it. */
     | { readonly kind: 'open-chat'; readonly sessionId: string };
@@ -1038,6 +1040,22 @@ export interface MessageImageView {
     readonly thumbnail?: string;
 }
 
+/**
+ * #770: an "always allow" / "always reject" answer the IDE remembers for an
+ * agent and a tool kind, and applies to that agent's later requests without
+ * asking. The main process owns the store; the page only lists and revokes.
+ */
+export interface RememberedDecision {
+    /** `acp:<id>`. */
+    readonly agentRef: string;
+    /** The agent's name, or its ref when the agent is no longer known. */
+    readonly agentName: string;
+    readonly toolKind: ToolKind;
+    readonly decision: 'allow' | 'reject';
+    /** ISO time it was given; null for answers remembered before #770 recorded it. */
+    readonly rememberedAt: string | null;
+}
+
 export const AGENT_SESSION_CHANNELS = {
     listAgents: 'codexr:agent-sessions:list-agents',
     probeAgent: 'codexr:agent-sessions:probe-agent',
@@ -1046,6 +1064,9 @@ export const AGENT_SESSION_CHANNELS = {
     saveLocalModel: 'codexr:agent-sessions:save-local-model',
     removeLocalModel: 'codexr:agent-sessions:remove-local-model',
     listLocalModels: 'codexr:agent-sessions:list-local-models',
+    listDecisions: 'codexr:agent-sessions:list-decisions',
+    revokeDecision: 'codexr:agent-sessions:revoke-decision',
+    clearDecisions: 'codexr:agent-sessions:clear-decisions',
     detectLocalServers: 'codexr:agent-sessions:detect-local-servers',
     login: 'codexr:agent-sessions:login',
     signInWithKey: 'codexr:agent-sessions:sign-in-with-key',
@@ -1120,6 +1141,12 @@ export interface AgentSessionsApi {
      * model's stored key (`id`) is used, if it has one.
      */
     listLocalModels(server: string, baseUrl: string, apiKey?: string, id?: string): Promise<LocalModelList>;
+    /** #770: every remembered "always allow" / "always reject" answer, newest first. */
+    listDecisions(): Promise<readonly RememberedDecision[]>;
+    /** #770: forgets one (the agent asks again next time); answers the list that remains. */
+    revokeDecision(agentRef: string, toolKind: string): Promise<readonly RememberedDecision[]>;
+    /** #770: forgets them all; answers how many there were. */
+    clearDecisions(): Promise<number>;
     /** #314: probes the known servers' default ports on this machine, once, now. */
     detectLocalServers(): Promise<readonly DetectedLocalServer[]>;
     /**

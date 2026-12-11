@@ -27,12 +27,24 @@ interface SettingBase<T> {
     readonly default: T;
     /** Only the user's file may set it (#171: the theme applies to every window, so a folder cannot own it). */
     readonly userOnly?: boolean;
+    /** #711: more words the Settings editor's search finds it by (English; synonyms, the old names). */
+    readonly keywords?: readonly string[];
+    /** #711: a change takes effect after the window reloads (the Settings editor shows a badge). */
+    readonly requiresReload?: boolean;
 }
 
 export type SettingDefinition =
     | (SettingBase<boolean> & { readonly type: 'boolean' })
-    | (SettingBase<number> & { readonly type: 'number'; readonly min: number; readonly max: number; readonly integer?: boolean })
-    | (SettingBase<string> & { readonly type: 'enum'; readonly options: readonly string[]; readonly optionLabels?: readonly string[] })
+    | (SettingBase<number> & {
+        readonly type: 'number'; readonly min: number; readonly max: number; readonly integer?: boolean;
+        /** #711: the unit shown after the field (`px`, `ms`). */
+        readonly unit?: string;
+    })
+    | (SettingBase<string> & {
+        readonly type: 'enum'; readonly options: readonly string[]; readonly optionLabels?: readonly string[];
+        /** #711: how the Settings editor draws the choice; by default a segmented control for up to four short options, else a list. */
+        readonly control?: 'segmented' | 'select';
+    })
     | (SettingBase<string> & { readonly type: 'string'; readonly maxLength: number });
 
 export type SettingValue = boolean | number | string;
@@ -44,6 +56,8 @@ const MONO = "ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace";
 export const CLAUDE_REMOTE_CONTROL_SETTING = 'agents.claude.remoteControl';
 /** #523: system notifications when an agent finishes, fails or needs approval while the window is in the background. */
 export const SYSTEM_NOTIFICATIONS_SETTING = 'agents.systemNotifications';
+/** #770: whether "always allow" / "always reject" answers are remembered per agent and tool kind. */
+export const REMEMBER_DECISIONS_SETTING = 'agents.rememberDecisions';
 
 export const COLOR_THEME_SETTING = 'workbench.colorTheme';
 export const COLOR_THEMES = ['system', 'dark', 'light'] as const;
@@ -116,6 +130,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     // #456: Claude Code chats on claude.ai (Remote Control at start). Asked once when it is `ask`.
     { key: CLAUDE_REMOTE_CONTROL_SETTING, category: 'Agents', title: 'Continue Claude Code Chats On claude.ai', description: 'Start every Claude Code chat with Remote Control, so you can continue it from claude.ai/code or the Claude mobile app without pressing anything. Ask (the default) asks once, on the first Claude Code chat. The code keeps running on this computer; messages go through Anthropic\'s servers. Needs a claude.ai sign-in. Stop sharing in a chat ends it for that chat.', type: 'enum', options: ['ask', 'always', 'never'], optionLabels: ['Ask once', 'Always', 'Never'], default: 'ask', userOnly: true },
     { key: SYSTEM_NOTIFICATIONS_SETTING, category: 'Agents', title: 'System Notifications', description: 'When an agent finishes, fails or needs your approval while the IDE window is in the background, show an operating-system notification (clicking it opens the chat). Approvals also flash the taskbar or bounce the Dock. The in-app notification shows either way.', type: 'boolean', default: true, userOnly: true },
+    // #770: the remembered "always" answers, listed and revoked in Connectors > Permissions.
+    { key: REMEMBER_DECISIONS_SETTING, category: 'Agents', title: 'Remember "Always" Answers', description: 'When you answer an agent\'s request with Always allow or Always reject, remember it for that agent and that kind of tool (edit, run a command, fetch...) so it is not asked again. Off, such an answer applies to that request only, and the answers remembered earlier can be revoked in Connectors > Permissions.', type: 'boolean', default: true, userOnly: true },
     // #175: Git in the editor.
     { key: 'git.blame.inline', category: 'Git', title: 'Inline Blame', description: 'At the end of the cursor line, show who last changed it, when, and the commit\'s summary (from git blame on the editor\'s text).', type: 'boolean', default: true },
     // #176: Run Current File. Empty means the usual name on PATH (python3, or python on Windows; node).
