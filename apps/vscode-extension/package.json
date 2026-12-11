@@ -573,6 +573,54 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "While an XR analysis of a folder is open, show the risk of each of its files on line 1 (CodeLens): the Code Forecast weather and probability, dependency cycles and hubs, unusual history. It is the briefing AI agents get from the Code-XR MCP tool `get_file_risk`; click it for the reasons, the precautions, *Show in XR* and *Ask agent*. Also hidden while `#codeXR.problems.metrics.showInEditor#` is off."
+        },
+        "codeXR.voice.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the microphone button and the typed command box in XR scenes, so you can say or type commands such as \"show the dependency graph\". Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V."
+        },
+        "codeXR.voice.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "es"
+          ],
+          "enumItemLabels": [
+            "Auto (the scene's last choice, else the browser's language)",
+            "English",
+            "Spanish"
+          ],
+          "default": "auto",
+          "markdownDescription": "The language voice commands are recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser's language. The scene's own EN/ES switch still changes it until the page reloads."
+        },
+        "codeXR.voice.engine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "browser",
+            "local"
+          ],
+          "enumItemLabels": [
+            "Auto",
+            "The browser's speech service",
+            "Local engine on this computer"
+          ],
+          "default": "auto",
+          "markdownDescription": "What turns speech into text. Auto uses the browser's speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser's service, which may send audio to its vendor."
+        },
+        "codeXR.voice.aiInterpretation": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "off"
+          ],
+          "enumItemLabels": [
+            "Ask before the first use",
+            "Off"
+          ],
+          "default": "ask",
+          "markdownDescription": "When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent."
         }
       }
     },
