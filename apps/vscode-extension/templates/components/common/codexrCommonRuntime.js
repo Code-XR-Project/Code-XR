@@ -730,6 +730,12 @@
     minOccluderOpacity: 0.35,
     // A moved label shows at least this share of the viewport area its home showed.
     minViewShare: 0.5,
+    // Time slicing (#675): a check spends at most this much of one frame,
+    // then resumes on the next tick where it stopped.
+    budgetMs: 2,
+    // A pass dropped this many times in a row by labels coming and going
+    // runs to its end instead (it would otherwise never finish).
+    maxRestarts: 3,
   };
 
   // Offsets in label sizes (dx: widths along the viewer's right, dy: heights up),
@@ -959,6 +965,24 @@
    * (a covered spot is settled by one); `unknown` means the ray budget ran out.
    */
   function solveLabelPlacements(items, context) {
+    const solve = createLabelSolve(items, context);
+    solve.step(null);
+    return solve.results;
+  }
+
+  /**
+   * createLabelSolve(items, context) -> { step(shouldStop) -> done, done, results }
+   * The same solve as solveLabelPlacements, cut into small units of work so a
+   * scene can spread it over several frames (#675): one unit is one ray, or
+   * the start of a spot (its screen rect against the labels placed), since a
+   * single ray against an instanced city can cost a millisecond.
+   * step() runs units until `shouldStop()` returns true (asked after every
+   * unit, so each call makes progress) or the solve ends; the next step()
+   * resumes where the last one stopped. Units run in exactly the order the
+   * one-shot solve runs them, so with the same inputs the final placement is
+   * identical, however the work is sliced. `results` is complete once `done`.
+   */
+  function createLabelSolve(items, context) {
     const eye = context.eye;
     const frame = labelViewFrame(context.forward);
     const isBlocked = typeof context.isBlocked === 'function' ? context.isBlocked : function () { return false; };
@@ -966,7 +990,11 @@
     const placed = [];
     const results = [];
     const order = items.slice().sort(function (a, b) { return (a.priority || 0) - (b.priority || 0); });
-    order.forEach(function (item) {
+    let index = 0;
+    let work = null;
+
+    /** The work of one item: next() runs one unit and returns true once the item is placed. */
+    function begin(item) {
       const gap = Number.isFinite(item.gap) ? item.gap : 0.02;
       const stepX = item.width + gap;
       const stepY = item.height + gap;
@@ -976,12 +1004,17 @@
       function originFor(dx, dy) {
         return { x: item.home.x + right.x * dx * stepX, y: item.home.y + dy * stepY, z: item.home.z + right.z * dx * stepX };
       }
+      /**
+       * Starts measuring a spot: its screen rect and the labels it overlaps
+       * now; its rays then go one per unit (sampleRay). A spot that already
+       * overlaps a label is rejected: no rays spent on it.
+       */
       function evaluate(dx, dy) {
         const origin = originFor(dx, dy);
         const rect = labelWorldRect(eye, origin, item.width, item.height, item.pivot, fixedRight);
         const screen = labelScreenRect(eye, frame, rect);
         if (!screen) {
-          return { dx: dx, dy: dy, origin: origin, screen: null, blocked: 0, overlaps: 0, offscreen: true };
+          return { dx: dx, dy: dy, origin: origin, screen: null, blocked: 0, overlaps: 0, offscreen: true, samples: null };
         }
         let overlaps = 0;
         for (let i = 0; i < placed.length; i += 1) {
@@ -989,78 +1022,157 @@
             overlaps += 1;
           }
         }
-        let blocked = 0;
-        let unknown = false;
-        // A spot that already overlaps a label is rejected: no rays spent on it.
-        // The centre goes first and the first covered sample settles it, so a
-        // blocked candidate costs one or two rays.
-        if (!overlaps) {
-          const samples = labelSamplePoints(rect);
-          for (let i = 0; i < samples.length && !blocked; i += 1) {
-            if (raysLeft <= 0) {
-              unknown = true;
-              break;
-            }
-            raysLeft -= 1;
-            if (isBlocked(eye, samples[i])) {
-              blocked += 1;
-            }
-          }
+        return {
+          dx: dx, dy: dy, origin: origin, screen: screen, blocked: 0, overlaps: overlaps, offscreen: false, unknown: false,
+          seen: viewShare(screen, context.view), samples: overlaps ? null : labelSamplePoints(rect), sample: 0,
+        };
+      }
+      /**
+       * One ray of a spot (one unit of work); true once the spot is settled.
+       * The centre goes first and the first covered sample settles it, so a
+       * blocked candidate costs one or two rays.
+       */
+      function sampleRay(entry) {
+        if (!entry.samples || entry.blocked || entry.unknown || entry.sample >= entry.samples.length) {
+          return true;
         }
-        return { dx: dx, dy: dy, origin: origin, screen: screen, blocked: blocked, overlaps: overlaps, offscreen: false, unknown: unknown, seen: viewShare(screen, context.view) };
+        if (raysLeft <= 0) {
+          entry.unknown = true;
+          return true;
+        }
+        raysLeft -= 1;
+        if (isBlocked(eye, entry.samples[entry.sample])) {
+          entry.blocked += 1;
+        }
+        entry.sample += 1;
+        return !!entry.blocked || entry.sample >= entry.samples.length;
       }
       function clear(entry) { return !entry.offscreen && !entry.unknown && !entry.blocked && !entry.overlaps; }
-      const home = evaluate(0, 0);
+      let home = null;
+      let held = null;
+      let found = null;
+      let list = null;
+      // The spot being measured, and what it is: 'home', 'held' or 'candidate'.
+      let pending = null;
+      let kind = 'home';
+      // Close up the ring is too tight: a label a metre from the eye fills
+      // much of the view, and one or two of its own sizes do not take it
+      // clear of a label further away. The default ring is then walked
+      // again at wider steps (#651). 'near' and custom lists stay as asked.
+      // Pass 0 walks the list as is, pass w > 0 at LABEL_WIDER_STEPS[w - 1].
+      let pass = 0;
+      let cursor = 0;
+      let passes = 1;
       // With the viewport known, a spot that pushes the label out of sight is
       // no answer: it must show at least half as much of it as home did (minViewShare).
       const keepsSight = function (entry) { return !context.view || entry === home || entry.seen >= home.seen * LABEL_PLACEMENT.minViewShare; };
       const usable = function (entry) { return clear(entry) && keepsSight(entry); };
-      let chosen = home;
-      if (!clear(home) && !home.offscreen) {
-        const current = item.current;
-        const holding = current && (current.dx || current.dy);
-        const held = holding ? evaluate(current.dx, current.dy) : null;
-        let found = held && usable(held) ? held : null;
-        const list = labelCandidateList(item);
-        for (let i = 0; !found && i < list.length && raysLeft > 0; i += 1) {
-          if (!list[i][0] && !list[i][1]) {
-            continue;
+
+      function finish(chosen) {
+        if (chosen.screen) {
+          placed.push(chosen.screen);
+        }
+        results.push({
+          id: item.id, dx: chosen.dx, dy: chosen.dy,
+          x: chosen.origin.x, y: chosen.origin.y, z: chosen.origin.z,
+          clear: clear(chosen), blocked: chosen.blocked, overlaps: chosen.overlaps, unknown: !!chosen.unknown,
+        });
+        return true;
+      }
+
+      function walkCandidates() {
+        list = labelCandidateList(item);
+        passes = item.candidates ? 1 : 1 + LABEL_WIDER_STEPS.length;
+        return settleIfDone();
+      }
+
+      /** Found a spot, walked every one, or out of rays: the item is placed. */
+      function settleIfDone() {
+        if (found || pass >= passes || raysLeft <= 0) {
+          // Nowhere better (or no rays left to know): stay where it is, unless
+          // that spot has gone out of sight (the viewer moved), then home.
+          return finish(found || (held && keepsSight(held) ? held : home));
+        }
+        return false;
+      }
+
+      /** A spot is measured: what it means depends on which spot it was. */
+      function measured(entry) {
+        if (kind === 'home') {
+          home = entry;
+          if (clear(home) || home.offscreen) {
+            return finish(home);
           }
-          const entry = evaluate(list[i][0], list[i][1]);
-          if (usable(entry)) {
-            found = entry;
+          const current = item.current;
+          if (current && (current.dx || current.dy)) {
+            kind = 'held';
+            pending = evaluate(current.dx, current.dy);
+            return false;
+          }
+          return walkCandidates();
+        }
+        if (kind === 'held') {
+          held = entry;
+          found = usable(held) ? held : null;
+          return walkCandidates();
+        }
+        if (usable(entry)) {
+          found = entry;
+        }
+        return settleIfDone();
+      }
+
+      return {
+        next: function () {
+          if (!pending && !home) {
+            pending = evaluate(0, 0);
+          }
+          if (pending) {
+            if (!sampleRay(pending)) {
+              return false;
+            }
+            const entry = pending;
+            pending = null;
+            return measured(entry);
+          }
+          // The next candidate spot; the home spot of a list is skipped for free.
+          while (cursor < list.length && !list[cursor][0] && !list[cursor][1]) {
+            cursor += 1;
+          }
+          if (cursor < list.length) {
+            const scale = pass ? LABEL_WIDER_STEPS[pass - 1] : 1;
+            kind = 'candidate';
+            pending = evaluate(list[cursor][0] * scale, list[cursor][1] * scale);
+          }
+          cursor += 1;
+          if (cursor >= list.length) {
+            pass += 1;
+            cursor = 0;
+          }
+          return pending ? false : settleIfDone();
+        },
+      };
+    }
+
+    const solve = {
+      results: results,
+      done: !order.length,
+      step: function (shouldStop) {
+        while (index < order.length) {
+          work = work || begin(order[index]);
+          if (work.next()) {
+            work = null;
+            index += 1;
+          }
+          if (index < order.length && typeof shouldStop === 'function' && shouldStop()) {
+            return false;
           }
         }
-        // Close up the ring is too tight: a label a metre from the eye fills
-        // much of the view, and one or two of its own sizes do not take it
-        // clear of a label further away. The default ring is then walked
-        // again at wider steps (#651). 'near' and custom lists stay as asked.
-        const widen = !item.candidates ? LABEL_WIDER_STEPS : [];
-        for (let w = 0; !found && w < widen.length && raysLeft > 0; w += 1) {
-          for (let i = 0; !found && i < list.length && raysLeft > 0; i += 1) {
-            if (!list[i][0] && !list[i][1]) {
-              continue;
-            }
-            const entry = evaluate(list[i][0] * widen[w], list[i][1] * widen[w]);
-            if (usable(entry)) {
-              found = entry;
-            }
-          }
-        }
-        // Nowhere better (or no rays left to know): stay where it is, unless
-        // that spot has gone out of sight (the viewer moved), then home.
-        chosen = found || (held && keepsSight(held) ? held : home);
-      }
-      if (chosen.screen) {
-        placed.push(chosen.screen);
-      }
-      results.push({
-        id: item.id, dx: chosen.dx, dy: chosen.dy,
-        x: chosen.origin.x, y: chosen.origin.y, z: chosen.origin.z,
-        clear: clear(chosen), blocked: chosen.blocked, overlaps: chosen.overlaps, unknown: !!chosen.unknown,
-      });
-    });
-    return results;
+        solve.done = true;
+        return true;
+      },
+    };
+    return solve;
   }
 
   /** True when a hit on `object` should not count as covering a label. */
@@ -1085,7 +1197,12 @@
    * createLabelPlacer(options) -> placer
    * options.camera(): the camera (default: the scene's), options.occluders():
    *   the Object3D roots whose meshes can cover a label, options.intervalMs,
-   *   options.maxRays (per check, default 320), options.easeMs.
+   *   options.maxRays (per check, default 320), options.easeMs, options.budgetMs
+   *   (per frame, default 2; Infinity checks in one go), options.now (the clock, ms).
+   * A check is time-sliced (#675): it runs at most budgetMs per tick and
+   *   resumes on the next one; its result is applied when it ends, the same
+   *   placement a one-go check gives. Labels added or removed mid-check
+   *   restart it; a home, size or refresh() change starts the next one.
    * placer.add(id, { el (an a-entity) or object3D, width, height (in the parent's units), pivot,
    *   priority, allowBelow, candidates ([[dx, dy]...] in label sizes, or 'near'
    *   to stay beside what it names), gap, facing ('viewer', the default, for a
@@ -1099,6 +1216,7 @@
    * placer.setSize(id, width, height);
    * placer.remove(id); placer.tick(timeMs, dtMs) every frame (cheap: eases;
    *   a check every intervalMs); placer.refresh() checks on the next tick;
+   * placer.settle() runs a whole check now (harnesses); placer.stats();
    * placer.snapshot() -> [{ id, dx, dy, clear, blocked, overlaps }].
    */
   function createLabelPlacer(options) {
@@ -1113,6 +1231,13 @@
     let raycaster = null;
     let hits = [];
     let scratch = null;
+    // Time slicing (#675): the pass in flight, if any, and how many passes in a row were dropped.
+    const budgetMs = Number.isFinite(opts.budgetMs) || opts.budgetMs === Infinity ? opts.budgetMs : LABEL_PLACEMENT.budgetMs;
+    const clock = typeof opts.now === 'function' ? opts.now
+      : (root.performance && typeof root.performance.now === 'function' ? function () { return root.performance.now(); } : Date.now);
+    let pass = null;
+    let restarts = 0;
+    const stats = { passes: 0, restarts: 0, lastSlices: 0 };
 
     function camera() {
       return typeof opts.camera === 'function' ? opts.camera() : doc()?.querySelector?.('a-scene')?.camera;
@@ -1202,10 +1327,17 @@
       return along <= 0 || toCentreSq - along * along > reach * reach;
     }
 
+    /**
+     * The ray test of one pass. The meshes that can cover a label are
+     * gathered once per pass; their world spheres are refreshed once per
+     * slice (`newSlice()`), so a mesh that moved between two slices of the
+     * same pass is culled where it is now, as Mesh.raycast itself sees it.
+     */
     function blockedBy(roots) {
       let occluders = null;
       let spheres = null;
-      return function (eye, point) {
+      let stale = false;
+      const test = function (eye, point) {
         const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (distance < 1e-4) {
@@ -1217,8 +1349,12 @@
         raycaster.far = distance - 0.005;
         if (!occluders) {
           occluders = collectOccluders(roots);
-          // One sphere per mesh per check, instead of one per mesh per ray.
+          // One sphere per mesh per slice, instead of one per mesh per ray.
           spheres = occluders.map(meshWorldSphere);
+          stale = false;
+        } else if (stale) {
+          spheres = occluders.map(meshWorldSphere);
+          stale = false;
         }
         const origin = raycaster.ray.origin;
         const direction = raycaster.ray.direction;
@@ -1241,6 +1377,8 @@
         }
         return false;
       };
+      test.newSlice = function () { stale = true; };
+      return test;
     }
 
     function parentOf(entry) {
@@ -1279,7 +1417,12 @@
       }
     }
 
-    function check(cam) {
+    /**
+     * Starts a pass (#675): the camera, the viewport and every label's home
+     * and size are read now, once; the solve then runs in slices over the
+     * next ticks against that snapshot. Null when no label is shown.
+     */
+    function beginPass(cam) {
       const parentItems = [];
       cam.updateMatrixWorld?.();
       const eye = cam.getWorldPosition(new T.Vector3());
@@ -1307,24 +1450,84 @@
         });
       });
       if (!parentItems.length) {
-        return;
+        return null;
       }
       const roots = occluderRoots();
       // The viewport in tan units: labels that only meet off screen do not clash.
       const tanY = Number.isFinite(cam.fov) ? Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) : null;
       const view = tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null;
-      const results = solveLabelPlacements(parentItems, {
-        eye: eye, forward: forward, view: view, maxRays: Number.isFinite(opts.maxRays) ? opts.maxRays : 320,
-        isBlocked: roots.length ? blockedBy(roots) : null,
-      });
-      results.forEach(function (result) {
+      const isBlocked = roots.length ? blockedBy(roots) : null;
+      const homes = new Map();
+      parentItems.forEach(function (item) { homes.set(item.id, item.home); });
+      return {
+        homes: homes, isBlocked: isBlocked, slices: 0,
+        solve: createLabelSolve(parentItems, {
+          eye: eye, forward: forward, view: view, maxRays: Number.isFinite(opts.maxRays) ? opts.maxRays : 320, isBlocked: isBlocked,
+        }),
+      };
+    }
+
+    /**
+     * Applies a finished pass. The offset is taken between the spot and the
+     * home as both were in world space when the pass began, then turned into
+     * the parent's frame as it is now: a label whose parent travelled while
+     * the pass ran (a UFO's name tag) keeps the offset, not the old place.
+     */
+    function finishPass(done) {
+      done.solve.results.forEach(function (result) {
         const entry = entries.get(result.id);
-        const parent = parentOf(entry);
+        const parent = entry && parentOf(entry);
+        if (!parent || !entry.home) {
+          return;
+        }
+        const home = done.homes.get(result.id);
         const local = parent.worldToLocal(new T.Vector3(result.x, result.y, result.z));
+        const localHome = parent.worldToLocal(new T.Vector3(home.x, home.y, home.z));
         entry.placed = { dx: result.dx, dy: result.dy };
         entry.status = result;
-        entry.target = { x: local.x - entry.home.x, y: local.y - entry.home.y, z: local.z - entry.home.z };
+        entry.target = { x: local.x - localHome.x, y: local.y - localHome.y, z: local.z - localHome.z };
       });
+      stats.passes += 1;
+      stats.lastSlices = done.slices;
+    }
+
+    /** Runs the pass for at most `budget` ms (Infinity: to its end); true once it is finished and applied. */
+    function runPass(budget) {
+      const started = clock();
+      pass.slices += 1;
+      pass.isBlocked?.newSlice?.();
+      const finished = pass.solve.step(Number.isFinite(budget) ? function () { return clock() - started >= budget; } : null);
+      if (finished) {
+        const done = pass;
+        pass = null;
+        restarts = 0;
+        finishPass(done);
+      }
+      return finished;
+    }
+
+    /** Labels came or went: the pass in flight is dropped and the next tick starts a fresh one. */
+    function invalidate() {
+      dirty = true;
+      if (pass && restarts < LABEL_PLACEMENT.maxRestarts) {
+        pass = null;
+        restarts += 1;
+        stats.restarts += 1;
+      }
+    }
+
+    /** Begins a pass from the scene's camera; false when there is no camera yet. */
+    function startPass() {
+      const cam = camera();
+      if (!cam?.getWorldPosition) {
+        return false;
+      }
+      raycaster = raycaster || new T.Raycaster();
+      raycaster.camera = cam;
+      scratch = scratch || { scale: new T.Vector3() };
+      dirty = false;
+      pass = beginPass(cam);
+      return true;
     }
 
     function ease(entry, dt) {
@@ -1363,7 +1566,7 @@
         if (object3D) {
           labelRoots.add(object3D);
         }
-        dirty = true;
+        invalidate();
         return placer;
       },
       has(id) { return entries.has(id); },
@@ -1372,7 +1575,9 @@
         if (entry?.object3D) {
           labelRoots.delete(entry.object3D);
         }
-        entries.delete(id);
+        if (entries.delete(id)) {
+          invalidate();
+        }
       },
       setHome(id, home) {
         const entry = entries.get(id);
@@ -1400,25 +1605,39 @@
         entry.height = Number(height) || entry.height;
       },
       refresh() { dirty = true; },
+      /**
+       * Runs a whole check now, in one go, from the current state (a pass in
+       * flight is dropped): for harnesses and one-off jumps that must read
+       * the result at once. tick() then eases toward it as usual.
+       */
+      settle() {
+        pass = null;
+        if (T?.Vector3 && entries.size && startPass()) {
+          runPass(Infinity);
+        }
+      },
+      /** Slicing counters: passes finished, passes dropped, slices of the last pass, and whether one is in flight. */
+      stats() { return { passes: stats.passes, restarts: stats.restarts, lastSlices: stats.lastSlices, running: !!pass }; },
       positionOf(id) {
         const applied = entries.get(id)?.applied;
         return applied ? { x: applied.x, y: applied.y, z: applied.z } : null;
       },
       tick(timeMs, dtMs) {
         if (!T?.Vector3 || !entries.size) {
+          pass = null;
           return;
         }
         const now = Number(timeMs) || 0;
-        if (dirty || now - lastCheck >= interval || now < lastCheck) {
-          const cam = camera();
-          if (cam?.getWorldPosition) {
-            raycaster = raycaster || new T.Raycaster();
-            raycaster.camera = cam;
-            scratch = scratch || { scale: new T.Vector3() };
-            check(cam);
+        // A change (dirty) while a pass runs waits for that pass: it starts
+        // the next one as soon as this one ends. Only labels coming or going
+        // drop the pass in flight (invalidate).
+        if (!pass && (dirty || now - lastCheck >= interval || now < lastCheck)) {
+          if (startPass()) {
             lastCheck = now;
-            dirty = false;
           }
+        }
+        if (pass) {
+          runPass(budgetMs);
         }
         const dt = Number.isFinite(dtMs) ? dtMs : 16;
         entries.forEach(function (entry) {
@@ -1435,6 +1654,7 @@
         return out;
       },
       dispose() {
+        pass = null;
         entries.clear();
         labelRoots.clear();
         hits = [];
@@ -2033,6 +2253,7 @@
   const api = {
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
+    createLabelSolve: createLabelSolve,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,
     updateTooltip: updateTooltip,
