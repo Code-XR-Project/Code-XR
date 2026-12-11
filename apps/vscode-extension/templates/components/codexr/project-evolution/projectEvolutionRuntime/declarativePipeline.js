@@ -296,11 +296,17 @@
     });
   }
 
+  // The scene's next frame. A headset stops firing window.requestAnimationFrame
+  // while an immersive session presents, which froze playback and seeking in
+  // VR; the common helper uses the XR session's frame loop there (and never
+  // hangs).
   function nextRenderFrame() {
+    var common = root.CodeXRCommonRuntime;
+    if (typeof common?.nextSceneFrame === 'function') {
+      return common.nextSceneFrame(root.document?.querySelector?.('a-scene') || null).then(function () { return true; });
+    }
     return new Promise(function (resolve) {
-      (root.requestAnimationFrame || function (callback) {
-        return root.setTimeout(callback, 16);
-      })(function () { resolve(true); });
+      root.setTimeout(function () { resolve(true); }, 16);
     });
   }
 

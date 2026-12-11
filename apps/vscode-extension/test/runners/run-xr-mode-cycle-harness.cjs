@@ -5,6 +5,7 @@ const { startStaticServer } = require('../helpers/staticHttpServer.cjs');
 const { buildAssembledRuntimes } = require('../manual/buildAssembledRuntimes.cjs');
 const { launchHarnessChromium } = require('../helpers/harnessBrowser.cjs');
 const { waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
+const { emulateHeadset, exitHeadset, headsetStats } = require('../helpers/headsetEmulation.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const harnessPath = path.join(projectRoot, 'test', 'manual', 'xr-mode-cycle-harness.html');
@@ -44,6 +45,7 @@ async function runPlaywrightIfAvailable() {
     await runScenario(browser);
     await runComparisonScenarios(browser);
     await runDependencyScenarios(browser);
+    await runHeadsetScenarios(browser);
   } finally {
     await browser.close();
     await closeStaticServer();
@@ -546,6 +548,78 @@ async function runDependencyScenarios(browser) {
   assert.deepEqual(errors, []);
   await page.close();
   console.log('[xr-mode-harness] dependency graph scenarios passed (drill-down + late joiner, budget, workers, busy re-entry, smells overlay).');
+}
+
+// #707 (VR review, frameloop): a standalone headset fires no window
+// animation frames while an immersive session presents; only the session's
+// loop runs (test/helpers/headsetEmulation.cjs). Runtimes that waited on the
+// window's frames froze there: the dependency graph left every node of a new
+// layout at scale 0, and the historical comparison stayed on "Loading
+// comparison datasets..." for the whole session.
+async function runHeadsetScenarios(browser) {
+  // 1. Dependency graph entered inside the headset: the layout transition
+  //    completes and every node reaches full size.
+  const { page, errors } = await openDependencyPage(browser, {});
+  await emulateHeadset(page);
+  await enterDependencies(page);
+  const transitionDone = () => {
+    const el = document.getElementById('codexrDependencyGraph');
+    const component = el?.components?.['codexr-dependency-graph'];
+    const nodes = Object.values(component?.nodes || {});
+    return nodes.length > 0 && !component.transition && !el.hasAttribute('data-codexr-transition-progress')
+      && nodes.every((record) => Math.abs(record.el.object3D.scale.x - 1) < 1e-6);
+  };
+  try {
+    await page.waitForFunction(transitionDone, null, { timeout: 20000, polling: 200 });
+  } catch {
+    const seen = await page.evaluate(() => {
+      const el = document.getElementById('codexrDependencyGraph');
+      const component = el?.components?.['codexr-dependency-graph'];
+      return {
+        progress: el?.getAttribute('data-codexr-transition-progress'),
+        scales: Object.values(component?.nodes || {}).slice(0, 5).map((record) => record.el.object3D.scale.x),
+      };
+    });
+    assert.fail(`in a headset the dependency layout transition never finished: ${JSON.stringify(seen)}`);
+  }
+  const stats = await headsetStats(page);
+  assert.ok(stats.sessionFrames > 0, `the session loop drove the scene: ${JSON.stringify(stats)}`);
+  assert.ok(stats.windowRequests > 0, `window frames were requested and (faithfully) never answered: ${JSON.stringify(stats)}`);
+  await exitHeadset(page);
+  assert.deepEqual(errors, []);
+  await page.close();
+
+  // 2. Historical comparison started inside the headset: both charts build.
+  const comparison = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const comparisonErrors = [];
+  comparison.on('pageerror', (error) => comparisonErrors.push(error.message));
+  await comparison.goto(await harnessUrl(), { waitUntil: 'domcontentloaded' });
+  await comparison.waitForFunction(() => document.getElementById('scene')?.hasLoaded
+    && window.CodeXRAnalysisModeRuntime?.getState?.().mode === 'single'
+    && window.CodeXRMappingUiRuntime?.isPanelReady?.(), null, { timeout: 30000 });
+  await comparison.evaluate(`window.__codexrComparisonState = ${comparisonState.toString()};`);
+  await comparison.evaluate(`window.__sidesReadOwnRevision = ${sidesReadOwnRevision.toString()};`);
+  await emulateHeadset(comparison);
+  await comparison.evaluate(() => window.CodeXRHistoricalComparisonRuntime.__testing.selectHistoricalMode());
+  await comparison.evaluate(() => window.CodeXRHarness.client.sendMessage('historical-comparison-start', {
+    leftSourceId: 'working-copy', rightSourceId: 'commit-1',
+  }));
+  try {
+    await comparison.waitForFunction((componentNames) => {
+      const state = window.__codexrComparisonState(componentNames);
+      return state.mode === 'historical-compare' && !state.transitioning
+        && state.left && state.right && state.left.shown && state.right.shown
+        && window.__sidesReadOwnRevision(state, 'babia-bars');
+    }, COMPARISON_CHART_COMPONENTS, { timeout: 20000, polling: 200 });
+  } catch {
+    const seen = await comparison.evaluate((names) => window.__codexrComparisonState(names), COMPARISON_CHART_COMPONENTS);
+    assert.fail(`in a headset the comparison never built: ${JSON.stringify(seen)}`);
+  }
+  assert.ok((await headsetStats(comparison)).sessionFrames > 0);
+  await exitHeadset(comparison);
+  assert.deepEqual(comparisonErrors, []);
+  await comparison.close();
+  console.log('[xr-mode-harness] headset scenarios passed (window frames stopped: dependency transition completes, comparison builds).');
 }
 
 runPlaywrightIfAvailable().catch((error) => {
