@@ -71,8 +71,8 @@ export function localModelForm(editing: AgentView | null, deps: LocalModelFormDe
     });
     model.addEventListener('input', syncName);
 
-    const detect = el('button', { className: 'secondary-button af-small-button', text: 'Detect', attrs: { type: 'button', 'data-testid': 'af-local-detect', title: 'Look for Ollama, LM Studio, llama.cpp, vLLM and Jan on this computer (their default ports only)' } });
-    const list = el('button', { className: 'secondary-button af-small-button', text: 'List models', attrs: { type: 'button', 'data-testid': 'af-local-list', title: 'Ask this server which models it has' } });
+    const detect = el('button', { className: 'ui-button is-sm', text: 'Detect', attrs: { type: 'button', 'data-testid': 'af-local-detect', title: 'Look for Ollama, LM Studio, llama.cpp, vLLM and Jan on this computer (their default ports only)' } });
+    const list = el('button', { className: 'ui-button is-sm', text: 'List models', attrs: { type: 'button', 'data-testid': 'af-local-list', title: 'Ask this server which models it has' } });
 
     const pick = (detected: DetectedLocalServer, entry: LocalModelEntry | null): void => {
         server.value = detected.server;
@@ -104,7 +104,7 @@ export function localModelForm(editing: AgentView | null, deps: LocalModelFormDe
                     const head = el('button', { className: 'af-local-server', text: detectedSummary(detected), attrs: { type: 'button' } });
                     head.addEventListener('click', () => pick(detected, null));
                     const models = detected.models.slice(0, 20).map((entry) => {
-                        const choice = el('button', { className: 'secondary-button af-small-button af-local-model-choice', text: modelLabel(entry), attrs: { type: 'button', 'data-model': entry.id } });
+                        const choice = el('button', { className: 'ui-button is-sm af-local-model-choice', text: modelLabel(entry), attrs: { type: 'button', 'data-model': entry.id } });
                         choice.addEventListener('click', () => pick(detected, entry));
                         return choice;
                     });
@@ -148,8 +148,8 @@ export function localModelForm(editing: AgentView | null, deps: LocalModelFormDe
         error.hidden = false;
     }
 
-    const save = el('button', { className: 'primary-button', text: editing ? 'Save' : 'Add', attrs: { type: 'submit', 'data-testid': 'af-local-save' } });
-    const cancel = el('button', { className: 'secondary-button', text: 'Cancel', attrs: { type: 'button' } });
+    const save = el('button', { className: 'ui-button is-primary', text: editing ? 'Save' : 'Add', attrs: { type: 'submit', 'data-testid': 'af-local-save' } });
+    const cancel = el('button', { className: 'ui-button', text: 'Cancel', attrs: { type: 'button' } });
     cancel.addEventListener('click', () => deps.onClose());
 
     const form = el('form', { className: 'agents-form af-local-form', attrs: { 'aria-label': editing ? `Edit ${editing.name}` : 'Add a local model', 'data-testid': 'af-local-form' } }, [

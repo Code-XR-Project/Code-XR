@@ -3,6 +3,11 @@
 // visual change can be judged before/after from real pixels.
 //
 //   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
+//   names: trust, home, agents, chat, tools (with chat), editor, classic, palette, panel, views
+//
+// Names for --only: trust, home, chat, editor, classic, palette, panel, menu (explorer context
+// menu), toast (an error toast), guide (Getting Started tab), tour (welcome card and a step),
+// nosearch (Search with no results), views.
 //
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
@@ -13,7 +18,7 @@ import path from 'node:path';
 import { DemoProject, scratchDir } from '../lib/project.mjs';
 import { IdeDriver } from '../lib/ideDriver.mjs';
 import { startMockModel } from '../fixtures/mockModel.mjs';
-import { addLocalModel, answerPermission, clickEl, closeToasts, newChat, openFile, pressKeys, runCommand, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
+import { addLocalModel, answerPermission, clickEl, closeToasts, newChat, openFile, pressKeys, sendPrompt, setWindowSize, sleep, waitForAssistant } from '../lib/agentchatHelpers.mjs';
 
 function arg(name, fallback) {
     const index = process.argv.indexOf(`--${name}`);
@@ -47,6 +52,37 @@ async function shot(ide, theme, name) {
     console.log(`  ${file}`);
 }
 
+/** #720: runs a palette command by its title (the row whose label ends with it). */
+async function runCommand(ide, title) {
+    await ide.exec(() => { document.activeElement?.blur?.(); return true; });
+    await ide.keys('F1');
+    await sleep(400);
+    const ran = await ide.exec((wanted) => {
+        const input = document.querySelector('[data-testid="quick-input-field"]');
+        if (!input) { return false; }
+        input.value = `>${wanted}`;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        const row = [...document.querySelectorAll('[data-testid="quick-input-list"] .quick-input-row')].find((node) => node.querySelector('.quick-input-label')?.textContent.trim().endsWith(wanted));
+        row?.click();
+        return !!row;
+    }, title);
+    if (!ran) { await pressKeys(ide, 'Escape'); }
+    return ran;
+}
+
+/** #720: opens the explorer's context menu on its first file. */
+async function openExplorerMenu(ide) {
+    return ide.exec(() => {
+        // Clicking the active view's item would hide the side bar: only when the tree is not on screen.
+        if (!document.querySelector('[data-testid="explorer-tree"]')?.offsetParent) { document.querySelector('button[data-view="explorer"]')?.click(); }
+        const row = [...document.querySelectorAll('[data-testid="explorer-tree"] [role="treeitem"]')].find((node) => node.offsetParent && node.getAttribute('aria-expanded') === null);
+        if (!row) { return false; }
+        const box = row.getBoundingClientRect();
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 60, clientY: box.top + box.height / 2 }));
+        return true;
+    });
+}
+
 async function run(theme) {
     console.log(`theme ${theme}`);
     // WebKitGTK keeps localStorage outside the profile: start every theme from a clean window state.
@@ -68,15 +104,44 @@ async function run(theme) {
         if (wanted('home')) { await shot(ide, theme, '02-agent-home'); }
         const agentRef = await addLocalModel(ide, mock, { name: 'Mock coder' });
         await closeToasts(ide);
+        // #719: two agent rows of the chats column opened (detail, actions).
+        if (wanted('agents')) {
+            await ide.exec(() => {
+                for (const row of document.querySelectorAll('[data-testid="af-agents"] .af-agent')) {
+                    if (/Claude Code|Mock coder/.test(row.textContent || '')) { row.querySelector('.af-agent-toggle')?.click(); }
+                }
+                return true;
+            });
+            await sleep(600);
+            await shot(ide, theme, '02b-agents-open');
+            await ide.exec(() => { document.querySelectorAll('.af-agent-toggle[aria-expanded="true"]').forEach((toggle) => toggle.click()); return true; });
+        }
         if (wanted('chat')) {
             await newChat(ide, agentRef);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '03-chat-empty');
             mock.push({ text: ANSWER, chunkDelayMs: 5 });
             await sendPrompt(ide, 'Why is the overdue loans page slow?');
             await waitForAssistant(ide, /Want me to apply/);
+            await closeToasts(ide);
             await sleep(800);
             await shot(ide, theme, '04-chat-answer');
+            // #719: tool rows and a permission card waiting for an answer (needs `chat` too).
+            if (wanted('tools')) {
+                mock.push(
+                    { text: 'Let me read the service first.', toolCalls: [{ name: 'read_file', arguments: { path: 'backend/services/loans.py' } }] },
+                    { toolCalls: [{ name: 'write_file', arguments: { path: 'NOTES.md', content: '# Overdue loans\n\nOne query for every open loan.\n' } }] },
+                    { text: 'Wrote the plan to `NOTES.md`.' },
+                );
+                await sendPrompt(ide, 'Write the plan down in NOTES.md');
+                await ide.waitFor(() => !!document.querySelector('[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)'), { timeout: 30000, what: 'the permission request' });
+                await closeToasts(ide);
+                await sleep(800);
+                await shot(ide, theme, '04b-chat-tools');
+                await answerPermission(ide);
+                await waitForAssistant(ide, /Wrote the plan/);
+            }
         }
         if (wanted('review')) {
             // A turn that edits a file (with the permission prompt), then the Changes review and the Board.
@@ -131,6 +196,53 @@ async function run(theme) {
             await runCommand(ide, 'Create New Terminal');
             await sleep(1500);
             await shot(ide, theme, '08-search-terminal');
+        }
+        if (wanted('menu')) {
+            if (await openExplorerMenu(ide)) {
+                await sleep(400);
+                await shot(ide, theme, '10-context-menu');
+                await pressKeys(ide, 'Escape');
+            }
+        }
+        if (wanted('toast')) {
+            // A real error toast: Commit with an empty message.
+            await closeToasts(ide);
+            await ide.exec(() => { document.querySelector('button[data-view="scm"]')?.click(); return true; });
+            await sleep(600);
+            await ide.exec(() => { document.querySelector('[data-testid="scm-commit"]')?.click(); return true; });
+            await sleep(400);
+            await shot(ide, theme, '11-error-toast');
+            await closeToasts(ide);
+        }
+        if (wanted('guide')) {
+            if (await runCommand(ide, 'Show Getting Started')) {
+                await sleep(1000);
+                await shot(ide, theme, '12-getting-started');
+            }
+        }
+        if (wanted('tour')) {
+            if (await runCommand(ide, 'Start the Guided Tour')) {
+                await sleep(900);
+                await shot(ide, theme, '13-tour-welcome');
+                await ide.exec(() => { document.querySelector('[data-testid="tour-start"]')?.click(); return true; });
+                await sleep(900);
+                await shot(ide, theme, '14-tour-step');
+                await pressKeys(ide, 'Escape');
+                await sleep(300);
+            }
+        }
+        if (wanted('nosearch')) {
+            // Search with no results: the empty state of a side-bar view.
+            await ide.exec(() => {
+                if (!document.querySelector('[data-testid="search-query"]')?.offsetParent) { document.querySelector('button[data-view="search"]')?.click(); }
+                const field = document.querySelector('[data-testid="search-query"]');
+                field.value = 'zzqx-nothing-matches';
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+                return true;
+            });
+            await sleep(1500);
+            await shot(ide, theme, '15-search-empty');
         }
         if (wanted('views')) {
             for (const view of ['scm', 'codexr', 'extensions', 'agents']) {
