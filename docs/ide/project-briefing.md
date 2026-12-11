@@ -81,15 +81,23 @@ hash with it (it is computed at start, not copied).
   forecast, Show in XR on the dependency-cycle card switches the IDE's scene
   to the Dependency graph and flies to the cycle's first file; a forecast card
   switches it back; then the forecast's Knowledge layer is checked for the
-  pinned card covering the truck-factor banner (#651), for every file, from
-  the scene's entry pose.
+  pinned card covering the truck-factor banner (#651), for every file, first
+  from the close pose the fly-to left, then from the scene's entry pose.
 
 ## The forecast's overlays (#651) in the IDE
 
 The IDE serves the same forecast runtime, so the shared label placer keeps the
 pinned file card off the truck-factor banner here too. From the entry pose the
 acceptance run found no overlap for the 25 files of the lab (17 cards moved).
-Known limit: right after a reveal **flies** the camera to a building, the
-camera sits about a metre from the city, and from that close the placer's
-nearest free spots are not far enough: 10 to 14 of the 25 cards still touched the banner
-in that pose (two runs). The run reports this number without asserting it.
+Close up too (#651, N28): right after a reveal **flies** the camera to a
+building, the camera sits about a metre from the city. There the placer
+clips a card that crosses the camera's near plane, counts only what is in
+the viewport, measures the card and the banner as the fixed planes they are,
+and never moves the card out of sight; when no clear spot in sight is left,
+the banner's text steps back while the card covers it. The run asserts it
+from that pose: no overlap for the 25 files as the viewer sees them (the
+banner's text stepped back for 8 of them). The "10 to 14 of 25" measured
+before this change compared bounding boxes, which a slanted plane far
+exceeds; the plugin's PR #665 has the measurement. The fly-to's own framing
+can leave the flown file's card above the view in this small lab (the
+camera lands at roof height); that is the framing, not the placer.

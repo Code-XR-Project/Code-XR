@@ -142,58 +142,135 @@ export default {
                 });
             }
 
-            await evidence.check('#651: in the forecast\'s Knowledge layer the pinned file card never covers the truck-factor banner, for every file of the city (from the scene\'s entry pose)', async () => {
-                await page.waitForFunction(() => window.CodeXRForecastRuntime?.getState?.().buildings > 0, undefined, { timeout: 60000 });
-                await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
-                await page.waitForTimeout(1500);
-                // The forecast card's Show in XR flew the camera to a close-up of one
-                // building. The check runs from the scene's entry pose (voice "reset
-                // view"), as the plugin harness checks from its preset cameras; the
-                // close-up is measured too and reported, not asserted (see the doc).
-                const checkFromHere = () => page.evaluate(() => {
-                    const T = window.AFRAME.THREE;
-                    const runtime = window.CodeXRForecastRuntime;
-                    const v = runtime.__testing.getView();
-                    const camera = document.querySelector('a-scene').camera;
-                    function project(object3D, halfWidth, halfHeight) {
-                        object3D.updateWorldMatrix(true, false);
-                        const rect = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
-                        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, w]) => {
-                            const p = object3D.localToWorld(new T.Vector3(u * halfWidth, w * halfHeight, 0)).project(camera);
-                            rect.x0 = Math.min(rect.x0, p.x); rect.x1 = Math.max(rect.x1, p.x);
-                            rect.y0 = Math.min(rect.y0, p.y); rect.y1 = Math.max(rect.y1, p.y);
+            // #651: the overlap of the pinned card and the truck-factor banner as the
+            // viewer sees it: each plane's corners clipped at the camera's near plane,
+            // projected, cut to the viewport, and the two polygons intersected (after
+            // a fly-to the card can be a metre from the eye, where the plain corner
+            // projection mirrors what is behind the camera). `raw` is the plain
+            // bounding rectangles, stricter, used from the entry pose. A banner
+            // whose text stepped back for the card is not covered (counted).
+            const checkFromHere = (flown) => page.evaluate((flownPath) => {
+                const T = window.AFRAME.THREE;
+                const runtime = window.CodeXRForecastRuntime;
+                const v = runtime.__testing.getView();
+                const camera = document.querySelector('a-scene').camera;
+                // Convex polygons in NDC: what the viewer sees of a plane is its four
+                // corners, clipped at the camera's near plane, projected, and cut to the
+                // viewport; two planes overlap when those polygons intersect.
+                function clipPolygon(subject, clip) {
+                    const sign = Math.sign(clip.reduce((sum, p, i) => { const q = clip[(i + 1) % clip.length]; return sum + p.x * q.y - q.x * p.y; }, 0)) || 1;
+                    let out = subject;
+                    clip.forEach((a, i) => {
+                        const b = clip[(i + 1) % clip.length];
+                        const inside = (p) => sign * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) >= 0;
+                        const cross = (p, q) => {
+                            const d = (b.x - a.x) * (q.y - p.y) - (b.y - a.y) * (q.x - p.x);
+                            const t = ((b.x - a.x) * (a.y - p.y) - (b.y - a.y) * (a.x - p.x)) / d;
+                            return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+                        };
+                        const input = out;
+                        out = [];
+                        input.forEach((p, j) => {
+                            const q = input[(j + 1) % input.length];
+                            if (inside(q)) { if (!inside(p)) { out.push(cross(p, q)); } out.push(q); } else if (inside(p)) { out.push(cross(p, q)); }
                         });
-                        return rect;
-                    }
-                    const overlaps = [];
-                    let shifted = 0;
-                    v.files.forEach((file) => {
-                        runtime.reveal(file.path);
-                        const placed = runtime.__testing.settleOverlays();
-                        if (placed.some((entry) => entry.id === 'card' && (entry.dx || entry.dy))) { shifted += 1; }
-                        camera.parent.updateMatrixWorld(true);
-                        camera.updateMatrixWorld(true);
-                        const banner = v.banner.children[0];
-                        const card = project(v.card.el.object3D, (runtime.__testing.CARD.width + 0.02) / 2, (v.card.height + 0.02) / 2);
-                        const back = project(banner.object3D, banner.getAttribute('width') / 2, banner.getAttribute('height') / 2);
-                        const across = Math.min(card.x1, back.x1) - Math.max(card.x0, back.x0);
-                        const up = Math.min(card.y1, back.y1) - Math.max(card.y0, back.y0);
-                        if (across > 0 && up > 0) { overlaps.push(file.path); }
                     });
-                    const last = v.files[0]?.path || null;
-                    runtime.reveal(last);
-                    runtime.__testing.settleOverlays();
-                    const pose = camera.getWorldPosition(new T.Vector3());
-                    return { files: v.files.length, overlaps, shifted, camera: [pose.x, pose.y, pose.z].map((n) => Number(n.toFixed(2))), banner: runtime.getState().knowledge?.banner || '' };
+                    return out;
+                }
+                function polygonArea(poly) {
+                    return Math.abs(poly.reduce((sum, p, i) => { const q = poly[(i + 1) % poly.length]; return sum + p.x * q.y - q.x * p.y; }, 0)) / 2;
+                }
+                function seenPolygon(object3D, halfWidth, halfHeight) {
+                    object3D.updateWorldMatrix(true, false);
+                    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+                    const local = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, w]) => object3D.localToWorld(new T.Vector3(u * halfWidth, w * halfHeight, 0)).applyMatrix4(camera.matrixWorldInverse));
+                    const near = -camera.near;
+                    const front = [];
+                    local.forEach((a, i) => {
+                        const b = local[(i + 1) % local.length];
+                        if (a.z <= near) { front.push(a); }
+                        if ((a.z <= near) !== (b.z <= near)) { const t = (near - a.z) / (b.z - a.z); front.push(new T.Vector3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, near)); }
+                    });
+                    if (front.length < 3) { return []; }
+                    const ndc = front.map((p) => { const q = p.clone().applyMatrix4(camera.projectionMatrix); return { x: q.x, y: q.y }; });
+                    return clipPolygon(ndc, [{ x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 }]);
+                }
+                function seenOverlap(a, b) {
+                    if (a.length < 3 || b.length < 3) { return 0; }
+                    const both = clipPolygon(a, b);
+                    return both.length >= 3 ? polygonArea(both) : 0;
+                }
+                function rawRect(object3D, halfWidth, halfHeight) {
+                    object3D.updateWorldMatrix(true, false);
+                    const raw = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+                    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, w]) => {
+                        const p = object3D.localToWorld(new T.Vector3(u * halfWidth, w * halfHeight, 0)).project(camera);
+                        raw.x0 = Math.min(raw.x0, p.x); raw.x1 = Math.max(raw.x1, p.x); raw.y0 = Math.min(raw.y0, p.y); raw.y1 = Math.max(raw.y1, p.y);
+                    });
+                    return raw;
+                }
+                function area(a, b) {
+                    const across = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+                    const up = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+                    return across > 0 && up > 0 ? across * up : 0;
+                }
+                const cardHalf = () => [(runtime.__testing.CARD.width + 0.02) / 2, (v.card.height + 0.02) / 2];
+                camera.parent.updateMatrixWorld(true);
+                camera.updateMatrixWorld(true);
+                let flownInSight = null;
+                let flownAtHome = null;
+                if (flownPath) {
+                    runtime.reveal(flownPath);
+                    const placedFlown = runtime.__testing.settleOverlays().find((entry) => entry.id === 'card');
+                    flownAtHome = !placedFlown || (!placedFlown.dx && !placedFlown.dy);
+                    flownInSight = Number((polygonArea(seenPolygon(v.card.el.object3D, ...cardHalf())) / 4).toFixed(3));
+                }
+                const seenOverlaps = [];
+                const rawOverlaps = [];
+                let shifted = 0;
+                let yielded = 0;
+                v.files.forEach((file) => {
+                    runtime.reveal(file.path);
+                    const placed = runtime.__testing.settleOverlays();
+                    if (placed.some((entry) => entry.id === 'card' && (entry.dx || entry.dy))) { shifted += 1; }
+                    const banner = v.banner.children[0];
+                    if (!banner.object3D.visible) { yielded += 1; return; }
+                    const bannerHalf = [banner.getAttribute('width') / 2, banner.getAttribute('height') / 2];
+                    if (seenOverlap(seenPolygon(v.card.el.object3D, ...cardHalf()), seenPolygon(banner.object3D, ...bannerHalf)) > 1e-6) { seenOverlaps.push(file.path); }
+                    if (area(rawRect(v.card.el.object3D, ...cardHalf()), rawRect(banner.object3D, ...bannerHalf)) > 0) { rawOverlaps.push(file.path); }
                 });
-                const closeUp = await checkFromHere();
+                runtime.reveal(flownPath || v.files[0]?.path || null);
+                runtime.__testing.settleOverlays();
+                const pose = camera.getWorldPosition(new T.Vector3());
+                return { files: v.files.length, seenOverlaps, rawOverlaps, shifted, yielded, flownInSight, flownAtHome, camera: [pose.x, pose.y, pose.z].map((n) => Number(n.toFixed(2))), banner: runtime.getState().knowledge?.banner || '' };
+            }, flown || null);
+
+            await page.waitForFunction(() => window.CodeXRForecastRuntime?.getState?.().buildings > 0, undefined, { timeout: 60000 });
+            await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+            await page.waitForTimeout(1500);
+            const flownPath = forecastCard?.path || null;
+            await evidence.check(`#651 close range: right after Show in XR flew the camera to ${flownPath || 'a building'}, no pinned card covers the truck-factor banner as the viewer sees it, for every file, and the placer never pushes the flown file's card out of sight`, async () => {
+                const result = await checkFromHere(flownPath);
+                assert.ok(result.files > 0);
+                assert.deepEqual(result.seenOverlaps, [], 'close up, the pinned card covers the truck-factor banner');
+                // The placer never pushes the flown file's card out of sight: it is
+                // either in sight or where its own layout put it (above the building,
+                // which the fly-to's framing may leave above the view).
+                if (flownPath) { assert.ok(result.flownInSight > 0.05 || result.flownAtHome, `the flown file's card was moved out of sight (${result.flownInSight})`); }
+                return { camera: result.camera, files: result.files, shifted: result.shifted, bannerStepsBack: result.yielded, flownInSight: result.flownInSight, flownAtHome: result.flownAtHome, metOnlyAsBounds: result.rawOverlaps.length };
+            });
+            await page.waitForTimeout(1200);
+            await evidence.shot(page, 'knowledge-close-range-after-fly', `The Knowledge layer right after the fly-to: ${flownPath || 'the file'}'s card in sight, the truck-factor banner not covered`);
+
+            await evidence.check('#651: from the scene\'s entry pose (voice "reset view") the pinned file card never covers the truck-factor banner, for every file of the city, and the banner never has to step back', async () => {
                 await page.evaluate(() => window.CodeXRVoiceRuntime.run('reset view'));
                 await page.waitForTimeout(800);
-                const result = await checkFromHere();
+                const result = await checkFromHere(null);
                 assert.ok(result.files > 0);
-                assert.deepEqual(result.overlaps, [], 'the pinned card covers the truck-factor banner');
+                assert.deepEqual(result.rawOverlaps, [], 'the pinned card covers the truck-factor banner');
+                assert.equal(result.yielded, 0, 'from a normal distance the card always finds a clear spot');
                 assert.match(result.banner, /^Truck factor/);
-                return { entryPose: result, afterFlyCloseUp: { camera: closeUp.camera, overlaps: closeUp.overlaps.length, of: closeUp.files } };
+                return { camera: result.camera, files: result.files, shifted: result.shifted };
             });
             await page.waitForTimeout(1200);
             await evidence.shot(page, 'knowledge-card-beside-banner', 'The Knowledge layer in the IDE\'s scene: a pinned file card beside the truck-factor banner, not over it');
