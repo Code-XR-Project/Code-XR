@@ -168,9 +168,10 @@
 .af-agent-version { flex: none; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .af-agent-main .af-agent-quick { flex: none; height: 22px; padding: 0 var(--space-2); border-color: transparent; background: transparent; box-shadow: none; color: var(--accent); font-size: var(--fs-sm); }
 .af-agent-main .af-agent-quick:hover:not(:disabled) { border-color: transparent; background: var(--active); color: var(--accent); }
-.af-agent-body { display: grid; gap: var(--space-2); padding: 2px 6px 10px 32px; }
+.af-agent-body { display: grid; gap: var(--space-2); padding: 2px 4px 10px 26px; }
+.af-agent-command { display: block; padding: 6px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--inset); color: var(--fg); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
 .af-agent-body[hidden] { display: none; }
-.af-agent-detail { margin: 0; font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.af-agent-detail { margin: 0; font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .af-agent-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .af-agent-actions:empty { display: none; }
 .af-small-button { min-height: var(--control-h-sm); padding: 0 var(--space-2); font-size: var(--fs-sm); }
@@ -438,6 +439,10 @@
 .af-send[data-action='stop'] { background: var(--fg); color: var(--editor); }
 .af-send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .af-send[data-action='stop'] svg { width: 12px; height: 12px; fill: currentColor; }
+/* The "@" and "/" lists over the composer: a floating menu, rows inset like every list. */
+.af-composer .chat-mention { bottom: calc(100% + 8px); padding: 4px; border-color: var(--line-strong); border-radius: var(--radius-md); background: var(--overlay); box-shadow: var(--shadow-md); }
+.af-composer .chat-mention-row { padding: 4px var(--space-2); border-radius: var(--radius-sm); }
+.af-composer .chat-mention-row[aria-selected='true'] { background: var(--active); }
 .af-slash-name { font-family: var(--font-mono); }
 /* #528: a library prompt among the agent's commands. */
 .af-slash-badge { margin-left: 6px; padding: 0 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--fs-xs); }

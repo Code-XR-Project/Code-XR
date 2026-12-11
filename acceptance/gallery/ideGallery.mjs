@@ -3,7 +3,7 @@
 // visual change can be judged before/after from real pixels.
 //
 //   node acceptance/gallery/ideGallery.mjs --out <dir> [--theme dark|light|both] [--only name,name] [--size 1440x900]
-//   names: trust, home, chat, tools (with chat), editor, classic, palette, panel, views
+//   names: trust, home, agents, chat, tools (with chat), editor, classic, palette, panel, views
 //
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
@@ -69,6 +69,18 @@ async function run(theme) {
         if (wanted('home')) { await shot(ide, theme, '02-agent-home'); }
         const agentRef = await addLocalModel(ide, mock, { name: 'Mock coder' });
         await closeToasts(ide);
+        // #719: two agent rows of the chats column opened (detail, actions).
+        if (wanted('agents')) {
+            await ide.exec(() => {
+                for (const row of document.querySelectorAll('[data-testid="af-agents"] .af-agent')) {
+                    if (/Claude Code|Mock coder/.test(row.textContent || '')) { row.querySelector('.af-agent-toggle')?.click(); }
+                }
+                return true;
+            });
+            await sleep(600);
+            await shot(ide, theme, '02b-agents-open');
+            await ide.exec(() => { document.querySelectorAll('.af-agent-toggle[aria-expanded="true"]').forEach((toggle) => toggle.click()); return true; });
+        }
         if (wanted('chat')) {
             await newChat(ide, agentRef);
             await closeToasts(ide);

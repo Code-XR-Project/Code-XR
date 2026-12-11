@@ -3,7 +3,7 @@ import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions,
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
 import {
-    attentionCounts, availabilityLabel, defaultAgent, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, statusLabel,
+    attentionCounts, availabilityLabel, defaultAgent, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, splitCommand, statusLabel,
     type AttentionCounts,
 } from './sessionsModel.ts';
 import { agentActions, type AgentSetupDeps } from './agentSetup.ts';
@@ -88,7 +88,7 @@ const ICONS = {
     folder: 'M3 6h7l2 2h9v11H3z',
     chevron: 'M9 6l6 6-6 6',
     search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
-    board: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z',
+    board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
 } as const;
 
 /** The status dot of an agent row: the colour repeats the badge's words. */
@@ -408,8 +408,10 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             // With a quick action in its place, the badge's words stay for a screen reader.
             ...(row.quick ? [el('span', { className: 'sr-only', text: row.badge.textContent ?? '' })] : []),
         ]);
+        const detail = splitCommand(row.detail);
         const body = el('div', { className: 'af-agent-body', attrs: { id: bodyId } }, [
-            el('p', { className: 'muted af-agent-detail', text: row.detail }),
+            el('p', { className: 'muted af-agent-detail', text: detail.text }),
+            ...(detail.command ? [el('code', { className: 'af-agent-command', text: detail.command })] : []),
             ...(row.setup ? [row.setup] : []),
         ]);
         body.hidden = !isOpen;
