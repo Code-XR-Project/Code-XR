@@ -156,9 +156,12 @@ export function float32ToPcm16(samples: Float32Array): Uint8Array {
 }
 
 /**
- * Box-filter downsampling to 16 kHz (the scene's audio graph runs at 44.1 or
- * 48 kHz): every output sample averages the input samples it covers, which is
- * enough of a low-pass for speech. Mirrors the scene's `downsampleTo16k`.
+ * Downsampling to 16 kHz (the scene's audio graph runs at 44.1 or 48 kHz)
+ * through a Hann-windowed sinc low-pass at 7.2 kHz, so the 8-24 kHz band of
+ * the microphone does not fold back over the speech band as it did with the
+ * first box filter (#692). The weights are normalised per output sample, which
+ * keeps unity gain at the edges. Mirrors the scene's `downsampleTo16k`
+ * operation for operation: the two must give the same samples.
  */
 export function downsampleTo16k(samples: Float32Array, inputRate: number): Float32Array {
     if (!(inputRate > SPEECH_SAMPLE_RATE)) {
@@ -167,27 +170,164 @@ export function downsampleTo16k(samples: Float32Array, inputRate: number): Float
     const ratio = inputRate / SPEECH_SAMPLE_RATE;
     const length = Math.floor(samples.length / ratio);
     const output = new Float32Array(length);
+    const cutoff = 0.45 / ratio;
+    const half = Math.ceil(6 * ratio);
     for (let index = 0; index < length; index++) {
-        const start = Math.floor(index * ratio);
-        const end = Math.min(samples.length, Math.floor((index + 1) * ratio));
+        const center = index * ratio;
+        const first = Math.max(0, Math.floor(center) - half + 1);
+        const last = Math.min(samples.length - 1, Math.floor(center) + half);
         let sum = 0;
-        for (let at = start; at < end; at++) {
-            sum += samples[at] ?? 0;
+        let weights = 0;
+        for (let at = first; at <= last; at++) {
+            const x = at - center;
+            const sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
+            const weight = sinc * (0.5 + 0.5 * Math.cos((Math.PI * x) / (half + 1)));
+            sum += (samples[at] ?? 0) * weight;
+            weights += weight;
         }
-        output[index] = end > start ? sum / (end - start) : 0;
+        output[index] = weights !== 0 ? sum / weights : 0;
     }
     return output;
 }
 
-/** What Whisper returned, cleaned for the command pipeline: one line, no bracketed noise tags, at most 300 characters. */
+const FRAME_SAMPLES = SPEECH_SAMPLE_RATE / 50;
+const MIN_SPEECH_RMS = 0.006;
+const MIN_VOICED_SECONDS = 0.15;
+const LEAD_SECONDS = 0.25;
+const TAIL_SECONDS = 0.35;
+const TARGET_PEAK = 0.9;
+const MAX_GAIN = 12;
+
+/**
+ * #692: the push-to-talk audio as Whisper hears it best. Whisper invents text
+ * over silence ("Gracias.", "Subtítulos realizados por…") and a quiet
+ * microphone costs it words, so before transcribing: the silence before and
+ * after the speech is cut (20 ms frames over an adaptive threshold, keeping a
+ * short margin), the DC offset removed and the peak brought to 0.9 (at most
+ * 12x, so room noise is never blown up into speech). Null when there is no
+ * speech at all: the caller answers `empty` without running the model.
+ */
+export function prepareSpeechAudio(samples: Float32Array): Float32Array | null {
+    const energy = frameEnergies(samples);
+    const span = energy ? voicedSpan(energy, samples.length) : null;
+    return span ? normalised(samples.slice(span.start, span.end)) : null;
+}
+
+/** RMS of every 20 ms frame; null when the clip is shorter than one. */
+function frameEnergies(samples: Float32Array): Float64Array | null {
+    const frames = Math.floor(samples.length / FRAME_SAMPLES);
+    if (frames === 0) {
+        return null;
+    }
+    const energy = new Float64Array(frames);
+    for (let frame = 0; frame < frames; frame++) {
+        let sum = 0;
+        for (let at = frame * FRAME_SAMPLES; at < (frame + 1) * FRAME_SAMPLES; at++) {
+            sum += (samples[at] ?? 0) ** 2;
+        }
+        energy[frame] = Math.sqrt(sum / FRAME_SAMPLES);
+    }
+    return energy;
+}
+
+/** The sample range from the first to the last voiced frame, with the margins; null without enough speech. */
+function voicedSpan(energy: Float64Array, length: number): { start: number; end: number } | null {
+    const sorted = Array.from(energy).sort((a, b) => a - b);
+    const loudest = sorted[sorted.length - 1] ?? 0;
+    if (loudest < MIN_SPEECH_RMS) {
+        return null;
+    }
+    const floor = sorted[Math.floor(sorted.length * 0.1)] ?? 0;
+    // The noise floor never pushes the threshold past half the loudest frame (a clip that is all speech has no quiet 10 %).
+    const threshold = Math.max(MIN_SPEECH_RMS * 0.6, Math.min(floor * 3, loudest * 0.5), loudest * 0.06);
+    const voicedFrames = Array.from(energy.keys()).filter((frame) => (energy[frame] ?? 0) >= threshold);
+    const firstVoiced = voicedFrames[0];
+    const lastVoiced = voicedFrames[voicedFrames.length - 1];
+    if (firstVoiced === undefined || lastVoiced === undefined || voicedFrames.length * FRAME_SAMPLES < MIN_VOICED_SECONDS * SPEECH_SAMPLE_RATE) {
+        return null;
+    }
+    return {
+        start: Math.max(0, firstVoiced * FRAME_SAMPLES - Math.round(LEAD_SECONDS * SPEECH_SAMPLE_RATE)),
+        end: Math.min(length, (lastVoiced + 1) * FRAME_SAMPLES + Math.round(TAIL_SECONDS * SPEECH_SAMPLE_RATE)),
+    };
+}
+
+/** DC offset removed and the peak brought to TARGET_PEAK (gain at most MAX_GAIN), in place. */
+function normalised(span: Float32Array): Float32Array {
+    let mean = 0;
+    for (const value of span) {
+        mean += value;
+    }
+    mean /= span.length || 1;
+    let peak = 0;
+    for (let at = 0; at < span.length; at++) {
+        const value = (span[at] ?? 0) - mean;
+        span[at] = value;
+        peak = Math.max(peak, Math.abs(value));
+    }
+    const gain = peak > 0 ? Math.min(MAX_GAIN, TARGET_PEAK / peak) : 1;
+    for (let at = 0; at < span.length; at++) {
+        span[at] = Math.max(-1, Math.min(1, (span[at] ?? 0) * gain));
+    }
+    return span;
+}
+
+/** The most tokens Whisper may write for `samples` (about twelve a second), so a decoding loop stops early. */
+export function maxTranscriptTokens(sampleCount: number): number {
+    return Math.min(224, Math.ceil((sampleCount / SPEECH_SAMPLE_RATE) * 12) + 16);
+}
+
+// What Whisper writes over silence or noise: subtitles credits and video
+// sign-offs learnt from its training data, never something said to Code-XR.
+const HALLUCINATIONS: readonly RegExp[] = [
+    /(?:por (?:la comunidad de )?)?\bamara\.org\b/giu,
+    /subt[ií]tul(?:os|ado|ación)(?: realizad[oa]s?| hech[oa]s?)?(?: por[^.!?]{0,40})?/giu,
+    /gracias por (?:ver|mirar|vernos|su atenci[oó]n|tu atenci[oó]n)(?: el v[ií]deo| este v[ií]deo)?[.!]*/giu,
+    /¡?suscr[ií]bete(?: al canal)?!?/giu,
+    /\b(?:thank you|thanks) (?:so much )?for watching[.!]*/giu,
+    /\bplease subscribe[.!]*/giu,
+    /[\u266A\u266B]+/gu,
+];
+// A whole transcript that is only one of these was noise, not a command.
+const NOISE_ONLY = /^(?:you|thank you|thanks|gracias|muchas gracias|bye|adi[oó]s|hmm+|mm+|eh+|ah+|oh+)[.!?…]*$/iu;
+
+/** Words 1 to 4 long repeated three or more times in a row (a greedy decoding loop) are kept once. */
+function collapseRepeats(text: string): string {
+    const words = text.split(' ');
+    for (let size = 1; size <= 4; size++) {
+        for (let at = 0; at + size * 3 <= words.length; at++) {
+            const key = (from: number): string => words.slice(from, from + size).join(' ').toLowerCase().replace(/[.,!?…]+$/u, '');
+            const unit = key(at);
+            let repeats = 1;
+            while (at + (repeats + 1) * size <= words.length && key(at + repeats * size) === unit) {
+                repeats++;
+            }
+            if (repeats >= 3) {
+                words.splice(at, (repeats - 1) * size);
+            }
+        }
+    }
+    return words.join(' ');
+}
+
+/**
+ * What Whisper returned, cleaned for the command pipeline: one line, no
+ * bracketed noise tags, no training-data sign-offs (#692), no decoding loops,
+ * at most 300 characters.
+ */
 export function cleanTranscript(text: unknown): string {
     if (typeof text !== 'string') {
         return '';
     }
-    return text
+    let clean = text
         .replace(/[[(][^\])]{0,40}[\])]/g, ' ')
-        .replace(/[\u0000-\u001f]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 300);
+        .replace(/[\u0000-\u001f]/g, ' ');
+    for (const pattern of HALLUCINATIONS) {
+        clean = clean.replace(pattern, ' ');
+    }
+    clean = collapseRepeats(clean.replace(/\s+/g, ' ').trim())
+        .replace(/^[\s.,;:…-]+/u, '')
+        .replace(/\s+([.,!?])/gu, '$1')
+        .trim();
+    return NOISE_ONLY.test(clean) || !/[\p{L}\p{N}]/u.test(clean) ? '' : clean.slice(0, 300);
 }

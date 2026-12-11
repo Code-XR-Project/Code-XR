@@ -76,8 +76,9 @@
       es: '(?:la )?evolucion(?: del proyecto)?|(?:la )?pelicula(?: de la evolucion)?'
     },
     'agent-flow': {
-      en: '(?:the )?agents?(?: ?flow| city| view| session| replay)?',
-      es: '(?:el )?flujo de(?:l| los)? agentes?|(?:los )?agentes|(?:la )?ciudad de(?: los)? agentes'
+      // #692: and how Whisper spells "agent flow" said with a Spanish accent.
+      en: '(?:the )?agents?(?: ?flow| city| view| session| replay)?|(?:the )?(?:agente|ajen|ajent|eigen|eijen|aygen|ayen) ?(?:flow|flou|flo|fluo)',
+      es: '(?:el )?flujo de(?:l| los)? agentes?|(?:los )?agentes|(?:la )?ciudad de(?: los)? agentes|(?:el )?(?:agent|agente|ajen|ajent|eigen|eijen|aygen|ayen) ?(?:flow|flou|flo|fluo)'
     },
     'forecast': {
       en: '(?:the )?(?:code )?(?:forecast|weather|prediction|predictions)(?: view| map)?|(?:the )?risk(?: map| forecast)?',
@@ -146,7 +147,7 @@
 
     // Briefing tour (#646): before playback, so "stop the tour" is not a pause.
     rule('tour', 'en', '^(?:(?:start|begin|run|play|open|launch|give me|show me|take me (?:on|through)|walk me through) (?:the |a |my |today s )?(?:(?:morning |project )?briefing(?: tour)?|tour)|brief me|briefing tour)$', function () { return { action: 'start' }; }),
-    rule('tour', 'es', '^(?:(?:empieza|empezar|comienza|comenzar|inicia|iniciar|arranca|arrancar|abre|dame|muestrame|haz) (?:el |un |mi )?(?:informe|recorrido|briefing|resumen)(?: del (?:dia|proyecto|informe))?|informe del dia|recorrido del informe)$', function () { return { action: 'start' }; }),
+    rule('tour', 'es', '^(?:(?:empieza|empezar|comienza|comenzar|inicia|iniciar|arranca|arrancar|abre|dame|muestrame|haz|hazme|cuentame) (?:el |un |mi )?(?:informe|recorrido|briefing|resumen)(?: del (?:dia|proyecto|informe))?|informe del dia|recorrido del informe)$', function () { return { action: 'start' }; }),
     rule('tour', 'en', '^(?:stop|end|exit|quit|cancel|close|leave|finish) (?:the )?(?:briefing(?: tour)?|tour)$', function () { return { action: 'stop' }; }),
     rule('tour', 'es', '^(?:para|parar|deten|detener|detente|termina|terminar|acaba|acabar|cancela|cancelar|cierra|cerrar|sal del|salir del) (?:el )?(?:informe|recorrido|briefing)$', function () { return { action: 'stop' }; }),
     rule('tour', 'en', '^(?:next (?:stop|item|point)|skip (?:this )?(?:stop|item))$', function () { return { action: 'next' }; }),
