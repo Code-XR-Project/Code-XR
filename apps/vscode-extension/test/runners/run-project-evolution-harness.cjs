@@ -254,12 +254,12 @@ async function runScenario(browser, port) {
   await page.waitForTimeout(4500);
   await page.screenshot({ path: path.join(screenshotRoot, 'frame-1.png') });
   // SwiftShader's fwidth() garbles A-Frame's MSDF text (boxes, doubled small
-  // text): the page patches the shader like the forecast and Agent Flow
-  // harnesses do (#660). Without it every screenshot's text is unreadable.
+  // text, #660): launchHarnessChromium patches the shader on every headless
+  // page (#671). Without it every screenshot's text is unreadable.
   assert.equal(
     await page.evaluate(() => /smoothstep\(-0\.06, 0\.06, sigDist\)/.test(window.AFRAME.shaders.msdf.Shader.prototype.fragmentShader)),
     true,
-    'the harness page patches the MSDF text shader for the software renderer',
+    'the harness browser patches the MSDF text shader for the software renderer',
   );
   let metrics = await page.evaluate(() => window.CodeXRProjectEvolutionHarness.updateStatus());
   assert.equal(metrics.hasQueryComponent, true);
@@ -657,14 +657,14 @@ async function runHealthScenario(browser, port) {
   const hud = () => page.evaluate(() => {
     const line = document.querySelector('[data-codexr-role="project-evolution health-line"]');
     const strip = document.querySelector('[data-codexr-role="project-evolution health-strip"]');
-    const bars = strip ? Array.from(strip.querySelectorAll('[data-codexr-health-bar]')).filter((bar) => bar.object3D?.visible === true) : [];
+    const bars = (strip?.getAttribute('data-codexr-health-bars') || '').split(' ').filter(Boolean);
     const state = window.CodeXRProjectEvolutionRuntime.getState();
     return {
       line: line?.getAttribute('value') || '',
       window: Number(line?.getAttribute('data-codexr-health-window')),
       stripVisible: strip?.object3D?.visible === true,
       bars: bars.length,
-      current: bars.filter((bar) => bar.getAttribute('data-codexr-health-current') === 'true').length,
+      current: bars.filter((bar) => bar.endsWith('*')).length,
       frameIndex: state.frameIndex,
       frames: state.result?.frames?.length || 0,
     };

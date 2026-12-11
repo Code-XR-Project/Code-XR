@@ -1976,6 +1976,52 @@
    * createHealthStrip({ width, rowHeight, labelWidth, valueWidth }) -> { el, render(health, currentWindow) }.
    * `el` is centred on its origin; render() rewrites bars and labels only.
    */
+  /**
+   * The bars and tracks of a health strip as ONE mesh (#668): quads with
+   * RGBA vertex colours in a fixed buffer, redrawn on render. As 72 a-planes
+   * the strip cost up to 33 draw calls whenever a panel holding it was on
+   * screen; now it is one, and looks the same (flat, unlit, same alphas).
+   */
+  function createHealthBarsMesh(THREE) {
+    const quads = HEALTH_SERIES.length * (HEALTH_MAX_BARS + 1);
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(quads * 4 * 3);
+    const colors = new Float32Array(quads * 4 * 4);
+    const index = [];
+    for (let q = 0; q < quads; q += 1) { index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3); }
+    geometry.setIndex(index);
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4).setUsage(THREE.DynamicDrawUsage));
+    geometry.setDrawRange(0, 0);
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    const color = new THREE.Color();
+    let count = 0;
+    return {
+      mesh: mesh,
+      begin: function () { count = 0; },
+      quad: function (cx, cy, z, w, h, hex, alpha) {
+        const p = count * 12;
+        const c = count * 16;
+        const xs = [cx - w / 2, cx + w / 2, cx + w / 2, cx - w / 2];
+        const ys = [cy - h / 2, cy - h / 2, cy + h / 2, cy + h / 2];
+        color.set(hex);
+        for (let v = 0; v < 4; v += 1) {
+          positions[p + v * 3] = xs[v]; positions[p + v * 3 + 1] = ys[v]; positions[p + v * 3 + 2] = z;
+          colors[c + v * 4] = color.r; colors[c + v * 4 + 1] = color.g; colors[c + v * 4 + 2] = color.b; colors[c + v * 4 + 3] = alpha;
+        }
+        count += 1;
+      },
+      end: function () {
+        geometry.setDrawRange(0, count * 6);
+        geometry.attributes.position.needsUpdate = true;
+        geometry.attributes.color.needsUpdate = true;
+        geometry.computeBoundingSphere();
+      }
+    };
+  }
+
   function createHealthStrip(options) {
     const o = options || {};
     const width = o.width || 5.8;
@@ -1990,40 +2036,39 @@
       const y = ((HEALTH_SERIES.length - 1) / 2 - index) * rowHeight * 1.25;
       const label = createEntity('a-text', { value: series.label, position: (-width / 2) + ' ' + y + ' 0.01', width: 2.4, color: '#cbd5e1', align: 'left', baseline: 'center', 'wrap-count': 30 });
       const value = createEntity('a-text', { value: '', position: (width / 2) + ' ' + y + ' 0.01', width: 2.2, color: '#f8fafc', align: 'right', baseline: 'center', 'wrap-count': 24, 'data-codexr-health-value': series.id });
-      const base = createEntity('a-plane', { position: (barsLeft + barsWidth / 2) + ' ' + (y - rowHeight / 2) + ' 0.005', width: barsWidth, height: 0.008, material: 'color: #475569; shader: flat' });
       el.appendChild(label);
       el.appendChild(value);
-      el.appendChild(base);
-      const bars = [];
-      for (let slot = 0; slot < HEALTH_MAX_BARS; slot += 1) {
-        const bar = createEntity('a-plane', { width: 0.05, height: 0.05, visible: 'false', material: 'color: ' + series.color + '; shader: flat; transparent: true; opacity: 0.45', 'data-codexr-health-bar': series.id });
-        el.appendChild(bar);
-        bars.push(bar);
-      }
-      return { y: y, value: value, bars: bars };
+      return { y: y, value: value };
     });
+    const bars = root.THREE ? createHealthBarsMesh(root.THREE) : null;
+    if (bars) {
+      const attach = function () { el.setObject3D?.('health-bars', bars.mesh); };
+      if (el.hasLoaded) { attach(); } else { el.addEventListener?.('loaded', attach); }
+    }
 
     function render(health, currentWindow) {
       const model = healthStripModel(health, currentWindow);
+      const shownBars = [];
+      bars?.begin();
       model.forEach(function (series, index) {
         const row = rows[index];
-        const count = series.bars.length;
+        const count = Math.min(series.bars.length, HEALTH_MAX_BARS);
         const slotWidth = count ? barsWidth / count : barsWidth;
         row.value.setAttribute('value', series.value);
-        row.bars.forEach(function (bar, slot) {
-          const height = slot < count ? series.bars[slot] : null;
-          const shown = slot < count;
-          bar.setAttribute('visible', shown ? 'true' : 'false');
-          if (!shown) { return; }
+        // The track under the row (it was an a-plane at z 0.005).
+        bars?.quad(barsLeft + barsWidth / 2, row.y - rowHeight / 2, 0.005, barsWidth, 0.008, '#475569', 1);
+        for (let slot = 0; slot < count; slot += 1) {
+          const height = series.bars[slot];
           const h = height === null ? 0.012 : Math.max(0.012, height * rowHeight);
           const current = slot === series.current;
-          bar.setAttribute('width', Math.max(0.01, slotWidth * 0.72));
-          bar.setAttribute('height', h);
-          bar.setAttribute('position', (barsLeft + slotWidth * (slot + 0.5)) + ' ' + (row.y - rowHeight / 2 + h / 2) + ' 0.01');
-          bar.setAttribute('material', 'color: ' + (height === null ? '#475569' : series.color) + '; shader: flat; transparent: true; opacity: ' + (current ? 1 : 0.42));
-          bar.setAttribute('data-codexr-health-current', current ? 'true' : 'false');
-        });
+          bars?.quad(barsLeft + slotWidth * (slot + 0.5), row.y - rowHeight / 2 + h / 2, 0.01, Math.max(0.01, slotWidth * 0.72), h,
+            height === null ? '#475569' : series.color, current ? 1 : 0.42);
+          shownBars.push(series.id + (current ? '*' : ''));
+        }
       });
+      bars?.end();
+      // What the strip draws, for the harnesses: "id" per bar, "id*" for the current one.
+      el.setAttribute('data-codexr-health-bars', shownBars.join(' '));
       return model;
     }
 

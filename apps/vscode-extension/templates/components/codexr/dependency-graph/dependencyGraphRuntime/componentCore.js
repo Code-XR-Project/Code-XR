@@ -123,7 +123,7 @@
         (this.edgeObjects || []).forEach(function (line) {
           line.parent?.remove?.(line);
           line.geometry?.dispose?.();
-          line.material?.dispose?.();
+          retireMaterial(line.material);
         }, this);
         this.disposeEdgeBatches();
         this.disposeFlowLayer();
@@ -132,7 +132,7 @@
         (this.axisObjects || []).forEach(function (object) {
           object.parent?.remove?.(object);
           object.geometry?.dispose?.();
-          object.material?.dispose?.();
+          retireMaterial(object.material);
         });
         while (this.el.firstChild) { this.el.removeChild(this.el.firstChild); }
         this.nodes = {};

@@ -66,7 +66,6 @@ async function openPage(browser, url, options = {}) {
     page.on('pageerror', (error) => errors.push(error.message));
     await routeFonts(page);
     await page.addInitScript(installFakeRecognition, { supported: options.supported !== false });
-    await page.addInitScript(patchMsdfForSoftwareGl);
     if (options.initScript) { await page.addInitScript(options.initScript); }
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.addScriptTag({ url: '/test/manual/assembled/codexrVoiceRuntime.js' });
@@ -96,21 +95,6 @@ async function shot(page, name) {
     const file = path.join(shotsDir, `${name}.png`);
     await page.screenshot({ path: file });
     console.log(`[voice-harness] screenshot ${file}`);
-}
-
-/**
- * Harness-only, as in agent-flow-harness.html: SwiftShader's fwidth() turns
- * A-Frame's MSDF glyphs into boxes, so the text shader gets a plain edge.
- */
-function patchMsdfForSoftwareGl() {
-    document.addEventListener('DOMContentLoaded', () => {
-        const shader = window.AFRAME && window.AFRAME.shaders.msdf && window.AFRAME.shaders.msdf.Shader.prototype;
-        if (!shader || typeof shader.fragmentShader !== 'string') { return; }
-        shader.fragmentShader = shader.fragmentShader.replace(
-            'float alpha = clamp(sigDist / fwidth(sigDist) + 0.5, 0.0, 1.0);',
-            'float alpha = smoothstep(-0.06, 0.06, sigDist);',
-        );
-    });
 }
 
 async function hideHarnessChrome(page) {

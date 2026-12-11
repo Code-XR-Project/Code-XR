@@ -111,7 +111,7 @@ The probe that tracks new programs by id saw the overlay's programs relink 3 tim
 **What the numbers say:**
 
 - **Forecast weather in Agent Flow** costs about 13,500 triangles (clouds and rain) and nothing measurable in tick, frame or garbage.
-- **The Director** halves the frames recorded in 30 s and raises the tick p50 by about 4 ms. The Director's own tick is a few vector operations; the extra JS is most likely (not profiled) everything that reacts to a moving camera:
+- **The Director** halves the frames recorded in 30 s and raises the tick p50 by about 4 ms. *Batch 3 (#668, below) profiled this: it is a sampling artefact of the slow frame rate, not extra work.* The Director's own tick is a few vector operations; the extra JS is most likely (not profiled) everything that reacts to a moving camera:
   - the label placer re-places labels;
   - the pointer raycasts change.
 
@@ -121,7 +121,91 @@ The probe that tracks new programs by id saw the overlay's programs relink 3 tim
   - the dimmed and lit buildings, which use one material each (206 unique materials).
 
   CPU stays low (tick p95 1.3 ms). Sharing the dimming material across buildings would bring the draw calls back down. This is noted as a follow-up, not fixed here.
+
+  *Corrected by batch 3 (#668, below): the buildings are one instanced mesh, so there are no per-building materials. The jump is the tour's framing bringing the controller panel into view.*
 - **The dependency graph** draws one mesh with its own material per node (about 187 draw calls for 4,140 triangles). That predates tonight. It still links about 3 basic-material programs per 10 s on its own, because `refreshVisualBudget()` recreates edge and focus materials whose program variant has no other user. The smells fix covers only the overlay's share. Instancing the nodes and keeping the graph's materials across a budget refresh are follow-ups.
+
+  *Re-links fixed in batch 3 (#668, below); node instancing is still open.*
+
+## Batch 3 (#668)
+
+Three items from the findings above. Before/after was measured with an interleaved A/B on the same machine: before (`night/n27-integration`) and after (`night/n32-perf3`) alternated, each running every scenario once per round, three rounds. The tables give the median of the three.
+
+### 1. Briefing tour draw calls: the health strip as one mesh
+
+**The earlier diagnosis was wrong.** The sweep blamed one material per dimmed building, but the buildings are one instanced mesh dimmed through instance colours.
+
+**What a census showed instead.** I counted visible objects and draw calls, hiding one part at a time. The jump is the tour's framing bringing the controller panel into view (the overview camera leaves it off screen). In one tour frame the scene made 172 draw calls:
+- 44 came from the health strip alone, which drew 72 `a-plane` bars and tracks, each its own mesh and material;
+- about 69 came from the rest of the panel, mostly `a-text`.
+
+**The fix.** `createHealthStrip` (shared by the forecast Health card and the evolution HUD) now draws every bar and track as **one mesh**: quads with RGBA vertex colours in a fixed buffer, with the same positions, colours and alphas. The six words stay `a-text`, because text and font code is the N30 worker's.
+
+**Visual check.** The pixel diff of the harness's Health card screenshot against the version before the change shows a maximum channel difference of 1/255.
+
+**Pinned check.** The forecast harness asserts that the strip is 7 meshes (it was 39).
+
+| Forecast city | Before | After |
+|---|---|---|
+| Tour flying: draw calls (avg) | 111.8 | 95.3 |
+| Tour flying: unique visible materials | 210 | 177 |
+| Weather layer, overview: draw calls / materials | 39.7 / 185 | 40.6 / 153 |
+| Tour flying: frame p50 / p95 (ms) | 3.0 / 9.3 | 2.6 / 9.2 |
+
+**What is left.** About 69 draw calls of the panel itself, mostly text. Batching that is text work and is left out on purpose.
+
+### 2. Director: profiled, no avoidable Director cost
+
+**The profile.** I took a CDP CPU profile of 20 s of the forecast replay, with and without the Director. The JavaScript per second is the same:
+
+| | Without Director | With Director |
+|---|---|---|
+| `tickView` inclusive | 1.92 s | 1.80 s |
+| of which the label placer | 1.61 s | 1.24 s |
+
+The Director itself adds about 0.1 s per 20 s: `tickSeeThrough` plus `occludersOf`, the see-through walls for a camera close to the buildings. The rest of the main thread is native rendering work under SwiftShader, which grows with a camera close to the city.
+
+**Why the tick p50 still rose by 4 ms.** The label placer checks every 150 ms of wall clock (about 8-11 ms per check on this CPU):
+- Without the Director, SwiftShader renders a frame about every 100 ms, so only every second frame pays for a check.
+- With the Director, a frame takes about 180 ms, so nearly every frame contains a check, and the median frame is a check frame.
+
+This is a sampling artefact of the software renderer's frame rate. At 72 fps on a headset, one frame in about 11 pays for the check, Director or not, so there is nothing Director-specific to remove. The interleaved A/B confirms it, since the Director scenario is unchanged by this batch:
+
+| | Before | After |
+|---|---|---|
+| Tick p50 / p95 (ms) | 10.8 / 29.7 | 10.1 / 29.7 |
+
+**Real follow-up, not Director-specific.** The placer's check is one 8-11 ms spike every 150 ms on a desktop CPU, which would be 25-40 ms on a Quest and so a dropped frame. Spreading the check over several frames would fix it. It is a change to the shared placer (#621), so it is not done in this batch.
+
+### 3. Dependency graph: no shader re-links on a budget refresh
+
+**The cause.** `refreshVisualBudget()` runs every few seconds and recreates several objects:
+- the edge batches;
+- the focus edges;
+- the flow points;
+- the axes;
+- with smells on, the smells board.
+
+Each old material was disposed before its replacement rendered. three.js frees a program when its last material goes, so each refresh linked those variants again while the graph was on screen.
+
+**The fix.**
+- The graph's materials now go through `retireMaterial()`, which disposes them a second later, once the new objects have taken over the programs.
+- The smells board is hidden at once and removed a second later. Its rows first lose the raycast class and ids, so neither the pointer nor the harness queries see two boards.
+
+**Pinned check.** The mode harness calls `refreshVisualBudget()` twice and asserts that no new program id appears. It fails without the change.
+
+| Dependency graph | Before | After |
+|---|---|---|
+| Overlay off: shader compiles while measuring (10 s) | 3 | 0 |
+| Overlay off: frame p50 / p95 (ms) | 2.8 / 9.0 | 2.0 / 5.9 |
+| Overlay off: garbage (MB/s) | 3.04 | 4.12 |
+| Smells on: shader compiles while measuring (10 s) | 6 | 0 |
+| Smells on: frame p50 / p95 (ms) | 3.1 / 9.0 | 2.3 / 7.1 |
+| Smells on: garbage (MB/s) | 3.75 | 4.25 |
+
+Garbage rose by about 1 MB/s. The runs also recorded 30 % more frames in the same 10 s, and garbage per second scales with frames, so this is not attributed to the change. I did not separate the two.
+
+**Not done.** Node instancing: each node is still an A-Frame entity with its own geometry, material and pointer events (187 draw calls). Instancing the nodes means moving hover, click and raycast to instance ids. That is a bigger and riskier change than this batch could keep visually identical.
 
 ## After the measurement
 
