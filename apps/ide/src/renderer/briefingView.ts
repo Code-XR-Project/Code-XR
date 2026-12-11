@@ -3,7 +3,7 @@ import { t } from '../shared/i18n/i18n.ts';
 import { el } from './dom.ts';
 import type { CustomEditorInput, CustomEditorView } from './editor/customEditor.ts';
 import { webviewTheme } from './extensions/webviewHost.ts';
-import type { RevealSceneMode } from '../shared/riskLens.ts';
+import type { RevealInSceneRequestOptions } from '../shared/riskLens.ts';
 
 /**
  * #646: "Code-XR: Project Briefing" in the IDE. The briefing and its page are
@@ -13,7 +13,10 @@ import type { RevealSceneMode } from '../shared/riskLens.ts';
  * reach `window.codexr`), in the workbench's colours. The page posts its
  * actions to this window; main checks each one against the briefing shown and
  * answers with what to do: open the file, Show in XR (in the item's analysis:
- * the Code forecast, the dependency graph or the project evolution), a draft for the agent (never sent), copy, refresh.
+ * the Code forecast, the dependency graph or the project evolution), Tour in
+ * XR (the Briefing tour in the window's scene), a draft for the agent (never
+ * sent), copy, refresh. The page and the tab's title come in the IDE's
+ * display language (main picks it).
  */
 
 export interface BriefingViewDeps {
@@ -21,9 +24,11 @@ export interface BriefingViewDeps {
     /** Main's answer to a message of the page: the command, or null when it is not a valid action. */
     action(message: unknown): Promise<BriefingCommand | null>;
     open(path: string): void;
-    /** Reveals a workspace path in the window's scene; false when no scene shows it. */
-    /** `mode`: the analysis to open first (the item's, #646), or none. */
-    reveal(path: string, mode: RevealSceneMode | null): Promise<boolean>;
+    /**
+     * Reveals a workspace path in the window's scene; false when no scene shows it.
+     * `mode`: the analysis to open first (the item's, #646); `tour`: the Briefing tour instead (#646).
+     */
+    reveal(path: string, options?: RevealInSceneRequestOptions): Promise<boolean>;
     /** Inserts the text in the active (or a new) chat without sending it; false when no chat opened. */
     draft(text: string): Promise<boolean>;
     copy(text: string): Promise<void>;
@@ -79,6 +84,7 @@ export function createBriefingInput(deps: BriefingViewDeps): CustomEditorInput {
                 notice.hidden = result.ok;
                 if (result.ok) {
                     frame.srcdoc = result.html;
+                    context.setTitle(result.title);
                 } else {
                     notice.textContent = result.reason === 'no-analysis' ? t('briefing.noAnalysis') : t('briefing.unreadable', { message: result.message ?? '' });
                 }
@@ -90,8 +96,13 @@ export function createBriefingInput(deps: BriefingViewDeps): CustomEditorInput {
                         deps.open(command.path);
                         return;
                     case 'xr': {
-                        const ok = await deps.reveal(command.path, command.mode);
+                        const ok = await deps.reveal(command.path, command.mode ? { mode: command.mode } : undefined);
                         context.status(ok ? t('briefing.shownInXr', { path: command.path }) : t('briefing.noScene', { path: command.path }));
+                        return;
+                    }
+                    case 'tour': {
+                        const ok = await deps.reveal(command.path, { mode: 'forecast', tour: true });
+                        context.status(ok ? t('briefing.tourStarted') : t('briefing.noScene', { path: command.path }));
                         return;
                     }
                     case 'agent': {
@@ -101,7 +112,7 @@ export function createBriefingInput(deps: BriefingViewDeps): CustomEditorInput {
                     }
                     case 'copy':
                         await deps.copy(command.text);
-                        deps.onStatus(t('briefing.copied'));
+                        deps.onStatus(command.message);
                         return;
                     case 'refresh':
                         await load();

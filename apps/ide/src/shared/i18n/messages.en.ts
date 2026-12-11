@@ -1008,7 +1008,7 @@ export const en = {
     'briefing.noScene': 'No running Code-XR scene shows {path}.',
     'briefing.drafted': 'Drafted the briefing item in the chat: review it, then press Send.',
     'briefing.noChat': 'No chat could take the draft: add an agent in the Chats view first.',
-    'briefing.copied': 'Project briefing copied.',
+    'briefing.tourStarted': 'Starting the Briefing tour in the XR scene.',
     'briefing.failed': 'The briefing action failed: {message}',
     'riskLens.careful': 'Be careful because',
     'riskLens.beforeEditing': 'Before editing',

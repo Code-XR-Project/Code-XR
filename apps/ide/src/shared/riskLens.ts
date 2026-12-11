@@ -40,16 +40,22 @@ export type RevealSceneMode = (typeof REVEAL_SCENE_MODES)[number];
 /** The options `revealInScene` accepts from the renderer. */
 export interface RevealInSceneRequestOptions {
     readonly mode?: RevealSceneMode;
+    /** #646: with `mode: 'forecast'`, start the Briefing tour instead of focusing the file (the briefing's "Tour in XR"). */
+    readonly tour?: true;
 }
 
 export function isRevealSceneMode(value: unknown): value is RevealSceneMode {
     return typeof value === 'string' && (REVEAL_SCENE_MODES as readonly string[]).includes(value);
 }
 
-/** Validates the options of a reveal that came over IPC (anything else is dropped). */
+/** Validates the options of a reveal that came over IPC (anything else is dropped; `tour` only with the forecast). */
 export function toRevealOptions(value: unknown): RevealInSceneRequestOptions {
-    const mode = value && typeof value === 'object' ? (value as { mode?: unknown }).mode : undefined;
-    return isRevealSceneMode(mode) ? { mode } : {};
+    const record = value && typeof value === 'object' ? value as { mode?: unknown; tour?: unknown } : {};
+    const mode = record.mode;
+    if (!isRevealSceneMode(mode)) {
+        return {};
+    }
+    return mode === 'forecast' && record.tour === true ? { mode, tour: true } : { mode };
 }
 
 /** Validates a risk lens answer read back in the renderer (a defensive copy of the fields it uses). */

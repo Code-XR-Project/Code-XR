@@ -26,6 +26,10 @@ export type ProjectBriefingResult =
         readonly html: string;
         /** How many items it ranks. */
         readonly items: number;
+        /** The tab's title in the briefing's language (`briefingStrings(locale).panel.tabTitle`). */
+        readonly title: string;
+        /** The briefing's language: the IDE's display language ('es' for Spanish, else 'en'). */
+        readonly locale: 'en' | 'es';
     }
     | { readonly ok: false; readonly reason: 'no-analysis' | 'unreadable'; readonly message?: string };
 
@@ -34,8 +38,11 @@ export type BriefingCommand =
     | { readonly kind: 'open'; readonly path: string }
     /** #646: `mode` is the analysis the item belongs to (its `xrMode`), opened before the file is shown. */
     | { readonly kind: 'xr'; readonly path: string; readonly mode: RevealSceneMode | null }
+    /** #646: "Tour in XR": the Briefing tour in the window's scene, asked through the first item with a file. */
+    | { readonly kind: 'tour'; readonly path: string }
     | { readonly kind: 'agent'; readonly text: string }
-    | { readonly kind: 'copy'; readonly text: string }
+    /** `text` is the English briefing (what agents get); `message` the status line in the page's language. */
+    | { readonly kind: 'copy'; readonly text: string; readonly message: string }
     | { readonly kind: 'refresh' };
 
 /** Validates a theme that came over IPC (anything else is dropped). */
