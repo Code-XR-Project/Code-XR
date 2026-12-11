@@ -404,6 +404,8 @@
   // it faces the camera while staying upright. Rotating a GROUP of legend cards
   // this way keeps their relative layout rigid — they follow the user without
   // ever rotating into each other.
+  let faceCameraYawScratch = null;
+
   function faceCameraYaw(entity, scene) {
     if (!entity || !entity.object3D || !root.THREE) {
       return false;
@@ -412,7 +414,8 @@
     if (!camera || !camera.getWorldPosition) {
       return false;
     }
-    const cameraPosition = new root.THREE.Vector3();
+    // Scratch: dependency-graph legends call this every tick.
+    const cameraPosition = faceCameraYawScratch || (faceCameraYawScratch = new root.THREE.Vector3());
     camera.getWorldPosition(cameraPosition);
     const parent = entity.object3D.parent;
     if (parent) {
