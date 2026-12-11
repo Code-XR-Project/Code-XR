@@ -28,6 +28,7 @@
       "features/analysis",
       "features/metrics-in-editor",
       "features/python-env",
+      "features/visualization-settings",
       "platform"
     ],
     "app": [
