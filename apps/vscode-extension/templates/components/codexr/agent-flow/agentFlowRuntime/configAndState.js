@@ -127,9 +127,26 @@
     return el;
   }
 
+  /**
+   * Text for the 3D labels (#664): the scene's text font (CodeXRTextFont,
+   * codexr/text-font) prints Latin-1 and Latin Extended-A; characters outside
+   * it are folded or replaced instead of silently dropped (a file, function
+   * or agent name in another script). Without that runtime (an older scene,
+   * a bare harness) the A-Frame default is ASCII only: fold accents and
+   * typographic marks. Same rule as the forecast's sceneText.
+   */
+  function sceneText(value) {
+    var font = root.CodeXRTextFont;
+    if (font && typeof font.displayText === 'function' && (!font.isInstalled || font.isInstalled())) { return font.displayText(value); }
+    var plain = String(value == null ? '' : value);
+    if (plain.normalize) { plain = plain.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    return plain.replace(/[\u00bf\u00a1]/g, '').replace(/[\u00ab\u00bb\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x09\x0a\x20-\x7e]/g, '?');
+  }
+
   function text(value, position, width, color, align, wrapCount) {
     return entity('a-text', {
-      value: value || '', position: position || '0 0 0.02', width: width || 5,
+      value: sceneText(value || ''), position: position || '0 0 0.02', width: width || 5,
       color: color || '#ffffff', align: align || 'center', baseline: 'center',
       'wrap-count': wrapCount || 42
     });
@@ -148,7 +165,7 @@
     var next = value == null ? '' : String(value);
     if (node.codexrTextValue !== next) {
       node.codexrTextValue = next;
-      node.setAttribute('value', next);
+      node.setAttribute('value', sceneText(next));
     }
     if (color && node.codexrTextColor !== color) {
       node.codexrTextColor = color;

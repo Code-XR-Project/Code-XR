@@ -188,7 +188,7 @@
       var name = compact(String(floors[k]?.name || ''), 28);
       if (!name) { return; }
       var node = entity('a-text', {
-        value: name + '()', width: 0.55, align: 'left', anchor: 'left', baseline: 'center',
+        value: sceneText(name + '()'), width: 0.55, align: 'left', anchor: 'left', baseline: 'center',
         color: activeSet[k] ? '#fdba74' : COLORS.text, 'wrap-count': 40,
         'data-codexr-role': 'agent-flow floor label'
       });
