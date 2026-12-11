@@ -5,10 +5,16 @@ import os from 'node:os';
 import path from 'node:path';
 import {
     COLOR_THEME_SETTING, cleanSettings, formatSettingsFile, isColorTheme, parseSettingsFile, resolveSettings, SETTINGS, settingOf, stripJsonComments, validSettingValue,
+    type SettingDefinition,
 } from '../src/shared/settings.ts';
 import { FOLDER_SETTINGS_PATH, memoryStorage, SettingsService } from '../src/main/settings/settingsService.ts';
 import { Workspace } from '../src/main/workspace/workspace.ts';
-import { matchesFilter, parseControlValue, settingErrorReason, settingRows, themeChoices } from '../src/renderer/settings/settingsModel.ts';
+import {
+    controlProblem, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingErrorReason, settingRows, themeChoices,
+} from '../src/renderer/settings/settingsModel.ts';
+import { categoryIcon, categorySlug, orderCategories } from '../src/renderer/settings/settingsCategories.ts';
+import { withHints } from '../src/renderer/settings/settingsHints.ts';
+import { localizedSetting } from '../src/shared/i18n/settingsText.ts';
 
 describe('settings schema (#18)', () => {
     it('has unique keys and defaults its own validator accepts', () => {
@@ -183,5 +189,96 @@ describe('a refused setting change (#579)', () => {
         assert.equal(settingErrorReason(String(ipc)), reason);
         assert.equal(settingErrorReason(new Error(reason)), reason);
         assert.equal(settingErrorReason(reason), reason);
+    });
+});
+
+describe('the Settings editor (#711)', () => {
+    const snapshot = resolveSettings({ 'editor.fontSize': 15, 'files.autoSave': 'off' }, { 'editor.tabSize': 2 });
+    const keys = (groups: ReturnType<typeof settingRows>): string[] => groups.flatMap((group) => group.rows.map((row) => row.setting.key));
+
+    it('orders the categories as the navigation does, unknown ones last', () => {
+        assert.deepEqual(orderCategories(['Run', 'Mystery', 'Editor', 'Appearance', 'Workbench', 'Editor']), ['Appearance', 'Workbench', 'Editor', 'Run', 'Mystery']);
+        assert.equal(categorySlug('XR Scene'), 'xr-scene');
+        assert.notEqual(categoryIcon('Editor'), categoryIcon('Nothing known'));
+        const ids = settingRows(snapshot, 'user', '').map((group) => group.id);
+        assert.deepEqual(ids, orderCategories(ids));
+        assert.ok(ids.indexOf('Workbench') < ids.indexOf('Editor') && ids.indexOf('Editor') < ids.indexOf('Application'));
+    });
+
+    it('counts what each scope changes, per category', () => {
+        const user = settingCategories(snapshot, 'user');
+        assert.equal(user.find((category) => category.id === 'Editor')?.modified, 1);
+        assert.equal(user.find((category) => category.id === 'Files')?.modified, 1);
+        assert.equal(user.find((category) => category.id === 'Git')?.modified, 0);
+        assert.equal(user.reduce((sum, category) => sum + category.total, 0), SETTINGS.length);
+        const folder = settingCategories(snapshot, 'folder');
+        assert.deepEqual(folder.filter((category) => category.modified > 0).map((category) => category.id), ['Editor']);
+    });
+
+    it('filters to the modified ones with the chip or with @modified', () => {
+        assert.deepEqual(keys(settingRows(snapshot, 'user', '', { modifiedOnly: true })), ['editor.fontSize', 'files.autoSave']);
+        assert.deepEqual(keys(settingRows(snapshot, 'user', '@modified')), ['editor.fontSize', 'files.autoSave']);
+        assert.deepEqual(keys(settingRows(snapshot, 'user', '@modified save')), ['files.autoSave']);
+        assert.deepEqual(keys(settingRows(snapshot, 'folder', '', { modifiedOnly: true })), ['editor.tabSize']);
+        assert.deepEqual(parseSettingsQuery('  Font  @MODIFIED size '), { terms: ['font', 'size'], modifiedOnly: true });
+    });
+
+    it('finds settings by keyword, key, option label and category, best match first', () => {
+        assert.ok(keys(settingRows(snapshot, 'user', 'indentation')).includes('editor.tabSize'), 'a keyword');
+        assert.ok(keys(settingRows(snapshot, 'user', 'stickyScroll')).includes('editor.stickyScroll.enabled'), 'the key');
+        assert.ok(keys(settingRows(snapshot, 'user', 'relative to the cursor')).includes('editor.lineNumbers'), 'an option label');
+        assert.ok(keys(settingRows(snapshot, 'user', 'breadcrumbs')).includes('breadcrumbs.enabled'), 'the category');
+        // A title match ranks over a description match in the same category.
+        const editor = settingRows(snapshot, 'user', 'minimap').find((group) => group.id === 'Editor');
+        assert.equal(editor?.rows[0]?.setting.key, 'editor.minimap.enabled');
+        const tab = settingRows(snapshot, 'user', 'tab').find((group) => group.id === 'Editor');
+        assert.equal(tab?.rows[0]?.setting.key, 'editor.tabSize');
+        assert.deepEqual(settingRows(snapshot, 'user', 'zzqx'), []);
+    });
+
+    it('matches the English text in another display language', () => {
+        const fontSize = SETTINGS.find((setting) => setting.key === 'editor.fontSize')!;
+        const spanish = localizedSetting(fontSize, 'es');
+        assert.notEqual(spanish.title, fontSize.title);
+        assert.ok(searchScore(spanish, ['font'], fontSize) > 0);
+        assert.ok(searchScore(spanish, ['fuente'], fontSize) > 0);
+        assert.equal(searchScore(spanish, ['font', 'nothing'], fontSize), 0);
+    });
+
+    it('marks every match, merged and in order', () => {
+        assert.deepEqual(highlightRanges('Font Size of the font', ['font']), [[0, 4], [17, 21]]);
+        assert.deepEqual(highlightRanges('Tab Size', ['tab', 'ab s']), [[0, 5]]);
+        assert.deepEqual(highlightRanges('Minimap', []), []);
+    });
+
+    it('picks the control from the options, and the schema can say otherwise', () => {
+        const byKey = (key: string) => withHints(SETTINGS.find((setting) => setting.key === key)!);
+        assert.equal(enumControl(byKey('editor.lineNumbers')), 'select', 'a label longer than a segment');
+        assert.equal(enumControl(byKey('outline.sortBy')), 'select');
+        assert.equal(enumControl(byKey('editor.renderWhitespace')), 'select', 'five options');
+        assert.equal(enumControl(byKey('agents.claude.remoteControl')), 'segmented');
+        assert.equal(enumControl(byKey('workbench.colorTheme')), 'segmented', 'three short labels');
+        const custom = { ...byKey('editor.renderWhitespace'), control: 'segmented' } as SettingDefinition;
+        assert.equal(enumControl(custom), 'segmented');
+        assert.equal(enumControl({ key: 'x', title: 'X', description: '', category: 'Editor', type: 'enum', options: ['a', 'b'], default: 'a' }), 'segmented');
+    });
+
+    it('fills in the hints the schema leaves out, and the schema wins', () => {
+        const fontSize = withHints(SETTINGS.find((setting) => setting.key === 'editor.fontSize')!);
+        assert.equal(fontSize.type === 'number' ? fontSize.unit : null, 'px');
+        assert.ok(fontSize.keywords?.includes('zoom'));
+        assert.equal(withHints(SETTINGS.find((setting) => setting.key === 'locale')!).requiresReload, true);
+        const own = withHints({ key: 'editor.fontSize', title: 'F', description: '', category: 'Editor', type: 'number', min: 1, max: 2, default: 1, unit: 'pt', keywords: ['mine'] });
+        assert.deepEqual([own.type === 'number' ? own.unit : null, own.keywords], ['pt', ['mine']]);
+    });
+
+    it('says what is wrong with a typed value', () => {
+        const fontSize = SETTINGS.find((setting) => setting.key === 'editor.fontSize')!;
+        assert.equal(controlProblem(fontSize, '14'), null);
+        assert.match(controlProblem(fontSize, '14.5') ?? '', /whole number from 6 to 72/);
+        assert.match(controlProblem(fontSize, '500') ?? '', /from 6 to 72/);
+        assert.match(controlProblem(fontSize, 'abc') ?? '', /from 6 to 72/);
+        const family = SETTINGS.find((setting) => setting.key === 'editor.fontFamily')!;
+        assert.equal(controlProblem(family, 'x'.repeat(301)), 'Too long.');
     });
 });
