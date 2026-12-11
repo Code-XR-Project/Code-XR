@@ -1,0 +1,625 @@
+// == forecastRuntime.js | modeLifecycle (assembled per manifest.json; see COMPONENTS.md) ==
+  // The dataset protocol (room entity -> fetch -> view), registration with the
+  // analysis-mode switcher, the controller and the room; the public API.
+
+  var FORECAST_UNAVAILABLE_REASON = 'Code forecast needs a folder or project analysis.';
+
+  function finiteOr(value, fallback) {
+    var number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
+  }
+
+  function normalizeEntity(payload) {
+    if (!payload || typeof payload !== 'object') { return null; }
+    var status = ['idle', 'loading', 'ready', 'error'].indexOf(payload.status) >= 0 ? payload.status : 'idle';
+    return {
+      status: status,
+      revision: finiteOr(payload.revision, 0),
+      datasetUrl: typeof payload.datasetUrl === 'string' && payload.datasetUrl ? payload.datasetUrl : null,
+      briefingUrl: typeof payload.briefingUrl === 'string' && payload.briefingUrl ? payload.briefingUrl : null,
+      message: typeof payload.message === 'string' ? payload.message : ''
+    };
+  }
+
+  /** A ForecastDataset made safe to draw, or null when it is not one. */
+  function normalizeDataset(raw) {
+    if (!raw || typeof raw !== 'object' || raw.schemaVersion !== 1 || !Array.isArray(raw.files)) { return null; }
+    var files = raw.files.filter(function (file) { return file && typeof file.path === 'string' && file.path; }).map(function (file, index, list) {
+      return {
+        path: file.path,
+        loc: Math.max(0, finiteOr(file.loc, 0)),
+        complexity: Number.isFinite(Number(file.complexity)) && file.complexity !== null ? Number(file.complexity) : null,
+        pChange: Math.max(0, Math.min(1, finiteOr(file.pChange, 0))),
+        pFix: Math.max(0, Math.min(1, finiteOr(file.pFix, 0))),
+        rankChange: Math.max(1, finiteOr(file.rankChange, list.length)),
+        rankFix: Math.max(1, finiteOr(file.rankFix, list.length)),
+        weather: ['storm', 'rain', 'cloud', 'clear'].indexOf(file.weather) >= 0 ? file.weather : 'clear',
+        recent: file.recent && typeof file.recent === 'object' ? file.recent : {},
+        reasons: {
+          change: Array.isArray(file.reasons?.change) ? file.reasons.change : [],
+          fix: Array.isArray(file.reasons?.fix) ? file.reasons.fix : []
+        }
+      };
+    });
+    var knowledge = normalizeKnowledge(raw.knowledge, raw.files, files);
+    return {
+      knowledge: knowledge,
+      status: raw.status === 'ready' ? 'ready' : 'insufficient-history',
+      message: typeof raw.message === 'string' ? raw.message : '',
+      rootName: String(raw.rootName || ''),
+      revision: finiteOr(raw.revision, 0),
+      history: raw.history && typeof raw.history === 'object' ? raw.history : {},
+      models: raw.models && raw.models.change && raw.models.fix ? raw.models : null,
+      metricsSource: raw.metricsSource === 'analysis' ? 'analysis' : 'git',
+      health: normalizeHealth(raw.health),
+      files: files
+    };
+  }
+
+  // ---- The view ----------------------------------------------------------------
+
+  function createView(rootEl, dataset) {
+    var T = three();
+    var v = {
+      dataset: dataset,
+      files: dataset.files,
+      disposables: [],
+      hoverIndex: -1,
+      group: new T.Group()
+    };
+    v.group.name = 'forecastCity';
+    v.group.position.set(0, 0, CITY.z);
+    rootEl.setObject3D('forecastCity', v.group);
+    var buildingsEl = entity('a-entity', {
+      class: RAYCAST_CLASS, 'data-codexr-interactive': 'true', position: '0 0 ' + CITY.z
+    });
+    rootEl.appendChild(buildingsEl);
+    v.buildingsEl = buildingsEl;
+    buildCity(v);
+    buildWeather(v);
+    buildOverlays(v);
+    buildKnowledge(v);
+    applyLayer(v);
+    // Clicks pin a file (same as a row of the panel).
+    var onClick = function (event) {
+      var index = fileFromIntersection(event?.detail?.intersection);
+      if (index < 0) { index = v.hoverIndex; }
+      if (index < 0) { return; }
+      event?.stopPropagation?.();
+      state.focusPath = state.focusPath === v.files[index].path ? null : v.files[index].path;
+      paintCity(v);
+      showTooltip(v, index);
+      renderPanel();
+    };
+    buildingsEl.addEventListener('click', onClick);
+    v.unbind = function () { buildingsEl.removeEventListener('click', onClick); };
+    if (!state.motion) { settleWeather(v); }
+    return v;
+  }
+
+  function disposeCurrentView() {
+    if (!view) { return; }
+    stopTour('view');
+    view.unbind?.();
+    view.placer?.dispose();
+    (view.overlayEls || []).forEach(function (node) { node.parentNode?.removeChild?.(node); });
+    view.buildingsEl?.parentNode?.removeChild?.(view.buildingsEl);
+    refs.root?.removeObject3D?.('forecastCity');
+    disposeTracked(view);
+    view = null;
+  }
+
+  function ensureView() {
+    if (!state.dataset || !state.active || !ensureRoot()) { return; }
+    if (view && view.dataset === state.dataset) { return; }
+    disposeCurrentView();
+    if (state.dataset.status !== 'ready' || !state.dataset.files.length) {
+      showHint('No forecast for this folder', state.dataset.message || 'There is not enough Git history to learn from.');
+      return;
+    }
+    showHint('', '');
+    view = createView(refs.root, state.dataset);
+    // #637: a file the editor asked to show before the city existed gets its tooltip now.
+    if (state.focusPath) { showTooltip(view, view.files.findIndex(function (file) { return file.path === state.focusPath; })); }
+    // #635: ...and the camera flies to it when the editor asked for a flight.
+    if (state.flyOnOpen) {
+      state.flyOnOpen = false;
+      flyToFocusWhenSettled(view, 0, null, 0);
+    }
+    maybeStartPendingTour();
+  }
+
+  /**
+   * #635: a city that has just been created is still being mounted on the
+   * table (the entity loads, the analysis surface swaps the tables), so its
+   * buildings' world bounds are not final yet. Fly once the focused
+   * building's bounds have held still for a few frames (or after ~4 s).
+   */
+  function flyToFocusWhenSettled(v, attempt, previous, still) {
+    if (v !== view || !state.active || !state.focusPath) { return; }
+    var index = v.files.findIndex(function (file) { return file.path === state.focusPath; });
+    if (index < 0) { return; }
+    var bounds = buildingWorldBounds(v, index);
+    var raf = root.requestAnimationFrame;
+    var steady = bounds && previous && ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'].every(function (key) { return Math.abs(bounds[key] - previous[key]) < 1e-3; });
+    var count = steady && refs.root?.hasLoaded !== false ? still + 1 : 0;
+    if (typeof raf !== 'function' || count >= 5 || attempt >= 240) {
+      flyToBuilding(v, index);
+      return;
+    }
+    raf.call(root, function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
+  }
+
+  function tickView(timeMs) {
+    if (!view || !state.active) { return; }
+    // The Knowledge layer hides the weather: nothing to animate (#640).
+    if (state.layer !== 'knowledge') { tickWeather(view, timeMs); }
+    pollHover(view, timeMs);
+    tickOverlays(view, timeMs);
+    tickTour(timeMs);
+  }
+
+  function registerComponent() {
+    var aframe = root.AFRAME;
+    if (!aframe?.registerComponent || aframe.components?.[COMPONENT]) { return; }
+    aframe.registerComponent(COMPONENT, {
+      tick: function (time) { tickView(time); }
+    });
+  }
+
+  // ---- Protocol ----------------------------------------------------------------
+
+  function requestRun(force) {
+    var connection = client();
+    if (!connection?.sendMessage || connection.isOfflineExport?.()) { return; }
+    state.runRequested = true;
+    setStatus(force ? 'Recomputing the forecast...' : 'Reading the Git history...', false);
+    connection.sendMessage('forecast-run', { force: !!force });
+    renderPanel();
+  }
+
+  async function loadDataset(shared, options) {
+    var generation = ++state.loadGeneration;
+    var signal = options?.signal || null;
+    try {
+      var url = shared.datasetUrl + (shared.datasetUrl.indexOf('?') >= 0 ? '&' : '?') + 'revision=' + shared.revision;
+      var response = await root.fetch(url, signal ? { cache: 'no-store', signal: signal } : { cache: 'no-store' });
+      if (!response.ok) { throw new Error('The forecast could not be loaded (HTTP ' + response.status + ').'); }
+      var raw = await response.json();
+      if (generation !== state.loadGeneration) { return false; }
+      var dataset = normalizeDataset(raw);
+      if (!dataset) { throw new Error('The forecast data is not a valid Code Forecast dataset.'); }
+      state.loadedKey = shared.datasetUrl + '#' + shared.revision;
+      applyDataset(dataset);
+      return true;
+    } catch (error) {
+      if (signal?.aborted) { return false; }
+      var message = error && typeof error.message === 'string' ? error.message : String(error);
+      setStatus(message, true);
+      if (!view) { showHint('The forecast could not be loaded', message); }
+      renderPanel();
+      if (options?.rethrow) { throw error; }
+      return false;
+    }
+  }
+
+  function applyDataset(dataset) {
+    state.dataset = dataset;
+    setStatus(dataset.status === 'ready' ? '' : dataset.message, false);
+    if (state.active) { ensureView(); }
+    renderPanel();
+  }
+
+  function syncEntity(options) {
+    var shared = state.entity;
+    if (!shared || shared.status === 'idle') {
+      if (!view) { showHint('Code forecast', 'Learning from the Git history of this folder...'); }
+      if (!state.runRequested) { requestRun(false); }
+      return Promise.resolve(false);
+    }
+    if (shared.status === 'loading') {
+      setStatus(shared.message || 'Reading the Git history...', false);
+      if (!view) { showHint('Forecasting...', 'Reading the Git history and training the model on it.'); }
+      renderPanel();
+      return Promise.resolve(false);
+    }
+    if (shared.status === 'error') {
+      setStatus(shared.message || 'The forecast could not be computed.', true);
+      if (!view) { showHint('No forecast', shared.message || 'The forecast could not be computed.'); }
+      renderPanel();
+      return Promise.resolve(false);
+    }
+    syncBriefing(shared);
+    if (shared.datasetUrl && state.loadedKey !== shared.datasetUrl + '#' + shared.revision) {
+      return loadDataset(shared, options);
+    }
+    ensureView();
+    renderPanel();
+    return Promise.resolve(true);
+  }
+
+  function applySharedState(payload, options) {
+    state.entity = normalizeEntity(payload);
+    if (!state.active) {
+      renderPanel();
+      return Promise.resolve(false);
+    }
+    return syncEntity(options);
+  }
+
+  function handleError(message) {
+    var text = message?.payload?.message || 'The forecast could not be computed.';
+    state.runRequested = false;
+    setStatus(text, true);
+    if (!view && state.active) { showHint('No forecast', text); }
+    renderPanel();
+  }
+
+  function handleState(message) {
+    var entity = message?.payload?.entity;
+    if (entity) { void applySharedState(entity); }
+  }
+
+  // ---- Mounting ----------------------------------------------------------------
+
+  function parkOriginal() {
+    var surface = root.CodeXRAnalysisSurfaceRuntime;
+    if (surface?.setNormalVisible) { surface.setNormalVisible(false); }
+  }
+
+  function restoreOriginal() {
+    var surface = root.CodeXRAnalysisSurfaceRuntime;
+    if (surface?.setNormalVisible && root.CodeXRAnalysisModeRuntime?.getState?.().mode === 'single') {
+      surface.setNormalVisible(true);
+    }
+  }
+
+  function ensureRoot() {
+    if (!doc()) { return null; }
+    if (refs.root && refs.root.isConnected === false) {
+      disposeCurrentView();
+      refs.root = null;
+      refs.hint = null;
+    }
+    if (!refs.root) {
+      refs.root = entity('a-entity', {
+        id: ROOT_ID,
+        position: ROOT_POSITION.x + ' ' + ROOT_POSITION.y + ' ' + ROOT_POSITION.z,
+        'data-codexr-analysis-root': 'true',
+        'data-codexr-analysis-mode': MODE
+      });
+      refs.root.setAttribute(COMPONENT, '');
+      refs.hint = buildHint(refs.root);
+      setNodeVisible(refs.hint.el, false);
+    }
+    var surface = root.CodeXRAnalysisSurfaceRuntime;
+    if (surface?.mountRoot) {
+      surface.mountRoot(MODE, refs.root);
+    } else if (refs.root.parentNode !== sceneEl()) {
+      sceneEl()?.appendChild(refs.root);
+    }
+    setNodeVisible(refs.root, true);
+    return refs.root;
+  }
+
+  function removeRoot() {
+    disposeCurrentView();
+    refs.root?.parentNode?.removeChild?.(refs.root);
+    refs.root = null;
+    refs.hint = null;
+  }
+
+  function bindRenderBudget() {
+    if (state.unsubscribeBudget) { return; }
+    state.motion = !prefersReducedMotion();
+    var budget = root.CodeXRRenderBudgetRuntime;
+    if (!budget?.subscribe) { return; }
+    // 'static' with reduced motion: rain stands still, clouds stop drifting,
+    // the bolts stay lit (dim) instead of flashing. A slow frame alone keeps
+    // the weather: it is a handful of draw calls.
+    state.unsubscribeBudget = budget.subscribe(function (snapshot) {
+      var motion = !(snapshot && snapshot.quality === 'static' && prefersReducedMotion());
+      if (motion === state.motion) { return; }
+      state.motion = motion;
+      if (!motion) { settleWeather(view); }
+    });
+  }
+
+  function activate(activation) {
+    if (activation?.token?.isCurrent && !activation.token.isCurrent()) { return false; }
+    state.active = true;
+    parkOriginal();
+    if (!ensureRoot()) { return false; }
+    bindRenderBudget();
+    buildPanel();
+    if (state.dataset) { ensureView(); }
+    return syncEntity({ signal: activation?.signal, rethrow: true });
+  }
+
+  function deactivate() {
+    state.active = false;
+    state.loadGeneration += 1;
+    removeRoot();
+    restoreOriginal();
+    renderPanel();
+  }
+
+  function selectMode() {
+    if (state.availability !== 'enabled') {
+      setStatus(state.unavailableReason || FORECAST_UNAVAILABLE_REASON, true);
+      return;
+    }
+    if (!client()?.isOfflineExport?.()) {
+      client()?.sendMessage?.('analysis-mode-activate', { mode: MODE });
+    }
+    void root.CodeXRAnalysisModeRuntime?.changeAnalysis?.(MODE, { reason: 'local-forecast-mode-option', panelViewId: MODE });
+  }
+
+  function registerModeOption() {
+    state.unregisterMode?.();
+    state.unregisterMode = root.CodeXRAnalysisModeRuntime?.registerModeOption?.({
+      id: MODE,
+      label: 'Code forecast',
+      color: ACCENT,
+      disabled: state.availability !== 'enabled',
+      disabledReason: state.unavailableReason || FORECAST_UNAVAILABLE_REASON,
+      onSelect: selectMode
+    }) || null;
+  }
+
+  async function configureAvailability() {
+    try {
+      var info = await client()?.getSessionInfoAsync?.();
+      state.availability = info?.capabilities?.forecast === true ? 'enabled' : 'disabled';
+      state.unavailableReason = info?.capabilities?.forecastReason || FORECAST_UNAVAILABLE_REASON;
+    } catch {
+      state.availability = 'disabled';
+      state.unavailableReason = 'Code forecast availability could not be checked.';
+    }
+    registerModeOption();
+  }
+
+  function registerLifecycle() {
+    if (state.unregisterLifecycle || !root.CodeXRAnalysisModeRuntime?.register) { return !!state.unregisterLifecycle; }
+    state.unregisterLifecycle = root.CodeXRAnalysisModeRuntime.register(MODE, {
+      mappingContextId: null,
+      // Reading a long history and fitting four models takes a while on a big repository.
+      activateTimeoutMs: 120000,
+      activate: activate,
+      deactivate: deactivate,
+      captureState: function () { return { target: state.target, focusPath: state.focusPath, layer: state.layer, showNames: state.showNames }; },
+      restoreState: function (activation) {
+        var saved = activation?.savedState;
+        if (saved && (saved.target === 'fix' || saved.target === 'change')) { state.target = saved.target; }
+        if (saved && LAYERS.indexOf(saved.layer) >= 0) { state.layer = saved.layer; }
+        if (saved && typeof saved.showNames === 'boolean') { state.showNames = saved.showNames; }
+      },
+      resolveControllerView: function () { return MODE; }
+    }) || null;
+    return !!state.unregisterLifecycle;
+  }
+
+  function registerCollaboration() {
+    var connection = client();
+    if (!connection || state.collaborationRegistered) { return !!state.collaborationRegistered; }
+    state.collaborationRegistered = true;
+    state.disposables.push(connection.onMessage?.('forecast-error', handleError));
+    state.disposables.push(connection.onMessage?.('forecast-state', handleState));
+    connection.registerEntityRuntime?.({
+      entityKind: ENTITY_KIND,
+      entityId: ENTITY_ID,
+      applySharedState: applySharedState,
+      publishInitialSharedState: function () {},
+      handleCollaborationMessage: function (message) {
+        if (message?.type === 'entity-removed') { void applySharedState({ status: 'idle', revision: 0, datasetUrl: null }); }
+      }
+    });
+    return true;
+  }
+
+  function mount(attempt) {
+    var ready = [registerLifecycle(), buildPanel(), registerCollaboration()].every(Boolean);
+    if (!state.unregisterMode && root.CodeXRAnalysisModeRuntime?.registerModeOption) { registerModeOption(); }
+    if (ready && state.unregisterMode) { return; }
+    if (attempt < 30) {
+      root.setTimeout?.(function () { mount(attempt + 1); }, 100);
+    } else {
+      root.console?.warn?.('[CodeXR][Forecast] Gave up mounting after 3 s: '
+        + [!state.unregisterLifecycle && 'mode lifecycle', !refs.panel && 'controller panel',
+          !state.collaborationRegistered && 'collaboration client', !state.unregisterMode && 'mode option']
+          .filter(Boolean).join(', ') + ' not available.');
+    }
+  }
+
+  function autoInit() {
+    if (state.initialized || !doc()) { return; }
+    state.initialized = true;
+    registerComponent();
+    mount(0);
+    void configureAvailability();
+  }
+
+  function debugSnapshot() {
+    return {
+      active: state.active,
+      availability: state.availability,
+      entity: state.entity ? Object.assign({}, state.entity) : null,
+      target: state.target,
+      focusPath: state.focusPath,
+      motion: state.motion,
+      status: state.status,
+      files: view ? view.files.length : 0,
+      buildings: view?.buildings ? view.buildings.count : 0,
+      districts: view?.plates ? view.plates.count : 0,
+      heightMetric: view ? view.heightMetric : null,
+      hoverIndex: view ? view.hoverIndex : -1,
+      weather: weatherSnapshot(view),
+      layer: state.layer,
+      showNames: state.showNames,
+      focusAuthor: state.focusAuthor,
+      knowledge: knowledgeSnapshot(view),
+      labels: view ? view.labels.filter(function (label) { return label.el.getAttribute('visible') !== 'false'; }).map(function (label) { return label.text.getAttribute('value'); }) : [],
+      hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
+      tour: getTourState()
+    };
+  }
+
+  root.CodeXRForecastRuntime = {
+    autoInit: autoInit,
+    applySharedState: applySharedState,
+    applyDataset: applyDataset,
+    requestRun: requestRun,
+    setTarget: setTarget,
+    setLayer: setLayer,
+    setShowNames: setShowNames,
+    /** Highlights the files an author knows (index into dataset.knowledge.authors), or clears it with null. */
+    focusAuthor: function (index) {
+      state.focusAuthor = Number.isInteger(index) ? index : null;
+      if (view) { paintCity(view); }
+      renderPanel();
+    },
+    focusFile: function (path) {
+      state.focusPath = path || null;
+      if (view) {
+        paintCity(view);
+        var index = view.files.findIndex(function (file) { return file.path === path; });
+        showTooltip(view, index);
+      }
+      renderPanel();
+    },
+    /** #635: pins a file and flies the desktop camera to its building (voice "fly to"); { shown, flight }. */
+    flyToFile: function (path) {
+      var index = view ? view.files.findIndex(function (file) { return file.path === path; }) : -1;
+      if (index < 0) { return { shown: false, flight: null }; }
+      root.CodeXRForecastRuntime.focusFile(path);
+      return { shown: true, flight: flyToBuilding(view, index) };
+    },
+    /** Relative paths of the files the city draws (voice "focus on"). */
+    listFiles: function () { return view ? view.files.map(function (file) { return file.path; }) : []; },
+    /**
+     * #637: the editor's risk lens, "Show in XR": focus the file's building,
+     * switching the scene to the Code Forecast first when it shows another
+     * mode (the city then opens with the file focused).
+     */
+    reveal: function (path, options) {
+      // #635: `fly` (the Code-XR IDE's reveal) also flies the desktop camera to the building,
+      // now or as soon as the city is drawn.
+      var fly = options?.fly === true && !!path;
+      state.focusPath = path || null;
+      if (state.active) {
+        if (fly && view) { return root.CodeXRForecastRuntime.flyToFile(path).shown; }
+        state.flyOnOpen = fly;
+        root.CodeXRForecastRuntime.focusFile(path);
+        return true;
+      }
+      if (state.availability !== 'enabled') { return false; }
+      state.flyOnOpen = fly;
+      selectMode();
+      return true;
+    },
+    /** Hovers a file as the pointer would, and holds it until hoverFile(null) (harness, reveal). */
+    hoverFile: function (path) {
+      if (!view) { return; }
+      view.hoverLocked = !!path;
+      setHover(view, path ? view.files.findIndex(function (file) { return file.path === path; }) : -1);
+    },
+    getState: debugSnapshot,
+    /**
+     * The Briefing tour (#646, docs/briefing/tour.md): walks the camera through
+     * the Project briefing's top items. startTour() switches to this mode first
+     * when another is on the table; { started, reason, stops }.
+     */
+    startTour: startTour,
+    stopTour: function () { return stopTour('stopped'); },
+    nextStop: nextStop,
+    previousStop: previousStop,
+    pauseTour: pauseTour,
+    resumeTour: resumeTour,
+    getTourState: getTourState,
+    /** Reads each stop aloud with a local voice (persisted; ignored without one); returns whether it is on. */
+    setNarration: setNarration,
+    __testing: {
+      MODE: MODE,
+      CITY: CITY,
+      CARD: CARD,
+      ROOT_POSITION: ROOT_POSITION,
+      state: state,
+      normalizeDataset: normalizeDataset,
+      healthCardModel: healthCardModel,
+      normalizeHealth: normalizeHealth,
+      normalizeEntity: normalizeEntity,
+      layoutCity: layoutCity,
+      squarify: squarify,
+      buildTree: buildTree,
+      riskColor: riskColor,
+      percentiles: percentiles,
+      heightModel: heightModel,
+      weatherCells: weatherCells,
+      tooltipModel: tooltipModel,
+      buildingWorldBounds: function (index) { return buildingWorldBounds(view, index); },
+      panelModel: panelModel,
+      normalizeKnowledge: normalizeKnowledge,
+      knowledgePanelModel: knowledgePanelModel,
+      knowledgeTooltipModel: knowledgeTooltipModel,
+      knowledgeColor: knowledgeColor,
+      truckFactorText: truckFactorText,
+      ownerColor: ownerColor,
+      OWNER_PALETTE: OWNER_PALETTE,
+      describeReason: describeReason,
+      normalizeBriefing: normalizeBriefing,
+      tourStops: tourStops,
+      tourCardModel: tourCardModel,
+      wrapText: wrapText,
+      shortenPaths: shortenPaths,
+      cityIndexOf: cityIndexOf,
+      pickNarrationVoice: pickNarrationVoice,
+      narrationText: narrationText,
+      TOUR_TEXT: TOUR_TEXT,
+      tourLocaleOf: tourLocaleOf,
+      sceneText: sceneText,
+      localizedBriefingUrl: localizedBriefingUrl,
+      introCardModel: introCardModel,
+      TOUR: TOUR,
+      TOUR_CARD: TOUR_CARD,
+      shortPath: shortPath,
+      seededRandom: seededRandom,
+      activate: activate,
+      deactivate: deactivate,
+      selectMode: selectMode,
+      getView: function () { return view; },
+      tick: tickView,
+      /** #651: runs the overlay placer's check now and jumps to its result (harness). */
+      settleOverlays: function () {
+        if (!view?.placer) { return []; }
+        // The check is time-sliced (#675): settle() runs a whole one now.
+        if (typeof view.placer.settle === 'function') { view.placer.settle(); } else { view.placer.refresh(); }
+        view.placer.tick(Date.now(), 1e6);
+        return overlaySnapshot(view);
+      },
+      overlaySnapshot: function () { return overlaySnapshot(view); },
+      setMotion: function (motion) { state.motion = !!motion; if (!state.motion) { settleWeather(view); } }
+    },
+    destroy: function () {
+      state.disposables.forEach(function (dispose) { if (typeof dispose === 'function') { dispose(); } });
+      state.disposables = [];
+      state.unsubscribeBudget?.();
+      state.unsubscribeBudget = null;
+      state.unregisterMode?.();
+      state.unregisterPanel?.();
+      state.unregisterLifecycle?.();
+      state.unregisterMode = null;
+      state.unregisterPanel = null;
+      state.unregisterLifecycle = null;
+      state.collaborationRegistered = false;
+      removeRoot();
+      removeTourHud();
+      refs.panel = null;
+      state.initialized = false;
+    }
+  };
+
+  if (doc()) {
+    if (doc().readyState === 'loading') { doc().addEventListener('DOMContentLoaded', autoInit, { once: true }); }
+    else { autoInit(); }
+  }
+})(typeof window !== 'undefined' ? window : this);

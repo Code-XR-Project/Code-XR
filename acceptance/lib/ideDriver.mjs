@@ -164,9 +164,10 @@ export class IdeDriver {
     }
 
     /** Answers the workspace trust prompt with "Trust Folder" (Git, tasks, the Python language server need it). */
-    async trustFolder() {
-        await this.waitFor(() => [...document.querySelectorAll('button')].some((b) => b.offsetParent && b.textContent.trim() === 'Trust Folder'), { timeout: 30000, what: 'the trust prompt' });
-        await this.clickText('Trust Folder');
+    /** Trusts the folder through its prompt; `label` is the button's text in the IDE's language. */
+    async trustFolder(label = 'Trust Folder') {
+        await this.waitFor((wanted) => [...document.querySelectorAll('button')].some((b) => b.offsetParent && b.textContent.trim() === wanted), { timeout: 30000, what: 'the trust prompt', args: [label] });
+        await this.clickText(label);
         await this.waitFor(() => document.querySelector('[data-testid="trust-status"]')?.dataset.state === 'trusted', { timeout: 15000, what: 'trusted status' });
     }
 

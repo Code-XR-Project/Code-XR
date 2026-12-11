@@ -409,11 +409,12 @@ test('the host tables derived from the analysis types are unchanged', async () =
             'project-evolution': 'project-evolution',
             'agent-flow': 'agent-flow',
             'drill-down': 'single.mapping',
+            forecast: 'forecast',
         });
         assert.equal(defaultControllerView('constructor'), 'single.mapping');
 
         const { getServerFeaturesForSurface, ANALYSIS_TYPES } = requireOut('core/analysis/launch/analysisTypes.js');
-        assert.deepEqual([...getServerFeaturesForSurface('XR')].sort(), ['agentFlow', 'dependencyGraph', 'drillDown', 'historicalComparison', 'projectEvolution']);
+        assert.deepEqual([...getServerFeaturesForSurface('XR')].sort(), ['agentFlow', 'dependencyGraph', 'drillDown', 'forecast', 'historicalComparison', 'projectEvolution']);
         assert.deepEqual([...getServerFeaturesForSurface('LivePanel')].sort(), ['dependencyGraph', 'historicalComparison']);
         assert.deepEqual([...getServerFeaturesForSurface('VisualizeDOM')], []);
         assert.deepEqual([...getServerFeaturesForSurface(undefined)], []);
@@ -425,7 +426,11 @@ test('the host tables derived from the analysis types are unchanged', async () =
             'project-evolution': 'project-evolution',
             'agent-flow': 'agent-flow',
             'drill-down': 'drill-down',
+            forecast: 'forecast',
         });
+        const forecast = ANALYSIS_TYPES.find((t) => t.id === 'forecast').snapshotProbe;
+        assert.equal(forecast.isAvailable({ datasetUrl: '/forecast/forecast-1.json' }), true);
+        assert.equal(forecast.isAvailable({ datasetUrl: null }), false);
         const drill = ANALYSIS_TYPES.find((t) => t.id === 'drill-down').snapshotProbe;
         assert.equal(drill.isAvailable({ datasetUrl: '/drilldown/drill-1.json' }), true);
         assert.equal(drill.isAvailable({ datasetUrl: null }), false);

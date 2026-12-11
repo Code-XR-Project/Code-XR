@@ -36,6 +36,21 @@ view** — those are your references for everything below.
 | 2.6 | Sticks, flight and trigger | Same as in VR (rows 1.3-1.7) |
 | 2.7 | Exit AR | The room and environment **reappear**, lighting returns to normal and you are back at your desktop spot |
 
+## 3. Hover and click after the raycast budget (#621)
+
+The pointers are no longer re-tested every frame (a still pointer about
+10 times a second, a moving one every other frame), so check that hover
+still feels immediate. Details: `docs/xr-performance/README.md` at the
+repository root.
+
+| # | What to do | Expected result |
+|---|---|---|
+| 3.1 | Desktop: sweep the mouse quickly across a chart's bars, then stop on one | The hover highlight/legend follows the mouse with no visible lag and settles on the bar under the cursor |
+| 3.2 | Desktop: move onto a bar and click at once | The click acts on that bar (never on the one you just left) |
+| 3.3 | Agent Flow, desktop: leave the mouse still over the city while a replay grows it | A building that grows under the cursor gets the hover card within a fraction of a second |
+| 3.4 | VR: sweep a laser across the chart and the controller panel, pull the trigger on a button | Hover follows the laser smoothly, the beam's length tracks what it hits, the button responds to the first pull |
+| 3.5 | VR, Agent Flow: aim at a floor of a building | The floor card appears as on desktop |
+
 ## If something fails
 
 - With the **emulator**: check the known issues in the

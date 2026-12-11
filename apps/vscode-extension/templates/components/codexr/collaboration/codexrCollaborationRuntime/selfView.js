@@ -71,6 +71,13 @@
         return;
       }
       shared.pendingSelfView = null;
+      // #635: another local view leads the camera now (it may be flying the same
+      // fly-to). An event, not a call: this runtime also loads in the DOM scene,
+      // which has no common/ runtime; the camera flight there listens for it and
+      // ends as followed, not as the viewer's hand-back.
+      if (typeof win.dispatchEvent === 'function' && typeof win.CustomEvent === 'function') {
+        win.dispatchEvent(new win.CustomEvent('codexr-self-view-applied'));
+      }
       rig.object3D.position.set(view.rig.position.x, view.rig.position.y, view.rig.position.z);
       rig.object3D.quaternion.set(view.rig.quaternion.x, view.rig.quaternion.y, view.rig.quaternion.z, view.rig.quaternion.w);
       look.pitchObject.rotation.x = view.look.pitch;

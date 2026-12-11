@@ -22,6 +22,7 @@
     "test": "npm run test --workspace=code-xr && npm run test --workspace=code-xr-ide",
     "test:basic": "npm run test:basic --workspace=code-xr",
     "test:unit": "npm run test:unit --workspace=code-xr",
+    "forecast:eval": "npm run forecast:eval --workspace=code-xr",
     "test:python": "npm run test:python --workspace=code-xr",
     "test:all": "npm run test:all --workspace=code-xr",
     "package:vsix": "npm run package:vsix --workspace=code-xr",
@@ -35,6 +36,7 @@
     "test:project-evolution-harness": "npm run test:project-evolution-harness --workspace=code-xr",
     "test:xr-panel-placement-harness": "npm run test:xr-panel-placement-harness --workspace=code-xr",
     "test:harnesses": "npm run test:harnesses --workspace=code-xr",
+    "bench:xr": "npm run bench:xr --workspace=code-xr",
     "report:manual-metrics": "npm run report:manual-metrics --workspace=code-xr",
     "guardrails:measure": "npm run guardrails:measure --workspace=code-xr",
     "guardrails:update": "npm run guardrails:update --workspace=code-xr",
@@ -51,6 +53,7 @@
     "acceptance:demo-lab": "node acceptance/fixtures/createDemoLab.mjs"
   },
   "overrides": {
-    "serialize-javascript": "7.0.4"
+    "serialize-javascript": "7.0.4",
+    "onnxruntime-node": "npm:onnxruntime-web@1.31.0-dev.20260914-8d85527a0"
   }
 }

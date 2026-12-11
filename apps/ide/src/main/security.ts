@@ -24,6 +24,12 @@ export interface CspOptions {
      * `codexr-webview:` unless given (the Tauri build on Windows serves them on loopback).
      */
     readonly frameSources?: readonly string[];
+    /**
+     * #646: `'sha256-…'` sources of inline scripts allowed by their exact
+     * content: a `srcdoc` frame inherits this policy, so the Project
+     * Briefing's sandboxed page (its one constant script) needs its hash here.
+     */
+    readonly scriptHashes?: readonly string[];
 }
 
 /**
@@ -47,7 +53,7 @@ export function buildContentSecurityPolicy(options: CspOptions = {}): string {
     const dev = options.devServerOrigin;
     const directives: Array<[string, string[]]> = [
         ['default-src', ["'none'"]],
-        ['script-src', ["'self'", "'wasm-unsafe-eval'"]],
+        ['script-src', ["'self'", "'wasm-unsafe-eval'", ...(options.scriptHashes ?? []).filter((hash) => /^'sha256-[A-Za-z0-9+/]+=*'$/.test(hash))]],
         ['style-src', ["'self'", "'unsafe-inline'"]],
         ['img-src', ["'self'", 'data:']],
         ['font-src', ["'self'"]],

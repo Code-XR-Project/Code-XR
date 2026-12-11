@@ -34,6 +34,7 @@ export const SERVER_OWNED_ENTITY_KINDS: ReadonlySet<string> = new Set([
     'project-evolution',
     'agent-flow',
     'drill-down',
+    'forecast',
 ]);
 
 /** Shared entities a room may hold; a peer cannot add more (COLLAB-ROOM-5). */

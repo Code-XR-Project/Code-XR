@@ -612,3 +612,38 @@ test('S10: a frame applied by another participant loads that frame\'s own file',
     assert.match(runtimeSource, /applyBridgeFrameToChart\(frames\[state\.frameIndex\], payload\.frameUrl \|\| payload\.bridgeUrl, viewGeneration\)/);
     assert.match(runtimeSource, /applied\.frameUrl \|\| applied\.bridgeUrl,/);
 });
+
+// == Anomaly markers (#622) ==
+
+test('the runtime draws the host anomalies and never detects its own', () => {
+    // One algorithm, on the host: the runtime has no statistics of its own.
+    assert.doesNotMatch(runtimeSource, /robustScale|median|zScore/);
+    assert.match(runtimeSource, /Array\.isArray\(state\.result\?\.anomalies\)/);
+});
+
+test('anomalies off the movie or of an unknown kind are ignored; jumps report the ends', async () => {
+    const { runtime } = loadRuntimeForModeContract('single');
+    const frames = [0, 1, 2, 3, 4].map((index) => ({ index, url: `/evolution/revision-1/data${index + 1}.json` }));
+    runtime.__testing.applySharedState({
+        entityKind: 'project-evolution',
+        entityId: 'main',
+        mode: 'project-evolution',
+        result: {
+            revision: 1,
+            frames,
+            anomalies: [
+                { frameIndex: 3, kind: 'churn-burst', severity: 9, files: ['/r/a.ts'], explanation: '+900 LOC' },
+                { frameIndex: 3, kind: 'complexity-spike', severity: 4, files: ['/r/a.ts'], explanation: 'CC +40' },
+                { frameIndex: 1, kind: 'mass-delete', severity: 5, files: [], explanation: '12 files deleted' },
+                { frameIndex: 9, kind: 'churn-burst', severity: 5, files: [], explanation: 'off the movie' },
+                { frameIndex: 2, kind: 'made-up', severity: 5, files: [], explanation: 'unknown kind' },
+            ],
+        },
+    });
+    const anomalies = runtime.getAnomalyState();
+    assert.equal(anomalies.count, 3);
+    assert.deepEqual(anomalies.frames, [1, 3]);
+    assert.deepEqual(anomalies.atFrame, [], 'frame 1 of the movie (index 0) carries none');
+    assert.equal(await runtime.previousAnomaly(), false);
+    assert.match(runtime.getState().status, /No earlier anomaly/);
+});

@@ -2,7 +2,7 @@
 (function registerCodeXRAnalysisModeRuntime(root) {
   'use strict';
 
-  var VALID_MODES = new Set(['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down']);
+  var VALID_MODES = new Set(['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast']);
   var MODE_PANEL_VIEW_BY_ID = {
     selection: 'visualization-mode',
     single: 'mapping',
@@ -10,7 +10,8 @@
     'dependency-graph': 'dependency-graph',
     'project-evolution': 'project-evolution',
     'agent-flow': 'agent-flow',
-    'drill-down': 'mapping'
+    'drill-down': 'mapping',
+    forecast: 'forecast'
   };
   // The header button that opens this selector is painted with the colour of
   // the analysis you are in — the same hexes that already tint the table
@@ -24,7 +25,8 @@
     'dependency-graph': '#7c3aed',
     'project-evolution': '#f59e0b',
     'agent-flow': '#10b981',
-    'drill-down': '#0ea5e9'
+    'drill-down': '#0ea5e9',
+    forecast: '#38bdf8'
   };
   var MODE_CONTROLLER_VIEW_BY_ID = {
     selection: 'visualization-menu',
@@ -34,7 +36,8 @@
     'project-evolution': 'project-evolution',
     'agent-flow': 'agent-flow',
     // Drilled, the table keeps the analysis controller (metrics + chart).
-    'drill-down': 'single.mapping'
+    'drill-down': 'single.mapping',
+    forecast: 'forecast'
   };
   var PANEL_VIEW_BY_CONTROLLER_VIEW = {
     'visualization-menu': 'visualization-mode',
@@ -46,7 +49,8 @@
     'project-evolution.selection': 'project-evolution',
     'project-evolution.playback': 'project-evolution',
     'project-evolution.mapping': 'mapping',
-    'agent-flow': 'agent-flow'
+    'agent-flow': 'agent-flow',
+    forecast: 'forecast'
   };
   var RAYCAST_CLASS = 'babiaxraycasterclass';
   var SUSPENDED_INTERACTIVE_ATTR = 'data-codexr-suspended-interactive';

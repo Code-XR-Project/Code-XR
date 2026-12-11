@@ -47,7 +47,7 @@ const definitions = {
     'size.filesOver500': `src files with more than ${LARGE_FILE_LINES} physical lines`,
     'functions.over80Lines': `function-like nodes with a body spanning more than ${LONG_FUNCTION_LINES} physical lines`,
     'complexity.overN': 'function-like nodes whose CCN exceeds N, where CCN = 1 + if + for/for-in/for-of + while + do + catch + ?: + case + && + || + ??, nested functions measured separately',
-    'reachability.unreachable': 'src modules with no import, export-from, import(), require() or import-type path from src/extension.ts (relative specifiers only)',
+    'reachability.unreachable': 'src modules with no import, export-from, import(), require() or import-type path from a bundle entry, src/extension.ts, src/app/mcp/codexrMcpMain.ts or src/core/voice/whisperEngine.ts (relative specifiers only)',
     'templates.consoleLog': 'console.log( occurrences in templates/**/*.js, excluding the xr-chart-debug runtime whose console output is its tested contract',
     'eslint.maxWarnings': 'the --max-warnings value of the package.json "lint" script, or null when the script has none',
     'commands.internalByKind': 'registered-but-uncontributed commands in test/commands/internalCommandIds.cjs, per kind; "pending-removal" is the unreachable debt',
@@ -289,9 +289,12 @@ function measureSource() {
         graph.set(file, dependencies);
     }
 
-    const entryPoint = path.join(projectRoot, 'src', 'extension.ts');
-    const reachable = new Set([entryPoint]);
-    const pending = [entryPoint];
+    // The webpack bundle entries (webpack.config.js): the extension and, since
+    // #632, the Code-XR MCP server agents run as their own process.
+    // #687: and the local speech engine, dist/speech/whisperEngine.js (loaded at run time by core/voice/localSpeech.ts).
+    const entryPoints = ['extension.ts', path.join('app', 'mcp', 'codexrMcpMain.ts'), path.join('core', 'voice', 'whisperEngine.ts')].map((entry) => path.join(projectRoot, 'src', entry));
+    const reachable = new Set(entryPoints);
+    const pending = [...entryPoints];
     while (pending.length > 0) {
         for (const dependency of graph.get(pending.pop()) || []) {
             if (!reachable.has(dependency)) {

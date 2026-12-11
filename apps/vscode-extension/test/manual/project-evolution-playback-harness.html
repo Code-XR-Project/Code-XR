@@ -6,6 +6,7 @@
   <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
   <script src="https://unpkg.com/aframe-babia-components@1.5.0/dist/aframe-babia-components.min.js"></script>
   <script src="assembled/analysisTableRuntime.js"></script>
+  <script src="assembled/codexrCommonRuntime.js"></script>
   <script src="assembled/codexrGitRefPickerRuntime.js"></script>
   <script>window.__CODEXR_DISABLE_MAPPING_AUTO_INIT__ = true;</script>
   <script src="assembled/xrChartMappingUiRuntime.js"></script>
@@ -92,6 +93,17 @@
         { index: 1, url: '/output/project-evolution-harness/evolution/revision-1/data2.json', label: 'Frame 2', date: '2024-02-01', itemCount: 5, source: { id: 'f2', label: 'f2', description: '2024-02-01 Second frame', revisionType: 'commit' } },
         { index: 2, url: '/output/project-evolution-harness/evolution/revision-1/data3.json', label: 'Frame 3', date: '2024-03-01', itemCount: 7, source: { id: 'f3', label: 'f3', description: '2024-03-01 Third frame', revisionType: 'commit' } }
       ];
+      // ?manifest=<url>: play that movie (frames AND its host-detected
+      // anomalies, #622) instead of the three built-in frames.
+      var manifestUrl = new URLSearchParams(window.location.search).get('manifest');
+      var anomalies = [];
+      var movieReady = !manifestUrl ? Promise.resolve() : fetch(manifestUrl, { cache: 'no-store' })
+        .then(function (response) { return response.json(); })
+        .then(function (manifest) {
+          revision = Number(manifest.revision) || revision;
+          frames = manifest.frames;
+          anomalies = Array.isArray(manifest.anomalies) ? manifest.anomalies : [];
+        });
       var handlers = {};
       var registeredRuntime = null;
       var evolutionLifecycle = null;
@@ -332,6 +344,7 @@
                 revision: revision,
                 bridgeUrl: bridgeUrl,
                 frames: frames,
+                anomalies: anomalies,
                 generatedAt: new Date().toISOString()
               }
             });
@@ -524,7 +537,7 @@
       window.addEventListener('load', function () {
         window.CodeXRAnalysisTableRuntime.setMode('project-evolution');
         setTimeout(function () {
-          window.CodeXRProjectEvolutionHarness.loadMovie();
+          movieReady.then(function () { window.CodeXRProjectEvolutionHarness.loadMovie(); });
         }, 500);
       });
     }());

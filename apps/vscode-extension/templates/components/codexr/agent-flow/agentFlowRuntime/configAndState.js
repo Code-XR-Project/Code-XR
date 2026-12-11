@@ -101,7 +101,7 @@
     activeSourceId: null,
     sourcePage: 0,
     sourcesRequested: false,
-    toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true },
+    toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
     motion: true,
     status: '',
     statusError: false,
@@ -143,8 +143,17 @@
 
   function setText(node, value, color) {
     if (!node) { return; }
-    node.setAttribute('value', value == null ? '' : String(value));
-    if (color) { node.setAttribute('color', color); }
+    // The panel re-renders on every playback change: an unchanged label must
+    // not go through A-Frame's attribute parsing again (#475).
+    var next = value == null ? '' : String(value);
+    if (node.codexrTextValue !== next) {
+      node.codexrTextValue = next;
+      node.setAttribute('value', next);
+    }
+    if (color && node.codexrTextColor !== color) {
+      node.codexrTextColor = color;
+      node.setAttribute('color', color);
+    }
   }
 
   function compact(value, max) {

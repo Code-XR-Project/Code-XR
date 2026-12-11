@@ -103,6 +103,23 @@ export interface HostPromptOptions {
     readonly keepOpen?: boolean;
 }
 
+/**
+ * #682: one request to the AI the host can reach (Claude Code, or the
+ * editor's language model API), built by core/voice/voiceIntentCatalogue.ts.
+ * The core validates the answer; the host only returns the model's text.
+ */
+export interface HostAiRequest {
+    readonly system: string;
+    readonly prompt: string;
+    /** JSON Schema of the answer, for providers that can enforce one. */
+    readonly schema: Readonly<Record<string, unknown>>;
+    readonly timeoutMs: number;
+}
+
+export type HostAiAnswer =
+    | { readonly ok: true; readonly text: string; readonly provider: string }
+    | { readonly ok: false; readonly reason: 'unavailable' | 'failed' | 'timeout'; readonly detail: string };
+
 export interface CodeXRHost {
     readonly paths: HostPaths;
     readonly globalState: HostKeyValueStore;
@@ -129,5 +146,11 @@ export interface CodeXRHost {
      * Optional: a host without an editor leaves it out.
      */
     openInEditor?(absolutePath: string, line?: number): Promise<boolean>;
+    /**
+     * #682: asks the host's AI to interpret a scene command. Only called for a
+     * request from a scene on this machine whose person consented in the
+     * scene. Optional: without it the scene says no AI is available.
+     */
+    interpretWithAi?(request: HostAiRequest): Promise<HostAiAnswer>;
     signal(signal: HostSignal): void;
 }

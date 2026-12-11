@@ -21,7 +21,10 @@ const HARNESS_RUNTIMES = [
     ['virtual-screen', 'virtualScreenRuntime.js'],
     ['guide-screen', 'guideScreenRuntime.js'],
     ['agent-flow', 'agentFlowRuntime.js'],
+    ['forecast', 'forecastRuntime.js'],
     ['drill-down', 'drillDownRuntime.js'],
+    ['voice', 'codexrVoiceRuntime.js'],
+    ['text-font', 'codexrTextFontRuntime.js'],
 ];
 
 // Single-file shared runtimes the Git analyses (picker) and Agent Flow (tooltips) depend on (not manifest-assembled).

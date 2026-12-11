@@ -24,6 +24,7 @@ test('every analysis mode has the default controller view 1.2.0 shipped', () => 
         'project-evolution': 'project-evolution',
         'agent-flow': 'agent-flow',
         'drill-down': 'single.mapping',
+        forecast: 'forecast',
     });
     for (const [mode, view] of Object.entries(ANALYSIS_CONTROLLER_VIEW_BY_MODE)) {
         assert.equal(defaultControllerView(mode), view);

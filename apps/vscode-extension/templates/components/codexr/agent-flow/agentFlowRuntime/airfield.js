@@ -150,7 +150,7 @@
     doors.forEach(function (door) { door.position.set(front + 0.004, 0, shape.z); group.add(door); });
     // The radar ring around the tower cab while the main agent controls from it.
     var dock = towerDock();
-    var radarMaterial = track(v, new T.MeshBasicMaterial({ color: kindColor('delegate'), transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }));
+    var radarMaterial = track(v, new T.MeshBasicMaterial({ color: kindColor('delegate'), transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, forceSinglePass: true, blending: T.AdditiveBlending }));
     var radar = new T.Mesh(sharedRingGeometry(v), radarMaterial);
     radar.position.set(dock.x, CONSOLE_PILLAR.height + 0.08, dock.z);
     radar.visible = false;

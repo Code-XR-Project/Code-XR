@@ -1,3 +1,5 @@
+import type { EvolutionAnomaly } from './evolutionAnomalies';
+
 export type AnalysisTableMode =
     | 'selection'
     | 'single'
@@ -5,7 +7,8 @@ export type AnalysisTableMode =
     | 'project-evolution'
     | 'dependency-graph'
     | 'agent-flow'
-    | 'drill-down';
+    | 'drill-down'
+    | 'forecast';
 
 export type GitReferenceType = 'branch' | 'tag' | 'commit';
 export type GitRevisionType = 'working-copy' | 'branch' | 'tag' | 'commit' | 'merge';
@@ -188,6 +191,11 @@ export interface ProjectEvolutionResult {
      */
     bridgeUrl?: string;
     excludedSources: GitAnalysisExclusion[];
+    /**
+     * Unusual transitions between frames (#622), computed once on the host
+     * when the movie is written. Optional: movies from older versions have none.
+     */
+    anomalies?: EvolutionAnomaly[];
 }
 
 export interface ProjectEvolutionReferences extends Omit<HistoricalComparisonReferences, 'activeRequest'> {

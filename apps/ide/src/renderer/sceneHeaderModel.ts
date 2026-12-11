@@ -161,6 +161,7 @@ const MODE_NAME_KEYS: Readonly<Record<string, MessageKey>> = {
     'project-evolution': 'scene.mode.projectEvolution',
     'agent-flow': 'scene.mode.agentFlow',
     'drill-down': 'scene.mode.drillDown',
+    forecast: 'scene.mode.forecast',
     selection: 'scene.mode.selection',
 };
 

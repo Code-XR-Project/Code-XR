@@ -8,6 +8,8 @@ import { ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, settingOf, type Sett
 import type { FileFunctionMetrics, FunctionDelta, FunctionMetric, MetricThresholds, Problem, ProblemSeverity } from '../../shared/problems.ts';
 import type { HotspotIntent } from '../agentFirst/askAgent.ts';
 import { installMetricLens } from './metricLens.ts';
+import { installRiskLens } from './riskLens.ts';
+import type { RiskLensInfo } from '../../shared/riskLens.ts';
 import { installGitDecorations, type GitDecorationsHooks } from './gitDecorations.ts';
 import { installDebugDecorations, type DebugDecorationsHooks } from './debugDecorations.ts';
 import { installAnalysisEditorMenu, type AnalysisEditorMenuHooks } from './analysisEditorMenu.ts';
@@ -323,6 +325,12 @@ export function createEditorGroup(
         analyzeInScene?(path: string): void;
         /** #398: the analyses of the editor's context menu ("Run Last", the "Code-XR: Analysis" submenu). */
         analysis?: Pick<AnalysisEditorMenuHooks, 'state' | 'run'>;
+        /** #641: the risk lens (#637) on line 1: the file's Code-XR risk, its click, and when to ask again. */
+        riskLens?: {
+            riskOf(path: string): Promise<RiskLensInfo | null>;
+            open(path: string, risk: RiskLensInfo): void;
+            onDidChange(listener: () => void): () => void;
+        };
         /** #514: "Ask agent" about a measured function, from its lens and the editor's context menu. */
         askAgent?: {
             functionAt(path: string, line: number): FunctionMetric | null;
@@ -464,6 +472,10 @@ export function createEditorGroup(
         showProblems: (path, name) => callbacks.showFunctionProblems?.(path, name),
         ...(callbacks.askAgent ? { askAgent: callbacks.askAgent.ask } : {}),
     });
+    // #641: the risk lens (#637), the same briefing the agents get from get_file_risk.
+    const riskHooks = callbacks.riskLens;
+    const riskLens = riskHooks ? installRiskLens(FILE_SCHEME, { riskOf: riskHooks.riskOf, open: riskHooks.open }) : null;
+    riskHooks?.onDidChange(() => riskLens?.refresh());
     // #175: change markers against HEAD and the cursor line's blame.
     const gitDecorations = callbacks.git ? installGitDecorations(callbacks.git) : null;
     // #180: breakpoints and the paused line.
@@ -1975,6 +1987,8 @@ export function createEditorGroup(
         },
         setFunctionMetrics(metricFiles: readonly FileFunctionMetrics[], thresholds: MetricThresholds, enabled: boolean, turn?: readonly FunctionDelta[]): void {
             metricLens.update(metricFiles, thresholds, enabled, turn);
+            // #641: one switch silences every Code-XR lens, as in the extension.
+            riskLens?.setEnabled(enabled);
             // #514: the "Ask agent" entry of the context menu follows the measured functions.
             analysisMenu?.refresh();
         },

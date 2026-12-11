@@ -138,6 +138,14 @@ describes the folder as drawn, after the relation and external filters:
 Before 1.2.1 every per-file metric was summed, so the numbers counted edges
 inside the folder and added SCC sizes. Selecting a folder opens it.
 
+### Architecture smells
+
+Project datasets also carry an `architectureSmells` report (cycles by Tarjan SCC, hub
+modules, Martin's instability and Stable Dependencies Principle violations), computed on
+the host by `src/core/dependencies/architectureSmells.ts`. The controller's **Smells**
+toggle draws it as an overlay with a ranked list beside the table. Rules, report shape and
+scene: `docs/dependency-graph/ARCHITECTURE_SMELLS.md` (repository root).
+
 ## XR Rendering
 
 `codexr-dependency-graph` is independent from Babia chart components. It owns

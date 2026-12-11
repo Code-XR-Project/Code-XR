@@ -11,6 +11,7 @@
     rowGap: 0.44,
     pagerY: 0.98,
     stepY: 0.5,
+    forecastY: 0.29,
     transportY: 0.02,
     speedY: -0.48,
     togglesY: -0.98,
@@ -105,9 +106,10 @@
   }
 
   function buildToggles(panel) {
-    var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through']];
+    // Forecast (#633): Code Forecast's weather over the city, when the server has a forecast.
+    var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']];
     refs.toggleButtons = defs.map(function (def, order) {
-      var button = panelButton(def[1], -2.28 + order * 1.14, PANEL.togglesY, 1.08, function () { setToggle(def[0], !state.toggles[def[0]]); });
+      var button = panelButton(def[1], -2.4 + order * 0.96, PANEL.togglesY, 0.92, function () { setToggle(def[0], !state.toggles[def[0]]); });
       button.key = def[0];
       panel.appendChild(button.el);
       return button;
@@ -159,10 +161,14 @@
   }
 
   function buildPanelContent() {
-    var panel = entity('a-entity', { position: '0 0 0.04' });
+    // Every label of the panel in one draw call (#473).
+    var panel = entity('a-entity', { position: '0 0 0.04', 'codexr-text-batch': '' });
     panel.appendChild(text('Agent sessions', PANEL.left + ' ' + PANEL.sectionY + ' 0.02', 2.6, '#a7f3d0', 'left', 30));
     refs.refreshButton = panelButton('Refresh', 1.55, PANEL.sectionY, 1.2, requestSources);
     refs.closeButton = panelButton('Close', 2.5, PANEL.sectionY, 0.62, closeSession, '#7f1d1d');
+    // The Director camera (#620): desktop only, also on the C key.
+    refs.directorButton = panelButton('Director (C)', 0.2, PANEL.sectionY, 1.3, toggleDirector);
+    panel.appendChild(refs.directorButton.el);
     panel.appendChild(refs.refreshButton.el);
     panel.appendChild(refs.closeButton.el);
     refs.sourceRows = [];
@@ -184,6 +190,8 @@
     }));
     refs.panelStep = text('', PANEL.left + ' ' + PANEL.stepY + ' 0.02', 5.7, '#f8fafc', 'left', 50);
     panel.appendChild(refs.panelStep);
+    refs.panelForecast = text('', PANEL.left + ' ' + PANEL.forecastY + ' 0.02', 5.7, '#cbd5e1', 'left', 68);
+    panel.appendChild(refs.panelForecast);
     buildTransport(panel);
     buildToggles(panel);
     buildAgentChips(panel);
@@ -257,9 +265,13 @@
     });
     paintButton(refs.realTime, playback.realTime ? BUTTON_ACTIVE : BUTTON_IDLE);
     paintButton(refs.follow, playback.followLive ? BUTTON_ACTIVE : BUTTON_IDLE);
+    var forecastReady = view?.forecastWeather?.forecast?.status === 'ready';
     refs.toggleButtons.forEach(function (button) {
-      paintButton(button, state.toggles[button.key] ? BUTTON_ACTIVE : BUTTON_IDLE);
+      // Without a forecast the switch has nothing to show: drawn disabled, it still remembers the choice.
+      var idle = button.key === 'forecast' && !forecastReady ? BUTTON_DISABLED : BUTTON_IDLE;
+      paintButton(button, state.toggles[button.key] && (button.key !== 'forecast' || forecastReady) ? BUTTON_ACTIVE : idle);
     });
+    paintButton(refs.directorButton, director.enabled ? BUTTON_ACTIVE : BUTTON_IDLE);
   }
 
   function renderPanel() {
@@ -274,8 +286,18 @@
     });
     var stepText = view ? stepLine(view.timeline, view.cityState ? view.cityState.stepIndex : -1) : 'No session open';
     setText(refs.panelStep, stepText);
+    renderForecastLine();
     setNodeVisible(refs.closeButton.el, !!state.entity?.sourceId || !!state.dataset);
     setStatus(state.status, state.statusError);
+    renderDirectorControls(true);
+  }
+
+  /** The forecast line under the step (#633): amber once the turn wrote into a storm file. */
+  function renderForecastLine() {
+    if (!refs.panelForecast) { return; }
+    var weather = view?.forecastWeather;
+    var line = weather ? forecastPanelLine(weather.forecast, weather.summary) : '';
+    setText(refs.panelForecast, compact(line, 68), weather?.summary?.written ? '#fcd34d' : '#cbd5e1');
   }
 
   function setToggle(key, enabled) {

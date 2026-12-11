@@ -10,6 +10,8 @@ import { getLearnMoreCommandRegistrations } from '../../features/learn-more/comm
 import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/commands/agentFlowCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
 import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agents/commands/reviewGuidelinesCommand';
+import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
+import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
@@ -58,6 +60,10 @@ export function registerAllCommands(
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #590: the REVIEW.md files that apply to the Git working tree changes.
         ...getReviewGuidelinesCommandRegistrations(),
+        // #637: the risk lens on line 1 of an analysed file, and its actions.
+        ...getRiskLensCommandRegistrations(),
+        // #646: the project briefing panel.
+        ...getBriefingCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

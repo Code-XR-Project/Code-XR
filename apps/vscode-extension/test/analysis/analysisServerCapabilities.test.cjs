@@ -42,6 +42,7 @@ test('resolveAnalysisServerCapabilities grants XR every optional analysis servic
         projectEvolution: true,
         agentFlow: true,
         drillDown: true,
+        forecast: true,
     });
 });
 
@@ -54,6 +55,7 @@ test('resolveAnalysisServerCapabilities grants LivePanel the dependency graph an
     assert.equal(capabilities.projectEvolution, false, 'project evolution is XR-only and throws for LivePanel');
     assert.equal(capabilities.agentFlow, false, 'agent flow is XR-only');
     assert.equal(capabilities.drillDown, false, 'drill-down is XR-only');
+    assert.equal(capabilities.forecast, false, 'code forecast is XR-only');
 });
 
 test('resolveAnalysisServerCapabilities grants VisualizeDOM no optional services so its shared launch stays clean', () => {
@@ -65,13 +67,14 @@ test('resolveAnalysisServerCapabilities grants VisualizeDOM no optional services
         projectEvolution: false,
         agentFlow: false,
         drillDown: false,
+        forecast: false,
     });
 });
 
 test('resolveAnalysisServerCapabilities defaults unknown or missing modes to no services, so a new analysis type still launches its server', () => {
     const { resolveAnalysisServerCapabilities } = loadCapabilitiesModule();
 
-    const expected = { dependencyGraph: false, historicalComparison: false, projectEvolution: false, agentFlow: false, drillDown: false };
+    const expected = { dependencyGraph: false, historicalComparison: false, projectEvolution: false, agentFlow: false, drillDown: false, forecast: false };
     assert.deepEqual(resolveAnalysisServerCapabilities('SomeFutureMode'), expected);
     assert.deepEqual(resolveAnalysisServerCapabilities(undefined), expected);
     assert.deepEqual(resolveAnalysisServerCapabilities(''), expected);

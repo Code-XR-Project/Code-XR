@@ -1,0 +1,290 @@
+{
+ "locale": "es",
+ "projectName": "Code-XR",
+ "head": "dca8a12",
+ "headline": {
+  "health": "act",
+  "title": "5 cosas necesitan atención hoy",
+  "summary": "Empieza por Ciclo de dependencias de 3 módulos: ciclo, módulos con riesgo. 3 más que vigilar.",
+  "trend": "Archivos huérfanos: de 0 a 10 en las últimas 6 ventanas (peor)",
+  "trendDirection": "worse"
+ },
+ "items": [
+  {
+   "id": "cycle:cycle:1",
+   "kind": "cycle",
+   "title": "Ciclo de dependencias de 3 módulos",
+   "score": 7,
+   "sources": [
+    "forecast",
+    "smells"
+   ],
+   "reasons": [
+    {
+     "source": "smells",
+     "key": "cycle",
+     "label": "ciclo",
+     "weight": 3,
+     "text": "3 módulos dependen unos de otros en bucle (gravedad media): apps/vscode-extension/src/core/agent-context/analysisQueries.ts -> apps/vscode-extension/src/core/agent-context/riskReports.ts -> apps/vscode-extension/src/core/agent-context/analysisFiles.ts -> apps/vscode-extension/src/core/agent-context/analysisQueries.ts"
+    },
+    {
+     "source": "forecast",
+     "key": "busy members",
+     "label": "módulos con riesgo",
+     "weight": 3,
+     "text": "3 de sus módulos están en tormenta o lluvia en el pronóstico: apps/vscode-extension/src/core/agent-context/analysisFiles.ts (lluvia), apps/vscode-extension/src/core/agent-context/analysisQueries.ts (lluvia), apps/vscode-extension/src/core/agent-context/riskReports.ts (tormenta)"
+    }
+   ],
+   "advice": "Sus módulos están cambiando de todas formas: es buena semana para romper el ciclo (saca el tipo compartido o invierte un import).",
+   "path": "apps/vscode-extension/src/core/agent-context/analysisQueries.ts",
+   "related": [
+    "apps/vscode-extension/src/core/agent-context/analysisQueries.ts",
+    "apps/vscode-extension/src/core/agent-context/riskReports.ts",
+    "apps/vscode-extension/src/core/agent-context/analysisFiles.ts"
+   ],
+   "xrMode": "dependency-graph",
+   "rank": 1,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/src/core/agent-context/riskReports.ts",
+   "kind": "file",
+   "title": "apps/vscode-extension/src/core/agent-context/riskReports.ts",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "smells"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "key": "storm",
+     "label": "tormenta",
+     "weight": 3,
+     "text": "Tormenta en el pronóstico: 28% de probabilidad de necesitar un arreglo en la próxima ventana (puesto 1 de 410)"
+    },
+    {
+     "source": "smells",
+     "key": "in a cycle",
+     "label": "en un ciclo",
+     "weight": 2,
+     "text": "Dentro de un ciclo de dependencias de 3 módulos (gravedad media)"
+    }
+   ],
+   "advice": "Atrae arreglos de bugs: revisa sus commits de arreglo recientes y asegúrate de que sus tests pasan antes de que nadie lo toque hoy.",
+   "path": "apps/vscode-extension/src/core/agent-context/riskReports.ts",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 2,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "kind": "file",
+   "title": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "key": "storm",
+     "label": "tormenta",
+     "weight": 3,
+     "text": "Tormenta en el pronóstico: 21% de probabilidad de necesitar un arreglo en la próxima ventana (puesto 10 de 410)"
+    },
+    {
+     "source": "history",
+     "key": "recent burst",
+     "label": "pico reciente",
+     "weight": 2,
+     "text": "Participó en 1 evento inusual del historial de Git (el más fuerte: pico de churn del 2026-12-08 #6, z=6.4)"
+    }
+   ],
+   "advice": "Atrae arreglos de bugs: revisa sus commits de arreglo recientes y asegúrate de que sus tests pasan antes de que nadie lo toque hoy.",
+   "path": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 3,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+   "kind": "file",
+   "title": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "key": "storm",
+     "label": "tormenta",
+     "weight": 3,
+     "text": "Tormenta en el pronóstico: 23% de probabilidad de necesitar un arreglo en la próxima ventana (puesto 8 de 410)"
+    },
+    {
+     "source": "history",
+     "key": "recent burst",
+     "label": "pico reciente",
+     "weight": 2,
+     "text": "Participó en 1 evento inusual del historial de Git (el más fuerte: pico de churn del 2026-12-08 #6, z=6.4)"
+    }
+   ],
+   "advice": "Atrae arreglos de bugs: revisa sus commits de arreglo recientes y asegúrate de que sus tests pasan antes de que nadie lo toque hoy.",
+   "path": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 4,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+   "kind": "file",
+   "title": "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+   "score": 6,
+   "sources": [
+    "forecast",
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "key": "storm",
+     "label": "tormenta",
+     "weight": 3,
+     "text": "Tormenta en el pronóstico: 27% de probabilidad de necesitar un arreglo en la próxima ventana (puesto 3 de 410)"
+    },
+    {
+     "source": "history",
+     "key": "recent burst",
+     "label": "pico reciente",
+     "weight": 2,
+     "text": "Participó en 1 evento inusual del historial de Git (el más fuerte: pico de churn del 2026-12-08 #6, z=6.4)"
+    }
+   ],
+   "advice": "Atrae arreglos de bugs: revisa sus commits de arreglo recientes y asegúrate de que sus tests pasan antes de que nadie lo toque hoy.",
+   "path": "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 5,
+   "level": "HIGH"
+  },
+  {
+   "id": "file:apps/vscode-extension/src/core/agent-context/analysisFiles.ts",
+   "kind": "file",
+   "title": "apps/vscode-extension/src/core/agent-context/analysisFiles.ts",
+   "score": 5,
+   "sources": [
+    "forecast",
+    "smells"
+   ],
+   "reasons": [
+    {
+     "source": "forecast",
+     "key": "rain",
+     "label": "lluvia",
+     "weight": 2,
+     "text": "Lluvia en el pronóstico: 37% de probabilidad de volver a cambiar pronto (puesto 34 de 410)"
+    },
+    {
+     "source": "smells",
+     "key": "in a cycle",
+     "label": "en un ciclo",
+     "weight": 2,
+     "text": "Dentro de un ciclo de dependencias de 3 módulos (gravedad media)"
+    }
+   ],
+   "advice": "No añadas imports dentro de su ciclo; busca la dependencia que se puede invertir.",
+   "path": "apps/vscode-extension/src/core/agent-context/analysisFiles.ts",
+   "related": [],
+   "xrMode": "forecast",
+   "rank": 6,
+   "level": "MEDIUM"
+  },
+  {
+   "id": "author:truck-factor",
+   "kind": "author",
+   "title": "Truck factor 1: Claude (C.)",
+   "score": 5,
+   "sources": [
+    "knowledge"
+   ],
+   "reasons": [
+    {
+     "source": "knowledge",
+     "key": "truck factor",
+     "label": "truck factor",
+     "weight": 5,
+     "text": "Truck factor 1: si Claude (C.) se fuera, el 53% de los archivos se quedaría sin dueño activo"
+    }
+   ],
+   "advice": "Reparte el conocimiento donde más importa: pon a una segunda persona en los archivos más activos que controla (apps/vscode-extension/test/packaging/packagedLayout.test.cjs, apps/vscode-extension/test/runners/run-agent-flow-harness.cjs, apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js).",
+   "path": "apps/vscode-extension/test/packaging/packagedLayout.test.cjs",
+   "related": [
+    "apps/vscode-extension/test/packaging/packagedLayout.test.cjs",
+    "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs",
+    "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js"
+   ],
+   "xrMode": "forecast",
+   "rank": 7,
+   "level": "MEDIUM"
+  },
+  {
+   "id": "event:5:churn-burst",
+   "kind": "event",
+   "title": "Pico de churn del 2026-12-08 #6",
+   "score": 4,
+   "sources": [
+    "history"
+   ],
+   "reasons": [
+    {
+     "source": "history",
+     "key": "strong",
+     "label": "fuerte",
+     "weight": 4,
+     "text": "Pico de churn: 3 archivos, z=6.4, en el commit «Agent Flow: the director films the construction site»"
+    }
+   ],
+   "advice": "Las regresiones suelen esconderse en los picos recientes: revisa el diff de ese commit y comprueba que sus archivos tienen tests.",
+   "path": "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+   "related": [
+    "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/constructionSite.js",
+    "apps/vscode-extension/templates/components/codexr/agent-flow/agentFlowRuntime/directorCamera.js",
+    "apps/vscode-extension/test/runners/run-agent-flow-harness.cjs"
+   ],
+   "xrMode": "evolution",
+   "rank": 8,
+   "level": "MEDIUM"
+  }
+ ],
+ "candidates": 15,
+ "analyses": [
+  {
+   "source": "forecast",
+   "available": true,
+   "text": "10 en tormenta y 89 con lluvia de 410 archivos, aprendido de 988 commits"
+  },
+  {
+   "source": "knowledge",
+   "available": true,
+   "text": "Truck factor 1; 0 archivos huérfanos, 759 con un solo dueño activo"
+  },
+  {
+   "source": "smells",
+   "available": true,
+   "text": "1 ciclo (3 módulos), 0 nodos centrales, 0 violaciones SDP"
+  },
+  {
+   "source": "history",
+   "available": true,
+   "text": "1 evento inusual en 6 instantáneas, 1 en las últimas 5"
+  }
+ ],
+ "missing": []
+}

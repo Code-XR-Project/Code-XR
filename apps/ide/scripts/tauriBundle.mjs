@@ -15,7 +15,7 @@
 //                 node_modules/ with the runtime packages run as files (typescript-language-server
 //                 and TypeScript; node-pty is not shipped, the core owns the ptys)
 //   node/         the pinned Node runtime (scripts/bundledNode.mjs) and its LICENSE
-//   dist/code_analysis, templates, examples, resources (filtered), test/vendor/scene-libraries,
+//   dist/code_analysis, dist/speech, templates, examples, resources (filtered), test/vendor/scene-libraries,
 //   LICENSE, THIRD_PARTY_NOTICES-extension.md
 //                 the Code-XR resources
 //
@@ -37,6 +37,8 @@ export const RELEASE_DIR = path.join(IDE_ROOT, 'release');
 /** The Code-XR resources, from apps/vscode-extension. */
 export const EXTENSION_RESOURCES = [
     { from: 'dist/code_analysis', to: 'dist/code_analysis' },
+    // #687: the local speech engine (Whisper on ONNX Runtime's WebAssembly build), loaded by the sidecar's core.
+    { from: 'dist/speech', to: 'dist/speech' },
     { from: 'templates', to: 'templates' },
     { from: 'examples', to: 'examples' },
     { from: 'resources', to: 'resources', filter: ['icon.png', 'icon.svg', 'avatars/**/*', 'languages_icons/color/**/*'] },

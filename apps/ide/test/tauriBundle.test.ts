@@ -39,6 +39,7 @@ describe('Installers: what they ship (R12 #490)', () => {
     it('ships the Code-XR resources the extension\'s core reads', () => {
         assert.deepEqual(bundle.EXTENSION_RESOURCES, [
             { from: 'dist/code_analysis', to: 'dist/code_analysis' },
+            { from: 'dist/speech', to: 'dist/speech' },
             { from: 'templates', to: 'templates' },
             { from: 'examples', to: 'examples' },
             { from: 'resources', to: 'resources', filter: ['icon.png', 'icon.svg', 'avatars/**/*', 'languages_icons/color/**/*'] },
@@ -46,6 +47,11 @@ describe('Installers: what they ship (R12 #490)', () => {
             { from: 'LICENSE', to: 'LICENSE' },
             { from: 'THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES-extension.md' },
         ]);
+    });
+
+    it('declares the microphone on macOS for local speech-to-text (#687)', () => {
+        const plist = fs.readFileSync(path.join(IDE_ROOT, 'src-tauri', 'Info.plist'), 'utf8');
+        assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/);
     });
 
     it('ships every out/ folder the build writes, and the app files', () => {

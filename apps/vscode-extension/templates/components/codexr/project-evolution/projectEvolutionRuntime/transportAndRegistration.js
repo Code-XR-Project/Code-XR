@@ -325,7 +325,17 @@
     play: play,
     pause: stop,
     seek: seek,
+    // The panel's own transport, for voice commands (#619): the same calls its buttons make.
+    togglePlay: togglePlay,
+    nextFrame: nextFrame,
+    previousFrame: previousFrame,
+    setSpeed: setSpeed,
     __testing: {
+      // Health strip (#654).
+      healthHudModel: healthHudModel,
+      healthOfDataset: healthOfDataset,
+      frameTimeMs: frameTimeMs,
+      getHealth: function () { return state.health || null; },
       isHierarchicalBoatsChart: isHierarchicalBoatsChart,
       frameUrlWithCache: frameUrlWithCache,
       bridgeUrl: bridgeUrl,
@@ -363,6 +373,15 @@
         appliedResultRevision: state.appliedResultRevision
       };
     },
+    // Anomaly markers (#622): detected on the host, shipped in result.anomalies.
+    nextAnomaly: nextAnomaly,
+    previousAnomaly: previousAnomaly,
+    jumpToAnomalyFrame: jumpToAnomalyFrame,
+    getAnomalyState: getAnomalyState,
+    // Fly to (#635): voice "focus on" and the anomaly list.
+    flyToFiles: flyToEvolutionFiles,
+    focusAnomaly: focusAnomaly,
+    listFiles: evolutionFileNames,
     destroy: function () {
       stop();
       releaseEvolutionVisualization();

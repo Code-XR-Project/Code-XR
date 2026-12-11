@@ -1,0 +1,15 @@
+{
+  "output": "forecastRuntime.js",
+  "parts": [
+    "configAndState.js",
+    "cityLayout.js",
+    "cityScene.js",
+    "weather.js",
+    "sceneOverlays.js",
+    "controllerPanel.js",
+    "healthCard.js",
+    "knowledgeLayer.js",
+    "briefingTour.js",
+    "modeLifecycle.js"
+  ]
+}

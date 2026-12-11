@@ -63,7 +63,7 @@ export interface RuntimeProbe {
 }
 
 /** What the extension's core and the sidecar read from the install root (the installers' resource folder, tauriBundle.mjs). */
-export const INSTALLED_ENTRIES = ['dist/code_analysis', 'templates', 'examples', 'resources/icon.png', 'test/vendor/scene-libraries'];
+export const INSTALLED_ENTRIES = ['dist/code_analysis', 'dist/speech/whisperEngine.js', 'templates', 'examples', 'resources/icon.png', 'test/vendor/scene-libraries'];
 
 export function probeRuntime(): RuntimeProbe {
     // appIcon.ts's installRoot(), from the same inputs (it imports the desktop seam, which the tests cannot).

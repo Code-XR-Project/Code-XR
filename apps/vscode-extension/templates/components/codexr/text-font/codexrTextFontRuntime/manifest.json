@@ -1,0 +1,7 @@
+{
+  "output": "codexrTextFontRuntime.js",
+  "parts": [
+    "fontAtlas.js",
+    "textFont.js"
+  ]
+}

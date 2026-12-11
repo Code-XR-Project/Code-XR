@@ -11,8 +11,9 @@ import { ProjectEvolutionService } from '../../history/projectEvolutionService';
 import { hasEvolutionMovie } from '../../history/projectEvolutionArtifacts';
 import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
 import { DependencyGraphService } from '../../dependencies/dependencyGraphService';
-import { AGENT_FLOW_NOT_ATTACHED, agentFlowAvailability, releaseAgentFlow, wireAgentFlow, type AgentFlowWiringInput } from './agentFlowHostWiring';
+import { AGENT_FLOW_NOT_ATTACHED, agentFlowAvailability, linkAgentFlowForecast, releaseAgentFlow, wireAgentFlow, type AgentFlowWiringInput } from './agentFlowHostWiring';
 import { DRILL_DOWN_NOT_ATTACHED, drillDownAvailability, releaseDrillDown, wireDrillDown } from './drillDownHostWiring';
+import { FORECAST_NOT_ATTACHED, type ForecastSlot, type ForecastWiringInput, forecastAvailability, releaseForecast, wireForecast } from './forecastHostWiring';
 import { AnalysisSourceChangeBatch, AnalysisViewState, AnalysisViewMode, analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { SessionWatcherManager } from '../../analysis/watchers/sessionWatcherManager';
 import { UnifiedSessionRegistry } from '../../analysis/session/sessionRegistry';
@@ -62,6 +63,7 @@ export class AnalysisFeatureHost {
     public gitAnalysisSourceCatalog: GitAnalysisSourceCatalog | null = null;
     public agentFlow = AGENT_FLOW_NOT_ATTACHED;
     public drillDown = DRILL_DOWN_NOT_ATTACHED;
+    public forecast = FORECAST_NOT_ATTACHED;
 
     private analysisUpdateSubscription: (() => void) | null = null;
     private historicalRefreshTimer: NodeJS.Timeout | null = null;
@@ -160,6 +162,10 @@ export class AnalysisFeatureHost {
                 },
             });
 
+            this.forecast = this.wireForecastFeature(capabilities.forecast, session, this.config.analysisSessionId, this.config.staticRoot);
+            // Storms over the agent's city (#633): Agent Flow joins this forecast, no second model.
+            linkAgentFlowForecast(this.agentFlow, this.forecast, this.refreshCoordinatorDisposables);
+
             // Shared by every session-bound mode: publish analysis view-state
             // changes over the collaboration channel (no-op without a room).
             this.refreshCoordinatorDisposables.push(
@@ -209,6 +215,15 @@ export class AnalysisFeatureHost {
             publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
             activate: () => { void this.activateAnalysisViewMode('agent-flow', 'agent-flow'); },
         };
+    }
+
+    /** Code forecast's slot on this server (forecastHostWiring.ts); a file analysis gets the reason instead. */
+    private wireForecastFeature(enabled: boolean, target: ForecastWiringInput['target'], sessionId: string, staticRoot: string): ForecastSlot {
+        return wireForecast({
+            enabled, target, sessionId, staticRoot,
+            disposables: this.refreshCoordinatorDisposables,
+            publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
+        });
     }
 
     /**
@@ -311,6 +326,7 @@ export class AnalysisFeatureHost {
             },
             agentFlow: agentFlowAvailability(this.agentFlow),
             drillDown: drillDownAvailability(this.drillDown),
+            forecast: forecastAvailability(this.forecast),
         };
     }
 
@@ -554,5 +570,6 @@ export class AnalysisFeatureHost {
         this.dependencyGraphService = null;
         this.agentFlow = releaseAgentFlow(this.agentFlow);
         this.drillDown = releaseDrillDown(this.drillDown);
+        this.forecast = releaseForecast(this.forecast);
     }
 }

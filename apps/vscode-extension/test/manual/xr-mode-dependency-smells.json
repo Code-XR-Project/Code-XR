@@ -1,0 +1,835 @@
+{
+ "schemaVersion": 2,
+ "revision": 1,
+ "sourceRevision": 1,
+ "targetType": "directory",
+ "targetRelativePath": "",
+ "nodes": [
+  {
+   "id": "file:app.ts",
+   "kind": "file",
+   "label": "app.ts",
+   "relativePath": "app.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 58,
+    "degree": 3,
+    "fanIn": 0,
+    "fanOut": 3,
+    "relationCount": 3,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:core/model.ts",
+   "kind": "file",
+   "label": "model.ts",
+   "relativePath": "core/model.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 79,
+    "degree": 6,
+    "fanIn": 4,
+    "fanOut": 2,
+    "relationCount": 6,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:core/store.ts",
+   "kind": "file",
+   "label": "store.ts",
+   "relativePath": "core/store.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 79,
+    "degree": 4,
+    "fanIn": 2,
+    "fanOut": 3,
+    "relationCount": 5,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:core/events.ts",
+   "kind": "file",
+   "label": "events.ts",
+   "relativePath": "core/events.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 82,
+    "degree": 2,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:ui/panel.ts",
+   "kind": "file",
+   "label": "panel.ts",
+   "relativePath": "ui/panel.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 73,
+    "degree": 5,
+    "fanIn": 3,
+    "fanOut": 3,
+    "relationCount": 6,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:ui/list.ts",
+   "kind": "file",
+   "label": "list.ts",
+   "relativePath": "ui/list.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 70,
+    "degree": 4,
+    "fanIn": 1,
+    "fanOut": 4,
+    "relationCount": 5,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:ui/theme.ts",
+   "kind": "file",
+   "label": "theme.ts",
+   "relativePath": "ui/theme.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 73,
+    "degree": 3,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:api/client.ts",
+   "kind": "file",
+   "label": "client.ts",
+   "relativePath": "api/client.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 79,
+    "degree": 5,
+    "fanIn": 2,
+    "fanOut": 3,
+    "relationCount": 5,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:api/routes.ts",
+   "kind": "file",
+   "label": "routes.ts",
+   "relativePath": "api/routes.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 79,
+    "degree": 3,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:util/log.ts",
+   "kind": "file",
+   "label": "log.ts",
+   "relativePath": "util/log.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 73,
+    "degree": 12,
+    "fanIn": 12,
+    "fanOut": 0,
+    "relationCount": 12,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:util/format.ts",
+   "kind": "file",
+   "label": "format.ts",
+   "relativePath": "util/format.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 82,
+    "degree": 6,
+    "fanIn": 1,
+    "fanOut": 5,
+    "relationCount": 6,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:util/paths.ts",
+   "kind": "file",
+   "label": "paths.ts",
+   "relativePath": "util/paths.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 79,
+    "degree": 3,
+    "fanIn": 2,
+    "fanOut": 1,
+    "relationCount": 3,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:util/i18n.ts",
+   "kind": "file",
+   "label": "i18n.ts",
+   "relativePath": "util/i18n.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 76,
+    "degree": 2,
+    "fanIn": 2,
+    "fanOut": 0,
+    "relationCount": 2,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:util/dates.ts",
+   "kind": "file",
+   "label": "dates.ts",
+   "relativePath": "util/dates.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 79,
+    "degree": 2,
+    "fanIn": 1,
+    "fanOut": 1,
+    "relationCount": 2,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:feature/report.ts",
+   "kind": "file",
+   "label": "report.ts",
+   "relativePath": "feature/report.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 91,
+    "degree": 3,
+    "fanIn": 1,
+    "fanOut": 2,
+    "relationCount": 3,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "file:feature/export.ts",
+   "kind": "file",
+   "label": "export.ts",
+   "relativePath": "feature/export.ts",
+   "language": "TypeScript",
+   "external": false,
+   "metrics": {
+    "totalLines": 91,
+    "degree": 2,
+    "fanIn": 0,
+    "fanOut": 2,
+    "relationCount": 2,
+    "cycleSize": 0
+   }
+  },
+  {
+   "id": "external:react",
+   "kind": "external",
+   "label": "react",
+   "language": "JavaScript",
+   "external": true,
+   "metrics": {
+    "degree": 1,
+    "fanIn": 1,
+    "fanOut": 0,
+    "relationCount": 1,
+    "cycleSize": 0
+   }
+  }
+ ],
+ "edges": [
+  {
+   "id": "edge:0",
+   "source": "file:app.ts",
+   "target": "file:ui/panel.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:1",
+   "source": "file:app.ts",
+   "target": "file:api/client.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:2",
+   "source": "file:app.ts",
+   "target": "file:util/log.ts",
+   "kind": "call",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:3",
+   "source": "file:core/store.ts",
+   "target": "file:core/events.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:4",
+   "source": "file:core/events.ts",
+   "target": "file:core/store.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:5",
+   "source": "file:core/store.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:6",
+   "source": "file:core/store.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:7",
+   "source": "file:core/events.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:8",
+   "source": "file:ui/panel.ts",
+   "target": "file:ui/list.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:9",
+   "source": "file:ui/list.ts",
+   "target": "file:ui/panel.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:10",
+   "source": "file:ui/list.ts",
+   "target": "file:ui/theme.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:11",
+   "source": "file:ui/theme.ts",
+   "target": "file:api/client.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:12",
+   "source": "file:api/client.ts",
+   "target": "file:ui/panel.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:13",
+   "source": "file:ui/panel.ts",
+   "target": "file:core/store.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:14",
+   "source": "file:ui/list.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:15",
+   "source": "file:ui/panel.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:16",
+   "source": "file:ui/list.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:17",
+   "source": "file:api/client.ts",
+   "target": "file:api/routes.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:18",
+   "source": "file:api/routes.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:19",
+   "source": "file:api/client.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:20",
+   "source": "file:api/routes.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:21",
+   "source": "file:core/model.ts",
+   "target": "file:util/format.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:22",
+   "source": "file:util/format.ts",
+   "target": "file:util/paths.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:23",
+   "source": "file:util/format.ts",
+   "target": "file:feature/report.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:24",
+   "source": "file:util/format.ts",
+   "target": "file:util/i18n.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:25",
+   "source": "file:util/format.ts",
+   "target": "file:util/dates.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:26",
+   "source": "file:util/format.ts",
+   "target": "external:react",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:27",
+   "source": "file:feature/report.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:28",
+   "source": "file:feature/export.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:29",
+   "source": "file:feature/export.ts",
+   "target": "file:core/model.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:30",
+   "source": "file:feature/report.ts",
+   "target": "file:util/paths.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  },
+  {
+   "id": "edge:31",
+   "source": "file:util/paths.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 4
+  },
+  {
+   "id": "edge:32",
+   "source": "file:ui/theme.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 1
+  },
+  {
+   "id": "edge:33",
+   "source": "file:core/model.ts",
+   "target": "file:util/log.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 2
+  },
+  {
+   "id": "edge:34",
+   "source": "file:util/dates.ts",
+   "target": "file:util/i18n.ts",
+   "kind": "import",
+   "confidence": "exact",
+   "occurrences": 3
+  }
+ ],
+ "warnings": [],
+ "capabilities": {},
+ "generatedAt": "2026-12-10T00:00:00.000Z",
+ "architectureSmells": {
+  "version": 1,
+  "relationKinds": [
+   "import",
+   "include",
+   "require",
+   "inheritance",
+   "implementation"
+  ],
+  "thresholds": {
+   "hubFanIn": 5,
+   "sdpMinimumGap": 0.25
+  },
+  "summary": {
+   "modules": 16,
+   "dependencies": 33,
+   "cycles": 2,
+   "modulesInCycles": 6,
+   "hubs": 1,
+   "sdpViolations": 1,
+   "totalSmells": 4
+  },
+  "smells": [
+   {
+    "id": "cycle:1",
+    "kind": "cycle",
+    "severity": "high",
+    "score": 45,
+    "title": "Cycle of 4 modules",
+    "explanation": "4 modules depend on each other in a loop (panel.ts → list.ts → panel.ts); none can change, test or be reused alone.",
+    "nodeIds": [
+     "file:api/client.ts",
+     "file:ui/list.ts",
+     "file:ui/panel.ts",
+     "file:ui/theme.ts"
+    ],
+    "edges": [
+     {
+      "source": "file:api/client.ts",
+      "target": "file:ui/panel.ts"
+     },
+     {
+      "source": "file:ui/list.ts",
+      "target": "file:ui/panel.ts"
+     },
+     {
+      "source": "file:ui/list.ts",
+      "target": "file:ui/theme.ts"
+     },
+     {
+      "source": "file:ui/panel.ts",
+      "target": "file:ui/list.ts"
+     },
+     {
+      "source": "file:ui/theme.ts",
+      "target": "file:api/client.ts"
+     }
+    ],
+    "loop": [
+     "file:ui/panel.ts",
+     "file:ui/list.ts",
+     "file:ui/panel.ts"
+    ],
+    "metrics": {
+     "size": 4,
+     "edges": 5,
+     "loopLength": 2
+    }
+   },
+   {
+    "id": "cycle:2",
+    "kind": "cycle",
+    "severity": "medium",
+    "score": 22,
+    "title": "Cycle of 2 modules",
+    "explanation": "2 modules depend on each other in a loop (store.ts → events.ts → store.ts); none can change, test or be reused alone.",
+    "nodeIds": [
+     "file:core/events.ts",
+     "file:core/store.ts"
+    ],
+    "edges": [
+     {
+      "source": "file:core/events.ts",
+      "target": "file:core/store.ts"
+     },
+     {
+      "source": "file:core/store.ts",
+      "target": "file:core/events.ts"
+     }
+    ],
+    "loop": [
+     "file:core/store.ts",
+     "file:core/events.ts",
+     "file:core/store.ts"
+    ],
+    "metrics": {
+     "size": 2,
+     "edges": 2,
+     "loopLength": 2
+    }
+   },
+   {
+    "id": "hub:file:util/log.ts",
+    "kind": "hub",
+    "severity": "medium",
+    "score": 11,
+    "title": "Hub: log.ts",
+    "explanation": "11 modules depend on log.ts (I=0.00): load-bearing, so a change to it reaches all of them.",
+    "nodeIds": [
+     "file:util/log.ts"
+    ],
+    "edges": [
+     {
+      "source": "file:api/client.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:api/routes.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:core/events.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:core/model.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:core/store.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:feature/export.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:feature/report.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:ui/list.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:ui/panel.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:ui/theme.ts",
+      "target": "file:util/log.ts"
+     },
+     {
+      "source": "file:util/paths.ts",
+      "target": "file:util/log.ts"
+     }
+    ],
+    "metrics": {
+     "fanIn": 11,
+     "fanOut": 0,
+     "instability": 0,
+     "threshold": 5
+    }
+   },
+   {
+    "id": "sdp:file:core/model.ts|file:util/format.ts",
+    "kind": "sdp-violation",
+    "severity": "medium",
+    "score": 0.467,
+    "title": "Unstable dependency: model.ts → format.ts",
+    "explanation": "model.ts (I=0.33) depends on the less stable format.ts (I=0.80): stable code should not lean on volatile code.",
+    "nodeIds": [
+     "file:core/model.ts",
+     "file:util/format.ts"
+    ],
+    "edges": [
+     {
+      "source": "file:core/model.ts",
+      "target": "file:util/format.ts"
+     }
+    ],
+    "metrics": {
+     "sourceInstability": 0.333,
+     "targetInstability": 0.8,
+     "gap": 0.467
+    }
+   }
+  ],
+  "stability": {
+   "file:api/client.ts": {
+    "ca": 2,
+    "ce": 3,
+    "instability": 0.6
+   },
+   "file:api/routes.ts": {
+    "ca": 1,
+    "ce": 2,
+    "instability": 0.667
+   },
+   "file:app.ts": {
+    "ca": 0,
+    "ce": 2,
+    "instability": 1
+   },
+   "file:core/events.ts": {
+    "ca": 1,
+    "ce": 2,
+    "instability": 0.667
+   },
+   "file:core/model.ts": {
+    "ca": 4,
+    "ce": 2,
+    "instability": 0.333
+   },
+   "file:core/store.ts": {
+    "ca": 2,
+    "ce": 3,
+    "instability": 0.6
+   },
+   "file:feature/export.ts": {
+    "ca": 0,
+    "ce": 2,
+    "instability": 1
+   },
+   "file:feature/report.ts": {
+    "ca": 1,
+    "ce": 2,
+    "instability": 0.667
+   },
+   "file:ui/list.ts": {
+    "ca": 1,
+    "ce": 4,
+    "instability": 0.8
+   },
+   "file:ui/panel.ts": {
+    "ca": 3,
+    "ce": 3,
+    "instability": 0.5
+   },
+   "file:ui/theme.ts": {
+    "ca": 1,
+    "ce": 2,
+    "instability": 0.667
+   },
+   "file:util/dates.ts": {
+    "ca": 1,
+    "ce": 1,
+    "instability": 0.5
+   },
+   "file:util/format.ts": {
+    "ca": 1,
+    "ce": 4,
+    "instability": 0.8
+   },
+   "file:util/i18n.ts": {
+    "ca": 2,
+    "ce": 0,
+    "instability": 0
+   },
+   "file:util/log.ts": {
+    "ca": 11,
+    "ce": 0,
+    "instability": 0
+   },
+   "file:util/paths.ts": {
+    "ca": 2,
+    "ce": 1,
+    "instability": 0.333
+   }
+  }
+ }
+}

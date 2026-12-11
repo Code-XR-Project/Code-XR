@@ -24,6 +24,13 @@
     balanced: 80,
     dense: 40
   };
+  // Architecture smells overlay (#624): instance caps per effective profile,
+  // and whether the cycle pulses move (a static render quality freezes them).
+  const SMELL_OVERLAY_LIMITS = {
+    sparse: { cycleEdges: 400, sdpEdges: 60, rings: 60 },
+    balanced: { cycleEdges: 240, sdpEdges: 40, rings: 40 },
+    dense: { cycleEdges: 120, sdpEdges: 24, rings: 24 }
+  };
   const subscribers = new Set();
   let override = 'auto';
   let snapshot = createSnapshot({}, 'full', override);
@@ -104,6 +111,11 @@
     });
   }
 
+  function smellOverlayLimits(profile, renderQuality) {
+    const limits = SMELL_OVERLAY_LIMITS[profile] || SMELL_OVERLAY_LIMITS.balanced;
+    return Object.assign({}, limits, { animate: renderQuality !== 'static' });
+  }
+
   function publish(next) {
     snapshot = next;
     subscribers.forEach(function (subscriber) {
@@ -140,6 +152,7 @@
     getSnapshot: getSnapshot,
     subscribe: subscribe,
     opacityFor: opacityFor,
+    smellOverlayLimits: smellOverlayLimits,
     __testing: {
       calculateDensity: calculateDensity,
       effectiveProfile: effectiveProfile,

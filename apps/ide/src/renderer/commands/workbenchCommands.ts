@@ -75,6 +75,8 @@ export interface WorkbenchCommandTargets {
     copyActivePath(kind: 'absolute' | 'relative'): void;
     revealActiveFile(): void;
     revealActiveFileInScene(): void;
+    /** #646: opens the Project Briefing tab of the window's analysis. */
+    showProjectBriefing(): void;
     analyzeActiveFileInScene(): void;
     hasEditors(): boolean;
     /** #168: opens the active file in the other editor group, creating it on first use. */
@@ -204,6 +206,7 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'codexr.revealInScene', category: t('category.codeXr'), title: t('command.codexr.revealInScene'), enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.revealActiveFileInScene },
         { id: 'codexr.analyzeInScene', category: t('category.codeXr'), title: t('command.codexr.analyzeInScene'), enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.analyzeActiveFileInScene },
         { id: 'codexr.closeScene', category: t('category.codeXr'), title: t('command.codexr.closeScene'), enabled: targets.hasScene, run: targets.closeScene },
+        { id: 'codexr.projectBriefing', category: t('category.codeXr'), title: t('command.codexr.projectBriefing'), run: targets.showProjectBriefing },
         // CI14 (#406): VS Code's keys for the views and tabs, and keybindings.json as text.
         { id: 'view.showScm', category: t('category.view'), title: t('command.view.showScm'), run: () => targets.showView('scm') },
         ...EDITOR_INDEX_COMMANDS.map((id, index): CommandDefinition => ({

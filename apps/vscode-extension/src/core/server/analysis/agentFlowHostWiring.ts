@@ -8,7 +8,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { AgentFlowService, registerAgentFlowController, type AgentFlowFunctionProvider } from '../../agent-flow/agentFlowService';
+import { AgentFlowService, registerAgentFlowController, type AgentFlowForecastSource, type AgentFlowFunctionProvider } from '../../agent-flow/agentFlowService';
+import type { ForecastService } from '../../forecast/forecastService';
 import type { AgentFlowEntity, AgentFlowFileFunctions } from '../../agent-flow/agentFlowModels';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
@@ -117,4 +118,33 @@ export function agentFlowAvailability(slot: AgentFlowSlot): { enabled: boolean; 
 export function releaseAgentFlow(slot: AgentFlowSlot): AgentFlowSlot {
     slot.service?.dispose();
     return AGENT_FLOW_NOT_ATTACHED;
+}
+
+/**
+ * Code Forecast as Agent Flow reads it (#633): the service's entity and
+ * last dataset; `ensure` starts the first computation in the background
+ * (never a forced recompute: that stays the forecast bridge's local-only
+ * request), once, and an error is not retried behind the person's back.
+ */
+export function agentFlowForecastSource(service: ForecastService): AgentFlowForecastSource {
+    return {
+        state: () => {
+            const entity = service.getEntity();
+            return { status: entity.status, message: entity.message, dataset: service.getDataset() };
+        },
+        ensure: () => {
+            if (service.getEntity().status === 'idle' && !service.isBusy()) {
+                void service.run().catch(() => undefined);
+            }
+        },
+        onChange: (listener) => service.onEntity(() => listener()),
+    };
+}
+
+/** Joins the server's forecast to its Agent Flow datasets; a no-op when either is missing. */
+export function linkAgentFlowForecast(agentFlow: AgentFlowSlot, forecast: { readonly service: ForecastService | null }, disposables: Array<() => void>): void {
+    const flow = agentFlow.service;
+    if (!flow || !forecast.service) { return; }
+    flow.setForecastSource(agentFlowForecastSource(forecast.service));
+    disposables.push(() => flow.setForecastSource(null));
 }

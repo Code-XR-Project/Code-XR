@@ -138,6 +138,92 @@ newest N, with no hidden cap (until 1.2.1 N was silently clamped to 1000). The
 prompt says how many commits the checked-out branch has and that other
 branches, stashes and notes are not exported.
 
+## Anomaly markers (#622)
+
+The movie marks the frames where something unusual happened, so you can jump
+to the moments that shaped the project instead of scrubbing every frame.
+
+**Where it runs.** `src/core/history/evolutionAnomalies.ts` (shared core,
+vscode-free, so the IDE gets it too) runs once on the host, inside
+`writeEvolutionRevision`, over the payloads it has just written. The result
+ships as `result.anomalies` in the shared entity and in `manifest.json`, so an
+exported movie keeps them. The browser runtime only draws them
+(`projectEvolutionRuntime/anomalyMarkers.js`); there is no second
+implementation. Movies written before #622 have no `anomalies` and show none.
+
+**What is measured.** Every signal belongs to the transition INTO a frame
+(frame i against frame i - 1), so the first frame never carries one:
+
+| Kind | Signal per transition | Floor |
+|---|---|---|
+| `churn-burst` | lines added + lines removed over every file | 50 lines |
+| `complexity-spike` | rise of the total complexity (mean CC x functions, summed over files) | +10 |
+| `file-growth` | the biggest single-file growth (a file that ends at least 1.5x its size) | 80 lines |
+| `file-count-jump` | files added (moves excluded) | 3 files |
+| `mass-delete` | files deleted (moves excluded) | 3 files |
+| `mass-rename` | files moved or renamed: a deleted and an added file with the same name and about the same size (within 20 %, or 5 lines) | 3 files |
+
+A transition is an anomaly for a kind when its robust z-score reaches 3.5
+(Iglewicz and Hoaglin): `z = (x - median) / (1.4826 * MAD)` over that kind's
+series for the whole movie. The median and the median absolute deviation are
+not dragged by the spikes they look for, unlike a mean and a standard
+deviation. When more than half of the transitions are equal (MAD = 0, common
+for "files deleted"), the mean absolute deviation stands in (x 1.2533); a
+series with no spread at all yields nothing. The value must also clear the
+floor above and be at least twice the movie's median transition, so "+6
+lines" never counts in a movie where nothing else changes. Fewer than 4
+transitions (5 frames) give no anomalies. At most 24 are kept, strongest
+first.
+
+Each anomaly is `{ frameIndex, commit, kind, severity, level, files[],
+explanation }`: `severity` is the z-score (one decimal, capped at 99),
+`level` is `notable` (< 5), `strong` (< 8) or `extreme`, `files` are the
+responsible files (at most 8, each carrying at least 2 % of the change), and
+`explanation` is one English line such as
+`+32,085 / -18,034 LOC across 294 files, 46.2x the usual frame`.
+
+**In the scene.**
+
+- Both timeline bars (the panel's and the Field Mapping companion's) carry a
+  diamond above every anomaly frame, coloured by its strongest kind: churn
+  orange, complexity red, file growth yellow, files added green, mass delete
+  purple, mass rename blue. The current frame's diamond is larger.
+- `< Anomaly` / `Anomaly >` buttons (panel and companion) stop playback and
+  jump to the previous/next anomaly frame; at the ends the status line says
+  *No earlier anomaly.* / *No later anomaly.*
+- The panel lists the five strongest anomaly frames (one row per frame, its
+  strongest anomaly, `(+N more)` when the frame tripped several signals). A
+  click jumps there. The current frame's row is tinted.
+- The playback overlay and the companion show the current frame's strongest
+  anomaly in its colour.
+- On an anomaly frame the responsible buildings get an outline, an emissive
+  tint and a marker floating above them. They are raw THREE children of each
+  building's own mesh, not DOM entities: they follow the chart wherever it is
+  moved, add nothing to the evolution root, are ignored by the pointer's
+  raycaster, and are removed as soon as the frame changes, the chart is
+  re-mapped (then redrawn) or the movie is released. Deleted files have no
+  building, so a mass delete lists its files but lights nothing.
+
+Runtime API: `CodeXRProjectEvolutionRuntime.nextAnomaly()`,
+`previousAnomaly()`, `jumpToAnomalyFrame(index)`, `getAnomalyState()`.
+
+**Limits.** Frames are sampled commits, so one transition can span many
+commits: an anomaly says *between these two frames*, not *in this commit*.
+Dependency cycles are not detected (frames carry no dependency data).
+Rename detection is by file name and size, so a moved file that was also
+heavily edited counts as a delete plus an add.
+
+**Showcase on a real history.**
+`node test/manual/buildEvolutionAnomalyShowcase.cjs --repo <git dir>` builds
+a real movie (real Python analyzer, real `writeEvolutionRevision`) from 30
+first-parent commits of a repository, following `apps/vscode-extension/src`
+and, before the monorepo move, `src`; then
+`node test/manual/run-evolution-anomaly-showcase.cjs` plays it in the full
+controller stack and captures screenshots. On Code-XR's own history
+(1,245 commits, 30 frames) it finds 24 anomalies, among them the feature-first
+`src/` move (F16, *248 files moved or renamed*) and the 2025-07 rewrite
+(F7, *+211 new files*, *+32,085 / -18,034 LOC*).
+
 ## Initial Limits
 
 - Version units are local Git commits of the checked-out branch's first-parent

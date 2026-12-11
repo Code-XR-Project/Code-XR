@@ -76,7 +76,7 @@
   function accordionLayout(count, height, base, skyline, activeRanks) {
     var n = Math.max(0, Math.floor(count));
     var h = Math.max(0, Number(height) || 0);
-    if (n < 1) { return { lift: 0, gap: 0, pitch: 0, top: base + h, offsets: [] }; }
+    if (n < 1) { return { lift: 0, gap: 0, spread: 0, pitch: 0, top: base + h, offsets: [] }; }
     var floorH = h / n;
     var wanted = Math.max(ACCORDION.minGap, floorH * ACCORDION.gapRatio);
     var gaps = [];

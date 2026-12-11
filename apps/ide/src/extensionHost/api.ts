@@ -1072,7 +1072,11 @@ export function createVscodeApi(record: ExtensionRecord, host: ExtensionHost): u
         notebooks: missingNamespace('notebooks', report),
         comments: missingNamespace('comments', report),
         chat: missingNamespace('chat', report),
-        lm: missingNamespace('lm', report, { tools: [], onDidChangeChatModels: new EventEmitter<unknown>().event, selectChatModels: () => Promise.resolve([]) }),
+        // registerMcpServerDefinitionProvider is declared absent on purpose: the IDE
+        // serves Code-XR's agent context to its own agents (#643), so an extension
+        // that feature-detects the MCP provider API sees an older VS Code, falls back
+        // quietly and is not reported as using a missing API.
+        lm: missingNamespace('lm', report, { tools: [], onDidChangeChatModels: new EventEmitter<unknown>().event, selectChatModels: () => Promise.resolve([]), registerMcpServerDefinitionProvider: undefined }),
     };
     delete vscode['CancellationTokenNone'];
     return new Proxy(Object.freeze(vscode), {
