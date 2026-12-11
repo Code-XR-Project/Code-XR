@@ -29,14 +29,27 @@ export interface RiskLensInfo {
     readonly markdown: string;
 }
 
-/** The options `revealInScene` accepts from the renderer: only the forecast mode (#637). */
+/**
+ * The analysis a reveal opens first: the Code Forecast (#637, the risk lens),
+ * the dependency graph or the project evolution (#646, the briefing's cycle
+ * items and history events).
+ */
+export const REVEAL_SCENE_MODES = ['forecast', 'dependency-graph', 'evolution'] as const;
+export type RevealSceneMode = (typeof REVEAL_SCENE_MODES)[number];
+
+/** The options `revealInScene` accepts from the renderer. */
 export interface RevealInSceneRequestOptions {
-    readonly mode?: 'forecast';
+    readonly mode?: RevealSceneMode;
+}
+
+export function isRevealSceneMode(value: unknown): value is RevealSceneMode {
+    return typeof value === 'string' && (REVEAL_SCENE_MODES as readonly string[]).includes(value);
 }
 
 /** Validates the options of a reveal that came over IPC (anything else is dropped). */
 export function toRevealOptions(value: unknown): RevealInSceneRequestOptions {
-    return value && typeof value === 'object' && (value as { mode?: unknown }).mode === 'forecast' ? { mode: 'forecast' } : {};
+    const mode = value && typeof value === 'object' ? (value as { mode?: unknown }).mode : undefined;
+    return isRevealSceneMode(mode) ? { mode } : {};
 }
 
 /** Validates a risk lens answer read back in the renderer (a defensive copy of the fields it uses). */

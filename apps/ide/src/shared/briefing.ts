@@ -8,6 +8,8 @@
  * only frames the page and runs the commands main answers with.
  */
 
+import type { RevealSceneMode } from './riskLens.ts';
+
 /** The tab's id (a scheme id, so it never collides with a workspace file). */
 export const BRIEFING_TAB_ID = 'briefing:project';
 
@@ -30,7 +32,8 @@ export type ProjectBriefingResult =
 /** What the IDE does for one action of the page. */
 export type BriefingCommand =
     | { readonly kind: 'open'; readonly path: string }
-    | { readonly kind: 'xr'; readonly path: string; readonly forecast: boolean }
+    /** #646: `mode` is the analysis the item belongs to (its `xrMode`), opened before the file is shown. */
+    | { readonly kind: 'xr'; readonly path: string; readonly mode: RevealSceneMode | null }
     | { readonly kind: 'agent'; readonly text: string }
     | { readonly kind: 'copy'; readonly text: string }
     | { readonly kind: 'refresh' };

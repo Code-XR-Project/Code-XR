@@ -78,7 +78,7 @@ export function briefingCommandOf(message: unknown, briefing: ProjectBriefing, f
             if (!target) {
                 return null;
             }
-            return message.action === 'open' ? { kind: 'open', path: target } : { kind: 'xr', path: target, forecast: item?.xrMode === 'forecast' };
+            return message.action === 'open' ? { kind: 'open', path: target } : { kind: 'xr', path: target, mode: item?.xrMode ?? null };
         }
         default:
             return null;
