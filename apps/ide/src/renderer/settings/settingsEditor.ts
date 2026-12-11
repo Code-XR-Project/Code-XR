@@ -277,7 +277,8 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
                     current = section.dataset['category'] ?? current;
                 }
             }
-            if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2 && sections.length > 0) {
+            // Scrolled to the very end: the last category, whose heading may never reach the top.
+            if (body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 2 && sections.length > 0) {
                 current = sections.at(-1)?.dataset['category'] ?? current;
             }
             if (current !== active) {
@@ -430,6 +431,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             const classes = ['se-row'];
             if (row.modified) { classes.push('is-modified'); }
             if (wide) { classes.push('is-wide'); }
+            if (setting.type === 'boolean' || setting.type === 'number') { classes.push('is-compact'); }
             if (row.readOnly) { classes.push('is-read-only'); }
             return el('div', { className: classes.join(' '), attrs: { 'data-key': setting.key, 'data-testid': 'settings-row' } }, [
                 text,
@@ -441,7 +443,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             const categories = settingCategories(report, scope);
             const shown = new Map(groups.map((group) => [group.id, group.rows.length]));
             const filtered = searching || modifiedOnly;
-            navList.replaceChildren(...categories.filter((category) => !filtered || shown.has(category.id)).map((category) => {
+            const items = categories.filter((category) => !filtered || shown.has(category.id)).map((category) => {
                 const number = filtered ? shown.get(category.id) ?? 0 : category.modified;
                 const label = filtered ? t(number === 1 ? 'settings.countOne' : 'settings.countMany', { count: number }) : t('settings.modifiedCount', { count: number });
                 const badge = el('span', {
@@ -456,7 +458,9 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
                 }, [icon(categoryIcon(category.id), 'se-nav-icon'), el('span', { className: 'se-nav-label', text: category.label }), badge]);
                 button.addEventListener('click', () => goTo(category.id));
                 return el('li', {}, [button]);
-            }));
+            });
+            navList.replaceChildren(...items);
+            nav.hidden = items.length === 0;
         }
 
         function renderEmpty(searching: boolean): HTMLElement {

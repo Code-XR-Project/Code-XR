@@ -13,7 +13,7 @@
   min-height: 0;
   background: var(--editor);
   color: var(--fg);
-  container-type: inline-size;
+  container: settings-editor / inline-size;
 }
 
 /* One frame for the header and the body, so the search lines up with the settings. */
@@ -21,7 +21,7 @@
   width: 100%;
   max-width: 1128px;
   margin: 0 auto;
-  padding: 0 var(--space-7);
+  padding-inline: var(--space-7);
 }
 
 /* The header: title, scope, links; the search; the scope's note. It never scrolls. */
@@ -183,7 +183,10 @@
 }
 .se-nav-count.is-modified { background: var(--accent-soft); color: var(--accent); }
 
-/* The settings: a heading per category, its rows in one bordered block. */
+/* The settings: a heading per category, its rows in one bordered block. The column is a
+   container: when it is too narrow for a list or a segmented control beside the text, the
+   control goes under it (a switch and a number always fit beside). */
+.se-content { min-width: 0; container: se-content / inline-size; }
 .se-section { margin-bottom: var(--space-8); }
 .se-section:last-child { margin-bottom: 0; }
 .se-section-title {
@@ -219,18 +222,18 @@
 .se-note::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--accent); transform: translateY(-1px); }
 .se-key { margin-top: 2px; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .se-mark { padding: 0 1px; border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: inset 0 -1px 0 var(--accent-line); color: var(--fg); }
-.se-reset { margin-left: auto; }
 .se-reset svg { width: 14px; height: 14px; }
 
-.se-row-control { justify-self: end; min-width: 0; }
-.se-segmented { flex-wrap: wrap; }
-.se-select { width: 240px; max-width: 100%; }
+.se-row-control { justify-self: end; min-width: 0; max-width: 100%; }
+.se-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.se-select { width: min(240px, 100%); }
 .se-field { display: flex; flex-direction: column; align-items: flex-end; }
 .se-row.is-wide .se-field { align-items: stretch; }
 .se-field-line { display: flex; align-items: center; gap: var(--space-2); }
 .se-row.is-wide .se-field-line { width: 100%; }
 .se-input { width: 100%; }
-.se-input.is-number { width: 96px; font-variant-numeric: tabular-nums; }
+.se-input.is-number { width: 88px; font-variant-numeric: tabular-nums; }
+.se-input.is-number::-webkit-inner-spin-button, .se-input.is-number::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .se-row.is-wide .se-input { max-width: 560px; font-family: var(--font-mono); font-size: var(--fs-sm); }
 .se-unit { color: var(--muted); font-size: var(--fs-sm); }
 .se-input[aria-invalid='true'], .se-input[aria-invalid='true']:focus { border-color: var(--crit); box-shadow: 0 0 0 3px var(--crit-soft); }
@@ -238,13 +241,24 @@
 
 .se-empty { padding-top: var(--space-8); }
 
+@container se-content (max-width: 640px) {
+  .se-row:not(.is-compact) { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .se-row:not(.is-compact) .se-row-control { justify-self: stretch; }
+}
+
+/* A middling tab: a slimmer column of categories. */
+@container settings-editor (max-width: 1040px) {
+  .se-frame { padding-inline: var(--space-6); }
+  .se-grid { grid-template-columns: 176px minmax(0, 820px); gap: var(--space-6); }
+}
+
 /* A narrow tab: the categories become a strip of chips above the settings, sticky while they scroll. */
-@container (max-width: 719px) {
-  .se-frame { padding: 0 var(--space-4); }
+@container settings-editor (max-width: 719px) {
+  .se-frame { padding-inline: var(--space-4); }
   .se-header { padding-top: var(--space-4); }
   .se-heading { font-size: var(--fs-xl); }
   .se-searchbar { flex-wrap: wrap; margin-top: var(--space-3); }
-  .se-search { flex-basis: 100%; }
+  .se-search { flex: 1 1 220px; }
   .se-grid { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 0; }
   .se-nav {
     top: 0;
