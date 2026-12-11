@@ -97,6 +97,37 @@ test('VR consent notice clears when the consent window closes', () => {
     voice.__testing.onControllerDown();
     timer.fn();
     assert.deepEqual(notices, ['vrConsent', '', 'vrConsent'], 'a stale timer leaves a newer notice alone');
+    // Its own timer closes the newer window too (and leaves no armed consent for the next test).
+    timers.filter((entry) => entry.ms === voice.__testing.VR_CONSENT_WINDOW_MS).at(-1).fn();
+    assert.deepEqual(notices, ['vrConsent', '', 'vrConsent', '']);
+});
+
+test('every VR notice timer clears only its own notice, never a newer one', () => {
+    const notices = [];
+    voice.__testing.setHudForTests({ setVrNotice: (key) => notices.push(key) });
+    // No recognizer: the 4 s "unsupported" notice.
+    voice.__testing.setListenerForTests({ supported: false });
+    timers.length = 0;
+    voice.__testing.onControllerDown();
+    const unsupportedTimer = timers.find((entry) => entry.ms === 4000);
+    assert.ok(unsupportedTimer, 'the unsupported notice arms its 4 s timer');
+    // A recognizer now, still no consent: the consent notice replaces it.
+    voice.__testing.setListenerForTests({ supported: true, local: false, isListening: () => false });
+    voice.__testing.onControllerDown();
+    const consentTimer = timers.find((entry) => entry.ms === voice.__testing.VR_CONSENT_WINDOW_MS);
+    assert.deepEqual(notices, ['vrUnsupported', 'vrConsent']);
+    unsupportedTimer.fn();
+    assert.deepEqual(notices, ['vrUnsupported', 'vrConsent'], 'the stale 4 s timer leaves the consent notice up');
+    // The model notice (5 s) over a fresh one, then an older timer fires.
+    voice.__testing.showVrNotice('vrModel', 5000);
+    const modelTimer = timers.find((entry) => entry.ms === 5000);
+    consentTimer.fn();
+    assert.equal(notices.at(-1), 'vrModel', 'the stale consent timer leaves the model notice up');
+    modelTimer.fn();
+    assert.equal(notices.at(-1), '', 'a notice still showing is cleared by its own timer');
+    const count = notices.length;
+    modelTimer.fn();
+    assert.equal(notices.length, count, 'a timer fires its clear once');
 });
 
 // ---- Wall panel ------------------------------------------------------------
