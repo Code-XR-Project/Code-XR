@@ -1,17 +1,18 @@
 // #709: the shared MCP configuration package (packages/mcp-config), as the
 // extension will use it: the catalogue, the parser of pasted mcpServers /
 // mcp.json, and the VS Code mcp.json snippet that keeps secrets in VS Code's
-// secret storage. The package is plain TypeScript (ESM); Node 24 loads it
-// directly (type stripping, require of ES modules), with no build step.
+// secret storage. The package is plain JavaScript with ES module syntax and
+// hand-written declarations (like packages/user-preferences); Node loads it
+// with require(), tsc reads the .d.ts and webpack bundles the .js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const SRC = path.resolve(__dirname, '..', '..', '..', '..', 'packages', 'mcp-config', 'src');
-const { MCP_CATALOG, catalogEntry, resolveCatalogEntry, searchCatalog, argPlaceholders } = require(path.join(SRC, 'catalog.ts'));
-const { parseMcpConfig } = require(path.join(SRC, 'importConfig.ts'));
-const { vsCodeSnippet, addToVsCodeMcpJson, vsCodeMcpJsonNames } = require(path.join(SRC, 'vscodeConfig.ts'));
+const { MCP_CATALOG, catalogEntry, resolveCatalogEntry, searchCatalog, argPlaceholders } = require(path.join(SRC, 'catalog.js'));
+const { parseMcpConfig } = require(path.join(SRC, 'importConfig.js'));
+const { vsCodeSnippet, addToVsCodeMcpJson, vsCodeMcpJsonNames } = require(path.join(SRC, 'vscodeConfig.js'));
 
 test('mcp-config imports nothing outside itself (no vscode, no Node)', () => {
     for (const file of fs.readdirSync(SRC)) {

@@ -42,6 +42,7 @@
       "features/collaboration",
       "features/examples",
       "features/learn-more",
+      "features/mcp-catalog",
       "features/metrics-in-editor",
       "features/python-env",
       "features/servers",
@@ -174,6 +175,9 @@
       "platform"
     ],
     "features/learn-more": [
+      "platform"
+    ],
+    "features/mcp-catalog": [
       "platform"
     ],
     "features/metrics-in-editor": [

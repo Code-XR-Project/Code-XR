@@ -4,7 +4,7 @@
 
 | Package | Contains | Used by |
 |---|---|---|
-| [`mcp-config`](mcp-config/) | MCP servers (#709): the curated catalogue of well-known servers, the parser for pasted `mcpServers` / `mcp.json` JSON, and the VS Code `mcp.json` snippet. Plain TypeScript, no host imports. | Code-XR IDE (`@codexr/mcp-config/*` alias); VS Code extension: tests only so far (see its README) |
+| [`mcp-config`](mcp-config/) | MCP servers (#709): the curated catalogue of well-known servers, the parser for pasted `mcpServers` / `mcp.json` JSON, and the VS Code `mcp.json` snippet. Plain JavaScript + declarations, no host imports. | Code-XR IDE (`@codexr/mcp-config/*` alias); VS Code extension ("Add MCP Server from Catalog") |
 
 The two larger extractions below are still planned.
 

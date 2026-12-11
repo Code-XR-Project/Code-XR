@@ -1,96 +1,18 @@
-import { parseJsonc } from './jsonc.ts';
-
-/**
- * Reads the MCP server configuration people already have (#709) and turns
- * it into servers a host can add:
- *
- * - `{ "mcpServers": { ... } }`: Claude Desktop, Claude Code, Cursor, Windsurf, Cline;
- * - `{ "servers": { ... } }`: VS Code's `mcp.json` (with `type` stdio | http | sse);
- * - a bare map `{ "name": { "command": ... } }`, or a single server object.
- *
- * Nothing is dropped silently: each entry comes back with the problems that
- * stop it from being imported (errors) or that the person should know about
- * (warnings), and duplicates of servers the host already has are flagged and
- * left unchecked. Environment values are returned so the host can store them
- * in its secret store; they must never be echoed back to a page.
- */
-
-export type McpImportFormat = 'mcpServers' | 'servers' | 'bare' | 'single';
-
-export type McpImportProblemCode =
-    /** A transport this client cannot speak (legacy SSE, websockets...). */
-    | 'unsupported-transport'
-    /** A `${input:...}` / `${env:...}` placeholder: the value is asked for after import. */
-    | 'placeholder'
-    /** A placeholder where it cannot be filled later (command, arguments, URL). */
-    | 'unresolved-placeholder'
-    | 'missing-command'
-    | 'missing-url'
-    | 'invalid-url'
-    | 'invalid-entry'
-    /** Same name or same command / URL as a server already there (or earlier in the paste). */
-    | 'duplicate'
-    /** A field the host ignores: cwd, envFile, headers other than Authorization... */
-    | 'ignored-field'
-    /** The entry was marked disabled: it is imported turned off. */
-    | 'disabled';
-
-export interface McpImportProblem {
-    readonly code: McpImportProblemCode;
-    readonly severity: 'error' | 'warning';
-    /** Plain English; hosts may translate by `code` and `subject`. */
-    readonly message: string;
-    /** The field, variable or server the problem is about. */
-    readonly subject?: string;
-}
-
-export interface ImportedMcpServer {
-    readonly name: string;
-    readonly transport: 'stdio' | 'http';
-    readonly command: string;
-    readonly args: readonly string[];
-    readonly url: string;
-    /** Variable name to value; '' when the value was a placeholder to fill in later. */
-    readonly env: Readonly<Record<string, string>>;
-    /** The bearer token of an `Authorization: Bearer ...` header, if any. */
-    readonly token?: string;
-    readonly enabled: boolean;
-}
-
-export interface McpImportEntry {
-    /** The key the server had in the pasted JSON. */
-    readonly key: string;
-    /** Null when the entry cannot be read at all. */
-    readonly server: ImportedMcpServer | null;
-    readonly problems: readonly McpImportProblem[];
-    /** True when no error stops it; duplicates are importable: false. */
-    readonly importable: boolean;
-    /** The name of the existing server it duplicates. */
-    readonly duplicateOf?: string;
-}
-
-export interface McpImportResult {
-    readonly format: McpImportFormat | null;
-    readonly entries: readonly McpImportEntry[];
-    /** Set when the text cannot be read as a configuration at all. */
-    readonly error?: string;
-}
-
-/** What the host already has, to flag duplicates. */
-export interface ExistingMcpServer {
-    readonly name: string;
-    readonly command?: string;
-    readonly args?: readonly string[];
-    readonly url?: string;
-}
+// Plain JavaScript with its types declared in importConfig.d.ts, so the VS Code extension's
+// compiler (CommonJS, rootDir src) and the Code-XR IDE's (Vite) both consume it without a build step.
+import { parseJsonc } from './jsonc.js';
 
 export const MAX_IMPORT_ENTRIES = 32;
+
 export const MAX_NAME_LENGTH = 60;
+
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 const PLACEHOLDER = /\$\{(?:input|env):[^}]*\}|\$\{[A-Za-z_][A-Za-z0-9_]*\}/;
+
 const MCP_KEYS = ['command', 'url', 'type', 'args', 'serverUrl', 'httpUrl'];
 
-export function parseMcpConfig(text: string, existing: readonly ExistingMcpServer[] = []): McpImportResult {
+export function parseMcpConfig(text, existing = []) {
     const parsed = parseJsonc(text);
     if (!parsed.ok) {
         return { format: null, entries: [], error: parsed.error };
@@ -99,8 +21,8 @@ export function parseMcpConfig(text: string, existing: readonly ExistingMcpServe
     if (!isRecord(root)) {
         return { format: null, entries: [], error: 'Expected a JSON object with "mcpServers", "servers" or a map of servers.' };
     }
-    let format: McpImportFormat;
-    let map: Record<string, unknown>;
+    let format;
+    let map;
     if (isRecord(root['mcpServers'])) {
         format = 'mcpServers';
         map = root['mcpServers'];
@@ -120,8 +42,8 @@ export function parseMcpConfig(text: string, existing: readonly ExistingMcpServe
     if (keys.length === 0) {
         return { format, entries: [], error: 'The configuration lists no servers.' };
     }
-    const seen: ExistingMcpServer[] = [];
-    const entries: McpImportEntry[] = [];
+    const seen = [];
+    const entries = [];
     for (const key of keys.slice(0, MAX_IMPORT_ENTRIES)) {
         const entry = readEntry(key, map[key]);
         const server = entry.server;
@@ -151,8 +73,8 @@ export function parseMcpConfig(text: string, existing: readonly ExistingMcpServe
     return { format, entries };
 }
 
-function readEntry(key: string, value: unknown): { server: ImportedMcpServer | null; problems: McpImportProblem[] } {
-    const problems: McpImportProblem[] = [];
+function readEntry(key, value) {
+    const problems = [];
     const name = key.trim().slice(0, MAX_NAME_LENGTH) || 'server';
     if (!isRecord(value)) {
         problems.push({ code: 'invalid-entry', severity: 'error', message: 'Not a server object.' });
@@ -161,7 +83,7 @@ function readEntry(key: string, value: unknown): { server: ImportedMcpServer | n
     const type = typeof value['type'] === 'string' ? value['type'].toLowerCase() : '';
     const url = firstString(value['url'], value['serverUrl'], value['httpUrl']);
     const command = typeof value['command'] === 'string' ? value['command'].trim() : '';
-    let transport: 'stdio' | 'http';
+    let transport;
     if (type === 'stdio' || (!type && command)) {
         transport = 'stdio';
     } else if (type === 'http' || type === 'streamable-http' || type === 'streamablehttp' || (!type && url)) {
@@ -185,7 +107,7 @@ function readEntry(key: string, value: unknown): { server: ImportedMcpServer | n
             problems.push({ code: 'ignored-field', severity: 'warning', subject: field, message: `"${field}" is not supported and is ignored.` });
         }
     }
-    const env: Record<string, string> = {};
+    const env = {};
     if (isRecord(value['env'])) {
         for (const [variable, raw] of Object.entries(value['env'])) {
             if (!ENV_NAME.test(variable)) {
@@ -206,7 +128,7 @@ function readEntry(key: string, value: unknown): { server: ImportedMcpServer | n
             problems.push({ code: 'missing-command', severity: 'error', message: 'A stdio server needs a "command".' });
         }
         const rawArgs = value['args'];
-        const args = Array.isArray(rawArgs) ? rawArgs.filter((arg): arg is string | number | boolean => ['string', 'number', 'boolean'].includes(typeof arg)).map(String) : [];
+        const args = Array.isArray(rawArgs) ? rawArgs.filter((arg) => ['string', 'number', 'boolean'].includes(typeof arg)).map(String) : [];
         if (rawArgs !== undefined && !Array.isArray(rawArgs)) {
             problems.push({ code: 'invalid-entry', severity: 'error', subject: 'args', message: '"args" must be a list of strings.' });
         }
@@ -225,7 +147,7 @@ function readEntry(key: string, value: unknown): { server: ImportedMcpServer | n
     if (Object.keys(env).length > 0) {
         problems.push({ code: 'ignored-field', severity: 'warning', subject: 'env', message: 'Environment variables only apply to local commands; ignored.' });
     }
-    let token: string | undefined;
+    let token;
     if (isRecord(value['headers'])) {
         for (const [header, raw] of Object.entries(value['headers'])) {
             const text = typeof raw === 'string' ? raw.trim() : '';
@@ -252,8 +174,8 @@ function readEntry(key: string, value: unknown): { server: ImportedMcpServer | n
 }
 
 /** https anywhere, plain http only on this computer, no credentials in the URL. */
-export function isAcceptableUrl(text: string): boolean {
-    let url: URL;
+export function isAcceptableUrl(text) {
+    let url;
     try {
         url = new URL(text);
     } catch {
@@ -268,18 +190,18 @@ export function isAcceptableUrl(text: string): boolean {
     return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '[::1]' || /^127\./.test(url.hostname));
 }
 
-function findDuplicate(server: ImportedMcpServer, others: readonly ExistingMcpServer[]): ExistingMcpServer | undefined {
+function findDuplicate(server, others) {
     const line = server.transport === 'stdio' ? endpointLine(server.command, server.args) : '';
     return others.find((other) => other.name.trim().toLowerCase() === server.name.trim().toLowerCase()
         || (server.transport === 'stdio' && other.command !== undefined && other.command !== '' && endpointLine(other.command, other.args ?? []) === line)
         || (server.transport === 'http' && other.url !== undefined && other.url !== '' && sameUrl(other.url, server.url)));
 }
 
-function endpointLine(command: string, args: readonly string[]): string {
+function endpointLine(command, args) {
     return JSON.stringify([command.trim(), ...args]);
 }
 
-function sameUrl(a: string, b: string): boolean {
+function sameUrl(a, b) {
     try {
         return new URL(a).toString().replace(/\/$/, '') === new URL(b).toString().replace(/\/$/, '');
     } catch {
@@ -288,7 +210,7 @@ function sameUrl(a: string, b: string): boolean {
 }
 
 /** A name for a server pasted without one: its package, script or host. */
-export function suggestServerName(value: Readonly<Record<string, unknown>>): string {
+export function suggestServerName(value) {
     const url = firstString(value['url'], value['serverUrl'], value['httpUrl']);
     if (url) {
         try {
@@ -297,7 +219,7 @@ export function suggestServerName(value: Readonly<Record<string, unknown>>): str
             return 'server';
         }
     }
-    const args = Array.isArray(value['args']) ? value['args'].filter((arg): arg is string => typeof arg === 'string') : [];
+    const args = Array.isArray(value['args']) ? value['args'].filter((arg) => typeof arg === 'string') : [];
     const target = args.find((arg) => !arg.startsWith('-')) ?? (typeof value['command'] === 'string' ? value['command'] : 'server');
     const parts = target.replace(/(.)@[^@/]*$/, '$1').split('/');
     const last = parts.pop() ?? target;
@@ -306,7 +228,7 @@ export function suggestServerName(value: Readonly<Record<string, unknown>>): str
     return base.replace(/^(mcp-server-|server-)/, '').replace(/(-mcp-server|-mcp)$/, '').slice(0, MAX_NAME_LENGTH) || 'server';
 }
 
-function firstString(...values: unknown[]): string {
+function firstString(...values) {
     for (const value of values) {
         if (typeof value === 'string' && value.trim()) {
             return value.trim();
@@ -315,6 +237,6 @@ function firstString(...values: unknown[]): string {
     return '';
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

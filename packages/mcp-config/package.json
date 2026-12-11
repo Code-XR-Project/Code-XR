@@ -2,9 +2,8 @@
   "name": "@codexr/mcp-config",
   "private": true,
   "version": "0.1.0",
-  "description": "Model Context Protocol server configuration shared by the Code-XR IDE and the VS Code extension: a curated catalogue of well-known servers, a parser for pasted mcpServers / mcp.json JSON, and the VS Code mcp.json snippet. Plain TypeScript, no host imports.",
+  "description": "Model Context Protocol server configuration shared by the Code-XR IDE and the VS Code extension: a curated catalogue of well-known servers, a parser for pasted mcpServers / mcp.json JSON, and the VS Code mcp.json snippet. Plain JavaScript with type declarations, no host imports.",
   "license": "GPL-3.0-only",
-  "type": "module",
   "exports": {
     "./*": "./src/*"
   }
