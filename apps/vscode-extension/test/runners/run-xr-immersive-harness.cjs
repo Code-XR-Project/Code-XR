@@ -626,9 +626,31 @@ async function runScenario(browser) {
         return { installed: !!window.CodeXRRaycastBudget, checks: gate && gate.checks, skips: gate && gate.skips };
     });
     assert.ok(budget.installed && budget.checks > 0, `laser hover: the raycast budget gates the laser ${JSON.stringify(budget)}`);
-    await page.waitForTimeout(400); // a still laser: the budget skips frames
-    const still = await page.evaluate(() => document.getElementById('rightController').components.raycaster.codexrRaycastGate.skips);
-    assert.ok(still > budget.skips, 'laser hover: a still laser skips frames');
+    // A still laser is re-tested at most ~10 times a second (idleIntervalMs
+    // 100). Measured over the frames that actually ran: a frame closer than
+    // 100 ms to the last test must be skipped, but on a slow software
+    // renderer (CI) every frame can be 100 ms or more apart, and then every
+    // frame is a test and there is nothing to skip (#668). So: the test rate
+    // stays under the cap, and frames that came faster than it were skipped.
+    const stillStart = await page.evaluate(() => {
+      const gate = document.getElementById('rightController').components.raycaster.codexrRaycastGate;
+      return { at: performance.now(), checks: gate.checks, skips: gate.skips };
+    });
+    await page.waitForTimeout(600);
+    const stillEnd = await page.evaluate(() => {
+      const gate = document.getElementById('rightController').components.raycaster.codexrRaycastGate;
+      return { at: performance.now(), checks: gate.checks, skips: gate.skips };
+    });
+    const stillMs = stillEnd.at - stillStart.at;
+    const stillChecks = stillEnd.checks - stillStart.checks;
+    const stillFrames = stillChecks + (stillEnd.skips - stillStart.skips);
+    const cap = Math.floor(stillMs / 100) + 1;
+    const stillStats = JSON.stringify({ ms: Math.round(stillMs), frames: stillFrames, checks: stillChecks, cap });
+    assert.ok(stillFrames > 0, `laser hover: the laser ticked while still ${stillStats}`);
+    assert.ok(stillChecks <= cap, `laser hover: a still laser is tested at most every 100 ms ${stillStats}`);
+    if (stillFrames > cap) {
+        assert.ok(stillEnd.skips > stillStart.skips, `laser hover: a still laser skips frames ${stillStats}`);
+    }
 
     // The instanced filter returns exactly what three's own raycast returns.
     const instanced = await page.evaluate(() => {

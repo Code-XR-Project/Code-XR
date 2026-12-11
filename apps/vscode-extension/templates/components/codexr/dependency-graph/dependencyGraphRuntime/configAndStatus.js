@@ -139,6 +139,25 @@
     var script = doc()?.getElementById('codexr-tooling-config-xr-mapping-ui');
     try { return JSON.parse(script?.textContent || '{}'); } catch { return {}; }
   }
+  // Graph materials are disposed a second late (#668). three.js frees a
+  // shader program as soon as its last material is disposed, and the render
+  // budget rebuilds edges, focus edges, flow points and axes every few seconds:
+  // disposed first and recreated after, each variant whose only users were
+  // those objects linked its program again on screen. Held until the new
+  // objects have rendered, the program is reused instead. A timer, not
+  // requestAnimationFrame, so it also runs inside an XR session.
+  var retiredMaterials = [];
+  var retireTimer = null;
+  function retireMaterial(material) {
+    [].concat(material || []).forEach(function (item) {
+      if (item && typeof item.dispose === 'function') { retiredMaterials.push(item); }
+    });
+    if (retireTimer || !retiredMaterials.length) { return; }
+    retireTimer = root.setTimeout(function () {
+      retireTimer = null;
+      retiredMaterials.splice(0).forEach(function (item) { item.dispose(); });
+    }, 1000);
+  }
   function entity(tag, attributes) {
     var el = doc().createElement(tag);
     Object.keys(attributes || {}).forEach(function (key) { el.setAttribute(key, attributes[key]); });

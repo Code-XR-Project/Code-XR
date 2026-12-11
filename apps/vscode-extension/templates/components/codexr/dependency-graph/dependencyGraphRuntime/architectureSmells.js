@@ -342,8 +342,24 @@
       overlay.layers = [];
       overlay.cycle = overlay.glow = overlay.sdp = overlay.arrows = overlay.rings = null;
       overlay.model = null;
-      if (overlay.board?.parentNode) { overlay.board.parentNode.removeChild(overlay.board); }
+      retireBoard(overlay.board);
       overlay.board = overlay.footer = null;
+    }
+
+    // The board is rebuilt with the overlay. Removed at once, its planes'
+    // materials were the last users of their programs and the new board linked
+    // them again (#668): hide it now, remove it once the new one has rendered.
+    function retireBoard(board) {
+      if (!board?.parentNode) { return; }
+      if (board.object3D) { board.object3D.visible = false; }
+      board.removeAttribute?.('data-codexr-smells-board');
+      // Out of the pointer's reach while it waits: a hidden mesh still raycasts.
+      board.querySelectorAll?.('.' + RAYCAST_CLASS).forEach(function (node) {
+        node.classList.remove(RAYCAST_CLASS);
+        node.removeAttribute('data-codexr-interactive');
+        node.removeAttribute('data-smell-id');
+      });
+      root.setTimeout(function () { board.parentNode?.removeChild(board); }, 1000);
     }
 
     function add(mesh) {

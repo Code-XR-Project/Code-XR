@@ -3,7 +3,7 @@
         (this.edgeBatchObjects || []).forEach(function (object) {
           object.parent?.remove?.(object);
           object.geometry?.dispose?.();
-          object.material?.dispose?.();
+          retireMaterial(object.material);
         });
         this.edgeBatches = {};
         this.edgeBatchObjects = [];
@@ -13,7 +13,7 @@
           [record.body, record.arrow].forEach(function (object) {
             object?.parent?.remove?.(object);
             object?.geometry?.dispose?.();
-            object?.material?.dispose?.();
+            retireMaterial(object?.material);
           });
         });
         this.focusEdgeObjects = [];
@@ -308,7 +308,7 @@
         if (!halo) { return; }
         halo.parent?.remove?.(halo);
         halo.geometry?.dispose?.();
-        halo.material?.dispose?.();
+        retireMaterial(halo.material);
       },
       // One pulsing halo per pinned/hovered node; syncs the live set to `nodeIds`.
       syncSelectionHalos: function (nodeIds) {
