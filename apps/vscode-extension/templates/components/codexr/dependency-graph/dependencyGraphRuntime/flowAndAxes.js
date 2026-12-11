@@ -53,7 +53,7 @@
       disposeFlowLayer: function () {
         if (this.flowPoints) {
           this.flowPoints.parent?.remove?.(this.flowPoints);
-          this.flowPoints.material?.dispose?.();
+          retireMaterial(this.flowPoints.material);
         }
         this.flowGeometry?.dispose?.();
         this.flowPoints = this.flowGeometry = this.flowPositions = this.flowColors = null;
@@ -199,7 +199,7 @@
           if (!record.remove) { return; }
           record.el.remove?.();
           record.hitMesh.geometry?.dispose?.();
-          record.hitMesh.material?.dispose?.();
+          retireMaterial(record.hitMesh.material);
           delete this.edgeRecords[edgeId];
         }, this);
         this.edgeObjects = Object.values(this.edgeRecords).flatMap(function (record) {
@@ -225,7 +225,7 @@
         (this.axisObjects || []).forEach(function (object) {
           object.parent?.remove?.(object);
           object.geometry?.dispose?.();
-          object.material?.dispose?.();
+          retireMaterial(object.material);
         });
         this.axisObjects = [];
         this.axesRoot?.remove?.();

@@ -496,6 +496,18 @@ async function runDependencyScenarios(browser) {
     return { rebuilt: after.every((mesh, i) => mesh !== before[i]), sameMaterials: after.every((mesh, i) => mesh.material === before[i].material) };
   });
   assert.deepEqual(reused, { rebuilt: true, sameMaterials: true }, 'a budget refresh rebuilds the overlay meshes but keeps their materials');
+  // And no shader program is linked again by a refresh (#668): edge batches,
+  // focus edges, flow points, axes and the smells board are recreated, but
+  // their old materials are disposed a second later, after the new ones have
+  // taken over the programs. (Program ids only grow.)
+  const lastProgram = () => page.evaluate(() => Math.max(...document.getElementById('scene').renderer.info.programs.map((p) => p.id)));
+  await page.waitForTimeout(1500);
+  const programBefore = await lastProgram();
+  for (let refresh = 0; refresh < 2; refresh += 1) {
+    await page.evaluate(() => document.getElementById('codexrDependencyGraph').components['codexr-dependency-graph'].refreshVisualBudget());
+    await page.waitForTimeout(1500);
+  }
+  assert.equal(await lastProgram(), programBefore, 'two budget refreshes link no shader program');
   const rows = await page.evaluate(() => [...document.querySelectorAll('[data-codexr-smells-board] [data-smell-id]')]
     .map((row) => row.getAttribute('data-smell-id')));
   assert.deepEqual(rows, ['cycle:1', 'cycle:2', 'hub:file:util/log.ts', 'sdp:file:core/model.ts|file:util/format.ts'],

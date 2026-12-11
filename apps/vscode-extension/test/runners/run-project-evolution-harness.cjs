@@ -657,14 +657,14 @@ async function runHealthScenario(browser, port) {
   const hud = () => page.evaluate(() => {
     const line = document.querySelector('[data-codexr-role="project-evolution health-line"]');
     const strip = document.querySelector('[data-codexr-role="project-evolution health-strip"]');
-    const bars = strip ? Array.from(strip.querySelectorAll('[data-codexr-health-bar]')).filter((bar) => bar.object3D?.visible === true) : [];
+    const bars = (strip?.getAttribute('data-codexr-health-bars') || '').split(' ').filter(Boolean);
     const state = window.CodeXRProjectEvolutionRuntime.getState();
     return {
       line: line?.getAttribute('value') || '',
       window: Number(line?.getAttribute('data-codexr-health-window')),
       stripVisible: strip?.object3D?.visible === true,
       bars: bars.length,
-      current: bars.filter((bar) => bar.getAttribute('data-codexr-health-current') === 'true').length,
+      current: bars.filter((bar) => bar.endsWith('*')).length,
       frameIndex: state.frameIndex,
       frames: state.result?.frames?.length || 0,
     };
