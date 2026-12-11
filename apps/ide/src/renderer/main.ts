@@ -76,8 +76,8 @@ import { startEditorWorkerEarly } from './editor/editorWorkerSlot.ts';
 import { editorWarmUpWanted } from './startup/editorWarmUpPolicy.ts';
 import { benchOptions } from './bench/benchOptions.ts';
 import { createSettingsEditor, SETTINGS_TAB_ID } from './settings/settingsEditor.ts';
-import { createKeybindingsView } from './settings/keybindingsView.ts';
-import { KEYBINDINGS_JSON_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
+import { createKeybindingsEditor } from './settings/keybindingsEditor.ts';
+import { KEYBINDINGS_JSON_TAB_ID, KEYBINDINGS_TAB_ID, menuAccelerators } from './settings/keybindingsModel.ts';
 import {
     ACCESSIBILITY_SUPPORT_SETTING, accessibilityModes, AUTO_SAVE_SETTING, COLOR_THEME_SETTING, isColorTheme, isToggleOn, MINIMAP_SETTING, settingOf, SYSTEM_NOTIFICATIONS_SETTING, toggledSetting, WORD_WRAP_SETTING,
     type ColorTheme, type ToggleSetting,
@@ -264,6 +264,8 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID ? briefingInput : null));
         // #711: a restored Settings tab.
         editors.registerCustomEditor((id) => (id === SETTINGS_TAB_ID ? settingsEditor.input : null));
+        // #765: a restored Keyboard Shortcuts tab.
+        editors.registerCustomEditor((id) => (id === KEYBINDINGS_TAB_ID ? keybindingsEditor.input : null));
         // CI14 (#406): keybindings.json as text, and Monaco's own actions following the user's keys.
         const jsonInput = keybindingsJson.keybindingsJsonInput({
             api: api.keybindings,
@@ -1292,12 +1294,7 @@ registerWorkbenchCommands(registry, {
             }
         });
     },
-    openKeybindings: () => {
-        workbench.showView('keybindings');
-        keybindingsView.focus();
-        // A hand edit of keybindings.json shows up when the view opens.
-        void loadKeybindings();
-    },
+    openKeybindings: openKeybindingsEditor,
     openKeybindingsFile: () => {
         void editorGroup().then((group) => {
             if (keybindingsJsonTab) {
@@ -1338,7 +1335,7 @@ function applyKeybindings(report: KeybindingsReport): void {
     registry.setUserKeybindings(report.entries);
     pushMenuAccelerators();
     applyEditorKeys?.();
-    keybindingsView.show(report);
+    keybindingsEditor.show(report);
 }
 function loadKeybindings(): Promise<void> {
     const asked = keybindingsApplied;
@@ -1348,20 +1345,25 @@ function loadKeybindings(): Promise<void> {
         }
     }, (error: unknown) => workbench.setStatus(`Could not read the keybindings: ${String(error)}`));
 }
-const keybindingsView = createKeybindingsView(workbench.keybindingsView, api.keybindings, registry, platform, {
+// #765: Keyboard Shortcuts is an editor tab (it was a side-bar pane under Settings).
+const keybindingsEditor = createKeybindingsEditor({
+    api: api.keybindings,
+    source: registry,
+    platform: () => platform,
+    formatKey: (key) => formatKeybinding(key, platform),
     onError: (message) => notifications.notify('error', message),
     openSettings: openSettingsEditor,
     onRecording: (recording) => pushMenuAccelerators(recording),
     openJson: () => registry.execute('workbench.openKeybindingsFile'),
-    formatKey: (key) => formatKeybinding(key, platform),
-    isShown: () => !workbench.keybindingsView.hidden,
 });
-// #499: the Keyboard Shortcuts pane draws when it comes on screen (with the pane, before anything reads it).
-workbench.onDidChangeView((id) => {
-    if (id === 'keybindings') {
-        keybindingsView.shown();
-    }
-});
+function openKeybindingsEditor(): void {
+    void editorGroup().then((group) => {
+        group.openCustom(keybindingsEditor.input, { preview: false });
+        keybindingsEditor.focusSearch();
+    });
+    // A hand edit of keybindings.json shows up when the tab opens.
+    void loadKeybindings();
+}
 api.keybindings.onDidChange(applyKeybindings);
 void loadKeybindings();
 

@@ -1775,22 +1775,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .settings-input[aria-invalid='true'] { border-color: var(--crit); }
 .settings-control input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 
-/* #18, part 3: the Keyboard Shortcuts view (rows reuse the settings rows). */
-.keybinding-keys { display: flex; flex-wrap: wrap; gap: 4px; min-height: 18px; align-items: center; }
-.settings-row-head .icon-button[hidden] { display: none; }
-.settings-row.is-recording { border-left-color: var(--accent); background: var(--hover); }
+/* #18, part 3, #765: a key being recorded (Keyboard Shortcuts tab, settings/keybindingsEditor.css lays it out). */
 .keybinding-recorder { font-family: var(--font-mono); caret-color: transparent; }
 .keybinding-recorder:focus { border-color: var(--accent); outline: none; }
-/* CI14 (#406): search with its Record Keys and JSON buttons, each key's source, the conflict warning. */
-.keybindings-search { display: flex; align-items: center; gap: 2px; }
-.keybindings-search .settings-filter { flex: 1; width: auto; min-width: 0; }
-.keybindings-search .icon-button.is-active { background: var(--active); color: var(--accent); }
-.keybinding-keys { gap: 2px 12px; }
-.keybinding-key { display: inline-flex; align-items: center; gap: 4px; }
-.keybinding-source { color: var(--muted); }
-.keybinding-key.is-user .keybinding-source { color: var(--accent); }
-.keybinding-key .keybinding-drop { width: 18px; height: 18px; margin-left: -2px; }
-.keybinding-key .keybinding-drop svg { width: 12px; height: 12px; }
 .keybinding-conflict { color: var(--warn); }
 .keybinding-conflict:empty { display: none; }
 /* CI14: keybindings.json in an editor tab: a bar with the file and Save, the rules it could not read, the editor. */
