@@ -983,6 +983,10 @@
     'background:rgba(8,15,28,.92);border:1px solid rgba(148,163,184,.28);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.45);',
     'font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#e2e8f0;overflow:hidden;pointer-events:auto}',
     '.cxt-hud[data-shown="true"]{display:block}',
+    // The voice command box ("/", codexr/voice hud.js) opens at the same bottom-centre
+    // spot and stays open after a command such as "start the briefing": the HUD
+    // steps up over it instead of hiding Back / Pause / Next / Stop underneath.
+    'body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:108px}',
     '.cxt-row{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px}',
     '.cxt-tag{font:600 11px/1 ui-monospace,monospace;letter-spacing:.14em;color:#94a3b8;white-space:nowrap}',
     '.cxt-tag b{color:#f8fafc;margin-left:6px;letter-spacing:.04em}',

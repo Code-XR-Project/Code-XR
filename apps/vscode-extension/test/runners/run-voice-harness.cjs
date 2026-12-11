@@ -323,6 +323,19 @@ async function runFreeLanguageScenario(browser, server) {
     await shot(page, '07-free-language-understood');
     assert.equal((await page.evaluate(() => window.__aiRequests.length)), 0, 'the scorer answered locally');
 
+    // An unanswered AI card goes away with the next command: it neither stays
+    // over the scene nor sends the old sentence later (night 11-dic).
+    await speak(page, 'blorp sin sentido');
+    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="ai"]', { timeout: 5000 });
+    last = await speak(page, 'vuelve al análisis clásico');
+    assert.equal(last.command.intent, 'mode');
+    assert.equal(await page.getAttribute('[data-codexr-voice="consent"]', 'data-shown'), 'false', 'the next command closes the stale AI card');
+    assert.equal(await page.evaluate(() => window.__aiRequests.length), 0, 'the stale sentence is never sent');
+    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:ai-consent')), null, 'no consent stored');
+    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'single', null, { timeout: 15000 });
+    await speak(page, 'enséñame cómo se relacionan los módulos, quién importa a quién');
+    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 15000 });
+
     // Nothing local fits: the AI consent card, nothing sent before the answer.
     await speak(page, 'lo de las cositas que se mueven solas');
     await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="ai"]', { timeout: 5000 });
@@ -334,7 +347,7 @@ async function runFreeLanguageScenario(browser, server) {
     const thinkingState = await voiceState();
     assert.equal(thinkingState.aiPending, true, JSON.stringify(thinkingState.last?.result));
     await shot(page, '09-ai-thinking');
-    last = await lastDone(2);
+    last = await lastDone(5);
     assert.equal(last.source, 'ai');
     assert.equal(last.result.ok, true, last.result.message);
     assert.deepEqual(last.actions.map((action) => action.intent), ['mode'], 'the invalid action never runs');
@@ -352,7 +365,7 @@ async function runFreeLanguageScenario(browser, server) {
     await page.evaluate(() => { window.CodeXRVoiceAiHost.interpret = (req) => { window.__aiRequests.push(req); return new Promise(() => {}); }; });
     await speak(page, 'blorp zibble wobble');
     await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().aiPending === false, null, { timeout: 20000 });
-    last = await lastDone(3);
+    last = await lastDone(6);
     assert.equal(last.result.reason, 'timeout');
     assert.match(last.result.message, /15 segundos/);
 
