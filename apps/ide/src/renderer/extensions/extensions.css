@@ -123,3 +123,4 @@
 .ext-view-body:has(> .ext-webview-slot) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
 .ext-webview-slot { flex: 1 1 auto; height: auto; min-height: 160px; }
 .webview-elsewhere { padding: 16px; }
+.extensions-empty .extensions-more { margin: 0; align-self: center; }
