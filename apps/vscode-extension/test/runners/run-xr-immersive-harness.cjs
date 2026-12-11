@@ -235,6 +235,10 @@ async function runScenario(browser) {
     assert.equal(state.movement.fly, false, 'desktop: grounded');
     assertStanding(state, 'desktop');
     const desktopPose = state.rig;
+    // The forest preset fogs the scene (~84 m far) — the baseline the AR
+    // entry must lift and the exit must restore exactly.
+    assert.equal(state.fog.object, true, 'desktop: the environment fog is on the scene');
+    const desktopFogFar = state.fog.far;
 
     // --- Desktop movement smoke (keyboard path of movement-controls) ------
     await page.keyboard.down('w');
@@ -255,6 +259,8 @@ async function runScenario(browser) {
     assert.equal(state.states.ar, true, 'AR state active');
     assert.equal(state.hidden.env, true, 'AR: environment hidden');
     assert.equal(state.hidden.room, true, 'AR: room hidden');
+    assert.deepEqual({ attr: state.fog.attr, object: state.fog.object }, { attr: false, object: false },
+        'AR: no scene fog over the passthrough (the environment sets it on the scene, not under #env)');
     for (const [name, value] of Object.entries(state.kept)) {
         assert.equal(value, true, `AR: ${name} must stay visible`);
     }
@@ -292,6 +298,8 @@ async function runScenario(browser) {
     state = await snap();
     assert.equal(state.hidden.env, false, 'after AR: environment restored');
     assert.equal(state.hidden.room, false, 'after AR: room restored');
+    assert.equal(state.fog.object, true, 'after AR: scene fog restored');
+    assert.equal(state.fog.far, desktopFogFar, 'after AR: the same fog distance as before');
     assert.deepEqual(
         { x: state.rig.x, z: state.rig.z },
         { x: 0.07, z: -10.75 },
@@ -308,6 +316,7 @@ async function runScenario(browser) {
     assert.equal(state.states.vr, true, 'VR state active');
     assert.equal(state.hidden.env, false, 'VR: environment stays visible');
     assert.equal(state.hidden.room, false, 'VR: room stays visible');
+    assert.equal(state.fog.object, true, 'VR: the environment fog stays (it is part of the room look)');
     for (const [name, value] of Object.entries(state.kept)) {
         assert.equal(value, true, `VR: ${name} visible`);
     }
