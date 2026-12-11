@@ -1,5 +1,5 @@
 import { t } from '../../shared/i18n/i18n.ts';
-import type { AgentView } from '../../shared/agentSession.ts';
+import type { AgentView, RememberedDecision } from '../../shared/agentSession.ts';
 import { PROVIDER_DESCRIPTORS, type McpServerView, type ProviderView } from '../../shared/agents.ts';
 import { LOCAL_SERVER_PRESETS, isLocalServerId } from '@codexr/local-models/servers.ts';
 
@@ -280,4 +280,13 @@ export function sortCards(cards: readonly ConnectorCard[]): ConnectorCard[] {
 /** The ACP agents the page shows as cards (the built-in profiles get one shared card). */
 export function acpAgents(agents: readonly AgentView[]): AgentView[] {
     return agents.filter((agent) => agent.kind === 'acp');
+}
+
+/** #770: how many "always" answers each agent has remembered, for the "N permissions remembered" link on its card. */
+export function rememberedCounts(list: readonly RememberedDecision[]): ReadonlyMap<string, number> {
+    const counts = new Map<string, number>();
+    for (const item of list) {
+        counts.set(item.agentRef, (counts.get(item.agentRef) ?? 0) + 1);
+    }
+    return counts;
 }

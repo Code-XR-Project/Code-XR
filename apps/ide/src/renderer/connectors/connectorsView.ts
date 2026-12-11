@@ -10,8 +10,10 @@ import { createProvidersSection } from '../agents/providersSection.ts';
 import { createMcpSection } from '../agents/mcpSection.ts';
 import { createUsageSection } from '../agents/usageSection.ts';
 import { connectorCardElement } from './connectorCard.ts';
+import { createPermissionsSection } from './permissionsSection.ts';
+import { rememberedLabel } from './permissionsModel.ts';
 import {
-    acpAgents, agentCard, CONNECTOR_FILTERS, CONNECTORS_TAB_ID, filterLabel, matchesFilter, mcpHealth, parseFilter, sortCards, summarize, summaryText,
+    acpAgents, agentCard, CONNECTOR_FILTERS, CONNECTORS_TAB_ID, filterLabel, matchesFilter, mcpHealth, parseFilter, rememberedCounts, sortCards, summarize, summaryText,
     type ConnectorFilter, type ConnectorHealth,
 } from './connectorsModel.ts';
 import './connectors.css';
@@ -39,21 +41,26 @@ export interface ConnectorsDeps {
     onAgentsChanged(): void;
     showExtensions(): void;
     showAgentsView(): void;
+    /** #770: the `agents.rememberDecisions` setting as it stands now (absent: on). */
+    rememberDecisionsEnabled?(): boolean;
 }
 
 const FILTER_KEY = 'codexr.connectors.filter';
 
-type SectionId = 'agents' | 'providers' | 'mcp' | 'extensions';
+type SectionId = 'agents' | 'providers' | 'mcp' | 'permissions' | 'extensions';
+const SECTION_ORDER: readonly SectionId[] = ['agents', 'providers', 'mcp', 'permissions', 'extensions'];
 const SECTION_TITLES: Readonly<Record<SectionId, MessageKey>> = {
     agents: 'connectors.section.agents',
     providers: 'connectors.section.providers',
     mcp: 'connectors.section.mcp',
+    permissions: 'connectors.section.permissions',
     extensions: 'connectors.section.extensions',
 };
 const SECTION_TEXTS: Readonly<Record<SectionId, MessageKey>> = {
     agents: 'connectors.section.agentsText',
     providers: 'connectors.section.providersText',
     mcp: 'connectors.section.mcpText',
+    permissions: 'connectors.section.permissionsText',
     extensions: 'connectors.section.extensionsText',
 };
 const ICONS = {
@@ -90,6 +97,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     let agents: readonly AgentView[] = [];
     let agentsError: string | null = null;
     let mcpServers: readonly McpServerView[] = [];
+    let remembered: ReadonlyMap<string, number> = new Map();
     const checking = new Set<string>();
     let disposed = false;
 
@@ -186,6 +194,20 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     const agentsRefreshMcp = button(t('connectors.refresh'), { icon: ICONS.refresh, title: t('connectors.refreshTitle'), testid: 'cn-mcp-refresh' });
     agentsRefreshMcp.addEventListener('click', () => void Promise.all([mcp.refresh(), loadMcp()]).catch((error: unknown) => deps.onStatus(errorText(error))));
 
+    // #770: remembered "always" answers. The main process owns them; this lists and revokes.
+    const permissions = createPermissionsSection(deps.agentSessions, {
+        onStatus: deps.onStatus,
+        onChanged: (list) => {
+            remembered = rememberedCounts(list);
+            renderAgents();
+        },
+        ...(deps.rememberDecisionsEnabled ? { rememberEnabled: deps.rememberDecisionsEnabled } : {}),
+        monogramOf: (ref) => {
+            const agent = agents.find((candidate) => candidate.ref === ref);
+            return agent && agent.kind === 'acp' ? agentCard(agent).monogram : null;
+        },
+    });
+
     // Extensions: a card that opens the Extensions view.
     const openExtensions = button(t('connectors.extensions.open'), { icon: ICONS.arrow, testid: 'cn-open-extensions' });
     openExtensions.addEventListener('click', () => deps.showExtensions());
@@ -205,22 +227,31 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         section('agents', [checkAll, addLocal], [agentNotice, localSlot, agentGrid]),
         section('providers', [addProvider], [providers.element, providersFilterEmpty, usageDetails]),
         section('mcp', [agentsRefreshMcp], [mcpMount, mcpFilterEmpty]),
+        section('permissions', [], [permissions.element]),
         section('extensions', [], [el('div', { className: 'cn-grid' }, [extensionsCard])]),
     ]);
 
     // In-page navigation: a column on wide tabs, a strip on narrow ones.
-    const navButtons = (['agents', 'providers', 'mcp', 'extensions'] as const).map((id) => {
+    const navButtons = SECTION_ORDER.map((id) => {
         const count = el('span', { className: 'cn-nav-count', attrs: { 'data-testid': `cn-nav-count-${id}` } });
         navCounts.set(`nav-${id}` as SectionId, count);
         const item = el('button', { className: 'cn-nav-item', attrs: { type: 'button', 'data-section': id } }, [el('span', { className: 'cn-nav-label', text: t(SECTION_TITLES[id]) }), count]);
-        item.addEventListener('click', () => {
-            const target = sections.get(id);
-            target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-            target?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
-            markNav(id);
-        });
+        item.addEventListener('click', () => goTo(id));
         return item;
     });
+    // The section chosen from the nav or a link: near the end of the page it cannot reach the top,
+    // and the "scrolled to the bottom" rule below must not light the last entry instead.
+    let chosen: SectionId | null = null;
+    function goTo(id: SectionId): void {
+        chosen = id;
+        const target = sections.get(id);
+        if (target) {
+            // Only the page scrolls: scrollIntoView would also move the editor area when the section cannot reach the top.
+            scroller.scrollTo({ top: scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top, behavior: 'smooth' });
+        }
+        target?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+        markNav(id);
+    }
     const nav = el('nav', { className: 'cn-nav', attrs: { 'aria-label': t('connectors.navLabel') } }, navButtons);
     for (const node of sectionList.querySelectorAll<HTMLElement>('.cn-section-title')) {
         node.tabIndex = -1;
@@ -243,6 +274,11 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
 
     // The section in view lights its nav entry up.
     let scrollFrame = 0;
+    for (const type of ['wheel', 'touchstart', 'keydown'] as const) {
+        scroller.addEventListener(type, () => {
+            chosen = null;
+        }, { passive: true });
+    }
     scroller.addEventListener('scroll', () => {
         if (scrollFrame) {
             return;
@@ -257,7 +293,10 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
                 }
             }
             if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
-                current = 'extensions';
+                const picked = chosen ? sections.get(chosen) : undefined;
+                const box = scroller.getBoundingClientRect();
+                const visible = picked ? picked.getBoundingClientRect().top < box.bottom - 48 : false;
+                current = chosen && visible ? chosen : 'extensions';
             }
             markNav(current);
         });
@@ -327,6 +366,17 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             const node = connectorCardElement(card, actions ? [actions] : []);
             if (agent) {
                 node.dataset['ref'] = agent.ref;
+                const label = rememberedLabel(remembered.get(agent.ref) ?? 0);
+                if (label) {
+                    // #770: how many "always" answers this agent has, and the way to them.
+                    const link = el('button', {
+                        className: 'cn-remembered',
+                        text: label,
+                        attrs: { type: 'button', title: t('connectors.rememberedLink', { name: agent.name }), 'data-testid': 'cn-remembered' },
+                    });
+                    link.addEventListener('click', () => goTo('permissions'));
+                    node.querySelector('.cn-card-head')?.after(link);
+                }
             }
             return node;
         });
@@ -363,6 +413,8 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             return;
         }
         renderAgents();
+        // The Permissions cards show each agent's own tile and name: draw them again with the list just read.
+        void permissions.refresh();
         if (probe) {
             await probeAll();
         }
@@ -440,7 +492,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         const all = summarize([...agentHealths, ...providerHealths, ...mcpHealths]);
         summary.textContent = summaryText(all);
         summary.dataset['attention'] = String(all.attention);
-        const counts: Record<SectionId, ConnectorHealth[]> = { agents: agentHealths, providers: providerHealths, mcp: mcpHealths, extensions: [] };
+        const counts: Record<SectionId, ConnectorHealth[]> = { agents: agentHealths, providers: providerHealths, mcp: mcpHealths, permissions: [], extensions: [] };
         for (const id of ['agents', 'providers', 'mcp'] as const) {
             const list = counts[id];
             const attention = list.filter((health) => health === 'attention').length;
@@ -451,6 +503,18 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
                 node.textContent = list.length > 0 ? String(list.length) : '';
                 node.dataset['attention'] = String(attention > 0);
                 node.title = summaryText(summarize(list));
+            }
+        }
+        // Permissions: a plain count, nothing in it "needs attention".
+        let total = 0;
+        for (const count of remembered.values()) {
+            total += count;
+        }
+        for (const node of [navCounts.get('permissions'), navCounts.get('nav-permissions' as SectionId)]) {
+            if (node) {
+                node.textContent = total > 0 ? String(total) : '';
+                node.dataset['attention'] = 'false';
+                node.title = rememberedLabel(total) ?? '';
             }
         }
     }
@@ -505,6 +569,8 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     const offMessages = deps.agentSessions.onMessage((message) => {
         if (message.kind === 'agents-changed' && !disposed) {
             void loadAgents(false);
+        } else if (message.kind === 'decisions-changed' && !disposed) {
+            void permissions.refresh();
         }
     });
 

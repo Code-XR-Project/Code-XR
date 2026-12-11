@@ -684,7 +684,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 refreshSoon();
                 return;
             }
-            if (message.kind === 'install-progress' || message.kind === 'open-chat' || message.kind === 'sessions-activity') {
+            if (message.kind === 'install-progress' || message.kind === 'open-chat' || message.kind === 'sessions-activity' || message.kind === 'decisions-changed') {
                 return;
             }
             const type = message.event.type;
