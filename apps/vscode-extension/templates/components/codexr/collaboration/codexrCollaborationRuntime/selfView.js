@@ -17,6 +17,8 @@
       return getHeadEntity()?.components?.['look-controls'] || null;
     }
 
+    // A WebXR session is 'vr-mode' in VR and only 'ar-mode' in AR (A-Frame
+    // 1.7.1 adds one state, not both). presenceAvatars uses it too (RIG-5).
     function isImmersiveView() {
       const scene = getScene();
       return scene?.is?.('vr-mode') === true || scene?.is?.('ar-mode') === true;
