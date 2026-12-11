@@ -88,12 +88,8 @@
   function authorLabel(knowledge, index, showNames) {
     var author = knowledge?.authors?.[index];
     if (!author) { return '?'; }
-    // The scene font has no accented glyphs: "Adrián" would print as "Adrin".
-    return plainText(showNames ? author.name : author.initials);
-  }
-
-  function plainText(value) {
-    return String(value).normalize ? String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '') : String(value);
+    // #664: the scene font prints accented names as written; sceneText folds only what it lacks.
+    return sceneText(showNames ? author.name : author.initials);
   }
 
   function listNames(names) {

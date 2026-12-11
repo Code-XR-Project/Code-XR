@@ -324,6 +324,16 @@ async function runKnowledgeScenario(browser, port) {
     state = await snapshot(page);
     assert.equal(state.showNames, true);
     if (dataset) { assert.ok(state.knowledge.legend.includes(knowledge.authors[0].name.slice(0, 22))); }
+    // #664: the scene's text font has the accents: "Adrián" is printed as written, in 3D.
+    const accented = (dataset ? knowledge.authors : []).find((author) => /[^\x00-\x7f]/.test(author.name));
+    if (accented) {
+        assert.equal(await page.evaluate(() => window.CodeXRTextFont.isInstalled()), true, 'the text font is A-Frame\'s default');
+        const drawn = await page.evaluate(() => [...document.querySelectorAll('a-text, [text]')].map((el) => (el.getAttribute('text') || {}).value || el.getAttribute('value')).filter(Boolean).join(' | '));
+        assert.ok(drawn.includes(accented.name.split(' ')[0]), `an accented author name is drawn as written (${accented.name})`);
+        await page.evaluate(() => window.CodeXRForecastHarness.lookAt({ x: 0.2, y: 3.0, z: -12.9 }, { x: 0.15, y: 1.45, z: -18.2 }));
+        await sleep(500);
+        await shot(page, '15-knowledge-names-accents');
+    }
     await page.evaluate(() => window.CodeXRForecastRuntime.setShowNames(false));
     await page.evaluate(() => window.CodeXRForecastRuntime.focusAuthor(1));
     await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
@@ -619,8 +629,8 @@ async function runTourScenario(browser, port) {
  * N29: a Spanish page (navigator.language es-ES) fetches the Spanish twin of
  * the briefing (sample-briefing.es.json, as the server writes
  * briefing-<rev>.es.json), and the cards, the HUD and the narration speak
- * Spanish. The scene font is ASCII only, so the 3D card folds accents; the
- * HUD (HTML) keeps them.
+ * Spanish, accents included on the 3D card too (#664: the scene's text font
+ * has Latin-1 and Latin Extended-A).
  */
 async function runSpanishTourScenario(browser, port) {
     const spanish = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.es.json'), 'utf8'));
@@ -642,7 +652,9 @@ async function runSpanishTourScenario(browser, port) {
     assert.deepEqual(card.rows.map((row) => row.label), ['Hoy', 'Tendencia', 'Recorrido'], 'the opening card carries the health trend');
     const drawn = await page.evaluate(() => [...document.querySelectorAll('[data-codexr-tour="card"] a-text')].map((el) => el.getAttribute('text')?.value ?? el.getAttribute('value')).filter(Boolean));
     assert.ok(drawn.some((value) => /^Parada 1 de 9/.test(value)), `the 3D card prints the Spanish footer (${drawn.join(' | ')})`);
-    assert.ok(drawn.every((value) => /^[\x20-\x7e]*$/.test(value)), `the 3D card only prints what the ASCII font has (${drawn.join(' | ')})`);
+    // #664: the scene's text font has the accents, so the 3D card prints the Spanish as written.
+    assert.ok(drawn.includes(spanish.headline.title), `the 3D card prints the accented headline (${drawn.join(' | ')})`);
+    assert.equal(await page.evaluate(() => window.CodeXRTextFont.isInstalled()), true, 'the text font is A-Frame\'s default');
     await waitFor(page, () => window.__spoken.length >= 1, null, 5000);
     const spoken = await page.evaluate(() => window.__spoken[0]);
     assert.equal(spoken.voice, 'Local Spanish');

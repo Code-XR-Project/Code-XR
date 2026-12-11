@@ -34,6 +34,7 @@ const SCENE_ASSET_MODULES = [
     'voiceComponentAsset',
     'guideScreenComponentAsset',
     'logoComponentAsset',
+    'textFontComponentAsset',
     'renderBudgetComponentAsset',
     'dependencyVisualBudgetComponentAsset',
     'codexrDebugComponentAsset',

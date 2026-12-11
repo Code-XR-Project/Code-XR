@@ -410,8 +410,9 @@ active knows any more, and the project's **truck factor**. The panel's
 **Privacy.** Authors are referenced by index; the dataset stores each one's
 display name and initials, never an email. The scene shows **initials by
 default** (names on request). Names never leave the machine: the dataset
-lives in the analysis folder and the scene is local. The A-Frame font has no
-accented glyphs, so names are shown without accents in the scene.
+lives in the analysis folder and the scene is local. The scene's text font
+covers Latin-1 and Latin Extended-A (#664), so names keep their accents; a
+character outside it is folded to its base letter or shown as "?".
 
 ### Method
 

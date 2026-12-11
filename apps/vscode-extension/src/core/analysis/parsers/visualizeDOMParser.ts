@@ -5,6 +5,7 @@ import { CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME, CODEXR_DOM_SCENE_COLLAB_RUNTI
 import { readVirtualScreenManagerRuntimeContent, VIRTUAL_SCREEN_MANAGER_RUNTIME_OUTPUT_NAME, readVirtualScreenRuntimeContent, VIRTUAL_SCREEN_RUNTIME_OUTPUT_NAME } from '../scene-assets/virtualScreenComponentAsset';
 import { readPointerPolicyRuntimeContent, POINTER_POLICY_RUNTIME_OUTPUT_NAME } from '../scene-assets/pointerPolicyComponentAsset';
 import { readImmersiveRigRuntimeContent, IMMERSIVE_RIG_RUNTIME_OUTPUT_NAME } from '../scene-assets/immersiveRigComponentAsset';
+import { readTextFontRuntimeContent, TEXT_FONT_RUNTIME_OUTPUT_NAME } from '../scene-assets/textFontComponentAsset';
 import { getLogger } from '../../../platform/logging/sink';
 import type { CoreContext } from '../../host/hostPaths';
 
@@ -108,6 +109,8 @@ export class VisualizeDOMParser {
             // Add main.js from templateHTMLProcessor 
             resultFiles.set('main.js', jsContent);
             logger.debug(() => `Added main.js (${jsContent.length} chars)`);
+            // #664: the text font first, so every text in the scene can use it.
+            resultFiles.set(TEXT_FONT_RUNTIME_OUTPUT_NAME, await readTextFontRuntimeContent(this.context.extensionPath));
             const avatarRuntime = await readCodeXrAvatarRuntimeContent(this.context.extensionPath);
             resultFiles.set(CODEXR_AVATAR_RUNTIME_OUTPUT_NAME, avatarRuntime);
             logger.debug(() => `Added ${CODEXR_AVATAR_RUNTIME_OUTPUT_NAME} (${avatarRuntime.length} chars)`);
