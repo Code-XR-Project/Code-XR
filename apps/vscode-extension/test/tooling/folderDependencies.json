@@ -35,6 +35,7 @@
       "core/host",
       "core/python-env",
       "core/server",
+      "core/voice",
       "features/active-servers",
       "features/ai-agents",
       "features/analysis",
@@ -130,8 +131,12 @@
       "core/host",
       "core/metrics",
       "core/remote-access",
+      "core/voice",
       "platform",
       "shared"
+    ],
+    "core/voice": [
+      "core/host"
     ],
     "core/xr": [],
     "features/active-servers": [

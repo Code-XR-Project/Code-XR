@@ -192,6 +192,18 @@
     rule('pause', 'en', '^(?:pause|stop|hold(?: on)?|wait|freeze|halt|pause (?:it|the movie|playback|the timeline)|stop (?:it|playing|playback|the movie))$', null),
     rule('pause', 'es', '^(?:pausa|pausar|para|parar|detente|detener|deten|espera|alto|quieto|pausa (?:la pelicula|la reproduccion)|para (?:la pelicula|la reproduccion))$', null),
 
+    // #682: the Director camera of the agent flow (off before on, like real time).
+    rule('director', 'en', '^(?:(?:turn off|disable|deactivate|stop|exit|leave) (?:the )?director(?: mode| camera| cam)?|(?:the )?director(?: mode| camera)? off)$', function () { return { enabled: false }; }),
+    rule('director', 'es', '^(?:(?:desactiva|desactivar|apaga|apagar|quita|quitar|para|parar|sal del|salir del) (?:el |la )?(?:modo |camara )?director|(?:el )?(?:modo |camara )?director (?:desactivado|off|no))$', function () { return { enabled: false }; }),
+    rule('director', 'en', '^(?:(?:turn on|enable|activate|start|use|switch to) )?(?:the )?director(?: mode| camera| cam)?(?: on)?$', function () { return { enabled: true }; }),
+    rule('director', 'es', '^(?:(?:activa|activar|enciende|encender|pon|poner|usa|usar|arranca) )?(?:el |la )?(?:modo |camara )?director(?: activado| on)?$', function () { return { enabled: true }; }),
+
+    // #682: AI interpretation of free language, revocable at any time.
+    rule('ai', 'en', '^(?:turn off|disable|deactivate|stop|stop using|no) (?:the )?(?:ai|a i|a\\.i)(?: interpretation| interpreter| help| mode)?$|^(?:ai|a i|a\\.i) (?:interpretation )?off$|^do not use (?:the )?(?:ai|a i|a\\.i)$', function () { return { enabled: false }; }),
+    rule('ai', 'es', '^(?:desactiva|desactivar|apaga|apagar|quita|quitar|no uses|deja de usar|sin) (?:la )?(?:ia|i a|i\\.a|inteligencia artificial)$|^(?:ia|i a|i\\.a) (?:desactivada|off|no)$', function () { return { enabled: false }; }),
+    rule('ai', 'en', '^(?:turn on|enable|activate|use) (?:the )?(?:ai|a i|a\\.i)(?: interpretation| interpreter| help| mode)?$|^(?:ai|a i|a\\.i) (?:interpretation )?on$', function () { return { enabled: true }; }),
+    rule('ai', 'es', '^(?:activa|activar|enciende|encender|usa|usar) (?:la )?(?:ia|i a|i\\.a|inteligencia artificial)$|^(?:ia|i a|i\\.a) (?:activada|on|si)$', function () { return { enabled: true }; }),
+
     // Reset the view.
     rule('reset-view', 'en', '^(?:reset|restore|recenter|re center|recentre|center|centre)(?: the)?(?: view| camera| position| scene| me)?$|^(?:home|initial|default|starting) (?:view|position)$|^go home$|^take me (?:home|back)$', null),
     rule('reset-view', 'es', '^(?:restablece|restablecer|resetea|resetear|reinicia|reiniciar|centra|centrar|recentra|recentrar|restaura|restaurar)(?: la)?(?: vista| camara| posicion| escena)?$|^vista (?:inicial|por defecto|original)$|^(?:vuelve|volver) al inicio de la sala$', null),
@@ -388,6 +400,8 @@
     { title: { en: 'Find things', es: 'Encontrar' }, en: ['focus on parser', 'fly to analysis mode runtime', 'find the src folder'], es: ['enfoca parser', 'vuela a analysis mode runtime', 'busca la carpeta src'] },
     { title: { en: 'Briefing tour', es: 'Recorrido del informe' }, en: ['start the briefing', 'next', 'pause', 'stop tour'], es: ['empieza el informe', 'siguiente', 'pausa', 'termina el recorrido'] },
     { title: { en: 'View', es: 'Vista' }, en: ['reset view', 'hide labels', 'show heat map', 'hide trail'], es: ['restablece la vista', 'oculta las etiquetas', 'muestra el mapa de calor', 'quita la estela'] },
+    { title: { en: 'Agent flow camera', es: 'Cámara del flujo de agentes' }, en: ['director on', 'turn off the director'], es: ['activa el director', 'desactiva el director'] },
+    { title: { en: 'AI interpretation', es: 'Interpretación con IA' }, en: ['turn on AI interpretation', 'turn off AI interpretation'], es: ['activa la IA', 'desactiva la IA'] },
     { title: { en: 'Help', es: 'Ayuda' }, en: ['what can I say', 'close help'], es: ['qué puedo decir', 'cierra la ayuda'] }
   ];
 
@@ -400,5 +414,7 @@
     correctWords: correctWords,
     levenshtein: levenshtein,
     similarity: similarity,
+    detectLanguage: detectLanguage,
+    stripFillers: stripFillers,
     parseCommand: parseCommand
   };

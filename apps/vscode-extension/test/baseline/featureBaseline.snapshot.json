@@ -597,6 +597,7 @@
     "components/codexr/voice/codexrVoiceRuntime/executor.js",
     "components/codexr/voice/codexrVoiceRuntime/grammar.js",
     "components/codexr/voice/codexrVoiceRuntime/hud.js",
+    "components/codexr/voice/codexrVoiceRuntime/interpreter.js",
     "components/codexr/voice/codexrVoiceRuntime/manifest.json",
     "components/codexr/voice/codexrVoiceRuntime/nameMatcher.js",
     "components/codexr/voice/codexrVoiceRuntime/recognition.js",

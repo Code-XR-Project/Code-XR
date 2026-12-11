@@ -486,3 +486,185 @@ test('starting the tour from another mode opens the forecast; reset view ends a 
     assert.ok(running.scene.calls.some((call) => call[0] === 'stopTour'), 'reset view hands the camera back first');
     assert.equal(running.tour.active, false);
 });
+
+// ---- #682: free language -----------------------------------------------------
+
+function local(text, files) {
+    const command = grammar.parseCommand(text);
+    const plan = runtime.interpreter.interpretLocal(command, [text], { lang: 'en', files });
+    return JSON.parse(JSON.stringify({ source: plan.source, lang: plan.lang, actions: plan.actions.map(({ heard, lang, text: t, match, corrected, score, ...rest }) => rest) }));
+}
+
+const FILES = ['src/parser.ts', 'src/server.ts', 'src/core/analysisModeRuntime.js', 'README.md'];
+
+test('free language, Spanish: the local scorer maps sentences onto the executor vocabulary', () => {
+    const cases = [
+        ['enséñame cómo han ido cambiando las dependencias', [{ intent: 'mode', mode: 'project-evolution' }]],
+        ['quiero ver qué ficheros son más complejos', [{ intent: 'mode', mode: 'single' }]],
+        ['enséñame qué ficheros van a cambiar más', [{ intent: 'mode', mode: 'forecast' }]],
+        ['muéstrame las relaciones entre módulos', [{ intent: 'mode', mode: 'dependency-graph' }]],
+        ['compara esta versión con la anterior', [{ intent: 'mode', mode: 'historical-compare' }]],
+        ['qué ha hecho claude', [{ intent: 'mode', mode: 'agent-flow' }]],
+        ['pon la cámara automática', [{ intent: 'director', enabled: true }]],
+        ['hazlo más rápido', [{ intent: 'speed', change: 'faster' }]],
+    ];
+    for (const [text, actions] of cases) {
+        const plan = local(text, FILES);
+        assert.equal(plan.source, 'local', text);
+        assert.equal(plan.lang, 'es', text);
+        assert.deepEqual(plan.actions, actions, text);
+    }
+});
+
+test('free language, English, and several clauses joined by and / then / y', () => {
+    assert.deepEqual(local('I want to see how dependencies evolved').actions, [{ intent: 'mode', mode: 'project-evolution' }]);
+    assert.deepEqual(local('show me which files are the riskiest').actions, [{ intent: 'mode', mode: 'forecast' }]);
+    assert.deepEqual(local('open the evolution and play it').actions, [{ intent: 'mode', mode: 'project-evolution' }, { intent: 'play' }]);
+    assert.deepEqual(local('play the movie in slow motion').actions, [{ intent: 'mode', mode: 'project-evolution' }, { intent: 'play' }, { intent: 'speed', value: 0.5 }]);
+    assert.deepEqual(local('llévame al parser y pon el mapa de calor', FILES).actions, [{ intent: 'focus', query: 'parser' }, { intent: 'overlay', target: 'heat', state: true }]);
+    assert.deepEqual(local('abre la evolución del proyecto y dale al play').actions, [{ intent: 'mode', mode: 'project-evolution' }, { intent: 'play' }]);
+    assert.deepEqual(local('quita la estela y activa el director').actions, [{ intent: 'overlay', target: 'trail', state: false }, { intent: 'director', enabled: true }]);
+    assert.deepEqual([...runtime.interpreter.splitClauses('open the graph, then focus on parser and play')], ['open the graph', 'focus on parser', 'play']);
+});
+
+test('free language: the grammar still wins, nonsense stays unknown, and an empty focus falls through', () => {
+    assert.deepEqual(local('show dependency graph'), { source: 'grammar', lang: 'en', actions: [{ intent: 'mode', mode: 'dependency-graph' }] });
+    assert.equal(local('focus on parser', FILES).source, 'grammar');
+    assert.equal(local('banana split').source, 'none');
+    assert.equal(local('llévame al banana', FILES).source, 'none', 'no file sounds like it, so it goes on to the AI');
+    // "show me ..." is a focus in the grammar; with no such file the sentence is scored instead.
+    assert.deepEqual(local('show me which files are the most complex', FILES).actions, [{ intent: 'mode', mode: 'single' }]);
+    // Below the confidence floor nothing is guessed: two modes named equally.
+    assert.equal(local('dependencies or metrics').source, 'none');
+});
+
+test('what was understood is said in the language of the command', () => {
+    const plan = runtime.interpreter.interpretLocal(grammar.parseCommand('abre la evolución y dale al play'), ['abre la evolución y dale al play'], { lang: 'es' });
+    assert.equal(runtime.interpreter.describeActions(plan.actions, 'es'), 'Entendido: abrir la evolución del proyecto + reproducir');
+    assert.equal(runtime.interpreter.describeActions([{ intent: 'focus', query: 'parser' }, { intent: 'overlay', target: 'heat', state: true }], 'en'), 'Understood: focus parser + show heat map');
+});
+
+test('the browser validates every action against the catalogue before it runs', () => {
+    const { validateAction, validateActions } = runtime.interpreter;
+    assert.deepEqual(JSON.parse(JSON.stringify(validateAction({ intent: 'overlay', target: 'heat', state: 'toggle' }))), { intent: 'overlay', target: 'heat', state: 'toggle' });
+    for (const bad of [{ intent: 'run', code: 'x' }, { intent: 'mode', mode: 'all' }, { intent: 'speed', value: 2, change: 'faster' }, { intent: 'focus', query: 7 }, { intent: 'play', now: true }, { intent: 'ai', enabled: true }]) {
+        assert.equal(validateAction(bad), null, JSON.stringify(bad));
+    }
+    const checked = validateActions([{ intent: 'play' }, { intent: 'x' }], 'es', 'dale');
+    assert.equal(checked.dropped, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(checked.actions)), [{ intent: 'play', lang: 'es', heard: 'dale' }]);
+});
+
+test('director and AI interpretation phrases', () => {
+    assert.deepEqual(parse('director on'), { intent: 'director', lang: 'en', enabled: true });
+    assert.deepEqual(parse('turn off the director'), { intent: 'director', lang: 'en', enabled: false });
+    assert.deepEqual(parse('activa el modo director'), { intent: 'director', lang: 'es', enabled: true });
+    assert.deepEqual(parse('desactiva el director'), { intent: 'director', lang: 'es', enabled: false });
+    assert.deepEqual(parse('turn off AI interpretation'), { intent: 'ai', lang: 'en', enabled: false });
+    assert.deepEqual(parse('Desactiva la IA'), { intent: 'ai', lang: 'es', enabled: false });
+    assert.deepEqual(parse('activa la IA'), { intent: 'ai', lang: 'es', enabled: true });
+});
+
+test('the director command uses the agent flow API and explains itself elsewhere', () => {
+    const calls = [];
+    const scene = fakeScene({ mode: 'agent-flow', agent: { steps: 3, toggles: {} } });
+    scene.globals.CodeXRAgentFlowRuntime.setDirector = (enabled) => { calls.push(enabled); return enabled; };
+    const executor = executorFor(scene);
+    assert.equal(run(executor, 'activa el director').message, 'Cámara director activada');
+    assert.equal(run(executor, 'director off').message, 'Director camera off');
+    assert.deepEqual(calls, [true, false]);
+    scene.globals.CodeXRAgentFlowRuntime.setDirector = () => false;
+    assert.equal(executorFor(scene).execute(grammar.parseCommand('director on')).ok, false, 'a headset refuses it');
+    assert.equal(run(executorFor(fakeScene({ mode: 'single' })), 'director on').message, 'The Director camera is an agent flow option');
+});
+
+/** A runtime with real timers, a storage and a fake AI host, for the registration path. */
+function aiScene({ consent, answer, delayMs = 0 } = {}) {
+    const store = new Map(consent ? [['codexr:voice:ai-consent', consent]] : []);
+    const requests = [];
+    const calls = [];
+    let mode = 'single';
+    const globals = {
+        setTimeout, clearTimeout,
+        localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) },
+        CodeXRAnalysisModeRuntime: {
+            getState: () => ({ mode, transitioning: false }),
+            selectModeOption: (id) => { calls.push(['mode', id]); mode = id; return { ok: true, id }; },
+        },
+        CodeXRProjectEvolutionRuntime: {
+            getState: () => ({ playing: false, speed: 1, result: { frames: [{}, {}] } }),
+            togglePlay: () => calls.push(['evo.togglePlay']),
+            listFiles: () => ['src/a.ts'],
+        },
+        CodeXRVoiceAiHost: {
+            interpret: (request) => {
+                requests.push(request);
+                return new Promise((resolve) => setTimeout(() => resolve(typeof answer === 'function' ? answer(request) : answer), delayMs));
+            },
+        },
+    };
+    return { runtime: loadRuntime(globals), store, requests, calls };
+}
+
+async function settle(scene, count = 1) {
+    for (let index = 0; index < 100; index++) {
+        const history = scene.runtime.getState().history;
+        if (history.filter((entry) => entry.done).length >= count) { return history.at(-1); }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('the command never finished');
+}
+
+test('AI interpretation: asked only after the grammar and the scorer fail, and only with consent', async () => {
+    const scene = aiScene({ consent: 'granted', answer: { ok: true, actions: [{ intent: 'mode', mode: 'project-evolution' }, { intent: 'play' }, { intent: 'format_disk' }], reply: 'Abro la película' } });
+    // Local words never reach the AI.
+    scene.runtime.run('show dependency graph');
+    scene.runtime.run('quiero ver qué ficheros son más complejos');
+    assert.equal(scene.requests.length, 0);
+    const pending = scene.runtime.run('lo de las cositas esas que se mueven, porfa');
+    assert.equal(pending.pending, true);
+    assert.equal(scene.runtime.getState().aiPending, true);
+    const entry = await settle(scene, 3);
+    assert.equal(scene.requests.length, 1);
+    const request = scene.requests[0];
+    assert.deepEqual([...Object.keys(request)].sort(), ['files', 'lang', 'mode', 'requestId', 'utterance']);
+    assert.equal(request.utterance, 'lo de las cositas esas que se mueven, porfa');
+    assert.equal(request.mode, 'single');
+    assert.equal(entry.source, 'ai');
+    assert.equal(entry.reply, 'Abro la película');
+    assert.deepEqual([...entry.actions.map((action) => action.intent)], ['mode', 'play'], 'the unknown action is dropped');
+    assert.deepEqual(JSON.parse(JSON.stringify(scene.calls.slice(-2))), [['mode', 'project-evolution'], ['evo.togglePlay']], 'play waits for the new mode');
+    assert.equal(entry.result.ok, true);
+    assert.match(entry.result.understood, /^Entendido: abrir la evolución del proyecto \+ reproducir$/);
+});
+
+test('AI interpretation: revoked consent, no AI in the host, an empty answer and a timeout all say so', async () => {
+    let scene = aiScene({ consent: 'revoked', answer: { ok: true, actions: [] } });
+    let result = scene.runtime.run('blorp the zibble');
+    assert.equal(scene.requests.length, 0, 'revoked means never asked');
+    assert.match(result.message, /AI interpretation is off/);
+
+    scene = aiScene({ answer: { ok: true, actions: [] } });
+    result = scene.runtime.run('blorp the zibble');
+    assert.equal(scene.requests.length, 0, 'no consent yet and no card to ask on (no document): nothing is sent');
+    assert.match(result.message, /No command in "blorp the zibble"/);
+
+    scene = aiScene({ consent: 'granted', answer: { ok: false, reason: 'unavailable', detail: 'install Claude Code' } });
+    scene.runtime.run('blorp the zibble');
+    let entry = await settle(scene);
+    assert.equal(entry.result.message, 'No AI is available in this editor: install Claude Code. Only the built-in phrases and keywords work.');
+
+    scene = aiScene({ consent: 'granted', answer: { ok: true, actions: [{ intent: 'eval', code: 'x' }], reply: 'hm' } });
+    scene.runtime.run('blorp the zibble');
+    entry = await settle(scene);
+    assert.equal(entry.result.ok, false);
+    assert.match(entry.result.message, /did not find an action/);
+
+    // "turn off AI interpretation" revokes it.
+    scene = aiScene({ consent: 'granted', answer: { ok: true, actions: [] } });
+    result = scene.runtime.run('turn off AI interpretation');
+    assert.equal(result.intent, 'ai');
+    assert.equal(scene.store.get('codexr:voice:ai-consent'), 'revoked');
+    assert.equal(scene.runtime.getState().aiConsent, 'revoked');
+    assert.equal(runtime.__testing.aiFailure('timeout', 'es', 'x'), 'La IA no ha respondido en 15 segundos. Inténtalo de nuevo o usa una orden más corta.');
+});
