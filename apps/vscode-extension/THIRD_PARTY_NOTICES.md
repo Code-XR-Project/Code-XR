@@ -107,6 +107,15 @@ Usage in this project:
 - Bundled into the extension (and the Code-XR IDE) to draw the QR code a standalone headset scans to open a scene (`src/core/xr/headsetQr.ts`).
 - "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
 
+### 9) Transformers.js, ONNX Runtime Web and the Whisper model (local speech-to-text, #687)
+- Transformers.js (`@huggingface/transformers` 4.3.2): https://github.com/huggingface/transformers.js, Apache License 2.0
+- ONNX Runtime Web (`onnxruntime-web`): https://github.com/microsoft/onnxruntime, MIT
+- Whisper base, ONNX export `onnx-community/whisper-base` (8-bit quantized): https://huggingface.co/onnx-community/whisper-base, from OpenAI's Whisper (https://github.com/openai/whisper), MIT
+
+Usage in this project:
+- Transformers.js and ONNX Runtime's WebAssembly build are bundled into `dist/speech/` (`whisperEngine.js`, `ort-wasm-simd-threaded.wasm`, `ort-wasm-simd-threaded.mjs`), loaded only when a scene asks the host to transcribe push-to-talk audio.
+- The Whisper model is not shipped: it is downloaded once (about 80 MB) from huggingface.co after the person accepts the consent card in a scene, and kept in the host's per-user storage (`speech-models/`).
+
 ## Development & Testing Tools
 
 The following tools are used to develop and validate CodeXR. They are **not
