@@ -11,6 +11,9 @@ const LOCAL_MODELS_ALIAS = /^@codexr\/local-models\/(.+)$/;
 /** #709: the shared MCP configuration package, imported as `@codexr/mcp-config/<module>.ts`. */
 const MCP_CONFIG_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'mcp-config', 'src');
 const MCP_CONFIG_ALIAS = /^@codexr\/mcp-config\/(.+)$/;
+/** #714: the shared user preferences, plain JavaScript with ES module syntax in a typeless package (said here, so Node does not guess). */
+const USER_PREFERENCES_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'user-preferences', 'src');
+const USER_PREFERENCES_ALIAS = /^@codexr\/user-preferences\/(.+)$/;
 
 export async function resolve(specifier, context, nextResolve) {
     const mcp = MCP_CONFIG_ALIAS.exec(specifier);
@@ -20,6 +23,10 @@ export async function resolve(specifier, context, nextResolve) {
     const local = LOCAL_MODELS_ALIAS.exec(specifier);
     if (local) {
         return { url: pathToFileURL(path.join(LOCAL_MODELS_SRC, local[1])).href, shortCircuit: true, format: 'module-typescript' };
+    }
+    const preferences = USER_PREFERENCES_ALIAS.exec(specifier);
+    if (preferences) {
+        return { url: pathToFileURL(path.join(USER_PREFERENCES_SRC, preferences[1])).href, shortCircuit: true, format: 'module' };
     }
     const match = ALIAS.exec(specifier);
     if (match) {

@@ -39,6 +39,8 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
 
     function say(message: string): void {
         note.textContent = message;
+        // #705: one quiet line under the header; the whole sentence on hover.
+        note.title = message;
         note.hidden = message === '';
         callbacks.relayout();
     }

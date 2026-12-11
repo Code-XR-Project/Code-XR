@@ -403,11 +403,13 @@ body {
   color: var(--muted);
   font: inherit;
   font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
 }
+.outline-toggle:hover { color: var(--fg); }
 .outline-toggle:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .outline-toggle[aria-expanded='true'] > .tree-chevron { transform: rotate(90deg); }
 .outline-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: 8px; }
@@ -561,7 +563,7 @@ body {
   height: var(--header-h);
   overflow-x: auto;
   overflow-y: hidden;
-  background: var(--chrome);
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
   scrollbar-width: thin;
 }
@@ -839,12 +841,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .codexr-chip {
   flex: none;
   padding: 0 6px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-pill);
-  color: var(--fg);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-size: var(--fs-2xs);
+  font-weight: var(--fw-medium);
+  line-height: 16px;
 }
-.codexr-chip[data-state='error'] { border-color: var(--crit); }
+.codexr-chip[data-state='error'] { background: var(--crit-soft); color: var(--crit); }
 .codexr-participants { margin: 4px 0 0; }
 .codexr-participant { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 8px 2px 26px; }
 .codexr-participant:hover { background: var(--hover); }
@@ -1087,7 +1091,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--editor);
+  background: var(--panel);
   border-top: 1px solid var(--line);
   height: var(--panel-size, 260px);
 }
@@ -1102,12 +1106,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   gap: 8px;
   height: var(--header-h);
   padding: 0 8px 0 12px;
-  background: var(--chrome);
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
   min-width: 0;
   overflow: hidden;
 }
-.panel-views { flex: none; display: flex; align-items: stretch; gap: 14px; height: 100%; }
+.panel-views { flex: none; display: flex; align-items: stretch; gap: 16px; height: 100%; }
 .panel-title {
   flex: none;
   display: flex;
@@ -1117,15 +1121,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   border: 0;
   background: none;
   font: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   color: var(--muted);
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
 }
 .panel-title:hover { color: var(--fg); }
-.panel-title.is-active { color: var(--fg); box-shadow: inset 0 -1px 0 var(--accent); }
+.panel-title.is-active { color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
 .panel-title:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .panel-badge {
   min-width: 16px;
@@ -1162,7 +1165,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   user-select: none;
 }
 .terminal-tab:hover { color: var(--fg); }
-.terminal-tab[aria-selected='true'] { color: var(--fg); background: var(--editor); box-shadow: inset 0 -2px 0 var(--accent); }
+.terminal-tab[aria-selected='true'] { color: var(--fg); background: transparent; box-shadow: inset 0 -2px 0 var(--accent); }
 .terminal-tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .terminal-tab.is-exited .tab-label { color: var(--crit); }
 /* #176: a task's tab stays after it ends; only a failure is marked. */
@@ -1315,7 +1318,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 [data-cursor-phase='off'] .xterm .xterm-cursor.xterm-cursor-blink.xterm-cursor-underline { border-bottom-style: hidden !important; }
 [data-cursor-phase='off'] .xterm .xterm-cursor.xterm-cursor-blink.xterm-cursor-bar { box-shadow: none !important; }
 /* xterm.css paints the viewport black; the rows below the last full line show it. */
-.terminal-host .xterm .xterm-viewport { background-color: var(--editor); scrollbar-width: thin; }
+.terminal-host .xterm .xterm-viewport { background-color: var(--panel); scrollbar-width: thin; }
 .terminal-menu {
   position: absolute;
   top: 34px;
@@ -1937,14 +1940,16 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 
 /* V5: the scene header. Its first row lines up with the editor tabs (35px);
    the address and XR rows wrap instead of clipping in a narrow column. */
-.scene-header { gap: 2px; padding: 0 6px 6px 12px; background: var(--chrome); }
+.scene-header { gap: 2px; padding: 0 6px 6px 12px; background: var(--panel); }
 .scene-header > .scene-header-row:first-child { min-height: var(--header-h); }
 .scene-header-row { flex-wrap: wrap; row-gap: 4px; }
-.scene-kind { padding: 0 6px; border-radius: var(--radius-pill); line-height: 18px; }
-.scene-address-label { width: 56px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.04em; }
-.scene-header .secondary-button, .scene-xr-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); }
+.scene-kind { padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: var(--accent-soft); line-height: 18px; font-weight: var(--fw-medium); }
+.scene-address-label { width: auto; font-size: var(--fs-xs); }
+.scene-address { color: var(--muted); font-size: var(--fs-xs); }
+.scene-header .secondary-button, .scene-xr-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); border-color: transparent; background: transparent; color: var(--muted); box-shadow: none; }
+.scene-header .secondary-button:hover:not(:disabled), .scene-xr-button:hover:not(:disabled) { border-color: transparent; background: var(--hover); color: var(--fg); }
 .scene-share { margin-left: auto; }
-.scene-xr-note { padding-left: 0; }
+.scene-xr-note { padding-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); cursor: help; }
 /* CI1: address, XR buttons and sharing share one row; it wraps in a narrow column. */
 .scene-xr-group { display: inline-flex; flex-wrap: wrap; gap: 4px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--line); }
 .scene-header-spacer { flex: 1; }
@@ -1972,11 +1977,14 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 /* CI1: the Code-XR view's button groups line up on a grid instead of flowing
    in ragged rows: one column for the analyses (the primary one first), two for
    the scene's controls. */
-.codexr-section-body .env-body > .env-actions { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.codexr-section-body .env-body > .env-actions { display: grid; grid-template-columns: 1fr; gap: 4px; }
+/* #705: the analyses read as a list under their primary action: quiet rows, label at the left. */
+.codexr-section-body .env-body > .env-actions > .secondary-button { justify-content: flex-start; min-height: var(--control-h-sm); border-color: transparent; background: transparent; color: var(--fg); font-weight: var(--fw-regular); box-shadow: none; }
+.codexr-section-body .env-body > .env-actions > .secondary-button:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
 .codexr-section-body .env-body > .env-actions > .primary-button,
 .codexr-section-body .env-body > .env-actions > .secondary-button { width: 100%; margin: 0; }
 .codexr-section-body .codexr-scene .env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.codexr-section-body .codexr-scene .env-actions > button { flex: 1 1 calc(50% - 3px); min-width: 0; margin: 0; }
+.codexr-section-body .codexr-scene .env-actions > button { flex: 1 1 calc(50% - 3px); min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* #646: the Project Briefing tab: the shared page in a sandboxed frame, or why there is none. */
 .briefing-view { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--editor); }

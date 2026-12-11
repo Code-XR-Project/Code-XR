@@ -1,0 +1,10 @@
+{
+  "name": "@codexr/user-preferences",
+  "private": true,
+  "version": "0.1.0",
+  "description": "User preferences shared by the Code-XR IDE and the VS Code extension (#714): keys, types, defaults, options and validation, defined once. Plain JavaScript with type declarations, no host imports.",
+  "license": "GPL-3.0-only",
+  "exports": {
+    "./*": "./src/*"
+  }
+}

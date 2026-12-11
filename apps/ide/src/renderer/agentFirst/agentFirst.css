@@ -569,3 +569,5 @@ details.af-board-col > summary:focus-visible { outline: 1px solid var(--accent);
 .af-local-server:hover { text-decoration: underline; }
 .af-local-models { display: flex; flex-wrap: wrap; gap: 6px; }
 .af-local-model-choice { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #713: the chat's text size (Settings > Chat > Font Size, the --chat-font-size variable set on <html>); unset, the body size. Kept apart so restyles of the rules above never drop it. */
+.af-message, .af-input { font-size: var(--chat-font-size, var(--fs-md)); }

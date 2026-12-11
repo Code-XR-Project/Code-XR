@@ -7,6 +7,7 @@
     "paths": {
       "@codexr/local-models/*": ["../../packages/local-models/src/*"],
       "@codexr/mcp-config/*": ["../../packages/mcp-config/src/*"],
+      "@codexr/user-preferences/*": ["../../packages/user-preferences/src/*"],
       "@codexr/core/*": ["./.core-types/core/*"],
       "@codexr/logging/*": ["./.core-types/platform/logging/*"]
     }
