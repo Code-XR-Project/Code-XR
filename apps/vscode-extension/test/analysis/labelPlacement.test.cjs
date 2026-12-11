@@ -130,6 +130,74 @@ test('a label behind the viewer is left alone', () => {
     assert.deepEqual({ dx: result.dx, dy: result.dy }, { dx: 0, dy: 0 });
 });
 
+// -- Close range (#651): a card beside the camera after a fly-to --
+
+test('a label crossing the viewer\'s near plane is clipped there and still steps aside, not ignored', () => {
+    // A wide plate behind the label, and a card whose left end is behind the eye.
+    const results = runtime.solveLabelPlacements([
+        label('plate', { priority: 0, home: { x: 1.5, y: 1, z: -2 }, width: 3, height: 0.8, right: { x: 1, y: 0, z: 0 } }),
+        label('card', { priority: 10, home: { x: 0.6, y: 1, z: 3.6 }, width: 1.75, height: 0.6, right: { x: 0, y: 0, z: -1 } }),
+    ], { eye: EYE, forward: FORWARD, isBlocked: () => false });
+    const card = results.find((r) => r.id === 'card');
+    assert.ok(card.dx !== 0 || card.dy !== 0, 'the half-behind card is placed, not left alone');
+    assert.equal(card.clear, true);
+    assert.equal(card.overlaps, 0);
+});
+
+test('with the viewport known, labels that only meet off screen keep their homes', () => {
+    // Two plates far to the right of a narrow view, overlapping each other there.
+    const items = () => [
+        label('a', { priority: 0, home: { x: 3, y: 1, z: 0 } }),
+        label('b', { priority: 10, home: { x: 3.1, y: 1, z: 0 } }),
+    ];
+    const blind = runtime.solveLabelPlacements(items(), { eye: EYE, forward: FORWARD, isBlocked: () => false });
+    assert.ok(blind.find((r) => r.id === 'b').dx !== 0 || blind.find((r) => r.id === 'b').dy !== 0, 'without a viewport the clash counts');
+    const seen = runtime.solveLabelPlacements(items(), { eye: EYE, forward: FORWARD, isBlocked: () => false, view: { x: 0.4, y: 0.25 } });
+    assert.deepEqual(seen.map((r) => [r.id, r.dx, r.dy]), [['a', 0, 0], ['b', 0, 0]]);
+});
+
+test('a fixed plane is measured on its own axis: side by side along it, two plates seen from the side do not clash', () => {
+    // Viewed from far off to the side, two plates facing +z sit next to each other.
+    const eye = { x: 6, y: 1, z: 3 };
+    const forward = { x: -6, y: 0, z: -3 };
+    const items = (right) => [
+        label('a', { priority: 0, home: { x: 0, y: 1, z: 0 }, width: 1, height: 0.3, right }),
+        label('b', { priority: 10, home: { x: 1.4, y: 1, z: 0 }, width: 1, height: 0.3, right }),
+    ];
+    const facing = runtime.solveLabelPlacements(items(undefined), { eye, forward, isBlocked: () => false });
+    assert.ok(facing.find((r) => r.id === 'b').dx !== 0 || facing.find((r) => r.id === 'b').dy !== 0, 'turned to the eye they would overlap');
+    const fixed = runtime.solveLabelPlacements(items({ x: 1, y: 0, z: 0 }), { eye, forward, isBlocked: () => false });
+    assert.deepEqual(fixed.map((r) => [r.id, r.dx, r.dy, r.clear]), [['a', 0, 0, true], ['b', 0, 0, true]]);
+});
+
+test('when no spot of the ring is clear, the ring is walked again at wider steps; custom lists are not', () => {
+    // A tall wide wall of a label nearer than the ring reaches.
+    const items = (extra) => [
+        label('wall', { priority: 0, width: 6, height: 6, candidates: [[0, 0]] }),
+        label('card', { priority: 10, home: { x: 0, y: 1, z: -0.01 }, width: 1, height: 0.5, ...extra }),
+    ];
+    const card = runtime.solveLabelPlacements(items({}), { eye: { x: 0, y: 1, z: 12 }, forward: FORWARD, isBlocked: () => false }).find((r) => r.id === 'card');
+    assert.equal(card.clear, true, 'a wider spot clears the wall');
+    assert.ok(Math.abs(card.dx) > 1.7 || card.dy > 4.8, `beyond the ring (${card.dx}, ${card.dy})`);
+    const near = runtime.solveLabelPlacements(items({ candidates: 'near' }), { eye: { x: 0, y: 1, z: 12 }, forward: FORWARD, isBlocked: () => false }).find((r) => r.id === 'card');
+    assert.equal(near.clear, false, 'a label kept near what it names does not jump away');
+});
+
+test('with the viewport known, a label never steps out of sight to clear a clash: it stays home, and leaves a held spot gone out of sight', () => {
+    // A wide plate over the label's home, seen through a narrow view: every clear spot is off screen.
+    const view = { x: 0.24, y: 0.07 };
+    const items = (extra) => [
+        label('plate', { priority: 0, width: 1.6, height: 0.6, candidates: [[0, 0]] }),
+        label('card', { priority: 10, ...extra }),
+    ];
+    const blind = runtime.solveLabelPlacements(items(), { eye: EYE, forward: FORWARD, isBlocked: () => false }).find((r) => r.id === 'card');
+    assert.equal(blind.clear, true, 'without a viewport it moves to a clear spot');
+    const seen = runtime.solveLabelPlacements(items(), { eye: EYE, forward: FORWARD, isBlocked: () => false, view }).find((r) => r.id === 'card');
+    assert.deepEqual([seen.dx, seen.dy, seen.clear], [0, 0, false], 'in sight there is none: it stays home, and the caller sees it is not clear');
+    const back = runtime.solveLabelPlacements(items({ current: { dx: blind.dx, dy: blind.dy } }), { eye: EYE, forward: FORWARD, isBlocked: () => false, view }).find((r) => r.id === 'card');
+    assert.deepEqual([back.dx, back.dy], [0, 0], 'a held spot now out of sight is given up for home');
+});
+
 // -- The three.js adapter, on a minimal stand-in for the few calls it makes --
 
 class Vector3 {
