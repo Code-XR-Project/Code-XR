@@ -50,6 +50,8 @@
   --line-strong: #2f3035;
   --hover: #1f2024;
   --active: #26272c;
+  /* Highlight on a floating layer (palette, menus): in the dark theme --hover equals --overlay. */
+  --overlay-active: color-mix(in srgb, var(--fg) 8%, transparent);
   /* Text. O13: every text role clears 4.5:1 on every surface, --hover and --active
      included, in both themes (test/designTokens.test.ts measures it).
      --fg-subtle is the third level: placeholders, disabled text, decorative hints only. */
@@ -360,8 +362,8 @@ body {
 .side-bar-subtitle {
   font-size: var(--fs-xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: normal;
+ 
   color: var(--muted);
   margin: 20px 12px 6px;
 }
@@ -406,8 +408,8 @@ body {
   font: inherit;
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  letter-spacing: normal;
+ 
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease-out);
 }
@@ -899,7 +901,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   color: var(--fg);
   font: inherit;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease;
+  transition: border-color var(--dur) var(--ease-out), background-color var(--dur) var(--ease-out);
 }
 .codexr-avatar-card:hover { background: var(--hover); border-color: var(--line-strong); }
 .codexr-avatar-card.is-selected {
@@ -1350,8 +1352,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   margin: 8px 12px 4px;
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
+  letter-spacing: normal;
   color: var(--muted);
 }
 .terminal-menu-item {
@@ -1540,10 +1541,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   pointer-events: none;
 }
 .quick-input-layer[hidden] { display: none; }
-.quick-input, .context-menu, .terminal-menu {
-  /* #720: on --overlay, --hover is the overlay's own tone in the dark theme: a highlight is the text colour at 8%. */
-  --overlay-active: color-mix(in srgb, var(--fg) 8%, transparent);
-}
 .quick-input {
   pointer-events: auto;
   display: flex;
@@ -1620,7 +1617,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .search-form { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 8px; }
 .search-query-block { display: flex; align-items: flex-start; gap: 2px; margin-left: -8px; }
 .search-replace-toggle { flex-shrink: 0; margin-top: 2px; }
-.search-replace-toggle svg { transition: transform 0.1s ease; }
+.search-replace-toggle svg { transition: transform var(--dur-fast) var(--ease-out); }
 .search-replace-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
 .search-fields { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .search-row { display: flex; align-items: center; gap: 2px; min-width: 0; position: relative; }
@@ -1856,7 +1853,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .agents-message { display: grid; gap: 4px; min-width: 0; }
 .agents-message.is-user { padding: 6px 8px; border-radius: var(--radius-md); background: var(--hover); }
 .agents-message-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 24px; }
-.agents-message-author { font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.agents-message-author { font-size: var(--fs-xs); font-weight: 600; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--muted); }
 .agents-message.is-assistant .agents-message-author { color: var(--accent); }
 .agents-message-body { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
 .agents-message-body > :first-child { margin-top: 0; }
@@ -1907,7 +1904,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .chat-tool { border-left: 2px solid var(--line); padding-left: 6px; font-size: var(--fs-sm); }
 .chat-tool-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; cursor: pointer; list-style: none; }
 .chat-tool-head::-webkit-details-marker { display: none; }
-.chat-tool-status { flex: none; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.chat-tool-status { flex: none; font-size: var(--fs-2xs); font-weight: 600; letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--muted); }
 .chat-tool-status.is-done { color: var(--accent); }
 .chat-tool-status.is-error, .chat-tool-status.is-denied { color: var(--crit); }
 .chat-tool-status.is-running { color: var(--warn); }
