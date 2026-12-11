@@ -856,13 +856,17 @@ async function runHealthScenario(browser, port) {
     const card = await page.evaluate(() => {
         const panel = document.getElementById('harnessControllerPanel');
         const strip = panel.querySelector('[data-codexr-role="forecast health-strip"]');
-        const bars = Array.from(strip.querySelectorAll('[data-codexr-health-bar]')).filter((bar) => bar.object3D?.visible === true);
+        // The bars are one mesh (#668); the strip lists what it draws.
+        const bars = (strip.getAttribute('data-codexr-health-bars') || '').split(' ').filter(Boolean);
+        let drawables = 0;
+        strip.object3D.traverse((object) => { if (object.isMesh) { drawables += 1; } });
         return {
             texts: Array.from(panel.querySelectorAll('a-text')).map((node) => node.getAttribute('value')).filter(Boolean),
             trend: panel.querySelector('[data-codexr-role="forecast health-trend"]').getAttribute('value'),
             stripVisible: strip.object3D?.visible === true,
             bars: bars.length,
-            current: bars.filter((bar) => bar.getAttribute('data-codexr-health-current') === 'true').map((bar) => bar.getAttribute('data-codexr-health-bar')),
+            drawables,
+            current: bars.filter((bar) => bar.endsWith('*')).map((bar) => bar.slice(0, -1)),
             values: Object.fromEntries(Array.from(strip.querySelectorAll('[data-codexr-health-value]')).map((node) => [node.getAttribute('data-codexr-health-value'), node.getAttribute('value')])),
         };
     });
@@ -872,6 +876,9 @@ async function runHealthScenario(browser, port) {
     assert.equal(card.trend, health.trend, 'the host\'s trend sentence');
     assert.equal(card.stripVisible, true);
     assert.equal(card.bars, windows * 3, 'one bar per window and series');
+    // Six words (labels, values) and ONE mesh for every bar and track (#668):
+    // as a-planes the strip cost up to 33 draw calls when the panel was in view.
+    assert.equal(card.drawables, 7, `the strip draws its bars as one mesh: ${card.drawables} meshes`);
     assert.deepEqual(card.current, ['truckFactor', 'orphaned', 'storms'], 'the last window is highlighted in each row');
     assert.match(card.values.truckFactor, new RegExp(`^${last.truckFactor}( |$)`));
     assert.match(card.values.orphaned, new RegExp(`^${last.orphaned}( |$)`));
