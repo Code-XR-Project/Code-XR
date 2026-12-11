@@ -292,15 +292,22 @@
       }
     }
 
+    /**
+     * Text that can carry a participant's name (the join label, the
+     * "is sharing" overlay): characters the scene font lacks are folded or
+     * shown as "?" instead of vanishing (#828).
+     */
+    function toSceneText(value) {
+      const textFont = global.CodeXRTextFont;
+      return typeof textFont?.displayText === 'function' ? textFont.displayText(value) : value;
+    }
+
     function setText(entity, label, color, width, wrapCount) {
       if (!entity) {
         return;
       }
       const target = entity.__codexrTextEntity || entity;
-      // Labels can carry a participant's name (join): fold what the scene
-      // font lacks instead of letting it vanish.
-      const textFont = global.CodeXRTextFont;
-      const value = typeof textFont?.displayText === 'function' ? textFont.displayText(label) : label;
+      const value = toSceneText(label);
       if (target.tagName?.toLowerCase?.() === 'a-text') {
         target.setAttribute('value', value);
         target.setAttribute('color', color);
@@ -310,6 +317,25 @@
         return;
       }
       target.setAttribute('text', `value: ${value}; color: ${color}; align: center; width: ${width}; wrapCount: ${wrapCount};`);
+    }
+
+    /**
+     * `prefix` + `name`, the name cut with an ellipsis until the label fits
+     * `maxWidth` metres on one line in the scene font (#828). Without the
+     * font's metrics the name is capped at a length that fits typical text.
+     */
+    function fitNamedLabel(prefix, name, textWidth, wrapCount, maxWidth) {
+      const textFont = global.CodeXRTextFont;
+      const characters = Array.from(String(name));
+      if (typeof textFont?.layoutWidth !== 'function') {
+        return characters.length > 24 ? `${prefix}${characters.slice(0, 23).join('').trimEnd()}…` : `${prefix}${name}`;
+      }
+      const measure = (value) => textFont.layoutWidth(textFont.displayText(value), textWidth, wrapCount);
+      let label = `${prefix}${name}`;
+      for (let keep = characters.length - 1; keep >= 0 && measure(label) > maxWidth; keep -= 1) {
+        label = `${prefix}${characters.slice(0, keep).join('').trimEnd()}…`;
+      }
+      return label;
     }
 
     /** Someone else's broadcast is live on this screen (never my own). */
