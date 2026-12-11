@@ -98,8 +98,11 @@ export interface Workbench {
     readonly agentsView: HTMLElement;
     /** The Extensions view's pane of the side bar (#255, extensions/extensionsView.ts). */
     readonly extensionsView: HTMLElement;
-    /** The Settings view's pane of the side bar (#18, settings/settingsView.ts). */
-    readonly settingsView: HTMLElement;
+    /**
+     * #711: what the Settings item of the activity bar does. Settings are an editor tab
+     * (settings/settingsEditor.ts), not a side-bar pane: the item opens the tab and leaves the side bar as it is.
+     */
+    onSettingsActivity(listener: () => void): void;
     /** The Keyboard Shortcuts pane (#18, part 3, settings/keybindingsView.ts), shown under the Settings item. */
     readonly keybindingsView: HTMLElement;
     /** Shows a view in the side bar, as clicking its activity item does. */
@@ -151,6 +154,7 @@ function logoIcon(): HTMLElement {
 
 export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null = null): Workbench {
     const buttons = new Map<ViewId, HTMLButtonElement>();
+    let settingsActivity: (() => void) | null = null;
     const activityBar = el('nav', { className: 'activity-bar', attrs: { 'aria-label': t('workbench.views') } },
         ACTIVITY.map((item, index) => {
             const button = el('button', {
@@ -159,6 +163,10 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
             }, [item.icon === LOGO_ICON ? logoIcon() : icon(item.icon)]);
             // #169: clicking the active view's item hides the side bar, as in VS Code; any click shows it again.
             button.addEventListener('click', () => {
+                if (item.id === 'settings') {
+                    settingsActivity?.();
+                    return;
+                }
                 if (button.classList.contains('is-active') && layout.sideBarVisible && !layout.zen) {
                     layout.setSideBarVisible(false);
                 } else {
@@ -190,10 +198,9 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     const codexrView = el('div', { className: 'side-pane codexr-pane', attrs: { 'data-view': 'codexr', 'data-testid': 'analysis-view' } });
     const agentsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'agents', 'data-testid': 'agents-view' } });
     const extensionsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'extensions', 'data-testid': 'extensions-view' } });
-    const settingsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'settings', 'data-testid': 'settings-view' } });
     const keybindingsView = el('div', { className: 'side-pane', attrs: { 'data-view': 'keybindings', 'data-testid': 'keybindings-view' } });
-    const panes = new Map<ViewId, HTMLElement>([['chats', chatsView], ['explorer', explorerPane], ['search', searchView], ['scm', scmPane], ['debug', debugPane], ['codexr', codexrView], ['agents', agentsView], ['extensions', extensionsView], ['settings', settingsView], ['keybindings', keybindingsView]]);
-    const sideBarFrame = el('aside', { className: 'side-bar', attrs: { 'aria-label': t('view.explorer'), 'data-testid': 'side-bar' } }, [chatsView, explorerPane, searchView, scmPane, debugPane, codexrView, agentsView, extensionsView, settingsView, keybindingsView]);
+    const panes = new Map<ViewId, HTMLElement>([['chats', chatsView], ['explorer', explorerPane], ['search', searchView], ['scm', scmPane], ['debug', debugPane], ['codexr', codexrView], ['agents', agentsView], ['extensions', extensionsView], ['keybindings', keybindingsView]]);
+    const sideBarFrame = el('aside', { className: 'side-bar', attrs: { 'aria-label': t('view.explorer'), 'data-testid': 'side-bar' } }, [chatsView, explorerPane, searchView, scmPane, debugPane, codexrView, agentsView, extensionsView, keybindingsView]);
     const labels = new Map<ViewId, string>(ACTIVITY.map((item) => [item.id as ViewId, t(item.label)]));
     for (const [id, hidden] of HIDDEN_VIEWS) {
         labels.set(id, t(hidden.label));
@@ -369,7 +376,9 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         codexrView,
         agentsView,
         extensionsView,
-        settingsView,
+        onSettingsActivity(listener: () => void): void {
+            settingsActivity = listener;
+        },
         keybindingsView,
         showView: (id: ViewId) => showView(id),
         get currentView() {
