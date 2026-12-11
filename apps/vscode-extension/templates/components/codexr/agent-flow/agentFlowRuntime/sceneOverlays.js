@@ -647,11 +647,14 @@
   }
 
   /** The camera in table-local coordinates, or null without one. */
+  var viewerEyeScratch = null;
+
+  /** Returns a shared scratch vector (followViewer runs every frame): read it, do not keep it. */
   function viewerEye(v) {
     var camera = v?.rootEl?.sceneEl?.camera;
     var T = three();
     if (!camera?.getWorldPosition || !v.rootEl.object3D || !T) { return null; }
-    var eye = camera.getWorldPosition(new T.Vector3());
+    var eye = camera.getWorldPosition(viewerEyeScratch || (viewerEyeScratch = new T.Vector3()));
     v.rootEl.object3D.updateWorldMatrix(true, false);
     v.rootEl.object3D.worldToLocal(eye);
     return eye;
@@ -906,6 +909,25 @@
     v.unbindLegendClicks = function () { v.buildingsEl?.removeEventListener?.('click', handler); };
   }
 
+  /**
+   * The entities carrying a raycaster, queried again only after the document
+   * changed (pollHover runs every 90 ms; a selector walk over the whole scene
+   * each time was garbage). Without MutationObserver: queried every poll.
+   */
+  function raycasterEls(v) {
+    var d = doc();
+    if (v.raycasterEls) { return v.raycasterEls; }
+    var found = d?.querySelectorAll ? d.querySelectorAll('[raycaster]') : [];
+    var Observer = root.MutationObserver;
+    if (!Observer || !d?.documentElement) { return found; }
+    if (!v.raycasterObserver) {
+      v.raycasterObserver = new Observer(function () { v.raycasterEls = null; });
+      v.raycasterObserver.observe(d.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['raycaster'] });
+    }
+    v.raycasterEls = found;
+    return found;
+  }
+
   /** Polls the active pointer: instanced buildings emit no per-instance mouseenter. */
   function pollHover(v, timeMs) {
     if (!v.buildingsEl || timeMs - (v.lastHoverPoll || 0) < 90) { return; }
@@ -913,7 +935,7 @@
     var hovered = -1;
     var hoveredFloor = -1;
     var hoveredStation = null;
-    doc().querySelectorAll?.('[raycaster]').forEach(function (el) {
+    raycasterEls(v).forEach(function (el) {
       var raycaster = el.components?.raycaster;
       if (hovered >= 0 || hoveredStation || !raycaster || raycaster.data?.enabled === false) { return; }
       var pick = pickFromIntersection(raycaster.getIntersection?.(v.buildingsEl));
