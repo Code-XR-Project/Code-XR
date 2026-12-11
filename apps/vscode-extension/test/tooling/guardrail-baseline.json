@@ -74,7 +74,6 @@
       "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/agent-transcript/turnNavigator.ts",
       "src/core/analysis/session/activeAnalyses.ts",
-      "src/core/briefing/briefingPage.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
     "templates.consoleLog": 31,
@@ -86,10 +85,10 @@
     }
   },
   "informational": {
-    "src.files": 429,
-    "src.lines": 73801,
-    "src.functions": 5757,
-    "src.unreachableLines": 2563,
+    "src.files": 435,
+    "src.lines": 74978,
+    "src.functions": 5952,
+    "src.unreachableLines": 2300,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -280,7 +279,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 724
+        "lines": 729
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
