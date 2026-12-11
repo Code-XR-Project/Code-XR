@@ -49,7 +49,7 @@ describe('tablistKeyTarget', () => {
     });
 
     it('is what the Settings scopes, the terminal tabs and the panel views use', () => {
-        for (const file of ['src/renderer/settings/settingsView.ts', 'src/renderer/terminal/terminalPanel.ts', 'src/renderer/panel/panelHost.ts']) {
+        for (const file of ['src/renderer/settings/settingsEditor.ts', 'src/renderer/terminal/terminalPanel.ts', 'src/renderer/panel/panelHost.ts']) {
             assert.match(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /tablistKeyTarget\(/, file);
         }
     });

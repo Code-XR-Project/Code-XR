@@ -115,7 +115,12 @@ async function downloadFile(fetchImpl: typeof fetch, url: string, target: string
             }
         }
     } finally {
-        await new Promise<void>((resolve, reject) => out.end((error?: Error | null) => (error ? reject(error) : resolve())));
+        // Wait for 'close', not just 'finish': on Windows the directory cannot be renamed while the file is still open.
+        await new Promise<void>((resolve, reject) => {
+            out.once('error', reject);
+            out.once('close', () => resolve());
+            out.end();
+        });
     }
     if (written === 0) {
         throw new Error(`${url} was empty`);
