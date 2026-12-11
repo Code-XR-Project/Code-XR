@@ -289,6 +289,7 @@
     renderForecastLine();
     setNodeVisible(refs.closeButton.el, !!state.entity?.sourceId || !!state.dataset);
     setStatus(state.status, state.statusError);
+    renderDirectorControls(true);
   }
 
   /** The forecast line under the step (#633): amber once the turn wrote into a storm file. */
