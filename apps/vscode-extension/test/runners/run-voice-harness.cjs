@@ -424,6 +424,11 @@ async function runLocalSpeechScenario(browser, server) {
                         if (received >= 80e6) { clearInterval(timer); window.__speech.state = 'ready'; resolve({ state: 'ready' }); }
                     }, 150);
                 }),
+                // #697: the live transcript of the audio so far, piece by piece.
+                partial: (piece) => {
+                    window.__speech.pieces = (window.__speech.pieces || 0) + 1;
+                    return piece.seq === 0 ? 'muestra el grafo' : 'muestra el grafo de dependencias';
+                },
                 transcribe: (request) => new Promise((resolve) => {
                     window.__speech.requests.push(request);
                     setTimeout(() => resolve({ ok: true, text: 'muestra el grafo de dependencias' }), 800);
@@ -460,7 +465,13 @@ async function runLocalSpeechScenario(browser, server) {
     // Push to talk: record, "Transcribiendo...", the text runs as a spoken command.
     await page.keyboard.down('v');
     await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
-    await sleep(1200);
+    // #697: while the key is held, the words so far and the command they already make.
+    await page.waitForFunction(() => /muestra el grafo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
+    // The second piece (0.8 s in) brings the whole phrase and, with it, the command it makes.
+    await page.waitForFunction(() => /muestra el grafo de dependencias\u2026 \u2192 \S/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 5000 })
+        .catch(async () => { throw new Error(`the understood command is not shown live: ${await page.textContent('[data-codexr-voice="caption"]')}`); });
+    await sleep(300);
+    await shot(page, '12a-local-live-transcript');
     await page.keyboard.up('v');
     await page.waitForFunction(() => /Transcribiendo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
     assert.equal((await voiceState()).transcribing, true);
@@ -475,6 +486,7 @@ async function runLocalSpeechScenario(browser, server) {
     const bytes = await page.evaluate((chunks) => chunks.reduce((sum, chunk) => sum + atob(chunk).length, 0), request.chunks);
     assert.ok(bytes > 0.8 * 32000 && bytes < 3 * 32000, `about 1.2 s of 16 kHz 16-bit audio, got ${bytes} bytes`);
     assert.equal(await page.evaluate(() => window.__micCalls), 1);
+    assert.ok(await page.evaluate(() => window.__speech.pieces >= 2), 'pieces were streamed while recording');
 
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();

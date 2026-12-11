@@ -24,6 +24,9 @@ export const VOICE_SPEECH_MESSAGE = 'voice-speech';
 export const VOICE_SPEECH_STATUS_MESSAGE = 'voice-speech-status';
 export const VOICE_TRANSCRIBE_MESSAGE = 'voice-transcribe';
 export const VOICE_TRANSCRIBE_RESULT_MESSAGE = 'voice-transcribe-result';
+/** #697: the audio recorded so far, sent while the key is held, for a live (partial) transcript. */
+export const VOICE_TRANSCRIBE_PARTIAL_MESSAGE = 'voice-transcribe-partial';
+export const VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE = 'voice-transcribe-partial-result';
 
 export const SPEECH_SAMPLE_RATE = 16_000;
 export const SPEECH_MAX_SECONDS = 30;
@@ -33,6 +36,8 @@ export const SPEECH_MAX_BYTES = SPEECH_SAMPLE_RATE * 2 * SPEECH_MAX_SECONDS;
 export const SPEECH_CHUNK_BYTES = SPEECH_SAMPLE_RATE * 2 * 3;
 export const SPEECH_MAX_CHUNKS = Math.ceil(SPEECH_MAX_BYTES / SPEECH_CHUNK_BYTES);
 const MAX_CHUNK_BASE64 = Math.ceil(SPEECH_CHUNK_BYTES / 3) * 4;
+/** At most one partial piece a quarter of a second over the 30 s limit. */
+export const SPEECH_MAX_PARTIAL_PIECES = SPEECH_MAX_SECONDS * 4;
 
 export type SpeechLang = 'en' | 'es';
 
@@ -133,6 +138,30 @@ export function parseTranscribeChunk(payload: unknown): TranscribeChunk | null {
         return null;
     }
     return { requestId, lang, index: index as number, total: total as number, pcm };
+}
+
+export interface PartialPiece {
+    readonly requestId: string;
+    readonly lang: SpeechLang;
+    /** 0, 1, 2… in order: each piece is the audio recorded since the previous one. */
+    readonly seq: number;
+    readonly pcm: string;
+}
+
+/** #697: one piece of the live audio stream (at most three seconds, like a chunk). */
+export function parsePartialPiece(payload: unknown): PartialPiece | null {
+    const value = record(payload);
+    if (!value) {
+        return null;
+    }
+    const { requestId, lang, seq, pcm } = value;
+    if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId) || (lang !== 'en' && lang !== 'es')) {
+        return null;
+    }
+    if (!Number.isInteger(seq) || (seq as number) < 0 || (seq as number) >= SPEECH_MAX_PARTIAL_PIECES || !validPcm(pcm)) {
+        return null;
+    }
+    return { requestId, lang, seq: seq as number, pcm };
 }
 
 /** 16-bit little-endian PCM to samples in [-1, 1). Null for an odd byte count. */
