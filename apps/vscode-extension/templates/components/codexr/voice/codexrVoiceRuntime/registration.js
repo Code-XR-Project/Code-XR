@@ -1,7 +1,8 @@
 // == codexrVoiceRuntime.js | registration (assembled per manifest.json; see COMPONENTS.md) ==
   // Wiring: push-to-talk (hold V, the microphone button, or Y/B on a
   // controller in a headset), the typed command box ("/"), the one-time
-  // consent before the browser's speech service is used, and the public API.
+  // consent before the browser's speech service is used, the choice between
+  // that service and the local engine (#687), and the public API.
   // Without a document (unit tests) nothing mounts: the grammar and the
   // executor factory are still on the API.
 
@@ -16,6 +17,11 @@
   var AI_MAX_FILES = 200;
   var AI_MAX_UTTERANCE = 300;
   var MODE_SETTLE_MS = 10000;
+  // #687: which recognizer: 'auto' (default), 'browser' or 'local' (localStorage);
+  // a browser engine that failed with no service behind it is remembered for the session.
+  var ENGINE_KEY = 'codexr:voice:engine';
+  var BROWSER_FAILED_KEY = 'codexr:voice:browser-failed';
+  var NO_SERVICE_ERRORS = { network: true, 'service-not-allowed': true };
   var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
 
   var voice = {
@@ -27,6 +33,9 @@
     keyHeld: false,
     hud: null,
     listener: null,
+    browserListener: null,
+    localListener: null,
+    speechDeclined: false,
     executor: null,
     aiPending: null,
     aiSequence: 0,
@@ -35,6 +44,12 @@
 
   function readStorage(key) {
     try { return root.localStorage?.getItem(key) || null; } catch (error) { return null; }
+  }
+  function readSession(key) {
+    try { return root.sessionStorage?.getItem(key) || null; } catch (error) { return null; }
+  }
+  function writeSession(key, value) {
+    try { root.sessionStorage?.setItem(key, value); } catch (error) { /* private mode: this page only */ }
   }
   function writeStorage(key, value) {
     try { root.localStorage?.setItem(key, value); } catch (error) { /* private mode: keep it in memory */ }
@@ -296,7 +311,12 @@
   function startListening() {
     if (!voice.listener?.supported) { return false; }
     if (voice.listener.isListening()) { return true; }
-    if (!voice.consented) {
+    if (voice.listener.isBusy?.()) {
+      voice.hud?.showResult({ ok: false, intent: 'error', message: describeRecognitionError('local-busy', voice.lang) });
+      return false;
+    }
+    // The browser's own service needs the voice consent; the local engine asks before its one download instead.
+    if (!voice.listener.local && !voice.consented) {
       voice.pendingStart = true;
       voice.hud?.showConsent();
       return false;
@@ -377,7 +397,7 @@
       root.setTimeout(function () { voice.hud.setVrNotice(''); }, 4000);
       return;
     }
-    if (!voice.consented) {
+    if (!voice.listener.local && !voice.consented) {
       // The consent card is DOM and invisible in a headset: a second press within the window is the consent.
       if (voice.vrConsentArmedAt && Date.now() - voice.vrConsentArmedAt < VR_CONSENT_WINDOW_MS) {
         voice.vrConsentArmedAt = 0;
@@ -414,6 +434,88 @@
     scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); });
   }
 
+  // ---- Recognizer choice and the local engine (#687) ---------------------------
+
+  function wantsLocal() {
+    var preference = readStorage(ENGINE_KEY);
+    if (preference === 'local') { return true; }
+    if (preference === 'browser') { return false; }
+    // The Code-XR IDE's webviews have no working recognizer (WebView2 has no service behind it).
+    return !voice.browserListener?.supported || readSession(BROWSER_FAILED_KEY) === 'true' || !!root.CodeXRHostBridge;
+  }
+
+  function useEngine() {
+    var local = voice.localListener?.supported && wantsLocal();
+    voice.listener = local ? voice.localListener : voice.browserListener;
+    voice.hud?.setSupported(!!voice.listener?.supported);
+    return local ? 'local' : 'browser';
+  }
+
+  function speechNotice(message, ok) {
+    voice.hud?.showResult({ ok: !!ok, intent: 'speech', message: message });
+  }
+
+  function downloadModel() {
+    var transport = speechTransport(root);
+    if (!transport) { speechNotice(describeRecognitionError('local-no-connection', voice.lang)); return; }
+    voice.hud.setDownload({ received: 0, total: 0 });
+    transport.download(function (status) { voice.hud.setDownload(status); }).then(function (status) {
+      if (status?.state === 'ready') {
+        voice.localListener.setModelReady(true);
+        voice.hud.clearCaption();
+        speechNotice(voice.hud.text('localReady'), true);
+        return;
+      }
+      voice.hud.clearCaption();
+      speechNotice((voice.lang === 'es' ? 'No se ha podido descargar el modelo de voz' : 'The speech model could not be downloaded') + (status?.detail ? ': ' + String(status.detail).slice(0, 160) : ''));
+    }, function (error) {
+      voice.hud.clearCaption();
+      speechNotice(describeRecognitionError('local-failed', voice.lang, String(error?.message || error)));
+    });
+  }
+
+  /** The local engine's model is not ready: offer the download (once a session), or show its progress. */
+  function onModelStatus(status) {
+    if (status?.state === 'downloading') { voice.hud.setDownload(status); return; }
+    var immersive = !!root.document?.querySelector?.('a-scene')?.is?.('vr-mode');
+    if (immersive) {
+      voice.hud.setVrNotice('vrModel');
+      root.setTimeout(function () { voice.hud.setVrNotice(''); }, 5000);
+      return;
+    }
+    if (voice.speechDeclined) {
+      voice.hud.setHint(voice.hud.text('localDeclined'));
+      voice.hud.openCommandBox();
+      return;
+    }
+    if (status?.state === 'failed' && status.detail) { speechNotice(String(status.detail).slice(0, 200)); }
+    voice.hud.showSpeechConsent(status?.model, function (accepted) {
+      if (!accepted) {
+        voice.speechDeclined = true;
+        voice.hud.setHint(voice.hud.text('localDeclined'));
+        return;
+      }
+      downloadModel();
+    });
+  }
+
+  /** The browser said its service is not there: remember it, use the local engine from now on. */
+  function fallBackToLocal(code) {
+    if (!NO_SERVICE_ERRORS[code] || !voice.localListener?.supported || voice.listener !== voice.browserListener) { return false; }
+    writeSession(BROWSER_FAILED_KEY, 'true');
+    useEngine();
+    voice.hud.setHint(voice.hud.text('localSwitch'));
+    // Still holding V: carry on with the local engine; a click starts it on the next press.
+    if (voice.keyHeld) { root.setTimeout(startListening, 0); }
+    return true;
+  }
+
+  /** 'auto' | 'browser' | 'local': which recognizer to use; returns the one now in use. */
+  function setEngine(name) {
+    if (name === 'auto' || name === 'browser' || name === 'local') { writeStorage(ENGINE_KEY, name); }
+    return useEngine();
+  }
+
   // ---- Mount ------------------------------------------------------------------
 
   function mount() {
@@ -440,17 +542,28 @@
       hideHelp: function () { voice.hud.hideHelp(); },
       setAiInterpretation: setAiInterpretation
     });
-    voice.listener = createSpeechListener(root, {
+    voice.browserListener = createSpeechListener(root, {
       onStart: function () { voice.hud.setListening(true); },
       onInterim: function (text) { voice.hud.setInterim(text); },
       onFinal: function (alternatives) { handleTranscript(alternatives, { typed: false }); },
       onError: function (code) {
+        if (fallBackToLocal(code)) { return; }
         voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang) });
       },
       onEnd: function () { voice.hud.setListening(false); }
     });
+    voice.localListener = createLocalSpeechListener(root, {
+      onStart: function () { voice.hud.setListening(true); },
+      onTranscribing: function () { voice.hud.setListening(false); voice.hud.setTranscribing(); },
+      onFinal: function (alternatives) { handleTranscript(alternatives, { typed: false }); },
+      onError: function (code, detail) {
+        voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang, detail) });
+      },
+      onModel: onModelStatus,
+      onEnd: function () { voice.hud.setListening(false); }
+    }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
-    voice.hud.setSupported(voice.listener.supported);
+    useEngine();
     doc.addEventListener('keydown', onKeyDown);
     doc.addEventListener('keyup', onKeyUp);
     wireScene(0);
@@ -476,6 +589,8 @@
       return interpreter.interpretLocal(command, [text], Object.assign({ lang: voice.lang }, options || {}));
     },
     setAiInterpretation: setAiInterpretation,
+    /** #687: 'auto' | 'browser' | 'local'; returns the recognizer now in use. */
+    setEngine: setEngine,
     parse: function (text, options) { return grammar.parseCommand(text, Object.assign({ lang: voice.lang }, options || {})); },
     /** Runs a command as if typed in the command box. */
     run: function (text) { return handleTranscript([text], { typed: true }); },
@@ -492,6 +607,8 @@
       return {
         mounted: voice.mounted,
         supported: !!voice.listener?.supported,
+        engine: voice.listener && voice.listener === voice.localListener ? 'local' : 'browser',
+        transcribing: !!voice.listener?.isBusy?.(),
         listening: !!voice.listener?.isListening(),
         lang: voice.lang,
         consented: voice.consented,
@@ -506,6 +623,10 @@
     __testing: {
       createVoiceExecutor: createVoiceExecutor,
       createSpeechListener: createSpeechListener,
+      createLocalSpeechListener: createLocalSpeechListener,
+      downsampleTo16k: downsampleTo16k,
+      encodePcm16: encodePcm16,
+      chunkPcm: chunkPcm,
       describeRecognitionError: describeRecognitionError,
       stepSpeed: stepSpeed,
       say: say,

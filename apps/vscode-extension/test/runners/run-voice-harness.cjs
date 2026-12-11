@@ -260,7 +260,11 @@ async function runAgentFlowScenario(browser, server) {
 }
 
 async function runUnsupportedScenario(browser, server) {
-    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), { supported: false });
+    // No recognizer and no microphone API either (#687: with a microphone the local engine would take over).
+    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
+        supported: false,
+        initScript: () => { try { Object.defineProperty(globalThis.navigator, 'mediaDevices', { value: undefined, configurable: true }); } catch { /* ignore */ } },
+    });
     await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
     await hideHarnessChrome(page);
     assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).supported, false);
@@ -371,6 +375,111 @@ async function runFreeLanguageScenario(browser, server) {
     await page.close();
 }
 
+/**
+ * #687 local speech-to-text, as in the Code-XR IDE's WebView2: the browser's
+ * recognizer exists but fails with `network`. The scene switches to the local
+ * engine, asks before the one-time model download (size and source on the
+ * card), records a real Web Audio signal through a fake getUserMedia, and sends
+ * 16 kHz PCM to a fake host (window.CodeXRVoiceSpeechHost, the hook the
+ * runtime prefers over the collaboration room); the returned text runs
+ * through the normal pipeline.
+ */
+async function runLocalSpeechScenario(browser, server) {
+    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
+        initScript: () => {
+            try {
+                globalThis.localStorage.setItem('codexr:voice:consent', 'granted');
+                globalThis.localStorage.setItem('codexr:voice:lang', 'es');
+                globalThis.localStorage.removeItem('codexr:voice:engine');
+                globalThis.sessionStorage.removeItem('codexr:voice:browser-failed');
+            } catch { /* ignore */ }
+            // WebView2: a recognizer with no service behind it.
+            class NoServiceRecognition {
+                start() { setTimeout(() => { this.onerror?.({ error: 'network' }); this.onend?.(); }, 20); }
+                stop() {}
+                abort() {}
+            }
+            window.webkitSpeechRecognition = NoServiceRecognition;
+            window.SpeechRecognition = NoServiceRecognition;
+            // A microphone that plays a tone: real Web Audio through the runtime's capture.
+            window.__micCalls = 0;
+            globalThis.navigator.mediaDevices.getUserMedia = async () => {
+                window.__micCalls++;
+                const context = new globalThis.AudioContext();
+                const oscillator = context.createOscillator();
+                const destination = context.createMediaStreamDestination();
+                oscillator.connect(destination);
+                oscillator.start();
+                return destination.stream;
+            };
+            window.__speech = { state: 'absent', downloads: 0, requests: [] };
+            window.CodeXRVoiceSpeechHost = {
+                status: () => ({ state: window.__speech.state, model: { label: 'Whisper base (multilingual)', megabytes: 80, source: 'huggingface.co/onnx-community/whisper-base' } }),
+                download: (onStatus) => new Promise((resolve) => {
+                    window.__speech.downloads++;
+                    let received = 0;
+                    const timer = setInterval(() => {
+                        received += 20e6;
+                        onStatus({ state: 'downloading', received, total: 80e6 });
+                        if (received >= 80e6) { clearInterval(timer); window.__speech.state = 'ready'; resolve({ state: 'ready' }); }
+                    }, 150);
+                }),
+                transcribe: (request) => new Promise((resolve) => {
+                    window.__speech.requests.push(request);
+                    setTimeout(() => resolve({ ok: true, text: 'muestra el grafo de dependencias' }), 800);
+                }),
+            };
+        },
+    });
+    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
+    await page.waitForFunction(() => !!window.CodeXRAnalysisModeRuntime?.selectModeOption, null, { timeout: 10000 });
+    await hideHarnessChrome(page);
+    const voiceState = () => page.evaluate(() => window.CodeXRVoiceRuntime.getState());
+    assert.equal((await voiceState()).engine, 'browser', 'Web Speech is tried first');
+
+    // The browser fails with `network`: local engine, remembered for the session; the model is not there yet.
+    await page.keyboard.down('v');
+    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="speech"]', { timeout: 5000 });
+    await page.keyboard.up('v');
+    assert.equal((await voiceState()).engine, 'local');
+    assert.equal(await page.evaluate(() => globalThis.sessionStorage.getItem('codexr:voice:browser-failed')), 'true');
+    const card = await page.textContent('[data-codexr-voice="consent"]');
+    assert.match(card, /80 MB/);
+    assert.match(card, /huggingface\.co\/onnx-community\/whisper-base/);
+    assert.match(card, /nunca sale de este ordenador/);
+    assert.equal(await page.evaluate(() => window.__speech.downloads + window.__micCalls), 0, 'nothing downloaded, microphone untouched before consent');
+    await shot(page, '10-speech-model-consent');
+
+    // Consent: the download, with progress, then ready.
+    await page.click('[data-codexr-voice="speech-consent-yes"]');
+    await page.waitForFunction(() => /Descargando el modelo de voz/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
+    await shot(page, '11-speech-model-download');
+    await page.waitForFunction(() => /modelo de voz está listo/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || document.body.textContent), null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.__speech.downloads), 1);
+
+    // Push to talk: record, "Transcribiendo...", the text runs as a spoken command.
+    await page.keyboard.down('v');
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
+    await sleep(1200);
+    await page.keyboard.up('v');
+    await page.waitForFunction(() => /Transcribiendo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
+    assert.equal((await voiceState()).transcribing, true);
+    await shot(page, '12-local-transcribing');
+    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 15000 });
+    const last = (await voiceState()).last;
+    assert.equal(last.heard, 'muestra el grafo de dependencias');
+    assert.equal(last.typed, false);
+    const request = await page.evaluate(() => window.__speech.requests[0]);
+    assert.deepEqual(Object.keys(request).sort(), ['chunks', 'lang', 'requestId']);
+    assert.equal(request.lang, 'es');
+    const bytes = await page.evaluate((chunks) => chunks.reduce((sum, chunk) => sum + atob(chunk).length, 0), request.chunks);
+    assert.ok(bytes > 0.8 * 32000 && bytes < 3 * 32000, `about 1.2 s of 16 kHz 16-bit audio, got ${bytes} bytes`);
+    assert.equal(await page.evaluate(() => window.__micCalls), 1);
+
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
 async function main() {
     let chromium;
     try {
@@ -386,6 +495,7 @@ async function main() {
         await runAgentFlowScenario(browser, server);
         await runUnsupportedScenario(browser, server);
         await runFreeLanguageScenario(browser, server);
+        await runLocalSpeechScenario(browser, server);
     } finally {
         await browser.close();
         await server.close();

@@ -4,6 +4,7 @@ import { log } from '../log.ts';
 import { loadWithin } from './sceneRefresh.ts';
 import { localSceneOrigin } from './sceneUrl.ts';
 import { allowXrPermission, XR_ARM_MS, type XrArm } from './sceneXrPolicy.ts';
+import { allowMicrophonePermission } from './sceneMicrophonePolicy.ts';
 import { SCENE_BRIDGE_INTERNALS } from '../../shared/sceneBridge.ts';
 
 /**
@@ -15,7 +16,8 @@ import { SCENE_BRIDGE_INTERNALS } from '../../shared/sceneBridge.ts';
  * It is a separate page, not an <iframe> in the app's renderer, so the app's
  * CSP keeps frames to extensions' webviews (`codexr-webview:`) and the scene,
  * which is served over the network, can never reach `window.codexr`: it has
- * its own incognito session (`codexr-scene`) that grants no permission, and
+ * its own incognito session (`codexr-scene`) that grants no permission but
+ * XR after Enter XR and the microphone for voice commands (#687), and
  * its only bridge (src/sceneBridge) exposes one call, `CodeXRHostBridge.
  * openInEditor`, which the sidecar checks against the open folder. The core
  * lets it navigate only within the local server it was opened on, and its
@@ -31,13 +33,20 @@ let sceneSession: Session | null = null;
 function lockedSession(): Session {
     if (!sceneSession) {
         sceneSession = session.fromPartition(SCENE_PARTITION);
-        // No camera, microphone... XR only for a few seconds after the
-        // person pressed Enter XR, and only for that scene (#19, sceneXrPolicy.ts).
+        // No camera, geolocation... XR only for a few seconds after the
+        // person pressed Enter XR, and only for that scene (#19, sceneXrPolicy.ts);
+        // the microphone only for the scene's own page (#687, sceneMicrophonePolicy.ts).
         sceneSession.setPermissionRequestHandler((contents, permission, callback, details) => {
             const win = windowOfScene(contents);
             const arm = win ? xrArms.get(win.id) ?? null : null;
             if (allowXrPermission(arm, permission, details.requestingUrl, Date.now())) {
                 log.info(`Scene view: granted ${permission} to enter XR`);
+                callback(true);
+                return;
+            }
+            // #687: the microphone for a voice command, from the scene's own server only.
+            if (allowMicrophonePermission(permission, details, contents.getURL())) {
+                log.info('Scene view: granted the microphone for a voice command');
                 callback(true);
                 return;
             }

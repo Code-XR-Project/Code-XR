@@ -1,0 +1,304 @@
+// == codexrVoiceRuntime.js | localSpeech (assembled per manifest.json; see COMPONENTS.md) ==
+  // #687: push-to-talk without the browser's recognizer. Where Web Speech is
+  // missing (WebKitGTK, Firefox) or has no service behind it (the Code-XR
+  // IDE's WebView2 answers every attempt with `network`), the scene records
+  // the audio itself (getUserMedia, downsampled to 16 kHz mono 16-bit PCM)
+  // and sends it to its own host, the analysis server on this machine, which
+  // transcribes it with Whisper (src/core/voice/localSpeech.ts) and returns the
+  // text to the same pipeline as a browser transcript. The audio stays in
+  // memory and goes nowhere else; it is never stored.
+  //
+  // The listener has the browser listener's shape ({ supported, start, stop,
+  // abort, isListening }), so registration.js swaps one for the other. Its
+  // extra handlers: onModel(status) when the model is not ready (absent:
+  // registration shows the download consent card) and onTranscribing().
+  // Protocol: src/core/voice/speechProtocol.ts (the two must match).
+
+  var LOCAL_SAMPLE_RATE = 16000;
+  var LOCAL_MAX_SECONDS = 30;
+  var LOCAL_MIN_SECONDS = 0.3;
+  var LOCAL_CHUNK_BYTES = LOCAL_SAMPLE_RATE * 2 * 3;
+  var LOCAL_RESULT_TIMEOUT_MS = 45000;
+  var LOCAL_STATUS_TIMEOUT_MS = 8000;
+
+  /** Box-filter downsampling to 16 kHz; mirrors downsampleTo16k in speechProtocol.ts. */
+  function downsampleTo16k(samples, inputRate) {
+    if (!(inputRate > LOCAL_SAMPLE_RATE)) { return samples.slice(); }
+    var ratio = inputRate / LOCAL_SAMPLE_RATE;
+    var length = Math.floor(samples.length / ratio);
+    var output = new Float32Array(length);
+    for (var index = 0; index < length; index++) {
+      var start = Math.floor(index * ratio);
+      var end = Math.min(samples.length, Math.floor((index + 1) * ratio));
+      var sum = 0;
+      for (var at = start; at < end; at++) { sum += samples[at]; }
+      output[index] = end > start ? sum / (end - start) : 0;
+    }
+    return output;
+  }
+
+  /** Samples in [-1, 1] to 16-bit little-endian PCM bytes. */
+  function encodePcm16(samples) {
+    var bytes = new Uint8Array(samples.length * 2);
+    var view = new DataView(bytes.buffer);
+    for (var index = 0; index < samples.length; index++) {
+      var value = Math.max(-1, Math.min(1, samples[index] || 0));
+      view.setInt16(index * 2, value < 0 ? Math.round(value * 32768) : Math.round(value * 32767), true);
+    }
+    return bytes;
+  }
+
+  function bytesToBase64(bytes) {
+    var binary = '';
+    for (var index = 0; index < bytes.length; index += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(index, index + 0x8000));
+    }
+    return root.btoa(binary);
+  }
+
+  /** The PCM bytes as base64 chunks of at most three seconds (one room message each). */
+  function chunkPcm(bytes) {
+    var chunks = [];
+    for (var index = 0; index < bytes.length; index += LOCAL_CHUNK_BYTES) {
+      chunks.push(bytesToBase64(bytes.subarray(index, index + LOCAL_CHUNK_BYTES)));
+    }
+    return chunks;
+  }
+
+  function payloadOf(message) {
+    return message?.payload && typeof message.payload === 'object' ? message.payload : (message || {});
+  }
+
+  var speechSequence = 0;
+  function speechRequestId(prefix) { return prefix + '-' + (++speechSequence) + '-' + Date.now().toString(36); }
+
+  /**
+   * The host: a test or embedder hook (window.CodeXRVoiceSpeechHost with
+   * status(), download(onStatus), transcribe(request)) first, else the
+   * collaboration room to the analysis server. Null when neither is there.
+   */
+  function speechTransport(scope) {
+    var hook = scope.CodeXRVoiceSpeechHost;
+    if (typeof hook?.transcribe === 'function' && typeof hook?.status === 'function') {
+      return {
+        status: function () { return Promise.resolve(hook.status()); },
+        download: function (onStatus) { return Promise.resolve(hook.download(onStatus)); },
+        transcribe: function (request) { return Promise.resolve(hook.transcribe(request)); }
+      };
+    }
+    var client = scope.CodeXRCollaborationRuntime?.getClient?.(scope);
+    if (typeof client?.sendMessage !== 'function' || typeof client?.onMessage !== 'function') { return null; }
+
+    function speechRequest(action, onStatus, timeoutMs) {
+      return new Promise(function (resolve) {
+        var requestId = speechRequestId('vs');
+        var timer = null;
+        var off = client.onMessage('voice-speech-status', function (message) {
+          var payload = payloadOf(message);
+          if (payload.requestId !== requestId) { return; }
+          if (payload.state === 'downloading' && action === 'download') { onStatus?.(payload); return; }
+          off();
+          if (timer) { scope.clearTimeout(timer); }
+          resolve(payload);
+        });
+        if (timeoutMs) { timer = scope.setTimeout(function () { off(); resolve({ state: 'no-connection' }); }, timeoutMs); }
+        if (client.sendMessage('voice-speech', { requestId: requestId, action: action }) === false) { off(); resolve({ state: 'no-connection' }); }
+      });
+    }
+
+    return {
+      status: function () { return speechRequest('status', null, LOCAL_STATUS_TIMEOUT_MS); },
+      download: function (onStatus) { return speechRequest('download', onStatus, 0); },
+      transcribe: function (request) {
+        return new Promise(function (resolve) {
+          var off = client.onMessage('voice-transcribe-result', function (message) {
+            var payload = payloadOf(message);
+            if (payload.requestId !== request.requestId) { return; }
+            off();
+            resolve(payload);
+          });
+          for (var index = 0; index < request.chunks.length; index++) {
+            var sent = client.sendMessage('voice-transcribe', { requestId: request.requestId, lang: request.lang, index: index, total: request.chunks.length, pcm: request.chunks[index] });
+            if (sent === false) { off(); resolve({ ok: false, reason: 'no-connection' }); return; }
+          }
+        });
+      }
+    };
+  }
+
+  function canCaptureAudio(scope) {
+    return typeof scope.navigator?.mediaDevices?.getUserMedia === 'function' && !!(scope.AudioContext || scope.webkitAudioContext);
+  }
+
+  /** Microphone capture: start() resolves once recording; stop() resolves with { samples, rate } (the raw device rate). */
+  function createAudioCapture(scope, onLimit) {
+    var stream = null;
+    var context = null;
+    var source = null;
+    var processor = null;
+    var frames = [];
+    var length = 0;
+    var limitTimer = null;
+
+    function release() {
+      if (limitTimer) { scope.clearTimeout(limitTimer); limitTimer = null; }
+      try { processor?.disconnect(); } catch (error) { /* gone */ }
+      try { source?.disconnect(); } catch (error) { /* gone */ }
+      stream?.getTracks?.().forEach(function (track) { try { track.stop(); } catch (error) { /* stopped */ } });
+      var closing = context;
+      context = null;
+      try { closing?.close?.(); } catch (error) { /* closed */ }
+      stream = null;
+      source = null;
+      processor = null;
+    }
+
+    return {
+      start: function () {
+        frames = [];
+        length = 0;
+        return scope.navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (media) {
+          stream = media;
+          var Context = scope.AudioContext || scope.webkitAudioContext;
+          context = new Context();
+          source = context.createMediaStreamSource(media);
+          // ScriptProcessor rather than an AudioWorklet: a worklet module is a script the scene's CSP would have to allow.
+          processor = context.createScriptProcessor(4096, 1, 1);
+          processor.onaudioprocess = function (event) {
+            var input = event.inputBuffer.getChannelData(0);
+            frames.push(new Float32Array(input));
+            length += input.length;
+          };
+          source.connect(processor);
+          processor.connect(context.destination);
+          context.resume?.();
+          limitTimer = scope.setTimeout(function () { onLimit?.(); }, LOCAL_MAX_SECONDS * 1000);
+        });
+      },
+      stop: function () {
+        var rate = context?.sampleRate || 48000;
+        var samples = new Float32Array(length);
+        var offset = 0;
+        frames.forEach(function (frame) { samples.set(frame, offset); offset += frame.length; });
+        frames = [];
+        length = 0;
+        release();
+        return { samples: samples, rate: rate };
+      },
+      abort: function () { frames = []; length = 0; release(); }
+    };
+  }
+
+  /**
+   * handlers: onStart(), onFinal(alternatives), onError(code, detail), onEnd(delivered),
+   * onModel(status) when the model is not ready, onTranscribing().
+   * getTransport() is asked on every press (the room client connects after mount).
+   */
+  function createLocalSpeechListener(scope, handlers, getTransport) {
+    var state = 'idle';
+    var capture = null;
+    var stopWanted = false;
+    var modelReady = false;
+    var lang = 'en';
+
+    function end(delivered) {
+      state = 'idle';
+      handlers.onEnd?.(delivered);
+    }
+
+    function fail(code, detail) {
+      handlers.onError?.(code, detail);
+      end(false);
+    }
+
+    function checkModel(transport) {
+      if (modelReady) { return Promise.resolve(true); }
+      return transport.status().then(function (status) {
+        if (status?.state === 'ready') { modelReady = true; return true; }
+        if (status?.state === 'unavailable' || status?.state === 'refused' || status?.state === 'no-connection') {
+          fail('local-' + status.state, status.detail);
+          return false;
+        }
+        state = 'idle';
+        handlers.onModel?.(status || { state: 'absent' });
+        return false;
+      });
+    }
+
+    function record() {
+      capture = createAudioCapture(scope, function () { if (state === 'recording') { finish(); } });
+      return capture.start().then(function () {
+        if (state !== 'starting') { capture.abort(); return; }
+        state = 'recording';
+        handlers.onStart?.();
+        if (stopWanted) { finish(); }
+      }, function (error) {
+        capture = null;
+        var name = String(error?.name || '');
+        fail(name === 'NotAllowedError' || name === 'SecurityError' ? 'not-allowed' : name === 'NotFoundError' ? 'audio-capture' : 'local-capture', String(error?.message || name));
+      });
+    }
+
+    function finish() {
+      var recorded = capture.stop();
+      capture = null;
+      var samples = downsampleTo16k(recorded.samples, recorded.rate);
+      if (samples.length < LOCAL_MIN_SECONDS * LOCAL_SAMPLE_RATE) { fail('no-speech'); return; }
+      var transport = getTransport();
+      if (!transport) { fail('local-no-connection'); return; }
+      state = 'transcribing';
+      handlers.onTranscribing?.();
+      var requestId = speechRequestId('vt');
+      var settled = false;
+      var timer = scope.setTimeout(function () { settle({ ok: false, reason: 'timeout' }); }, LOCAL_RESULT_TIMEOUT_MS);
+      function settle(answer) {
+        if (settled) { return; }
+        settled = true;
+        scope.clearTimeout(timer);
+        if (answer?.ok === true && typeof answer.text === 'string' && answer.text.trim()) {
+          handlers.onFinal?.([answer.text.trim()]);
+          end(true);
+          return;
+        }
+        if (answer?.reason === 'model-missing') { modelReady = false; }
+        fail(answer?.reason === 'empty' ? 'no-speech' : 'local-' + (answer?.reason || 'failed'), answer?.detail);
+      }
+      try {
+        transport.transcribe({ requestId: requestId, lang: lang, chunks: chunkPcm(encodePcm16(samples)) })
+          .then(settle, function (error) { settle({ ok: false, reason: 'failed', detail: String(error?.message || error) }); });
+      } catch (error) {
+        settle({ ok: false, reason: 'failed', detail: String(error?.message || error) });
+      }
+    }
+
+    return {
+      supported: canCaptureAudio(scope),
+      local: true,
+      start: function (nextLang) {
+        if (state !== 'idle' || !canCaptureAudio(scope)) { return false; }
+        var transport = getTransport();
+        if (!transport) { handlers.onError?.('local-no-connection'); return false; }
+        lang = nextLang === 'es' ? 'es' : 'en';
+        stopWanted = false;
+        state = 'starting';
+        checkModel(transport).then(function (ready) {
+          if (ready && state === 'starting') { return record(); }
+          return null;
+        }, function (error) { fail('local-failed', String(error?.message || error)); });
+        return true;
+      },
+      // Push-to-talk release: what was recorded is transcribed.
+      stop: function () {
+        if (state === 'recording') { finish(); return; }
+        if (state === 'starting') { stopWanted = true; }
+      },
+      abort: function () {
+        if (capture) { capture.abort(); capture = null; }
+        if (state === 'starting' || state === 'recording') { end(false); }
+      },
+      isListening: function () { return state === 'starting' || state === 'recording'; },
+      isBusy: function () { return state === 'transcribing'; },
+      /** The model became ready (downloaded): the next press records at once. */
+      setModelReady: function (ready) { modelReady = !!ready; }
+    };
+  }
