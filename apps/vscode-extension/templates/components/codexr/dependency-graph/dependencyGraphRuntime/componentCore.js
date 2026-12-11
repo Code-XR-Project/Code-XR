@@ -106,7 +106,7 @@
         this.pendingGraph = null;
         this.transition = null;
         if (this.transitionFrame !== null) {
-          root.cancelAnimationFrame?.(this.transitionFrame);
+          this.transitionFrame();
           this.transitionFrame = null;
         }
         this.clear();
@@ -452,15 +452,20 @@
       },
       scheduleTransitionFrame: function () {
         if (!this.transition) { return; }
-        if (this.transitionDuration === 0 || !root.requestAnimationFrame) {
+        var requestSceneFrame = root.CodeXRCommonRuntime?.requestSceneFrame;
+        if (this.transitionDuration === 0 || typeof requestSceneFrame !== 'function') {
           this.updateTransition(root.performance?.now?.() || Date.now(), true);
           return;
         }
         if (this.transitionFrame !== null) {
-          root.cancelAnimationFrame?.(this.transitionFrame);
+          this.transitionFrame();
         }
         var self = this;
-        this.transitionFrame = root.requestAnimationFrame(function (time) {
+        // The scene's frame, not the window's: a headset stops firing
+        // window.requestAnimationFrame while presenting, which left every
+        // node of a new layout at scale 0 in VR. transitionFrame holds the
+        // cancel function.
+        this.transitionFrame = requestSceneFrame(this.el.sceneEl, function (time) {
           self.transitionFrame = null;
           self.updateTransition(time, false);
         });
