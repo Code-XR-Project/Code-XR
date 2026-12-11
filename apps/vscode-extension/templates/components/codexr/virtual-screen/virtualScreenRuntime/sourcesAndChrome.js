@@ -130,18 +130,18 @@
       return refs.followAnchor;
     }
 
-    function getCameraWorldQuaternion() {
+    function getCameraWorldQuaternion(target) {
       if (!global.THREE) {
         return null;
       }
       const scene = getScene();
       if (scene?.camera?.getWorldQuaternion) {
-        const quaternion = new global.THREE.Quaternion();
+        const quaternion = target || new global.THREE.Quaternion();
         scene.camera.getWorldQuaternion(quaternion);
         return quaternion;
       }
       const cameraEntity = getDocument()?.querySelector('a-camera, [camera]');
-      return getWorldQuaternion(cameraEntity) || getWorldQuaternion(getFollowAnchor());
+      return getWorldQuaternion(cameraEntity, target) || getWorldQuaternion(getFollowAnchor(), target);
     }
 
     function ensureVideoSource() {
@@ -281,11 +281,9 @@
           el.components?.raycaster?.refreshObjects?.();
         });
       };
-      if (typeof win.requestAnimationFrame === 'function') {
-        win.requestAnimationFrame(flush);
-      } else {
-        setTimeout(flush, 0);
-      }
+      // A scene frame, which also comes inside a headset (window frames stop
+      // during an immersive session). Defined in followAndTransform.js.
+      scheduleAnimationFrame(flush);
     }
 
     function setMaterial(entity, material) {
