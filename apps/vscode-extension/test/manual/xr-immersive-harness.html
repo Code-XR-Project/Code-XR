@@ -430,6 +430,13 @@
           return {
             states: { ar: scene().is('ar-mode'), vr: scene().is('vr-mode') },
             hidden: { env: !visible('env'), room: !visible('codexrRoom') },
+            // The environment component puts its fog on the SCENE, not under
+            // #env, so hiding #env in AR does not remove it.
+            fog: {
+              attr: !!scene().getAttribute('fog'),
+              object: !!(scene().object3D && scene().object3D.fog),
+              far: scene().object3D && scene().object3D.fog ? scene().object3D.fog.far : null,
+            },
             kept: {
               table: visible('codexrAnalysisTable'),
               chart: visible('chartStandIn'),
