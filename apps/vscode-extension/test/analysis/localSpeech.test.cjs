@@ -439,3 +439,122 @@ test('the scene\'s local errors are worded in both languages', () => {
     assert.match(describe('local-failed', 'en', 'engine crashed'), /failed: engine crashed$/);
     assert.match(describe('network', 'es'), /no responde/);
 });
+
+// ---- #697: live transcript while the key is held ---------------------------
+
+test('#697 partial pieces: validation', () => {
+    const pcm = Buffer.from([1, 2, 3, 4]).toString('base64');
+    const good = { requestId: 'vp-1', lang: 'es', seq: 0, pcm };
+    assert.deepEqual(protocol.parsePartialPiece(good), good);
+    for (const bad of [null, { ...good, seq: -1 }, { ...good, seq: 0.5 }, { ...good, seq: protocol.SPEECH_MAX_PARTIAL_PIECES }, { ...good, lang: 'fr' }, { ...good, requestId: 'a b' }, { ...good, pcm: 'A'.repeat(128004) }, { ...good, pcm: '' }]) {
+        assert.equal(protocol.parsePartialPiece(bad), null, JSON.stringify(bad)?.slice(0, 60));
+    }
+});
+
+function piecesOf(seconds, pieceSeconds = 1) {
+    const bytes = protocol.float32ToPcm16(tone(protocol.SPEECH_SAMPLE_RATE * seconds, 16000));
+    const size = protocol.SPEECH_SAMPLE_RATE * 2 * pieceSeconds;
+    const pieces = [];
+    for (let at = 0; at < bytes.length; at += size) { pieces.push(Buffer.from(bytes.subarray(at, at + size)).toString('base64')); }
+    return pieces;
+}
+
+test('#697 room handler: pieces in order, one live transcription per peer, a newer piece waits, the final ends it', async (t) => {
+    t.after(() => bridge.resetVoiceSpeechBridgeForTests());
+    const releases = [];
+    const service = fakeService('ready', (samples) => new Promise((resolve) => releases.push(() => resolve(`texto ${samples.length}`))));
+    const local = sender();
+    const pieces = piecesOf(3);
+    const partial = (seq, requestId = 'vp-1') => bridge.handleVoicePartialMessage(local.value, { requestId, lang: 'es', seq, pcm: pieces[seq] }, () => service);
+
+    const first = partial(0);
+    await waitFor(() => releases.length === 1, 'first live transcription');
+    await partial(1);
+    await partial(2);
+    assert.equal(service.audio.length, 1, 'pieces that land while one runs do not start another');
+    releases.shift()();
+    await waitFor(() => releases.length === 1, 'the dirty stream is transcribed again');
+    assert.ok(service.audio[1][0] > service.audio[0][0], 'with all the audio so far');
+    releases.shift()();
+    await first;
+    const texts = local.sent.map((message) => [message.type, message.payload.requestId, message.payload.text]);
+    assert.equal(texts.length, 2);
+    assert.ok(texts.every(([type, id]) => type === 'voice-transcribe-partial-result' && id === 'vp-1'));
+
+    // Out of order: the stream is dropped, nothing more is transcribed.
+    await partial(2, 'vp-2');
+    assert.equal(service.audio.length, 2);
+
+    // A guest gets nothing; silence makes no partial.
+    const guest = sender(false, 'guest');
+    await bridge.handleVoicePartialMessage(guest.value, { requestId: 'vp-3', lang: 'es', seq: 0, pcm: pieces[0] }, () => service);
+    assert.equal(guest.sent.length, 0);
+    const zeros = Buffer.from(new Uint8Array(protocol.SPEECH_SAMPLE_RATE * 2)).toString('base64');
+    await bridge.handleVoicePartialMessage(local.value, { requestId: 'vp-4', lang: 'es', seq: 0, pcm: zeros }, () => service);
+    assert.equal(service.audio.length, 2, 'silence never reaches the model');
+
+    // The final audio ends the live stream: a late partial result is not sent.
+    const late = sender(true, 'peer-late');
+    const lateService = fakeService('ready', (samples) => new Promise((resolve) => releases.push(() => resolve('tarde'))));
+    const running = bridge.handleVoicePartialMessage(late.value, { requestId: 'vp-5', lang: 'es', seq: 0, pcm: pieces[0] }, () => lateService);
+    await waitFor(() => releases.length === 1, 'late live transcription');
+    const final = sendAudio(late.value, lateService, 'vt-9', chunksOf(1));
+    releases.shift()();
+    await running;
+    await waitFor(() => releases.length === 1, 'final transcription');
+    releases.shift()();
+    await final;
+    assert.deepEqual(late.sent.map((message) => message.type), ['voice-transcribe-result']);
+});
+
+test('#697 the scene streams pieces while recording, shows the live text, and ignores it after release', async () => {
+    const log = {};
+    const runtime = browserRuntime(fakeMicrophone(log));
+    const events = [];
+    const pieces = [];
+    let deliver = null;
+    let unsubscribed = 0;
+    const transport = {
+        status: async () => ({ state: 'ready' }),
+        download: async () => ({ state: 'ready' }),
+        transcribe: async () => ({ ok: true, text: 'abre el agent flow' }),
+        partial: (piece, onText) => { pieces.push(piece); deliver = onText; return piece.seq === 0 ? () => { unsubscribed++; } : null; },
+    };
+    const listener = runtime.__testing.createLocalSpeechListener(runtime.sandbox, {
+        onStart: () => events.push('start'),
+        onPartial: (text) => events.push(['partial', text]),
+        onTranscribing: () => events.push('transcribing'),
+        onFinal: (alternatives) => events.push(['final', Array.from(alternatives)]),
+        onEnd: (delivered) => events.push(['end', delivered]),
+    }, () => transport);
+    listener.start('es');
+    await waitFor(() => events.includes('start'), 'recording');
+    const block = () => log.processor.onaudioprocess({ inputBuffer: { getChannelData: () => tone(4096) } });
+    for (let index = 0; index < 10; index++) { block(); }
+    assert.equal(pieces.length, 1, 'one piece after 0.8 s (ten 4096-sample blocks at 48 kHz)');
+    assert.equal(pieces[0].seq, 0);
+    assert.equal(pieces[0].lang, 'es');
+    assert.equal(Buffer.from(pieces[0].pcm, 'base64').length, Math.floor((10 * 4096) / 3) * 2, 'downsampled to 16 kHz');
+    deliver('abre el');
+    for (let index = 0; index < 10; index++) { block(); }
+    assert.equal(pieces[1].seq, 1);
+    assert.equal(pieces[1].requestId, pieces[0].requestId);
+    listener.stop();
+    deliver('abre el agen');
+    await waitFor(() => events.some((event) => Array.isArray(event) && event[0] === 'end'), 'final');
+    assert.deepEqual(JSON.parse(JSON.stringify(events)), ['start', ['partial', 'abre el'], 'transcribing', ['final', ['abre el agent flow']], ['end', true]]);
+    assert.equal(unsubscribed, 1, 'the live results are unsubscribed on release');
+});
+
+test('#697 the caption shows the live words and the command they already make', () => {
+    const shown = [];
+    const runtime = browserRuntime();
+    const live = runtime.__testing.showLive;
+    assert.equal(typeof live, 'function');
+    runtime.__testing.setHudForTests({ setInterim: (text, understood) => shown.push([text, understood]) });
+    live('muestra el grafo de');
+    live('Muestra el grafo de dependencias.');
+    assert.equal(shown.length, 2);
+    assert.equal(shown[0][0], 'muestra el grafo de');
+    assert.ok(shown[1][1], 'the command is named once the words make one');
+});
