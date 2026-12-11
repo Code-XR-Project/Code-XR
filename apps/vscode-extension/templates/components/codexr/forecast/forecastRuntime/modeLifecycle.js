@@ -16,6 +16,7 @@
       status: status,
       revision: finiteOr(payload.revision, 0),
       datasetUrl: typeof payload.datasetUrl === 'string' && payload.datasetUrl ? payload.datasetUrl : null,
+      briefingUrl: typeof payload.briefingUrl === 'string' && payload.briefingUrl ? payload.briefingUrl : null,
       message: typeof payload.message === 'string' ? payload.message : ''
     };
   }
@@ -50,6 +51,7 @@
       history: raw.history && typeof raw.history === 'object' ? raw.history : {},
       models: raw.models && raw.models.change && raw.models.fix ? raw.models : null,
       metricsSource: raw.metricsSource === 'analysis' ? 'analysis' : 'git',
+      health: normalizeHealth(raw.health),
       files: files
     };
   }
@@ -97,6 +99,7 @@
 
   function disposeCurrentView() {
     if (!view) { return; }
+    stopTour('view');
     view.unbind?.();
     view.placer?.dispose();
     (view.overlayEls || []).forEach(function (node) { node.parentNode?.removeChild?.(node); });
@@ -123,6 +126,7 @@
       state.flyOnOpen = false;
       flyToFocusWhenSettled(view, 0, null, 0);
     }
+    maybeStartPendingTour();
   }
 
   /**
@@ -152,6 +156,7 @@
     if (state.layer !== 'knowledge') { tickWeather(view, timeMs); }
     pollHover(view, timeMs);
     tickOverlays(view, timeMs);
+    tickTour(timeMs);
   }
 
   function registerComponent() {
@@ -224,6 +229,7 @@
       renderPanel();
       return Promise.resolve(false);
     }
+    syncBriefing(shared);
     if (shared.datasetUrl && state.loadedKey !== shared.datasetUrl + '#' + shared.revision) {
       return loadDataset(shared, options);
     }
@@ -453,7 +459,8 @@
       focusAuthor: state.focusAuthor,
       knowledge: knowledgeSnapshot(view),
       labels: view ? view.labels.filter(function (label) { return label.el.getAttribute('visible') !== 'false'; }).map(function (label) { return label.text.getAttribute('value'); }) : [],
-      hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : ''
+      hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
+      tour: getTourState()
     };
   }
 
@@ -517,6 +524,20 @@
       setHover(view, path ? view.files.findIndex(function (file) { return file.path === path; }) : -1);
     },
     getState: debugSnapshot,
+    /**
+     * The Briefing tour (#646, docs/briefing/tour.md): walks the camera through
+     * the Project briefing's top items. startTour() switches to this mode first
+     * when another is on the table; { started, reason, stops }.
+     */
+    startTour: startTour,
+    stopTour: function () { return stopTour('stopped'); },
+    nextStop: nextStop,
+    previousStop: previousStop,
+    pauseTour: pauseTour,
+    resumeTour: resumeTour,
+    getTourState: getTourState,
+    /** Reads each stop aloud with a local voice (persisted; ignored without one); returns whether it is on. */
+    setNarration: setNarration,
     __testing: {
       MODE: MODE,
       CITY: CITY,
@@ -524,6 +545,8 @@
       ROOT_POSITION: ROOT_POSITION,
       state: state,
       normalizeDataset: normalizeDataset,
+      healthCardModel: healthCardModel,
+      normalizeHealth: normalizeHealth,
       normalizeEntity: normalizeEntity,
       layoutCity: layoutCity,
       squarify: squarify,
@@ -543,6 +566,21 @@
       ownerColor: ownerColor,
       OWNER_PALETTE: OWNER_PALETTE,
       describeReason: describeReason,
+      normalizeBriefing: normalizeBriefing,
+      tourStops: tourStops,
+      tourCardModel: tourCardModel,
+      wrapText: wrapText,
+      shortenPaths: shortenPaths,
+      cityIndexOf: cityIndexOf,
+      pickNarrationVoice: pickNarrationVoice,
+      narrationText: narrationText,
+      TOUR_TEXT: TOUR_TEXT,
+      tourLocaleOf: tourLocaleOf,
+      sceneText: sceneText,
+      localizedBriefingUrl: localizedBriefingUrl,
+      introCardModel: introCardModel,
+      TOUR: TOUR,
+      TOUR_CARD: TOUR_CARD,
       shortPath: shortPath,
       seededRandom: seededRandom,
       activate: activate,
@@ -573,6 +611,7 @@
       state.unregisterLifecycle = null;
       state.collaborationRegistered = false;
       removeRoot();
+      removeTourHud();
       refs.panel = null;
       state.initialized = false;
     }

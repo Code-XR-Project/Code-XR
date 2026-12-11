@@ -62,3 +62,11 @@ With the OS "reduce motion" setting on, the listening ring is a steady ring inst
 4. Project evolution with a movie: say "take me to <a file>": the camera flies to its building in the current frame.
 5. In the headset (Quest Browser): "focus on server" only marks it; nothing moves your head. The toast says *Focused on ...*.
 6. With reduced motion on (OS setting), the camera jumps there instead of flying.
+
+## 9. Briefing tour (#646)
+
+1. Code forecast, desktop: say "start the briefing". The camera flies to the whole city with the headline card; the toast says *Briefing tour: N stops*.
+2. Say "next": the toast says *Stop 2 of N: ...* and the camera flies there. Say "pause", wait 10 s (it stays), then "play".
+3. Spanish: "siguiente parada", "parada anterior", "termina el recorrido".
+4. From the dependency graph say "empieza el informe": the scene switches to the Code forecast and the tour starts.
+5. Say "stop" while nothing else plays: the tour pauses (it is not "stop tour"). Then "stop tour".

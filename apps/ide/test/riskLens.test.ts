@@ -112,6 +112,11 @@ describe('the risk lens quick pick (renderer)', () => {
         assert.deepEqual(toRevealOptions({ mode: 'dependency-graph' }), { mode: 'dependency-graph' });
         assert.deepEqual(toRevealOptions({ mode: 'evolution' }), { mode: 'evolution' });
         assert.deepEqual(toRevealOptions('forecast'), {});
+        // #646: "Tour in XR" passes `tour` through, with the forecast only.
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', tour: true }), { mode: 'forecast', tour: true });
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', tour: 'yes' }), { mode: 'forecast' });
+        assert.deepEqual(toRevealOptions({ mode: 'evolution', tour: true }), { mode: 'evolution' });
+        assert.deepEqual(toRevealOptions({ tour: true }), {});
     });
 });
 

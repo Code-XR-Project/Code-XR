@@ -9,6 +9,10 @@ import { BriefingPages, briefingCommandOf, briefingScriptHash, briefingSrcdoc, p
 import { buildContentSecurityPolicy } from '../src/main/security.ts';
 import { BRIEFING_TAB_ID, briefingWorkspacePath, toBriefingTheme } from '../src/shared/briefing.ts';
 import type { ProjectBriefing } from '@codexr/core/briefing/briefingModels';
+import { briefingStrings } from '@codexr/core/briefing/briefingLocale';
+import { briefingAgentPrompt, briefingGoThrough, briefingText } from '@codexr/core/briefing/briefingText';
+import { en as MESSAGES_EN } from '../src/shared/i18n/messages.en.ts';
+import { es as MESSAGES_ES } from '../src/shared/i18n/messages.es.ts';
 
 // #646: the IDE's Project Briefing, on the shared core's fixture analysis
 // (a forecast with knowledge, a dependency graph with smells, an evolution movie).
@@ -66,13 +70,47 @@ describe('Project briefing in the IDE (#646)', () => {
         assert.equal(agent?.kind, 'agent');
         assert.match((agent as { text: string }).text, new RegExp(file.path!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
         assert.match((briefingCommandOf(action('agent'), briefing, '') as { text: string }).text, /Go through this briefing with me/);
-        assert.equal(briefingCommandOf(action('copy'), briefing, '')?.kind, 'copy');
+        assert.deepEqual(briefingCommandOf(action('copy'), briefing, ''), { kind: 'copy', text: briefingText(briefing), message: 'Code-XR: project briefing copied' });
         assert.deepEqual(briefingCommandOf(action('refresh'), briefing, ''), { kind: 'refresh' });
+        // #646: Tour in XR, through the first item with a file of the open folder.
+        const anchor = briefing.items.find((item) => item.path)!;
+        assert.deepEqual(briefingCommandOf(action('tour'), briefing, 'app'), { kind: 'tour', path: `app/${anchor.path}` });
+        assert.equal(briefingCommandOf(action('tour'), briefing, null), null, 'no file of the open folder: no tour');
         // Not an action, an unknown item, an item outside the open folder.
         assert.equal(briefingCommandOf({ type: 'other' }, briefing, ''), null);
         assert.equal(briefingCommandOf(action('open', 'nope'), briefing, ''), null);
         assert.equal(briefingCommandOf(action('open', file.id), briefing, null), null);
         assert.equal(briefingCommandOf('briefing-action', briefing, ''), null);
+    });
+
+    it('follows the IDE\'s display language, and copies English for agents (#646, N29)', async () => {
+        const result = await projectBriefingOf(FIXTURE, null, 'es');
+        assert.equal(result.ok, true);
+        const { briefing, agentBriefing } = result as Extract<typeof result, { ok: true }>;
+        assert.equal(briefing.locale, 'es');
+        assert.equal(agentBriefing.locale, 'en');
+        const action = (name: string, itemId?: string): unknown => ({ type: 'briefing-action', action: name, ...(itemId === undefined ? {} : { itemId }) });
+        const copy = briefingCommandOf(action('copy'), briefing, '', agentBriefing);
+        assert.deepEqual(copy, { kind: 'copy', text: briefingText(agentBriefing), message: briefingStrings('es').panel.copied });
+        assert.equal((briefingCommandOf(action('agent'), briefing, '', agentBriefing) as { text: string }).text, `${briefingText(briefing)}\n\n${briefingGoThrough(briefing)}`);
+        const file = briefing.items.find((item) => item.path)!;
+        assert.equal((briefingCommandOf(action('agent', file.id), briefing, '', agentBriefing) as { text: string }).text, briefingAgentPrompt(file, briefing));
+
+        const pages = new BriefingPages({ analysisDir: () => FIXTURE, workspaceRoot: () => null, locale: () => 'es-ES' });
+        const page = await pages.page(1, { vars: {}, dark: true });
+        assert.equal(page.ok, true);
+        const shown = page as Extract<typeof page, { ok: true }>;
+        assert.equal(shown.locale, 'es');
+        assert.equal(shown.title, briefingStrings('es').panel.tabTitle);
+        assert.match(shown.html, /<html lang="es">/);
+        const english = await new BriefingPages({ analysisDir: () => FIXTURE, workspaceRoot: () => null }).page(1, { vars: {}, dark: true });
+        assert.equal((english as { title: string }).title, briefingStrings('en').panel.tabTitle);
+        assert.match((english as { html: string }).html, /<html lang="en">/);
+    });
+
+    it('the tab\'s first title is the shared catalogue\'s, before main answers', () => {
+        assert.equal(MESSAGES_EN['briefing.tabTitle'], briefingStrings('en').panel.tabTitle);
+        assert.equal(MESSAGES_ES['briefing.tabTitle'], briefingStrings('es').panel.tabTitle);
     });
 
     it('draws the shared page with the workbench\'s colours under the page\'s own nonce', async () => {

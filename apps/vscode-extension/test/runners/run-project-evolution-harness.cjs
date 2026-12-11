@@ -4,13 +4,14 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { launchHarnessChromium } = require('../helpers/harnessBrowser.cjs');
+const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const harnessPath = path.join(projectRoot, 'test', 'manual', 'project-evolution-playback-harness.html');
 const outputRoot = path.join(projectRoot, 'output', 'project-evolution-harness');
 const revisionRoot = path.join(outputRoot, 'evolution', 'revision-1');
 const screenshotRoot = path.join(outputRoot, 'screenshots');
+const healthFixturePath = path.join(outputRoot, 'health-forecast.json');
 
 // Frames must differ in SHAPE and in SIZE, the way real revisions do: a
 // handful of hand-written files never exercised Babia's incremental redraw,
@@ -175,6 +176,15 @@ function createServer() {
       return;
     }
 
+    // #654: the forecast the HUD's health strip reads (ForecastService's stable copy).
+    if (requestUrl.pathname === '/forecast/forecast.json') {
+      const forecastFile = process.env.EVOLUTION_HEALTH_DATASET || healthFixturePath;
+      const found = fs.existsSync(forecastFile);
+      response.writeHead(found ? 200 : 404, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      response.end(found ? fs.readFileSync(forecastFile) : '{}');
+      return;
+    }
+
     let filePath = path.normalize(path.join(projectRoot, decodeURIComponent(requestUrl.pathname)));
     if (requestUrl.pathname === '/') {
       filePath = harnessPath;
@@ -223,8 +233,10 @@ async function runPlaywrightIfAvailable(port) {
   // process alive forever, turning a red run into a silent hang.
   const browser = await launchHarnessChromium(chromium);
   try {
+    fs.rmSync(healthFixturePath, { force: true });
     await runScenario(browser, port);
     await runAnomalyScenario(browser, port);
+    await runHealthScenario(browser, port);
   } finally {
     await browser.close();
   }
@@ -582,6 +594,105 @@ async function runScenario(browser, port) {
 // #622: the markers' data path end to end — host detection in the manifest,
 // jumps between anomaly frames, and the highlight on the responsible
 // buildings, which must appear on the anomaly frame and nowhere else.
+/**
+ * #654: a forecast whose health windows hold the harness movie's three
+ * frames one each (2024-01-01, 02-01, 03-01), so the strip's highlight must
+ * follow the playhead window by window.
+ */
+function writeHealthFixture() {
+  const day = (iso) => Date.parse(`${iso}T12:00:00Z`);
+  const bounds = [['2023-12-15', '2024-01-15'], ['2024-01-16', '2024-02-15'], ['2024-02-16', '2024-03-15']];
+  const windows = bounds.map(([start, end], window) => ({
+    window, startAt: day(start), endAt: day(end), endCommit: `w${window}`, files: 10 + window,
+    truckFactor: [3, 2, 1][window], truckFactorClassic: 3, orphaned: [0, 2, 5][window], singleOwner: 4, singleOwnerShare: 0.4, storms: [null, 3, 6][window],
+  }));
+  const dataset = { schemaVersion: 1, status: 'ready', files: [], history: { windowSize: 20 }, health: { model: 'replay-v1', windows, trend: 'Truck factor went 3 -> 1 in the last 2 windows (worse)' } };
+  fs.mkdirSync(outputRoot, { recursive: true });
+  fs.writeFileSync(healthFixturePath, JSON.stringify(dataset));
+  return dataset;
+}
+
+/** Copies a real movie over the harness's revision 2 (the only other revision its frame bridge serves); returns its manifest URL. */
+function stageRealMovie(movieDir) {
+  const target = path.join(outputRoot, 'evolution', 'revision-2');
+  fs.rmSync(target, { recursive: true, force: true });
+  fs.mkdirSync(target, { recursive: true });
+  const manifest = JSON.parse(fs.readFileSync(path.join(movieDir, 'manifest.json'), 'utf8'));
+  manifest.revision = 2;
+  manifest.frames.forEach((frame, index) => {
+    fs.copyFileSync(path.join(movieDir, `data${index + 1}.json`), path.join(target, `data${index + 1}.json`));
+    frame.url = `/output/project-evolution-harness/evolution/revision-2/data${index + 1}.json`;
+  });
+  fs.writeFileSync(path.join(target, 'manifest.json'), JSON.stringify(manifest));
+  return '/output/project-evolution-harness/evolution/revision-2/manifest.json';
+}
+
+/**
+ * #654: the health strip in the playback HUD. While the movie plays, the
+ * line names the window that holds the frame on show and the strip
+ * highlights it, one bar per window and series. EVOLUTION_MOVIE_DIR (a
+ * revision folder written by test/manual/buildEvolutionAnomalyShowcase.cjs)
+ * and EVOLUTION_HEALTH_DATASET (a forecast.json) swap in real data for
+ * screenshots; the window checks then only need a valid index.
+ */
+async function runHealthScenario(browser, port) {
+  const synthetic = writeHealthFixture();
+  const real = !!process.env.EVOLUTION_HEALTH_DATASET;
+  const health = real ? JSON.parse(fs.readFileSync(process.env.EVOLUTION_HEALTH_DATASET, 'utf8')).health : synthetic.health;
+  const page = await browser.newPage({ viewport: { width: 1440, height: 920 }, deviceScaleFactor: real ? 2 : 1 });
+  // The HUD's words need the A-Frame font, vendored for the harnesses.
+  await page.route(/cdn\.aframe\.io\/fonts\/Roboto-msdf\.(json|png)/, (route) => route.fulfill({ path: path.join(VENDOR, 'fonts', route.request().url().endsWith('.png') ? 'Roboto-msdf.png' : 'Roboto-msdf.json') }));
+  const manifest = process.env.EVOLUTION_MOVIE_DIR ? `&manifest=${encodeURIComponent(stageRealMovie(process.env.EVOLUTION_MOVIE_DIR))}` : '';
+  await page.goto(`http://127.0.0.1:${port}/test/manual/project-evolution-playback-harness.html?bust=${Date.now()}${manifest}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.CodeXRProjectEvolutionRuntime?.getState?.().appliedFrameIndex === 0, null, { timeout: 30000 });
+  await page.waitForTimeout(1200);
+  const hud = () => page.evaluate(() => {
+    const line = document.querySelector('[data-codexr-role="project-evolution health-line"]');
+    const strip = document.querySelector('[data-codexr-role="project-evolution health-strip"]');
+    const bars = strip ? Array.from(strip.querySelectorAll('[data-codexr-health-bar]')).filter((bar) => bar.object3D?.visible === true) : [];
+    const state = window.CodeXRProjectEvolutionRuntime.getState();
+    return {
+      line: line?.getAttribute('value') || '',
+      window: Number(line?.getAttribute('data-codexr-health-window')),
+      stripVisible: strip?.object3D?.visible === true,
+      bars: bars.length,
+      current: bars.filter((bar) => bar.getAttribute('data-codexr-health-current') === 'true').length,
+      frameIndex: state.frameIndex,
+      frames: state.result?.frames?.length || 0,
+    };
+  });
+  await page.evaluate(() => { window.CodeXRProjectEvolutionRuntime.setSpeed?.(0.5); return window.CodeXRProjectEvolutionRuntime.play(); });
+  await page.waitForFunction(() => document.querySelector('[data-codexr-role="project-evolution health-strip"]')?.object3D?.visible === true, null, { timeout: 20000 });
+  const seen = [];
+  const total = (await hud()).frames;
+  for (let frame = 0; frame < total; frame += 1) {
+    await page.waitForFunction((index) => {
+      const state = window.CodeXRProjectEvolutionRuntime.getState();
+      return state.frameIndex >= index && state.appliedFrameIndex === state.frameIndex;
+    }, frame, { timeout: 30000 });
+    const state = await hud();
+    if (seen.some((entry) => entry.frameIndex === state.frameIndex)) { continue; }
+    seen.push(state);
+    assert.equal(state.stripVisible, true, 'the strip shows while the movie plays');
+    assert.equal(state.bars, health.windows.length * 3, 'one bar per window and series');
+    assert.ok(state.window >= -1 && state.window < health.windows.length, `a valid window: ${state.window}`);
+    assert.equal(state.current, state.window >= 0 ? 3 : 0, 'the window of the frame is highlighted in each row');
+    if (!real) {
+      assert.equal(state.window, state.frameIndex, `frame ${state.frameIndex + 1} lies in window ${state.frameIndex + 1}`);
+      assert.match(state.line, new RegExp(`^Health, window ${state.frameIndex + 1} of 3\\. Truck factor went 3 -> 1`));
+    }
+    const shotAt = real ? Math.floor(total * 0.6) : 1;
+    if (state.frameIndex === shotAt) {
+      await page.screenshot({ path: path.join(screenshotRoot, real ? 'health-hud-real.png' : 'health-hud.png') });
+    }
+  }
+  assert.ok(seen.length >= Math.min(total, 2), `the playhead moved: ${seen.map((entry) => entry.frameIndex).join(', ')}`);
+  const windows = seen.map((entry) => entry.window);
+  assert.deepEqual(windows, windows.slice().sort((a, b) => a - b), 'the highlighted window never runs backwards while the movie plays forward');
+  console.log(`[project-evolution-harness] #654: frames ${seen.map((entry) => entry.frameIndex + 1).join(', ')} -> windows ${windows.map((w) => w + 1).join(', ')}`);
+  await page.close();
+}
+
 async function runAnomalyScenario(browser, port) {
   const manifest = await writeAnomalyFixture();
   const kinds = manifest.anomalies.map((anomaly) => anomaly.kind);

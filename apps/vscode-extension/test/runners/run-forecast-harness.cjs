@@ -6,13 +6,15 @@
  * that flash, rain that falls, the top-10 plates, the hover card, the panel,
  * reduced motion, the Knowledge layer (#640), the pinned card never covering
  * the truck-factor banner on screen (#651, also from the close pose a fly-to
- * leaves) and the error path. FORECAST_FLY_TARGETS (default 8) sets how many
- * fly-to poses the close-range check flies to. Takes
+ * leaves), the Health card (#654), the Briefing tour (#646) and the error
+ * path. FORECAST_FLY_TARGETS (default 8) sets how many fly-to poses the
+ * close-range check flies to. Takes
  * screenshots on the way. FORECAST_DATASET=<file>.json (under
  * test/manual/forecast/) runs the Knowledge scenario on another dataset.
  *
  *   node test/runners/run-forecast-harness.cjs            run the scenario
  *   node test/runners/run-forecast-harness.cjs --serve    only serve the page
+ *   node test/runners/run-forecast-harness.cjs --tour     only the Briefing tour
  *   node test/runners/run-forecast-harness.cjs --video    also record a short webm of the storm
  *
  * Screenshots go to $FORECAST_SHOT_DIR when set, else
@@ -374,6 +376,519 @@ async function runKnowledgeScenario(browser, port) {
     await context.close();
 }
 
+// ---- Briefing tour (#646) --------------------------------------------------------
+
+/** The tour state with what the camera sees: the stop's buildings and the card, projected (NDC). */
+function readTour(page) {
+    return page.evaluate(() => {
+        const runtime = window.CodeXRForecastRuntime;
+        const tour = runtime.getTourState();
+        const view = runtime.__testing.getView();
+        const THREE = window.AFRAME.THREE;
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const inView = (point) => {
+            const ndc = point.clone().project(camera);
+            return Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1 && ndc.z < 1;
+        };
+        const buildings = tour.indices.map((index) => {
+            const b = runtime.__testing.buildingWorldBounds(index);
+            return inView(new THREE.Vector3((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2));
+        });
+        const cardEl = view && view.tourCard ? view.tourCard.el.object3D : null;
+        const card = cardEl ? inView(cardEl.getWorldPosition(new THREE.Vector3())) : false;
+        // The card's lower edge against the highest cloud top, both in world y (N24: no puff covers its footer).
+        let cardBottom = null;
+        let cloudTop = null;
+        if (cardEl && cardEl.visible) {
+            cardEl.updateMatrixWorld(true);
+            const half = (view.tourCard.height * cardEl.scale.y) / 2;
+            cardBottom = cardEl.parent.localToWorld(cardEl.position.clone().setY(cardEl.position.y - half)).y;
+        }
+        if (view && view.clouds && view.clouds.count) {
+            const m = new THREE.Matrix4();
+            const p = new THREE.Vector3();
+            const q = new THREE.Quaternion();
+            const sc = new THREE.Vector3();
+            view.clouds.updateMatrixWorld(true);
+            cloudTop = -Infinity;
+            for (let i = 0; i < view.clouds.count; i += 1) {
+                view.clouds.getMatrixAt(i, m);
+                m.decompose(p, q, sc);
+                cloudTop = Math.max(cloudTop, view.clouds.localToWorld(p.clone().setY(p.y + sc.y)).y);
+            }
+        }
+        const hud = document.querySelector('[data-codexr-tour="hud"]');
+        const button = document.querySelector('[data-codexr-tour="button"]');
+        const narrate = document.querySelector('[data-tour-action="narrate"]');
+        return {
+            ...tour,
+            cardBottom,
+            cloudTop,
+            narrateButton: narrate ? { shown: narrate.style.display !== 'none', pressed: narrate.getAttribute('aria-pressed') === 'true', label: narrate.textContent } : null,
+            buildingsInView: buildings,
+            cardInView: card,
+            lit: view && view.tourHighlight ? Object.keys(view.tourHighlight).length : 0,
+            hud: hud ? { shown: hud.getAttribute('data-shown') === 'true', text: hud.textContent } : null,
+            button: button ? { visible: button.object3D.visible, label: button.querySelector('a-text').getAttribute('value') } : null,
+        };
+    });
+}
+
+async function waitForStop(page, index, timeout = 15000) {
+    await waitFor(page, (i) => {
+        const tour = window.CodeXRForecastRuntime.getTourState();
+        return tour.active && tour.index === i && tour.phase === 'dwell';
+    }, index, timeout);
+    return readTour(page);
+}
+
+function assertStopInView(tour, label) {
+    assert.equal(tour.card, true, `${label}: the caption card is shown`);
+    assert.equal(tour.cardInView, true, `${label}: the caption card is in the picture`);
+    assert.ok(tour.buildingsInView.every(Boolean), `${label}: every building of the stop is in the picture (${JSON.stringify(tour.buildingsInView)})`);
+    assert.equal(tour.lit, tour.highlighted, `${label}: the stop's files are lit`);
+    if (tour.cloudTop !== null) {
+        assert.ok(tour.cardBottom > tour.cloudTop, `${label}: the card sits above every cloud (bottom ${tour.cardBottom?.toFixed(3)} vs cloud top ${tour.cloudTop.toFixed(3)})`);
+    }
+}
+
+/** N24: the next card is not up before the camera arrives; it fades in once it has landed. */
+async function assertCardWaitsForLanding(page, index, label) {
+    await waitFor(page, (i) => {
+        const tour = window.CodeXRForecastRuntime.getTourState();
+        return tour.active && tour.index === i && tour.phase === 'flying';
+    }, index, 15000);
+    const flying = await readTour(page);
+    assert.equal(flying.card, false, `${label}: no card while the camera is still on its way`);
+    await waitForStop(page, index);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    const landed = await readTour(page);
+    assert.equal(landed.card, true, `${label}: the card is up once the camera has landed`);
+    assert.equal(landed.cardAlpha, 1, `${label}: and fully faded in`);
+}
+
+async function runTourScenario(browser, port) {
+    const briefing = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.json'), 'utf8'));
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    await sleep(600);
+    let tour = await readTour(page);
+    assert.equal(tour.briefingItems, briefing.items.length, 'the briefing the server attached reached the scene');
+    assert.deepEqual(tour.button, { visible: true, label: 'Briefing tour' }, 'the panel offers the tour once a briefing is there');
+    assert.equal(tour.active, false);
+
+    // Start: the opening wide shot with the headline.
+    let flights = (await readFlight(page)).flights;
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(started.started, true);
+    assert.equal(started.stops, 9, 'the intro and the eight briefing items (every file of the sample is in the city)');
+    assert.equal((await readTour(page)).card, false, 'the intro card waits for the camera');
+    assertFramed(await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS), 'tour intro');
+    tour = await waitForStop(page, 0);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    tour = await readTour(page);
+    assert.equal(tour.kind, 'intro');
+    assert.equal(tour.framing, 'wide');
+    assertStopInView(tour, 'intro');
+    assert.equal(tour.hud.shown, true, 'the desktop HUD is up');
+    assert.match(tour.hud.text, /BRIEFING TOUR\s*1 \/ 9/);
+    assert.deepEqual(tour.button, { visible: true, label: 'Stop tour' });
+    await sleep(500);
+    await shot(page, '20-tour-intro');
+
+    // Auto-advance (a short dwell so the harness does not wait 6 s a stop): the cycle frames its files.
+    await page.evaluate(() => { window.CodeXRForecastRuntime.__testing.TOUR.dwellMs = 1200; });
+    await assertCardWaitsForLanding(page, 1, 'cycle');
+    tour = await readTour(page);
+    assert.equal(tour.kind, 'cycle');
+    assert.equal(tour.framing, 'group');
+    assert.equal(tour.indices.length, 3, 'the cycle frames its three files');
+    assertStopInView(tour, 'cycle');
+    assertFramed(await readFlight(page), 'tour cycle');
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(400);
+    await shot(page, '21-tour-cycle');
+
+    // Pause holds the stop; resume goes on.
+    await sleep(1600);
+    tour = await readTour(page);
+    assert.equal(tour.index, 1, 'paused: no auto-advance');
+    assert.equal(tour.paused, true);
+    assert.match(tour.hud.text, /Resume/);
+    await page.evaluate(() => window.CodeXRForecastRuntime.resumeTour());
+    tour = await waitForStop(page, 2);
+    assert.equal(tour.kind, 'file');
+    assert.equal(tour.framing, 'building');
+    assert.equal(tour.itemId, briefing.items[1].id, 'items come in rank order');
+    assertStopInView(tour, 'file');
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(400);
+    await shot(page, '22-tour-file');
+
+    // Next / previous by hand (the HUD buttons call the same functions).
+    await page.click('[data-tour-action="next"]');
+    tour = await waitForStop(page, 3);
+    assert.equal(tour.itemId, briefing.items[2].id);
+    await page.click('[data-tour-action="previous"]');
+    tour = await waitForStop(page, 2);
+    // The truck factor: a wide shot with its files lit.
+    await page.evaluate(() => window.CodeXRForecastRuntime.__testing.TOUR.dwellMs = 60000);
+    for (let i = 3; i <= 7; i += 1) { await page.evaluate(() => window.CodeXRForecastRuntime.nextStop()); }
+    tour = await waitForStop(page, 7);
+    assert.equal(tour.kind, 'author');
+    assert.equal(tour.framing, 'wide');
+    assert.ok(tour.highlighted > 0, 'the truck factor lights the busiest files its owner holds');
+    assertStopInView(tour, 'truck factor');
+    await sleep(400);
+    await shot(page, '23-tour-truck-factor');
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    tour = await waitForStop(page, 8);
+    assert.equal(tour.kind, 'event');
+    assertStopInView(tour, 'history event');
+    // Past the last stop the tour ends by itself.
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    tour = await readTour(page);
+    assert.equal(tour.active, false);
+    assert.equal(tour.endReason, 'finished');
+    assert.equal(tour.lit, 0, 'the city lights return');
+    assert.equal(tour.hud.shown, false, 'the HUD goes');
+
+    // Hand-back mid-flight: W stops the flight AND the tour.
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    await assertHandBack(page, () => page.evaluate(() => window.CodeXRForecastRuntime.startTour()), 'tour flight');
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'W mid-flight ends the tour');
+    assert.equal(tour.endReason, 'manual');
+    assert.equal(tour.card, false);
+
+    // Hand-back during a stop: any move of the viewer's own ends it, and nothing moves the camera after.
+    flights = (await readFlight(page)).flights;
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS);
+    await waitForStop(page, 0);
+    await page.keyboard.down('d');
+    await page.keyboard.up('d');
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'a key during a stop ends the tour');
+    assert.equal(tour.endReason, 'manual');
+    const moves = (await readFlight(page)).moves;
+    await sleep(400);
+    assert.equal((await readFlight(page)).moves, moves, 'nothing moves the camera after the hand-back');
+
+    // The panel button starts and stops it.
+    await page.evaluate(() => document.querySelector('[data-codexr-tour="button"]').emit('click'));
+    assert.equal((await readTour(page)).active, true, 'the panel button starts the tour');
+    await page.evaluate(() => document.querySelector('[data-codexr-tour="button"]').emit('click'));
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'pressed again it stops the tour');
+    assert.equal(tour.endReason, 'stopped');
+
+    // Reduced motion: every stop is a cut.
+    await page.evaluate(() => window.CodeXRForecastRuntime.__testing.setMotion(false));
+    flights = (await readFlight(page)).flights;
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    let cut = await readFlight(page);
+    assert.equal(cut.flights, flights + 1);
+    assert.equal(cut.reason, 'cut', 'reduced motion: the intro is a cut');
+    tour = await readTour(page);
+    assert.equal(tour.phase, 'dwell', 'a cut lands at once');
+    assert.equal(tour.card, true, 'reduced motion: the card is up with the cut');
+    assert.equal(tour.cardAlpha, 1, 'reduced motion: no fade');
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    cut = await readFlight(page);
+    assert.equal(cut.reason, 'cut', 'reduced motion: the next stop is a cut too');
+    assertStopInView(await readTour(page), 'reduced-motion cycle');
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+
+    // A forecast without a briefing offers no tour.
+    const bare = await openPage(browser, port, '&briefing=none');
+    await waitFor(bare.page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await sleep(300);
+    const none = await readTour(bare.page);
+    assert.equal(none.button.visible, false, 'no briefing: no tour button');
+    const refused = await bare.page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(refused.started, false);
+    assert.equal(refused.reason, 'no-briefing');
+    await bare.context.close();
+
+    await runTourBannerScenario(browser, port);
+    await runNarrationScenario(browser, port);
+    await runSpanishTourScenario(browser, port);
+}
+
+/**
+ * N29: a Spanish page (navigator.language es-ES) fetches the Spanish twin of
+ * the briefing (sample-briefing.es.json, as the server writes
+ * briefing-<rev>.es.json), and the cards, the HUD and the narration speak
+ * Spanish. The scene font is ASCII only, so the 3D card folds accents; the
+ * HUD (HTML) keeps them.
+ */
+async function runSpanishTourScenario(browser, port) {
+    const spanish = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.es.json'), 'utf8'));
+    const voices = [{ name: 'Local English', lang: 'en-US', localService: true }, { name: 'Local Spanish', lang: 'es-ES', localService: true }];
+    const { page, context } = await openWithVoices(browser, port, voices, { 'codexr:tour-narrate': '1' }, { locale: 'es-ES' });
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    let tour = await readTour(page);
+    assert.equal(tour.locale, 'es', 'a Spanish page reads the Spanish briefing');
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(started.started, true);
+    tour = await waitForStop(page, 0);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    tour = await readTour(page);
+    assert.match(tour.hud.text, /RECORRIDO DEL INFORME\s*1 \/ 9/);
+    assert.ok(tour.hud.text.includes(spanish.headline.title), 'the HUD title is the Spanish headline, accents included');
+    assert.match(tour.hud.text, /Atrás.*Pausa.*Siguiente.*Parar.*Narrando/s);
+    const card = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.equal(card.footer, 'Parada 1 de 9  -  toda la ciudad');
+    assert.deepEqual(card.rows.map((row) => row.label), ['Hoy', 'Tendencia', 'Recorrido'], 'the opening card carries the health trend');
+    const drawn = await page.evaluate(() => [...document.querySelectorAll('[data-codexr-tour="card"] a-text')].map((el) => el.getAttribute('text')?.value ?? el.getAttribute('value')).filter(Boolean));
+    assert.ok(drawn.some((value) => /^Parada 1 de 9/.test(value)), `the 3D card prints the Spanish footer (${drawn.join(' | ')})`);
+    assert.ok(drawn.every((value) => /^[\x20-\x7e]*$/.test(value)), `the 3D card only prints what the ASCII font has (${drawn.join(' | ')})`);
+    await waitFor(page, () => window.__spoken.length >= 1, null, 5000);
+    const spoken = await page.evaluate(() => window.__spoken[0]);
+    assert.equal(spoken.voice, 'Local Spanish');
+    assert.ok(spoken.text.startsWith('Parada 1 de 9. '), spoken.text);
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(500);
+    await shot(page, '28-tour-es-intro');
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    tour = await waitForStop(page, 2);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 3000);
+    const fileCard = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.equal(fileCard.title, 'agent-context/riskReports.ts', 'file paths are never translated');
+    assert.equal(fileCard.chips[0].text, 'ALTO  6.0');
+    assertStopInView(await readTour(page), 'Spanish file stop');
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(500);
+    await shot(page, '29-tour-es-file');
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+}
+
+/**
+ * N24 narration. speechSynthesis is replaced before the page loads by a stub
+ * that records what it is asked to say: headless Chromium has no voices, and
+ * the point is which voice and which words, not the audio.
+ */
+async function openWithVoices(browser, port, voices, storage = {}, contextOptions = {}) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, ...contextOptions });
+    await context.addInitScript(({ list, stored }) => {
+        for (const [key, value] of Object.entries(stored)) { window.localStorage.setItem(key, value); }
+        window.__spoken = [];
+        window.__cancelled = 0;
+        const synth = {
+            getVoices: () => list.map((voice) => ({ ...voice })),
+            speak(utterance) {
+                window.__spoken.push({ text: utterance.text, voice: utterance.voice ? utterance.voice.name : null, lang: utterance.lang });
+                setTimeout(() => utterance.onend && utterance.onend(), window.__speakMs || 300);
+            },
+            cancel() { window.__cancelled += 1; },
+            pause() {},
+            resume() {},
+            addEventListener() {},
+        };
+        Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => synth });
+        window.SpeechSynthesisUtterance = function SpeechSynthesisUtterance(text) { this.text = text; };
+    }, { list: voices, stored: storage });
+    const page = await context.newPage();
+    page.on('pageerror', (error) => fs.appendFileSync(path.join(outputRoot, 'browser-console.log'), `pageerror: ${error.message}\n`, 'utf8'));
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/forecast-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    return { page, context };
+}
+
+async function runNarrationScenario(browser, port) {
+    const LOCAL = { name: 'Local English', lang: 'en-US', localService: true, default: true, voiceURI: 'local-en' };
+    const REMOTE = { name: 'Cloud English', lang: 'en-US', localService: false, default: false, voiceURI: 'cloud-en' };
+
+    // A local voice: the toggle is offered, off by default, and nothing is said until it is pressed.
+    let { page, context } = await openWithVoices(browser, port, [REMOTE, LOCAL]);
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    await waitForStop(page, 0);
+    let tour = await readTour(page);
+    assert.equal(tour.narrationAvailable, true);
+    assert.deepEqual(tour.narrateButton, { shown: true, pressed: false, label: 'Narrate' }, 'the Narrate toggle is offered, off');
+    assert.equal(tour.narrate, false, 'narration is off by default');
+    assert.deepEqual(await page.evaluate(() => window.__spoken), [], 'off: nothing is spoken');
+    await page.evaluate(() => { window.__speakMs = 60000; }); // a long sentence: still speaking when the tour stops
+    await page.click('[data-tour-action="narrate"]');
+    tour = await readTour(page);
+    assert.equal(tour.speaking, true);
+    assert.deepEqual(tour.narrateButton, { shown: true, pressed: true, label: 'Narrating' });
+    assert.equal(await page.evaluate(() => window.localStorage.getItem('codexr:tour-narrate')), '1', 'the choice is remembered');
+    let spoken = await page.evaluate(() => window.__spoken);
+    assert.equal(spoken.length, 1, 'switching it on reads the stop the tour is on');
+    assert.equal(spoken[0].voice, 'Local English', 'only a voice of this machine, never the network one');
+    assert.match(spoken[0].text, /^Stop 1 of 9\. /);
+    // The next stop is read on landing, not before.
+    await page.evaluate(() => window.CodeXRForecastRuntime.nextStop());
+    assert.equal((await page.evaluate(() => window.__spoken)).length, 1, 'nothing is read while the camera flies');
+    await waitForStop(page, 1);
+    spoken = await page.evaluate(() => window.__spoken);
+    assert.equal(spoken.length, 2);
+    assert.match(spoken[1].text, /^Stop 2 of 9\. Number 1: /, 'the stop title');
+    assert.ok(spoken[1].text.split('. ').length >= 3, 'and its first reason');
+    assert.equal((await readTour(page)).speaking, true);
+    const cancelled = await page.evaluate(() => window.__cancelled);
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    assert.ok(await page.evaluate(() => window.__cancelled) > cancelled, 'stopping the tour silences it');
+    await context.close();
+
+    // Remembered: on the next visit the tour narrates from its first stop.
+    ({ page, context } = await openWithVoices(browser, port, [LOCAL], { 'codexr:tour-narrate': '1' }));
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    await waitForStop(page, 0);
+    spoken = await page.evaluate(() => window.__spoken);
+    assert.equal(spoken.length, 1, 'the stored choice narrates from the first stop');
+    assert.equal((await readTour(page)).narrateButton.pressed, true);
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+
+    // Only network voices: no toggle at all, and nothing is ever spoken, whatever was stored.
+    ({ page, context } = await openWithVoices(browser, port, [REMOTE], { 'codexr:tour-narrate': '1' }));
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    await waitForStop(page, 0);
+    tour = await readTour(page);
+    assert.equal(tour.narrationAvailable, false);
+    assert.equal(tour.narrateButton.shown, false, 'no local voice: the toggle is hidden');
+    assert.equal(tour.narrate, false);
+    assert.deepEqual(await page.evaluate(() => window.__spoken), [], 'a network voice is never used');
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+    console.log('[forecast-harness] narration: local voice only, off by default, remembered, hidden without a local voice');
+}
+
+/**
+ * #646 x #651: in the Knowledge layer the truck-factor banner stands down for
+ * the tour (its card is the caption, and the truck factor is one of its
+ * stops), the caption card goes through the overlay placer and keeps the spot
+ * the camera framed, and a file card pinned from outside during a stop steps
+ * aside from it rather than covering it. The banner is back when the tour ends.
+ */
+async function runTourBannerScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    const bannerUp = () => page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().banner.object3D.visible);
+    assert.equal(await bannerUp(), true, 'the Knowledge layer shows its banner');
+    await page.evaluate(() => { window.CodeXRForecastRuntime.__testing.TOUR.dwellMs = 60000; });
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    const total = (await readTour(page)).total;
+    let stepped = 0;
+    for (let i = 0; i < total; i += 1) {
+        if (i > 0) { await page.evaluate(() => window.CodeXRForecastRuntime.nextStop()); }
+        await waitForStop(page, i);
+        assert.equal(await bannerUp(), false, `stop ${i + 1}: the banner stands down during the tour`);
+        const result = await page.evaluate(() => {
+            const T = window.AFRAME.THREE;
+            const runtime = window.CodeXRForecastRuntime;
+            const v = runtime.__testing.getView();
+            // Pin the file of the stop (or the first file) as "Show in XR" would.
+            const stop = runtime.getTourState();
+            const file = v.files[stop.indices[0] ?? 0];
+            runtime.reveal(file.path);
+            const snapshot = runtime.__testing.settleOverlays();
+            const camera = document.querySelector('a-scene').camera;
+            camera.parent.updateMatrixWorld(true);
+            camera.updateMatrixWorld(true);
+            function project(object3D, halfWidth, halfHeight) {
+                object3D.updateWorldMatrix(true, false);
+                const rect = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+                [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, w]) => {
+                    const p = object3D.localToWorld(new T.Vector3(u * halfWidth, w * halfHeight, 0)).project(camera);
+                    rect.x0 = Math.min(rect.x0, p.x); rect.x1 = Math.max(rect.x1, p.x);
+                    rect.y0 = Math.min(rect.y0, p.y); rect.y1 = Math.max(rect.y1, p.y);
+                });
+                return rect;
+            }
+            // Local units: each card entity carries its own scale, which localToWorld applies.
+            const tourRect = project(v.tourCard.el.object3D, runtime.__testing.TOUR_CARD.width / 2, v.tourCard.height / 2);
+            const pinned = project(v.card.el.object3D, (runtime.__testing.CARD.width + 0.02) / 2, (v.card.height + 0.02) / 2);
+            const across = Math.min(tourRect.x1, pinned.x1) - Math.max(tourRect.x0, pinned.x0);
+            const up = Math.min(tourRect.y1, pinned.y1) - Math.max(tourRect.y0, pinned.y0);
+            const tour = snapshot.find((entry) => entry.id === 'tour');
+            const card = snapshot.find((entry) => entry.id === 'card');
+            return {
+                tour: tour ? [tour.dx, tour.dy] : null,
+                cardMoved: !!(card && (card.dx || card.dy)),
+                pinnedShown: v.card.el.object3D.visible,
+                area: across > 0 && up > 0 ? across * up : 0,
+            };
+        });
+        assert.deepEqual(result.tour, [0, 0], `stop ${i + 1}: the caption card is in the placer and keeps the framed spot`);
+        assert.equal(result.pinnedShown, true, `stop ${i + 1}: the pinned file card is up`);
+        assert.equal(result.area, 0, `stop ${i + 1}: the pinned file card covers the caption card (${result.area})`);
+        if (result.cardMoved) { stepped += 1; }
+        assert.equal((await readTour(page)).cardInView, true, `stop ${i + 1}: the caption card is in the picture`);
+        if (i === 2) {
+            await sleep(450); // the placer eases the pinned card aside
+            await shot(page, '24-tour-knowledge-pinned');
+        }
+        await page.evaluate(() => { window.CodeXRForecastRuntime.reveal(null); window.CodeXRForecastRuntime.focusFile(null); });
+    }
+    assert.ok(stepped > 0, 'the pinned card stepped aside from the caption card at least once (the check is not vacuous)');
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.__testing.overlaySnapshot().some((entry) => entry.id === 'tour')), false, 'the tour leaves the placer when it ends');
+    assert.equal(await bannerUp(), true, 'the banner is back when the tour ends');
+    console.log(`[forecast-harness] #646 x #651: ${total} tour stops in the Knowledge layer; the banner stood down, the pinned card stepped aside from the caption card ${stepped} times`);
+    await context.close();
+}
+
+/**
+ * #654: the Health card at the foot of the panel: the title, the trend
+ * sentence the host wrote, one bar per window and series in the shared
+ * health strip, the last window highlighted. With FORECAST_DATASET the card
+ * shows that dataset's own health (the real-data screenshots).
+ */
+async function runHealthScenario(browser, port) {
+    const datasetFile = process.env.FORECAST_DATASET ? path.join(projectRoot, 'test', 'manual', 'forecast', process.env.FORECAST_DATASET) : samplePath;
+    const dataset = JSON.parse(fs.readFileSync(datasetFile, 'utf8'));
+    const health = dataset.health;
+    assert.ok(health && health.windows.length >= 2, 'the dataset carries a health timeline');
+    const { page, context } = await openPage(browser, port, process.env.FORECAST_DATASET ? `&dataset=${process.env.FORECAST_DATASET}` : '');
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('panel'));
+    await sleep(600);
+    const card = await page.evaluate(() => {
+        const panel = document.getElementById('harnessControllerPanel');
+        const strip = panel.querySelector('[data-codexr-role="forecast health-strip"]');
+        const bars = Array.from(strip.querySelectorAll('[data-codexr-health-bar]')).filter((bar) => bar.object3D?.visible === true);
+        return {
+            texts: Array.from(panel.querySelectorAll('a-text')).map((node) => node.getAttribute('value')).filter(Boolean),
+            trend: panel.querySelector('[data-codexr-role="forecast health-trend"]').getAttribute('value'),
+            stripVisible: strip.object3D?.visible === true,
+            bars: bars.length,
+            current: bars.filter((bar) => bar.getAttribute('data-codexr-health-current') === 'true').map((bar) => bar.getAttribute('data-codexr-health-bar')),
+            values: Object.fromEntries(Array.from(strip.querySelectorAll('[data-codexr-health-value]')).map((node) => [node.getAttribute('data-codexr-health-value'), node.getAttribute('value')])),
+        };
+    });
+    const windows = health.windows.length;
+    const last = health.windows[windows - 1];
+    assert.ok(card.texts.includes(`Health over ${windows} windows of ${dataset.history.windowSize} commits`), 'the card title');
+    assert.equal(card.trend, health.trend, 'the host\'s trend sentence');
+    assert.equal(card.stripVisible, true);
+    assert.equal(card.bars, windows * 3, 'one bar per window and series');
+    assert.deepEqual(card.current, ['truckFactor', 'orphaned', 'storms'], 'the last window is highlighted in each row');
+    assert.match(card.values.truckFactor, new RegExp(`^${last.truckFactor}( |$)`));
+    assert.match(card.values.orphaned, new RegExp(`^${last.orphaned}( |$)`));
+    console.log(`[forecast-harness] #654: ${windows} windows, trend "${health.trend}"`);
+    await shot(page, '20-health-card');
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    await sleep(500);
+    assert.equal(await page.evaluate(() => document.querySelector('[data-codexr-role="forecast health-trend"]').getAttribute('value')), health.trend, 'the card stays in the Knowledge layer');
+    await shot(page, '21-health-card-knowledge');
+    await context.close();
+}
+
 /**
  * #651: the file card pinned from outside (editor "Show in XR", the risk
  * lens, the project briefing) and the truck-factor banner of the Knowledge
@@ -645,10 +1160,16 @@ async function main() {
         }
         const browser = await launchHarnessChromium(chromium);
         try {
-            await runScenario(browser, port);
-            await runKnowledgeScenario(browser, port);
-            await runOverlayScenario(browser, port);
-            await runErrorScenario(browser, port);
+            if (process.argv.includes('--tour')) {
+                await runTourScenario(browser, port);
+            } else {
+                await runScenario(browser, port);
+                await runKnowledgeScenario(browser, port);
+                await runHealthScenario(browser, port);
+                await runOverlayScenario(browser, port);
+                await runTourScenario(browser, port);
+                await runErrorScenario(browser, port);
+            }
             if (process.argv.includes('--video')) { await recordVideo(browser, port); }
         } catch (error) {
             console.error(`[forecast-harness] failed; browser console in ${path.join(outputRoot, 'browser-console.log')}`);

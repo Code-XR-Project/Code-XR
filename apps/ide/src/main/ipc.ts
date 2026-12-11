@@ -344,6 +344,8 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             const contents = briefingSenders.get(id);
             return contents && !contents.isDestroyed() ? currentWorkspaceInfo(contents)?.root ?? null : null;
         },
+        // The page, its title and its messages follow the IDE's display language.
+        locale: () => getLocale(),
     });
     handle(IPC_CHANNELS.analysisProjectBriefing, (event, theme) => {
         const contents = event.sender;
