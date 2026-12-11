@@ -27,6 +27,7 @@ smells fixture with the overlay off and on (`dependency`,
 | JS tick p50/p95/max | Every A-Frame `tick` handler of a frame, desktop CPU ms (a Quest is ~3-4x slower) |
 | Frame CPU p50/p95 | `tick` + `renderer.render` + `tock`: the main-thread cost of a whole frame. A-Frame runs the raycasters in `tock`, after the render, so `tick` alone never saw them |
 | Pointer raycast / frame, checks / frame | Every raycaster component check (cursor, gaze, lasers): object refresh, intersection test, hover events |
+| Label placer / frame (avg, p99, worst), frames over 2 ms | The shared label placer's `tick` (#611), timed on its own (#675): a whole overlap check, or one slice of it, plus the easing |
 | JS garbage / frame, / second | Sum of every rise of the JS heap between frames: what the collector must reclaim later (GC pauses) |
 
 The headless browser renders with SwiftShader, so frame *rate* is not

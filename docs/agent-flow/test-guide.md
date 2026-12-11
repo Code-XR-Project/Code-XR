@@ -323,3 +323,19 @@ Design: [forecast-weather.md](forecast-weather.md).
 9. A folder that is not a Git repository: no weather, the line says `Forecast unavailable: ...`, the Forecast toggle is drawn disabled. Agent Flow works as before.
 10. Shared room: a guest sees the same weather; a guest cannot start a forecast (only the host opens sessions).
 11. Code-XR IDE: the same with a chat agent ("Watch in XR").
+
+## Label placer spread over frames (#675)
+
+The overlap check of the labels (legends, step label, UFO name tags, planet
+plates) now runs at most ~2 ms per frame and finishes over a few frames.
+
+1. Replay a session with the camera close to the city, and orbit while it
+   plays (or turn the Director on with `C`).
+2. Expect labels to step aside from what covers them as before, a few frames
+   later at most; no label is left on top of another once the camera stops.
+3. On a headset, the replay should no longer drop a frame every ~150 ms
+   while labels are on screen.
+
+Automated: `test/analysis/labelPlacementSlicing.test.cjs` (same placement
+sliced or not, restarts, starvation guard) and the `placerMs*` rows of
+`npm run bench:xr`. Numbers: `docs/perf/label-placer-slicing.md`.

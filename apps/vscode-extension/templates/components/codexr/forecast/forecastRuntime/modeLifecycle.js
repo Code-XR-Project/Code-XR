@@ -591,7 +591,8 @@
       /** #651: runs the overlay placer's check now and jumps to its result (harness). */
       settleOverlays: function () {
         if (!view?.placer) { return []; }
-        view.placer.refresh();
+        // The check is time-sliced (#675): settle() runs a whole one now.
+        if (typeof view.placer.settle === 'function') { view.placer.settle(); } else { view.placer.refresh(); }
         view.placer.tick(Date.now(), 1e6);
         return overlaySnapshot(view);
       },
