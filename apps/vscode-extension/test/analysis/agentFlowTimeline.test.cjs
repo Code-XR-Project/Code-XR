@@ -202,3 +202,20 @@ test('a dataset without per-step lifecycle still replays: created at the first s
     assert.deepEqual(exists(1), [true, true]);
     assert.deepEqual(exists(2), [true, false]);
 });
+
+test('the step label names a delete or a move, not the shell tool that ran it', () => {
+    const events = [
+        { type: 'turn-start', at: 0, prompt: 'Tidy' },
+        { type: 'step', at: 1, id: 'e', kind: 'write', tool: 'Edit', locations: [{ path: 'src/a.ts' }], added: 2, removed: 1 },
+        { type: 'step', at: 2, id: 'rm', kind: 'write', tool: 'Bash', locations: [{ path: 'src/old.ts' }], deleted: ['src/old.ts'] },
+        { type: 'step', at: 3, id: 'mv', kind: 'write', tool: 'Bash', locations: [{ path: 'src/a.ts' }, { path: 'lib/a.ts' }], created: ['lib/a.ts'], deleted: ['src/a.ts'] },
+    ];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/a.ts', loc: 10 }, { path: 'src/old.ts', loc: 5 }], revision: 1 });
+    const api = runtime();
+    const data = api.normalizeDataset(dataset);
+    const line = api.buildTimeline(data);
+    assert.equal(line.steps[1].kind, 'write', 'the builder classes a removal as a write');
+    assert.equal(api.stepVerb(line.steps[0], data.files[line.steps[0].files[0]]), 'Edit +2 -1');
+    assert.equal(api.stepVerb(line.steps[1], data.files[line.steps[1].files[0]]), 'Delete');
+    assert.equal(api.stepVerb(line.steps[2], data.files[line.steps[2].files[0]]), 'Move');
+});
