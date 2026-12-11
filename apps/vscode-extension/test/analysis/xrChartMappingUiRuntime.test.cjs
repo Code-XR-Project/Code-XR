@@ -910,6 +910,20 @@ test('chart data slice de-duplicates composite keys without merging neighbouring
     );
 });
 
+test('option labels keep one glyph size whatever the column count, so a short row (Windows, Glow) never outgrows its plate', () => {
+    const t = loadRuntime().__testing;
+    // A-Frame text advances width / wrap-count per glyph; the label is 1.9x the plate.
+    const glyph = (cols) => {
+        const width = t.getGridButtonWidth(cols);
+        return (width * 1.9) / t.getOptionLabelWrapCount(width);
+    };
+    const threeColumns = glyph(3);
+    assert.equal(t.getOptionLabelWrapCount(t.getGridButtonWidth(3)), 40, 'the three-column rows are unchanged');
+    assert.ok(Math.abs(glyph(2) - threeColumns) < threeColumns * 0.03, `two columns: ${glyph(2)} vs ${threeColumns}`);
+    assert.ok(Math.abs(glyph(1) - threeColumns) < threeColumns * 0.03, `one column: ${glyph(1)} vs ${threeColumns}`);
+    assert.ok(glyph(4) <= threeColumns, 'four narrower columns may shrink, never grow');
+});
+
 test('mapping UI chart selector and dimension grids share safe panel margins', () => {
     const runtime = loadRuntime();
     const layout = runtime.__testing.PANEL_LAYOUT;

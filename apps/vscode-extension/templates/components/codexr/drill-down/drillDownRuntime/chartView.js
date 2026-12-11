@@ -228,7 +228,7 @@
   }
 
   function showDrilledView() {
-    if (!state.entity?.datasetUrl) { return false; }
+    if (!state.entity?.datasetUrl || !sceneReady()) { return false; }
     parkClassic();
     return renderView(state.entity);
   }

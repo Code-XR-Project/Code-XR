@@ -404,6 +404,8 @@
   // it faces the camera while staying upright. Rotating a GROUP of legend cards
   // this way keeps their relative layout rigid — they follow the user without
   // ever rotating into each other.
+  let faceCameraYawScratch = null;
+
   function faceCameraYaw(entity, scene) {
     if (!entity || !entity.object3D || !root.THREE) {
       return false;
@@ -412,7 +414,8 @@
     if (!camera || !camera.getWorldPosition) {
       return false;
     }
-    const cameraPosition = new root.THREE.Vector3();
+    // Scratch: dependency-graph legends call this every tick.
+    const cameraPosition = faceCameraYawScratch || (faceCameraYawScratch = new root.THREE.Vector3());
     camera.getWorldPosition(cameraPosition);
     const parent = entity.object3D.parent;
     if (parent) {
@@ -834,13 +837,52 @@
     };
   }
 
+  /**
+   * The viewport edges in tan units. A view is {x, y} half-extents (a centred
+   * desktop frustum) and may carry explicit minX/maxX/minY/maxY for an
+   * off-centre one (a headset's projection, see labelViewFromProjection).
+   */
+  function viewEdges(view) {
+    return {
+      minX: Number.isFinite(view.minX) ? view.minX : -view.x,
+      maxX: Number.isFinite(view.maxX) ? view.maxX : view.x,
+      minY: Number.isFinite(view.minY) ? view.minY : -view.y,
+      maxY: Number.isFinite(view.maxY) ? view.maxY : view.y,
+    };
+  }
+
+  /**
+   * The view (tan units) a perspective projection matrix shows, from its
+   * column-major elements: tan(right) = (1 + e8) / e0, tan(left) = (e8 - 1) / e0,
+   * and likewise e9/e5 vertically. In a WebXR session three.js copies the
+   * headset's projection into the user camera and rewrites its fov, but not
+   * its aspect, and the eyes' frustum is off-centre — so there the matrix is
+   * the only faithful source. Null for anything that is not a usable
+   * perspective matrix.
+   */
+  function labelViewFromProjection(elements) {
+    const e = elements;
+    if (!e || e.length < 16 || !(e[0] > 0) || !(e[5] > 0) || e[11] !== -1) {
+      return null;
+    }
+    const minX = (e[8] - 1) / e[0];
+    const maxX = (e[8] + 1) / e[0];
+    const minY = (e[9] - 1) / e[5];
+    const maxY = (e[9] + 1) / e[5];
+    if (![minX, maxX, minY, maxY].every(Number.isFinite) || minX >= maxX || minY >= maxY) {
+      return null;
+    }
+    return { x: Math.max(-minX, maxX), y: Math.max(-minY, maxY), minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+  }
+
   /** How much of the viewport (tan units squared) a screen rect shows; Infinity without a viewport. */
   function viewShare(rect, view) {
     if (!view || !rect) {
       return rect ? Infinity : 0;
     }
-    const inX = Math.min(rect.maxX, view.x) - Math.max(rect.minX, -view.x);
-    const inY = Math.min(rect.maxY, view.y) - Math.max(rect.minY, -view.y);
+    const edge = viewEdges(view);
+    const inX = Math.min(rect.maxX, edge.maxX) - Math.max(rect.minX, edge.minX);
+    const inY = Math.min(rect.maxY, edge.maxY) - Math.max(rect.minY, edge.minY);
     return inX > 0 && inY > 0 ? inX * inY : 0;
   }
 
@@ -851,9 +893,10 @@
    */
   function screenRectsOverlap(a, b, margin, view) {
     const pad = Number.isFinite(margin) ? margin : LABEL_PLACEMENT.margin;
-    if (view) {
+    const edge = view ? viewEdges(view) : null;
+    if (edge) {
       const cut = function (r) {
-        return { minX: Math.max(r.minX, -view.x), maxX: Math.min(r.maxX, view.x), minY: Math.max(r.minY, -view.y), maxY: Math.min(r.maxY, view.y), poly: r.poly };
+        return { minX: Math.max(r.minX, edge.minX), maxX: Math.min(r.maxX, edge.maxX), minY: Math.max(r.minY, edge.minY), maxY: Math.min(r.maxY, edge.maxY), poly: r.poly };
       };
       a = cut(a);
       b = cut(b);
@@ -871,8 +914,8 @@
     if (a.poly && b.poly && a.poly.length >= 3 && b.poly.length >= 3) {
       let first = a.poly;
       let second = growPolygon(b.poly, pad);
-      if (view) {
-        const box = [{ x: -view.x, y: -view.y }, { x: view.x, y: -view.y }, { x: view.x, y: view.y }, { x: -view.x, y: view.y }];
+      if (edge) {
+        const box = [{ x: edge.minX, y: edge.minY }, { x: edge.maxX, y: edge.minY }, { x: edge.maxX, y: edge.maxY }, { x: edge.minX, y: edge.maxY }];
         first = clipConvexPolygon(first, box);
         second = clipConvexPolygon(second, box);
       }
@@ -1290,7 +1333,7 @@
      * null when three's own test should run (instanced, skinned, batched or
      * custom raycast objects).
      */
-    function meshWorldSphere(object) {
+    function meshWorldSphere(object, reuse) {
       if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || object.isBatchedMesh
         || object.raycast !== T.Mesh?.prototype?.raycast || !object.geometry || !T.Sphere) {
         return null;
@@ -1302,7 +1345,7 @@
       if (!geometry.boundingSphere || !Number.isFinite(geometry.boundingSphere.radius)) {
         return null;
       }
-      return new T.Sphere().copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
+      return (reuse || new T.Sphere()).copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
     }
 
     /**
@@ -1335,8 +1378,14 @@
      */
     function blockedBy(roots) {
       let occluders = null;
-      let spheres = null;
-      let stale = false;
+      // One sphere per mesh, refreshed in place the first time a slice tests
+      // that mesh (lazily, so a slice that stops early on its budget, or a ray
+      // blocked by the first mesh, never pays for the rest), and allocated
+      // once per pass instead of once per mesh per slice.
+      const spheres = [];
+      const pool = [];
+      const freshIn = [];
+      let slice = 0;
       const test = function (eye, point) {
         const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -1349,12 +1398,6 @@
         raycaster.far = distance - 0.005;
         if (!occluders) {
           occluders = collectOccluders(roots);
-          // One sphere per mesh per slice, instead of one per mesh per ray.
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
-        } else if (stale) {
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
         }
         const origin = raycaster.ray.origin;
         const direction = raycaster.ray.direction;
@@ -1363,6 +1406,12 @@
           // Raycaster.intersectObject's own layer test, kept.
           if (object.layers && !object.layers.test(raycaster.layers)) {
             continue;
+          }
+          if (freshIn[r] !== slice) {
+            // Same sphere as before for the whole slice: matrices do not move within one tick.
+            freshIn[r] = slice;
+            spheres[r] = meshWorldSphere(object, pool[r]);
+            if (spheres[r]) { pool[r] = spheres[r]; }
           }
           if (spheres[r] && sphereOffRay(origin, direction, raycaster.far, spheres[r])) {
             continue;
@@ -1377,7 +1426,7 @@
         }
         return false;
       };
-      test.newSlice = function () { stale = true; };
+      test.newSlice = function () { slice += 1; };
       return test;
     }
 
@@ -1454,8 +1503,12 @@
       }
       const roots = occluderRoots();
       // The viewport in tan units: labels that only meet off screen do not clash.
+      // In a headset the camera's fov/aspect describe the desktop canvas, not
+      // the eyes: read the projection three.js copied from the XR camera.
+      const presenting = sceneElement()?.renderer?.xr?.isPresenting === true;
+      const xrView = presenting ? labelViewFromProjection(cam.projectionMatrix?.elements) : null;
       const tanY = Number.isFinite(cam.fov) ? Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) : null;
-      const view = tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null;
+      const view = xrView || (tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null);
       const isBlocked = roots.length ? blockedBy(roots) : null;
       const homes = new Map();
       parentItems.forEach(function (item) { homes.set(item.id, item.home); });
@@ -2438,6 +2491,7 @@
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
     createLabelSolve: createLabelSolve,
+    labelViewFromProjection: labelViewFromProjection,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,
     updateTooltip: updateTooltip,

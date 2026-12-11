@@ -82,7 +82,9 @@
     hoverTimer: null,
     hoverElement: null,
     // The pointer left the previewed building: the preview goes after HOVER_CLOSE_MS.
-    closeTimer: null
+    closeTimer: null,
+    // Waiting for the scene's `loaded` to draw (breadcrumbBar sceneReady).
+    sceneLoadPending: false
   };
   // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first.
   var refs = { preview: null, pinned: [] };
