@@ -874,14 +874,13 @@
     var file = v.files[fileIndex];
     var plan = v.timeline.writePlan[fileIndex];
     if (!plan) { return null; }
-    var previousShare = 0;
-    var hadPrevious = false;
+    // The size after the latest earlier write (a delete in between brings it to zero).
+    var previous = -1;
     Object.keys(plan.shares).forEach(function (key) {
-      if (Number(key) < step.index) { previousShare = Math.max(previousShare, plan.shares[key]); hadPrevious = true; }
+      if (Number(key) < step.index) { previous = Math.max(previous, Number(key)); }
     });
-    var share = plan.shares[step.index] === undefined ? 1 : plan.shares[step.index];
-    var before = file.created && !hadPrevious ? 0 : heightForLoc(file, plan.baseLoc + plan.totalDelta * previousShare);
-    var after = heightForLoc(file, plan.baseLoc + plan.totalDelta * share);
+    var before = file.created && previous < 0 ? 0 : heightForLoc(file, previous < 0 ? plan.baseLoc : writePlanLoc(plan, previous));
+    var after = heightForLoc(file, writePlanLoc(plan, step.index));
     return { before: before, after: after };
   }
 
