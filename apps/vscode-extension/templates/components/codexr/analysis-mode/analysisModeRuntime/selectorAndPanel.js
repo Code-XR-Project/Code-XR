@@ -505,6 +505,11 @@
       reason: context?.reason || ''
     });
     if (previousMode !== mode) {
+      // A camera flight (fly-to, a smell, an anomaly, a tour stop) frames
+      // something of the mode being left: it must not carry the camera on
+      // into the next analysis, where it lands on nothing. The camera stays
+      // where it is; a new mode's own flight (a reveal) starts after this.
+      root.CodeXRCommonRuntime?.cancelCameraFlight?.();
       var capturedState = await invokeSafely(lifecycles[previousMode], 'captureState', {
         from: previousMode,
         to: mode,
