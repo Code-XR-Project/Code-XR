@@ -509,17 +509,12 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     });
 
     renderAgents();
-    let loaded = false;
 
     return {
         element,
         onShow(): void {
             // Read again each time the tab comes back: the Chats and Agents views may have changed things meanwhile.
             void reloadAll(false);
-            loaded = true;
-        },
-        focus(): void {
-            (loaded ? filterButtons.find((chip) => chip.getAttribute('aria-pressed') === 'true') : null)?.focus({ preventScroll: true });
         },
         dispose(): void {
             disposed = true;
