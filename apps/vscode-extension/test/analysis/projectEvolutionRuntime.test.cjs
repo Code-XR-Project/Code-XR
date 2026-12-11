@@ -647,3 +647,23 @@ test('anomalies off the movie or of an unknown kind are ignored; jumps report th
     assert.equal(await runtime.previousAnomaly(), false);
     assert.match(runtime.getState().status, /No earlier anomaly/);
 });
+
+// MOD-7: a click on the timeline strip without an intersection point (a
+// synthetic click, or one routed by keyboard/voice) has no x to seek to. It
+// used to read as x = 0 and jump to the middle frame.
+test('a timeline click without an intersection point seeks nowhere', () => {
+    const { timelineClickFrame } = loadRuntime().__testing;
+    // A strip whose local frame equals the world frame.
+    const strip = { object3D: { worldToLocal: (point) => point } };
+    const at = (x) => ({ detail: { intersection: { point: { x, y: 0, z: 0, clone() { return { x: this.x, y: this.y, z: this.z }; } } } } });
+    assert.equal(timelineClickFrame({}, strip, 5.4, 10), null);
+    assert.equal(timelineClickFrame({ detail: {} }, strip, 5.4, 10), null);
+    assert.equal(timelineClickFrame({ detail: { intersection: null } }, strip, 5.4, 10), null);
+    assert.equal(timelineClickFrame(at(0), { object3D: null }, 5.4, 10), null);
+    assert.equal(timelineClickFrame(at(0), strip, 5.4, 0), null, 'no movie, nothing to seek');
+    // Real pointer clicks still map left edge -> first frame, right edge -> last.
+    assert.equal(timelineClickFrame(at(-2.7), strip, 5.4, 10), 0);
+    assert.equal(timelineClickFrame(at(0), strip, 5.4, 11), 5);
+    assert.equal(timelineClickFrame(at(2.7), strip, 5.4, 10), 9);
+    assert.equal(timelineClickFrame(at(99), strip, 5.4, 10), 9, 'clamped past the edge');
+});

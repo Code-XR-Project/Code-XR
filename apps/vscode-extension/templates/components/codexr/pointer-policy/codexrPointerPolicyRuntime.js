@@ -27,11 +27,21 @@
   //   - VR/AR with controllers: whichever controller you used last.
   //
   // That last rule is what makes both hands equal without breaking the
-  // invariant. Any activity on a controller — trigger, any button, or a
-  // thumbstick push — hands it the pointer. Because promotion happens on
-  // `triggerdown` and the cursor's click lands on `triggerup`, pulling the
-  // trigger on the idle controller both promotes it and clicks with it. The
-  // right hand is only the initial default, not a privilege.
+  // invariant. A press on a controller — trigger, grip or any button — hands
+  // it the pointer. The thumbsticks do NOT: aframe-extras' movement-controls
+  // hard-wires the left stick to walking and the right one to turning, so a
+  // stick push is locomotion, and counting it moved the laser to whichever
+  // hand walked (RIG-1). The right hand is only the initial default, not a
+  // privilege.
+  //
+  // Pulling the trigger on the idle controller must both promote it AND click
+  // with it. A-Frame's cursor records the element under its ray on
+  // `triggerdown` (cursorDownEl) and only clicks on `triggerup` when the same
+  // element is still under it, so the promotion is applied SYNCHRONOUSLY on
+  // the press and the newly enabled raycaster tests its objects right away —
+  // a deferred handover left the idle hand's raycaster disabled while the
+  // cursor read it, cursorDownEl stayed null and that first pull clicked
+  // nothing. See promoteNow().
   //
   // The raycaster is never REPLACED here, only toggled property by property:
   // laser-controls owns its origin and direction, and those matter — a Touch
@@ -58,14 +68,8 @@
   // enabled → false), so open legends close on pointer handover.
 
   // Events that count as "this hand is the one being used right now".
-  const ACTIVITY_EVENTS = ['triggerdown', 'buttondown', 'gripdown', 'thumbstickmoved'];
-  const THUMBSTICK_ACTIVITY = 0.5;
-
-  function isThumbstickPushed(event) {
-    const detail = (event && event.detail) || {};
-    return Math.abs(Number(detail.x) || 0) > THUMBSTICK_ACTIVITY
-      || Math.abs(Number(detail.y) || 0) > THUMBSTICK_ACTIVITY;
-  }
+  // Sticks are deliberately absent: they drive locomotion (see the header).
+  const ACTIVITY_EVENTS = ['triggerdown', 'buttondown', 'gripdown'];
 
   function registerComponent(AFRAME) {
     if (!AFRAME || AFRAME.components['codexr-pointer-policy']) {
@@ -157,10 +161,7 @@
         // Any deliberate use of this controller hands it the pointer, so the
         // user never has to think about which hand is "the" pointer.
         ACTIVITY_EVENTS.forEach(function (eventName) {
-          self.listen(el, eventName, function (event) {
-            if (eventName === 'thumbstickmoved' && !isThumbstickPushed(event)) {
-              return;
-            }
+          self.listen(el, eventName, function () {
             self.markUsed(side);
           });
         });
@@ -185,7 +186,36 @@
           return;
         }
         this.lastUsed = side;
-        this.scheduleApply();
+        this.promoteNow(side);
+      },
+
+      // A press hands over NOW, not on the deferred timer: the cursor reads
+      // its intersected element on this same triggerdown (see the header).
+      // Activity events carry no laser-controls injection, so there is
+      // nothing to wait for.
+      promoteNow: function (side) {
+        this.applyPolicy();
+        if (this.activePointerName() !== side) {
+          return;
+        }
+        const el = this.pointerEls[side];
+        const components = el && el.components;
+        const raycaster = components && components.raycaster;
+        if (!raycaster || !raycaster.data || !raycaster.data.enabled
+          || typeof raycaster.checkIntersections !== 'function') {
+          return;
+        }
+        // Test the objects now (a dirty selector is refreshed inside) so the
+        // raycaster-intersection event reaches the cursor before it reads
+        // intersectedEl for this press.
+        raycaster.checkIntersections();
+        // Listener order is not ours to rely on: if the cursor already
+        // handled this press (cursorDownEl captured as null), record the
+        // element it now points at, or its triggerup clicks nothing.
+        const cursor = components.cursor;
+        if (cursor && cursor.isCursorDown && !cursor.cursorDownEl && cursor.intersectedEl) {
+          cursor.cursorDownEl = cursor.intersectedEl;
+        }
       },
 
       onEnterVR: function () {
