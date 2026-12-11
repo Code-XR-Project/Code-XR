@@ -1,7 +1,8 @@
 /**
  * Voice commands harness (#619): loads the voice runtime into the existing
  * mode-cycle and Agent Flow harness pages in Playwright Chromium and checks
- * that spoken and typed commands really change the scene.
+ * that spoken and typed commands really change the scene, including (#682)
+ * free sentences through the local scorer and a fake host AI.
  *
  * The real SpeechRecognition cannot run headless (no microphone, no speech
  * service), so a fake recognizer is installed before the page loads: it is a
@@ -277,6 +278,99 @@ async function runUnsupportedScenario(browser, server) {
     await page.close();
 }
 
+/**
+ * #682 free language: the local scorer and, behind the consent card, a fake
+ * host interpreter standing in for the editor's AI (window.CodeXRVoiceAiHost,
+ * the hook the runtime prefers over the collaboration room). It records every
+ * request, so the test checks what would leave the scene.
+ */
+async function runFreeLanguageScenario(browser, server) {
+    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
+        initScript: () => {
+            try {
+                globalThis.localStorage.setItem('codexr:voice:consent', 'granted');
+                globalThis.localStorage.setItem('codexr:voice:lang', 'es');
+                globalThis.localStorage.removeItem('codexr:voice:ai-consent');
+            } catch { /* ignore */ }
+            window.__aiRequests = [];
+            window.CodeXRVoiceAiHost = {
+                interpret(request) {
+                    window.__aiRequests.push(request);
+                    return new Promise((resolve) => setTimeout(() => resolve({ ok: true, actions: [{ intent: 'mode', mode: 'single' }, { intent: 'run_shell', cmd: 'rm -rf /' }], reply: 'Vuelvo al análisis clásico' }), 1500));
+                },
+            };
+        },
+    });
+    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
+    await page.waitForFunction(() => !!window.CodeXRAnalysisModeRuntime?.selectModeOption, null, { timeout: 10000 });
+    await hideHarnessChrome(page);
+    const voiceState = () => page.evaluate(() => window.CodeXRVoiceRuntime.getState());
+    const lastDone = async (count) => {
+        await page.waitForFunction((n) => window.CodeXRVoiceRuntime.getState().history.filter((entry) => entry.done).length >= n, count, { timeout: 15000 });
+        return (await voiceState()).last;
+    };
+
+    // Local scorer: no AI involved, the caption says what was understood.
+    let last = await speak(page, 'enséñame cómo se relacionan los módulos, quién importa a quién');
+    assert.equal(last.source, 'local');
+    assert.equal(last.command.mode, 'dependency-graph');
+    assert.match(await page.textContent('[data-codexr-voice="caption"]'), /Entendido\s*abrir el grafo de dependencias/);
+    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 15000 });
+    await shot(page, '07-free-language-understood');
+    assert.equal((await page.evaluate(() => window.__aiRequests.length)), 0, 'the scorer answered locally');
+
+    // Nothing local fits: the AI consent card, nothing sent before the answer.
+    await speak(page, 'lo de las cositas que se mueven solas');
+    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="ai"]', { timeout: 5000 });
+    assert.match(await page.textContent('[data-codexr-voice="consent"]'), /nunca su contenido/);
+    assert.equal(await page.evaluate(() => window.__aiRequests.length), 0, 'no request before consent');
+    await shot(page, '08-ai-consent');
+    await page.click('[data-codexr-voice="ai-consent-yes"]');
+    await page.waitForSelector('[data-codexr-voice="caption"][data-kind="thinking"]', { timeout: 3000 });
+    const thinkingState = await voiceState();
+    assert.equal(thinkingState.aiPending, true, JSON.stringify(thinkingState.last?.result));
+    await shot(page, '09-ai-thinking');
+    last = await lastDone(2);
+    assert.equal(last.source, 'ai');
+    assert.equal(last.result.ok, true, last.result.message);
+    assert.deepEqual(last.actions.map((action) => action.intent), ['mode'], 'the invalid action never runs');
+    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'single', null, { timeout: 15000 });
+    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:ai-consent')), 'granted');
+    const request = await page.evaluate(() => window.__aiRequests[0]);
+    assert.deepEqual(Object.keys(request).sort(), ['files', 'lang', 'mode', 'requestId', 'utterance']);
+    assert.equal(request.utterance, 'lo de las cositas que se mueven solas');
+    assert.equal(request.lang, 'es');
+    assert.equal(request.mode, 'dependency-graph');
+    assert.ok(request.files.includes('src/server.ts'), 'the file names of the view go along, nothing else');
+    assert.ok(Array.isArray(request.files) && request.files.every((file) => typeof file === 'string'));
+
+    // A slow host: the scene gives up at 15 s with a clear message.
+    await page.evaluate(() => { window.CodeXRVoiceAiHost.interpret = (req) => { window.__aiRequests.push(req); return new Promise(() => {}); }; });
+    await speak(page, 'blorp zibble wobble');
+    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().aiPending === false, null, { timeout: 20000 });
+    last = await lastDone(3);
+    assert.equal(last.result.reason, 'timeout');
+    assert.match(last.result.message, /15 segundos/);
+
+    // Revoking: "desactiva la IA", then an unknown sentence is not sent.
+    const sent = await page.evaluate(() => window.__aiRequests.length);
+    last = await speak(page, 'desactiva la IA');
+    assert.equal(last.result.intent, 'ai');
+    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:ai-consent')), 'revoked');
+    last = await speak(page, 'blorp zibble wobble otra vez');
+    assert.match(last.result.message, /desactivada/);
+    assert.equal(await page.evaluate(() => window.__aiRequests.length), sent, 'nothing sent after revoking');
+
+    // The help card says free language works.
+    await speak(page, 'ayuda');
+    await page.waitForSelector('[data-codexr-voice="help-free"]');
+    assert.match(await page.textContent('[data-codexr-voice="help-free"]'), /Dilo a tu manera/);
+    await page.keyboard.press('Escape');
+
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
 async function main() {
     let chromium;
     try {
@@ -291,6 +385,7 @@ async function main() {
         await runModeScenario(browser, server);
         await runAgentFlowScenario(browser, server);
         await runUnsupportedScenario(browser, server);
+        await runFreeLanguageScenario(browser, server);
     } finally {
         await browser.close();
         await server.close();

@@ -70,3 +70,19 @@ With the OS "reduce motion" setting on, the listening ring is a steady ring inst
 3. Spanish: "siguiente parada", "parada anterior", "termina el recorrido".
 4. From the dependency graph say "empieza el informe": the scene switches to the Code forecast and the tour starts.
 5. Say "stop" while nothing else plays: the tour pauses (it is not "stop tour"). Then "stop tour".
+
+## 10. Free language (#682)
+
+1. Classic analysis, ES chip, typed or spoken: "quiero ver qué ficheros son más complejos". The caption says *Entendido: abrir el análisis clásico* (or *Ya se muestra...*). No AI card appears: this is the local scorer.
+2. "enséñame cómo han ido cambiando las dependencias": *Entendido: abrir la evolución del proyecto*. "enséñame qué ficheros van a cambiar más": the Code forecast.
+3. With a movie generated: "abre la evolución del proyecto y dale al play": the caption shows both actions, the evolution opens and only then starts playing.
+4. Dependency graph: "llévame al parser y pon el mapa de calor" (use a file name of your project): focus on it, then the toast says the heat map is an agent flow option. In agent flow, "quita la estela y activa el director": trail off, Director camera on (desktop).
+5. English: "I want to see how dependencies evolved", "open the evolution and play it".
+6. AI, first use: type something no rule covers ("lo de las cositas que se mueven solas"). A card asks *¿Pedir a la IA que lo interprete?* and says what would be sent (your sentence, the action list, the analysis, the file names on show; never contents). Click **Ahora no**: nothing is sent and it says there is no command. Repeat and click **Usar la IA**: the caption shows *Preguntando a la IA*, and within a few seconds the result runs with *Entendido: ...*.
+   - VS Code: needs Claude Code installed and signed in (`claude` on PATH), or a chat model such as GitHub Copilot (VS Code asks for permission the first time). Without either: *No hay ninguna IA disponible en este editor...*.
+   - Code-XR IDE: Claude Code from PATH or the one installed for the agent chat.
+7. Reload the page: the AI is used without the card (consent remembered).
+8. Say "desactiva la IA": the toast confirms it. An unknown sentence now says AI interpretation is off and nothing is sent. "activa la IA" shows the card again.
+9. Make the AI slow (for example disconnect the network): after 15 s the toast says the AI did not answer in 15 seconds.
+10. Open the scene from another device through the tunnel or the LAN and try step 6 there: the server refuses (*La interpretación con IA solo funciona en el ordenador que ejecuta Code-XR*).
+11. "ayuda": the help card starts with *Dilo a tu manera* and examples of free sentences.

@@ -11,6 +11,7 @@ import type {
     HostStatusIndicator,
 } from '../../core/host/codeXRHost';
 import { hostPathsFromContext } from '../../core/host/hostPaths';
+import { interpretInVSCode } from './vscodeAiInterpreter';
 import { getLogger } from '../../platform/logging/sink';
 
 const logger = getLogger('HOST');
@@ -146,6 +147,7 @@ export function createVSCodeHost(context: vscode.ExtensionContext): CodeXRHost {
             return (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
         },
         openInEditor,
+        interpretWithAi: (request) => interpretInVSCode(request),
         signal(signal) {
             const { command, args } = signalToCommand(signal);
             // A signal is fire-and-forget for the core; a failing command is logged, never left unhandled.

@@ -81,9 +81,9 @@
     }
   },
   "informational": {
-    "src.files": 392,
-    "src.lines": 66846,
-    "src.functions": 4950,
+    "src.files": 431,
+    "src.lines": 74507,
+    "src.functions": 5891,
     "src.unreachableLines": 1794,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -283,7 +283,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 646
+        "lines": 656
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
