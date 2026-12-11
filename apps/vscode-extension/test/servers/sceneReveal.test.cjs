@@ -46,6 +46,9 @@ test('#637 the risk lens asks for the forecast mode; menu arguments carry no opt
     assert.deepEqual(revealOptionsOf([{ fsPath: '/a' }]), {}, 'the explorer passes the selected URIs');
     assert.deepEqual(revealOptionsOf({ mode: 'other' }), {});
     assert.deepEqual(revealOptionsOf(undefined), {});
+    // #635: the Code-XR IDE asks for a flight too.
+    assert.deepEqual(revealOptionsOf({ mode: 'forecast', fly: true }), { mode: 'forecast', fly: true });
+    assert.deepEqual(revealOptionsOf({ fly: 'yes' }), {});
 
     const registry = getActiveServerRegistry();
     const original = registry.getServersByStatus;

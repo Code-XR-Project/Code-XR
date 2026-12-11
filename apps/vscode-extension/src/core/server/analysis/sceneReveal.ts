@@ -17,16 +17,25 @@ export const REVEAL_IN_SCENE_MESSAGE = 'reveal-in-scene';
  * #637: how to reveal. `mode: 'forecast'` (the editor's risk lens, "Show in
  * XR") switches the scene to the Code Forecast and focuses the file's
  * building; without it the scene marks the file in the mode on show.
+ * #635: `fly: true` also flies the desktop camera to it (docs/xr/fly-to.md;
+ * the Code-XR IDE asks for it, VS Code's reveal still only marks). A headset
+ * keeps the mark alone.
  */
 export interface RevealInSceneOptions {
     readonly mode?: 'forecast';
+    readonly fly?: boolean;
 }
 
 /** The options a command argument carries, or none: menus pass other things (a group id, a list of URIs). */
 export function revealOptionsOf(value: unknown): RevealInSceneOptions {
-    return value && typeof value === 'object' && !Array.isArray(value) && (value as Record<string, unknown>)['mode'] === 'forecast'
-        ? { mode: 'forecast' }
-        : {};
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return {};
+    }
+    const record = value as Record<string, unknown>;
+    return {
+        ...(record['mode'] === 'forecast' ? { mode: 'forecast' as const } : {}),
+        ...(record['fly'] === true ? { fly: true } : {}),
+    };
 }
 
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */

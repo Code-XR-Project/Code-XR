@@ -1636,6 +1636,8 @@
   }
   function onFlightPointerUp() { fly.drag = null; }
   function onFlightEnterImmersive() { if (fly.active) { endCameraFlight('immersive'); } }
+  // #352: another local view handed this one its camera (collaboration runtime, selfView.js).
+  function onFlightFollowed() { if (fly.active) { endCameraFlight('followed'); } }
 
   function bindFlightInput(scene) {
     if (fly.listening || !doc()?.addEventListener || !scene?.addEventListener) { return; }
@@ -1648,9 +1650,10 @@
     scene.addEventListener('touchmove', onFlightWheel, { passive: true });
     root.addEventListener?.('pointermove', onFlightPointerMove);
     root.addEventListener?.('pointerup', onFlightPointerUp);
+    root.addEventListener?.('codexr-self-view-applied', onFlightFollowed);
   }
 
-  /** Stops the current flight; `reason` is 'landed', 'manual', 'immersive', 'replaced' or 'cancelled'. */
+  /** Stops the current flight; `reason` is 'landed', 'manual', 'immersive', 'replaced', 'cancelled' or 'followed'. */
   function endCameraFlight(reason) {
     if (!fly.active) { return false; }
     fly.active = false;
@@ -1781,7 +1784,8 @@
     createCameraMover: createCameraMover,
     flyCameraTo: flyCameraTo,
     flyCameraToObjects: flyCameraToObjects,
-    cancelCameraFlight: function () { return endCameraFlight('cancelled'); },
+    /** Ends a flight: 'cancelled' (voice "reset view"), or 'followed' when another local view (#352) took the camera. */
+    cancelCameraFlight: function (reason) { return endCameraFlight(reason === 'followed' ? 'followed' : 'cancelled'); },
     getCameraFlightState: getCameraFlightState
   };
 

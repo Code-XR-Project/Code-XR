@@ -117,6 +117,32 @@
     view = createView(refs.root, state.dataset);
     // #637: a file the editor asked to show before the city existed gets its tooltip now.
     if (state.focusPath) { showTooltip(view, view.files.findIndex(function (file) { return file.path === state.focusPath; })); }
+    // #635: ...and the camera flies to it when the editor asked for a flight.
+    if (state.flyOnOpen) {
+      state.flyOnOpen = false;
+      flyToFocusWhenSettled(view, 0, null, 0);
+    }
+  }
+
+  /**
+   * #635: a city that has just been created is still being mounted on the
+   * table (the entity loads, the analysis surface swaps the tables), so its
+   * buildings' world bounds are not final yet. Fly once the focused
+   * building's bounds have held still for a few frames (or after ~4 s).
+   */
+  function flyToFocusWhenSettled(v, attempt, previous, still) {
+    if (v !== view || !state.active || !state.focusPath) { return; }
+    var index = v.files.findIndex(function (file) { return file.path === state.focusPath; });
+    if (index < 0) { return; }
+    var bounds = buildingWorldBounds(v, index);
+    var raf = root.requestAnimationFrame;
+    var steady = bounds && previous && ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'].every(function (key) { return Math.abs(bounds[key] - previous[key]) < 1e-3; });
+    var count = steady && refs.root?.hasLoaded !== false ? still + 1 : 0;
+    if (typeof raf !== 'function' || count >= 5 || attempt >= 240) {
+      flyToBuilding(v, index);
+      return;
+    }
+    raf.call(root, function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
   }
 
   function tickView(timeMs) {
@@ -466,13 +492,19 @@
      * switching the scene to the Code Forecast first when it shows another
      * mode (the city then opens with the file focused).
      */
-    reveal: function (path) {
+    reveal: function (path, options) {
+      // #635: `fly` (the Code-XR IDE's reveal) also flies the desktop camera to the building,
+      // now or as soon as the city is drawn.
+      var fly = options?.fly === true && !!path;
       state.focusPath = path || null;
       if (state.active) {
+        if (fly && view) { return root.CodeXRForecastRuntime.flyToFile(path).shown; }
+        state.flyOnOpen = fly;
         root.CodeXRForecastRuntime.focusFile(path);
         return true;
       }
       if (state.availability !== 'enabled') { return false; }
+      state.flyOnOpen = fly;
       selectMode();
       return true;
     },

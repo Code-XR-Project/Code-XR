@@ -638,7 +638,7 @@ export class AnalysisService {
      * core call as the extension's "Reveal in XR Scene"). False when the
      * window shows no scene, or its analysis does not hold the file.
      */
-    revealInScene(contents: WebContents, absolutePath: string, options: { readonly mode?: 'forecast' } = {}): boolean {
+    revealInScene(contents: WebContents, absolutePath: string, options: { readonly mode?: 'forecast'; readonly fly?: boolean } = {}): boolean {
         const scene = this.scenes.get(contents.id);
         // #641: `mode: 'forecast'` (the risk lens' "Show in XR") switches the scene to the Code Forecast first.
         return scene !== undefined && revealInScene(absolutePath, [scene.serverId], options) > 0;
