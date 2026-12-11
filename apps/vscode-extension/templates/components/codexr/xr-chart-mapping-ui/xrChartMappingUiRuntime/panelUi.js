@@ -209,7 +209,8 @@
           value: compactLabel(fieldName),
           align: 'center',
           color: isDisabled ? '#cbd5e1' : '#ffffff',
-          width: buttonWidth * 1.9,
+          width: buttonWidth * OPTION_LABEL_TEXT_RATIO,
+          'wrap-count': getOptionLabelWrapCount(buttonWidth),
           position: '0 0 0.01'
         });
 
