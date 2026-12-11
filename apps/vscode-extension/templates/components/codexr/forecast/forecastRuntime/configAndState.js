@@ -116,6 +116,22 @@
     node.setAttribute?.('visible', visible ? 'true' : 'false');
   }
 
+  /**
+   * Text for the 3D labels (#664): the scene's text font (CodeXRTextFont,
+   * codexr/text-font) prints Latin-1 and Latin Extended-A, so accented names
+   * and Spanish stay as written and only characters outside it are folded or
+   * replaced. Without that runtime (an older scene, a bare harness) the
+   * A-Frame default is ASCII only: fold accents and typographic marks.
+   */
+  function sceneText(value) {
+    var font = root.CodeXRTextFont;
+    if (font && typeof font.displayText === 'function' && (!font.isInstalled || font.isInstalled())) { return font.displayText(value); }
+    var text = String(value == null ? '' : value);
+    if (text.normalize) { text = text.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    return text.replace(/[\u00bf\u00a1]/g, '').replace(/[\u00ab\u00bb\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x09\x0a\x20-\x7e]/g, '?');
+  }
+
   function setText(node, value, color) {
     if (!node) { return; }
     node.setAttribute('value', value == null ? '' : String(value));

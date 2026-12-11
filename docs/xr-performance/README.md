@@ -8,8 +8,18 @@ batch 1 is PR #476 (#471-#475), batch 2 is #621.
 `apps/vscode-extension/test/runners/run-xr-perf-benchmark.cjs` opens the
 Agent Flow harness in Playwright Chromium, plays the sample session and
 records every frame. Options: `--runs N` (median of N runs per scenario),
-`--baseline before.json` (adds a before/after column). Output goes to
+`--baseline before.json` (adds a before/after column), `--scenarios a,b`
+(only those ids). Output goes to
 `$XR_PERF_OUT_DIR` or `output/xr-perf/` (`xr-perf.json` + `xr-perf.md`).
+
+The first three scenarios (`paused`, `replay`, `replay-all-layers`) are the
+ones every table below used; a unit test pins them. Since #660 the same
+instrument also opens the other harness pages: Agent Flow with the forecast
+weather (`replay-forecast`) and the Director camera on top
+(`replay-forecast-director`), the Code Forecast city per layer
+(`forecast-weather`, `forecast-knowledge`) and the dependency graph on the
+smells fixture with the overlay off and on (`dependency`,
+`dependency-smells`). Results of that sweep: `docs/perf/night-10dic-integration.md`.
 
 | Metric | Meaning |
 |---|---|

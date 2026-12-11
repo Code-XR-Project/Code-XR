@@ -108,10 +108,11 @@ the same keys and arities (`forecastBriefingTour.test.cjs` "N29"). The
 spoken hint names the Spanish voice commands ("siguiente", "termina el
 recorrido"), which the voice grammar already understands.
 
-The scene's msdf font is ASCII only (the reason `knowledgeLayer.js` strips
-accents from author names): the 3D card folds accents and drops "¿¡"
-(`sceneText`), so it reads "atencion" where the HUD, which is HTML, reads
-"atención". A Latin-1 msdf font would lift that; it is not in this change.
+Since #664 the scene's text font covers Latin-1 and Latin Extended-A
+(`codexr/text-font`), so the 3D card prints the accents and "¿¡" exactly as
+the HUD does. `sceneText` (`configAndState.js`) only folds a character the
+font lacks to its base letter, or "?", and falls back to plain ASCII when the
+font runtime is not loaded (a bare harness or a unit test).
 The forecast panel's own *Briefing tour* button stays English, like the rest
 of that panel.
 
@@ -201,7 +202,7 @@ N29 adds a Spanish run (Playwright context `locale: 'es-ES'`): the page
 fetches `sample-briefing.es.json` (the Spanish fixture the same builder
 writes), the HUD reads "RECORRIDO DEL INFORME" with Spanish buttons and the
 accented headline, the opening card carries "Hoy" / "Tendencia" /
-"Recorrido", the 3D card prints only ASCII, the narration uses the local
+"Recorrido", the 3D card prints the accents (#664), the narration uses the local
 Spanish voice, and a file stop keeps its path untranslated
 (`28-tour-es-intro.png`, `29-tour-es-file.png`).
 
@@ -262,5 +263,3 @@ and the narration are runtime-only (`briefingTour.js`) and come with it.
 
 - A cycle frames its files in the forecast city; in the dependency graph it
   could frame the modules themselves (the architecture-smells fly-to).
-- The 3D card prints Spanish without accents (ASCII msdf font, see
-  "Languages"); a Latin-1 font would fix it.

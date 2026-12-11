@@ -26,6 +26,7 @@ import { VOICE_RUNTIME_OUTPUT_NAME, readVoiceRuntimeContent } from '../scene-ass
 import { DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME, readDependencyGraphRuntimeContent } from '../scene-assets/dependencyGraphComponentAsset';
 import { GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, GUIDE_PAGE_OUTPUT_NAME, readGuideScreenRuntimeContent, readGuidePageContent } from '../scene-assets/guideScreenComponentAsset';
 import { LOGO_RUNTIME_OUTPUT_NAME, readLogoRuntimeContent } from '../scene-assets/logoComponentAsset';
+import { TEXT_FONT_RUNTIME_OUTPUT_NAME, readTextFontRuntimeContent } from '../scene-assets/textFontComponentAsset';
 import { RENDER_BUDGET_RUNTIME_OUTPUT_NAME, readRenderBudgetRuntimeContent } from '../scene-assets/renderBudgetComponentAsset';
 import { DEPENDENCY_VISUAL_BUDGET_RUNTIME_OUTPUT_NAME, readDependencyVisualBudgetRuntimeContent } from '../scene-assets/dependencyVisualBudgetComponentAsset';
 import { CODEXR_DEBUG_RUNTIME_OUTPUT_NAME, readCodeXrDebugRuntimeContent } from '../scene-assets/codexrDebugComponentAsset';
@@ -47,6 +48,7 @@ import type { CoreContext } from '../../host/hostPaths';
  * (test/analysis/xrRuntimeManifestAsymmetry.test.cjs pins the pairing).
  */
 export const DIRECTORY_XR_RUNTIME_ASSETS: ReadonlyArray<readonly [string, (extensionPath: string) => Promise<string>]> = [
+    [TEXT_FONT_RUNTIME_OUTPUT_NAME, readTextFontRuntimeContent],
     [CODEXR_COMMON_RUNTIME_OUTPUT_NAME, readCodeXrCommonRuntimeContent],
     [CODEXR_GIT_REF_PICKER_OUTPUT_NAME, readCodeXrGitRefPickerContent],
     [CODEXR_AVATAR_RUNTIME_OUTPUT_NAME, readCodeXrAvatarRuntimeContent],
