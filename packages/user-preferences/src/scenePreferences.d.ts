@@ -1,0 +1,33 @@
+/** #714: declarations of scenePreferences.js (see the module comment there). */
+
+export type ScenePreferenceCategory = 'Voice';
+
+interface DefinitionBase<T> {
+    /** Host-neutral key; the extension prefixes it with `codeXR.`. */
+    readonly key: string;
+    readonly category: ScenePreferenceCategory;
+    readonly title: string;
+    readonly description: string;
+    readonly default: T;
+}
+
+export type ScenePreferenceDefinition =
+    | (DefinitionBase<boolean> & { readonly type: 'boolean' })
+    | (DefinitionBase<string> & { readonly type: 'enum'; readonly options: readonly string[]; readonly optionLabels: readonly string[] });
+
+export interface ScenePreferencesPayload {
+    readonly version: 1;
+    readonly voice: {
+        readonly enabled: boolean;
+        readonly language: 'auto' | 'en' | 'es';
+        readonly engine: 'auto' | 'browser' | 'local';
+        readonly aiInterpretation: 'ask' | 'off';
+    };
+}
+
+export declare const EXTENSION_SECTION: 'codeXR';
+export declare const SCENE_PREFERENCES: readonly ScenePreferenceDefinition[];
+export declare function scenePreferenceDefinition(key: string): ScenePreferenceDefinition | undefined;
+export declare function validScenePreference(key: string, value: unknown): boolean | string | undefined;
+export declare function scenePreferencesPayload(read: (key: string) => unknown): ScenePreferencesPayload;
+export declare function extensionConfigurationProperties(): Record<string, Record<string, unknown>>;
