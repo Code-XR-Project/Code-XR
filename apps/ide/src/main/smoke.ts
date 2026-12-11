@@ -328,11 +328,13 @@ const RENDERER_PROBE = `(async () => {
         window.confirm = confirmBefore;
         tabsProbe.closedAll = tabPaths().length === 0 && !document.querySelector('[data-testid="context-menu"]');
     }
-    // #18: the Settings view. The smoke run keeps the user's settings in memory.
+    // #18, #711: the Settings editor tab, opened by the gear. The smoke run keeps the user's settings in memory.
     const settingsProbe = { listed: false, applied: false, reset: false };
     document.querySelector('.activity-item[data-view="settings"]')?.click();
-    const fontInput = document.querySelector('[data-testid="settings-view"] input[data-key="editor.fontSize"]');
-    settingsProbe.listed = !!fontInput && document.querySelectorAll('[data-testid="settings-row"]').length > 5;
+    // The tab's element stays the same while other tabs cover it, and it redraws from every report.
+    const settingsEditor = await waitFor(() => document.querySelector('[data-testid="settings-editor"]'));
+    const fontInput = settingsEditor?.querySelector('input[data-key="editor.fontSize"]') ?? null;
+    settingsProbe.listed = !!fontInput && settingsEditor.querySelectorAll('[data-testid="settings-row"]').length > 5;
     explorerRow('package.json')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await waitFor(() => tabOf('package.json'));
     const editorFont = () => parseFloat(getComputedStyle(document.querySelector('.monaco-editor .view-lines') ?? document.body).fontSize);
@@ -340,7 +342,7 @@ const RENDERER_PROBE = `(async () => {
         fontInput.value = '21';
         fontInput.dispatchEvent(new Event('change', { bubbles: true }));
         settingsProbe.applied = await waitFor(() => editorFont() === 21);
-        const reset = document.querySelector('[data-testid="settings-row"][data-key="editor.fontSize"] .settings-reset');
+        const reset = settingsEditor.querySelector('[data-testid="settings-row"][data-key="editor.fontSize"] .settings-reset');
         reset?.click();
         settingsProbe.reset = await waitFor(() => editorFont() === 13);
     }

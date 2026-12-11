@@ -1,5 +1,5 @@
 import { t, type MessageKey } from '../shared/i18n/i18n.ts';
-import { closeIcon, el } from './dom.ts';
+import { closeIcon, el, icon } from './dom.ts';
 import { clampPercent } from './progressPercent.ts';
 import { stackLayout } from './notificationStack.ts';
 import { createToastTimer, type ToastTimer } from './toastTimer.ts';
@@ -69,9 +69,25 @@ export interface NotificationCenter {
 const INFO_TIMEOUT_MS = 6000;
 /** Kept in the DOM at most; beyond it the oldest plain toasts go for good. */
 const MAX_KEPT = 12;
+/** #720: the status glyph of each kind, 16px line icons (progress draws the shared spinner). */
+const SEVERITY_ICON: Record<NotificationSeverity, string> = {
+    info: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 11v5M12 8h.01',
+    warning: 'M10.3 4.6L2.9 17.5a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0zM12 9.5v4M12 17h.01',
+    error: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6',
+};
+/** Gap kept between the stack and what it must not cover (the chat composer). */
+const AVOID_GAP_PX = 8;
 const SEVERITY_LABEL: Record<NotificationSeverity, MessageKey> = { info: 'notification.info', warning: 'notification.warning', error: 'notification.error' };
 
-export function createNotificationCenter(host: HTMLElement): NotificationCenter {
+export interface NotificationCenterOptions {
+    /**
+     * #720: what the stack must never cover (the chat composer): while one of these is
+     * visible under the stack's column, the stack rises above it.
+     */
+    readonly avoid?: string;
+}
+
+export function createNotificationCenter(host: HTMLElement, centerOptions: NotificationCenterOptions = {}): NotificationCenter {
     const stack = el('div', { className: 'notifications', attrs: { 'data-testid': 'notifications' } });
     const announcer = el('div', { className: 'sr-only', attrs: { role: 'status' } });
     host.append(stack, announcer);
@@ -122,6 +138,45 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
     const toasts = (): HTMLElement[] => [...stack.children].filter((child): child is HTMLElement => child !== more && child instanceof HTMLElement);
 
+    // #720: the stack sits above the status bar; over the chat it rises above the composer.
+    let watched: Element | null = null;
+    const watcher = new ResizeObserver(() => lift());
+    function lift(): void {
+        const selector = centerOptions.avoid;
+        if (!selector) {
+            return;
+        }
+        let bottom = 0;
+        let found: Element | null = null;
+        if (toasts().length > 0) {
+            const column = stack.getBoundingClientRect();
+            for (const obstacle of document.querySelectorAll(selector)) {
+                const box = obstacle.getBoundingClientRect();
+                const overlaps = box.width > 0 && box.height > 0 && box.left < column.right && box.right > column.left;
+                // Never lifted past the middle of the window: a toast must stay on screen.
+                if (overlaps && box.top > window.innerHeight / 2) {
+                    bottom = Math.max(bottom, Math.round(window.innerHeight - box.top + AVOID_GAP_PX));
+                    found = obstacle;
+                }
+            }
+        }
+        stack.style.bottom = bottom > 0 ? `${bottom}px` : '';
+        if (found !== watched) {
+            if (watched) {
+                watcher.unobserve(watched);
+            }
+            watched = found;
+            if (found) {
+                watcher.observe(found);
+            }
+        }
+    }
+    if (centerOptions.avoid) {
+        window.addEventListener('resize', lift);
+        // Opening a chat moves the focus into its composer: the stack checks again.
+        document.addEventListener('focusin', lift);
+    }
+
     function relayout(): void {
         const list = toasts();
         if (list.length <= 1) {
@@ -134,6 +189,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
         more.hidden = layout.overflow === 0 && !expanded;
         more.textContent = expanded ? t('notification.showFewer') : layout.overflow === 1 ? t('notification.moreOne') : t('notification.moreMany', { count: layout.overflow });
         more.setAttribute('aria-expanded', String(expanded));
+        lift();
     }
 
     function trim(): void {
@@ -164,7 +220,9 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
         close.addEventListener('click', onClose);
         // #535: focusable from the code (Focus Latest), named by its message, so a screen reader reads it on arrival.
         const root = el('div', { className: `notification is-${kind}`, attrs: { role: kind === 'error' ? 'alert' : 'group', tabindex: '-1', 'data-testid': 'notification' } }, [
-            el('span', { className: 'notification-icon', attrs: { 'aria-hidden': 'true' } }),
+            kind === 'progress'
+                ? el('span', { className: 'notification-icon', attrs: { 'aria-hidden': 'true' } }, [el('span', { className: 'ui-spinner' })])
+                : el('span', { className: 'notification-icon', attrs: { 'aria-hidden': 'true' } }, [icon(SEVERITY_ICON[kind])]),
             el('div', { className: 'notification-body' }, body),
             close,
         ]);
@@ -193,8 +251,10 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 },
             };
             if (options.actions && options.actions.length > 0) {
-                body.push(el('div', { className: 'notification-actions' }, options.actions.map((action) => {
-                    const button = el('button', { className: 'secondary-button', text: action.label, attrs: { type: 'button' } });
+                const several = options.actions.length > 1;
+                body.push(el('div', { className: 'notification-actions' }, options.actions.map((action, index) => {
+                    // #720: with a choice to make, the first answer is the primary one, as in VS Code.
+                    const button = el('button', { className: several && index === 0 ? 'ui-button is-sm is-primary' : 'ui-button is-sm', text: action.label, attrs: { type: 'button' } });
                     button.addEventListener('click', () => {
                         handle.close();
                         action.run();
@@ -241,7 +301,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
                 const body: Node[] = [title, message, track];
                 const onCancel = update.onCancel;
                 if (onCancel) {
-                    const cancel = el('button', { className: 'secondary-button', text: t('dialog.cancel'), attrs: { type: 'button', 'data-testid': 'notification-cancel' } });
+                    const cancel = el('button', { className: 'ui-button is-sm', text: t('dialog.cancel'), attrs: { type: 'button', 'data-testid': 'notification-cancel' } });
                     cancel.addEventListener('click', () => {
                         cancel.disabled = true;
                         onCancel();
@@ -283,6 +343,7 @@ export function createNotificationCenter(host: HTMLElement): NotificationCenter 
 
         setRightInset(px: number): void {
             stack.style.right = `${Math.max(0, Math.round(px)) + 12}px`;
+            lift();
         },
 
         focusLatest(): boolean {

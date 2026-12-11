@@ -1058,6 +1058,29 @@ async function runMcpScenario(browser, port) {
         const entry = window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((e) => e.id === id);
         return entry && entry.dx === 0 && entry.dy === 0;
     }, plateId, 20000);
+
+    // Seen from the overview, the step label's home (the band over the worked
+    // spot) lines up with the saucer under it: the small name tag, which may
+    // only step a few centimetres, used to stay under the card (#611). It now
+    // has a few spots further out, under and beside its saucer.
+    for (const index of [1, 11, 22]) {
+        await page.evaluate((i) => {
+            const runtime = window.CodeXRAgentFlowRuntime;
+            runtime.seek(i);
+            runtime.__testing.settleView();
+            window.CodeXRAgentFlowHarness.camera('overview');
+            runtime.__testing.getView().placer.refresh();
+        }, index);
+        await sleep(1500);
+        await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements().some((entry) => entry.id.startsWith('ufo-tag:')), undefined, 20000);
+        // A pass is sliced over frames (#675): give it time to settle, then read it.
+        const crowdedNow = () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements()
+            .filter((entry) => (entry.id.startsWith('ufo-tag:') || entry.id === 'step-label') && entry.overlaps > 0);
+        await page.waitForFunction(`(${crowdedNow})().length === 0`, undefined, { timeout: 20000, polling: 250 }).catch(() => {});
+        const crowded = await page.evaluate(`(${crowdedNow})()`);
+        assert.deepEqual(crowded, [], `step ${index} from the overview: no UFO tag or step label overlaps another label`);
+    }
+    await shot(page, '28-overview-ufo-tag-clear');
     assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
     await page.close();
 }
@@ -1315,21 +1338,64 @@ async function runDirectorScenario(browser, port) {
         assert.equal(d.reason, 'manual', name);
     }
 
-    // Immersive: entering VR turns it off, and it cannot be turned on there.
-    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
-    await sleep(400);
-    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.addState('vr-mode'); scene.emit('enter-vr'); });
-    await sleep(100);
-    d = await director();
-    assert.equal(d.enabled, false, 'entering VR turns the director off');
-    assert.equal(d.reason, 'immersive');
-    const inVr = await rigPose();
-    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true)), false, 'it refuses to start in VR');
-    await page.keyboard.press('c');
-    await sleep(800);
-    assert.equal((await director()).enabled, false, 'C does nothing in VR');
-    assert.deepEqual(await rigPose(), inVr, 'the camera is untouched in VR');
-    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); });
+    // Immersive: entering VR turns it off, puts the rig back where the
+    // Director found it (#707: the last shot can sit over or inside the table,
+    // and the immersive rig keeps the pose a session starts from as the one
+    // to restore on exit), and it cannot be turned on there. A fake REAL
+    // session (sceneEl.xrSession set before enter-vr, as A-Frame does), so
+    // the rig also drops to the floor. Twice: the Director's enter-vr handler
+    // first (this page binds it before the rig exists) and the rig's first
+    // (the real scenes' order, the component is up before the runtime binds).
+    await page.evaluate(() => document.getElementById('rig').setAttribute('codexr-immersive-rig', 'autoFly: false; verticalKeys: false'));
+    const rigAdapter = () => page.evaluate(() => {
+        const saved = document.getElementById('rig').components['codexr-immersive-rig'].savedPose;
+        return saved ? { x: saved.position.x, y: saved.position.y, z: saved.position.z, pitch: saved.rotation.x, yaw: saved.rotation.y } : null;
+    });
+    for (const order of ['director-first', 'rig-first']) {
+        await page.evaluate(() => { window.CodeXRAgentFlowRuntime.pause(); window.CodeXRAgentFlowHarness.camera('overview'); });
+        await sleep(200);
+        const preDirector = await rigPose();
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+        await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.seek(3); r.__testing.settleView(); });
+        await sleep(300);
+        await landed();
+        assert.equal((await director()).enabled, true, `${order}: the Director has the camera`);
+        const shotPose = await rigPose();
+        assert.ok(Math.hypot(shotPose.x - preDirector.x, shotPose.z - preDirector.z) > 0.3 || Math.abs(shotPose.y - preDirector.y) > 0.3,
+            `${order}: the Director moved the camera away (${JSON.stringify({ preDirector, shotPose })})`);
+        await page.evaluate((rigFirst) => {
+            const scene = document.querySelector('a-scene');
+            scene.xrSession = { addEventListener() {}, removeEventListener() {} };
+            scene.addState('vr-mode');
+            if (rigFirst) { document.getElementById('rig').components['codexr-immersive-rig'].onEnterVR(); }
+            scene.emit('enter-vr');
+        }, order === 'rig-first');
+        await sleep(100);
+        d = await director();
+        assert.equal(d.enabled, false, `${order}: entering VR turns the director off`);
+        assert.equal(d.reason, 'immersive');
+        const inVr = await rigPose();
+        const near = (a, b) => Math.abs(a - b) < 1e-6;
+        assert.ok(near(inVr.x, preDirector.x) && near(inVr.z, preDirector.z) && near(inVr.pitch, preDirector.pitch) && near(inVr.yaw, preDirector.yaw),
+            `${order}: in VR the rig stands at the pre-Director x / z / heading (${JSON.stringify({ preDirector, inVr })})`);
+        assert.equal(inVr.y, 0, `${order}: a real session keeps the rig on the floor`);
+        const saved = await rigAdapter();
+        assert.ok(saved && near(saved.x, preDirector.x) && near(saved.y, preDirector.y) && near(saved.z, preDirector.z) && near(saved.pitch, preDirector.pitch) && near(saved.yaw, preDirector.yaw),
+            `${order}: the pose restored on exit is the pre-Director one, not the shot (${JSON.stringify({ preDirector, saved })})`);
+        assert.equal(d.homing, 'immersive', `${order}: the rig goes back to the pre-Director pose`);
+        if (order === 'director-first') {
+            assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true)), false, 'it refuses to start in VR');
+            await page.keyboard.press('c');
+            await sleep(800);
+            assert.equal((await director()).enabled, false, 'C does nothing in VR');
+            assert.deepEqual(await rigPose(), inVr, 'the camera is untouched in VR');
+        }
+        await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); delete scene.xrSession; });
+        const after = await rigPose();
+        assert.ok(near(after.x, preDirector.x) && near(after.y, preDirector.y) && near(after.z, preDirector.z) && near(after.pitch, preDirector.pitch) && near(after.yaw, preDirector.yaw),
+            `${order}: exiting VR returns to the pre-Director pose (${JSON.stringify({ preDirector, after })})`);
+    }
+    await page.evaluate(() => document.getElementById('rig').removeAttribute('codexr-immersive-rig'));
 
     // Reduced motion: cuts, no flights.
     await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.__testing.settleView(); r.__testing.state.motion = false; r.setDirector(true); });
