@@ -12,6 +12,7 @@ import { localModelForm } from './localModelForm.ts';
 import { highlightParts, type TextRange } from '@codexr/core/agent-transcript/transcriptSearch';
 import { createChatSearchController, searchProjects, searchStatus, type SessionMatch } from './chatSearch.ts';
 import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
+import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
 
 /**
  * The left column of the agent-first workbench (AF7, #272): the person's
@@ -153,6 +154,18 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     const agentSelect = el('select', { className: 'af-select af-new-agent', attrs: { 'aria-label': 'Agent for a new chat', 'data-testid': 'af-new-agent' } });
     const newChatButton = el('button', { className: 'primary-button af-new-chat', attrs: { type: 'button', 'data-testid': 'af-new-chat' } }, [icon(ICONS.plus), el('span', { text: 'New chat' })]);
     newChatButton.addEventListener('click', () => void newChat(agentSelect.value || undefined));
+    // #713: a change of agents.defaultAgent moves the picker to that agent (when it is usable).
+    let preferredAgent = currentChatPreferences().defaultAgent;
+    onChatPreferences((prefs) => {
+        if (prefs.defaultAgent === preferredAgent) {
+            return;
+        }
+        preferredAgent = prefs.defaultAgent;
+        const ref = defaultAgent(agents, lastAgent(), preferredAgent)?.ref;
+        if (ref && [...agentSelect.options].some((option) => option.value === ref && !option.disabled)) {
+            agentSelect.value = ref;
+        }
+    });
 
     // AF12: "Separate worktree", offered only when the window's folder can have one; the choice is remembered.
     const worktreeBox = el('input', { attrs: { type: 'checkbox', 'data-testid': 'af-new-worktree' } });
@@ -307,7 +320,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     }
 
     function renderAgents(): void {
-        const chosen = agentSelect.value || defaultAgent(agents, lastAgent())?.ref || '';
+        const chosen = agentSelect.value || defaultAgent(agents, lastAgent(), currentChatPreferences().defaultAgent)?.ref || '';
         // The IDE's own agents (epic #189) keep their chat in the Agents view for now.
         agentSelect.replaceChildren(...agents.filter((agent) => agent.kind === 'acp').map((agent) => {
             const option = el('option', { text: agent.availability === 'missing' ? `${agent.name} (not installed)` : agent.name, attrs: { value: agent.ref } });
@@ -649,7 +662,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     }
 
     async function newChat(agentRef?: string): Promise<void> {
-        const ref = agentRef ?? defaultAgent(agents, lastAgent())?.ref;
+        const ref = agentRef ?? defaultAgent(agents, lastAgent(), currentChatPreferences().defaultAgent)?.ref;
         if (!ref) {
             deps.onStatus('No agent is installed yet. See the Agents section of the chats column.');
             return;

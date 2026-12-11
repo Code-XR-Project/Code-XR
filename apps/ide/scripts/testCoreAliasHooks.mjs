@@ -8,11 +8,18 @@ const ALIAS = /^@codexr\/(core|logging)\/(.+)$/;
 /** #311: the shared local-models package, imported as `@codexr/local-models/<module>.ts`. */
 const LOCAL_MODELS_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'local-models', 'src');
 const LOCAL_MODELS_ALIAS = /^@codexr\/local-models\/(.+)$/;
+/** #714: the shared user preferences, plain JavaScript with ES module syntax in a typeless package (said here, so Node does not guess). */
+const USER_PREFERENCES_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'user-preferences', 'src');
+const USER_PREFERENCES_ALIAS = /^@codexr\/user-preferences\/(.+)$/;
 
 export async function resolve(specifier, context, nextResolve) {
     const local = LOCAL_MODELS_ALIAS.exec(specifier);
     if (local) {
         return { url: pathToFileURL(path.join(LOCAL_MODELS_SRC, local[1])).href, shortCircuit: true, format: 'module-typescript' };
+    }
+    const preferences = USER_PREFERENCES_ALIAS.exec(specifier);
+    if (preferences) {
+        return { url: pathToFileURL(path.join(USER_PREFERENCES_SRC, preferences[1])).href, shortCircuit: true, format: 'module' };
     }
     const match = ALIAS.exec(specifier);
     if (match) {
