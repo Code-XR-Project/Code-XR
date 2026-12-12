@@ -88,6 +88,9 @@
       "platform",
       "shared"
     ],
+    "core/chat-sync": [
+      "core/agent-flow"
+    ],
     "core/claude-sessions": [],
     "core/collaboration": [
       "core/host",
@@ -161,6 +164,7 @@
       "core/agent-prompts",
       "core/analysis",
       "core/briefing",
+      "core/chat-sync",
       "core/claude-sessions",
       "core/metrics",
       "core/server",
