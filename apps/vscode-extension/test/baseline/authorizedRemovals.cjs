@@ -60,6 +60,12 @@ const AUTHORIZED_REMOVALS = {
         // R9: the empty integration-test lane (ROADMAP B.4, W2-68).
         'test:integration',
     ],
+    settings: [
+        // #985 (Adrián, 12 Dec 2026: connecting chats must be simple): chat sync is on by default now.
+        // The settings stay; only their default changed from false to true.
+        'codeXR.agents.chatSync.claude | boolean | false',
+        'codeXR.agents.chatSync.codex | boolean | false',
+    ],
 };
 
 module.exports = { AUTHORIZED_REMOVALS, UNREACHABLE_COMMANDS };
