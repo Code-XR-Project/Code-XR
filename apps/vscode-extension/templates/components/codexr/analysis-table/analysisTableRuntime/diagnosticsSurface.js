@@ -290,7 +290,7 @@
         reason: 'selection-mode'
       };
     }
-    if (mode === 'agent-flow' || mode === 'forecast') {
+    if (mode === 'agent-flow' || mode === 'forecast' || mode === 'futures') {
       // Agent Flow and the forecast draw their own city and their own
       // empty-state hint; they have no containment chart, so "No chart
       // detected" would always be wrong here.

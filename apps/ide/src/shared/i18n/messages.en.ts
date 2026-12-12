@@ -9,6 +9,7 @@ import { previewEn } from './preview.en.ts';
 import { dictationEn } from './dictation.en.ts';
 import { experimentEn } from './experiment.en.ts';
 import { automationsEn } from './automations.en.ts';
+import { futuresEn } from './futures.en.ts';
 
 export const en = {
     // #709/#710: the MCP panel (its own module, mcp.en.ts).
@@ -20,6 +21,8 @@ export const en = {
     // #1027: experiment mode (experiment.en.ts).
     ...experimentEn,
     ...automationsEn,
+    // #1004: the Futures board (futures.en.ts).
+    ...futuresEn,
     // Native application menu (main process).
     'menu.file': 'File',
     'menu.openFolder': 'Open Folder...',

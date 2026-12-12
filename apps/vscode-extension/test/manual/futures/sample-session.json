@@ -1,0 +1,340 @@
+{
+ "version": 1,
+ "id": "f1765530000000abcd",
+ "task": "Add a discount code to the checkout: the customer types a code, the order total drops by its amount.",
+ "host": "ide",
+ "status": "ready",
+ "repoRoot": "/home/dev/shop",
+ "projectRoot": "/home/dev/shop",
+ "baseCommit": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1",
+ "baseBranch": "main",
+ "testCommand": "npm test",
+ "futures": [
+  {
+   "id": "A",
+   "strategy": {
+    "id": "minimal",
+    "label": "Minimal change",
+    "brief": "The smallest change that does the job."
+   },
+   "status": "ready",
+   "branch": "codexr/agent/fsample-a",
+   "worktreePath": "/home/dev/.codexr/worktrees/shop-future-a",
+   "cwd": "/home/dev/.codexr/worktrees/shop-future-a",
+   "agentSessionId": "agent-A",
+   "chatId": null,
+   "summary": "Minimal change: discount codes are applied at checkout.",
+   "commit": "c0ffee00000000000000000000000000000000",
+   "report": {
+    "base": {
+     "mode": "branch",
+     "ref": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1",
+     "commit": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1"
+    },
+    "files": [
+     {
+      "path": "src/pricing.ts",
+      "oldPath": null,
+      "status": "modified",
+      "additions": 9,
+      "deletions": 2,
+      "binary": false,
+      "measure": "measured",
+      "before": {
+       "complexity": 18,
+       "codeLines": 140,
+       "functions": 6
+      },
+      "after": {
+       "complexity": 19,
+       "codeLines": 147,
+       "functions": 6
+      },
+      "delta": {
+       "complexity": 1,
+       "codeLines": 7,
+       "functions": 0
+      },
+      "tone": "worse"
+     }
+    ],
+    "totals": {
+     "before": {
+      "complexity": 18,
+      "codeLines": 140,
+      "functions": 6
+     },
+     "after": {
+      "complexity": 19,
+      "codeLines": 147,
+      "functions": 6
+     },
+     "delta": {
+      "complexity": 1,
+      "codeLines": 7,
+      "functions": 0
+     },
+     "additions": 9,
+     "deletions": 2,
+     "measuredFiles": 1
+    },
+    "tone": "worse",
+    "notMeasured": 0,
+    "maxFiles": 80
+   },
+   "tests": {
+    "command": "npm test",
+    "passed": true,
+    "exitCode": 0,
+    "durationMs": 4200,
+    "outputTail": "all tests passed"
+   },
+   "activity": null,
+   "costUsd": 0.4,
+   "error": null,
+   "startedAt": 1797066001000,
+   "finishedAt": 1797066240000
+  },
+  {
+   "id": "B",
+   "strategy": {
+    "id": "clean",
+    "label": "Clean structure",
+    "brief": "Put the new behaviour where it belongs."
+   },
+   "status": "ready",
+   "branch": "codexr/agent/fsample-b",
+   "worktreePath": "/home/dev/.codexr/worktrees/shop-future-b",
+   "cwd": "/home/dev/.codexr/worktrees/shop-future-b",
+   "agentSessionId": "agent-B",
+   "chatId": null,
+   "summary": "Clean structure: discount codes are applied at checkout.",
+   "commit": "c0ffee10000000000000000000000000000000",
+   "report": {
+    "base": {
+     "mode": "branch",
+     "ref": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1",
+     "commit": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1"
+    },
+    "files": [
+     {
+      "path": "src/pricing.ts",
+      "oldPath": null,
+      "status": "modified",
+      "additions": 6,
+      "deletions": 22,
+      "binary": false,
+      "measure": "measured",
+      "before": {
+       "complexity": 18,
+       "codeLines": 140,
+       "functions": 6
+      },
+      "after": {
+       "complexity": 16,
+       "codeLines": 124,
+       "functions": 5
+      },
+      "delta": {
+       "complexity": -2,
+       "codeLines": -16,
+       "functions": -1
+      },
+      "tone": "better"
+     },
+     {
+      "path": "src/checkout.ts",
+      "oldPath": null,
+      "status": "modified",
+      "additions": 8,
+      "deletions": 3,
+      "binary": false,
+      "measure": "measured",
+      "before": {
+       "complexity": 25,
+       "codeLines": 210,
+       "functions": 9
+      },
+      "after": {
+       "complexity": 26,
+       "codeLines": 215,
+       "functions": 9
+      },
+      "delta": {
+       "complexity": 1,
+       "codeLines": 5,
+       "functions": 0
+      },
+      "tone": "worse"
+     },
+     {
+      "path": "src/discounts.ts",
+      "oldPath": null,
+      "status": "added",
+      "additions": 48,
+      "deletions": 0,
+      "binary": false,
+      "measure": "measured",
+      "before": null,
+      "after": {
+       "complexity": 5,
+       "codeLines": 42,
+       "functions": 3
+      },
+      "delta": {
+       "complexity": 5,
+       "codeLines": 42,
+       "functions": 3
+      },
+      "tone": "worse"
+     }
+    ],
+    "totals": {
+     "before": {
+      "complexity": 43,
+      "codeLines": 350,
+      "functions": 15
+     },
+     "after": {
+      "complexity": 47,
+      "codeLines": 381,
+      "functions": 17
+     },
+     "delta": {
+      "complexity": 4,
+      "codeLines": 31,
+      "functions": 2
+     },
+     "additions": 62,
+     "deletions": 25,
+     "measuredFiles": 3
+    },
+    "tone": "worse",
+    "notMeasured": 0,
+    "maxFiles": 80
+   },
+   "tests": {
+    "command": "npm test",
+    "passed": true,
+    "exitCode": 0,
+    "durationMs": 5100,
+    "outputTail": "all tests passed"
+   },
+   "activity": null,
+   "costUsd": 0.55,
+   "error": null,
+   "startedAt": 1797066001000,
+   "finishedAt": 1797066300000
+  },
+  {
+   "id": "C",
+   "strategy": {
+    "id": "defensive",
+    "label": "Defensive and tested",
+    "brief": "Validate inputs and add tests."
+   },
+   "status": "ready",
+   "branch": "codexr/agent/fsample-c",
+   "worktreePath": "/home/dev/.codexr/worktrees/shop-future-c",
+   "cwd": "/home/dev/.codexr/worktrees/shop-future-c",
+   "agentSessionId": "agent-C",
+   "chatId": null,
+   "summary": "Defensive and tested: discount codes are applied at checkout.",
+   "commit": "c0ffee20000000000000000000000000000000",
+   "report": {
+    "base": {
+     "mode": "branch",
+     "ref": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1",
+     "commit": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1"
+    },
+    "files": [
+     {
+      "path": "src/pricing.ts",
+      "oldPath": null,
+      "status": "modified",
+      "additions": 21,
+      "deletions": 2,
+      "binary": false,
+      "measure": "measured",
+      "before": {
+       "complexity": 18,
+       "codeLines": 140,
+       "functions": 6
+      },
+      "after": {
+       "complexity": 21,
+       "codeLines": 158,
+       "functions": 7
+      },
+      "delta": {
+       "complexity": 3,
+       "codeLines": 18,
+       "functions": 1
+      },
+      "tone": "worse"
+     },
+     {
+      "path": "test/discount.test.ts",
+      "oldPath": null,
+      "status": "added",
+      "additions": 64,
+      "deletions": 0,
+      "binary": false,
+      "measure": "measured",
+      "before": null,
+      "after": {
+       "complexity": 6,
+       "codeLines": 58,
+       "functions": 6
+      },
+      "delta": {
+       "complexity": 6,
+       "codeLines": 58,
+       "functions": 6
+      },
+      "tone": "worse"
+     }
+    ],
+    "totals": {
+     "before": {
+      "complexity": 18,
+      "codeLines": 140,
+      "functions": 6
+     },
+     "after": {
+      "complexity": 27,
+      "codeLines": 216,
+      "functions": 13
+     },
+     "delta": {
+      "complexity": 9,
+      "codeLines": 76,
+      "functions": 7
+     },
+     "additions": 85,
+     "deletions": 2,
+     "measuredFiles": 2
+    },
+    "tone": "worse",
+    "notMeasured": 0,
+    "maxFiles": 80
+   },
+   "tests": {
+    "command": "npm test",
+    "passed": true,
+    "exitCode": 0,
+    "durationMs": 6000,
+    "outputTail": "all tests passed"
+   },
+   "activity": null,
+   "costUsd": 0.7,
+   "error": null,
+   "startedAt": 1797066001000,
+   "finishedAt": 1797066360000
+  }
+ ],
+ "adoptedFutureId": null,
+ "baseDirty": false,
+ "createdAt": 1797066000000,
+ "updatedAt": 1797066400000
+}

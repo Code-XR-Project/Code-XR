@@ -3,7 +3,7 @@ import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('ANALYSIS_REFRESH_COORDINATOR');
 
-export type AnalysisRefreshMode = 'single' | 'historical-compare' | 'project-evolution' | 'dependency-graph' | 'agent-flow' | 'drill-down' | 'forecast';
+export type AnalysisRefreshMode = 'single' | 'historical-compare' | 'project-evolution' | 'dependency-graph' | 'agent-flow' | 'drill-down' | 'forecast' | 'futures';
 export type AnalysisViewMode = AnalysisRefreshMode | 'selection';
 
 export interface AnalysisSourceChangeBatch {
@@ -53,7 +53,7 @@ interface SessionRefreshState {
     backgroundModes: Set<AnalysisRefreshMode>;
 }
 
-const MODES: AnalysisRefreshMode[] = ['single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast'];
+const MODES: AnalysisRefreshMode[] = ['single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast', 'futures'];
 
 function emptyPending(): Record<AnalysisRefreshMode, Map<string, PathChangeKind>> {
         return {
@@ -64,6 +64,7 @@ function emptyPending(): Record<AnalysisRefreshMode, Map<string, PathChangeKind>
             'agent-flow': new Map(),
             'drill-down': new Map(),
             forecast: new Map(),
+            futures: new Map(),
         };
 }
 
@@ -359,6 +360,7 @@ export class AnalysisRefreshCoordinator {
                     'agent-flow': 'agent-flow',
                     'drill-down': 'single.mapping',
                     forecast: 'forecast',
+                    futures: 'futures',
                 },
                 viewRevision: 0,
                 sourceRevision: 0,
@@ -370,6 +372,7 @@ export class AnalysisRefreshCoordinator {
                     'agent-flow': 0,
                     'drill-down': 0,
                     forecast: 0,
+                    futures: 0,
                 },
                 modeRevision: {
                     single: 0,
@@ -379,6 +382,7 @@ export class AnalysisRefreshCoordinator {
                     'agent-flow': 0,
                     'drill-down': 0,
                     forecast: 0,
+                    futures: 0,
                 },
                 snapshotAvailable: {
                     single: true,
@@ -388,6 +392,7 @@ export class AnalysisRefreshCoordinator {
                     'agent-flow': false,
                     'drill-down': false,
                     forecast: false,
+                    futures: false,
                 },
                 errors: {},
                 pending: emptyPending(),
@@ -403,6 +408,7 @@ export class AnalysisRefreshCoordinator {
                     'agent-flow': true,
                     'drill-down': true,
                     forecast: true,
+                    futures: true,
                 },
                 backgroundModes: new Set(),
             };

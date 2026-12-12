@@ -11,12 +11,12 @@ const { getActiveServerRegistry } = require('../../out/core/server/registry/acti
 
 const ON = { enabled: true, reason: null };
 const availability = (overrides = {}) => ({
-    historicalComparison: ON, projectEvolution: ON, dependencyGraph: ON, agentFlow: ON, drillDown: ON, forecast: ON, ...overrides,
+    historicalComparison: ON, projectEvolution: ON, dependencyGraph: ON, agentFlow: ON, drillDown: ON, forecast: ON, futures: ON, ...overrides,
 });
 
 test('#399 an XR scene offers its menu\'s analyses, never the drill-down', () => {
     const ids = sceneModeOptions('XR', availability()).map((option) => option.id);
-    assert.deepEqual(ids, ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast']);
+    assert.deepEqual(ids, ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast', 'futures']);
     assert.ok(sceneModeOptions('XR', availability()).every((option) => option.enabled && option.reason === null));
 });
 

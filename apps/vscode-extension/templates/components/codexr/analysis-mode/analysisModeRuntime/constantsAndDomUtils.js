@@ -2,7 +2,7 @@
 (function registerCodeXRAnalysisModeRuntime(root) {
   'use strict';
 
-  var VALID_MODES = new Set(['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast']);
+  var VALID_MODES = new Set(['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast', 'futures']);
   var MODE_PANEL_VIEW_BY_ID = {
     selection: 'visualization-mode',
     single: 'mapping',
@@ -11,7 +11,8 @@
     'project-evolution': 'project-evolution',
     'agent-flow': 'agent-flow',
     'drill-down': 'mapping',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
   // The header button that opens this selector is painted with the colour of
   // the analysis you are in — the same hexes that already tint the table
@@ -26,7 +27,8 @@
     'project-evolution': '#f59e0b',
     'agent-flow': '#10b981',
     'drill-down': '#0ea5e9',
-    forecast: '#38bdf8'
+    forecast: '#38bdf8',
+    futures: '#e879f9'
   };
   var MODE_CONTROLLER_VIEW_BY_ID = {
     selection: 'visualization-menu',
@@ -37,7 +39,8 @@
     'agent-flow': 'agent-flow',
     // Drilled, the table keeps the analysis controller (metrics + chart).
     'drill-down': 'single.mapping',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
   var PANEL_VIEW_BY_CONTROLLER_VIEW = {
     'visualization-menu': 'visualization-mode',
@@ -50,7 +53,8 @@
     'project-evolution.playback': 'project-evolution',
     'project-evolution.mapping': 'mapping',
     'agent-flow': 'agent-flow',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
   var RAYCAST_CLASS = 'babiaxraycasterclass';
   // The analysis selector's column (panel units), measured from the panel's

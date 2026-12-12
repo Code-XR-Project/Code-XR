@@ -18,14 +18,15 @@ export const REVEAL_IN_SCENE_MESSAGE = 'reveal-in-scene';
  * the risk lens) focuses the file's building in the Code Forecast;
  * `dependency-graph` (#646, a briefing cycle item) switches to the dependency
  * graph and marks the file's node once it is drawn; `evolution` (#646, a
- * briefing history event) switches to the project evolution.
+ * briefing history event) switches to the project evolution; `futures`
+ * (#1006) switches to the alternative futures cities.
  * #635: `fly: true` also flies the desktop camera to it (docs/xr/fly-to.md;
  * the Code-XR IDE asks for it, VS Code's reveal still only marks). A headset
  * keeps the mark alone.
  */
-export type RevealSceneMode = 'forecast' | 'dependency-graph' | 'evolution';
+export type RevealSceneMode = 'forecast' | 'dependency-graph' | 'evolution' | 'futures';
 
-const REVEAL_SCENE_MODES: readonly RevealSceneMode[] = ['forecast', 'dependency-graph', 'evolution'];
+const REVEAL_SCENE_MODES: readonly RevealSceneMode[] = ['forecast', 'dependency-graph', 'evolution', 'futures'];
 
 /** How to reveal: without `mode` the scene marks the file in the analysis on show. */
 export interface RevealInSceneOptions {

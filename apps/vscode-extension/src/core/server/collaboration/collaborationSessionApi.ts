@@ -23,6 +23,7 @@ export interface AnalysisAvailabilitySnapshot {
     agentFlow: FeatureAvailability;
     drillDown: FeatureAvailability;
     forecast: FeatureAvailability;
+    futures: FeatureAvailability;
 }
 
 /** What the collaboration session endpoints need from their host server. */
@@ -106,7 +107,7 @@ export class CollaborationSessionApi {
             ?? this.getDefaultCollaborationConfiguration();
         const session = this.deps.authority.resolveCookie(req.headers.cookie);
         const profile = session?.profile ?? DEFAULT_COLLABORATION_PROFILE;
-        const { historicalComparison, projectEvolution, dependencyGraph, agentFlow, drillDown, forecast } =
+        const { historicalComparison, projectEvolution, dependencyGraph, agentFlow, drillDown, forecast, futures } =
             await this.deps.getAnalysisAvailability();
 
         return {
@@ -130,6 +131,8 @@ export class CollaborationSessionApi {
                 drillDownReason: drillDown.reason,
                 forecast: forecast.enabled,
                 forecastReason: forecast.reason,
+                futures: futures.enabled,
+                futuresReason: futures.reason,
             },
             roomSocketPath: '/codexr-room',
             broadcastSocketPath: '/codexr-broadcast',

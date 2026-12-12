@@ -37,6 +37,7 @@ import { toTurnMetricDeltaView, withFunctionDeltas } from '../analysis/metricDel
 import { measureTurnFunctions } from './turnFunctionDelta.ts';
 import type { FunctionMetricsService } from '../problems/functionMetricsService.ts';
 import type { FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetrics';
+import type { FileSetMetricsRunner } from '@codexr/core/metrics/fileVersionMeasure';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { FileMetrics } from '../agents/tools/analysisQueries.ts';
 
@@ -70,6 +71,10 @@ export interface AgentSessionsRuntime {
     pendingEditImpact(contents: WebContents, sessionId: unknown, toolCallId: unknown): Promise<PendingEditImpactView>;
     /** #945: the drafting message for AGENTS.md / CLAUDE.md, from this window's folder and open analysis. */
     instructionsDraft(contents: WebContents, file: unknown): Promise<InstructionsDraftView>;
+    /** #1004: the chats' worktree folder, where the alternative futures' worktrees go too. */
+    readonly worktreeStorageDir: string;
+    /** #1004: the Changes view's two-versions measure (#946), for the futures' branch comparison; null without one. */
+    readonly measureFiles: FileSetMetricsRunner | null;
 }
 
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
@@ -146,6 +151,7 @@ const FUNCTION_DELTA_TIMEOUT_MS = 20_000;
 export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentSessionsRuntime {
     const userData = options.isSmoke ? path.join(os.tmpdir(), `codexr-ide-smoke-agent-sessions-${process.pid}`) : app.getPath('userData');
     const dir = path.join(userData, 'agent-sessions');
+    const worktreeStorageDir = path.join(userData, 'worktrees');
     const packagesDir = path.join(userData, 'agent-packages');
     const catalog = new AgentCatalog({
         packagesDir,
@@ -415,7 +421,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         // #946: the Changes view's "Compare against": git in the chat's folder, both versions measured in one backend run.
         ...(options.functionMetrics?.measureFiles ? { branchCompare: { git: runGit, measure: options.functionMetrics.measureFiles.bind(options.functionMetrics) } } : {}),
         // AF12: chats started in a worktree get it here, outside every project.
-        worktreeStorageDir: path.join(userData, 'worktrees'),
+        worktreeStorageDir,
         spawnAllowed: !options.isSmoke,
         probeDir: path.join(dir, 'probe'),
         homeDir: os.homedir(),
@@ -454,6 +460,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
     return {
         service,
         portOf,
+        worktreeStorageDir,
+        measureFiles: options.functionMetrics?.measureFiles ? options.functionMetrics.measureFiles.bind(options.functionMetrics) : null,
         async systemNotify(contents, sessionId, input) {
             const win = BrowserWindow.fromWebContents(contents);
             const notice = parseSystemNotice(input);

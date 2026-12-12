@@ -127,8 +127,8 @@ import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOpti
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
-import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '../worktrees/worktreeManager.ts';
-import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
+import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '@codexr/core/worktrees/worktreeManager';
+import { runWorktreeGit } from '@codexr/core/worktrees/worktreeGit';
 import { decisionIn, listDecisions as listRememberedDecisions, withDecision, withoutDecision } from './rememberedDecisions.ts';
 
 /**
@@ -542,6 +542,9 @@ const REFUSING_HANDLERS: AcpClientHandlers = {
     releaseTerminal: () => undefined,
 };
 
+/** #1004: why the Worktree bar cannot commit, merge or discard an alternative future's worktree. */
+export const FUTURES_OWNED_WORKTREE = 'This worktree belongs to an alternative futures session. Adopt or discard it from the Futures board.';
+
 export class AgentSessionService {
     private readonly options: AgentSessionServiceOptions;
     private readonly live = new Map<string, Live>();
@@ -557,6 +560,8 @@ export class AgentSessionService {
     private stopped = false;
     /** #456: the one pending "continue Claude Code chats on claude.ai?" question. */
     private storageReal: string | null | undefined = undefined;
+    /** #1004: in-process observers of one chat's events (the futures board's agent port). */
+    private readonly observers = new Map<string, Set<(event: SessionEvent, state: AgentSessionState) => void>>();
 
     constructor(options: AgentSessionServiceOptions) {
         this.options = options;
@@ -2231,6 +2236,9 @@ export class AgentSessionService {
         const removeWorktreeToo = !!removeOptions && typeof removeOptions === 'object' && (removeOptions as { removeWorktree?: unknown }).removeWorktree === true;
         const worktree = live.state.worktree;
         if (removeWorktreeToo && worktree && !worktree.removed) {
+            if (worktree.owner === 'futures') {
+                throw new Error(FUTURES_OWNED_WORKTREE);
+            }
             // AF12: the worktree goes first, so a refusal keeps the chat that names it.
             if (this.options.rootOf(window) !== live.root) {
                 throw new Error(`This chat belongs to ${live.root}; open that folder to remove its worktree.`);
@@ -2511,6 +2519,81 @@ export class AgentSessionService {
         return id;
     }
 
+    // ---- Alternative futures (#1004) ------------------------------------------------
+
+    /**
+     * #1004: a normal chat bound to a worktree that already exists (an
+     * alternative future's, created by the futures service), titled `title`.
+     * Not reachable from the page: the futures service calls it with a record
+     * it created itself, and the record must still lie in the IDE's worktree
+     * folder. The chat never removes, merges or commits that worktree (its
+     * owner is `futures`); the futures service does, then calls
+     * `markWorktreeRemoved`.
+     */
+    async createInWorktree(window: WindowPort, agentRef: string, worktree: SessionWorktree, title: string): Promise<AgentSessionState> {
+        this.remember(window);
+        const root = this.options.rootOf(window);
+        if (!root) {
+            throw new Error('Open a folder to start a chat.');
+        }
+        if (!this.options.isTrusted(window)) {
+            throw new Error('This folder is in Restricted Mode. Trust it to start a chat in its own worktree.');
+        }
+        const definition = this.options.catalog.definition(agentRef);
+        if (!definition) {
+            throw new Error('Unknown agent.');
+        }
+        const bound: SessionWorktree = { branch: worktree.branch, path: worktree.path, cwd: worktree.cwd, baseCommit: worktree.baseCommit, repoRoot: worktree.repoRoot, owner: 'futures' };
+        this.checkWorktreeLocation(bound);
+        const at = this.now();
+        const next = title.replace(/\s+/g, ' ').trim().slice(0, 200) || 'New chat';
+        const state = emptySession({ id: randomUUID(), title: next, agentRef, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, worktree: bound });
+        const live = this.track(state, root, window.id);
+        await this.options.store.saveNow(live.state);
+        this.sessionsChanged();
+        if (this.options.spawnAllowed) {
+            void this.ensureAgent(live, window).catch((error: unknown) => this.reportStartFailure(live, error));
+        }
+        return live.state;
+    }
+
+    /** #1004: every event of one chat, as it is applied (the listener sees the state after it). */
+    observe(sessionId: string, listener: (event: SessionEvent, state: AgentSessionState) => void): () => void {
+        let set = this.observers.get(sessionId);
+        if (!set) {
+            set = new Set();
+            this.observers.set(sessionId, set);
+        }
+        set.add(listener);
+        return () => {
+            const current = this.observers.get(sessionId);
+            current?.delete(listener);
+            if (current && current.size === 0) {
+                this.observers.delete(sessionId);
+            }
+        };
+    }
+
+    /**
+     * #1004: the futures service removed the worktree of a chat it owns (a
+     * future was adopted or the session discarded): the chat stops and stays,
+     * read-only, like a chat whose worktree was discarded.
+     */
+    async markWorktreeRemoved(window: WindowPort, sessionId: unknown): Promise<void> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const worktree = live.state.worktree;
+        if (!worktree || worktree.removed || worktree.owner !== 'futures') {
+            return;
+        }
+        this.stopAgent(live);
+        this.emit(live, { type: 'worktree', worktree: { ...worktree, removed: true } });
+        this.setPendingCount(live, 0);
+        await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
+        await this.options.store.saveNow(live.state);
+        this.sessionsChanged();
+    }
+
     // ---- Worktrees (AF12) -------------------------------------------------------
 
     /** Whether a new chat of the window's folder can have its own worktree. */
@@ -2599,6 +2682,9 @@ export class AgentSessionService {
         if (mutating) {
             if (worktree.removed) {
                 throw new Error('The worktree of this chat was discarded.');
+            }
+            if (worktree.owner === 'futures') {
+                throw new Error(FUTURES_OWNED_WORKTREE);
             }
             if (live.turnActive) {
                 throw new Error('The agent is still working. Stop it or wait for it to finish, then try again.');
@@ -2818,8 +2904,24 @@ export class AgentSessionService {
             this.activityChanged(live.state.id, live.ownerId);
         }
         this.feedAgentFlow(live, event);
+        this.notifyObservers(live, event);
         if (event.type === 'commands' || event.type === 'notice' || event.type === 'turn-end') {
             this.trackRemoteControl(live, event);
+        }
+    }
+
+    /** #1004: the chat's in-process observers; a failure there never reaches the chat. */
+    private notifyObservers(live: Live, event: SessionEvent): void {
+        const set = this.observers.get(live.state.id);
+        if (!set) {
+            return;
+        }
+        for (const listener of [...set]) {
+            try {
+                listener(event, live.state);
+            } catch {
+                // An observer is a view of the chat, never a reason to fail it.
+            }
         }
     }
 
