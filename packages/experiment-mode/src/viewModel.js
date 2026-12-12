@@ -7,7 +7,8 @@
  *
  * `key` changes only when the screen must be rebuilt (phase, position,
  * pause), so environment events that only move counters never wipe an
- * answer being typed.
+ * answer being typed. `place` is the key without the pause: a rebuild at
+ * the same place (pause, resume) keeps what was already filled in.
  */
 
 import { featureAllowed, currentQuestionnaire, currentTask, isRecording, remainingMs } from './session.js';
@@ -32,9 +33,11 @@ export function participantViewModel(state, now) {
     const record = currentTask(state);
     const task = record ? protocol.tasks.find((t) => t.id === record.taskId) : undefined;
     const questionnaireId = currentQuestionnaire(state);
+    const place = `${state.id}|${state.phase}|${cursor.block}|${cursor.task}|${cursor.questionnaire}`;
     return {
         mode: 'session',
-        key: `${state.id}|${state.phase}|${cursor.block}|${cursor.task}|${cursor.questionnaire}|${state.paused ? 1 : 0}`,
+        key: `${place}|${state.paused ? 1 : 0}`,
+        place,
         language: protocol.language,
         phase: state.phase,
         recording: isRecording(state),
@@ -90,6 +93,7 @@ export function setupViewModel(input) {
     const groups = input.protocol ? studyGroups(input.protocol).map((g) => ({ index: g.index, label: g.label })) : [];
     return {
         mode: 'setup',
+        place: null,
         key: `setup|${input.protocol?.id ?? ''}|${input.protocol?.version ?? ''}|${input.protocolErrors.length}|${input.sessions.map((s) => `${s.id}:${s.status}`).join(',')}`,
         language: input.language,
         protocol: input.protocol ? { id: input.protocol.id, version: input.protocol.version, title: input.protocol.title, design: input.protocol.design, conditions: input.protocol.conditions.map((c) => c.title), tasks: input.protocol.tasks.length, language: input.protocol.language } : null,
