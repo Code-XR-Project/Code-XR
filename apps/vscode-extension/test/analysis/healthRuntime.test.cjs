@@ -91,3 +91,40 @@ test('#654 the evolution HUD: the frame\'s window from its commit time or its da
     assert.equal(healthOfDataset({ status: 'insufficient-history', health: HEALTH }), null);
     assert.equal(healthOfDataset(null), null);
 });
+
+test('the evolution HUD fetches no forecast that the room does not have (no 404 on every load)', () => {
+    const fetched = [];
+    const sandbox = {
+        console, setTimeout() { return 1; }, clearTimeout() {}, CodeXRCommonRuntime: common,
+        fetch(url) { fetched.push(url); return Promise.resolve({ ok: true, json: () => Promise.resolve(null) }); },
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(readAssembledRuntime('project-evolution', 'projectEvolutionRuntime.js'), sandbox, { filename: 'projectEvolutionRuntime.js' });
+    const { healthDatasetUrl, requestHealth } = sandbox.CodeXRProjectEvolutionRuntime.__testing;
+    // No forecast runtime loaded: the stable copy, as before.
+    assert.equal(healthDatasetUrl(), '/forecast/forecast.json');
+    // A forecast runtime whose room has no forecast yet: nothing to fetch.
+    let entity = { status: 'idle', revision: 0, datasetUrl: null };
+    sandbox.CodeXRForecastRuntime = { getState: () => ({ entity }) };
+    assert.equal(healthDatasetUrl(), null);
+    requestHealth();
+    requestHealth();
+    assert.deepEqual(fetched, [], 'no request while there is no forecast');
+    // The forecast lands: its own revisioned dataset is read, once per showing.
+    entity = { status: 'ready', revision: 3, datasetUrl: '/forecast/forecast-3.json' };
+    requestHealth();
+    requestHealth();
+    assert.deepEqual(fetched, ['/forecast/forecast-3.json']);
+});
+
+test('the evolution HUD drops the health strip\'s empty space without a forecast, keeping its top edge', () => {
+    const runtime = loadRuntime(readAssembledRuntime('project-evolution', 'projectEvolutionRuntime.js'), 'projectEvolutionRuntime.js', 'CodeXRProjectEvolutionRuntime');
+    const { overlayBackgroundLayout } = runtime.__testing;
+    const full = overlayBackgroundLayout(true);
+    const compact = overlayBackgroundLayout(false);
+    assert.deepEqual(plain(full), { height: 1.8, y: 0 });
+    assert.ok(compact.height < full.height);
+    assert.ok(Math.abs((compact.y + compact.height / 2) - (full.y + full.height / 2)) < 1e-9, 'same top edge');
+    // The hint line (y -0.08, 0.15 tall) still sits on the panel.
+    assert.ok(compact.y - compact.height / 2 <= -0.08 - 0.15);
+});

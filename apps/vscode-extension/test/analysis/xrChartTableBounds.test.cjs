@@ -10,7 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const { createFakeVscode, withFakeVscode } = require(path.join(projectRoot, 'test', 'helpers', 'fakeVscode.cjs'));
 const runtimeSource = readAssembledRuntime('analysis-table', 'analysisTableRuntime.js');
 const mappingUiSource = readAssembledRuntime('xr-chart-mapping-ui', 'xrChartMappingUiRuntime.js');
@@ -54,6 +54,23 @@ function loadSandbox() {
     const timers = [];
     const queryJsonUpdates = [];
     const FakeBabiaAxis = makeFakeBabiaAxisClass();
+    // babia-treebuilder 1.5.0's processData, its algorithm as is (no build_root).
+    function TreeBuilder() { this.notiBuffer = { set(tree) { this.data = tree; } }; this.data = { field: 'filePath' }; }
+    TreeBuilder.prototype.processData = function (rows) {
+        const tree = [];
+        for (const row of rows) {
+            let siblings = tree;
+            let uid = '';
+            for (const part of String(row[this.data.field]).split('/')) {
+                if (!part) { continue; }
+                let node = siblings.find((candidate) => candidate.name === part);
+                if (!node) { node = { name: part, uid: uid ? `${uid}/${part}` : part, children: [] }; siblings.push(node); }
+                siblings = node.children;
+                uid = node.uid;
+            }
+        }
+        this.notiBuffer.set(tree);
+    };
     function QueryJson() {}
     QueryJson.prototype.update = function () {
         queryJsonUpdates.push(Object.assign({}, this.data));
@@ -75,6 +92,7 @@ function loadSandbox() {
                 'babia-axis-y': babiaComponent('y', FakeBabiaAxis),
                 'babia-axis-z': babiaComponent('z', FakeBabiaAxis),
                 'babia-queryjson': { Component: QueryJson },
+                'babia-treebuilder': { Component: TreeBuilder },
             },
             registerComponent(name, definition) {
                 this.components[name] = definition;
@@ -82,9 +100,11 @@ function loadSandbox() {
         },
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'analysisTableRuntime.js' });
     return {
         sandbox,
+        TreeBuilder,
         timers,
         queryJsonUpdates,
         QueryJson,
@@ -167,6 +187,30 @@ test('an empty babia-queryjson waits instead of fetching the page itself', () =>
     fromUrl.data = { url: 'data.json', data: '' };
     fromUrl.update({});
     assert.equal(queryJsonUpdates.length, 2);
+});
+
+test('the boats tree starts at the analysed folder, not at the root of the disk (night 11-dic)', () => {
+    // A folder analysis splits each row's absolute filePath: /home/ana/proj
+    // grew a district for home and ana, two empty terraces under the city.
+    const { TreeBuilder, testing, sandbox } = loadSandbox();
+    const rows = [
+        { filePath: '/home/ana/proj/src/a.ts', relativePath: 'src/a.ts' },
+        { filePath: '/home/ana/proj/lib/b.ts', relativePath: 'lib/b.ts' },
+    ];
+    const builder = new TreeBuilder();
+    builder.processData(rows);
+    assert.equal(builder.notiBuffer.data.length, 1);
+    assert.equal(builder.notiBuffer.data[0].name, 'proj');
+    assert.equal(builder.notiBuffer.data[0].uid, 'home/ana/proj', 'uids are untouched');
+    assert.deepEqual(builder.notiBuffer.data[0].children.map((node) => node.name), ['src', 'lib']);
+    assert.equal(Object.prototype.hasOwnProperty.call(builder.notiBuffer, 'set'), true, 'the buffer keeps its own set');
+    // build_root trees are left to Babia.
+    const rooted = new TreeBuilder();
+    rooted.data = { field: 'filePath', build_root: true };
+    rooted.processData(rows);
+    assert.equal(rooted.notiBuffer.data[0].name, 'home');
+    // Installed once.
+    assert.equal(testing.installBabiaTreeBuilderCompat(sandbox.AFRAME), false);
 });
 
 test('the anchor keeps the axes on the table when centring the bars would push them off', () => {

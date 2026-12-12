@@ -139,3 +139,60 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
         assert.match(common, new RegExp(`\\b${name}: ${name}\\b`), `common runtime exports ${name}`);
     }
 });
+
+// Babia's own tree building (babia-treebuilder 1.5.0 processData, no build_root).
+function babiaTree(rows, field) {
+    const tree = [];
+    for (const row of rows) {
+        let siblings = tree;
+        let uid = '';
+        for (const part of String(row[field]).split('/')) {
+            if (!part) { continue; }
+            let node = siblings.find((candidate) => candidate.name === part);
+            if (!node) {
+                node = { name: part, uid: uid ? `${uid}/${part}` : part, children: [] };
+                siblings.push(node);
+            }
+            siblings = node.children;
+            uid = node.uid;
+        }
+    }
+    return tree;
+}
+
+test('rerootBoatsTree drops the empty districts above the analysed folder, nothing else (night 11-dic)', () => {
+    const common = load();
+    const rows = [
+        { filePath: '/home/ana/work/proj/src/a.ts', relativePath: 'src/a.ts' },
+        { filePath: '/home/ana/work/proj/src/util/b.ts', relativePath: 'src/util/b.ts' },
+        { filePath: '/home/ana/work/proj/README.md', relativePath: 'README.md' },
+    ];
+    const tree = babiaTree(rows, 'filePath');
+    assert.equal(tree[0].name, 'home', 'Babia starts the city at /home');
+    const rerooted = common.rerootBoatsTree(tree, rows, 'filePath');
+    assert.equal(rerooted.length, 1);
+    assert.equal(rerooted[0].name, 'proj', 'the analysed folder is the one top district');
+    assert.equal(rerooted[0].uid, 'home/ana/work/proj', 'uids are kept: picking and drill-down resolve them as before');
+    assert.deepEqual(rerooted[0].children.map((node) => node.name), ['src', 'README.md']);
+
+    // A project whose only child is a folder keeps that folder (it is inside the project).
+    const single = [{ filePath: '/p/proj/src/a.ts', relativePath: 'src/a.ts' }];
+    assert.equal(common.rerootBoatsTree(babiaTree(single, 'filePath'), single, 'filePath')[0].name, 'proj');
+
+    // Unchanged: an already-rooted tree (drill-down drillPath), a file analysis treePath,
+    // rows without relativePath, rows that disagree on the root.
+    const drilled = [{ drillPath: 'util/b.ts', relativePath: 'b.ts' }];
+    const drilledTree = babiaTree(drilled, 'drillPath');
+    assert.equal(common.rerootBoatsTree(drilledTree, drilled, 'drillPath'), drilledTree);
+    const functions = [{ treePath: 'a.ts/run', relativePath: 'src/a.ts' }];
+    const functionTree = babiaTree(functions, 'treePath');
+    assert.equal(common.rerootBoatsTree(functionTree, functions, 'treePath'), functionTree);
+    const legacy = [{ filePath: '/home/ana/proj/a.ts' }];
+    const legacyTree = babiaTree(legacy, 'filePath');
+    assert.equal(common.rerootBoatsTree(legacyTree, legacy, 'filePath'), legacyTree);
+    const mixed = [{ filePath: '/x/proj/a.ts', relativePath: 'a.ts' }, { filePath: '/y/proj/b.ts', relativePath: 'b.ts' }];
+    const mixedTree = babiaTree(mixed, 'filePath');
+    assert.equal(common.rerootBoatsTree(mixedTree, mixed, 'filePath'), mixedTree);
+    assert.equal(common.rerootBoatsTree([], [], 'filePath').length, 0);
+});
+
