@@ -17,6 +17,7 @@ import { registerTaskHandlers } from './tasks/taskHost.ts';
 import type { ExtensionsService } from './extensions/extensionsService.ts';
 import { registerDebugHandlers } from './debug/debugHost.ts';
 import { registerCodeXrHandlers } from './codexr/codexrIpc.ts';
+import { registerDictationHandlers } from './dictation/dictationHost.ts';
 import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
@@ -446,6 +447,8 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     registerDebugHandlers(handle, settings, () => core.python);
     // #392: the Code-XR view (codexr/codexrIpc.ts).
     registerCodeXrHandlers(handle, core);
+    // #951: dictation in the chat composer with the local speech model (dictation/dictationHost.ts).
+    registerDictationHandlers(handle, origins);
 
     // Every channel in the contract must have a handler: a missing one would
     // only surface as a rejected promise in the renderer.

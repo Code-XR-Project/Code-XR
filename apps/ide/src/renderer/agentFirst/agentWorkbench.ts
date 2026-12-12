@@ -1,4 +1,5 @@
 import type { AgentSessionMessage, AgentSessionsApi, AgentSessionState, InstallProgress } from '../../shared/agentSession.ts';
+import { formatKeybinding } from '../commands/keybindings.ts';
 import type { MetricThresholds } from '../../shared/problems.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import type { AttachmentSources } from '../agents/chatAttachments.ts';
@@ -247,6 +248,12 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             exportMarkdown: (state) => exportChat(state.id),
             ...(options.metricThresholds ? { metricThresholds: options.metricThresholds } : {}),
             ...(options.sceneHighlight ? { sceneHighlight: options.sceneHighlight } : {}),
+            // #951: dictation in the composer, with the key the person bound to chat.dictate.
+            dictation: window.codexr.dictation,
+            dictationKey: () => {
+                const key = options.registry.keybindings('chat.dictate')[0];
+                return key ? formatKeybinding(key, options.platform?.() ?? 'linux') : '';
+            },
             ...options.chatHooks,
         };
     }
@@ -852,6 +859,17 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     } });
     options.registry.register({ id: 'chat.openBoard', category: 'Chat', title: t('board.open'), run: () => {
         openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
+    } });
+    // #951: dictation in the composer of the chat on screen (else the last one shown).
+    options.registry.register({ id: 'chat.dictate', category: 'Chat', title: t('dictation.command'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        const view = target ? viewOf(target) : undefined;
+        if (!view) {
+            options.onStatus(t('dictation.noChat'));
+            return;
+        }
+        view.focus();
+        view.toggleDictation();
     } });
     if (options.automations) {
         options.registry.register({ id: 'chat.openAutomations', category: 'Chat', title: t('automations.open'), run: () => {

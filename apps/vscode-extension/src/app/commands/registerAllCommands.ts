@@ -14,6 +14,7 @@ import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-
 import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agents/commands/agentInstructionsCommands';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
+import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
 import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
@@ -71,6 +72,8 @@ export function registerAllCommands(
         ...getUnsavedImpactCommandRegistrations(context),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
+        // #951: dictate a prompt with the local speech model.
+        ...getDictatePromptCommandRegistrations(context),
         // #946: the per-file metric delta of the branch against a base.
         ...getCompareBranchCommandRegistrations(context),
         // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).

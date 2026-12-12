@@ -191,6 +191,11 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Qué tecla envía un mensaje. Con Entrar, Mayús+Entrar empieza una línea nueva; con Ctrl+Entrar (Cmd+Entrar en macOS), Entrar empieza una línea nueva. Ctrl+Entrar envía en los dos casos.',
         optionLabels: ['Entrar', 'Ctrl+Entrar (Cmd+Entrar en macOS)'],
     },
+    'chat.dictationLanguage': {
+        title: 'Idioma del dictado',
+        description: 'El idioma en el que dictas (el botón del micrófono del cuadro de mensaje, Ctrl+Mayús+Espacio o Cmd+Mayús+Espacio). Automático sigue el idioma de la interfaz del IDE. El dictado se hace en este ordenador con el modelo de voz local de los comandos de voz.',
+        optionLabels: ['Automático (idioma de la interfaz)', 'Inglés', 'Español'],
+    },
     'chat.toolCalls': {
         title: 'Llamadas a herramientas',
         description: 'Si las tarjetas de las herramientas que usó un agente (lecturas, ediciones, comandos) empiezan abiertas. Automático abre las ediciones, los comandos y los fallos, que son lo que revisas, y pliega el resto. Se aplica a las tarjetas que se dibujen después del cambio.',

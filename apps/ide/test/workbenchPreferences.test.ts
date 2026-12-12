@@ -94,8 +94,8 @@ describe('chat and agents (#713)', () => {
 
     it('reads the chat settings, defaults for anything odd', () => {
         assert.deepEqual(chatPreferences(() => undefined), DEFAULT_CHAT_PREFERENCES);
-        const prefs = chatPreferences((k) => ({ 'chat.fontSize': 16, 'chat.sendKey': 'ctrlEnter', 'chat.toolCalls': 'expanded', 'agents.defaultAgent': ' Codex ', 'notifications.agentSound': true, 'notifications.onlyWhenUnfocused': false, 'chat.collapseFinishedTurns': false })[k]);
-        assert.deepEqual(prefs, { fontSize: 16, sendKey: 'ctrlEnter', toolCalls: 'expanded', collapseFinishedTurns: false, defaultAgent: 'Codex', sound: true, soundOnlyWhenUnfocused: false });
+        const prefs = chatPreferences((k) => ({ 'chat.fontSize': 16, 'chat.sendKey': 'ctrlEnter', 'chat.toolCalls': 'expanded', 'agents.defaultAgent': ' Codex ', 'notifications.agentSound': true, 'notifications.onlyWhenUnfocused': false, 'chat.collapseFinishedTurns': false, 'chat.dictationLanguage': 'es' })[k]);
+        assert.deepEqual(prefs, { fontSize: 16, sendKey: 'ctrlEnter', toolCalls: 'expanded', collapseFinishedTurns: false, defaultAgent: 'Codex', sound: true, soundOnlyWhenUnfocused: false, dictationLanguage: 'es' });
         // #952: finished turns fold unless the setting is explicitly off.
         assert.equal(chatPreferences((k) => (k === 'chat.collapseFinishedTurns' ? 'no' : undefined)).collapseFinishedTurns, true);
         assert.equal(chatPreferences((k) => (k === 'chat.fontSize' ? 99 : undefined)).fontSize, 13);
