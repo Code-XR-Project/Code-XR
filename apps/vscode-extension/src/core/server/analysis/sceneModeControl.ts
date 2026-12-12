@@ -40,6 +40,7 @@ const AVAILABILITY_OF: Readonly<Record<AnalysisServerFeature, keyof AnalysisAvai
     agentFlow: 'agentFlow',
     drillDown: 'drillDown',
     forecast: 'forecast',
+    futures: 'futures',
 };
 
 /** The sender a host-sent message carries: the server itself, as in its own entity updates. */

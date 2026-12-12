@@ -180,7 +180,7 @@ describe('the Futures board view-model (#1004)', () => {
         assert.equal(rows.find((row) => row.id === 'B')?.cells[4], '3');
         // A wins complexity, size and spread.
         assert.deepEqual(rows.find((row) => row.id === 'A')?.best, [0, 4, 5]);
-        assert.deepEqual(model.criteria.map((line) => line.winners), ['A', 'A', 'A', 'A', 'A, B, C']);
+        assert.deepEqual(model.criteria.map((line) => line.winners), ['A', 'A', 'A', 'A', 'none'], 'a criterion every future ties on names no winner');
         assert.equal(model.suggestion?.futureId, 'A');
         assert.match(model.suggestion?.text ?? '', /Balanced choice: A \(Minimal change\), because it is best on least complexity added/);
         assert.equal(model.cards.find((card) => card.id === 'A')?.suggested, true);

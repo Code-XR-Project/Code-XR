@@ -332,6 +332,7 @@
     "codeXR.collaboration.showAvatarModelInfo",
     "codeXR.editor.riskLens.show",
     "codeXR.editor.riskLens.showInXR",
+    "codeXR.futures.explore",
     "codeXR.learnMore",
     "codeXR.metrics.compareBranch",
     "codeXR.metrics.showUnsavedImpact",
