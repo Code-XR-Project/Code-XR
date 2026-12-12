@@ -29,6 +29,7 @@ export const EXPERIMENT_CSS = `
 .xm-rec[data-paused="true"] .xm-rec-dot { background: var(--xm-muted, #888); }
 .xm-bar-spacer { flex: 1; }
 .xm-muted { color: var(--xm-muted, #888); }
+.xm-scroll { overflow-x: auto; }
 .xm-title { font-size: 1.35em; font-weight: 600; margin: 0 0 8px; }
 .xm-sub { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; }
 .xm-prompt { font-size: 1.15em; line-height: 1.5; margin: 8px 0 16px; white-space: pre-wrap; }
@@ -402,7 +403,7 @@ export function mountExperimentView(root, host) {
         ]));
         const sessionsCard = h(doc, 'div', { className: 'xm-card' }, [
             h(doc, 'h2', { className: 'xm-sub', text: tx(lang, 'sessions') }),
-            m.sessions.length === 0 ? h(doc, 'p', { className: 'xm-muted', text: tx(lang, 'noSessions') }) : h(doc, 'div', { attrs: { style: 'overflow-x:auto' } }, [h(doc, 'table', { className: 'xm-table' }, [h(doc, 'tbody', {}, rows)])]),
+            m.sessions.length === 0 ? h(doc, 'p', { className: 'xm-muted', text: tx(lang, 'noSessions') }) : h(doc, 'div', { className: 'xm-scroll' }, [h(doc, 'table', { className: 'xm-table' }, [h(doc, 'tbody', {}, rows)])]),
             h(doc, 'div', { className: 'xm-actions' }, [(() => { const b = button(tx(lang, 'export'), () => host.post({ type: 'export' }), { testId: 'experiment-export' }); b.disabled = m.sessions.length === 0; return b; })()]),
         ]);
         return h(doc, 'div', { attrs: { 'data-testid': 'experiment-setup' } }, [

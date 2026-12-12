@@ -31,8 +31,8 @@ Prior work suggests effects will depend on the kind of task: code cities helped 
   | Group | Block 1 | Block 2 |
   |---|---|---|
   | G1 | xr / A | baseline / B |
-  | G2 | baseline / A | xr / B |
-  | G3 | xr / B | baseline / A |
+  | G2 | xr / B | baseline / A |
+  | G3 | baseline / A | xr / B |
   | G4 | baseline / B | xr / A |
 
   The tool proposes the least-used group for each new participant; the researcher can override it.
