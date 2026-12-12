@@ -128,3 +128,60 @@ mod tests {
         assert_eq!(click_target("tap", &HashMap::new()), None);
     }
 }
+
+/// tauri-plugin-notification without its page script (#935).
+///
+/// The plugin injects a script into every page that replaces `window.Notification` and, on
+/// load, calls `plugin:notification|is_permission_granted` with no `catch`. No capability
+/// grants that command (the page never reaches the plugin, see the top of this file), so
+/// every page load logged an unhandled rejection "not allowed by ACL". The core shows the
+/// notifications from Rust and needs none of that script: this wrapper keeps the plugin's
+/// state, commands and hooks and only drops the script.
+pub struct WithoutPageScript<R: tauri::Runtime>(pub tauri::plugin::TauriPlugin<R>);
+
+impl<R: tauri::Runtime> tauri::plugin::Plugin<R> for WithoutPageScript<R> {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+    fn initialize(&mut self, app: &AppHandle<R>, config: Value) -> Result<(), Box<dyn std::error::Error>> {
+        self.0.initialize(app, config)
+    }
+    // The default `initialization_script_2` wraps this one, so it is None too.
+    fn initialization_script(&self) -> Option<String> {
+        None
+    }
+    fn window_created(&mut self, window: tauri::Window<R>) {
+        self.0.window_created(window)
+    }
+    fn webview_created(&mut self, webview: tauri::Webview<R>) {
+        self.0.webview_created(webview)
+    }
+    fn on_navigation(&mut self, webview: &tauri::Webview<R>, url: &tauri::Url) -> bool {
+        self.0.on_navigation(webview, url)
+    }
+    fn on_page_load(&mut self, webview: &tauri::Webview<R>, payload: &tauri::webview::PageLoadPayload<'_>) {
+        self.0.on_page_load(webview, payload)
+    }
+    fn on_event(&mut self, app: &AppHandle<R>, event: &tauri::RunEvent) {
+        self.0.on_event(app, event)
+    }
+    fn extend_api(&mut self, invoke: tauri::ipc::Invoke<R>) -> bool {
+        self.0.extend_api(invoke)
+    }
+}
+
+#[cfg(test)]
+mod page_script_tests {
+    use super::WithoutPageScript;
+    use tauri::plugin::Plugin;
+
+    #[test]
+    fn the_notification_plugin_injects_no_page_script() {
+        let plugin = WithoutPageScript::<tauri::Wry>(tauri_plugin_notification::init());
+        assert_eq!(plugin.name(), "notification");
+        assert!(plugin.initialization_script().is_none());
+        assert!(plugin.initialization_script_2().is_none());
+        // The plugin itself does carry one: the wrapper is what removes it.
+        assert!(tauri_plugin_notification::init::<tauri::Wry>().initialization_script().is_some());
+    }
+}

@@ -23,6 +23,7 @@
 import type { Unsubscribe } from '../shared/api.ts';
 import { createCodexrApi, type IpcAdapter } from './codexrApi.ts';
 import { createIpcCalls } from './ipcCalls.ts';
+import { isExpectedCancellation } from '../shared/pageErrors.ts';
 import { decodeValue, encodeArgs } from '../shared/jsonCodec.ts';
 import { WEBVIEW_EVAL_REPLY, WEBVIEW_EVAL_RESULT_CHANNEL, jsonSafe } from '../shared/webviewEval.ts';
 
@@ -95,7 +96,14 @@ function install(): void {
         tauriInvoke('codexr_log', { level, message }).catch(() => undefined);
     };
     window.addEventListener('error', (event) => forward('error', [event.message, `${event.filename}:${event.lineno}:${event.colno}`]));
-    window.addEventListener('unhandledrejection', (event) => forward('error', ['Unhandled rejection:', event.reason]));
+    window.addEventListener('unhandledrejection', (event) => {
+        // #935: Monaco's own cancellations are expected (pageErrors.ts); they reach neither the console nor the log.
+        if (isExpectedCancellation(event.reason)) {
+            event.preventDefault();
+            return;
+        }
+        forward('error', ['Unhandled rejection:', event.reason]);
+    });
     const originalError = console.error.bind(console);
     console.error = (...parts: unknown[]): void => {
         originalError(...parts);
