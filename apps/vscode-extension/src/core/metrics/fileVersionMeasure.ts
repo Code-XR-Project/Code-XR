@@ -1,0 +1,73 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { AFTER_DIR, BEFORE_DIR, fileVersionDeltas, type FileVersionDelta, type FileVersions } from './fileVersionMetrics';
+
+/**
+ * #946 (M6), reused by #948: measures two versions of a set of files with one
+ * run of the backend's `functions` mode. The versions are written to a
+ * temporary folder outside the project (`b/<path>` before, `h/<path>`
+ * after), the backend is given exactly those files (`--files`, so no folder
+ * scan and none of its excluded folder names apply), and the folder is
+ * removed afterwards, whatever happened.
+ */
+
+/**
+ * Runs the backend's functions mode on these absolute files, reporting
+ * `relativePath` from `target` (`--type directory --target <target> --files
+ * ...`). Each host supplies its own: the extension through ExecutePython, the
+ * IDE through its Python environment service.
+ */
+export type FileSetMetricsRunner = (target: string, files: readonly string[], signal?: AbortSignal) => Promise<unknown>;
+
+export interface MeasureVersionsOptions {
+    /** Where the temporary folder is made (default: the system's temporary folder). */
+    readonly tempRoot?: string;
+    readonly signal?: AbortSignal;
+}
+
+/** A relative path safe to write under the temporary folder: no absolute path, no climbing out. */
+export function isSafeRelativePath(value: string): boolean {
+    const normalized = value.replace(/\\/g, '/');
+    return normalized.length > 0 && !normalized.startsWith('/') && !/^[A-Za-z]:/.test(normalized) && !normalized.split('/').some((part) => part === '..' || part === '');
+}
+
+async function writeVersion(root: string, side: string, relative: string, text: string): Promise<string> {
+    const target = path.join(root, side, ...relative.split('/'));
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    await fs.promises.writeFile(target, text, 'utf8');
+    return target;
+}
+
+/**
+ * The delta of each file between its two versions. Files with an unsafe path
+ * are returned unmeasured; a failed backend run rejects.
+ */
+export async function measureFileVersions(versions: readonly FileVersions[], run: FileSetMetricsRunner, options: MeasureVersionsOptions = {}): Promise<FileVersionDelta[]> {
+    const safe = versions.filter((version) => isSafeRelativePath(version.path) && (!version.oldPath || isSafeRelativePath(version.oldPath)));
+    if (safe.length === 0) {
+        return fileVersionDeltas(versions, []);
+    }
+    const root = await fs.promises.mkdtemp(path.join(options.tempRoot ?? os.tmpdir(), 'codexr-versions-'));
+    try {
+        const files: string[] = [];
+        for (const version of safe) {
+            if (version.before !== null) {
+                files.push(await writeVersion(root, BEFORE_DIR, (version.oldPath ?? version.path).replace(/\\/g, '/'), version.before));
+            }
+            if (version.after !== null) {
+                files.push(await writeVersion(root, AFTER_DIR, version.path.replace(/\\/g, '/'), version.after));
+            }
+        }
+        const payload = files.length > 0 ? await run(root, files, options.signal) : [];
+        return fileVersionDeltas(versions.map((version) => (safe.includes(version) ? version : { ...version, before: null, after: null })), payload);
+    } finally {
+        await fs.promises.rm(root, { recursive: true, force: true }).catch(() => undefined);
+    }
+}
+
+/** #948: the delta of one file between two texts (null: the file does not exist on that side). */
+export async function measureTwoVersions(filePath: string, before: string | null, after: string | null, run: FileSetMetricsRunner, options: MeasureVersionsOptions = {}): Promise<FileVersionDelta> {
+    const [delta] = await measureFileVersions([{ path: filePath, before, after }], run, options);
+    return delta ?? { path: filePath, measured: false, before: null, after: null, delta: null, tone: 'unmeasured', functions: [] };
+}
