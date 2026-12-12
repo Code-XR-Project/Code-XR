@@ -7,7 +7,7 @@ const projectRoot = path.resolve(__dirname, '..', '..');
 const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const runtimeSource = readAssembledRuntime('historical-comparison', 'historicalComparisonRuntime.js');
 
-function loadRuntime() {
+function loadRuntime(extra = {}) {
     const document = {
         readyState: 'loading',
         addEventListener() {},
@@ -18,6 +18,7 @@ function loadRuntime() {
         console,
         setTimeout,
         clearTimeout,
+        ...extra,
     };
     sandbox.window = sandbox;
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'historicalComparisonRuntime.js' });
@@ -162,3 +163,22 @@ test('synthesized historical references keep the picker contract', () => {
     assert.equal(references.sources.some((source) => source.id === 'commit:empty'), false);
     assert.equal(references.activeRequest, null);
 });
+
+test('the comparison boats start at the analysed folder too (night 11-dic)', () => {
+    const sandboxExtra = {};
+    const { installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+    const holder = { console };
+    holder.window = holder;
+    sandboxExtra.CodeXRCommonRuntime = installCommonRuntime(holder);
+    const runtime = loadRuntime(sandboxExtra);
+    const payload = [
+        { filePath: '/home/ana/proj/src/a.ts', relativePath: 'src/a.ts', totalLines: 3 },
+        { filePath: '/home/ana/proj/b.ts', relativePath: 'b.ts', totalLines: 4 },
+    ];
+    const tree = runtime.__testing.buildComparisonBoatsTree(payload, 'filePath', 'codexr-left');
+    assert.equal(tree.length, 1);
+    assert.equal(tree[0].name, 'proj');
+    assert.equal(tree[0].uid, 'codexr-left:home/ana/proj');
+    assert.deepEqual([...tree[0].children].map((node) => node.name), ['src', 'b.ts']);
+});
+
