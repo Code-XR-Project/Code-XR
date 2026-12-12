@@ -16,7 +16,10 @@
   // at graphTopY + 0.92, lower edge >= ~1.33) never reaches. The tween is driven
   // manually in tick() (see updateScopeLabelDock), so the numeric endpoints are
   // the source of truth; HOME's string form seeds the initial position attribute.
-  var SCOPE_LABEL_HOME_VEC = { x: 0, y: 1.52, z: 0.18 };
+  // HOME stands behind the graph's back edge (GRAPH_DEPTH / 2 = 1.175), above
+  // its top: over the middle of the volume, the opaque chip hid the back nodes
+  // from every viewpoint in front of the table.
+  var SCOPE_LABEL_HOME_VEC = { x: 0, y: 1.52, z: -1.4 };
   var SCOPE_LABEL_DOCKED_VEC = { x: 0, y: 0.2, z: 1.28 };
   var SCOPE_LABEL_HOME = SCOPE_LABEL_HOME_VEC.x + ' ' + SCOPE_LABEL_HOME_VEC.y + ' ' + SCOPE_LABEL_HOME_VEC.z;
   // Multiple legends can be pinned at once; cards are laid out in a
