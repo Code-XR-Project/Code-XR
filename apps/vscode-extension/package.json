@@ -452,6 +452,10 @@
         "title": "Code-XR: Show Metric Impact of Unsaved Changes"
       },
       {
+        "command": "codeXR.agents.openLocalPreview",
+        "title": "Code-XR: Open Local Preview with Element Picker"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
