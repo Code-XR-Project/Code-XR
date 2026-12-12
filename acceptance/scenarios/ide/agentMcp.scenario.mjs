@@ -41,8 +41,8 @@ export default {
     layer: 'ide',
     issues: [824],
     manual: [
+        // The picker inside each agent card of Connectors is checked by ide-connectors.
         { name: 'Claude Code, Codex and Gemini CLI themselves start the passed servers', why: 'no agent accounts here; the scripted ACP agent receives the same session/new the real adapters do', issues: [824] },
-        { name: 'The picker mounted in each agent card of Connectors', why: 'the Connectors page (#762) is not merged yet; the module is exposed and unit-tested', issues: [824] },
     ],
     async run({ evidence }) {
         const why = ideLayerUnavailable();
