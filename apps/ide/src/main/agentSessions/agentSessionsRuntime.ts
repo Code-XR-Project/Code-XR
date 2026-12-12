@@ -2,8 +2,9 @@ import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebC
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription, type PendingEditImpactView } from '../../shared/agentSession.ts';
+import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription, type PendingEditImpactView, type InstructionsDraftView } from '../../shared/agentSession.ts';
 import { measureTextImpact } from '@codexr/core/agent-review/metricImpactRunner';
+import { instructionsDraft } from './instructionsDraft.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { exportOptions, exportTarget } from './chatExport.ts';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
@@ -63,6 +64,8 @@ export interface AgentSessionsRuntime {
     exportMarkdown(contents: WebContents, sessionId: unknown): Promise<ChatExportResult | null>;
     /** #948: the metric impact of the edit a tool call asks permission for (never rejects for a measuring failure). */
     pendingEditImpact(contents: WebContents, sessionId: unknown, toolCallId: unknown): Promise<PendingEditImpactView>;
+    /** #945: the drafting message for AGENTS.md / CLAUDE.md, from this window's folder and open analysis. */
+    instructionsDraft(contents: WebContents, file: unknown): Promise<InstructionsDraftView>;
 }
 
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
@@ -459,6 +462,13 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             }
             // #946's two-versions run: a child process (the backend), so neither the window nor this process waits on it.
             return measureTextImpact({ path: edit.relativePath, before: edit.before, after: edit.after, timeoutMs: EDIT_IMPACT_TIMEOUT_MS, run: metrics.measureFiles.bind(metrics) });
+        },
+        async instructionsDraft(contents, file) {
+            const root = currentWorkspaceInfo(contents)?.root;
+            if (!root) {
+                throw new Error('Open a folder to draft its instructions.');
+            }
+            return instructionsDraft(root, options.analysisOutput?.(contents) ?? null, file);
         },
         async exportMarkdown(contents, sessionId) {
             // The text is rendered here from the stored chat, never taken from the page; the page only names the chat.
