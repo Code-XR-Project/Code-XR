@@ -242,7 +242,8 @@ export class ForecastService {
             trackedFiles: tracked,
             coverage,
             coverageLabel: coverage ? relativeLabel(root, coverage.report.file) : undefined,
-            testReferences: coverage ? undefined : readTestReferences(repositoryRoot, tracked),
+            // Read even with a report: it may cover only some of the languages.
+            testReferences: readTestReferences(repositoryRoot, tracked),
             externalRiskText: readExternalRisk(root),
         });
     }

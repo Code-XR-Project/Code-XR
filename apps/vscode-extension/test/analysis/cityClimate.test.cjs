@@ -464,3 +464,33 @@ test('a coverage report older than the newest commit is used but marked stale', 
     assert.equal(dataset.climate.tests.stale, true);
     assert.ok(dataset.climate.folders.some((folder) => folder.reasons.some((reason) => reason.includes('(stale report)'))));
 });
+
+test('a report of one language leaves the others to the history instead of painting them 0%', () => {
+    const files = ['api/app.py', 'api/db.py', 'web/board.ts', 'web/board.test.ts', 'web/menu.ts'];
+    const coverage = { report: { format: 'cobertura', file: 'coverage.xml', modifiedAt: 1, entries: [{ path: 'api/app.py', covered: 19, total: 20 }] }, roots: [] };
+    const evidence = testEvidence({ files, commits: [commit(1, ['web/board.ts', 'web/board.test.ts'])], trackedFiles: files, coverage });
+    assert.equal(evidence.source, 'coverage');
+    assert.equal(evidence.mixed, true);
+    assert.equal(evidence.byFile.get('api/app.py').coverage, 0.95);
+    assert.equal(evidence.byFile.get('api/db.py').coverage, 0, 'a Python file the Python report never loaded has no coverage');
+    assert.equal(evidence.byFile.get('web/board.ts').source, 'history', 'TypeScript is not in a Python report');
+    assert.equal(evidence.byFile.get('web/board.ts').pairedTest, true);
+    assert.equal(evidence.byFile.get('web/menu.ts').coverage, undefined);
+    const only = testEvidence({ files: ['api/app.py'], commits: [], coverage });
+    assert.equal(only.mixed, false);
+});
+
+test('the climate of a mixed project names both sources and speaks per district', () => {
+    const commits = history();
+    const tracked = new Set(commits.flatMap((c) => c.files.map((f) => f.path)));
+    const dataset = buildForecastDataset({ commits, rootName: 'demo', trackedFiles: tracked, now: 1_800_000_000_000 });
+    const coverage = { report: { format: 'cobertura', file: '/p/coverage.xml', modifiedAt: 2_000_000_000_000, entries: [{ path: 'src/tools/gen.py', covered: 1, total: 1 }] }, roots: [] };
+    attachCityClimate(dataset, { commits, trackedFiles: new Set([...tracked, 'src/tools/gen.py']), coverage, coverageLabel: 'coverage.xml' });
+    // No .py file in the city: the report matches nothing, so the history speaks alone.
+    assert.equal(dataset.climate.tests.source, 'history');
+    assert.ok(dataset.climate.folders.every((folder) => folder.reasons.every((reason) => !reason.includes('line coverage'))));
+    const ts = { report: { format: 'lcov', file: '/p/lcov.info', modifiedAt: 2_000_000_000_000, entries: [{ path: 'src/ui/view.ts', covered: 9, total: 10 }] }, roots: [] };
+    attachCityClimate(dataset, { commits, trackedFiles: tracked, coverage: ts, coverageLabel: 'lcov.info' });
+    assert.equal(dataset.climate.tests.source, 'coverage');
+    assert.ok(!dataset.climate.tests.label.includes('Git history'), 'a TypeScript report covers every TypeScript file');
+});
