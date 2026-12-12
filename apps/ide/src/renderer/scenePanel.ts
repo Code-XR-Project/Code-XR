@@ -2,6 +2,7 @@ import type { CodeXRApi, SceneAddress, SceneInfo, SceneLoadEvent, SceneLoadState
 import { t } from '../shared/i18n/i18n.ts';
 import { closeIcon, el, icon } from './dom.ts';
 import { createSceneXrControls } from './sceneXrControls.ts';
+import { COPY_ICON, SHARE_ICON, STOP_SHARE_ICON } from './codexr/codexrIcons.ts';
 import {
     analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, initialSceneLoad, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
     SCENE_STATUS_TICK_MS, initialSceneStatus, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls,
@@ -25,7 +26,6 @@ export interface ScenePanel {
     setSuspended(suspended: boolean): void;
 }
 
-const COPY_ICON = 'M9 9h11v11H9z M5 15H4V4h11v1';
 /** #720: the scene placeholder's error tile (a circle with an exclamation mark). */
 const PLACEHOLDER_ERROR_ICON = 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 8v5M12 16h.01';
 const COPIED_MS = 1500;
@@ -41,18 +41,22 @@ export function createScenePanel(
     api: CodeXRApi['analysis'],
     callbacks: { setVisible(visible: boolean): void; onError(message: string): void },
 ): ScenePanel {
-    const kind = el('span', { className: 'scene-kind', attrs: { 'data-testid': 'scene-kind' } });
+    const kind = el('span', { className: 'ui-badge is-accent scene-kind', attrs: { 'data-testid': 'scene-kind' } });
     const title = el('span', { className: 'scene-title', attrs: { 'data-testid': 'scene-title' } });
     const files = el('span', { className: 'scene-files', attrs: { 'data-testid': 'scene-files' } });
     const close = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Close the scene', 'aria-label': 'Close the scene' } }, [closeIcon()]);
     // O10 (#512): where the scene's analysis stands against the disk.
     const status = el('span', { className: 'scene-status', attrs: { 'data-testid': 'scene-status' } });
-    const follow = el('button', { className: 'secondary-button scene-follow', text: t('scene.status.follow'), attrs: { type: 'button', title: t('scene.status.followTitle'), 'data-testid': 'scene-follow' } });
+    const follow = el('button', { className: 'ui-button is-sm scene-follow', text: t('scene.status.follow'), attrs: { type: 'button', title: t('scene.status.followTitle'), 'data-testid': 'scene-follow' } });
 
     const localAddress = el('span', { className: 'scene-address', attrs: { 'data-testid': 'scene-local-address' } });
     const copyLocal = copyButton('Copy the local address', 'scene-copy-local');
-    const share = el('button', { className: 'secondary-button scene-share', text: 'Share through Cloudflare', attrs: { type: 'button', 'data-testid': 'scene-share' } });
-    const stop = el('button', { className: 'secondary-button scene-share', text: 'Stop sharing', attrs: { type: 'button', 'data-testid': 'scene-stop-sharing' } });
+    // #851 (R8): the toolbar's buttons are ghost icon buttons with a label that folds away in a narrow column.
+    const shareLabel = el('span', { className: 'scene-tool-label', text: 'Share through Cloudflare' });
+    const share = el('button', { className: 'scene-tool scene-share', attrs: { type: 'button', title: 'Share the scene beyond this computer through a Cloudflare quick tunnel', 'aria-label': 'Share through Cloudflare', 'data-testid': 'scene-share' } }, [icon(SHARE_ICON), shareLabel]);
+    const stop = el('button', { className: 'scene-tool scene-share', attrs: { type: 'button', title: 'Stop sharing and revoke remote sessions', 'aria-label': 'Stop sharing', 'data-testid': 'scene-stop-sharing' } }, [
+        icon(STOP_SHARE_ICON), el('span', { className: 'scene-tool-label', text: 'Stop sharing' }),
+    ]);
 
     const publicAddress = el('span', { className: 'scene-address', attrs: { 'data-testid': 'scene-public-address' } });
     const copyPublic = copyButton('Copy the invitation link (guests join through it and a pairing code)', 'scene-copy-public');
@@ -64,10 +68,11 @@ export function createScenePanel(
     // `report` is declared below; the controls only call it after a click or a scene change.
     const xr = createSceneXrControls(api, { onError: (message) => callbacks.onError(message), relayout: () => report() });
     const header = el('header', { className: 'scene-header', attrs: { 'data-testid': 'scene-header' } }, [
-        el('div', { className: 'scene-header-row' }, [kind, title, files, status, follow, close]),
+        el('div', { className: 'scene-header-row scene-title-row' }, [kind, title, files, status, follow, close]),
         // CI1: one row for where the scene is served and what to do with it (two before, plus an XR row).
+        // #851: a 32px toolbar; the address and its copy button read as one field.
         el('div', { className: 'scene-header-row scene-actions-row' }, [
-            localAddress, copyLocal, xr.row, el('span', { className: 'scene-header-spacer' }), share, stop,
+            el('span', { className: 'scene-address-field' }, [localAddress, copyLocal]), xr.row, el('span', { className: 'scene-header-spacer' }), share, stop,
         ]),
         publicRow,
         error,
@@ -121,7 +126,8 @@ export function createScenePanel(
         shareView = reduceShare(shareView, action);
         const controls = shareControls(shareView);
         share.hidden = !controls.shareVisible;
-        share.textContent = controls.shareLabel;
+        shareLabel.textContent = controls.shareLabel;
+        share.setAttribute('aria-label', controls.shareLabel);
         share.disabled = controls.shareDisabled;
         share.setAttribute('aria-busy', String(shareView.status === 'starting'));
         stop.hidden = !controls.stopVisible;

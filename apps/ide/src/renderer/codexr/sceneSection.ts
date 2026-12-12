@@ -1,7 +1,8 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi, SceneInfo } from '../../shared/api.ts';
 import type { CodeXrViewApi, SceneModes } from '../../shared/codexr.ts';
-import { el } from '../dom.ts';
+import { closeIcon, el, icon } from '../dom.ts';
+import { CHEVRON_DOWN_ICON, HEADSET_ICON, INFO_ICON, OPEN_EXTERNAL_ICON, REVEAL_ICON, SHARE_ICON, STOP_SHARE_ICON, XR_ICON } from './codexrIcons.ts';
 import { analysedFilesLabel, analysisKindLabel, displayAddress, enterXrNote, enterXrState, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, shareControls, type ShareAction, type ShareView } from '../sceneHeaderModel.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { modeLabel, modePicker, withActive } from './sceneModel.ts';
@@ -35,41 +36,58 @@ export function createSceneSection(
 ): SceneSection {
     const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'codexr-scene-empty' }, text: t('scene.empty') });
 
-    const kind = el('span', { className: 'codexr-chip', attrs: { 'data-testid': 'codexr-scene-kind' } });
-    const title = el('span', { className: 'codexr-row-name', attrs: { 'data-testid': 'codexr-scene-title' } });
-    const files = el('span', { className: 'codexr-row-detail muted', attrs: { 'data-testid': 'codexr-scene-files' } });
+    // #851 (R8): a card for what the scene is (kind, name on up to two lines, files, address),
+    // the analysis picker as a styled select, then the actions as quiet icon rows.
+    const kind = el('span', { className: 'ui-badge is-accent codexr-scene-kind', attrs: { 'data-testid': 'codexr-scene-kind' } });
+    const title = el('span', { className: 'codexr-scene-name', attrs: { 'data-testid': 'codexr-scene-title' } });
+    const files = el('span', { className: 'codexr-scene-files', attrs: { 'data-testid': 'codexr-scene-files' } });
     const local = el('span', { className: 'codexr-address-value', attrs: { 'data-testid': 'codexr-scene-local' } });
     const publicUrl = el('span', { className: 'codexr-address-value', attrs: { 'data-testid': 'codexr-scene-public' } });
-    const publicLine = el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label muted', text: t('scene.shared') }), publicUrl]);
+    const publicLine = el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label', text: t('scene.shared') }), publicUrl]);
 
-    const mode = el('select', { className: 'settings-select codexr-scene-mode', attrs: { id: 'codexr-scene-mode', 'data-testid': 'codexr-scene-mode' } });
+    const mode = el('select', { className: 'codexr-select', attrs: { id: 'codexr-scene-mode', 'data-testid': 'codexr-scene-mode' } });
+    const analysisHelp = t('scene.analysisHelp');
     const modeField = el('div', { className: 'codexr-field' }, [
-        el('label', { className: 'codexr-field-label', text: t('scene.analysis'), attrs: { for: 'codexr-scene-mode' } }),
-        mode,
-        el('p', { className: 'muted small codexr-field-help', text: t('scene.analysisHelp') }),
+        el('div', { className: 'codexr-subhead' }, [
+            el('label', { className: 'ui-section-label', text: t('scene.analysis'), attrs: { for: 'codexr-scene-mode' } }),
+            el('span', { className: 'codexr-info', attrs: { tabindex: '0', role: 'img', title: analysisHelp, 'aria-label': analysisHelp } }, [icon(INFO_ICON)]),
+        ]),
+        el('div', { className: 'codexr-select-wrap' }, [mode, icon(CHEVRON_DOWN_ICON, 'codexr-select-chevron')]),
     ]);
 
-    const button = (text: string, testId: string, titleText: string): HTMLButtonElement =>
-        el('button', { className: 'secondary-button', text, attrs: { type: 'button', title: titleText, 'data-testid': testId } });
-    const enter = button(t('scene.enterXr'), 'codexr-scene-enter-xr', t('scene.enterXrTitle'));
-    const browser = button(t('codexr.openInBrowser'), 'codexr-scene-open-browser', t('scene.openInBrowserTitle'));
-    const headsetToggle = button(t('scene.onHeadset'), 'codexr-scene-on-headset', t('scene.onHeadsetTitle'));
+    const action = (path: string, text: string, testId: string, titleText: string): { readonly button: HTMLButtonElement; readonly label: HTMLElement } => {
+        const label = el('span', { className: 'codexr-action-label', text });
+        const button = el('button', { className: 'codexr-action', attrs: { type: 'button', title: titleText, 'data-testid': testId } }, [icon(path), label]);
+        return { button, label };
+    };
+    const enter = el('button', { className: 'ui-button codexr-scene-enter', attrs: { type: 'button', title: t('scene.enterXrTitle'), 'data-testid': 'codexr-scene-enter-xr' } }, [
+        icon(XR_ICON), el('span', { text: t('scene.enterXr') }),
+    ]);
+    const browser = action(OPEN_EXTERNAL_ICON, t('codexr.openInBrowser'), 'codexr-scene-open-browser', t('scene.openInBrowserTitle')).button;
+    const headsetToggle = action(HEADSET_ICON, t('scene.onHeadset'), 'codexr-scene-on-headset', t('scene.onHeadsetTitle')).button;
     headsetToggle.setAttribute('aria-expanded', 'false');
     headsetToggle.setAttribute('aria-controls', 'codexr-scene-headset');
-    const share = button(t('scene.share'), 'codexr-scene-share', t('scene.shareTitle'));
-    const stop = button(t('scene.stopSharing'), 'codexr-scene-stop-sharing', t('scene.stopSharingTitle'));
-    const reveal = button(t('scene.revealActive'), 'codexr-scene-reveal', t('scene.revealActiveTitle'));
-    const close = button(t('scene.close'), 'codexr-scene-close', t('scene.closeTitle'));
-    const note = el('p', { className: 'muted small codexr-field-help', attrs: { role: 'status', 'data-testid': 'codexr-scene-note' } });
+    const shareAction = action(SHARE_ICON, t('scene.share'), 'codexr-scene-share', t('scene.shareTitle'));
+    const share = shareAction.button;
+    const stop = action(STOP_SHARE_ICON, t('scene.stopSharing'), 'codexr-scene-stop-sharing', t('scene.stopSharingTitle')).button;
+    const reveal = action(REVEAL_ICON, t('scene.revealActive'), 'codexr-scene-reveal', t('scene.revealActiveTitle')).button;
+    // The scene's close is a header button of the section, like the Servers' Stop all.
+    const close = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('scene.closeTitle'), 'aria-label': t('scene.close'), 'data-testid': 'codexr-scene-close' } }, [closeIcon()]);
+    section.actions.append(close);
+    const noteText = el('span', { className: 'codexr-notice-text', attrs: { role: 'status' } });
+    const note = el('div', { className: 'codexr-notice', attrs: { 'data-testid': 'codexr-scene-note' } }, [icon(INFO_ICON), noteText]);
     const headset = el('div', { className: 'codexr-headset', attrs: { id: 'codexr-scene-headset', 'data-testid': 'codexr-scene-headset' } });
 
     const body = el('div', { className: 'env-body codexr-scene', attrs: { 'data-testid': 'codexr-scene' } }, [
-        el('div', { className: 'codexr-scene-head' }, [kind, title, files]),
-        el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label muted', text: t('scene.local') }), local]),
-        publicLine,
+        el('div', { className: 'codexr-scene-card' }, [
+            el('div', { className: 'codexr-scene-head' }, [kind, files]),
+            title,
+            el('div', { className: 'codexr-address' }, [el('span', { className: 'codexr-address-label', text: t('scene.local') }), local]),
+            publicLine,
+        ]),
         modeField,
-        el('div', { className: 'env-actions' }, [enter, browser, headsetToggle]),
-        el('div', { className: 'env-actions' }, [share, stop, reveal, close]),
+        enter,
+        el('div', { className: 'codexr-actions', attrs: { role: 'group', 'aria-label': t('codexr.section.scene') } }, [browser, headsetToggle, share, stop, reveal]),
         note,
         headset,
     ]);
@@ -83,7 +101,9 @@ export function createSceneSection(
     let headsetRequest = 0;
 
     function say(message: string): void {
-        note.textContent = message;
+        // #851: at most three lines in the narrow column; the whole sentence on hover.
+        noteText.textContent = message;
+        note.title = message;
         note.hidden = message === '';
     }
 
@@ -116,7 +136,7 @@ export function createSceneSection(
         const allowed = hooks.sharingAllowed();
         share.hidden = !controls.shareVisible;
         // The side bar is narrow: the header's longer label only while the tunnel starts.
-        share.textContent = shareView.status === 'starting' ? controls.shareLabel : t('scene.share');
+        shareAction.label.textContent = shareView.status === 'starting' ? controls.shareLabel : t('scene.share');
         share.disabled = controls.shareDisabled || !allowed;
         share.title = allowed ? t('scene.shareTitle') : t('scene.shareOff');
         stop.hidden = !controls.stopVisible;
@@ -153,16 +173,17 @@ export function createSceneSection(
             headset.replaceChildren(...(link
                 ? [
                     qrSvg(link, 'codexr-scene-headset-qr'),
-                    el('p', { className: 'muted small', text: t('scene.headsetHelp') }),
+                    el('p', { className: 'ui-field-hint', text: t('scene.headsetHelp') }),
                     el('p', { className: 'codexr-address-value', text: link, attrs: { title: link } }),
                 ]
-                : [el('p', { className: 'muted small', text: 'A standalone headset needs an address it can reach: share the scene, and the code to scan appears here.' })]));
+                : [el('p', { className: 'ui-field-hint', text: 'A standalone headset needs an address it can reach: share the scene, and the code to scan appears here.' })]));
         }, (reason: unknown) => hooks.onError(`Could not read the headset address: ${ipcErrorMessage(reason)}`));
     }
 
     function draw(): void {
         empty.hidden = scene !== null;
         body.hidden = scene === null;
+        close.hidden = scene === null;
         section.setBadge(scene === null ? '' : '1');
         if (!scene) {
             return;
