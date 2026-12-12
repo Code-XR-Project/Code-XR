@@ -7,11 +7,11 @@ import path from 'node:path';
 import {
     canUseWorktrees, commitAll, createWorktree, listWorktrees, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError,
     type CreatedWorktree,
-} from '../src/main/worktrees/worktreeManager.ts';
-import { worktreeGitEnvironment } from '../src/main/worktrees/worktreeGit.ts';
+} from '@codexr/core/worktrees/worktreeManager';
+import { worktreeGitEnvironment } from '@codexr/core/worktrees/worktreeGit';
 import {
     agentBranchName, isAgentBranch, isSafeSessionId, parseNameStatus, parsePorcelain, parseWorktreeList, repoHash, slugify,
-} from '../src/main/worktrees/worktreeModel.ts';
+} from '@codexr/core/worktrees/worktreeModel';
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-worktrees-')));
 const storageDir = path.join(base, 'storage');

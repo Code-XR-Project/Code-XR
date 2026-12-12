@@ -125,8 +125,8 @@ import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOpti
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
-import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '../worktrees/worktreeManager.ts';
-import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
+import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '@codexr/core/worktrees/worktreeManager';
+import { runWorktreeGit } from '@codexr/core/worktrees/worktreeGit';
 import { decisionIn, listDecisions as listRememberedDecisions, withDecision, withoutDecision } from './rememberedDecisions.ts';
 
 /**
