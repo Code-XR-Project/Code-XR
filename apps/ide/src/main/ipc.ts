@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, shellVersionList, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
+import path from 'node:path';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
 import { BENCH_FLAG, BENCH_RESULT_PREFIX } from './bench.ts';
@@ -20,7 +21,9 @@ import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
-import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
+import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
@@ -295,6 +298,20 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             win.webContents.focus();
         }
     });
+    // #591: a note on a scene node, placed inside the open folder, for the window's active chat.
+    ipcMain.on(SCENE_NOTE_CHANNEL, (event, value) => {
+        const win = windowOfScene(event.sender);
+        const input = toSceneNoteInput(value);
+        if (!win || win.isDestroyed() || !input || event.senderFrame !== event.sender.mainFrame) {
+            return;
+        }
+        const note = core.analysis.placeSceneNote(win, currentWorkspaceInfo(win.webContents)?.root, input);
+        if (note) {
+            win.webContents.send(IPC_EVENTS.analysisSceneNote, note);
+        }
+    });
+    routeRoomSceneNotes();
+    handle(IPC_CHANNELS.analysisSetSceneNoteMarkers, (event, paths) => core.analysis.setSceneNoteMarkers(ownerOf(event), currentWorkspaceInfo(event.sender)?.root, paths));
     handle(IPC_CHANNELS.analysisSetSceneBounds, (event, bounds) => setSceneBounds(ownerOf(event), sanitizeBounds(bounds)));
     handle(IPC_CHANNELS.analysisCloseScene, (event) => core.analysis.closeScene(ownerOf(event)));
     // #155: sharing acts on the calling window's scene only; no server id or URL comes from the page.
@@ -451,6 +468,36 @@ export function measureChangedFiles(core: CoreServices, contents: WebContents, w
             core.metrics.fileSaved(contents, workspace.root, path, workspace.displayPath(path, 'absolute'));
         }
     }
+}
+
+/**
+ * #591: a scene page on this machine outside a window's own view (the scene
+ * opened in a browser) adds its notes over the room, and the core keeps them
+ * (core sceneNotes.ts, as VS Code does). In the IDE they belong in a chat: each
+ * goes to the window whose folder holds the node, as if its own scene had sent it.
+ */
+function routeRoomSceneNotes(): void {
+    const pending = pendingSceneNotes();
+    // Each window marks the notes waiting in its own chats (sceneNotesStore.ts).
+    pending.markersFollowNotes = false;
+    pending.notes.onDidChange(() => {
+        // After the core has recorded where the node is (it does so right after adding).
+        setImmediate(() => {
+            if (pending.notes.size === 0) {
+                return;
+            }
+            for (const { note, absolutePath } of pending.takeWithPlaces()) {
+                for (const win of BrowserWindow.getAllWindows()) {
+                    const root = win.isDestroyed() ? undefined : currentWorkspaceInfo(win.webContents)?.root;
+                    const relative = root ? path.relative(path.resolve(root), absolutePath) : '..';
+                    if (root && !relative.startsWith('..') && !path.isAbsolute(relative)) {
+                        win.webContents.send(IPC_EVENTS.analysisSceneNote, { kind: note.kind, path: relative === '' ? '.' : relative.split(path.sep).join('/'), metrics: note.metrics, text: note.text });
+                        break;
+                    }
+                }
+            }
+        });
+    });
 }
 
 function ownerOf(event: IpcMainInvokeEvent): BrowserWindow {

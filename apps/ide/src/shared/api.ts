@@ -1,3 +1,4 @@
+import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import type { RevealInSceneRequestOptions, RiskLensInfo } from './riskLens.ts';
 import type { BriefingCommand, BriefingTheme, ProjectBriefingResult } from './briefing.ts';
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
@@ -387,6 +388,13 @@ export interface SceneLoadEvent {
 /** O10 (#512): how long the scene's page may take to load before it counts as failed. */
 export const SCENE_LOAD_TIMEOUT_MS = 45_000;
 
+/**
+ * #591: a note the scene's person added on a building (file) or district
+ * (folder), placed and checked by the main process: `path` is workspace-relative
+ * ('.' for the folder itself). It goes to the active chat's composer.
+ */
+export type SceneNoteEvent = SceneNoteInput;
+
 /** #16: the scene asked to open a file of the open folder in the editor. */
 export interface SceneOpenInEditorEvent {
     /** Workspace-relative, already checked by the main process. */
@@ -565,6 +573,10 @@ export interface CodeXRApi {
         highlightInScene(request: SceneHighlightRequest): Promise<SceneHighlightResult>;
         /** #541: takes the outlines of `highlightInScene` away (nothing happens without a scene). */
         clearSceneHighlight(): Promise<void>;
+        /** #591: the scene added a note on a building or district, for the active chat's composer. */
+        onDidAddSceneNote(listener: (event: SceneNoteEvent) => void): Unsubscribe;
+        /** #591: marks these files (workspace paths) of this window's scene as carrying a note not sent yet; [] clears. */
+        setSceneNoteMarkers(paths: readonly string[]): Promise<void>;
         /** #16: the scene asked to open a file ("Open in editor", a LivePanel row). */
         onDidRequestOpenInEditor(listener: (event: SceneOpenInEditorEvent) => void): Unsubscribe;
         /**
@@ -858,6 +870,7 @@ export const IPC_CHANNELS = {
     analysisAnalyzeInScene: 'codexr:analysis:analyze-in-scene',
     analysisHighlightInScene: 'codexr:analysis:highlight-in-scene',
     analysisClearSceneHighlight: 'codexr:analysis:clear-scene-highlight',
+    analysisSetSceneNoteMarkers: 'codexr:analysis:set-scene-note-markers',
     analysisEnterXr: 'codexr:analysis:enter-xr',
     analysisOpenSceneInBrowser: 'codexr:analysis:open-scene-in-browser',
     analysisHeadsetLink: 'codexr:analysis:headset-link',
@@ -913,6 +926,7 @@ export const IPC_EVENTS = {
     analysisRiskChanged: 'codexr:analysis:risk-changed',
     analysisSceneLoad: 'codexr:analysis:scene-load',
     analysisOpenInEditor: 'codexr:analysis:open-in-editor',
+    analysisSceneNote: 'codexr:analysis:scene-note',
     terminalData: 'codexr:terminal:data',
     terminalExit: 'codexr:terminal:exit',
     settingsChanged: 'codexr:settings:changed',
