@@ -7,7 +7,7 @@
 //
 // Names for --only: trust, home, chat, editor, classic, palette, panel, menu (explorer context
 // menu), toast (an error toast), guide (Getting Started tab), tour (welcome card and a step),
-// nosearch (Search with no results), views.
+// nosearch (Search with no results), scenenote (the scene header's XR note opened), views.
 //
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
@@ -173,6 +173,13 @@ async function run(theme) {
             await openFile(ide, 'backend/services/loans.py', { backToChats: false });
             await sleep(1200);
             await shot(ide, theme, '05-editor-explorer');
+        }
+        // #851: the scene header with its XR note opened from the info button.
+        if (wanted('scenenote')) {
+            await ide.exec(() => { document.querySelector('[data-testid="scene-xr-info"]')?.click(); return true; });
+            await sleep(500);
+            await shot(ide, theme, '05b-scene-xr-note');
+            await ide.exec(() => { document.querySelector('[data-testid="scene-xr-info"]')?.click(); return true; });
         }
         if (wanted('classic')) {
             await ide.exec(() => {
