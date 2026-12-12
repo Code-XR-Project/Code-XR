@@ -233,6 +233,43 @@ test('a failing or empty future does not stop the others; failed tests keep a fu
     assert.equal(git(root, 'log', '--oneline').split('\n').length, 1, 'nothing merged');
 });
 
+test('a refused adopt (local edits or a conflict on the base branch) changes nothing, and the session can still adopt later', async () => {
+    const root = makeRepo();
+    const storage = tempDir('codexr-futures-storage-');
+    const calls = [];
+    const controller = await FuturesController.start({ projectRoot: root, task: 'Add a discount', host: 'vscode' }, ports(calls, {}, storage));
+    await controller.run();
+    const worktreesBefore = (await listWorktrees(root)).length;
+    assert.equal(worktreesBefore, 3);
+    const intact = async () => {
+        assert.equal(controller.current.status, 'ready');
+        assert.ok(controller.current.futures.every((f) => f.status === 'ready'));
+        assert.equal((await listWorktrees(root)).length, worktreesBefore, 'no worktree removed');
+        assert.equal(git(root, 'branch', '--list', 'codexr/agent/*').split('\n').length, 3, 'no branch deleted');
+    };
+
+    // Overlapping uncommitted edits in the project.
+    fs.writeFileSync(path.join(root, 'src', 'price.js'), 'function price(a) {\n  return a * 2;\n}\n');
+    git(root, 'add', '-A');
+    await assert.rejects(controller.adopt('A'), /staged changes/);
+    await intact();
+    assert.equal(fs.readFileSync(path.join(root, 'src', 'price.js'), 'utf8'), 'function price(a) {\n  return a * 2;\n}\n', 'the person\'s edit is kept');
+
+    // The same edit committed on main while the futures ran: a predicted conflict.
+    git(root, 'commit', '-q', '-m', 'meanwhile');
+    const head = git(root, 'rev-parse', 'HEAD');
+    await assert.rejects(controller.adopt('A'), /would conflict\. Nothing was changed/);
+    await intact();
+    assert.equal(git(root, 'rev-parse', 'HEAD'), head, 'nothing merged');
+    assert.equal(git(root, 'status', '--porcelain'), '', 'no half-done merge left behind');
+
+    // The person undoes it; adopting now works.
+    git(root, 'reset', '-q', '--hard', 'HEAD~1');
+    await controller.adopt('A');
+    assert.equal(controller.current.status, 'adopted');
+    assert.deepEqual(await listWorktrees(root), []);
+});
+
 test('cancel stops running agents; a stored running session reopens with its active futures failed', async () => {
     const root = makeRepo();
     const storage = tempDir('codexr-futures-storage-');
