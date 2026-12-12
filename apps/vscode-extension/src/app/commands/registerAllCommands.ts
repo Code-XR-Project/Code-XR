@@ -16,6 +16,7 @@ import { getConnectorsCommandRegistrations } from '../../features/ai-agents/comm
 import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
+import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -72,6 +73,8 @@ export function registerAllCommands(
         ...getMcpCatalogCommandRegistrations(),
         // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
         ...getSceneNotesCommandRegistrations(context),
+        // #946: the per-file metric delta of the branch against a base.
+        ...getCompareBranchCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);
