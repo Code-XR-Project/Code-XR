@@ -188,6 +188,10 @@ test('a session runs three futures in parallel worktrees, measures them, compare
     assert.equal(controller.current.status, 'adopted');
     assert.equal(controller.current.adoptedFutureId, 'B');
     assert.deepEqual(controller.current.futures.map((f) => f.status), ['discarded', 'adopted', 'discarded']);
+    const after = compareFutures(controller.current);
+    assert.deepEqual(after.criteria.find((entry) => entry.criterion === 'complexity').winners, ['A'], '#1063: the comparison that led to the choice stays readable');
+    assert.equal(after.tradeoffs.length, 3);
+    assert.ok(after.suggestion);
     assert.ok(fs.existsSync(path.join(root, 'src', 'discount.js')), 'future B merged into main');
     assert.match(git(root, 'log', '-1', '--format=%s'), /^Adopt alternative future B \(Clean structure\)/);
     assert.deepEqual(await listWorktrees(root), [], 'every worktree removed');
