@@ -3,8 +3,8 @@
 /**
  * Scene helpers the analysis runtimes used to copy and now share from
  * templates/components/common/codexrCommonRuntime.js (#844): sceneText,
- * setNodeVisible, trackResource/disposeTracked, isEditableTarget and
- * prefersReducedMotion, plus the createEntity/truncateText the runtimes now
+ * setNodeVisible, trackResource/disposeTracked, isEditableTarget,
+ * prefersReducedMotion and watchViewerTakeover, plus the createEntity/truncateText the runtimes now
  * delegate to. The last test pins that the copies stay deleted.
  */
 const test = require('node:test');
@@ -110,6 +110,80 @@ test('prefersReducedMotion reads the media query and survives a missing or throw
     assert.equal(load({ matchMedia() { throw new Error('no'); } }).prefersReducedMotion(), false);
 });
 
+/** A minimal event target: addEventListener / removeEventListener / dispatch(type, event). */
+function eventTarget() {
+    const listeners = {};
+    return {
+        listeners,
+        addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+        removeEventListener(type, fn) { listeners[type] = (listeners[type] || []).filter((other) => other !== fn); },
+        dispatch(type, event = {}) { (listeners[type] || []).slice().forEach((fn) => fn(event)); },
+        count() { return Object.values(listeners).reduce((sum, list) => sum + list.length, 0); },
+    };
+}
+
+test('watchViewerTakeover: the one "viewer took the camera" detector (flight, briefing tour, Director)', () => {
+    const doc = eventTarget();
+    const win = eventTarget();
+    doc.createElement = element;
+    const sandbox = { console, document: doc };
+    Object.assign(sandbox, { addEventListener: win.addEventListener, removeEventListener: win.removeEventListener });
+    sandbox.window = sandbox;
+    const common = installCommonRuntime(sandbox);
+    const scene = eventTarget();
+    let active = true;
+    let acceptKeys = true;
+    const taken = [];
+    const watcher = common.watchViewerTakeover(scene, {
+        active: () => active,
+        acceptKey: () => acceptKeys,
+        onTakeover: (reason) => taken.push(reason),
+    });
+    const key = (k, extra = {}) => doc.dispatch('keydown', { key: k, target: { tagName: 'CANVAS' }, ...extra });
+    for (const k of ['w', 'A', 's', 'd', 'q', 'E', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']) { key(k); }
+    assert.equal(taken.length, 12, 'every movement key hands the camera back');
+    taken.length = 0;
+    key('x');
+    key('w', { ctrlKey: true });
+    key('w', { metaKey: true });
+    key('w', { altKey: true });
+    key('w', { target: { tagName: 'INPUT' } });
+    key('w', { target: { tagName: 'DIV', isContentEditable: true } });
+    acceptKeys = false;
+    key('w');
+    acceptKeys = true;
+    assert.deepEqual(taken, [], 'not other keys, shortcuts, typing, or a key the caller turns down');
+    scene.dispatch('wheel');
+    scene.dispatch('touchmove');
+    assert.deepEqual(taken.splice(0), ['manual', 'manual'], 'the wheel and a touch move');
+    scene.dispatch('pointerdown', { clientX: 100, clientY: 100 });
+    win.dispatch('pointermove', { clientX: 102, clientY: 102 });
+    assert.deepEqual(taken, [], 'a click that moves 4 px or less is still a click');
+    win.dispatch('pointermove', { clientX: 103, clientY: 102 });
+    assert.deepEqual(taken.splice(0), ['manual'], 'a drag of more than 4 px');
+    win.dispatch('pointermove', { clientX: 140, clientY: 140 });
+    assert.deepEqual(taken, [], 'once per drag');
+    scene.dispatch('pointerdown', { clientX: 0, clientY: 0 });
+    win.dispatch('pointerup');
+    win.dispatch('pointermove', { clientX: 50, clientY: 0 });
+    assert.deepEqual(taken, [], 'moving after the release is no drag');
+    scene.dispatch('enter-vr');
+    assert.deepEqual(taken.splice(0), ['immersive'], 'entering a headset session');
+    active = false;
+    key('w');
+    scene.dispatch('wheel');
+    scene.dispatch('enter-vr');
+    assert.deepEqual(taken, [], 'nothing while the caller is not driving the camera');
+    active = true;
+    scene.dispatch('pointerdown', { clientX: 0, clientY: 0 });
+    watcher.resetDrag();
+    win.dispatch('pointermove', { clientX: 50, clientY: 0 });
+    assert.deepEqual(taken, [], 'resetDrag forgets a drag in progress');
+    watcher.unbind();
+    assert.equal(doc.count() + win.count() + scene.count(), 0, 'unbind removes every listener');
+    assert.equal(common.watchViewerTakeover(null, { active: () => true }), null, 'no scene, no watcher');
+});
+
 test('the analysis runtimes no longer carry their own copies of the shared helpers', () => {
     const runtimes = [
         ['agent-flow', 'agentFlowRuntime.js'],
@@ -127,6 +201,8 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
         ['createEntity', /Object\.keys\(attr(ibute)?s \|\| \{\}\)\.forEach\(function \(key\) \{ el(ement)?\.setAttribute/],
         ['isEditableTarget', /tag === 'input' \|\| tag === 'textarea'/],
         ['prefersReducedMotion', /try \{ return root\.matchMedia/],
+        // The "viewer took the camera" detection: the movement keys and the drag threshold.
+        ['watchViewerTakeover', /arrowup: 1, arrowdown: 1|> 4\) \{ stopTour|_DRAG_PX/],
     ];
     for (const [folder, output] of runtimes) {
         const source = readAssembledRuntime(folder, output);

@@ -355,11 +355,17 @@
   function handleTranscript(alternatives, options) {
     var list = Array.isArray(alternatives) ? alternatives : [alternatives];
     var command = pickCommand(list);
-    if (!command) { return null; }
+    var typed = options?.typed === true;
+    if (!command) {
+      // Typed text with no words in it ("???"): the box answers it like any
+      // other sentence with no command, instead of swallowing it. A silent
+      // spoken transcript stays silent.
+      var heard = String(list[0] || '').trim();
+      return typed && heard ? showUnknown('declined', { heard: heard, lang: voice.lang, intent: 'unknown' }, true) : null;
+    }
     // A new command answers a still-open AI card for an earlier sentence: "not now".
     // Left up, it sat over the scene and its "Use the AI" later sent the stale sentence.
     if (voice.hud?.consentKind?.() === 'ai') { voice.hud.hideConsent(); }
-    var typed = options?.typed === true;
     var executor = currentExecutor();
     var plan = interpreter.interpretLocal(command, list, { lang: voice.lang, files: viewFiles(executor) });
     if (plan.source === 'none') { return interpretWithAi(command, typed); }
