@@ -9,6 +9,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 
@@ -47,4 +48,22 @@ function requireAssembledRuntime(componentFolder, outputName) {
     return moduleShim.exports;
 }
 
-module.exports = { readAssembledRuntime, requireAssembledRuntime };
+const commonRuntimePath = path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js');
+
+/**
+ * Evaluates the shared common runtime inside a vm sandbox, the way every
+ * A-Frame scene loads it before the analysis runtimes that call into it
+ * (entity creation, scene text, visibility, resource tracking: #844). Call it
+ * after `sandbox.window` is set and before running the consumer. A
+ * CodeXRCommonRuntime stub already on the sandbox keeps its own methods on top
+ * of the real ones.
+ */
+function installCommonRuntime(sandbox) {
+    const stub = sandbox.CodeXRCommonRuntime;
+    delete sandbox.CodeXRCommonRuntime;
+    vm.runInNewContext(fs.readFileSync(commonRuntimePath, 'utf8'), sandbox, { filename: 'codexrCommonRuntime.js' });
+    if (stub) { sandbox.CodeXRCommonRuntime = Object.assign({}, sandbox.CodeXRCommonRuntime, stub); }
+    return sandbox.CodeXRCommonRuntime;
+}
+
+module.exports = { readAssembledRuntime, requireAssembledRuntime, installCommonRuntime };

@@ -206,7 +206,7 @@
       const run = function (time) {
         if (done) { return; }
         done = true;
-        if (timer !== null) { clearTimeout(timer); }
+        if (timer !== null) { win.clearTimeout(timer); }
         callback(time);
       };
       const session = getScene()?.xrSession;
@@ -217,8 +217,10 @@
       if (typeof windowFrame === 'function') {
         windowFrame.call(win, run);
       }
-      timer = setTimeout(run, 50);
-      return function () { done = true; if (timer !== null) { clearTimeout(timer); } };
+      // The window's own timers, like the window frame above: a runtime made
+      // for another window (a test's fake one) never leaves a stray timer here.
+      timer = win.setTimeout(run, 50);
+      return function () { done = true; if (timer !== null) { win.clearTimeout(timer); } };
     }
 
     function enableFollow() {

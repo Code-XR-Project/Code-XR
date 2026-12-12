@@ -1,4 +1,6 @@
-import { appearanceState, chatFontSizeValue, chatPreferences, DEFAULT_CHAT_PREFERENCES, isDefaultAppearance, parseAppearanceCache, type AppearanceState, type ChatPreferences } from '../../shared/workbenchPreferences.ts';
+import {
+    appearanceState, chatFontSizeValue, chatPreferences, DEFAULT_CHAT_PREFERENCES, isDefaultAppearance, parseAppearanceCache, parseChatFontCache, type AppearanceState, type ChatPreferences,
+} from '../../shared/workbenchPreferences.ts';
 
 /**
  * #712 / #713: applies the appearance and chat settings to the page. The
@@ -16,6 +18,8 @@ import { appearanceState, chatFontSizeValue, chatPreferences, DEFAULT_CHAT_PREFE
 
 const APPEARANCE_CACHE_KEY = 'codexr.appearance';
 const CHAT_FONT_VARIABLE = '--chat-font-size';
+/** #857: the chat's font size, cached like the appearance so a restart does not paint it at 13 px first. */
+const CHAT_FONT_CACHE_KEY = 'codexr.chatFontSize';
 
 function storage(): Storage | null {
     try {
@@ -56,6 +60,10 @@ export function applyCachedAppearance(): void {
     if (cached) {
         applyAppearance(cached);
     }
+    const chatFont = parseChatFontCache(storage()?.getItem(CHAT_FONT_CACHE_KEY) ?? null);
+    if (chatFont !== null) {
+        setVariable(document.documentElement, CHAT_FONT_VARIABLE, chatFontSizeValue(chatFont));
+    }
 }
 
 let chat: ChatPreferences = DEFAULT_CHAT_PREFERENCES;
@@ -87,7 +95,17 @@ export function applyPreferences(effective: Readonly<Record<string, unknown>>): 
         // Without storage the next start paints the default first; nothing else depends on it.
     }
     const next = chatPreferences(read);
-    setVariable(document.documentElement, CHAT_FONT_VARIABLE, next.fontSize === DEFAULT_CHAT_PREFERENCES.fontSize ? null : chatFontSizeValue(next.fontSize));
+    const defaultFont = next.fontSize === DEFAULT_CHAT_PREFERENCES.fontSize;
+    setVariable(document.documentElement, CHAT_FONT_VARIABLE, defaultFont ? null : chatFontSizeValue(next.fontSize));
+    try {
+        if (defaultFont) {
+            storage()?.removeItem(CHAT_FONT_CACHE_KEY);
+        } else {
+            storage()?.setItem(CHAT_FONT_CACHE_KEY, String(next.fontSize));
+        }
+    } catch {
+        // As for the appearance: only the first paint of the next start depends on it.
+    }
     const changed = JSON.stringify(next) !== JSON.stringify(chat);
     chat = next;
     if (changed) {

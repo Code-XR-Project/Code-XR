@@ -109,10 +109,13 @@ export function createCatalogView(options: CatalogViewOptions): CatalogView {
         back.addEventListener('click', () => {
             selected = null;
             render();
+            // Back where the person was: on the card they opened.
+            element.querySelector<HTMLButtonElement>(`[data-catalog-id="${CSS.escape(entry.id)}"]`)?.focus();
         });
         const docs = button(t('mcp.action.docs'), { small: true, icon: ICON.external, action: 'open-docs', title: entry.docsUrl });
         docs.addEventListener('click', () => options.openExternal(entry.docsUrl));
         const runtimeKey = `mcp.catalog.runtime.${entry.runtime}` as MessageKey;
+        const addedAs = options.servers().find((server) => server.catalogId === entry.id);
         const fields = entry.inputs.map((item) => {
             const fieldId = `mcp-catalog-${entry.id}-${item.key}`;
             const control = input(fieldId, { type: item.secret ? 'password' : 'text', placeholder: item.example ?? '', mono: true, testId: `mcp-input-${item.key}` });
@@ -174,22 +177,24 @@ export function createCatalogView(options: CatalogViewOptions): CatalogView {
                         el('span', { className: 'mcp-muted', text: t('mcp.catalog.by', { publisher: entry.publisher }) }),
                         badge(entry.official ? t('mcp.catalog.official') : t('mcp.catalog.community'), entry.official ? 'accent' : undefined),
                         badge(entry.transport === 'stdio' ? t('mcp.transport.stdio') : t('mcp.transport.http')),
+                        ...(addedAs ? [badge(t('mcp.catalog.added'), 'ok')] : []),
                     ]),
                 ]),
                 docs,
             ]),
             el('p', { className: 'mcp-detail-text', text: local(entry.description) }),
+            ...(addedAs ? [el('p', { className: 'mcp-note', attrs: { 'data-testid': 'mcp-catalog-added-note' }, text: t('mcp.catalog.alreadyAdded', { name: addedAs.name }) })] : []),
             ...(entry.note ? [el('p', { className: 'mcp-note', text: local(entry.note) })] : []),
             el('div', { className: 'mcp-detail-grid' }, [
                 el('section', { className: 'mcp-detail-block' }, [
-                    el('h5', { className: 'ui-section-label', text: t('mcp.catalog.needs') }),
+                    el('h5', { className: 'mcp-detail-label', text: t('mcp.catalog.needs') }),
                     el('ul', { className: 'mcp-needs-list' }, [
                         el('li', { text: t(runtimeKey) }),
                         ...(entry.inputs.length === 0 ? [el('li', { text: t('mcp.catalog.needsNothing') })] : []),
                     ]),
                 ]),
                 el('section', { className: 'mcp-detail-block' }, [
-                    el('h5', { className: 'ui-section-label', text: t('mcp.catalog.runs') }),
+                    el('h5', { className: 'mcp-detail-label', text: t('mcp.catalog.runs') }),
                     el('code', { className: 'mcp-code', text: runs }),
                 ]),
             ]),
