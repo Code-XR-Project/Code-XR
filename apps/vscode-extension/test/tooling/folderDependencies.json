@@ -106,6 +106,7 @@
     ],
     "core/drilldown": [],
     "core/experiment": [
+      "core/agent-flow",
       "platform"
     ],
     "core/export": [

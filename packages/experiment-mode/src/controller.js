@@ -57,8 +57,17 @@ export function createExperimentController(options) {
     let session = null;
     /** @type {SessionState[]} */
     let stored = [];
-    /** Serialises saves so an older state never overwrites a newer one. */
+    /**
+     * One writer at a time, and only the newest state: states only move forward,
+     * so when several actions arrive during a write (a burst of opened files),
+     * the next write takes the last of them and the ones in between are skipped.
+     * Keyed by session, so a withdrawal is never skipped for the next participant's start.
+     * @type {Map<string, SessionState>}
+     */
+    const pending = new Map();
+    /** @type {Promise<void>} */
     let saving = Promise.resolve();
+    let writing = false;
 
     /** @returns {ExperimentStatus} */
     const status = () => ({
@@ -102,14 +111,27 @@ export function createExperimentController(options) {
 
     /** @param {SessionState} state */
     const persist = (state) => {
-        const snapshot = state;
-        saving = saving.then(async () => {
-            if (snapshot.phase === 'withdrawn') {
-                await options.storage.remove(snapshot.id);
-            } else if (shouldPersist(snapshot)) {
-                await options.storage.save(snapshot);
-            }
-        }).catch((error) => options.onError?.(error));
+        pending.delete(state.id);
+        pending.set(state.id, state);
+        if (!writing) {
+            writing = true;
+            saving = (async () => {
+                while (pending.size > 0) {
+                    const [id, snapshot] = /** @type {[string, SessionState]} */ (pending.entries().next().value);
+                    pending.delete(id);
+                    try {
+                        if (snapshot.phase === 'withdrawn') {
+                            await options.storage.remove(snapshot.id);
+                        } else if (shouldPersist(snapshot)) {
+                            await options.storage.save(snapshot);
+                        }
+                    } catch (error) {
+                        options.onError?.(error);
+                    }
+                }
+                writing = false;
+            })();
+        }
         return saving;
     };
 

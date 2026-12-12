@@ -236,6 +236,18 @@ export function hasGroundTruth(answer) {
  * @returns {SessionState}
  */
 function endTask(state, now, status, answer = {}) {
+    return currentTask(state) ? advanceAfterTask(closeTask(state, now, status, answer), now) : state;
+}
+
+/**
+ * Closes the task on screen (timings, answer, score) without moving on.
+ * @param {SessionState} state
+ * @param {number} now
+ * @param {'answered' | 'skipped' | 'timeout' | 'aborted'} status
+ * @param {{ value?: string; confidence?: number | null }} [answer]
+ * @returns {SessionState}
+ */
+function closeTask(state, now, status, answer = {}) {
     const record = currentTask(state);
     if (!record) {
         return state;
@@ -243,7 +255,10 @@ function endTask(state, now, status, answer = {}) {
     const definition = state.protocol.tasks.find((t) => t.id === record.taskId);
     const truth = definition ? hasGroundTruth(definition.answer) : false;
     // A skipped or timed-out task with ground truth counts as wrong (score 0); without it, unscored.
-    const scored = status === 'answered' && definition ? scoreAnswer(definition.answer, answer.value ?? '') : { correct: truth ? false : null, score: truth ? 0 : null };
+    // A task cut short because the researcher ended the session is unscored: nobody gave up on it.
+    const scored = status === 'answered' && definition ? scoreAnswer(definition.answer, answer.value ?? '')
+        : status === 'aborted' ? { correct: null, score: null }
+            : { correct: truth ? false : null, score: truth ? 0 : null };
     const t = now - state.clockStart;
     const ongoingPause = state.paused ? now - state.paused.since : 0;
     const pausedMs = record.pausedMs + ongoingPause;
@@ -262,8 +277,24 @@ function endTask(state, now, status, answer = {}) {
         counters: { ...r.counters, sceneVisibleMs: r.counters.sceneVisibleMs + visible },
     }));
     next = log(next, now, `task.${status}`, status === 'answered' ? { correct: scored.correct } : {});
-    next = { ...next, paused: null, pausedTotalMs: next.pausedTotalMs + ongoingPause };
-    return advanceAfterTask(next, now);
+    return { ...next, paused: null, pausedTotalMs: next.pausedTotalMs + ongoingPause };
+}
+
+/**
+ * Ends the session early: the task on screen is kept as "aborted" with its
+ * timings, an open pause is closed, and a block in progress gets its end time.
+ * @param {SessionState} state
+ * @param {number} now
+ * @returns {SessionState}
+ */
+function abortSession(state, now) {
+    let next = state.phase === 'task' && currentTask(state) ? closeTask(state, now, 'aborted') : state;
+    if (next.paused) {
+        next = { ...next, paused: null, pausedTotalMs: next.pausedTotalMs + (now - next.paused.since) };
+    }
+    const t = now - next.clockStart;
+    next = { ...next, blocks: next.blocks.map((b) => (b.startedAt !== null && b.endedAt === null ? { ...b, endedAt: t } : b)) };
+    return finish({ ...next, aborted: true }, now);
 }
 
 /** @param {SessionState} state @returns {readonly QuestionnaireId[]} */
@@ -503,7 +534,7 @@ export function reduceSession(state, action, now) {
         case 'withdraw':
             return { ...state, phase: 'withdrawn' };
         case 'abort':
-            return isRecording(state) ? finish({ ...state, aborted: true }, now) : { ...state, phase: 'declined' };
+            return isRecording(state) ? abortSession(state, now) : { ...state, phase: 'declined' };
         default:
             return reduceFlow(state, action, now);
     }

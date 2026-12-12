@@ -46,11 +46,15 @@ export const EXPERIMENT_CSS = `
 textarea.xm-input { min-height: 96px; resize: vertical; }
 .xm-check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
 .xm-choice { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
-.xm-scale { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+.xm-scale { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.xm-scale > :nth-child(2) { flex: 1 1 160px; min-width: 0; }
+.xm-scale input[type=range] { width: 100%; }
 .xm-likert { display: flex; gap: 4px; flex-wrap: wrap; }
 .xm-likert label { display: inline-flex; flex-direction: column; align-items: center; min-width: 36px; }
 .xm-item { padding: 10px 0; border-top: 1px solid var(--xm-border, #8884); }
 .xm-item:first-child { border-top: none; }
+.xm-scale input[type=range][data-untouched] { opacity: .45; }
+.xm-item[data-missing] { border-left: 3px solid var(--xm-danger, #d33); padding-left: 10px; }
 .xm-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .xm-table { width: 100%; border-collapse: collapse; }
 .xm-table td, .xm-table th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--xm-border, #8884); }
@@ -249,6 +253,14 @@ export function mountExperimentView(root, host) {
         const refresh = () => { submit.disabled = m.paused || answer.value().trim() === ''; };
         answer.onInput(refresh);
         refresh();
+        // Enter in a one-line answer submits it, as in any form; lists and open answers keep Enter for new lines.
+        const field = answer.node.querySelector('input.xm-input');
+        field?.addEventListener('keydown', (event) => {
+            if (/** @type {KeyboardEvent} */ (event).key === 'Enter' && !submit.disabled) {
+                event.preventDefault();
+                submit.click();
+            }
+        });
         const timerNode = task.remainingMs === null ? null : h(doc, 'span', { className: 'xm-timer', attrs: { 'data-testid': 'experiment-timer' } });
         if (timerNode && task.remainingMs !== null) {
             const deadline = Date.now() + task.remainingMs;
@@ -302,9 +314,12 @@ export function mountExperimentView(root, host) {
             return h(doc, 'fieldset', { className: 'xm-item' }, [h(doc, 'legend', { text: item.text }), scale]);
         }
         if (item.kind === 'slider') {
-            const range = /** @type {HTMLInputElement} */ (h(doc, 'input', { attrs: { type: 'range', min: String(item.min), max: String(item.max), step: String(item.step), value: '50', 'aria-label': item.label ?? item.text, 'data-testid': name } }));
+            const range = /** @type {HTMLInputElement} */ (h(doc, 'input', { attrs: { type: 'range', min: String(item.min), max: String(item.max), step: String(item.step), value: '50', 'data-untouched': '', 'aria-label': item.label ?? item.text, 'data-testid': name } }));
             const shown = h(doc, 'output', { text: '—' });
-            range.addEventListener('input', () => { responses[item.id] = Number(range.value); shown.textContent = range.value; });
+            const record = () => { responses[item.id] = Number(range.value); shown.textContent = range.value; range.removeAttribute('data-untouched'); };
+            range.addEventListener('input', record);
+            // A click on the thumb where it already is (the middle) is an answer too; untouched, the item stays unanswered.
+            range.addEventListener('pointerup', record);
             return h(doc, 'div', { className: 'xm-item' }, [
                 h(doc, 'div', {}, [h(doc, 'strong', { text: item.label ?? '' }), h(doc, 'span', { text: ` · ${item.text}` })]),
                 h(doc, 'div', { className: 'xm-scale' }, [h(doc, 'span', { className: 'xm-muted', text: item.anchors?.[0] ?? '' }), range, h(doc, 'span', { className: 'xm-muted', text: item.anchors?.[1] ?? '' })]),
@@ -321,11 +336,21 @@ export function mountExperimentView(root, host) {
         const q = /** @type {NonNullable<ParticipantViewModel['questionnaire']>} */ (m.questionnaire);
         /** @type {Record<string, unknown>} */
         const responses = {};
+        /** @type {Map<string, HTMLElement>} */
+        const itemNodes = new Map();
         const error = h(doc, 'p', { className: 'xm-error', attrs: { role: 'alert' } });
         const submit = button(tx(m.language, 'submitQuestionnaire'), () => {
-            const missing = q.items.some((item) => !item.optional && responses[item.id] === undefined);
-            if (missing) {
+            const missing = q.items.filter((item) => !item.optional && responses[item.id] === undefined);
+            for (const item of q.items) {
+                const node = itemNodes.get(item.id);
+                if (node) {
+                    node.toggleAttribute('data-missing', missing.includes(item));
+                    if (missing.includes(item)) { node.setAttribute('aria-invalid', 'true'); } else { node.removeAttribute('aria-invalid'); }
+                }
+            }
+            if (missing.length > 0) {
                 error.textContent = tx(m.language, 'answerAll');
+                /** @type {HTMLElement | undefined} */ (itemNodes.get(/** @type {typeof missing[number]} */ (missing[0]).id)?.querySelector('input, textarea'))?.focus();
                 return;
             }
             host.post({ type: 'action', action: { type: 'questionnaire', id: q.id, responses: { ...responses } } });
@@ -334,7 +359,7 @@ export function mountExperimentView(root, host) {
             m.block && m.phase === 'questionnaire' ? h(doc, 'p', { className: 'xm-muted', text: `${tx(m.language, 'blockOf', { n: m.block.n, total: m.block.total })} · ${m.block.title}` }) : null,
             h(doc, 'h1', { className: 'xm-title', text: q.title }),
             h(doc, 'p', { className: 'xm-muted', text: q.intro }),
-            ...q.items.map((item) => questionnaireItem(item, responses)),
+            ...q.items.map((item) => { const node = questionnaireItem(item, responses); itemNodes.set(item.id, node); return node; }),
             error,
             h(doc, 'div', { className: 'xm-actions' }, [submit]),
         ]);
@@ -424,8 +449,15 @@ export function mountExperimentView(root, host) {
             renderedKey = model.key;
             stopTimer();
             root.replaceChildren(...(model.mode === 'setup' ? [setupScreen(model)] : [recordingBar(model), sessionScreen(model)]));
-            const first = /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="experiment-answer"], [data-testid="experiment-continue"], [data-testid="experiment-consent-0"]'));
-            first?.focus();
+            // Keyboard and screen-reader users land on the new screen's first control, else on its heading.
+            const first = /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="experiment-answer"], [data-testid="experiment-answer-0"], [data-testid="experiment-continue"], [data-testid="experiment-consent-0"], .xm-item input, [data-testid="experiment-close"]'));
+            if (first) {
+                first.focus();
+            } else if (model.mode !== 'setup') {
+                const heading = /** @type {HTMLElement | null} */ (root.querySelector('.xm-title, .xm-prompt'));
+                heading?.setAttribute('tabindex', '-1');
+                heading?.focus();
+            }
         },
         dispose() {
             stopTimer();
