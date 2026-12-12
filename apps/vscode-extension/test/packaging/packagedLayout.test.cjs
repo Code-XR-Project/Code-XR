@@ -32,7 +32,8 @@ const { collectSurface } = require('../baseline/featureSurface.cjs');
  */
 
 const packageJson = JSON.parse(readSource('package.json'));
-const webpackConfig = require(path.join(projectRoot, 'webpack.config.js'));
+// #951: two configs, the extension (Node) and the dictation webview's script (web).
+const [webpackConfig, webviewConfig] = require(path.join(projectRoot, 'webpack.config.js'));
 
 // ---------------------------------------------------------------- the layout
 
@@ -98,6 +99,10 @@ async function packagedLayout() {
     // One bundle per webpack entry (`[name].js`): the extension and the Code-XR MCP server (#632).
     for (const [name, entry] of Object.entries(webpackConfig.entry)) {
         layout.set(`dist/${webpackConfig.output.filename.replace('[name]', name)}`, path.join(projectRoot, entry));
+    }
+    // #951: the dictation webview's script, under dist/webview/.
+    for (const [name, entry] of Object.entries(webviewConfig.entry)) {
+        layout.set(`dist/webview/${webviewConfig.output.filename.replace('[name]', name)}`, path.join(projectRoot, entry));
     }
 
     for (const pattern of copyPatterns()) {
