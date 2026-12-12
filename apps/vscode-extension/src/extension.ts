@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
+import { registerCommitAutomations } from './features/automations/commitAutomations';
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { registerScenePreferences } from './features/visualization-settings/scenePreferencesSync';
@@ -74,6 +75,8 @@ export async function activate(context: vscode.ExtensionContext) {
         registerRiskLens(context);
         // #714: codeXR.voice.* (shared with the Code-XR IDE), written into every scene the core generates.
         registerScenePreferences(context);
+        // #950: metric-threshold automations after commits (a notification with the prompt; no agent chat here yet, #216).
+        registerCommitAutomations(context);
 
         const startupCoordinator = new StartupCoordinator(
             CodeXRLogger.getLogger('STARTUP_DEFERRED'),

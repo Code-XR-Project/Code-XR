@@ -26,6 +26,7 @@
       "features/active-servers",
       "features/ai-agents",
       "features/analysis",
+      "features/automations",
       "features/metrics-in-editor",
       "features/python-env",
       "features/visualization-settings",
@@ -75,6 +76,10 @@
       "core/server",
       "platform",
       "shared"
+    ],
+    "core/automations": [
+      "core/dependencies",
+      "core/metrics"
     ],
     "core/briefing": [
       "core/dependencies",
@@ -174,6 +179,11 @@
       "core/charts",
       "core/export",
       "core/server",
+      "platform"
+    ],
+    "features/automations": [
+      "core/analysis",
+      "core/automations",
       "platform"
     ],
     "features/collaboration": [
