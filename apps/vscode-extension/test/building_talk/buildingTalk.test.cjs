@@ -428,7 +428,8 @@ test('function names: measured on demand beside Git when the host has no snapsho
         ] }];
     };
     const dossier = await dossiers.readFileDossier(analysis, 'core/parser.ts', { now: NOW, measureFunctions: measure });
-    assert.deepEqual(calls, [[path.join(repo, 'core', 'parser.ts'), repo]]);
+    // data.json spells the analysed folder with forward slashes on every platform.
+    assert.deepEqual(calls.map((call) => call.map((value) => path.resolve(value))), [[path.join(repo, 'core', 'parser.ts'), path.resolve(repo)]]);
     assert.match(dossiers.dossierText(dossier), /\[functions\] Most complex functions: parseExpression \(CCN 21, 70 lines, lines 10-80\); peek/);
     const answer = local.answerLocally(dossier, 'why are you so complex?', 'en');
     assert.match(answer.text, /parseExpression/);
