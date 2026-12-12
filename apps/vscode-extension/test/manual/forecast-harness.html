@@ -50,6 +50,11 @@
       <button onclick="CodeXRForecastRuntime.nextStop()">next stop</button>
       <button onclick="CodeXRForecastRuntime.stopTour()">stop tour</button>
     </div>
+    <div class="row">
+      <button onclick="CodeXRForecastRuntime.setLayer('team')">team</button>
+      <button onclick="CodeXRForecastRuntime.playTeam()">replay</button>
+      <button onclick="CodeXRForecastRuntime.startNewcomerTour()">newcomer tour</button>
+    </div>
     <div id="status" data-testid="forecast-harness-status">booting...</div>
   </div>
 
@@ -79,6 +84,9 @@
       var FAIL = (/[?&]fail=([^&]+)/.exec(win.location.search) || [])[1] || null;
       // ?briefing=<file>.json (under forecast/), or none: the Project briefing the server attaches (#646).
       var BRIEFING = (/[?&]briefing=([\w.-]+)/.exec(win.location.search) || [])[1] || 'sample-briefing.json';
+      // ?team=<file>.json (under forecast/), or none: the team history the server writes (#1009).
+      var TEAM = (/[?&]team=([\w.-]+)/.exec(win.location.search) || [])[1] || 'sample-team.json';
+      var TEAM_URL = TEAM === 'none' ? null : 'forecast/' + TEAM;
       // ?delay=<ms> holds the forecast back that long (a slow Git history).
       var DELAY = Number((/[?&]delay=(\d+)/.exec(win.location.search) || [])[1]) || 0;
       var mounts = 0;
@@ -106,12 +114,12 @@
                 return;
               }
               revision += 1;
-              publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: null });
+              publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: null, teamUrl: TEAM_URL });
               // The server builds the briefing after the forecast and publishes the entity again.
               if (BRIEFING !== 'none') {
                 var briefed = revision;
                 setTimeout(function () {
-                  if (briefed === revision) { publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: 'forecast/' + BRIEFING }); }
+                  if (briefed === revision) { publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: 'forecast/' + BRIEFING, teamUrl: TEAM_URL }); }
                 }, 60);
               }
             }, 120 + DELAY);
