@@ -27,6 +27,8 @@ import type { RecentFolderStore } from './recentFolders.ts';
 import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
 import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
+import { agentMcpSpecs } from './agents/mcp/agentMcpServers.ts';
+import { capabilitiesOf } from './agents/mcp/acpMcpSpec.ts';
 import { createLspHost, type LspHost } from './lsp/lspHost.ts';
 import { stopAllDebugSessions } from './debug/debugHost.ts';
 import { SHUTDOWN_GRACE_MS, settleWithin, type SettleOutcome } from './shutdown.ts';
@@ -128,7 +130,10 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const keybindings = isSmoke ? new KeybindingsService(memoryStorage(), null) : new KeybindingsService(fileStorage(keybindingsFile), keybindingsFile);
     agentServices = startAgents({ isSmoke, commandRunner: terminalHost.commandRunner });
     // The smoke run may never start an agent: the service refuses to spawn there.
+    const agentMcp = agentServices;
     agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, usage: agentServices.usage, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis, functionMetrics: core.metrics,
+        // #824: the MCP servers the person turned on for each coding agent, resolved here in the main process.
+        personMcpServers: (agentRef, agentCapabilities, taken) => agentMcpSpecs(agentMcp.mcp, agentMcp.mcpSelection, agentRef, capabilitiesOf(agentCapabilities), taken, (line) => log.info(`[agent] ${line}`)),
         // #770: whether "always" answers are remembered (the user's setting).
         rememberDecisions: async () => (await settings.snapshot(null)).effective[REMEMBER_DECISIONS_SETTING] !== false,
         // #456: Claude Code chats on claude.ai, from the user's settings (the smoke run never asks).

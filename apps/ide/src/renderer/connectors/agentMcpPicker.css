@@ -1,0 +1,49 @@
+/*
+ * #824: "MCP servers for this agent" (connectors/agentMcpPicker.ts), inside a
+ * coding agent's card. Reuses the MCP panel's pieces (mcp.css: tiles,
+ * badges, status, notes) and the #705 controls; tokens only.
+ */
+
+.agent-mcp-picker {
+  container: agent-mcp / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--fg);
+}
+.agent-mcp-title { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.agent-mcp-picker > p { margin: 0; }
+
+.agent-mcp-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--editor);
+}
+.agent-mcp-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: var(--space-2) var(--space-3);
+}
+.agent-mcp-row + .agent-mcp-row, .agent-mcp-row + .agent-mcp-empty { border-top: 1px solid var(--line); }
+.agent-mcp-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.agent-mcp-text .mcp-target { max-width: 100%; }
+.agent-mcp-text p { margin: 0; }
+.agent-mcp-text .mcp-status { white-space: normal; align-items: flex-start; }
+.agent-mcp-text .mcp-status .ui-dot { margin-top: 0.45em; }
+.agent-mcp-row[data-unsupported='http-unsupported'] .mcp-card-name { color: var(--muted); }
+.agent-mcp-empty { padding: var(--space-3); }
+
+@container agent-mcp (max-width: 340px) {
+  .agent-mcp-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .agent-mcp-row > .mcp-tile { display: none; }
+  .agent-mcp-row .mcp-card-title > .ui-badge { display: none; }
+}

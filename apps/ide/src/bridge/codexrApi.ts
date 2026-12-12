@@ -108,6 +108,8 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             mcpServerLog: (id: string) => ipc.invoke(AGENT_IPC_CHANNELS.agentsMcpServerLog, id),
             previewMcpImport: (json: string) => ipc.invoke(AGENT_IPC_CHANNELS.agentsPreviewMcpImport, json),
             importMcpServers: (json: string, keys: readonly string[]) => ipc.invoke(AGENT_IPC_CHANNELS.agentsImportMcpServers, json, keys),
+            agentMcpServers: (agentRef: string) => ipc.invoke(AGENT_IPC_CHANNELS.agentsAgentMcpServers, agentRef),
+            setAgentMcpServer: (agentRef: string, serverId: string, enabled: boolean) => ipc.invoke(AGENT_IPC_CHANNELS.agentsSetAgentMcpServer, agentRef, serverId, enabled),
             usage: () => ipc.invoke(AGENT_IPC_CHANNELS.agentsUsage),
             savePrices: (prices: readonly ModelPrice[]) => ipc.invoke(AGENT_IPC_CHANNELS.agentsSavePrices, prices),
             saveBudget: (budget: BudgetSettings) => ipc.invoke(AGENT_IPC_CHANNELS.agentsSaveBudget, budget),
