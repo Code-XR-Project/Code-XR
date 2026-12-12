@@ -9,6 +9,10 @@ import * as path from 'path';
 import { streamGitLines } from '../history/gitLineStream';
 import { ForecastLogParser, forecastGitArgs } from './forecastGitLog';
 import { buildForecastDataset, isForecastCodePath, type ForecastFileMetrics } from './forecastBuilder';
+import { attachCityClimate } from './forecastClimate';
+import { findCoverageReport } from './coverageFinder';
+import { readTestReferences } from './testReferences';
+import { EXTERNAL_RISK_FILE } from './climateModels';
 import { FORECAST_FOLDER, type ForecastCommit, type ForecastDataset, type ForecastEntity } from './forecastModels';
 
 /** The newest commits read; older history adds little and costs a full log pass. */
@@ -219,7 +223,7 @@ export class ForecastService {
         const tracked = new Set(await this.gitLines(repositoryRoot, ['-c', 'core.quotePath=false', 'ls-files'], abortSignal));
         const metrics = readMetrics(this.options.staticRoot, root);
         const lineCounts = lineCountsFor(tracked, scopePrefix ? `${scopePrefix}/` : '', metrics, repositoryRoot);
-        return buildForecastDataset({
+        const dataset = buildForecastDataset({
             commits,
             rootName: path.basename(root),
             scopePrefix,
@@ -229,5 +233,38 @@ export class ForecastService {
             head,
             now: (this.options.now ?? Date.now)(),
         });
+        // The city climate (#988): storms, fog and sunshine per district, from
+        // the forecast, the Knowledge layer, a coverage report or the history.
+        const coverage = findCoverageReport(root === repositoryRoot ? [root] : [root, repositoryRoot]);
+        return attachCityClimate(dataset, {
+            commits,
+            scopePrefix,
+            trackedFiles: tracked,
+            coverage,
+            coverageLabel: coverage ? relativeLabel(root, coverage.report.file) : undefined,
+            testReferences: coverage ? undefined : readTestReferences(repositoryRoot, tracked),
+            externalRiskText: readExternalRisk(root),
+        });
+    }
+}
+
+/** A path as the scene shows it: relative to the analysed folder when inside it. */
+function relativeLabel(root: string, file: string): string {
+    const relative = path.relative(root, file);
+    return (relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : file).replace(/\\/g, '/');
+}
+
+/** Largest external predictions file read (#992). */
+const MAX_EXTERNAL_RISK_BYTES = 16 * 1024 * 1024;
+
+/** The text of the external predictions file, or null when there is none (#992). */
+function readExternalRisk(root: string): string | null {
+    const file = path.join(root, ...EXTERNAL_RISK_FILE.split('/'));
+    try {
+        const stat = fs.statSync(file);
+        if (!stat.isFile() || stat.size > MAX_EXTERNAL_RISK_BYTES) { return null; }
+        return fs.readFileSync(file, 'utf8');
+    } catch {
+        return null;
     }
 }

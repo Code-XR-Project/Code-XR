@@ -96,6 +96,7 @@
   function renderOverlays(v) {
     if (!v?.labels) { return; }
     if (state.layer === 'knowledge') { renderKnowledgeOverlays(v); return; }
+    if (state.layer === 'climate') { renderClimateOverlays(v); return; }
     var key = state.target === 'change' ? 'rankChange' : 'rankFix';
     var ranked = v.files.map(function (file, index) { return { file: file, index: index }; })
       .sort(function (a, b) { return a.file[key] - b.file[key]; })
@@ -180,7 +181,9 @@
     if (!file) { return; }
     fillCard(card, state.layer === 'knowledge'
       ? knowledgeTooltipModel(file, v.dataset.knowledge, state.showNames)
-      : tooltipModel(file, v.files.length, state.target));
+      : (state.layer === 'climate'
+        ? climateTooltipModel(file, cellOfPath(v.climateCells, file.path), v.dataset.climate)
+        : tooltipModel(file, v.files.length, state.target)));
     var anchor = labelAnchor(v, index);
     var top = buildingTop(v, index);
     // Above the building's sky, clamped inside the table so it never hangs off an edge.

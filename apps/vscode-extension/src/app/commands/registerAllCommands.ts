@@ -24,6 +24,7 @@ import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/co
 import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
 import { getFuturesCommandRegistrations } from '../../features/futures/futuresCommands';
 import { getGeneralCommandRegistrations } from './generalCommands';
+import { getExperimentCommandRegistrations } from '../../features/experiment/experimentMode';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
 import { CommandBuilder } from '../../platform/commands/commandBuilder';
@@ -89,6 +90,7 @@ export function registerAllCommands(
         ...getCompareBranchCommandRegistrations(context),
         ...getFuturesCommandRegistrations(context),
         ...getLocalPreviewCommandRegistrations(context),
+        ...getExperimentCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);
