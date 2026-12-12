@@ -12,7 +12,7 @@
     "size.filesOver500": "src files with more than 500 physical lines",
     "functions.over80Lines": "function-like nodes with a body spanning more than 80 physical lines",
     "complexity.overN": "function-like nodes whose CCN exceeds N, where CCN = 1 + if + for/for-in/for-of + while + do + catch + ?: + case + && + || + ??, nested functions measured separately",
-    "reachability.unreachable": "src modules with no import, export-from, import(), require() or import-type path from a bundle entry, src/extension.ts or src/app/mcp/codexrMcpMain.ts (relative specifiers only)",
+    "reachability.unreachable": "src modules with no import, export-from, import(), require() or import-type path from a bundle entry, src/extension.ts, src/app/mcp/codexrMcpMain.ts or src/core/voice/whisperEngine.ts (relative specifiers only)",
     "templates.consoleLog": "console.log( occurrences in templates/**/*.js, excluding the xr-chart-debug runtime whose console output is its tested contract",
     "eslint.maxWarnings": "the --max-warnings value of the package.json \"lint\" script, or null when the script has none",
     "commands.internalByKind": "registered-but-uncontributed commands in test/commands/internalCommandIds.cjs, per kind; \"pending-removal\" is the unreachable debt"
@@ -67,7 +67,9 @@
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
+      "src/core/agent-prompts/messageQueue.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-prompts/sideQuestion.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
@@ -85,10 +87,10 @@
     }
   },
   "informational": {
-    "src.files": 435,
-    "src.lines": 74978,
-    "src.functions": 5952,
-    "src.unreachableLines": 2300,
+    "src.files": 448,
+    "src.lines": 77062,
+    "src.functions": 6116,
+    "src.unreachableLines": 2482,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -275,11 +277,11 @@
       },
       {
         "file": "src/core/export/exportManifest.ts",
-        "lines": 747
+        "lines": 766
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 729
+        "lines": 760
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -433,6 +435,13 @@
       "to": 13,
       "reason": "core/briefing/briefingPage.ts is used by the Code-XR IDE's Project Briefing tab (#646); the VS Code panel that also imports it is not on this branch",
       "date": "2026-12-10"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 12,
+      "to": 14,
+      "reason": "#943/#592: messageQueue and sideQuestion are shared core used by the IDE; the extension has no agent chat yet (#216)",
+      "date": "2026-12-12"
     }
   ]
 }
