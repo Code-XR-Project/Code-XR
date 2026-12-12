@@ -56,11 +56,31 @@ Two details that shaped the code:
 
 ### VS Code extension
 
-AI AGENTS > **Agent chats**: one switch per tool (`codeXR.agents.chatSync.claude`, `codeXR.agents.chatSync.codex`, the IDE's setting names; Gemini CLI shows why not), the workspace's chats of the synced tools (read with the Agent Flow readers: first prompt, cwd, timestamps), and per chat **Continue in Claude Code / Codex** (integrated terminal), **Open in Code-XR IDE** (starts the IDE on the folder; `codeXR.ide.path` or `code-xr-ide` on PATH) and **Show in Agent Flow** (the click). The extension hosts no agent, so it never writes anything.
+AI AGENTS > **Agent chats**: one switch per tool (`codeXR.agents.chatSync.claude`, `codeXR.agents.chatSync.codex`, the IDE's setting names; Gemini CLI shows why not), the workspace's chats of the synced tools (read with the Agent Flow readers: first prompt, cwd, timestamps), and per chat **Open in** (the official apps of its agent, see below; its first entry is the integrated terminal), **Open in Code-XR IDE** (starts the IDE on the folder; `codeXR.ide.path` or `code-xr-ide` on PATH) and **Show in Agent Flow** (the click). The extension hosts no agent, so it never writes anything.
 
 ### Shared core
 
 `apps/vscode-extension/src/core/chat-sync/chatSync.ts` (tests in `test/ai_agents/chatSync.test.cjs`): the tools and their verdicts, the setting names, the continue commands with argument-safe session ids, the store folders and their timestamp signature, `planChatSync` (which listed sessions are new, which changes are the host's own, which are the tool's, and which are conflicts), and the extension's list over the Agent Flow readers.
+
+## Open in an official app (12 December 2026)
+
+Adrián asked for an option on each chat to open it in one of the official apps of its agent. **Open in** (chat header in the IDE; right-click a chat under AI AGENTS > Agent chats in VS Code) lists every official app of the chat's agent, including the ones that cannot open it, which say why instead of being left out. The list, the links and the reasons are `openTargets` in the shared core, so both hosts show the same.
+
+| Agent | App | How | Status |
+|---|---|---|---|
+| Claude Code | Claude Code (terminal) | `claude --resume <id>` in a terminal | Works (#431, #953) |
+| Claude Code | Claude Code for VS Code | `vscode://anthropic.claude-code/open?session=<id>` | Documented link; VS Code must have the folder open, otherwise the extension starts a new chat |
+| Claude Code | claude.ai and the Claude app | Remote Control (#431, #456), then the session's claude.ai link | Works with Claude Code's ACP adapter 0.110+ and a claude.ai sign-in |
+| Claude Code | Claude Desktop | None | **Not possible**: its links (`claude://code/new`, `claude://claude.ai/chat/<id>`) start a new Code session or open a claude.ai chat, never an existing Claude Code session |
+| Codex | Codex CLI (terminal) | `codex resume <id>` | Works (#953) |
+| Codex | Codex app | `codex://threads/<id>` | Documented link (Codex app "Deep links"); not tried with a real account |
+| Codex | Codex for VS Code | None | **Not possible**: the extension documents no link to a chat |
+| Gemini CLI | Gemini CLI (terminal) | `gemini --resume <id>` | The ACP session id is the session UUID `--resume` takes (read in gemini-cli's source, not run with an account) |
+| Gemini CLI | Antigravity | None | **Not possible**: it keeps its chats apart and cannot open one from outside |
+
+The IDE builds every link in main from the chat's own session id (the page only names the app), lets go of its agent first as Continue in terminal does, and the Rust core opens only these two link shapes besides web links (`is_agent_app_link`, `host.rs`). In VS Code, the Claude Code link uses the running editor's own scheme (`vscode.env.uriScheme`), so it also works in Insiders or Cursor.
+
+Sources (read 12 December 2026): code.claude.com/docs/en/vs-code (URI handler), code.claude.com/docs/en/deep-links, support.claude.com article 14729294 (Claude Desktop links), learn.chatgpt.com/docs/reference/commands (Codex deep links), geminicli.com/docs/cli/session-management.
 
 ## Limits
 
