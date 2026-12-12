@@ -112,6 +112,7 @@
     if (!connection || state.collaborationRegistered) { return !!state.collaborationRegistered; }
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('drilldown-error', handleError));
+    registerNoteMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -235,7 +236,17 @@
       tableScope: tableScope,
       compactMiddle: compactMiddle,
       cardTitle: cardTitle,
-      cardSubtitle: cardSubtitle
+      cardSubtitle: cardSubtitle,
+      buttonRowsOf: buttonRowsOf,
+      notePayload: notePayload,
+      noteMetrics: noteMetrics,
+      noteSink: noteSink,
+      beginNote: beginNote,
+      sendNote: sendNote,
+      setNoteMarkers: setNoteMarkers,
+      noteMarkerTargets: noteMarkerTargets,
+      notePathMatches: notePathMatches,
+      noteState: noteState
     },
     destroy: function () {
       stopLoadingTicker();
@@ -245,6 +256,7 @@
       state.unregisterLifecycle = null;
       state.collaborationRegistered = false;
       closeCard();
+      closeNoteEditor();
       removeView();
       refs.bar?.el?.parentNode?.removeChild?.(refs.bar.el);
       refs.loading?.el?.parentNode?.removeChild?.(refs.loading.el);
