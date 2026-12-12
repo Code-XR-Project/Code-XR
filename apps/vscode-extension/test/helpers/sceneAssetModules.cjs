@@ -30,6 +30,7 @@ const SCENE_ASSET_MODULES = [
     'dependencyGraphComponentAsset',
     'agentFlowComponentAsset',
     'forecastComponentAsset',
+    'futuresComponentAsset',
     'drillDownComponentAsset',
     'voiceComponentAsset',
     'guideScreenComponentAsset',

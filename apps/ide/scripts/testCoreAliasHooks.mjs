@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -14,6 +15,9 @@ const MCP_CONFIG_ALIAS = /^@codexr\/mcp-config\/(.+)$/;
 /** #714: the shared user preferences, plain JavaScript with ES module syntax in a typeless package (said here, so Node does not guess). */
 const USER_PREFERENCES_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'user-preferences', 'src');
 const USER_PREFERENCES_ALIAS = /^@codexr\/user-preferences\/(.+)$/;
+/** #1025: experiment mode, plain JavaScript with ES module syntax that imports its siblings as `./<module>.js`. */
+const EXPERIMENT_MODE_SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'packages', 'experiment-mode', 'src');
+const EXPERIMENT_MODE_ALIAS = /^@codexr\/experiment-mode\/(.+)$/;
 
 export async function resolve(specifier, context, nextResolve) {
     const mcp = MCP_CONFIG_ALIAS.exec(specifier);
@@ -22,6 +26,13 @@ export async function resolve(specifier, context, nextResolve) {
     }
     // Its modules import their siblings as `./<module>.js`; say they are ES modules too.
     if (specifier.startsWith('.') && context.parentURL?.startsWith(pathToFileURL(MCP_CONFIG_SRC).href)) {
+        return { url: new URL(specifier, context.parentURL).href, shortCircuit: true, format: 'module' };
+    }
+    const experiment = EXPERIMENT_MODE_ALIAS.exec(specifier);
+    if (experiment) {
+        return { url: pathToFileURL(path.join(EXPERIMENT_MODE_SRC, experiment[1])).href, shortCircuit: true, format: 'module' };
+    }
+    if (specifier.startsWith('.') && context.parentURL?.startsWith(pathToFileURL(EXPERIMENT_MODE_SRC).href)) {
         return { url: new URL(specifier, context.parentURL).href, shortCircuit: true, format: 'module' };
     }
     const local = LOCAL_MODELS_ALIAS.exec(specifier);
@@ -47,4 +58,19 @@ export async function resolve(specifier, context, nextResolve) {
         }
     }
     return nextResolve(specifier, context);
+}
+
+/**
+ * #1004: core sources are written for the extension's compiler, which allows
+ * syntax Node's strip-only mode refuses (constructor parameter properties, as
+ * in core/futures/futuresOrchestrator.ts). Core files are therefore loaded
+ * through Node's own TypeScript transform; the IDE's sources and tests stay
+ * strip-only (erasable syntax, enforced by the IDE's tsconfig).
+ */
+export async function load(url, context, nextLoad) {
+    if (url.startsWith(pathToFileURL(EXTENSION_SRC).href) && url.endsWith('.ts')) {
+        const source = fs.readFileSync(fileURLToPath(url), 'utf8');
+        return { format: 'module', source: stripTypeScriptTypes(source, { mode: 'transform', sourceUrl: url }), shortCircuit: true };
+    }
+    return nextLoad(url, context);
 }

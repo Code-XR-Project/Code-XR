@@ -101,6 +101,8 @@
     ['historical-compare', 3, cue('compar\\w*|diferencias?|differences?|diff|antes y despues|before and after|versus|entre (?:dos )?versiones|between (?:two )?versions|version anterior|previous version|otra version|otra rama|another branch')],
     ['single', 3, cue('complej\\w*|complex\\w*|ciclomatic\\w*|cyclomatic|metricas?|metrics?|lineas de codigo|lines of code|loc|mas grandes?|biggest|largest|mas largos?|longest|tamano|size|funciones largas|long functions|mas pesados?|heaviest|clasic\\w*|classic')],
     ['forecast', 3, cue('predic\\w*|pronostic\\w*|forecast\\w*|futur\\w*|riesgos?|arriesgad\\w*|risk\\w*|weather|clima|hotspots?|puntos calientes|van a cambiar|va a cambiar|will change|going to change|likely to change|probab\\w*|se van a romper|van a fallar|will break|break next')],
+    // #1006: "alternative futures" outweighs the forecast's "futur…".
+    ['futures', 4, cue('futuros alternativos|alternative futures|alternativas|alternatives|implementaciones alternativas|alternative implementations|que futuro adopto|which future')],
     ['agent-flow', 3, cue('agentes?|agents?|claude|que ha hecho (?:el )?(?:agente|claude)|what (?:the )?agent did|sesion del agente|agent session')]
   ];
 
@@ -312,7 +314,8 @@
     'historical-compare': { en: 'the historical comparison', es: 'la comparación histórica' },
     'project-evolution': { en: 'the project evolution', es: 'la evolución del proyecto' },
     'agent-flow': { en: 'the agent flow', es: 'el flujo de agentes' },
-    'forecast': { en: 'the code forecast', es: 'el pronóstico del código' }
+    'forecast': { en: 'the code forecast', es: 'el pronóstico del código' },
+    'futures': { en: 'the alternative futures', es: 'los futuros alternativos' }
   };
   var UNDERSTOOD_OVERLAYS = {
     legends: { en: 'labels', es: 'etiquetas' }, trail: { en: 'trail', es: 'estela' }, heat: { en: 'heat map', es: 'mapa de calor' },

@@ -81,8 +81,11 @@ export interface ChatViewDeps {
     metricThresholds?(): MetricThresholds | null;
     /** #431: runs a program in a terminal of its own in the panel (`TerminalPanel.runTask`), for Continue in terminal. */
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
-    /** "Open in" claude.ai: opens the chat's Remote Control link in the browser (no claude.ai entry without it). */
-    openLink?(url: string): void;
+    /**
+     * "Open in" claude.ai: opens the chat's Remote Control link in the browser (no claude.ai entry
+     * without it). A rejection means no browser took the link: the view says so in plain words.
+     */
+    openLink?(url: string): Promise<void> | void;
     /** #538: "Export chat as Markdown" in the header's More actions menu (no menu without it). */
     exportMarkdown?(state: AgentSessionState): void;
     /** #948: opens two texts of a file (an agent's pending edit) in the editor's diff view. */
@@ -236,32 +239,42 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 watchButton.disabled = false;
             });
     });
-    // #431: one Claude Code session everywhere: share the chat with claude.ai (Remote Control) or continue it in a terminal.
-    const remoteBadge = el('button', { className: 'af-badge af-remote', attrs: { type: 'button', hidden: '', 'data-testid': 'af-chat-remote-link' } });
+    // #984: opening the chat's claude.ai link says what happened, and when no browser takes it (a
+    // machine with no default browser, or a launcher that fails) it points at Copy link instead of
+    // showing the launcher's raw error.
+    const openChatLink = (url: string): void => {
+        void Promise.resolve()
+            .then(() => deps.openLink?.(url))
+            .then(() => deps.onStatus(t('chat.openIn.opened', { app: 'claude.ai' })), () => deps.onStatus(t('chat.openIn.noBrowser')));
+    };
+    // #431: one Claude Code session everywhere. #984: claude.ai is an entry of Open in; once the chat is
+    // shared, its badge opens it, copies its link or stops sharing (no separate Share button).
+    const remoteBadge = el('button', { className: 'af-badge af-remote', attrs: { type: 'button', hidden: '', 'aria-haspopup': 'menu', 'data-testid': 'af-chat-remote-link' } });
     remoteBadge.addEventListener('click', () => {
-        const url = state?.remoteControl?.url;
-        if (url) {
-            deps.copy(url);
-            deps.onStatus(t('chat.remoteCopied'));
-        }
-    });
-    const remoteButton = headerButton(ICONS.remote, t('chat.share'), t('chat.shareTitle'), { hidden: '', 'data-testid': 'af-chat-remote' });
-    remoteButton.addEventListener('click', () => {
-        const on = !state?.remoteControl?.active;
-        remoteButton.disabled = true;
-        deps.api.setRemoteControl(sessionId, on)
-            .then((remote) => {
-                if (remote === false) {
-                    return;
-                }
-                deps.onStatus(remote.error
-                    ? t('chat.shareFailed', { error: remote.error })
-                    : remote.active ? t('chat.shared') : t('chat.unshared'));
-            })
-            .catch((error: unknown) => deps.onStatus(errorText(error)))
-            .finally(() => {
-                remoteButton.disabled = false;
-            });
+        const url = state?.remoteControl?.url ?? null;
+        const rect = remoteBadge.getBoundingClientRect();
+        showContextMenu([
+            { label: t('chat.remoteMenu.open'), enabled: !!url && !!deps.openLink, testId: 'af-remote-open', run: () => url && openChatLink(url) },
+            {
+                label: t('chat.remoteMenu.copy'), enabled: !!url, testId: 'af-remote-copy', run: () => {
+                    if (url) {
+                        deps.copy(url);
+                        deps.onStatus(t('chat.remoteCopied'));
+                    }
+                },
+            },
+            {
+                label: t('chat.remoteMenu.stop'), testId: 'af-remote-stop', run: () => {
+                    deps.api.setRemoteControl(sessionId, false)
+                        .then((remote) => {
+                            if (remote !== false) {
+                                deps.onStatus(remote.error ? t('chat.shareFailed', { error: remote.error }) : t('chat.unshared'));
+                            }
+                        })
+                        .catch((error: unknown) => deps.onStatus(errorText(error)));
+                },
+            },
+        ], rect.left, rect.bottom + 2, { label: t('chat.remoteBadge') });
     });
     // #431, #953: the agent's own CLI resumes a session (claude --resume, codex resume, gemini --resume): an "Open in" entry.
     let agentSync: ChatSyncAgentView | null = null;
@@ -279,18 +292,18 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             .catch((error: unknown) => deps.onStatus(errorText(error)));
     };
     // Adrian, 12-dic: "Open in" lists the official apps of the chat's agent (shared core `openTargets`).
-    // The apps that cannot open a chat stay in the list and say why, instead of being left out.
+    // #984: only the ones that can open it here.
     const shareAndOpen = (): void => {
         const open = (url: string | null | undefined): void => {
             if (url) {
-                deps.openLink?.(url);
-                deps.onStatus(t('chat.openIn.opened', { app: 'claude.ai' }));
+                openChatLink(url);
             }
         };
         if (state?.remoteControl?.active) {
             open(state.remoteControl.url);
             return;
         }
+        deps.onStatus(t('chat.openIn.waiting'));
         deps.api.setRemoteControl(sessionId, true)
             .then((remote) => {
                 if (remote === false) {
@@ -312,18 +325,20 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         if (!current || !agentSync) {
             return;
         }
+        const remote = current.remoteControl;
         const entries = openInEntries(agentSync.openIn, {
             hasSession: !!current.agentSessionId,
             busy: current.status === 'running' || current.status === 'awaiting',
             canRunTerminal: !!deps.runInTerminal,
-            canShare: !!current.remoteControl?.available && !!deps.openLink,
+            canOpenLinks: !!deps.openLink,
+            claudeAi: remote?.available === false ? 'none' : remote?.active ? 'shared' : remote?.signIn ? 'sign-in' : 'ready',
         }, (key) => t(key));
         const rect = openInButton.getBoundingClientRect();
         showContextMenu(entries.map((entry) => ({
             label: entry.label,
             enabled: entry.enabled,
             testId: `af-open-in-${entry.id}`,
-            ...(entry.action === 'explain' ? { hint: t('chat.openIn.notAvailable') } : {}),
+            title: entry.why,
             run: () => {
                 switch (entry.action) {
                     case 'terminal':
@@ -335,10 +350,11 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                             .catch((error: unknown) => deps.onStatus(errorText(error)));
                         break;
                     case 'share':
+                    case 'open-shared':
                         shareAndOpen();
                         break;
                     default:
-                        deps.onStatus(`${entry.label}: ${entry.why}`);
+                        deps.onStatus(entry.why);
                 }
             },
         })), rect.left, rect.bottom + 2, { label: t('chat.openIn') });
@@ -365,7 +381,6 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, remoteBadge, statusPill])]),
         usageMeter,
         worktreeButton,
-        remoteButton,
         openInButton,
         watchButton,
         ...(deps.exportMarkdown ? [moreButton] : []),
@@ -661,15 +676,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         }
     }
 
-    /** #431: the Share button and the "on claude.ai" badge follow the chat's Remote Control state. */
+    /** #431: the "On claude.ai" badge follows the chat's Remote Control state (#984: no Share button). */
     function renderRemote(current: AgentSessionState): void {
         const remote = current.remoteControl;
-        remoteButton.hidden = !remote?.available;
-        if (remote?.active) {
-            setHeaderLabel(remoteButton, t('chat.stopSharing'), t('chat.stopSharingTitle'));
-        } else {
-            setHeaderLabel(remoteButton, t('chat.share'), t('chat.shareTitle'));
-        }
         remoteBadge.hidden = !remote?.active;
         remoteBadge.textContent = t('chat.remoteBadge');
         remoteBadge.title = remote?.url ? t('chat.remoteBadgeUrlTitle', { url: remote.url }) : t('chat.remoteBadgeTitle');

@@ -11,8 +11,8 @@
   var REVEAL_DURATION_MS = 8000;
   var REVEAL_COLOR = '#2fb0ff';
   var revealState = { marker: null, target: null, hoverHost: null, timer: null, registered: false, bounds: null, poll: null, last: null };
-  // #646: the briefing's "Show in XR" names the analysis to switch to first.
-  var REVEAL_MODE_IDS = { 'dependency-graph': 'dependency-graph', evolution: 'project-evolution' };
+  // #646: the briefing's "Show in XR" names the analysis to switch to first; #1006: the futures panels open the futures cities.
+  var REVEAL_MODE_IDS = { 'dependency-graph': 'dependency-graph', evolution: 'project-evolution', futures: 'futures' };
   var REVEAL_POLL_MS = 250;
   var REVEAL_POLL_LIMIT = 60;
 

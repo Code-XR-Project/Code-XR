@@ -1,0 +1,232 @@
+[
+ {
+  "relativePath": "src/cart.ts",
+  "fileName": "cart.ts",
+  "codeLines": 182,
+  "totalLines": 228,
+  "cyclomaticComplexityNumber": 2.4,
+  "functionCount": 11,
+  "maxComplexity": 5,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/pricing.ts",
+  "fileName": "pricing.ts",
+  "codeLines": 140,
+  "totalLines": 175,
+  "cyclomaticComplexityNumber": 3,
+  "functionCount": 6,
+  "maxComplexity": 6,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/checkout.ts",
+  "fileName": "checkout.ts",
+  "codeLines": 210,
+  "totalLines": 263,
+  "cyclomaticComplexityNumber": 2.8,
+  "functionCount": 9,
+  "maxComplexity": 6,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/inventory.ts",
+  "fileName": "inventory.ts",
+  "codeLines": 96,
+  "totalLines": 120,
+  "cyclomaticComplexityNumber": 1.9,
+  "functionCount": 7,
+  "maxComplexity": 4,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/api/routes.ts",
+  "fileName": "routes.ts",
+  "codeLines": 74,
+  "totalLines": 93,
+  "cyclomaticComplexityNumber": 1.2,
+  "functionCount": 5,
+  "maxComplexity": 3,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/api/handlers.ts",
+  "fileName": "handlers.ts",
+  "codeLines": 260,
+  "totalLines": 325,
+  "cyclomaticComplexityNumber": 3.1,
+  "functionCount": 14,
+  "maxComplexity": 7,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/api/auth.ts",
+  "fileName": "auth.ts",
+  "codeLines": 118,
+  "totalLines": 148,
+  "cyclomaticComplexityNumber": 2.5,
+  "functionCount": 6,
+  "maxComplexity": 5,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/api/errors.ts",
+  "fileName": "errors.ts",
+  "codeLines": 40,
+  "totalLines": 50,
+  "cyclomaticComplexityNumber": 1,
+  "functionCount": 4,
+  "maxComplexity": 2,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/models/order.ts",
+  "fileName": "order.ts",
+  "codeLines": 88,
+  "totalLines": 110,
+  "cyclomaticComplexityNumber": 1.4,
+  "functionCount": 5,
+  "maxComplexity": 3,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/models/product.ts",
+  "fileName": "product.ts",
+  "codeLines": 64,
+  "totalLines": 80,
+  "cyclomaticComplexityNumber": 1.2,
+  "functionCount": 4,
+  "maxComplexity": 3,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/models/user.ts",
+  "fileName": "user.ts",
+  "codeLines": 58,
+  "totalLines": 73,
+  "cyclomaticComplexityNumber": 1.3,
+  "functionCount": 4,
+  "maxComplexity": 3,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/models/payment.ts",
+  "fileName": "payment.ts",
+  "codeLines": 92,
+  "totalLines": 115,
+  "cyclomaticComplexityNumber": 2,
+  "functionCount": 5,
+  "maxComplexity": 4,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/util/log.ts",
+  "fileName": "log.ts",
+  "codeLines": 30,
+  "totalLines": 38,
+  "cyclomaticComplexityNumber": 1,
+  "functionCount": 3,
+  "maxComplexity": 2,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/util/money.ts",
+  "fileName": "money.ts",
+  "codeLines": 52,
+  "totalLines": 65,
+  "cyclomaticComplexityNumber": 1.8,
+  "functionCount": 4,
+  "maxComplexity": 4,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/util/dates.ts",
+  "fileName": "dates.ts",
+  "codeLines": 46,
+  "totalLines": 58,
+  "cyclomaticComplexityNumber": 1.6,
+  "functionCount": 4,
+  "maxComplexity": 4,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/util/validate.ts",
+  "fileName": "validate.ts",
+  "codeLines": 70,
+  "totalLines": 88,
+  "cyclomaticComplexityNumber": 2.6,
+  "functionCount": 5,
+  "maxComplexity": 6,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/ui/cartView.ts",
+  "fileName": "cartView.ts",
+  "codeLines": 150,
+  "totalLines": 188,
+  "cyclomaticComplexityNumber": 2.2,
+  "functionCount": 8,
+  "maxComplexity": 5,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/ui/productList.ts",
+  "fileName": "productList.ts",
+  "codeLines": 120,
+  "totalLines": 150,
+  "cyclomaticComplexityNumber": 1.9,
+  "functionCount": 7,
+  "maxComplexity": 4,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/ui/header.ts",
+  "fileName": "header.ts",
+  "codeLines": 44,
+  "totalLines": 55,
+  "cyclomaticComplexityNumber": 1,
+  "functionCount": 3,
+  "maxComplexity": 2,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "src/ui/checkoutForm.ts",
+  "fileName": "checkoutForm.ts",
+  "codeLines": 176,
+  "totalLines": 220,
+  "cyclomaticComplexityNumber": 3.4,
+  "functionCount": 8,
+  "maxComplexity": 7,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "test/cart.test.ts",
+  "fileName": "cart.test.ts",
+  "codeLines": 130,
+  "totalLines": 163,
+  "cyclomaticComplexityNumber": 1.1,
+  "functionCount": 12,
+  "maxComplexity": 3,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "test/pricing.test.ts",
+  "fileName": "pricing.test.ts",
+  "codeLines": 84,
+  "totalLines": 105,
+  "cyclomaticComplexityNumber": 1,
+  "functionCount": 8,
+  "maxComplexity": 2,
+  "language": "TypeScript"
+ },
+ {
+  "relativePath": "scripts/seed.ts",
+  "fileName": "seed.ts",
+  "codeLines": 66,
+  "totalLines": 83,
+  "cyclomaticComplexityNumber": 1.5,
+  "functionCount": 3,
+  "maxComplexity": 3,
+  "language": "TypeScript"
+ }
+]

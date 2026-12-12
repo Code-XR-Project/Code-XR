@@ -69,7 +69,7 @@ export function createWorktreeBar(sessionId: string, deps: WorktreeBarDeps): Wor
     }
 
     function render(): void {
-        const actions = worktreeActions(status, busy || agentBusy());
+        const actions = worktreeActions(status, busy || agentBusy(), state?.worktree?.owner);
         summary.textContent = status ? worktreeSummary(status) : 'Reading the worktree...';
         const shown = status?.files.slice(0, 8) ?? [];
         files.replaceChildren(...shown.map((file) => el('li', { text: `${file.status === 'added' ? 'A' : file.status === 'deleted' ? 'D' : 'M'} ${file.path}${file.uncommitted ? '' : ' (committed)'}` })));

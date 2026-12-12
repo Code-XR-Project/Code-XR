@@ -1,0 +1,11 @@
+{
+  "output": "futuresRuntime.js",
+  "parts": [
+    "configAndState.js",
+    "cityLayout.js",
+    "cityScene.js",
+    "sceneOverlays.js",
+    "controllerPanel.js",
+    "modeLifecycle.js"
+  ]
+}

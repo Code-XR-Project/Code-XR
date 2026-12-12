@@ -20,6 +20,7 @@ import { getSceneRefactorCommandRegistrations } from '../../features/ai-agents/c
 import { getLocalPreviewCommandRegistrations } from '../../features/ai-agents/commands/localPreviewCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
+import { getFuturesCommandRegistrations } from '../../features/futures/futuresCommands';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -81,6 +82,7 @@ export function registerAllCommands(
         // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
         ...getSceneNotesCommandRegistrations(context),
         ...getSceneRefactorCommandRegistrations(context),
+        ...getFuturesCommandRegistrations(context),
         ...getLocalPreviewCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);

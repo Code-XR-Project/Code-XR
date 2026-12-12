@@ -72,6 +72,7 @@ const ROUTING_TABLE = Object.freeze({
     'project-evolution.mapping': 'mapping',
     'agent-flow': 'agent-flow',
     forecast: 'forecast',
+    futures: 'futures',
 });
 
 // 'mapping' is the controller's built-in view; every other panel exists only
@@ -100,6 +101,7 @@ const DEFAULT_VIEW_BY_MODE = Object.freeze({
     // Drilled, the table keeps the analysis controller (metrics + chart).
     'drill-down': 'single.mapping',
     forecast: 'forecast',
+    futures: 'futures',
 });
 const ANALYSIS_MODES = Object.freeze(Object.keys(DEFAULT_VIEW_BY_MODE));
 // A mode that enters on another mode's view, on purpose: drilled, the table
@@ -466,7 +468,7 @@ test('the analysis-mode and chart-mapping-ui runtimes declare the same controlle
     );
 });
 
-test('the routing table is exactly the eleven rows that ship: the nine of 1.2.1 plus agent flow and code forecast', () => {
+test('the routing table is exactly the twelve rows that ship: the nine of 1.2.1 plus agent flow, code forecast and alternative futures', () => {
     const { announced, routed } = readTables();
 
     assert.deepEqual(routed, { ...ROUTING_TABLE });

@@ -72,7 +72,7 @@ function worktreeOf(value: unknown): SessionWorktree | undefined {
     if (typeof branch !== 'string' || typeof top !== 'string' || typeof cwd !== 'string' || typeof baseCommit !== 'string' || typeof repoRoot !== 'string') {
         return undefined;
     }
-    return { branch, path: top, cwd, baseCommit, repoRoot, ...(record.removed === true ? { removed: true } : {}) };
+    return { branch, path: top, cwd, baseCommit, repoRoot, ...(record.removed === true ? { removed: true } : {}), ...(record.owner === 'futures' ? { owner: 'futures' as const } : {}) };
 }
 
 /** #953: a stored sync record (the tool's name and the time accounted for), or undefined when malformed. */

@@ -104,20 +104,23 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
                     });
             });
         } else if (action === 'import') {
-            button('Import chats', `Bring the chats ${agent.name} already has for this folder into the list`, (self) => {
-                self.disabled = true;
-                self.textContent = 'Looking...';
-                const reset = (): void => {
-                    self.disabled = false;
-                    self.textContent = 'Import chats';
-                };
-                deps.api.listImportable(agent.ref)
-                    .then((found) => showImport(panel, agent, found, deps, reset))
-                    .catch((error: unknown) => {
-                        reset();
-                        showError(panel, `Could not read ${agent.name}'s chats: ${errorText(error)}`);
-                    });
-            });
+            // #985: with sync on, the folder's chats are listed by themselves; Import chats only adds noise.
+            if (!agent.chatSync?.enabled || agent.chatSync.verdict !== 'two-way') {
+                button('Import chats', `Bring the chats ${agent.name} already has for this folder into the list`, (self) => {
+                    self.disabled = true;
+                    self.textContent = 'Looking...';
+                    const reset = (): void => {
+                        self.disabled = false;
+                        self.textContent = 'Import chats';
+                    };
+                    deps.api.listImportable(agent.ref)
+                        .then((found) => showImport(panel, agent, found, deps, reset))
+                        .catch((error: unknown) => {
+                            reset();
+                            showError(panel, `Could not read ${agent.name}'s chats: ${errorText(error)}`);
+                        });
+                });
+            }
             // #431: a Claude Code on the web session comes in with `claude --teleport`, then Import chats adds it.
             if (agent.preset === 'claude' && deps.runInTerminal) {
                 button('Import from claude.ai', 'Bring a Claude Code on the web session (claude.ai/code) into this folder, with its branch', () => showImportFromWeb(panel, agent, deps));
@@ -182,9 +185,9 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
 }
 
 /**
- * #953: "Sync chats with <tool>", off by default. Turning it on asks in a
- * native dialog of the main process (which folder, and that the tool stays
- * the source of truth); a tool that cannot list its chats says why instead.
+ * #953: "Sync chats with <tool>". #985: on by default and asks nothing (it
+ * is local and reversible); a tool that cannot list its chats says why
+ * instead.
  */
 function chatSyncRow(agent: AgentView, sync: ChatSyncAgentView, deps: AgentSetupDeps): HTMLElement {
     if (sync.verdict !== 'two-way') {
@@ -236,7 +239,7 @@ function showImportFromWeb(panel: HTMLElement, agent: AgentView, deps: AgentSetu
     });
     const form = el('form', { className: 'af-key-form' }, [
         el('p', { className: 'af-install-title', text: `${agent.name}: import a chat from claude.ai` }),
-        el('p', { className: 'muted af-install-note', text: 'Paste the link of a Claude Code on the web session of this repository. Claude Code copies its conversation and checks out its branch here; then press Import chats to add it to the list.' }),
+        el('p', { className: 'muted af-install-note', text: 'Paste the link of a Claude Code on the web session of this repository. Claude Code copies its conversation and checks out its branch here; with Sync chats on, it then appears in the chats list by itself.' }),
         input,
         el('div', { className: 'af-install-actions' }, [go, cancel]),
     ]);
@@ -258,7 +261,7 @@ function showImportFromWeb(panel: HTMLElement, agent: AgentView, deps: AgentSetu
             return { ...opened.terminal, command: opened.command };
         }))
             .then(() => {
-                deps.onStatus(`${agent.name}: follow the import in the terminal, then quit it and press Import chats.`);
+                deps.onStatus(`${agent.name}: follow the import in the terminal, then quit it: the chat appears in the list (press Import chats if Sync chats is off).`);
                 close();
             })
             .catch((error: unknown) => {

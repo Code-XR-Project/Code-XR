@@ -98,7 +98,8 @@
     var p = percentiles(v.files, state.target);
     v.percentiles = p;
     for (var i = 0; i < v.files.length; i += 1) {
-      var hex = state.layer === 'knowledge' ? knowledgeColor(v.files[i], state.focusAuthor) : riskColor(p[i]);
+      var hex = state.layer === 'knowledge' ? knowledgeColor(v.files[i], state.focusAuthor)
+        : (state.layer === 'climate' ? climateColor(v.files[i], outsideFocusDistrict(v.files[i])) : riskColor(p[i]));
       if (i === v.hoverIndex || v.files[i].path === state.focusPath || v.tourHighlight?.[i]) { hex = mixHex(hex, COLORS.hover, 0.55); }
       // A Briefing tour stop lights its files and dims the rest of the city (#646).
       else if (v.tourHighlight) { hex = mixHex(hex, '#0b1220', 0.62); }

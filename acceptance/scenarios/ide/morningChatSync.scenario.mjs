@@ -1,5 +1,6 @@
 // #953 (M13, morning 12-Dec, epic #941): two-way chat sync with the agent's
-// own tool, opt-in per tool. The IDE's Claude Code preset is a scripted
+// own tool, per tool. Since #985 it is on by default; this scenario starts with it turned
+// off to show the switch. The IDE's Claude Code preset is a scripted
 // stand-in (acceptance/lib/chatSyncAgent.mjs) that keeps its sessions where
 // Claude Code does: one JSONL file per session under
 // `$CLAUDE_CONFIG_DIR/projects/<encoded folder>/`. The scenario plays the
@@ -17,7 +18,7 @@ import { ideLayerUnavailable } from './ideSession.mjs';
 import { DemoProject, REPO_ROOT, scratchDir } from '../../lib/project.mjs';
 import { appendExchange, encodeProjectDir } from '../../lib/chatSyncAgent.mjs';
 import { clickEl, closeToasts, newChat, sendPrompt, setWindowSize, transcript, waitForAssistant } from '../../lib/agentchatHelpers.mjs';
-import { clickInWindow, dialogWindows, launchIsolated, skipLaunchAnimation, sleep } from '../../lib/overnightHelpers.mjs';
+import { dialogWindows, launchIsolated, skipLaunchAnimation, sleep } from '../../lib/overnightHelpers.mjs';
 
 const AGENT = path.join(REPO_ROOT, 'acceptance', 'lib', 'chatSyncAgent.mjs');
 const REF = 'acp:claude';
@@ -71,7 +72,7 @@ export default {
     id: 'ide-morning-chat-sync',
     title: 'IDE: chats sync with Claude Code both ways, opt-in, with the tool as the source of truth (scripted Claude Code store)',
     layer: 'ide',
-    issues: [953],
+    issues: [953, 985],
     manual: [
         { name: 'With the real Claude Code signed in: a chat started in `claude` in the terminal appears in the IDE, and one started in the IDE appears in `claude --resume`', why: 'no Claude account in the container; the adapter\'s list/load were measured on 0.117.1 without login (docs/agents/chat-sync.md)', issues: [953] },
         { name: 'Codex signed in: the same with `codex resume`', why: 'no OpenAI account in the container', issues: [953] },
@@ -95,7 +96,7 @@ export default {
         const { ide } = await launchIsolated({
             project: lab, profile,
             env: { CLAUDE_CONFIG_DIR: claudeHome },
-            settings: { 'workbench.welcomeTour': false, 'workbench.startupAnimation': false, 'workbench.colorTheme': 'dark', 'agents.claude.remoteControl': 'never' },
+            settings: { 'workbench.welcomeTour': false, 'workbench.startupAnimation': false, 'workbench.colorTheme': 'dark', 'agents.claude.remoteControl': 'never', 'agents.chatSync.claude': false },
         });
         try {
             await setWindowSize(ide, 1600, 1000).catch(() => undefined);
@@ -103,27 +104,28 @@ export default {
             await ide.trustFolder();
             await closeToasts(ide);
 
-            // ---- Off by default; turning it on asks, naming the folder -----------------
+            // ---- Turned off (it is on by default since #985); turning it on asks nothing ----
             await ide.waitFor((ref) => Boolean(document.querySelector(`.af-agent[data-ref="${ref}"]`)), { args: [REF], timeout: 30000, what: 'the Claude Code row' });
             await ide.exec((ref) => { document.querySelector(`.af-agent[data-ref="${ref}"] .af-agent-toggle`).click(); return true; }, REF);
             const switchState = await ide.waitFor((ref) => {
                 const node = document.querySelector(`.af-agent[data-ref="${ref}"] [data-testid="af-chat-sync"]`);
                 return node ? { checked: node.getAttribute('aria-checked') ?? String(node.checked ?? node.classList.contains('is-on')), text: node.closest('.af-sync')?.innerText.replace(/\s+/g, ' ').trim() } : null;
             }, { args: [REF], timeout: 15000, what: 'the sync switch' });
-            await evidence.check('#953: the Claude Code setup card offers "Sync chats with Claude Code", off by default, and the terminal\'s chat is not listed', async () => {
+            await evidence.check('#953: the Claude Code setup card offers "Sync chats with Claude Code"; turned off, the terminal\'s chat is not listed', async () => {
                 assert.match(switchState.text, /Sync chats with Claude Code/);
                 assert.notEqual(switchState.checked, 'true');
                 assert.equal((await chatRows(ide)).length, 0);
                 return switchState;
             }, { issues: [953] });
-            await evidence.shot(ide.screenTarget(), 'sync-off-dark', 'The Claude Code row opened: "Sync chats with Claude Code", off by default', { issues: [953] });
+            await evidence.shot(ide.screenTarget(), 'sync-off-dark', 'The Claude Code row opened: "Sync chats with Claude Code", turned off', { issues: [953] });
 
             await ide.exec((ref) => { document.querySelector(`.af-agent[data-ref="${ref}"] [data-testid="af-chat-sync"]`).click(); return true; }, REF);
-            let dialog;
-            for (let i = 0; i < 40 && !(dialog = dialogWindows(ide).find((window) => /Sync chats with Claude Code/.test(window.name))); i += 1) { await sleep(250); }
-            await evidence.check('#953: turning it on asks first, in a native dialog', () => { assert.ok(dialog, JSON.stringify(dialogWindows(ide))); return dialog.name; }, { issues: [953] });
-            await evidence.shot(ide.screenTarget(), 'sync-consent-dark', 'The consent dialog: which folder holds the chats, and that Claude Code stays the source of truth', { issues: [953] });
-            clickInWindow(ide, dialog.id, 0.25, 16);
+            await sleep(1500);
+            await evidence.check('#985: turning it on asks nothing (no native dialog)', () => {
+                const dialogs = dialogWindows(ide).filter((window) => /Sync chats/.test(window.name));
+                assert.deepEqual(dialogs, []);
+                return 'no dialog';
+            }, { issues: [985] });
 
             const added = await ide.waitFor(() => {
                 const rows = [...document.querySelectorAll('[data-testid="af-session"]')];
