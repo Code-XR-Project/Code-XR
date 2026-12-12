@@ -605,10 +605,7 @@
     return false;
   }
 
-  function tourEditable(target) {
-    var tag = String(target?.tagName || '').toLowerCase();
-    return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable;
-  }
+  function tourEditable(target) { return common().isEditableTarget(target); }
 
   function onTourKey(event) {
     if (!tour.active || event.ctrlKey || event.metaKey || event.altKey || tourEditable(event.target)) { return; }

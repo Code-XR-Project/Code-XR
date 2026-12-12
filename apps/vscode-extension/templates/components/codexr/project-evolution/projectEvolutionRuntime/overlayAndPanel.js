@@ -277,12 +277,6 @@
     return L.tabsHeight + L.gap + (L.referenceRows * L.rowGap) + L.gap + L.pagerHeight;
   }
 
-  function setNodeVisible(node, visible) {
-    if (!node) { return; }
-    if (node.object3D) { node.object3D.visible = !!visible; }
-    node.setAttribute?.('visible', visible ? 'true' : 'false');
-  }
-
   function handlePanelShown() {
     render();
     if (isEvolutionModeActiveOrActivating()) {
