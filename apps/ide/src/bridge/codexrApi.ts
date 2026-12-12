@@ -161,6 +161,10 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             undoHunks: (sessionId: string, path: string, hunkIds: readonly string[]) => ipc.invoke(AGENT_SESSION_CHANNELS.undoHunks, sessionId, path, hunkIds),
             previewRestore: (sessionId: string, checkpointId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.previewRestore, sessionId, checkpointId),
             restoreCheckpoint: (sessionId: string, checkpointId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.restoreCheckpoint, sessionId, checkpointId),
+            // #946: the base is a branch name or HEAD, checked in main; the diff names a commit main returned.
+            compareBases: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.compareBases, sessionId),
+            compareChanges: (sessionId: string, request: { readonly mode: 'commit' | 'branch'; readonly ref?: string | null }) => ipc.invoke(AGENT_SESSION_CHANNELS.compareChanges, sessionId, { mode: request.mode, ref: request.ref ?? null }),
+            compareDiff: (sessionId: string, commit: string, path: string, oldPath: string | null) => ipc.invoke(AGENT_SESSION_CHANNELS.compareDiff, sessionId, commit, path, oldPath),
             fork: (sessionId: string, messageId: string, options?: { readonly worktree?: boolean; readonly restore?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.fork, sessionId, messageId, options),
             // AF12: a chat's worktree is named by the chat id only; main looks up its path.
             worktreeAvailability: () => ipc.invoke(AGENT_SESSION_CHANNELS.worktreeAvailability),
