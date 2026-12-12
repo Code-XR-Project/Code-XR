@@ -59,6 +59,14 @@ export interface HttpServerConfig {
     analysisSessionId?: string;
 }
 
+/** The voice messages (#682 and the local speech service): each answered from its payload alone, for every analysis and host. */
+const VOICE_HANDLERS = new Map<string, (context: CollaborationApplicationMessageContext, payload: unknown) => Promise<boolean>>([
+    [VOICE_INTERPRET_MESSAGE, (context, payload) => handleVoiceInterpretMessage(context, payload)],
+    [VOICE_SPEECH_MESSAGE, (context, payload) => handleVoiceSpeechMessage(context, payload)],
+    [VOICE_TRANSCRIBE_MESSAGE, (context, payload) => handleVoiceTranscribeMessage(context, payload)],
+    [VOICE_TRANSCRIBE_PARTIAL_MESSAGE, (context, payload) => handleVoicePartialMessage(context, payload)],
+]);
+
 /**
  * HTTP Server instance
  * Provides basic HTTP server functionality for CodeXR
@@ -665,23 +673,15 @@ export class HttpServer {
             const handle = message.type === REFACTOR_PREVIEW_MESSAGE ? handleRefactorPreviewMessage : handleRefactorProposeMessage;
             return handle(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
         }
-        if (message.type === VOICE_INTERPRET_MESSAGE) {
-            return handleVoiceInterpretMessage(messageContext, message.payload);
+        const voice = VOICE_HANDLERS.get(message.type);
+        if (voice) {
+            return voice(messageContext, message.payload);
         }
         if (message.type === BUILDING_ASK_MESSAGE) {
             const folder = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleBuildingAskMessage(messageContext, message.payload, {
                 analysisRoot: this.config.staticRoot ?? null, folder, measureFunctions: pythonFunctionsMeasure(this.config.extensionContext),
             });
-        }
-        if (message.type === VOICE_SPEECH_MESSAGE) {
-            return handleVoiceSpeechMessage(messageContext, message.payload);
-        }
-        if (message.type === VOICE_TRANSCRIBE_MESSAGE) {
-            return handleVoiceTranscribeMessage(messageContext, message.payload);
-        }
-        if (message.type === VOICE_TRANSCRIBE_PARTIAL_MESSAGE) {
-            return handleVoicePartialMessage(messageContext, message.payload);
         }
         return this.analysisRouter.handleCollaborationMessage(messageContext, message);
     }
