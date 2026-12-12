@@ -227,9 +227,19 @@
     rootEl.appendChild(right);
     return rootEl;
   }
+  // The status row has room for two lines above the panel's bottom edge. A
+  // short message keeps the large type; a long one (the render-budget notice,
+  // a server error) gets a smaller one instead of wrapping into three or four
+  // lines that ran over the help line and below the panel.
+  var STATUS_WRAP_SHORT = 42;
+  var STATUS_WRAP_LONG = 76;
+  function statusWrapCount(message) {
+    return String(message || '').length > STATUS_WRAP_SHORT * 2 ? STATUS_WRAP_LONG : STATUS_WRAP_SHORT;
+  }
   function setStatus(message, error) {
     if (!refs.status) { return; }
     state.busyStatusShown = message === BUSY_STATUS_MESSAGE;
+    refs.status.setAttribute('wrap-count', statusWrapCount(message));
     refs.status.setAttribute('value', message || '');
     refs.status.setAttribute('color', error ? '#fca5a5' : '#fde68a');
     refs.status.setAttribute('visible', !!message);

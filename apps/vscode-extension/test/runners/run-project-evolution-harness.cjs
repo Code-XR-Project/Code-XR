@@ -5,6 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
+const { emulateHeadset, exitHeadset, headsetStats } = require('../helpers/headsetEmulation.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const harnessPath = path.join(projectRoot, 'test', 'manual', 'project-evolution-playback-harness.html');
@@ -237,6 +238,7 @@ async function runPlaywrightIfAvailable(port) {
     await runScenario(browser, port);
     await runAnomalyScenario(browser, port);
     await runHealthScenario(browser, port);
+    await runHeadsetScenario(browser, port);
   } finally {
     await browser.close();
   }
@@ -699,6 +701,42 @@ async function runHealthScenario(browser, port) {
   assert.deepEqual(windows, windows.slice().sort((a, b) => a - b), 'the highlighted window never runs backwards while the movie plays forward');
   console.log(`[project-evolution-harness] #654: frames ${seen.map((entry) => entry.frameIndex + 1).join(', ')} -> windows ${windows.map((w) => w + 1).join(', ')}`);
   await page.close();
+}
+
+// #707 (VR review, frameloop): a standalone headset fires no window
+// animation frames while an immersive session presents; only the session's
+// loop runs (test/helpers/headsetEmulation.cjs). Playback waited on the
+// window's frames between pipeline steps, so seeking and playing froze for
+// the whole session.
+async function runHeadsetScenario(browser, port) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${port}/test/manual/project-evolution-playback-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.CodeXRProjectEvolutionRuntime?.getState?.().appliedFrameIndex === 0, null, { timeout: 30000 });
+  await page.waitForTimeout(800);
+  await emulateHeadset(page);
+  const applied = (index) => page.waitForFunction((target) => {
+    const state = window.CodeXRProjectEvolutionRuntime.getState();
+    return state.frameIndex === target && state.appliedFrameIndex === target;
+  }, index, { timeout: 20000 }).then(() => true, () => false);
+  // Not awaited: a frozen seek must fail the check, not hang the runner.
+  await page.evaluate(() => { void window.CodeXRProjectEvolutionRuntime.seek(2); });
+  const seeked = await applied(2);
+  const state = await page.evaluate(() => {
+    const s = window.CodeXRProjectEvolutionRuntime.getState();
+    return { frameIndex: s.frameIndex, appliedFrameIndex: s.appliedFrameIndex, status: s.status };
+  });
+  assert.equal(seeked, true, `in a headset a seek is applied: ${JSON.stringify(state)}`);
+  // Not awaited: a frozen seek must fail the check, not hang the runner.
+  await page.evaluate(() => { void window.CodeXRProjectEvolutionRuntime.seek(0); });
+  assert.equal(await applied(0), true, 'and seeking back too');
+  const stats = await headsetStats(page);
+  assert.ok(stats.sessionFrames > 0 && stats.windowRequests >= 0, JSON.stringify(stats));
+  await exitHeadset(page);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('[project-evolution-harness] headset: seek applies with window frames stopped.');
 }
 
 async function runAnomalyScenario(browser, port) {

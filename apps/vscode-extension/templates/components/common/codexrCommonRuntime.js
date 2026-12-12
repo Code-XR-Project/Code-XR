@@ -404,6 +404,8 @@
   // it faces the camera while staying upright. Rotating a GROUP of legend cards
   // this way keeps their relative layout rigid — they follow the user without
   // ever rotating into each other.
+  let faceCameraYawScratch = null;
+
   function faceCameraYaw(entity, scene) {
     if (!entity || !entity.object3D || !root.THREE) {
       return false;
@@ -412,7 +414,8 @@
     if (!camera || !camera.getWorldPosition) {
       return false;
     }
-    const cameraPosition = new root.THREE.Vector3();
+    // Scratch: dependency-graph legends call this every tick.
+    const cameraPosition = faceCameraYawScratch || (faceCameraYawScratch = new root.THREE.Vector3());
     camera.getWorldPosition(cameraPosition);
     const parent = entity.object3D.parent;
     if (parent) {
@@ -834,13 +837,52 @@
     };
   }
 
+  /**
+   * The viewport edges in tan units. A view is {x, y} half-extents (a centred
+   * desktop frustum) and may carry explicit minX/maxX/minY/maxY for an
+   * off-centre one (a headset's projection, see labelViewFromProjection).
+   */
+  function viewEdges(view) {
+    return {
+      minX: Number.isFinite(view.minX) ? view.minX : -view.x,
+      maxX: Number.isFinite(view.maxX) ? view.maxX : view.x,
+      minY: Number.isFinite(view.minY) ? view.minY : -view.y,
+      maxY: Number.isFinite(view.maxY) ? view.maxY : view.y,
+    };
+  }
+
+  /**
+   * The view (tan units) a perspective projection matrix shows, from its
+   * column-major elements: tan(right) = (1 + e8) / e0, tan(left) = (e8 - 1) / e0,
+   * and likewise e9/e5 vertically. In a WebXR session three.js copies the
+   * headset's projection into the user camera and rewrites its fov, but not
+   * its aspect, and the eyes' frustum is off-centre — so there the matrix is
+   * the only faithful source. Null for anything that is not a usable
+   * perspective matrix.
+   */
+  function labelViewFromProjection(elements) {
+    const e = elements;
+    if (!e || e.length < 16 || !(e[0] > 0) || !(e[5] > 0) || e[11] !== -1) {
+      return null;
+    }
+    const minX = (e[8] - 1) / e[0];
+    const maxX = (e[8] + 1) / e[0];
+    const minY = (e[9] - 1) / e[5];
+    const maxY = (e[9] + 1) / e[5];
+    if (![minX, maxX, minY, maxY].every(Number.isFinite) || minX >= maxX || minY >= maxY) {
+      return null;
+    }
+    return { x: Math.max(-minX, maxX), y: Math.max(-minY, maxY), minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+  }
+
   /** How much of the viewport (tan units squared) a screen rect shows; Infinity without a viewport. */
   function viewShare(rect, view) {
     if (!view || !rect) {
       return rect ? Infinity : 0;
     }
-    const inX = Math.min(rect.maxX, view.x) - Math.max(rect.minX, -view.x);
-    const inY = Math.min(rect.maxY, view.y) - Math.max(rect.minY, -view.y);
+    const edge = viewEdges(view);
+    const inX = Math.min(rect.maxX, edge.maxX) - Math.max(rect.minX, edge.minX);
+    const inY = Math.min(rect.maxY, edge.maxY) - Math.max(rect.minY, edge.minY);
     return inX > 0 && inY > 0 ? inX * inY : 0;
   }
 
@@ -851,9 +893,10 @@
    */
   function screenRectsOverlap(a, b, margin, view) {
     const pad = Number.isFinite(margin) ? margin : LABEL_PLACEMENT.margin;
-    if (view) {
+    const edge = view ? viewEdges(view) : null;
+    if (edge) {
       const cut = function (r) {
-        return { minX: Math.max(r.minX, -view.x), maxX: Math.min(r.maxX, view.x), minY: Math.max(r.minY, -view.y), maxY: Math.min(r.maxY, view.y), poly: r.poly };
+        return { minX: Math.max(r.minX, edge.minX), maxX: Math.min(r.maxX, edge.maxX), minY: Math.max(r.minY, edge.minY), maxY: Math.min(r.maxY, edge.maxY), poly: r.poly };
       };
       a = cut(a);
       b = cut(b);
@@ -871,8 +914,8 @@
     if (a.poly && b.poly && a.poly.length >= 3 && b.poly.length >= 3) {
       let first = a.poly;
       let second = growPolygon(b.poly, pad);
-      if (view) {
-        const box = [{ x: -view.x, y: -view.y }, { x: view.x, y: -view.y }, { x: view.x, y: view.y }, { x: -view.x, y: view.y }];
+      if (edge) {
+        const box = [{ x: edge.minX, y: edge.minY }, { x: edge.maxX, y: edge.minY }, { x: edge.maxX, y: edge.maxY }, { x: edge.minX, y: edge.maxY }];
         first = clipConvexPolygon(first, box);
         second = clipConvexPolygon(second, box);
       }
@@ -1290,7 +1333,7 @@
      * null when three's own test should run (instanced, skinned, batched or
      * custom raycast objects).
      */
-    function meshWorldSphere(object) {
+    function meshWorldSphere(object, reuse) {
       if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || object.isBatchedMesh
         || object.raycast !== T.Mesh?.prototype?.raycast || !object.geometry || !T.Sphere) {
         return null;
@@ -1302,7 +1345,7 @@
       if (!geometry.boundingSphere || !Number.isFinite(geometry.boundingSphere.radius)) {
         return null;
       }
-      return new T.Sphere().copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
+      return (reuse || new T.Sphere()).copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
     }
 
     /**
@@ -1335,8 +1378,14 @@
      */
     function blockedBy(roots) {
       let occluders = null;
-      let spheres = null;
-      let stale = false;
+      // One sphere per mesh, refreshed in place the first time a slice tests
+      // that mesh (lazily, so a slice that stops early on its budget, or a ray
+      // blocked by the first mesh, never pays for the rest), and allocated
+      // once per pass instead of once per mesh per slice.
+      const spheres = [];
+      const pool = [];
+      const freshIn = [];
+      let slice = 0;
       const test = function (eye, point) {
         const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -1349,12 +1398,6 @@
         raycaster.far = distance - 0.005;
         if (!occluders) {
           occluders = collectOccluders(roots);
-          // One sphere per mesh per slice, instead of one per mesh per ray.
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
-        } else if (stale) {
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
         }
         const origin = raycaster.ray.origin;
         const direction = raycaster.ray.direction;
@@ -1363,6 +1406,12 @@
           // Raycaster.intersectObject's own layer test, kept.
           if (object.layers && !object.layers.test(raycaster.layers)) {
             continue;
+          }
+          if (freshIn[r] !== slice) {
+            // Same sphere as before for the whole slice: matrices do not move within one tick.
+            freshIn[r] = slice;
+            spheres[r] = meshWorldSphere(object, pool[r]);
+            if (spheres[r]) { pool[r] = spheres[r]; }
           }
           if (spheres[r] && sphereOffRay(origin, direction, raycaster.far, spheres[r])) {
             continue;
@@ -1377,7 +1426,7 @@
         }
         return false;
       };
-      test.newSlice = function () { stale = true; };
+      test.newSlice = function () { slice += 1; };
       return test;
     }
 
@@ -1454,8 +1503,12 @@
       }
       const roots = occluderRoots();
       // The viewport in tan units: labels that only meet off screen do not clash.
+      // In a headset the camera's fov/aspect describe the desktop canvas, not
+      // the eyes: read the projection three.js copied from the XR camera.
+      const presenting = sceneElement()?.renderer?.xr?.isPresenting === true;
+      const xrView = presenting ? labelViewFromProjection(cam.projectionMatrix?.elements) : null;
       const tanY = Number.isFinite(cam.fov) ? Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) : null;
-      const view = tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null;
+      const view = xrView || (tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null);
       const isBlocked = roots.length ? blockedBy(roots) : null;
       const homes = new Map();
       parentItems.forEach(function (item) { homes.set(item.id, item.home); });
@@ -1772,6 +1825,76 @@
   function isImmersiveScene(scene) {
     const el = scene || sceneElement();
     return el?.is?.('vr-mode') === true || el?.is?.('ar-mode') === true || el?.renderer?.xr?.isPresenting === true;
+  }
+
+  /**
+   * The WebXR session presenting `scene`, when it can schedule frames.
+   * A-Frame assigns sceneEl.xrSession before emitting enter-vr; three.js
+   * keeps its own copy on renderer.xr.
+   */
+  function presentingXrSession(scene) {
+    const el = scene || sceneElement();
+    let session = el?.xrSession || null;
+    if (!session && el?.renderer?.xr?.isPresenting === true) {
+      try { session = el.renderer.xr.getSession?.() || null; } catch { session = null; }
+    }
+    return session && typeof session.requestAnimationFrame === 'function' ? session : null;
+  }
+
+  const SCENE_FRAME_TIMEOUT_MS = 50;
+
+  /**
+   * Runs `callback(time)` once, on the next frame the scene actually draws.
+   * A standalone headset (Quest Browser) does not fire
+   * window.requestAnimationFrame while an immersive session is presenting:
+   * only the session's own frame loop runs. So the session's rAF is used when
+   * one is presenting, the window's always, and a short timer (default 50 ms)
+   * races both so the callback can never hang (hidden tab, a session that
+   * ended with the request pending). Whichever comes first wins; the others
+   * are cancelled. Returns a cancel function. Every runtime that waits for a
+   * frame goes through this (or, in the self-contained DOM-scene runtimes, a
+   * local copy); test/analysis/sceneFrame.test.cjs fails on a bare
+   * requestAnimationFrame elsewhere.
+   */
+  function requestSceneFrame(scene, callback, options) {
+    if (typeof callback !== 'function') { return function () {}; }
+    const timeoutMs = Number.isFinite(options?.timeoutMs) ? Math.max(0, options.timeoutMs) : SCENE_FRAME_TIMEOUT_MS;
+    const session = presentingXrSession(scene);
+    let done = false;
+    let sessionHandle = null;
+    let windowHandle = null;
+    let timer = null;
+    function cancelPending() {
+      if (sessionHandle !== null) { try { session.cancelAnimationFrame?.(sessionHandle); } catch { /* session ended */ } }
+      if (windowHandle !== null) { root.cancelAnimationFrame?.(windowHandle); }
+      if (timer !== null) { root.clearTimeout?.(timer); }
+      sessionHandle = windowHandle = timer = null;
+    }
+    function fire(time) {
+      if (done) { return; }
+      done = true;
+      cancelPending();
+      callback(Number.isFinite(time) ? time : flightNow());
+    }
+    if (session) {
+      try { sessionHandle = session.requestAnimationFrame(function (time) { fire(time); }); } catch { sessionHandle = null; }
+    }
+    if (typeof root.requestAnimationFrame === 'function') {
+      windowHandle = root.requestAnimationFrame(function (time) { fire(time); });
+    }
+    if (typeof root.setTimeout === 'function') {
+      timer = root.setTimeout(function () { fire(flightNow()); }, timeoutMs);
+    }
+    return function cancelSceneFrame() {
+      if (done) { return; }
+      done = true;
+      cancelPending();
+    };
+  }
+
+  /** Promise form of requestSceneFrame: resolves with the frame time. */
+  function nextSceneFrame(scene, options) {
+    return new Promise(function (resolve) { requestSceneFrame(scene, resolve, options); });
   }
 
   function prefersReducedMotionMedia() {
@@ -2157,6 +2280,53 @@
     return launchCameraFlight(scene, rig, Object.assign({ arcMax: 0.3 }, o));
   }
 
+  /**
+   * The rig's own pose (its position and rotation, plus the look-controls
+   * pitch / yaw when they drive the view), to put it back exactly with
+   * restoreRigPose; null without a camera. Unlike readCameraPose it does not
+   * depend on where the head sits inside the rig, so it survives entering a
+   * headset session, where the device pose owns the head.
+   */
+  function readRigPose() {
+    const rig = cameraRig(sceneElement());
+    const body = rig?.body?.object3D;
+    if (!body) { return null; }
+    return {
+      x: body.position.x, y: body.position.y, z: body.position.z,
+      rx: body.rotation.x, ry: body.rotation.y, rz: body.rotation.z,
+      pitch: rig.look ? rig.look.pitchObject.rotation.x : null,
+      yaw: rig.look ? rig.look.yawObject.rotation.y : null
+    };
+  }
+
+  /**
+   * Puts the rig back at a readRigPose snapshot at once. Used when an
+   * immersive session takes the camera from a desktop camera move (the
+   * Director, the Briefing tour): the session must start where the viewer
+   * was before the move, never at the last shot, which can sit over or inside
+   * the table. Inside a session the codexr-immersive-rig re-takes the
+   * restored pose as the one to return to on exit (adoptEntryPose), whichever
+   * enter-vr handler ran first. Returns false when there was nothing to do.
+   */
+  function restoreRigPose(pose) {
+    const keys = ['x', 'y', 'z', 'rx', 'ry', 'rz'];
+    if (!pose || !keys.every(function (key) { return Number.isFinite(pose[key]); })) { return false; }
+    const scene = sceneElement();
+    const rig = cameraRig(scene);
+    const body = rig?.body?.object3D;
+    if (!body) { return false; }
+    body.position.set(pose.x, pose.y, pose.z);
+    body.rotation.set(pose.rx, pose.ry, pose.rz);
+    if (rig.look && Number.isFinite(pose.pitch) && Number.isFinite(pose.yaw)) {
+      rig.look.pitchObject.rotation.x = pose.pitch;
+      rig.look.yawObject.rotation.y = pose.yaw;
+    }
+    if (isImmersiveScene(scene)) {
+      rig.body.components?.['codexr-immersive-rig']?.adoptEntryPose?.();
+    }
+    return true;
+  }
+
   // ---- Panels out of the shot (#680) ---------------------------------------
 
   // The scene's floating UI: the controller panel and its toggle, the
@@ -2438,6 +2608,7 @@
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
     createLabelSolve: createLabelSolve,
+    labelViewFromProjection: labelViewFromProjection,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,
     updateTooltip: updateTooltip,
@@ -2456,6 +2627,10 @@
     boundsFromBox: boundsFromBox,
     worldBoundsOf: worldBoundsOf,
     isImmersiveScene: isImmersiveScene,
+    // Frames that also run in a headset (window rAF stops while presenting).
+    presentingXrSession: presentingXrSession,
+    requestSceneFrame: requestSceneFrame,
+    nextSceneFrame: nextSceneFrame,
     cameraRig: cameraRig,
     createCameraMover: createCameraMover,
     flyCameraTo: flyCameraTo,
@@ -2463,6 +2638,8 @@
     readCameraPose: readCameraPose,
     createPanelDucker: createPanelDucker,
     flyCameraToPose: flyCameraToPose,
+    readRigPose: readRigPose,
+    restoreRigPose: restoreRigPose,
     /** Ends a flight: 'cancelled' (voice "reset view"), or 'followed' when another local view (#352) took the camera. */
     cancelCameraFlight: function (reason) { return endCameraFlight(reason === 'followed' ? 'followed' : 'cancelled'); },
     getCameraFlightState: getCameraFlightState,

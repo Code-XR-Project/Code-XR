@@ -260,7 +260,10 @@
       }
       tickPlanetHalo(planet, dt, timeMs);
     });
-    Object.keys(sky.links).forEach(function (key) { tickMcpLink(v, sky.links[key], dt, timeMs); });
+    // for-in, not Object.keys: no key array per frame (same order for a plain object).
+    for (var key in sky.links) {
+      if (Object.prototype.hasOwnProperty.call(sky.links, key)) { tickMcpLink(v, sky.links[key], dt, timeMs); }
+    }
   }
 
   /** The planet's answer: a ring that swells out of it while a call is open. */
@@ -298,13 +301,14 @@
     link.line.material.opacity = 0.95 * link.open;
     var T = three();
     var motion = state.motion;
+    var ahead3 = mcpAimScratch || (mcpAimScratch = new T.Vector3());
     link.rings.forEach(function (ring, i) {
       // Upward: request waves, evenly spread, each widening as it travels.
       var t = motion ? ((timeMs / 1400) + i / link.rings.length) % 1 : (i + 0.5) / link.rings.length;
       var at = bezierPoint(curve.from, curve.control, curve.to, t);
       var ahead = bezierPoint(curve.from, curve.control, curve.to, Math.min(1, t + 0.02));
       ring.position.set(at.x, at.y, at.z);
-      ring.lookAt(ring.parent.localToWorld(new T.Vector3(ahead.x, ahead.y, ahead.z)));
+      ring.lookAt(ring.parent.localToWorld(ahead3.set(ahead.x, ahead.y, ahead.z)));
       var size = 0.014 + t * 0.05;
       ring.scale.set(size, size, size);
       ring.material.opacity = link.open * 0.85 * Math.sin(Math.PI * t);
@@ -326,9 +330,12 @@
     var pivot = outfit?.group?.userData?.aim;
     if (!pivot || !outfit.group.visible) { return; }
     var T = three();
-    var target = planet.model.group.getWorldPosition(new T.Vector3());
+    var target = planet.model.group.getWorldPosition(mcpAimScratch || (mcpAimScratch = new T.Vector3()));
     pivot.lookAt(target);
   }
+
+  // Scratch for the per-frame aims above (lookAt copies it): no Vector3 per ring per frame.
+  var mcpAimScratch = null;
 
   /** The `mcp` skin: a satellite dish on a mast with a feed horn and a blinking tip. */
   function buildMcpOutfit(v, group, dark) {

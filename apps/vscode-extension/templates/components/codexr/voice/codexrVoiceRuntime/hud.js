@@ -107,7 +107,9 @@
       vrModel: 'Download the speech model outside the headset first',
       helpClose: 'Close', helpLangHint: 'Spanish phrases work too: switch the chip to ES.',
       vrConsent: 'Voice uses the browser speech service. Press again to enable.',
-      vrUnsupported: 'Voice is not available in this browser'
+      vrUnsupported: 'Voice is not available in this browser',
+      vrHelp: 'Try saying:',
+      vrAiConsent: 'Turn on AI interpretation outside the headset first'
     },
     es: {
       micIdle: 'Órdenes de voz: mantén V o haz clic para hablar (/ para escribir)',
@@ -136,7 +138,9 @@
       vrModel: 'Descarga primero el modelo de voz fuera del casco',
       helpClose: 'Cerrar', helpLangHint: 'Las frases en inglés también funcionan: cambia el chip a EN.',
       vrConsent: 'La voz usa el servicio de voz del navegador. Pulsa otra vez para activarla.',
-      vrUnsupported: 'La voz no está disponible en este navegador'
+      vrUnsupported: 'La voz no está disponible en este navegador',
+      vrHelp: 'Prueba a decir:',
+      vrAiConsent: 'Activa la interpretación con IA primero fuera del casco'
     }
   };
 
@@ -154,6 +158,98 @@
     return node;
   }
 
+  // ---- The in-headset caption (pure) ---------------------------------------
+  // The panel's a-text: width 0.8 m at wrap-count 40, in the Code-XR MSDF font
+  // (CodeXRTextFont). three-bmfont-text drops any character the atlas lacks
+  // without a trace, so everything goes through CodeXRTextFont.displayText and
+  // the marks are glyphs the atlas has (U+2022 bullet, no check mark).
+  var VR_CAPTION_WRAP = 40;
+  var VR_CAPTION_PART_LINES = 2;
+  // A notice (the consent prompt, the help examples) is what the user must read: it is always kept, with room for more lines.
+  var VR_NOTICE_LINES = 4;
+  // Line pitch of that a-text: 0.8 m / ((0.5 + 40) * the font's digit advance, 24 px) * line height 44 px.
+  var VR_CAPTION_LINE_M = 0.8 / (40.5 * 24) * 44;
+  var VR_CAPTION_PAD_M = 0.06;
+  var VR_CAPTION_MIN_HEIGHT = 0.2;
+
+  /** Lines `text` takes when word-wrapped at `wrap` characters (an estimate of three-bmfont-text's wrap). */
+  function vrWrappedLines(text, wrap) {
+    var count = 0;
+    String(text).split('\n').forEach(function (paragraph) {
+      var line = 0;
+      var lines = 1;
+      paragraph.split(' ').forEach(function (word) {
+        var length = word.length;
+        if (line && line + 1 + length > wrap) { lines += 1; line = 0; }
+        while (length > wrap) { lines += 1; length -= wrap; }
+        line += (line ? 1 : 0) + length;
+      });
+      count += lines;
+    });
+    return count;
+  }
+
+  /** `text` cut to at most `lines` wrapped lines, ending in an ellipsis when cut. */
+  function clampVrLine(text, wrap, lines) {
+    var value = String(text);
+    if (vrWrappedLines(value, wrap) <= lines) { return value; }
+    while (value.length > 1 && vrWrappedLines(value + '\u2026', wrap) > lines) { value = value.slice(0, -1); }
+    return value.replace(/\s+$/, '') + '\u2026';
+  }
+
+  /**
+   * The text and plane height of the in-headset caption (pure, #707). `state`:
+   * { override, listening, label, text, toast: { ok, message, heard } | null };
+   * `font`: window.CodeXRTextFont (or null outside a scene). The label word stays
+   * ("Listening: ..."), the toast's parts get separators, at most two parts are
+   * shown, each cut to two wrapped lines, and the plane grows with them. A notice
+   * (`override`) is always one of the two, last, cut to four lines (#707 N10).
+   */
+  function buildVrCaption(state, font) {
+    var parts = [];
+    if (state.label || state.text) {
+      var label = state.label ? String(state.label) + (state.text ? ': ' : '') : '';
+      parts.push((state.listening ? '\u2022 ' : '') + label + String(state.text || ''));
+    }
+    var toast = state.toast;
+    if (toast && toast.message) {
+      parts.push((toast.ok ? '' : '! ') + String(toast.message) + (toast.heard ? ' \u2014 \u201C' + String(toast.heard) + '\u201D' : ''));
+    }
+    var display = function (part) { return font && typeof font.displayText === 'function' ? font.displayText(part) : part; };
+    var shown = parts.filter(Boolean).slice(state.override ? -1 : -2).map(function (part) {
+      return clampVrLine(display(part), VR_CAPTION_WRAP, VR_CAPTION_PART_LINES);
+    });
+    if (state.override) { shown.push(clampVrLine(display(String(state.override)), VR_CAPTION_WRAP, VR_NOTICE_LINES)); }
+    var value = shown.join('\n');
+    var lines = value ? vrWrappedLines(value, VR_CAPTION_WRAP) : 0;
+    return {
+      value: value,
+      lines: lines,
+      height: Math.max(VR_CAPTION_MIN_HEIGHT, Math.round((lines * VR_CAPTION_LINE_M + VR_CAPTION_PAD_M) * 1000) / 1000)
+    };
+  }
+
+  /**
+   * The help for the headset (pure, #707 N10): the DOM help card is invisible
+   * there, so a few example phrases, one per section of `sections`
+   * (grammar.HELP_SECTIONS) but the help one, in `lang`, as many as fit a VR
+   * notice once passed through `font.displayText`. Whole phrases only.
+   */
+  function buildVrHelp(lang, sections, font) {
+    var shown = lang === 'es' ? 'es' : 'en';
+    var display = function (text) { return font && typeof font.displayText === 'function' ? font.displayText(text) : text; };
+    var text = hudText(shown, 'vrHelp');
+    var count = 0;
+    (sections || []).forEach(function (section) {
+      if (section.title.en === 'Help' || !section[shown] || !section[shown].length) { return; }
+      var next = text + (count ? ' \u2022 ' : ' ') + '\u201C' + section[shown][0] + '\u201D';
+      if (vrWrappedLines(display(next), VR_CAPTION_WRAP) > VR_NOTICE_LINES) { return; }
+      text = next;
+      count += 1;
+    });
+    return text;
+  }
+
   /**
    * callbacks: onMicDown(), onMicUp(heldMs), onLangToggle(), onSubmit(text),
    * onConsent(accepted), onBoxClosed().
@@ -166,6 +262,8 @@
     var toastTimer = null;
     var micDownAt = 0;
     var vrPanel = null;
+    var captionState = { label: '', text: '' };
+    var toastState = null;
 
     if (!doc.getElementById(STYLE_ID)) {
       var style = el(doc, 'style', '', { id: STYLE_ID });
@@ -205,7 +303,10 @@
     doc.body.appendChild(help);
 
     // Keystrokes typed into the box must not walk the rig (WASD) or trigger shortcuts.
-    ['keydown', 'keyup', 'keypress'].forEach(function (type) {
+    // Releases do go through: a movement key held while "/" opened the box is
+    // released in here, and a swallowed keyup left the scene walking (or, E,
+    // rising) on its own until the key was pressed again.
+    ['keydown', 'keypress'].forEach(function (type) {
       input.addEventListener(type, function (event) {
         event.stopPropagation();
         if (type === 'keydown' && event.key === 'Escape') { event.preventDefault(); api.closeCommandBox(); }
@@ -250,6 +351,7 @@
 
     function setCaptionContent(label, text, kind) {
       caption.innerHTML = '';
+      captionState = { label: kind ? label || '' : '', text: kind ? text || '' : '' };
       if (!kind) { caption.removeAttribute('data-kind'); updateVr(); return; }
       if (label) {
         var tag = el(doc, 'span', 'cxv-label');
@@ -272,19 +374,22 @@
       panel.appendChild(plane);
       panel.appendChild(text);
       head.appendChild(panel);
-      vrPanel = { panel: panel, text: text, immersive: false, override: '' };
+      vrPanel = { panel: panel, plane: plane, text: text, immersive: false, override: '' };
       return vrPanel;
     }
 
     function updateVr() {
       if (!vrPanel || !vrPanel.immersive) { return; }
-      var lines = [];
-      if (vrPanel.override) { lines.push(vrPanel.override); }
-      if (caption.getAttribute('data-kind')) { lines.push((listening ? '\u25CF ' : '') + caption.textContent.replace(/^(Listening|Heard|Typed|Understood|Asking the AI|Transcribing|Downloading the speech model|Escuchando|Oído|Escrito|Entendido|Preguntando a la IA|Transcribiendo|Descargando el modelo de voz)/, '')); }
-      if (toast.getAttribute('data-shown') === 'true') { lines.push(toast.textContent); }
-      var value = lines.filter(Boolean).slice(-2).join('\n');
-      vrPanel.text.setAttribute('value', value);
-      vrPanel.panel.setAttribute('visible', value ? 'true' : 'false');
+      var built = buildVrCaption({
+        override: vrPanel.override,
+        listening: listening,
+        label: caption.getAttribute('data-kind') ? captionState.label : '',
+        text: caption.getAttribute('data-kind') ? captionState.text : '',
+        toast: toast.getAttribute('data-shown') === 'true' ? toastState : null
+      }, scope.CodeXRTextFont || null);
+      vrPanel.text.setAttribute('value', built.value);
+      vrPanel.plane.setAttribute('height', String(built.height));
+      vrPanel.panel.setAttribute('visible', built.value ? 'true' : 'false');
     }
 
     // The consent card: `kind` '' is the voice consent (#619), 'ai' the AI one (#682), 'speech' the model download (#687).
@@ -360,6 +465,7 @@
         }
         toast.appendChild(icon);
         toast.appendChild(body);
+        toastState = { ok: !!result.ok, message: String(result.message || ''), heard: heard ? String(heard) : '' };
         toast.setAttribute('data-ok', result.ok ? 'true' : 'false');
         toast.setAttribute('data-intent', result.intent || '');
         toast.setAttribute('data-shown', 'true');
@@ -460,10 +566,11 @@
         panel.immersive = !!value;
         if (!panel.immersive) { panel.override = ''; panel.panel.setAttribute('visible', 'false'); } else { updateVr(); }
       },
-      setVrNotice: function (key) {
+      /** A VR notice by its HUD_TEXT `key` ('' clears it); `text`, when given, is shown instead of that key's copy. */
+      setVrNotice: function (key, text) {
         var panel = ensureVrPanel();
         if (!panel) { return; }
-        panel.override = key ? hudText(lang, key) : '';
+        panel.override = key ? (text || hudText(lang, key)) : '';
         updateVr();
       }
     };

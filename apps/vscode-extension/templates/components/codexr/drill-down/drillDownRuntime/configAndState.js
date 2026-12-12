@@ -82,7 +82,9 @@
     hoverTimer: null,
     hoverElement: null,
     // The pointer left the previewed building: the preview goes after HOVER_CLOSE_MS.
-    closeTimer: null
+    closeTimer: null,
+    // Waiting for the scene's `loaded` to draw (breadcrumbBar sceneReady).
+    sceneLoadPending: false
   };
   // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first.
   var refs = { preview: null, pinned: [] };
@@ -121,6 +123,20 @@
   function compact(value, max) {
     var textValue = String(value == null ? '' : value);
     return textValue.length > max ? textValue.slice(0, Math.max(1, max - 3)) + '...' : textValue;
+  }
+
+  /**
+   * Like compact, but cuts the middle: names and paths differ at the end
+   * (`..._12.spec.ts`, the file under a long folder), so the end is kept.
+   * Cut at the end, two long file names read the same, and a long folder
+   * hid the file name entirely.
+   */
+  function compactMiddle(value, max) {
+    var textValue = String(value == null ? '' : value);
+    if (textValue.length <= max) { return textValue; }
+    var keep = Math.max(2, max - 3);
+    var tail = Math.ceil(keep * 0.6);
+    return textValue.slice(0, keep - tail) + '...' + textValue.slice(textValue.length - tail);
   }
 
   /**

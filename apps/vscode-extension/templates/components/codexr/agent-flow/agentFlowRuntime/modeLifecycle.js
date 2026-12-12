@@ -375,6 +375,7 @@
       planLiveUpdate: planLiveUpdate,
       metricsModel: metricsModel,
       stepLine: stepLine,
+      sceneText: sceneText,
       batchFragmentFor: batchFragmentFor,
       TEXT_BATCH_FRAGMENT: TEXT_BATCH_FRAGMENT,
       colorPart: colorPart,

@@ -53,6 +53,10 @@
     forecast: 'forecast'
   };
   var RAYCAST_CLASS = 'babiaxraycasterclass';
+  // The analysis selector's column (panel units), measured from the panel's
+  // top edge. bottomPadding keeps the tooltip under the last option (0.71
+  // below its centre when the option is disabled) inside the panel.
+  var SELECTOR_LAYOUT = { minHeight: 3.35, headlineFromTop: 0.5, firstOptionFromTop: 1.13, optionStep: 0.62, bottomPadding: 0.85 };
   var SUSPENDED_INTERACTIVE_ATTR = 'data-codexr-suspended-interactive';
   var SUSPENDED_RAYCAST_ATTR = 'data-codexr-suspended-raycast-class';
   var lifecycles = {};

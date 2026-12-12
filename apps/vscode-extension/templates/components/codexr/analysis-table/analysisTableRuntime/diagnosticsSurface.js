@@ -275,6 +275,9 @@
     return diagnostic;
   }
 
+  // Modes whose table stays empty until the user picks what to draw.
+  var AWAITING_PICK_MODES = ['historical-compare', 'project-evolution', 'drill-down'];
+
   function buildActiveContainmentDiagnostics(targets) {
     var doc = root.document;
     var mode = getCurrentTableMode();
@@ -301,6 +304,20 @@
       };
     }
     var charts = resolveDiagnosticTargets(targets, doc);
+    if (!charts.length && !targets && AWAITING_PICK_MODES.indexOf(mode) !== -1 && !getVisibleModeRoots(doc, mode).length) {
+      // These modes open on a picker (two commits to compare, a range of
+      // commits, a building to analyse) and draw nothing until it is used:
+      // an empty table there is the expected state, not "No chart detected"
+      // in red under the commit list. Once the mode mounts its root, a
+      // missing chart is reported again.
+      return stabilizeTableDiagnostic({
+        level: 'ok',
+        mode: mode,
+        chartCount: 0,
+        statuses: [],
+        reason: mode + '-awaiting-pick'
+      });
+    }
     if (!charts.length) {
       if (mode === 'dependency-graph' && getVisibleDependencyGraphRoots(doc).length) {
         return {

@@ -1,0 +1,257 @@
+'use strict';
+
+/**
+ * Frames that also come inside a headset (#707 VR review, group frameloop).
+ *
+ * A standalone headset (Quest Browser) does not fire
+ * window.requestAnimationFrame while an immersive WebXR session is
+ * presenting: only the XR session's own frame loop runs. Every runtime that
+ * waited on the window's frames froze in VR (dependency graph transitions,
+ * historical comparison loading, evolution playback, DOM collapse, virtual
+ * screen follow / face / drag, the controller corner, the forecast fly).
+ *
+ * 1. CodeXRCommonRuntime.requestSceneFrame / nextSceneFrame: the session's
+ *    frame while presenting, the window's otherwise, a timer so it never hangs.
+ * 2. A static guard: no runtime under templates/ calls
+ *    requestAnimationFrame directly outside the allowlisted, session-aware
+ *    places.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const projectRoot = path.resolve(__dirname, '..', '..');
+const templatesRoot = path.join(projectRoot, 'templates');
+const commonSource = fs.readFileSync(path.join(templatesRoot, 'components', 'common', 'codexrCommonRuntime.js'), 'utf8');
+
+function fakeTimers() {
+    let now = 0;
+    let nextId = 1;
+    const pending = new Map();
+    return {
+        setTimeout(fn, ms) { const id = nextId++; pending.set(id, { at: now + (Number(ms) || 0), fn }); return id; },
+        clearTimeout(id) { pending.delete(id); },
+        advance(ms) {
+            now += ms;
+            for (const [id, entry] of [...pending].sort((a, b) => a[1].at - b[1].at)) {
+                if (entry.at <= now && pending.has(id)) { pending.delete(id); entry.fn(); }
+            }
+        },
+        count() { return pending.size; },
+    };
+}
+
+/** A frame loop whose callbacks only run when the test says so. */
+function frameLoop() {
+    const callbacks = new Map();
+    let nextId = 1;
+    return {
+        requestAnimationFrame(cb) { const id = nextId++; callbacks.set(id, cb); return id; },
+        cancelAnimationFrame(id) { callbacks.delete(id); },
+        fire(time) { const list = [...callbacks.values()]; callbacks.clear(); list.forEach((cb) => cb(time)); },
+        count() { return callbacks.size; },
+    };
+}
+
+function loadCommon({ windowFrames = true } = {}) {
+    const timers = fakeTimers();
+    const windowLoop = frameLoop();
+    const context = {
+        console,
+        performance: { now: () => 1234 },
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
+        document: { querySelector: () => null },
+    };
+    if (windowFrames) {
+        context.requestAnimationFrame = windowLoop.requestAnimationFrame;
+        context.cancelAnimationFrame = windowLoop.cancelAnimationFrame;
+    }
+    context.window = context;
+    vm.runInNewContext(commonSource, context, { filename: 'codexrCommonRuntime.js' });
+    return { api: context.CodeXRCommonRuntime, timers, windowLoop };
+}
+
+function presentingScene(session) {
+    return { xrSession: session, renderer: { xr: { isPresenting: true, getSession: () => session } }, is: () => true };
+}
+
+test('requestSceneFrame runs on the XR session frame while a headset presents (window frames never come)', () => {
+    const { api, timers, windowLoop } = loadCommon();
+    const session = frameLoop();
+    const times = [];
+    api.requestSceneFrame(presentingScene(session), (time) => times.push(time));
+    assert.equal(session.count(), 1, 'asks the session for a frame');
+    session.fire(500);
+    assert.deepEqual(times, [500]);
+    // The losers are cancelled: no window frame and no timer left behind.
+    assert.equal(windowLoop.count(), 0);
+    assert.equal(timers.count(), 0);
+    timers.advance(100);
+    windowLoop.fire(600);
+    assert.deepEqual(times, [500], 'runs exactly once');
+});
+
+test('requestSceneFrame finds the session through renderer.xr when sceneEl.xrSession is unset', () => {
+    const { api } = loadCommon();
+    const session = frameLoop();
+    const scene = { renderer: { xr: { isPresenting: true, getSession: () => session } } };
+    let ran = false;
+    api.requestSceneFrame(scene, () => { ran = true; });
+    session.fire(1);
+    assert.equal(ran, true);
+});
+
+test('requestSceneFrame uses the window frame on desktop', () => {
+    const { api, timers, windowLoop } = loadCommon();
+    const times = [];
+    api.requestSceneFrame({ renderer: { xr: { isPresenting: false } } }, (time) => times.push(time));
+    assert.equal(windowLoop.count(), 1, 'asks the window for a frame');
+    assert.equal(timers.count(), 1, 'the never-hang timer is armed');
+    windowLoop.fire(16);
+    assert.deepEqual(times, [16]);
+    assert.equal(timers.count(), 0, 'the timer is cleared once the frame came');
+});
+
+test('requestSceneFrame never hangs: a timer resolves it when no frame comes', async () => {
+    const { api, timers } = loadCommon({ windowFrames: false });
+    const session = frameLoop();
+    const times = [];
+    api.requestSceneFrame(presentingScene(session), (time) => times.push(time));
+    timers.advance(49);
+    assert.deepEqual(times, []);
+    timers.advance(1);
+    assert.deepEqual(times, [1234], 'the timer fires with performance.now()');
+    assert.equal(session.count(), 0, 'the pending session frame is cancelled');
+    session.fire(9);
+    assert.deepEqual(times, [1234]);
+});
+
+test('requestSceneFrame can be cancelled before it fires', () => {
+    const { api, timers, windowLoop } = loadCommon();
+    let ran = false;
+    const cancel = api.requestSceneFrame(null, () => { ran = true; });
+    cancel();
+    windowLoop.fire(1);
+    timers.advance(100);
+    assert.equal(ran, false);
+    assert.equal(timers.count(), 0);
+});
+
+test('nextSceneFrame resolves on the session frame', async () => {
+    const { api } = loadCommon();
+    const session = frameLoop();
+    const promise = api.nextSceneFrame(presentingScene(session));
+    session.fire(42);
+    assert.equal(await promise, 42);
+});
+
+// ---- static guard -------------------------------------------------------------
+
+// Each entry is session-aware (or desktop-only by contract) and says why.
+const ALLOWED = new Map([
+    // The helper itself, and the camera flight (desktop only: it refuses to
+    // start in a headset and ends on enter-vr).
+    ['components/common/codexrCommonRuntime.js', 'requestSceneFrame + desktop camera flight'],
+    // Samples the XR session's own frames while presenting (#471).
+    ['components/codexr/render-budget/renderBudgetRuntime.js', 'session-aware sampler'],
+    // Local copy of requestSceneFrame: the DOM scene does not load common/.
+    ['components/codexr/virtual-screen/virtualScreenRuntime/followAndTransform.js', 'local requestSceneFrame'],
+    ['xr/html/dom-visualization-template.html', 'local afterSceneFrame'],
+]);
+
+function walk(dir, out) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) { walk(full, out); continue; }
+        if (/\.(js|html)$/.test(entry.name) && !/\.min\.js$/.test(entry.name)) { out.push(full); }
+    }
+    return out;
+}
+
+function codeLines(source) {
+    return source.split(/\r?\n/).filter((line) => {
+        const trimmed = line.trim();
+        return !(trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*'));
+    });
+}
+
+test('no scene runtime waits on window.requestAnimationFrame outside the session-aware places', () => {
+    const scanned = ['components', 'xr'].flatMap((sub) => walk(path.join(templatesRoot, sub), []));
+    // LivePanel webviews are 2D pages, never inside a headset session.
+    const files = scanned.filter((file) => !file.includes(`${path.sep}livepanel${path.sep}`));
+    assert.ok(files.length > 50, `scanned ${files.length} files`);
+    const offenders = [];
+    for (const file of files) {
+        const rel = path.relative(templatesRoot, file).split(path.sep).join('/');
+        if (ALLOWED.has(rel)) { continue; }
+        codeLines(fs.readFileSync(file, 'utf8')).forEach((line) => {
+            if (/requestAnimationFrame/.test(line)) { offenders.push(`${rel}: ${line.trim()}`); }
+        });
+    }
+    assert.deepEqual(offenders, [], 'use CodeXRCommonRuntime.requestSceneFrame / nextSceneFrame instead');
+});
+
+test('the allowlisted files are still the session-aware ones', () => {
+    const vs = fs.readFileSync(path.join(templatesRoot, 'components/codexr/virtual-screen/virtualScreenRuntime/followAndTransform.js'), 'utf8');
+    assert.match(vs, /getScene\(\)\?\.xrSession/);
+    assert.match(vs, /session\.requestAnimationFrame\(run\)/);
+    const dom = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    assert.match(dom, /session\.requestAnimationFrame\(run\)/);
+    assert.match(dom, /afterSceneFrame\(\(\) => \{\r?\n\s*entity\.setAttribute\('babia-html'/);
+});
+
+// ---- DOM visualization: Collapse / Expand inside a headset ---------------------
+
+/** The DOM template's inline babia-html script, run against a fake page. */
+function loadDomTemplateScript({ xrSession }) {
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1])
+        .find((body) => body.includes('function applyBabiaHtml'));
+    assert.ok(script, 'the DOM template carries the babia-html script');
+    const timers = fakeTimers();
+    const writes = [];
+    const entity = {
+        attributes: { 'babia-html': { html: '<p>model</p>', distanceLevels: 0.7 } },
+        getAttribute(name) { return this.attributes[name] || null; },
+        removeAttribute(name) { delete this.attributes[name]; writes.push(['remove', name]); },
+        setAttribute(name, value) { this.attributes[name] = value; writes.push(['set', name, value.distanceLevels]); },
+    };
+    const scene = { xrSession };
+    const windowFrames = [];
+    const context = {
+        console: { log() {}, warn() {}, error() {} },
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
+        // A headset: window frames are requested and never answered.
+        requestAnimationFrame: (callback) => { windowFrames.push(callback); return windowFrames.length; },
+        document: {
+            getElementById: () => null,
+            querySelector: (selector) => (selector === '#htmlDOM' ? entity : selector === 'a-scene' ? scene : null),
+            addEventListener() {},
+        },
+    };
+    context.window = context;
+    vm.runInNewContext(script, context, { filename: 'dom-visualization-template.html' });
+    return { helpers: context.CodeXRDomCollaborationHelpers, entity, writes, timers };
+}
+
+test('DOM scene: Collapse inside a headset re-adds the model on the next session frame', () => {
+    const session = frameLoop();
+    const { helpers, entity, writes } = loadDomTemplateScript({ xrSession: session });
+    helpers.applyBabiaHtml(0.01, '<p>model</p>');
+    assert.deepEqual(writes, [['remove', 'babia-html']]);
+    session.fire(16);
+    assert.deepEqual(writes, [['remove', 'babia-html'], ['set', 'babia-html', 0.01]], 'the model comes back collapsed');
+    assert.equal(entity.attributes['babia-html'].html, '<p>model</p>');
+});
+
+test('DOM scene: the model never stays removed, even with no frame at all', () => {
+    const { helpers, writes, timers } = loadDomTemplateScript({ xrSession: null });
+    helpers.applyBabiaHtml(0.7, '<p>model</p>');
+    timers.advance(50);
+    assert.deepEqual(writes.at(-1), ['set', 'babia-html', 0.7]);
+});

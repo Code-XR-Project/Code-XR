@@ -170,11 +170,10 @@ test('history: lines of code and touches at the playhead, not the end state (leg
     assert.equal(before.files[CREATED].loc, 0, 'a created file has no lines before it is written');
     const end = api.stateAt(dataset, 999, timeline);
     assert.equal(end.files[EDITED].loc, edited.loc, 'the analysed size at the end');
-    // The sample writes the created file at step 18 and again at step 30, where it is moved away:
-    // its lines grow with its writes and reach the whole delta at the last one.
-    const firstWrite = api.stateAt(dataset, 18, timeline).files[CREATED].loc;
-    assert.ok(firstWrite > 0 && firstWrite <= created.delta.codeLines, 'lines once written');
-    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, created.delta.codeLines);
+    // The sample writes the created file at step 18 (+58) and moves it away at step 30:
+    // it has its whole content once written, and no lines once it is gone.
+    assert.equal(api.stateAt(dataset, 18, timeline).files[CREATED].loc, created.delta.codeLines, 'lines once written');
+    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, 0, 'moved away: nothing left at the old path');
     const midway = api.stateAt(dataset, 10, timeline).files[EDITED];
     assert.ok(midway.touches.reads <= end.files[EDITED].touches.reads && midway.touches.writes < end.files[EDITED].touches.writes, 'fewer actions earlier in the chat');
 });
@@ -837,4 +836,21 @@ test('UFOs at one place share it side by side, never stacked (#609)', () => {
     assert.deepEqual(tags.map((tag) => tag.below), [false, true, false], 'name tags alternate above and below');
     assert.ok(Math.abs(tags[1].along) < 1e-9, 'a lone tag in its row sits at the centre');
     assert.ok(tags[2].along - tags[0].along >= (0.6 + 0.5) / 2, 'tags in one row never overlap');
+});
+
+test('3D labels go through the scene text font, so names outside its glyphs are folded, not dropped (#664)', () => {
+    // Without the text font: the A-Frame default is ASCII only.
+    const bare = loadPure().__testing;
+    assert.equal(bare.sceneText('resumen_año.py · «Añadir»'), 'resumen_ano.py ? "Anadir"');
+    assert.equal(bare.sceneText(null), '');
+    // With it: its displayText decides (Latin-1 kept, other scripts replaced).
+    const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
+    sandbox.window = sandbox;
+    sandbox.CodeXRTextFont = { isInstalled: () => true, displayText: (value) => `[${value}]` };
+    vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
+    assert.equal(sandbox.CodeXRAgentFlowRuntime.__testing.sceneText('数据.ts'), '[数据.ts]');
+    // Every label path uses it: new texts, updated texts and the accordion's floor names.
+    assert.match(runtimeSource, /value: sceneText\(value \|\| ''\)/);
+    assert.match(runtimeSource, /node\.setAttribute\('value', sceneText\(next\)\)/);
+    assert.match(runtimeSource, /value: sceneText\(name \+ '\(\)'\)/);
 });

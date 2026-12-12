@@ -116,19 +116,25 @@
             * flowSpeedOption(this.view?.flowSpeed).multiplier) % 1;
         var selection = this.primarySelection ? this.primarySelection() : null;
         var count = 0;
+        // Scratch position and parsed colours (a handful of edge styles): this
+        // ran a clone and a colour parse for every particle of every frame.
+        var flowScratch = this.flowScratch || (this.flowScratch = {
+          position: new root.THREE.Vector3(), colors: {}
+        });
         records.forEach(function (record, index) {
           var source = this.nodes[record.data.source]?.el?.object3D?.position;
           var target = this.nodes[record.data.target]?.el?.object3D?.position;
           if (!source || !target) { return; }
           var phase = (this.flowClock + ((index * .137) % 1)) % 1;
-          var position = source.clone().lerp(target, phase);
+          var position = flowScratch.position.copy(source).lerp(target, phase);
           this.flowPositions[count * 3] = position.x;
           this.flowPositions[count * 3 + 1] = position.y;
           this.flowPositions[count * 3 + 2] = position.z;
-          var color = new root.THREE.Color(record.style?.color || '#fcd34d');
-          if (selection?.type === 'node') {
-            color.set(record.data.source === selection.id ? '#22d3ee' : '#fbbf24');
-          }
+          var colorKey = selection?.type === 'node'
+            ? (record.data.source === selection.id ? '#22d3ee' : '#fbbf24')
+            : (record.style?.color || '#fcd34d');
+          var color = flowScratch.colors[colorKey]
+            || (flowScratch.colors[colorKey] = new root.THREE.Color(colorKey));
           this.flowColors[count * 3] = color.r;
           this.flowColors[count * 3 + 1] = color.g;
           this.flowColors[count * 3 + 2] = color.b;

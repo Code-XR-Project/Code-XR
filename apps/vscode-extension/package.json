@@ -419,6 +419,10 @@
         "title": "Code-XR: Project Briefing"
       },
       {
+        "command": "codeXR.mcp.addServerFromCatalog",
+        "title": "Code-XR: Add MCP Server from Catalog…"
+      },
+      {
         "command": "codeXR.editor.riskLens.show",
         "title": "Code-XR: Show the Risk of This File"
       },
