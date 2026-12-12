@@ -497,6 +497,9 @@
     if (viewId === 'forecast') {
       return 'forecast';
     }
+    if (viewId === 'futures') {
+      return 'futures';
+    }
     return 'single';
   }
 
