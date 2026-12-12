@@ -126,6 +126,19 @@ function workspaceFolderOf(workspaceFolders: readonly string[], absolutePath: st
     return null;
 }
 
+/** Why a proposal's paths could not be placed: outside the analysed folder (said first, never looked up), else a missing file. */
+function unplacedReason(analysisRoot: string, input: RefactorProposalInput): 'outside-project' | 'missing-file' {
+    const paths = [input.source.path, input.target.path].map((requested) => path.resolve(analysisRoot, requested));
+    const inside = (file: string): boolean => {
+        const relative = path.relative(path.resolve(analysisRoot), file);
+        return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+    };
+    if (!paths.every(inside)) {
+        return 'outside-project';
+    }
+    return paths.every((file) => fs.existsSync(file)) ? 'outside-project' : 'missing-file';
+}
+
 /**
  * Places both files of a proposal, or says why not. Paths in `input` are as
  * the scene names them: relative to the analysed folder (or absolute).
@@ -134,16 +147,7 @@ export function placeRefactor(analysisRoot: string, workspaceFolders: readonly s
     const source = placeSceneNote(analysisRoot, workspaceFolders, 'file', input.source.path);
     const target = placeSceneNote(analysisRoot, workspaceFolders, 'file', input.target.path);
     if (!source || !target) {
-        // Outside the analysed folder first: a path out there is never even looked up.
-        const inside = (requested: string): boolean => {
-            const relative = path.relative(path.resolve(analysisRoot), path.resolve(analysisRoot, requested));
-            return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-        };
-        if (!inside(input.source.path) || !inside(input.target.path)) {
-            return 'outside-project';
-        }
-        const exists = (requested: string): boolean => fs.existsSync(path.resolve(analysisRoot, requested));
-        return !exists(input.source.path) || !exists(input.target.path) ? 'missing-file' : 'outside-project';
+        return unplacedReason(analysisRoot, input);
     }
     const workspaceRoot = workspaceFolderOf(workspaceFolders, source.absolutePath);
     if (!workspaceRoot || workspaceFolderOf(workspaceFolders, target.absolutePath) !== workspaceRoot) {
@@ -218,11 +222,19 @@ async function* sourceFiles(root: string, budget: { left: number }): AsyncGenera
 /** The files under `root` other than `exclude` that mention `name` (whole word), relative to `root`. */
 export async function findMentions(root: string, name: string, exclude: readonly string[], maxFiles = CALLER_SEARCH_MAX_FILES): Promise<{ files: string[]; capped: boolean }> {
     const matcher = nameMatcher(name);
-    const skip = new Set(exclude.map((file) => path.resolve(file)));
+    // Real paths on both sides: a temp or symlinked folder (/var -> /private/var on macOS) would otherwise not match.
+    const real = (file: string): string => {
+        try {
+            return fs.realpathSync(file);
+        } catch {
+            return path.resolve(file);
+        }
+    };
+    const skip = new Set(exclude.map(real));
     const budget = { left: maxFiles };
     const files: string[] = [];
     for await (const file of sourceFiles(root, budget)) {
-        if (skip.has(path.resolve(file))) {
+        if (skip.has(real(file))) {
             continue;
         }
         try {
