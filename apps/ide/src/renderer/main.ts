@@ -1546,9 +1546,8 @@ const agentWorkbench = installAgentWorkbench({
         api.app.writeClipboard(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
     },
     onStatus: (message) => workbench.setStatus(message),
-    openLink: (url) => {
-        api.workspace.openExternalLink(url).catch((error: unknown) => workbench.setStatus(`Could not open the link: ${String(error)}`));
-    },
+    // The chat view words a failure itself (#984), so the promise goes back to it.
+    openLink: (url) => api.workspace.openExternalLink(url),
     openProject: async (folder) => {
         await api.workspace.openRecent(folder);
     },

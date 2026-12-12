@@ -14,6 +14,9 @@ import { ideLayerUnavailable } from './ideSession.mjs';
 import { DemoProject, REPO_ROOT, scratchDir } from '../../lib/project.mjs';
 import { appendExchange, encodeProjectDir } from '../../lib/chatSyncAgent.mjs';
 import { clickEl, closeToasts, newChat, pressKeys, sendPrompt, setWindowSize, transcript, waitForAssistant } from '../../lib/agentchatHelpers.mjs';
+
+/** Menus fade in (overlay-in); a shot taken at once catches them half drawn. */
+const settleMenu = () => new Promise((resolve) => setTimeout(resolve, 400));
 import { assertUnitTests, dialogWindows, keyOnWindow, launchIsolated, skipLaunchAnimation, sleep } from '../../lib/overnightHelpers.mjs';
 
 const AGENT = path.join(REPO_ROOT, 'acceptance', 'lib', 'chatSyncAgent.mjs');
@@ -141,6 +144,7 @@ export default {
                 assert.equal(state.shareButton, false);
                 return menu;
             }, { issues: [984] });
+            await settleMenu();
             await evidence.shot(ide.screenTarget(), 'open-in-menu-dark', 'Open in on a Claude Code chat: Claude Code (terminal) and claude.ai and the Claude app, nothing that cannot work; no Share button in the header', { issues: [984] });
 
             // ---- #986: the first Open in > claude.ai asks once -----------------------------------
@@ -174,8 +178,28 @@ export default {
                 assert.deepEqual(badgeMenu, ['Open on claude.ai', 'Copy link', 'Stop sharing']);
                 return badgeMenu;
             }, { issues: [984] });
-            await evidence.shot(ide.screenTarget(), 'badge-menu-dark', 'Shared: the On claude.ai badge, and its menu (Open on claude.ai, Copy link, Stop sharing)', { issues: [984] });
-            await pressKeys(ide, 'Escape');
+            // The page target: the menu is drawn in the webview, and the display grab missed it once.
+            await settleMenu();
+            await evidence.shot(ide.page(), 'badge-menu-dark', 'Shared: the On claude.ai badge, and its menu (Open on claude.ai, Copy link, Stop sharing)', { issues: [984] });
+            // Opening the link (the menu's Open): this container has no browser, so the launcher fails.
+            // The status line must say so in words and point at Copy link, never print the raw error.
+            // Every text the status line shows from now on (a later message can replace it quickly).
+            await ide.exec(() => {
+                const node = document.querySelector('.status-message');
+                window.__statusLog = [];
+                new MutationObserver(() => window.__statusLog.push(node.textContent ?? '')).observe(node, { childList: true, characterData: true, subtree: true });
+                return true;
+            });
+            await clickEl(ide, '.context-menu [data-testid="af-remote-open"]', 'Open on claude.ai in the badge menu');
+            const opened = await ide.waitFor(() => {
+                return (window.__statusLog ?? []).find((text) => /Opened in claude\.ai|No browser opened the link|Error invoking|Could not open/.test(text)) ?? null;
+            }, { timeout: 15000, what: 'the status line after opening the link' }).catch(async (error) => {
+                throw new Error(`${error.message}; status texts: ${JSON.stringify(await ide.exec(() => window.__statusLog))}`);
+            });
+            await evidence.check('#984: opening the link says what happened in words (no raw launcher error)', () => {
+                assert.ok(!/Error invoking|Launcher|failed with/i.test(opened), opened);
+                return opened;
+            }, { issues: [984] });
 
             // ---- #987: "Always", a stopped chat, Open in > claude.ai at once ----------------------
             await ide.exec(() => window.codexr.settings.update('user', 'agents.claude.remoteControl', 'always').then(() => true));

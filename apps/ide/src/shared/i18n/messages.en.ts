@@ -1512,6 +1512,7 @@ export const en = {
     'chat.openIn.claudeWebShared': 'claude.ai (shared)',
     'chat.openIn.claudeWebSignIn': 'claude.ai: sign in with a claude.ai account',
     'chat.openIn.why.claudeWebSignIn': 'claude.ai needs Claude Code signed in with a claude.ai account (Pro, Max, Team or Enterprise), not an API key. Sign in from the agent setup (Chats > Agents), then try again.',
+    'chat.openIn.noBrowser': 'No browser opened the link. Click the On claude.ai badge and choose Copy link to paste it yourself.',
     'chat.openIn.waiting': 'Opening on claude.ai...',
     'chat.remoteMenu.open': 'Open on claude.ai',
     'chat.remoteMenu.copy': 'Copy link',
