@@ -1080,6 +1080,8 @@
     return {
       available: !!team.data,
       layer: state.layer === 'team',
+      // The Team layer was asked for before the city or its history was here (#1013).
+      pending: team.pendingLayer,
       clock: team.clock,
       start: team.data ? team.data.start : null,
       end: team.data ? team.data.end : null,
