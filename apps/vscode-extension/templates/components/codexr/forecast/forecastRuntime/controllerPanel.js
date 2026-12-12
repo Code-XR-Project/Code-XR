@@ -24,6 +24,7 @@
   var BUTTON_IDLE = '#334155';
   var BUTTON_ACTIVE = '#0369a1';
   var BAR = { x: 0.95, width: 1.42 };
+  var FOOTNOTE_NARROW = { width: 4.45, wrapCount: 52 };
 
   function panelButton(label, x, y, width, onClick, color) {
     var el = entity('a-plane', {
@@ -187,7 +188,6 @@
   function learnedPanelModel(dataset, target) {
     var learned = dataset && dataset.learned;
     if (!learned) { return panelModel(dataset, target); }
-    var base = panelModel(dataset, target);
     var key = target === 'change' ? 'pChange' : 'pFix';
     var rankKey = target === 'change' ? 'rankChange' : 'rankFix';
     var rows = dataset.files.filter(function (file) { return file.learned; })
@@ -200,9 +200,9 @@
     var metrics = own ? [
       { label: 'Precision@10', value: fixed(own.precisionAt10, 2) + '  (naive ' + fixed(naive.precisionAt10, 2) + ')' },
       { label: 'AUC', value: fixed(own.auc, 2) + '  (naive ' + fixed(naive.auc, 2) + ')' },
-      { label: 'Recall@10', value: fixed(own.recallAt10, 3) },
+      { label: 'Recall@10', value: fixed(own.recallAt10, 2) + '  (naive ' + fixed(naive.recallAt10, 2) + ')' },
       { label: 'Avg precision', value: fixed(own.averagePrecision, 2) + '  (naive ' + fixed(naive.averagePrecision, 2) + ')' },
-      { label: 'Forecast AUC', value: v2 ? fixed(v2.auc, 2) + ' (windows differ)' : '-' },
+      { label: 'v2 AUC', value: v2 ? fixed(v2.auc, 2) + '  (own windows)' : '-' },
       { label: 'Files scored', value: String(learned.files) }
     ] : [];
     var since = learned.commitsSince === null ? '' : (learned.commitsSince === 0 ? ' at the current commit' : ', ' + learned.commitsSince + ' commits ago');
@@ -211,9 +211,10 @@
       metrics: metrics,
       backtestTitle: bt ? 'Back-test of the fine-tuned model: last ' + bt.folds + ' windows of the project held out'
         : 'Back-test: skipped when it was trained (Train only).',
-      modelLine: 'Model: ' + learned.label,
-      trained: 'Fine-tuned on ' + learned.examples + ' file-windows of this project' + since + '. Recompute keeps it; retrain with the command.',
-      subtitle: base.subtitle + ' (fine-tuned model)'
+      modelLine: 'Model: ' + (learned.base ? learned.base + ' + LoRA' : learned.label),
+      trained: 'Fine-tuned on ' + learned.examples + ' file-windows' + since + '. Retrain with the command.',
+      subtitle: (target === 'change' ? 'Most likely to change' : 'Most likely to need a bug fix') + ' in the next ~'
+        + (learned.windowSize || (dataset.history || {}).windowSize || 0) + ' commits (fine-tuned)'
     };
   }
 
@@ -234,7 +235,13 @@
         : (state.layer === 'team' ? teamPanelModel()
           : (useLearned ? learnedPanelModel(state.dataset, state.target) : panelModel(state.dataset, state.target))));
     if (refs.sourceToggle) {
-      setNodeVisible(refs.sourceToggle.el, forecastLayer && !!state.dataset?.learned);
+      var toggleShown = forecastLayer && !!state.dataset?.learned;
+      setNodeVisible(refs.sourceToggle.el, toggleShown);
+      // The two footnote lines stop short of the button instead of running under it (same letter size).
+      [refs.modelLine, refs.trained].forEach(function (node) {
+        node.setAttribute('width', toggleShown ? FOOTNOTE_NARROW.width : 5.7);
+        node.setAttribute('wrap-count', toggleShown ? FOOTNOTE_NARROW.wrapCount : 66);
+      });
       setText(refs.sourceToggle.label, useLearned ? 'Forecast v2' : 'Fine-tuned');
       refs.sourceToggle.el.setAttribute('material', 'color', useLearned ? BUTTON_ACTIVE : BUTTON_IDLE);
     }

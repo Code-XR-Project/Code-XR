@@ -88,6 +88,7 @@
       trainedAt: finiteOr(raw.model.trainedAt, 0),
       commitsSince: Number.isFinite(Number(raw.commitsSince)) && raw.commitsSince !== null ? Number(raw.commitsSince) : null,
       files: finiteOr(raw.files, 0),
+      windowSize: Number(raw.windowSize) > 0 ? Number(raw.windowSize) : null,
       backtest: bt ? {
         folds: Array.isArray(bt.folds) ? bt.folds.length : 0,
         fix: scores(bt.fix), change: scores(bt.change),
