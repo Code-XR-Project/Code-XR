@@ -200,13 +200,18 @@
     // three in VR. Same rule as CodeXRCommonRuntime.requestSceneFrame, kept
     // locally because the DOM scene does not load common/ (COMPONENTS.md):
     // session frame, window frame and a 50 ms timer race, first one wins.
+    // The timer is the scene window's, like CodeXRCommonRuntime's `root`:
+    // a bare setTimeout escaped the window the runtime was created for, so
+    // the loop kept firing on the host's clock after that window was gone.
     function scheduleAnimationFrame(callback) {
       let done = false;
       let timer = null;
+      const setTimer = typeof win.setTimeout === 'function' ? win.setTimeout : global.setTimeout;
+      const clearTimer = typeof win.clearTimeout === 'function' ? win.clearTimeout : global.clearTimeout;
       const run = function (time) {
         if (done) { return; }
         done = true;
-        if (timer !== null) { clearTimeout(timer); }
+        if (timer !== null) { clearTimer.call(win, timer); }
         callback(time);
       };
       const session = getScene()?.xrSession;
@@ -217,8 +222,8 @@
       if (typeof windowFrame === 'function') {
         windowFrame.call(win, run);
       }
-      timer = setTimeout(run, 50);
-      return function () { done = true; if (timer !== null) { clearTimeout(timer); } };
+      timer = setTimer.call(win, run, 50);
+      return function () { done = true; if (timer !== null) { clearTimer.call(win, timer); } };
     }
 
     function enableFollow() {
