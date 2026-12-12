@@ -25,7 +25,8 @@ function git(cwd, ...args) {
 }
 
 function tempDir(prefix) {
-    return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+    // .native expands Windows 8.3 short names (RUNNER~1), as git does.
+    return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
 function makeRepo() {
