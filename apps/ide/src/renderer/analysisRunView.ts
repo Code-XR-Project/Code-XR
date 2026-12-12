@@ -1,7 +1,8 @@
 import { t } from '../shared/i18n/i18n.ts';
 import { ANALYSIS_KIND_INFO, ANALYSIS_KINDS, DEFAULT_LAST_ANALYSIS_KIND, type AnalysisKind } from '../shared/analysisKinds.ts';
 import type { AnalysisStartResult, AutoStartMode, CodeXRApi, PythonEnvStatus } from '../shared/api.ts';
-import { el } from './dom.ts';
+import { el, icon } from './dom.ts';
+import { INFO_ICON, LIVEPANEL_ICON, PLAY_ICON, XR_ICON } from './codexr/codexrIcons.ts';
 
 /**
  * The "Analyse" section of the Code-XR view (#16, #396): starts an analysis of the
@@ -47,7 +48,10 @@ function describe(kind: AnalysisKind): { readonly how: string; readonly ready: s
 }
 
 /** The project kinds, as the view's buttons: the first (XR deep, the extension's default) is the primary one. */
-const PROJECT_BUTTONS: readonly AnalysisKind[] = ['project-xr-deep', ...ANALYSIS_KINDS.filter((kind) => kind !== 'project-xr-deep' && ANALYSIS_KIND_INFO[kind].target === 'project')];
+// #851: after the primary one, XR before LivePanel, so the rows read as two pairs.
+const PROJECT_BUTTONS: readonly AnalysisKind[] = ['project-xr-deep', ...ANALYSIS_KINDS
+    .filter((kind) => kind !== 'project-xr-deep' && ANALYSIS_KIND_INFO[kind].target === 'project')
+    .sort((a, b) => Number(ANALYSIS_KIND_INFO[a].mode !== 'XR') - Number(ANALYSIS_KIND_INFO[b].mode !== 'XR'))];
 
 export function createAnalysisRunView(
     container: HTMLElement,
@@ -59,20 +63,38 @@ export function createAnalysisRunView(
         onFinished?(ok: boolean, message: string): void;
     },
 ): AnalysisRunView {
+    // #851 (R8): one primary action (the extension's default, XR deep), the other
+    // project analyses as quiet rows under it; the full menu label is each one's tooltip.
     const buttons = PROJECT_BUTTONS.map((kind, index) => {
-        const button = el('button', { className: index === 0 ? 'primary-button' : 'secondary-button', text: ANALYSIS_KIND_INFO[kind].label, attrs: { type: 'button', 'data-testid': `analyse-${kind}` } });
+        const info = ANALYSIS_KIND_INFO[kind];
+        const button = index === 0
+            ? el('button', { className: 'ui-button is-primary codexr-analyse-primary', attrs: { type: 'button', title: info.label, 'data-testid': `analyse-${kind}` } }, [
+                icon(PLAY_ICON), el('span', { text: t('analysis.primary') }),
+            ])
+            : el('button', { className: 'codexr-action', attrs: { type: 'button', title: info.label, 'aria-label': info.label, 'data-testid': `analyse-${kind}` } }, [
+                icon(info.mode === 'XR' ? XR_ICON : LIVEPANEL_ICON),
+                el('span', { className: 'codexr-action-label', text: info.mode }),
+                el('span', { className: 'codexr-action-detail', text: info.deep ? t('analysis.withSubfolders') : t('analysis.topFolderOnly') }),
+            ]);
         button.addEventListener('click', () => start(false, { kind, path: '' }));
         return button;
     });
-    const note = el('p', { className: 'muted small', attrs: { 'data-testid': 'analysis-note' } });
-    const auto = el('input', { attrs: { type: 'checkbox', id: 'analysis-auto-start', 'data-testid': 'analysis-auto-start' } });
-    const autoLabel = el('label', { className: 'checkbox-row small', attrs: { for: 'analysis-auto-start' } }, [auto, el('span', { text: t('analysis.autoStart') })]);
+    const [primary, ...others] = buttons;
+    const note = el('p', { className: 'ui-field-hint codexr-hint', attrs: { 'data-testid': 'analysis-note' } });
+    const auto = el('input', { className: 'ui-switch', attrs: { type: 'checkbox', role: 'switch', id: 'analysis-auto-start', 'data-testid': 'analysis-auto-start' } });
+    const autoLabel = el('label', { className: 'codexr-switch-row', attrs: { for: 'analysis-auto-start' } }, [el('span', { text: t('analysis.autoStart') }), auto]);
     // #396: `container` is the Analyse section of the Code-XR view, which draws its header.
-    container.append(el('div', { className: 'env-body' }, [
-        el('p', { className: 'small', text: t('analysis.intro') }),
-        el('div', { className: 'env-actions' }, buttons),
-        autoLabel,
+    // #851: the long introduction is the tooltip of an info mark beside the other analyses' label.
+    const intro = t('analysis.intro');
+    container.append(el('div', { className: 'env-body codexr-analyse' }, [
+        ...(primary ? [primary] : []),
         note,
+        el('div', { className: 'codexr-subhead' }, [
+            el('span', { className: 'ui-section-label', text: t('analysis.other') }),
+            el('span', { className: 'codexr-info', attrs: { tabindex: '0', role: 'img', title: intro, 'aria-label': intro, 'data-testid': 'analysis-intro' } }, [icon(INFO_ICON)]),
+        ]),
+        el('div', { className: 'codexr-actions', attrs: { role: 'group', 'aria-label': t('analysis.other') } }, others),
+        autoLabel,
     ]));
 
     let pythonReady = false;
@@ -96,6 +118,7 @@ export function createAnalysisRunView(
             : !hasFolder ? t('analysis.note.noFolder')
             : !pythonReady ? t('analysis.note.noPython')
             : '';
+        note.hidden = note.textContent === '';
     };
 
     function start(automatic: boolean, request: AnalysisRequest = { kind: 'project-xr-deep', path: '' }): void {

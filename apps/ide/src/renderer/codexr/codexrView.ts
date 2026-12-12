@@ -1,3 +1,4 @@
+import './codexr.css';
 import { el, icon } from '../dom.ts';
 import { CODEXR_SECTIONS, COLLAPSED_KEY, parseCollapsed, serializeCollapsed, type CodeXrSectionId } from './codexrSections.ts';
 

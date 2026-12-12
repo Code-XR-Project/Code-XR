@@ -105,6 +105,34 @@ describe('design tokens (visual polish V1)', () => {
         assert.deepEqual(failures, [], failures.join('\n'));
     });
 
+    it('keeps every accent preset readable: accent text on every surface, button text on its fill (#852)', () => {
+        const css = withoutComments(readFileSync(join(RENDERER, 'styles.css'), 'utf8'));
+        const themes = themeTokens();
+        const failures: string[] = [];
+        const presets = [...css.matchAll(/:root\[data-accent='(\w+)'\]\s*\{([^}]*)\}/g)];
+        assert.ok(presets.length >= 10, 'five presets in each theme');
+        for (const match of presets) {
+            // A preset inside a block (the light media query) is the light one.
+            const before = css.slice(0, match.index ?? 0);
+            const depth = (before.match(/\{/g) ?? []).length - (before.match(/\}/g) ?? []).length;
+            const theme = depth > 0 ? 'light' : 'dark';
+            const own = Object.fromEntries([...(match[2] ?? '').matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1] ?? '', (m[2] ?? '').toLowerCase()]));
+            const tokens = { ...themes[theme], ...own };
+            const pairs: Array<[string, string]> = [
+                ...SURFACES.map((surface): [string, string] => ['--accent', surface]),
+                ['--on-accent', '--button-bg'],
+                ['--on-accent', '--button-hover'],
+            ];
+            for (const [text, background] of pairs) {
+                const ratio = contrast(tokens[text] ?? '', tokens[background] ?? '');
+                if (ratio < 4.5) {
+                    failures.push(`${theme} ${match[1]}: ${text} on ${background} = ${ratio.toFixed(2)}:1`);
+                }
+            }
+        }
+        assert.deepEqual(failures, [], failures.join('\n'));
+    });
+
     it('draws a global focus-visible ring from the accent token (O13)', () => {
         const css = withoutComments(readFileSync(join(RENDERER, 'styles.css'), 'utf8'));
         const rule = /(^|\n)\s*(:where\(:focus-visible[^{]*\)|:focus-visible)\s*\{([^}]*)\}/.exec(css);
@@ -138,8 +166,8 @@ describe('design tokens (visual polish V1)', () => {
 
 /** Text roles drawn straight on the workbench surfaces. */
 const TEXT_TOKENS = ['--fg', '--muted', '--accent', '--ok', '--crit', '--warn', '--symbol'];
-/** Every surface those roles land on: frames, editor, raised cards, hovered and selected rows. */
-const SURFACES = ['--chrome', '--panel', '--editor', '--raised', '--hover', '--active'];
+/** Every surface those roles land on: frames, editor, raised cards, menus and toasts, code wells, hovered and selected rows. */
+const SURFACES = ['--chrome', '--panel', '--editor', '--raised', '--overlay', '--inset', '--hover', '--active'];
 /** Filled controls: their own foreground on their own fill. */
 const FILLED_PAIRS: Array<[string, string]> = [
     ['--on-accent', '--button-bg'],
