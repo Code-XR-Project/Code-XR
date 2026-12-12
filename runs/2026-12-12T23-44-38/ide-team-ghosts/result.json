@@ -1,0 +1,195 @@
+{
+  "scenario": {
+    "id": "ide-team-ghosts",
+    "title": "IDE: the team history is served next to the forecast, and \"Show the Team Ghosts\", \"Replay the Team History\" and \"Newcomer Tour\" drive the Team layer of the IDE's scene",
+    "issues": [
+      1009,
+      1010,
+      1011,
+      1013,
+      1067
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/ideTeamGhosts.scenario.mjs"
+  },
+  "startedAt": "2026-12-12T23:44:38.263Z",
+  "durationMs": 81300,
+  "error": null,
+  "verdicts": {
+    "1009": "needs-human",
+    "1010": "needs-human",
+    "1011": "needs-human",
+    "1013": "needs-human",
+    "1067": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The IDE analyses the folder and serves its scene on a local address",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "status": "pass",
+      "data": "http://localhost:3000"
+    },
+    {
+      "name": "\"Show the Team Ghosts\" from the palette, with the classic analysis on show, opens the Code forecast on its Team layer: one ghost per person, the whole history applied (today's city)",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "status": "pass",
+      "data": {
+        "status": "none",
+        "events": 302,
+        "people": [
+          "C.X.",
+          "A.D.",
+          "L.D."
+        ],
+        "tourStops": 9
+      }
+    },
+    {
+      "name": "The IDE's server writes the team history next to the forecast, in English and in Spanish, with the same people and events, and no email",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "status": "pass",
+      "data": {
+        "url": "/forecast/team-1.json",
+        "events": 302,
+        "files": 25,
+        "stops": [
+          "intro",
+          "origins",
+          "area",
+          "area",
+          "area",
+          "area",
+          "hotspot",
+          "start",
+          "people"
+        ]
+      }
+    },
+    {
+      "name": "\"Replay the Team History\" plays the history from its first commit: the cursor moves, buildings are born and flash",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "status": "pass",
+      "data": {
+        "from": 1,
+        "to": 2,
+        "events": 302,
+        "unborn": 5
+      }
+    },
+    {
+      "name": "\"Newcomer Tour\" starts the guided walk on the Team layer (the IDE's pane or this view runs it)",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "status": "pass",
+      "data": {
+        "active": false,
+        "source": "team",
+        "total": 0,
+        "endReason": "followed"
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The replay reads well (buildings rising, ghosts gliding, the timeline HUD) and the tour's stops are useful to someone new",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "why": "motion and usefulness are a person's judgement; the run checks the state and takes stills"
+    },
+    {
+      "name": "The Team layer and the three commands in VS Code",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "why": "this scenario drives the IDE; the extension shares the runtime and the core but registers its own commands"
+    },
+    {
+      "name": "A headset: the panel's Play button and voice (\"replay the history\", \"visita guiada\")",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ],
+      "why": "no headset in the cloud"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "team-today",
+      "file": "01-team-today.png",
+      "caption": "The IDE's scene (opened in a browser) on the Team layer: three ghosts over today's city, buildings tinted by who touched them last, the timeline under it",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ]
+    },
+    {
+      "name": "team-replay",
+      "file": "02-team-replay.png",
+      "caption": "The replay under way: the history's date on the timeline, buildings not yet born missing, the ghosts gliding to the files they touch",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ]
+    },
+    {
+      "name": "ide-newcomer-tour",
+      "file": "03-ide-newcomer-tour.png",
+      "caption": "The IDE after \"Newcomer Tour\": its scene pane on the guided walk (the NEWCOMER TOUR HUD and the stop's caption card)",
+      "issues": [
+        1009,
+        1010,
+        1011,
+        1013,
+        1067
+      ]
+    }
+  ],
+  "notes": []
+}
