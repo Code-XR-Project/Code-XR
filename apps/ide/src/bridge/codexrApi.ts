@@ -13,6 +13,7 @@ import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent, type AgentPr
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AcpAgentDefinition, type AgentSessionMessage, type ImportableSession, type LocalModelInput, type PromptAttachment, type SystemNoticeRequest } from '../shared/agentSession.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TaskFinished } from '../shared/tasks.ts';
 import { DICTATION_IPC_CHANNELS, DICTATION_IPC_EVENTS, type DictationWireMessage } from '../shared/dictation.ts';
+import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, type ExperimentStatus, type ExperimentViewMessage, type ExperimentViewModel, type RendererExperimentEvent } from '../shared/experiment.ts';
 import type { HostUiEvent } from '../shared/extensionHostProtocol.ts';
 import type { DocumentEvent, ProvideRequest } from '../shared/extensionLanguageProtocol.ts';
 import type { ViewRequest } from '../shared/extensionViewsProtocol.ts';
@@ -250,6 +251,14 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             send: (message: DictationWireMessage) => ipc.invoke(DICTATION_IPC_CHANNELS.dictationSend, message),
             arm: () => ipc.invoke(DICTATION_IPC_CHANNELS.dictationArm),
             onMessage: (listener: (message: DictationWireMessage) => void) => ipc.on(DICTATION_IPC_EVENTS.dictationMessage, listener),
+        }),
+        // #1027: experiment mode; main validates every message with the shared controller.
+        experiment: Object.freeze({
+            snapshot: () => ipc.invoke(EXPERIMENT_IPC_CHANNELS.experimentSnapshot),
+            send: (message: ExperimentViewMessage) => ipc.invoke(EXPERIMENT_IPC_CHANNELS.experimentSend, message),
+            record: (kind: RendererExperimentEvent, data?: { readonly path?: string }) => ipc.invoke(EXPERIMENT_IPC_CHANNELS.experimentRecord, kind, data),
+            onModel: (listener: (model: ExperimentViewModel) => void) => ipc.on(EXPERIMENT_IPC_EVENTS.experimentModel, listener),
+            onStatus: (listener: (status: ExperimentStatus) => void) => ipc.on(EXPERIMENT_IPC_EVENTS.experimentStatus, listener),
         }),
         // #180: a configuration by name, a file by its workspace path; never a command line.
         debug: Object.freeze({

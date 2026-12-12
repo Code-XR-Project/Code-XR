@@ -116,27 +116,21 @@ const ago = (ms: number): string => new Date(Date.now() - ms).toISOString();
 const REF = 'acp:claude';
 
 describe('chat sync with the agent\'s own tool (#953)', () => {
-    it('is off by default, and turning it on asks first', async () => {
+    it('#985: turns on and off without a question; off means nothing syncs', async () => {
         const { service, window, settings } = await setup('toggle', false);
         const claude = (await service.listAgents(window)).find((view) => view.ref === REF);
         assert.equal(claude?.chatSync?.tool, 'Claude Code');
         assert.equal(claude?.chatSync?.verdict, 'two-way');
         assert.equal(claude?.chatSync?.enabled, false);
         assert.equal(claude?.chatSync?.continueCommand, 'claude --resume {id}');
+        assert.match(claude?.chatSync?.folder ?? '', /\.claude[\\/]projects$/);
         const gemini = (await service.listAgents(window)).find((view) => view.ref === 'acp:gemini');
         assert.equal(gemini?.chatSync?.verdict, 'one-way');
-        // Declined: nothing changes.
-        assert.equal(await service.setChatSync(window, REF, true, () => Promise.resolve(false)), false);
-        assert.equal(settings.claude, false);
-        let folder = '';
-        const view = await service.setChatSync(window, REF, true, (_tool, where) => {
-            folder = where;
-            return Promise.resolve(true);
-        });
+        const view = await service.setChatSync(window, REF, true);
         assert.ok(view && view.chatSync?.enabled);
-        assert.match(folder, /\.claude[\\/]projects$/);
-        await assert.rejects(service.setChatSync(window, 'acp:gemini', true, () => Promise.resolve(true)), /cannot list its own chats/);
-        // Off by default means nothing syncs.
+        assert.equal(settings.claude, true);
+        await assert.rejects(service.setChatSync(window, 'acp:gemini', true), /cannot list its own chats/);
+        // Off means nothing syncs.
         assert.deepEqual(await (await setup('off', false)).service.syncChats(window, REF), { added: 0, updated: 0 });
     });
 
@@ -228,7 +222,7 @@ describe('chat sync with the agent\'s own tool (#953)', () => {
         const { service, window, tool, root } = await setup('off-marks');
         tool.push({ sessionId: 'term-1', cwd: root, title: 'Synced', updatedAt: ago(1000), messages: [] });
         await service.syncChats(window, REF);
-        await service.setChatSync(window, REF, false, () => Promise.resolve(true));
+        await service.setChatSync(window, REF, false);
         const sessions = (await service.listProjects(window)).find((project) => project.current)?.sessions ?? [];
         assert.equal(sessions.length, 1);
         assert.equal(sessions[0]?.sync, undefined);

@@ -103,6 +103,10 @@ const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
 const WARM_UP_DELAY_MS = 200;
 import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry, WorkspaceInfo } from '../shared/api.ts';
 import { askConfirm } from './confirmDialog.ts';
+import { createExperimentPanel, type ExperimentPanel } from './experiment/experimentPanel.ts';
+
+/** #1027: experiment mode's panel; created once the workbench exists (the editors report to it through this). */
+let experimentPanel: ExperimentPanel | null = null;
 
 startupMark('modules-evaluated');
 const root = document.getElementById('app');
@@ -226,7 +230,10 @@ function editorGroup(): Promise<EditorGroup> {
                 document.title = path ? `${path.split('/').pop()} - Code-XR` : 'Code-XR';
                 activeFile = path;
                 scheduleSessionSave();
-                if (path) { quickOpenFiles.opened(path); }
+                if (path) {
+                    quickOpenFiles.opened(path);
+                    experimentPanel?.fileOpened(path);
+                }
                 outline?.activeChanged();
             },
             onUnsavedChange: (count) => void api.workspace.reportUnsaved(count),
@@ -1765,9 +1772,23 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
         notifications.setRightInset(visible ? workbench.sceneArea.getBoundingClientRect().width : 0);
+        experimentPanel?.sceneVisible(visible);
     },
     onError: (message) => workbench.setStatus(message),
 });
+// #1027: experiment mode. While the study's condition turns the Code-XR views off, the scene closes (and main refuses new ones).
+experimentPanel = createExperimentPanel({
+    api: api.experiment,
+    statusSlot: workbench.trustStatus.parentElement ?? workbench.extensionStatusLeft,
+    onSceneAllowed: (allowed) => {
+        if (!allowed && openScene) {
+            scenePanel.close();
+            notifications.notify('info', t('experiment.sceneOff'));
+        }
+    },
+    onError: (message) => workbench.setStatus(message),
+});
+registry.register({ id: 'experiment.open', category: t('category.view'), title: t('experiment.open'), run: () => experimentPanel?.open() });
 api.analysis.onDidOpenScene((scene) => {
     openScene = scene;
     startupAnimation.afterAnimation(() => scenePanel.show(scene));

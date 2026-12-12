@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
+const continuity = require(path.join(projectRoot, 'out', 'core', 'claude-sessions', 'claudeSessionContinuity.js'));
 const {
     remoteControlPrompt, offersRemoteControl, isRemoteControlPrompt, parseRemoteControlReply,
     parseCloudSessionRef, isLocalSessionId, teleportArgs, resumeArgs, commandLine,
@@ -69,4 +70,16 @@ test('#456: automatic Remote Control (session _meta and Claude Code settings.jso
     assert.throws(() => core.withRemoteControlAtStartup('{ nope', true), /not valid JSON/);
     assert.throws(() => core.withRemoteControlAtStartup('[1]', true), /not a JSON object/);
     assert.equal(core.remoteControlAtStartupIn('{ nope'), false);
+});
+
+test('#987: a Remote Control change in flight is told apart from a failure', () => {
+    const { isRemoteControlInFlight, needsClaudeAiSignIn } = continuity;
+    assert.equal(isRemoteControlInFlight('Invalid request: Remote Control is already being changed. Try again in a moment.'), true);
+    assert.equal(isRemoteControlInFlight('Another command is still running. Try again in a moment.'), true);
+    assert.equal(isRemoteControlInFlight('Remote Control can\'t be changed while Claude is working. Try again when the turn ends.'), false);
+    assert.equal(isRemoteControlInFlight('Could not start Remote Control: network down'), false);
+    assert.equal(needsClaudeAiSignIn('Remote Control requires a claude.ai subscription'), true);
+    assert.equal(needsClaudeAiSignIn('Not available when using an API key'), true);
+    assert.equal(needsClaudeAiSignIn('Please log in with /login first'), true);
+    assert.equal(needsClaudeAiSignIn('ECONNRESET'), false);
 });
