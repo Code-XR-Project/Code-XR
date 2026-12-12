@@ -534,6 +534,21 @@
           "default": false,
           "description": "Enable verbose Code-XR debug logging in the dedicated output channel."
         },
+        "codeXR.automations.metricThresholds": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "Automations that watch each commit (#950). When a commit pushes a metric over its threshold, Code-XR shows a notification with the prompt for an agent: **Copy prompt**, or **Open in Claude Code chat** when the Claude Code extension is installed. The prompt may use `{files}`, `{functions}`, `{metric}` and `{commit}`. Runs only in a trusted workspace while VS Code is open; nothing is sent on its own.",
+          "items": {
+            "type": "object",
+            "required": ["metric"],
+            "properties": {
+              "name": { "type": "string", "description": "What the notification calls it." },
+              "metric": { "type": "string", "enum": ["complexity", "file-lines", "dependency-cycle"], "enumDescriptions": ["A function's cyclomatic complexity goes above the threshold.", "A file goes above the threshold in lines.", "A new dependency cycle appears (no threshold)."] },
+              "threshold": { "type": "integer", "minimum": 1, "description": "The limit (not used by dependency-cycle)." },
+              "prompt": { "type": "string", "description": "The prompt template; empty uses the default." }
+            }
+          }
+        },
         "codeXR.problems.metrics.maxComplexity": {
           "type": "integer",
           "default": 10,

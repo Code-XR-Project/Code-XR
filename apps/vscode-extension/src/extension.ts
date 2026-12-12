@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
+import { registerCommitAutomations } from './features/automations/commitAutomations';
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { initializePythonEnvOnStartup } from './features/python-env/commands/pythonEnvCommandRegistrations';
@@ -71,6 +72,8 @@ export async function activate(context: vscode.ExtensionContext) {
         registerCodexrMcpProvider(context);
         // #637: the same file-risk briefing as a CodeLens on line 1 of every analysed file.
         registerRiskLens(context);
+        // #950: metric-threshold automations after commits (a notification with the prompt; no agent chat here yet, #216).
+        registerCommitAutomations(context);
 
         const startupCoordinator = new StartupCoordinator(
             CodeXRLogger.getLogger('STARTUP_DEFERRED'),
