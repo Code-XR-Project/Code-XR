@@ -28,7 +28,7 @@ import {
     type ChangeDiffView,
     type ChatChanges,
     type ChatSearchHitView,
-    type ChatSearchResult,
+    type ChatSearchResult, type ContextInspectionView, type ContextMcpServerView,
     MAX_CHAT_SEARCH_HITS,
     MAX_SUBAGENTS,
     type ImportableSession,
@@ -93,7 +93,10 @@ import {
     type RemoteControlReply,
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
+import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
+import { readInstructionFiles } from '@codexr/core/agent-context/instructionFilesFs';
 import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
+import { createSnooze, parseSnooze, snoozeEnded, SNOOZE_KINDS, type SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
@@ -145,6 +148,11 @@ export interface AgentSessionServiceOptions {
     /** AF2: installs presets' adapters on request; absent in the smoke run (no download may happen). */
     readonly installer?: AgentInstaller;
     readonly store: SessionStore;
+    /**
+     * #942 (M1): the snoozed chats (`SessionSnooze` by chat id), kept beside
+     * the chat store, never in the agent's session. Absent, snoozing refuses.
+     */
+    readonly snoozes?: KeyValueStore;
     /** Where `allow_always` / `reject_always` answers are kept. */
     readonly decisions: KeyValueStore;
     /** #770: the `agents.rememberDecisions` setting; false, a new "always" answer applies once and is not stored. Absent: on. */
@@ -337,6 +345,14 @@ interface Live {
     readonly foreignSessions: Set<string>;
     /** #587: the subagent sessions the running agent announced; their own updates stay out of this transcript. */
     readonly subagentSessions: Set<string>;
+    /** #944: the MCP servers passed when the agent's session last started (null until then). */
+    mcpServers: readonly ContextMcpServerView[] | null;
+}
+
+/** #944: an MCP server as the context inspector names it (never its command, arguments or headers). */
+function mcpServerView(server: McpServer): ContextMcpServerView {
+    const type = (server as { readonly type?: unknown }).type;
+    return { name: server.name, transport: type === 'http' || type === 'sse' ? type : 'stdio' };
 }
 
 /** #531: `session/fork` (unstable) and a way to reopen the fork in its own process (`session/load`). */
@@ -1108,10 +1124,53 @@ export class AgentSessionService {
 
     async listProjects(window: WindowPort): Promise<readonly ProjectSessions[]> {
         this.remember(window);
+        const now = new Date();
         return this.options.store.listProjects(this.options.rootOf(window), (summary) => {
             const live = this.live.get(summary.id);
-            return live ? summarize(live.state) : summary;
+            return this.withSnooze(live ? summarize(live.state) : summary, now);
         });
+    }
+
+    /** #942: the chat with its snooze, while it lasts; an ended snooze is forgotten here. */
+    private withSnooze(summary: SessionSummary, now: Date): SessionSummary {
+        const snoozes = this.options.snoozes;
+        const stored = snoozes ? parseSnooze(snoozes.get<unknown>(summary.id)) : null;
+        if (!snoozes || !stored) {
+            return summary;
+        }
+        if (snoozeEnded(stored, summary, now)) {
+            void snoozes.update(summary.id, undefined).catch(() => undefined);
+            return summary;
+        }
+        return { ...summary, snooze: stored };
+    }
+
+    /** #942 (M1): snoozes a chat (`hour`, `tomorrow` or `change`); the time is computed here, never taken from the page. */
+    async snooze(window: WindowPort, sessionId: unknown, kind: unknown): Promise<void> {
+        this.remember(window);
+        const snoozes = this.options.snoozes;
+        if (!snoozes) {
+            throw new Error('Chats cannot be snoozed in this mode.');
+        }
+        if (!SNOOZE_KINDS.includes(kind as SnoozeKind)) {
+            throw new Error('Unknown snooze.');
+        }
+        const live = await this.open(window, sessionId);
+        await snoozes.update(live.state.id, createSnooze(live.state, kind as SnoozeKind, new Date()));
+        this.sessionsChanged();
+    }
+
+    /** #942 (M1): brings a snoozed chat back now. */
+    async unsnooze(window: WindowPort, sessionId: unknown): Promise<void> {
+        this.remember(window);
+        if (!isSessionId(sessionId)) {
+            throw new Error('Unknown chat.');
+        }
+        if (this.options.snoozes?.get<unknown>(sessionId) === undefined) {
+            return;
+        }
+        await this.options.snoozes.update(sessionId, undefined);
+        this.sessionsChanged();
     }
 
     async get(window: WindowPort, sessionId: unknown): Promise<AgentSessionState> {
@@ -1513,6 +1572,9 @@ export class AgentSessionService {
         this.live.delete(live.state.id);
         this.options.agentFlow?.forget(live.state.id, live.state.agentSessionId);
         await this.options.store.remove(live.root, live.state.id);
+        if (this.options.snoozes?.get<unknown>(live.state.id) !== undefined) {
+            await this.options.snoozes.update(live.state.id, undefined);
+        }
         await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
         this.sessionsChanged();
     }
@@ -1542,6 +1604,30 @@ export class AgentSessionService {
         this.remember(window);
         const live = await this.open(window, sessionId);
         return promptCommandViews(await this.loadPromptLibrary(live.root));
+    }
+
+    /**
+     * #944: the instruction files the chat's agent loads from the folder it
+     * works in (its worktree, or the project) and the folders above it up to
+     * the repository root, read now so an edited file shows at once, and the
+     * MCP servers its session got. Sizes are estimates (core/agent-context).
+     */
+    async contextFiles(window: WindowPort, sessionId: unknown): Promise<ContextInspectionView> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const report = await readInstructionFiles(this.workRoot(live));
+        const root = this.options.rootOf(window);
+        return {
+            folder: report.folder,
+            repoRoot: report.repoRoot,
+            threshold: report.threshold,
+            totalTokens: report.totalTokens,
+            files: report.files.map((file) => {
+                const relative = root ? relativeTo(root, file.path) : null;
+                return { ...file, readBy: file.readBy.map((reader) => READER_NAMES[reader]), workspacePath: relative || null };
+            }),
+            mcpServers: live.mcpServers,
+        };
     }
 
     /**
@@ -1908,6 +1994,7 @@ export class AgentSessionService {
             forkWhole: null,
             foreignSessions: new Set(),
             subagentSessions: new Set(),
+            mcpServers: null,
         };
         this.live.set(state.id, live);
         return live;
@@ -2122,6 +2209,7 @@ export class AgentSessionService {
             catalog.setState(agentRef, { availability: catalog.state(agentRef)?.availability ?? 'available', authMethods });
             // AF12: the analysis follows the project, not a chat's worktree, so the MCP server gets the project.
             const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(live.root, { agentRef, agentCapabilities: init.agentCapabilities }))) ?? [])];
+            live.mcpServers = mcpServers.map(mcpServerView);
             const previous = live.state.agentSessionId;
             let sessionId: string | null = null;
             if (previous && init.agentCapabilities?.loadSession) {

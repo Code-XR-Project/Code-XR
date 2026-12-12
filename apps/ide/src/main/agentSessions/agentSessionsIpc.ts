@@ -42,7 +42,14 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.rename, (event, id, title) => service.rename(portOf(event.sender), id, title));
     handle(C.remove, (event, id, options) => service.remove(portOf(event.sender), id, options));
     handle(C.markRead, (event, id) => service.markRead(portOf(event.sender), id));
+    // #942: snoozes live beside the chat store; the time is computed in main from the kind.
+    handle(C.snooze, (event, id, kind) => service.snooze(portOf(event.sender), id, kind));
+    handle(C.unsnooze, (event, id) => service.unsnooze(portOf(event.sender), id));
     handle(C.listPrompts, (event, id) => service.listPrompts(portOf(event.sender), id));
+    // #944: the files are found from the chat's own folder in main; no path comes from the page.
+    handle(C.contextFiles, (event, id) => service.contextFiles(portOf(event.sender), id));
+    // #945: the folder and the analysis are the window's own; the page only names the file (checked in main).
+    handle(C.instructionsDraft, (event, file) => runtime.instructionsDraft(event.sender, file));
     // #538: the query is bounded and the chats read in main; the export's text and path never come from the page.
     handle(C.searchChats, (event, query) => service.searchChats(portOf(event.sender), query));
     handle(C.exportMarkdown, (event, id) => runtime.exportMarkdown(event.sender, id));
