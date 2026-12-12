@@ -10,6 +10,7 @@ import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS } from '../shared/git.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent, type AgentProfileInput, type ApprovalDecision, type EditReviewResult, type ChatAttachment, type McpServerInput, type ModelPrice, type BudgetSettings, type ProviderInput } from '../shared/agents.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AcpAgentDefinition, type AgentSessionMessage, type ImportableSession, type LocalModelInput, type PromptAttachment, type SystemNoticeRequest } from '../shared/agentSession.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TaskFinished } from '../shared/tasks.ts';
+import { DICTATION_IPC_CHANNELS, DICTATION_IPC_EVENTS, type DictationWireMessage } from '../shared/dictation.ts';
 import type { HostUiEvent } from '../shared/extensionHostProtocol.ts';
 import type { DocumentEvent, ProvideRequest } from '../shared/extensionLanguageProtocol.ts';
 import type { ViewRequest } from '../shared/extensionViewsProtocol.ts';
@@ -205,6 +206,12 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             runFile: (path: string, cols: number, rows: number) => ipc.invoke(TASK_IPC_CHANNELS.tasksRunFile, path, cols, rows),
             configure: () => ipc.invoke(TASK_IPC_CHANNELS.tasksConfigure),
             onFinished: (listener: (event: TaskFinished) => void) => ipc.on(TASK_IPC_EVENTS.tasksFinished, listener),
+        }),
+        // #951: the speech protocol's messages, answered by the scene's own speech handlers in the main process.
+        dictation: Object.freeze({
+            send: (message: DictationWireMessage) => ipc.invoke(DICTATION_IPC_CHANNELS.dictationSend, message),
+            arm: () => ipc.invoke(DICTATION_IPC_CHANNELS.dictationArm),
+            onMessage: (listener: (message: DictationWireMessage) => void) => ipc.on(DICTATION_IPC_EVENTS.dictationMessage, listener),
         }),
         // #180: a configuration by name, a file by its workspace path; never a command line.
         debug: Object.freeze({

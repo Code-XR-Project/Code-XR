@@ -1,0 +1,21 @@
+/* #951: dictation in the chat composer. Quiet like the rest of the composer: the recording
+   state is a pressed microphone button and a small red dot, never a glow or a pulse. */
+.af-composer-row > .af-dictate[aria-pressed='true'] { background: var(--crit-soft); color: var(--crit); }
+.af-composer-row > .af-dictate[aria-pressed='true']:hover { background: var(--crit-soft); color: var(--crit); }
+.af-composer-row > .af-dictate:disabled { color: var(--fg-subtle); cursor: default; }
+.af-dictation { display: grid; gap: 6px; min-width: 0; }
+.af-dictation[hidden], .af-dictation-line[hidden], .af-dictation-card[hidden] { display: none; }
+.af-dictation-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-2); min-width: 0; padding: 6px var(--space-2); border-radius: var(--radius-sm); background: var(--panel); font-size: var(--fs-sm); line-height: 1.5; }
+.af-dictation-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.af-dictation-status:empty { display: none; }
+.af-dictation-dot { align-self: center; }
+.af-dictation-status .ui-spinner { width: 12px; height: 12px; }
+.af-dictation-partial { flex: 1 1 12em; min-width: 0; color: var(--fg); overflow-wrap: anywhere; }
+.af-dictation-partial:empty { display: none; }
+.af-dictation-hint { flex: none; margin-left: auto; font-size: var(--fs-xs); }
+.af-dictation-hint:empty { display: none; }
+.af-dictation-card { display: grid; gap: 6px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); }
+.af-dictation-card-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.af-dictation-card-body { margin: 0; font-size: var(--fs-xs); line-height: 1.5; }
+.af-dictation-card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+@media (prefers-reduced-motion: reduce) { .af-dictation-status .ui-spinner { animation: none; } }

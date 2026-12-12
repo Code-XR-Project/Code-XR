@@ -39,6 +39,10 @@ export const CHAT_TOOL_CALLS_SETTING = 'chat.toolCalls';
 export const CHAT_TOOL_CALLS = ['auto', 'collapsed', 'expanded'] as const;
 export type ChatToolCalls = (typeof CHAT_TOOL_CALLS)[number];
 
+/** #951: the language dictation in the chat is transcribed in (shared/dictation.ts names the key). */
+export const DICTATION_LANGUAGE_SETTING = 'chat.dictationLanguage';
+export const DICTATION_LANGUAGES = ['auto', 'en', 'es'] as const;
+
 export const DEFAULT_AGENT_SETTING = 'agents.defaultAgent';
 export const AGENT_SOUND_SETTING = 'notifications.agentSound';
 export const SOUND_ONLY_UNFOCUSED_SETTING = 'notifications.onlyWhenUnfocused';
@@ -127,6 +131,8 @@ export interface ChatPreferences {
     readonly defaultAgent: string;
     readonly sound: boolean;
     readonly soundOnlyWhenUnfocused: boolean;
+    /** #951: `auto` (the display language), `en` or `es`. */
+    readonly dictationLanguage: 'auto' | 'en' | 'es';
 }
 
 export const DEFAULT_CHAT_PREFERENCES: ChatPreferences = {
@@ -136,6 +142,7 @@ export const DEFAULT_CHAT_PREFERENCES: ChatPreferences = {
     defaultAgent: '',
     sound: false,
     soundOnlyWhenUnfocused: true,
+    dictationLanguage: 'auto',
 };
 
 export function chatPreferences(read: (key: string) => unknown): ChatPreferences {
@@ -147,6 +154,7 @@ export function chatPreferences(read: (key: string) => unknown): ChatPreferences
         defaultAgent: typeof read(DEFAULT_AGENT_SETTING) === 'string' ? (read(DEFAULT_AGENT_SETTING) as string).trim() : '',
         sound: read(AGENT_SOUND_SETTING) === true,
         soundOnlyWhenUnfocused: read(SOUND_ONLY_UNFOCUSED_SETTING) !== false,
+        dictationLanguage: oneOf(DICTATION_LANGUAGES, read(DICTATION_LANGUAGE_SETTING), 'auto'),
     };
 }
 

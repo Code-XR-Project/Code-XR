@@ -185,6 +185,9 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     // #508: a chord, free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+N unbound too).
     'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+K CmdOrCtrl+N'] },
     // #532: VS Code's Toggle Secondary Side Bar key (the live analysis column is the agent layout's right-hand bar); free on every OS and in Monaco.
+    // #951: dictation in the chat composer (JetBrains Air's and Antigravity's key). The editor keeps
+    // Ctrl/Cmd+Shift+Space (Trigger Parameter Hints) while it has the focus.
+    'chat.dictate': { keys: ['CmdOrCtrl+Shift+Space'], when: '!editorTextFocus' },
     'layout.toggleLiveAnalysis': { keys: ['CmdOrCtrl+Alt+B'] },
     ...Object.fromEntries(EDITOR_ACTIONS.map((action) => [action.id, {
         keys: action.keys,

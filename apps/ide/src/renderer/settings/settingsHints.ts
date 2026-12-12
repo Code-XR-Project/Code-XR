@@ -57,6 +57,7 @@ const HINTS: Readonly<Record<string, SettingHint>> = {
     'workbench.interfaceFont': { keywords: ['typeface', 'font family', 'ui font'] },
     'chat.fontSize': { unit: 'px', keywords: ['text size', 'messages', 'zoom'] },
     'chat.sendKey': { keywords: ['enter', 'submit', 'keyboard', 'new line', 'shortcut'] },
+    'chat.dictationLanguage': { keywords: ['voice', 'microphone', 'speech', 'whisper', 'dictate'] },
     'chat.toolCalls': { keywords: ['tools', 'cards', 'collapse', 'expand', 'fold'] },
     'agents.defaultAgent': { keywords: ['claude', 'codex', 'gemini', 'new chat', 'model'] },
     'notifications.agentSound': { keywords: ['sound', 'chime', 'audio', 'beep'] },

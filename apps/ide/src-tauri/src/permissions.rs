@@ -19,9 +19,12 @@
 //! - WebView2 starts a screen capture (`getDisplayMedia`) without a
 //!   permission request: `ScreenCaptureStarting` (screen_capture below) asks
 //!   the same question there.
-//! - WebKitGTK exposes `getDisplayMedia` only with its media stream setting,
-//!   which only the scene views turn on (`allow_screen_capture`); the capture
-//!   itself goes through the desktop portal's own picker (PipeWire).
+//! - WebKitGTK exposes `getUserMedia` and `getDisplayMedia` only with its media
+//!   stream setting (`enable_media_stream`), which the scene views (voice
+//!   commands, the virtual screen) and the app's windows (#951: dictation in the
+//!   chat) turn on; every request still comes here, and a screen capture
+//!   from a window is refused. The capture itself goes through the desktop
+//!   portal's own picker (PipeWire).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -73,10 +76,12 @@ pub fn decide<R: Runtime>(webview: Webview<R>, kind: PermissionKind) -> Permissi
     ask(&sidecar, webview.label(), &kind.to_string(), &url)
 }
 
-/// A scene view may capture the screen for its virtual screen (COLLAB-IDE-1): on WebKitGTK
-/// `getDisplayMedia` exists only with the media stream setting on, which no other webview gets.
+/// On WebKitGTK `getUserMedia` and `getDisplayMedia` exist only with the media stream setting on:
+/// the scene views (voice commands, the virtual screen, COLLAB-IDE-1) and the app's windows
+/// (#951: dictation in the chat composer). What a page may then have is still decided per
+/// request by `decide` (the sidecar's session handlers).
 #[cfg(target_os = "linux")]
-pub fn allow_screen_capture(webview: &tauri::Webview) {
+pub fn enable_media_stream(webview: &tauri::Webview) {
     let _ = webview.with_webview(|platform| {
         use webkit2gtk::{SettingsExt, WebViewExt};
         if let Some(settings) = WebViewExt::settings(&platform.inner()) {
