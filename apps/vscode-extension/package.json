@@ -604,13 +604,13 @@
       "properties": {
         "codeXR.agents.chatSync.claude": {
           "type": "boolean",
-          "default": false,
-          "markdownDescription": "List the chats of the workspace that you start in Claude Code under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.claude`). Claude Code stays the source of truth: Code-XR reads its session list and never writes into its files."
+          "default": true,
+          "markdownDescription": "List the chats of the workspace that you start in Claude Code under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.claude`). On by default. Claude Code stays the source of truth: Code-XR reads its session list and never writes into its files."
         },
         "codeXR.agents.chatSync.codex": {
           "type": "boolean",
-          "default": false,
-          "markdownDescription": "List the chats of the workspace that you start in Codex under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.codex`). Codex stays the source of truth: Code-XR reads its session list and never writes into its files."
+          "default": true,
+          "markdownDescription": "List the chats of the workspace that you start in Codex under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.codex`). On by default; it lists nothing until Codex has chats in this folder. Codex stays the source of truth: Code-XR reads its session list and never writes into its files."
         },
         "codeXR.ide.path": {
           "type": "string",

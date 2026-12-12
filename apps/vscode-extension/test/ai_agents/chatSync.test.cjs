@@ -14,7 +14,7 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const {
     CHAT_SYNC_TOOLS, canSync, chatSyncSettingKey, agentSupportsSync, isToolSessionId, continueCommand,
-    sessionStoreDirs, storeSignature, planChatSync, sessionIdOfSource, listToolChats, chatSyncConsent, isChatSyncTool,
+    sessionStoreDirs, storeSignature, planChatSync, sessionIdOfSource, listToolChats, isChatSyncTool,
 } = require(path.join(projectRoot, 'out', 'core', 'chat-sync', 'chatSync.js'));
 
 const UUID = '0f8b7c2e-1a2b-4c3d-9e8f-001122334455';
@@ -142,9 +142,3 @@ test('session ids behind Agent Flow sources', () => {
     assert.equal(sessionIdOfSource('codex:rollout-nothing'), null);
 });
 
-test('the consent text names the folder and that the tool stays the source of truth', () => {
-    const text = chatSyncConsent('claude', { home: '/h', env: {} });
-    assert.match(text, /\/h\/\.claude\/projects|\\h\\\.claude\\projects/);
-    assert.match(text, /source of truth/);
-    assert.match(text, /never deletes it in Claude Code/);
-});

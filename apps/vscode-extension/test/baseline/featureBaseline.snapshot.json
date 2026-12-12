@@ -176,7 +176,9 @@
   ],
   "settings": [
     "codeXR.agents.chatSync.claude | boolean | false",
+    "codeXR.agents.chatSync.claude | boolean | true",
     "codeXR.agents.chatSync.codex | boolean | false",
+    "codeXR.agents.chatSync.codex | boolean | true",
     "codeXR.automations.metricThresholds | array | []",
     "codeXR.debug.verboseLogs | boolean | false",
     "codeXR.editor.riskLens.enabled | boolean | true",

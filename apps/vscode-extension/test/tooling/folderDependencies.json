@@ -180,6 +180,7 @@
       "core/claude-sessions",
       "core/metrics",
       "core/server",
+      "core/voice",
       "platform"
     ],
     "features/analysis": [
