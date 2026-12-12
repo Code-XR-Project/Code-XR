@@ -583,6 +583,7 @@
     "components/codexr/forecast/forecastRuntime/briefingTour.js",
     "components/codexr/forecast/forecastRuntime/cityLayout.js",
     "components/codexr/forecast/forecastRuntime/cityScene.js",
+    "components/codexr/forecast/forecastRuntime/climateLayer.js",
     "components/codexr/forecast/forecastRuntime/configAndState.js",
     "components/codexr/forecast/forecastRuntime/controllerPanel.js",
     "components/codexr/forecast/forecastRuntime/healthCard.js",
