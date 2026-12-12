@@ -71,8 +71,8 @@ export function askFileInput(path: string, deps: AskFileViewDeps): CustomEditorI
             const conversation = new AskFileConversation();
             const log = el('div', { className: 'ask-file-log', attrs: { role: 'log', 'aria-live': 'polite', 'data-testid': 'ask-file-log' } });
             const chips = el('div', { className: 'ask-file-chips', attrs: { role: 'group', 'aria-label': t('askFile.suggestions') } });
-            const input = el('input', { className: 'ask-file-input', attrs: { type: 'text', maxlength: String(MAX_ASK_QUESTION_CHARS), placeholder: t('askFile.placeholder', { name }), 'aria-label': t('askFile.placeholder', { name }), 'data-testid': 'ask-file-input' } });
-            const submit = el('button', { className: 'primary-button', text: t('askFile.ask'), attrs: { type: 'submit', 'data-testid': 'ask-file-submit' } });
+            const input = el('input', { className: 'ui-input ask-file-input', attrs: { type: 'text', maxlength: String(MAX_ASK_QUESTION_CHARS), placeholder: t('askFile.placeholder', { name }), 'aria-label': t('askFile.placeholder', { name }), 'data-testid': 'ask-file-input' } });
+            const submit = el('button', { className: 'ui-button is-primary', text: t('askFile.ask'), attrs: { type: 'submit', 'data-testid': 'ask-file-submit' } });
             const ai = el('input', { className: 'ui-switch', attrs: { type: 'checkbox', role: 'switch', 'data-testid': 'ask-file-ai' } });
             ai.checked = deps.aiAllowed();
             const aiLabel = el('label', { className: 'ask-file-ai', attrs: { title: t('askFile.useAiDetail') } }, [ai, document.createTextNode(` ${t('askFile.useAi')}`)]);
