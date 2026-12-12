@@ -182,8 +182,13 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     // The editor keeps Ctrl/Cmd+Shift+L (Select All Occurrences) while it has the focus.
     'chat.new': { keys: ['CmdOrCtrl+Shift+L'], when: '!editorTextFocus' },
     'layout.toggleAgentMode': { keys: ['CmdOrCtrl+Alt+M'] },
-    // #508: a chord, free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+N unbound too).
-    'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+K CmdOrCtrl+N'] },
+    // #942: Claude Desktop's key for the next session needing input (VS Code gives it only to the search view's details);
+    // #508's chord stays as a second key. The terminal keeps both (the command is off there).
+    'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+Shift+J', 'CmdOrCtrl+K CmdOrCtrl+N'] },
+    // #942: Grok Build's keys between sessions. Plain Ctrl on every OS: on Windows and Linux the editor keeps
+    // them for Outdent / Indent Line while it has the focus (Cmd+[ / Cmd+] on macOS, so no clash there).
+    'chat.previousChat': { keys: ['Ctrl+['], when: '!editorTextFocus' },
+    'chat.nextChat': { keys: ['Ctrl+]'], when: '!editorTextFocus' },
     // #592: a read-only side question about the chat on screen ("by the way"); a chord free on every OS and in Monaco.
     'chat.askSide': { keys: ['CmdOrCtrl+K CmdOrCtrl+B'] },
     // #532: VS Code's Toggle Secondary Side Bar key (the live analysis column is the agent layout's right-hand bar); free on every OS and in Monaco.

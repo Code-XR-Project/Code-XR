@@ -449,6 +449,7 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         catalog,
         store,
         decisions: new JsonKeyValueStore(path.join(base, name, 'decisions.json')),
+        snoozes: new JsonKeyValueStore(path.join(base, name, 'snoozes.json')),
         rootOf: () => root,
         isTrusted: () => options.trusted ?? true,
         readText: (file) => fs.promises.readFile(file, 'utf8'),
@@ -538,6 +539,40 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(projects[0]?.sessions[0]?.id, created.id);
         await service.remove(window, created.id);
         await assert.rejects(service.get(window, created.id), /no longer exists/);
+        await service.stopAll();
+    });
+
+    it('snoozes a chat beside the chat store, never in the session, until its state changes (#942)', async () => {
+        const { service, window, ref } = await setup('snooze');
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'first', []);
+        await service.markRead(window, created.id);
+        await assert.rejects(service.snooze(window, created.id, 'forever'), /Unknown snooze/);
+        await service.snooze(window, created.id, 'change');
+        const listed = (await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id);
+        assert.equal(listed?.snooze?.kind, 'change');
+        assert.equal(listed?.snooze?.until, null);
+        // Kept in snoozes.json, never in the chat's own state or file.
+        const file = path.join(base, 'snooze', 'snoozes.json');
+        assert.ok(created.id in JSON.parse(fs.readFileSync(file, 'utf8')));
+        assert.equal('snooze' in (await service.get(window, created.id)), false);
+        // It survives a restart: a new store reads the same file.
+        const reread = new JsonKeyValueStore(file);
+        assert.equal((reread.get(created.id) as { kind?: string } | undefined)?.kind, 'change');
+        // A finished turn needs the person: the snooze ends and is forgotten.
+        await service.prompt(window, created.id, 'second', []);
+        const after = (await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id);
+        assert.equal(after?.unread, true);
+        assert.equal(after?.snooze, undefined);
+        await waitFor(() => !(created.id in JSON.parse(fs.readFileSync(file, 'utf8'))), 'the ended snooze to be forgotten');
+        // Unsnooze and delete forget it too.
+        await service.snooze(window, created.id, 'hour');
+        assert.equal((await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id)?.snooze?.kind, 'hour');
+        await service.unsnooze(window, created.id);
+        assert.equal((await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id)?.snooze, undefined);
+        await service.snooze(window, created.id, 'tomorrow');
+        await service.remove(window, created.id);
+        assert.equal(created.id in JSON.parse(fs.readFileSync(file, 'utf8')), false);
         await service.stopAll();
     });
 
@@ -1119,6 +1154,35 @@ describe('One Claude Code session everywhere (#431)', () => {
             { name: 'code-xr', command: '/node', args: ['index.cjs'], env: [] },
             { type: 'http', name: 'linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer t' }] },
         ]]);
+        await service.stopAll();
+    });
+
+    it('#944: the context inspector lists the instruction files of the chat\'s folder and the MCP servers its session got (names only)', async () => {
+        const { service, window, ref, root } = await setup('context-files', {
+            mcpServers: () => Promise.resolve([
+                { name: 'code-xr', command: '/node', args: ['index.cjs'], env: [] },
+                { type: 'http' as const, name: 'linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer t' }] },
+            ]),
+        });
+        fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+        fs.mkdirSync(path.join(root, '.claude', 'rules'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'x'.repeat(400));
+        fs.writeFileSync(path.join(root, 'AGENTS.md'), 'y'.repeat(24_000));
+        fs.writeFileSync(path.join(root, '.claude', 'rules', 'style.md'), 'z'.repeat(40));
+        const chat = await service.create(window, ref);
+        const before = await service.contextFiles(window, chat.id);
+        assert.deepEqual(before.files.map((file) => [file.display, file.workspacePath, file.tokens, file.oversize, file.readBy.join(', ')]), [
+            ['CLAUDE.md', 'CLAUDE.md', 100, false, 'Claude Code'],
+            ['AGENTS.md', 'AGENTS.md', 6000, true, 'Codex, Gemini CLI'],
+            ['.claude/rules/style.md', '.claude/rules/style.md', 10, false, 'Claude Code'],
+        ]);
+        assert.equal(before.threshold, 5000);
+        assert.equal(before.totalTokens, 6110);
+        await service.prompt(window, chat.id, 'hello', []);
+        const after = await service.contextFiles(window, chat.id);
+        assert.deepEqual(after.mcpServers, [{ name: 'code-xr', transport: 'stdio' }, { name: 'linear', transport: 'http' }]);
+        assert.ok(!JSON.stringify(after).includes('Bearer'), 'no header or command reaches the page');
+        await assert.rejects(service.contextFiles(window, '../x'), /Invalid chat/);
         await service.stopAll();
     });
 

@@ -114,3 +114,19 @@ export function splitWorkspacePath(path: string): { readonly parent: string; rea
     const index = path.lastIndexOf('/');
     return index < 0 ? { parent: '', name: path } : { parent: path.slice(0, index), name: path.slice(index + 1) };
 }
+
+/** #945: the files the agent can draft or improve from the Code-XR brief. */
+export type DraftableFile = 'AGENTS.md' | 'CLAUDE.md';
+
+/** #945: "Draft with the agent" for a missing AGENTS.md / CLAUDE.md, "Improve with the agent" for one that exists; null for the other files. */
+export function draftAction(entry: Pick<InstructionEntry, 'path' | 'exists'>): { readonly file: DraftableFile; readonly kind: 'draft' | 'improve' } | null {
+    if (entry.path !== 'AGENTS.md' && entry.path !== 'CLAUDE.md') {
+        return null;
+    }
+    return { file: entry.path, kind: entry.exists ? 'improve' : 'draft' };
+}
+
+/** #945: the agents a drafting chat can use: any installed ACP agent for AGENTS.md, Claude Code alone for CLAUDE.md. */
+export function draftAgentsFor<T extends { readonly kind: string; readonly availability: string; readonly preset?: string | undefined }>(file: DraftableFile, agents: readonly T[]): T[] {
+    return agents.filter((agent) => agent.kind === 'acp' && agent.availability !== 'missing' && (file === 'AGENTS.md' || agent.preset === 'claude'));
+}

@@ -15,6 +15,7 @@ import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import type { TerminalCreated } from './api.ts';
 import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
 import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
+import type { SessionSnooze, SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 
 /** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
 export interface SessionCost {
@@ -424,6 +425,12 @@ export interface SessionSummary {
     readonly pendingChanges: number;
     /** AF12: the git worktree the chat's agent works in, when the chat was started in one. */
     readonly worktree?: SessionWorktree;
+    /**
+     * #942 (M1): the chat is snoozed: out of the list and of "needs you" until
+     * the time passes or its state changes. Kept by the IDE beside its chat
+     * store (`snoozes.json`), never in the agent's session; set by main.
+     */
+    readonly snooze?: SessionSnooze;
 }
 
 /**
@@ -552,6 +559,53 @@ export interface PromptSuggestionView {
     readonly text: string;
     /** Workspace-relative, forward slashes. */
     readonly files?: readonly string[];
+}
+
+/** #944: one instruction file the chat's agent loads on its own (core/agent-context/instructionFiles). */
+export interface ContextFileView {
+    /** Absolute, with the host's separators. */
+    readonly path: string;
+    /** Relative to the repository root (else the agent's folder), with `/`. */
+    readonly display: string;
+    /** The path relative to the open folder, for the editor; null when the file is outside it (a parent folder, a worktree). */
+    readonly workspacePath: string | null;
+    readonly scope: 'folder' | 'parent';
+    /** Agent product names ("Claude Code", "Codex"...). */
+    readonly readBy: readonly string[];
+    readonly chars: number;
+    /** An estimate: characters / 4, never the agent's own count. */
+    readonly tokens: number;
+    readonly oversize: boolean;
+}
+
+/** #944: an MCP server handed to the chat's agent when its session started. */
+export interface ContextMcpServerView {
+    readonly name: string;
+    readonly transport: 'stdio' | 'http' | 'sse';
+}
+
+/** #944: what the context inspector behind the chat's context meter shows, besides the meter and the last message. */
+export interface ContextInspectionView {
+    /** The folder the agent works in (its worktree, or the project). */
+    readonly folder: string;
+    readonly repoRoot: string | null;
+    /** Estimated tokens past which a file is flagged. */
+    readonly threshold: number;
+    readonly files: readonly ContextFileView[];
+    readonly totalTokens: number;
+    /** The MCP servers passed in the agent's last `session/new` / `session/load`; null until its agent started in this run. */
+    readonly mcpServers: readonly ContextMcpServerView[] | null;
+}
+
+/** #945: the first message of a chat that drafts (or improves) the project's AGENTS.md / CLAUDE.md. */
+export interface InstructionsDraftView {
+    readonly file: 'AGENTS.md' | 'CLAUDE.md';
+    /** The file exists: the message asks to improve it. */
+    readonly exists: boolean;
+    /** A Code-XR analysis was open, so the brief has measurements. */
+    readonly analysed: boolean;
+    /** The whole message, Code-XR brief included (English: it is addressed to the agent). */
+    readonly text: string;
 }
 
 /** #538: the most chats one search returns. */
@@ -1118,6 +1172,8 @@ export const AGENT_SESSION_CHANNELS = {
     rename: 'codexr:agent-sessions:rename',
     remove: 'codexr:agent-sessions:remove',
     markRead: 'codexr:agent-sessions:mark-read',
+    snooze: 'codexr:agent-sessions:snooze',
+    unsnooze: 'codexr:agent-sessions:unsnooze',
     watchInXr: 'codexr:agent-sessions:watch-in-xr',
     changes: 'codexr:agent-sessions:changes',
     changeDiff: 'codexr:agent-sessions:change-diff',
@@ -1145,6 +1201,8 @@ export const AGENT_SESSION_CHANNELS = {
     listPrompts: 'codexr:agent-sessions:list-prompts',
     searchChats: 'codexr:agent-sessions:search-chats',
     exportMarkdown: 'codexr:agent-sessions:export-markdown',
+    contextFiles: 'codexr:agent-sessions:context-files',
+    instructionsDraft: 'codexr:agent-sessions:instructions-draft',
 } as const;
 
 export const AGENT_SESSION_EVENTS = {
@@ -1237,6 +1295,10 @@ export interface AgentSessionsApi {
     /** Deletes a chat; with `removeWorktree`, also its worktree and branch (AF12), else they are kept. */
     remove(sessionId: string, options?: { readonly removeWorktree?: boolean }): Promise<void>;
     markRead(sessionId: string): Promise<void>;
+    /** #942 (M1): snoozes a chat for an hour, until tomorrow morning, or until its state changes. */
+    snooze(sessionId: string, kind: SnoozeKind): Promise<void>;
+    /** #942 (M1): brings a snoozed chat back now. */
+    unsnooze(sessionId: string): Promise<void>;
     /** Agent Flow (#319): opens the chat on the table of the project's XR scenes; how many it reached (0: none open). */
     watchInXr(sessionId: string): Promise<{ readonly scenes: number }>;
     /** AF5: the files the chat changed that still await review. */
@@ -1319,6 +1381,10 @@ export interface AgentSessionsApi {
     systemNotify(sessionId: string, notice: SystemNoticeRequest): Promise<boolean>;
     /** #528: the prompt library of the chat's project (`.codexr/prompts/*.md`) and the built-in prompts, read now. */
     listPrompts(sessionId: string): Promise<readonly PromptCommandView[]>;
+    /** #944: the instruction files the chat's agent loads from its folder (read now) and the MCP servers its session got. */
+    contextFiles(sessionId: string): Promise<ContextInspectionView>;
+    /** #945: the message that asks an agent to write or improve AGENTS.md / CLAUDE.md, with the Code-XR brief of this window's folder. */
+    instructionsDraft(file: 'AGENTS.md' | 'CLAUDE.md'): Promise<InstructionsDraftView>;
     /**
      * #538: the chats of the listed projects whose title or transcript holds
      * `query` (case- and accent-insensitive, `core/agent-transcript`), read in
