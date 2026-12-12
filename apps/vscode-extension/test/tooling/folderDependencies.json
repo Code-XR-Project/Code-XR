@@ -59,7 +59,8 @@
       "core/dependencies",
       "core/forecast",
       "core/history",
-      "core/host"
+      "core/host",
+      "core/metrics"
     ],
     "core/agent-flow": [],
     "core/agent-prompts": [

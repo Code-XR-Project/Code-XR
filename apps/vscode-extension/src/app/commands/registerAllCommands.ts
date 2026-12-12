@@ -75,7 +75,7 @@ export function registerAllCommands(
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
         // #1005: ask a file about itself (talk to the buildings), answered from its metrics and Git history.
-        ...getAskFileCommandRegistrations(),
+        ...getAskFileCommandRegistrations(context),
         // #948: the metric impact of the active editor's unsaved changes (shared with the IDE's permission card).
         ...getUnsavedImpactCommandRegistrations(context),
         // #646: the project briefing panel.

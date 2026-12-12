@@ -1,5 +1,7 @@
 import { getHost } from '../../host/hostRegistry';
 import type { CodeXRHost } from '../../host/codeXRHost';
+import type { CoreContext } from '../../host/hostPaths';
+import { ExecutePython } from '../../analysis/python/executePython';
 import { getLogger } from '../../../platform/logging/sink';
 import { BUILDING_ANSWER_MESSAGE, askBuilding, parseBuildingAskRequest, type BuildingAskRequest, type BuildingTalkResult } from '../../agent-context/building-talk/buildingTalk';
 
@@ -33,9 +35,16 @@ export interface BuildingTalkRoots {
     readonly analysisRoot: string | null;
     /** The analysed folder (Git runs there). */
     readonly folder: string | null;
+    /** Measures one file's functions (the backend's functions mode), so answers name them; optional. */
+    readonly measureFunctions?: (absolutePath: string, folder: string) => Promise<unknown>;
 }
 
 const inFlight = new Set<string>();
+
+/** The backend's functions mode on one file, for the host whose server this is (undefined without a context). */
+export function pythonFunctionsMeasure(context: CoreContext | undefined): BuildingTalkRoots['measureFunctions'] {
+    return context ? (absolutePath, folder) => new ExecutePython(context).executeFunctionMetrics(absolutePath, 'file', folder) : undefined;
+}
 
 function reply(sender: BuildingTalkSender, requestId: string, payload: Record<string, unknown>): void {
     sender.send({ type: BUILDING_ANSWER_MESSAGE, payload: { requestId, ...payload } });
@@ -80,6 +89,7 @@ export async function handleBuildingAskMessage(sender: BuildingTalkSender, paylo
             analysisRoot: roots.analysisRoot as string,
             folder: roots.folder,
             request,
+            measureFunctions: roots.measureFunctions,
             interpretWithAi: host.interpretWithAi?.bind(host),
             onLocal: (local) => reply(sender, request.requestId, payloadOf(local)),
         });
