@@ -285,16 +285,16 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             return chip;
         }));
         const everyRow = el('div', { className: 'ax-inline' }, [every, unit]);
-        const metricRow = el('div', { className: 'ax-inline' }, [metric, threshold]);
         const everyField = field(t('automations.field.every'), everyRow, 'ax-every-row');
         const timeField = field(t('automations.field.time'), time, 'ax-time-field');
-        const metricField = field(t('automations.field.metric'), metricRow, 'ax-metric-row');
+        const metricField = field(t('automations.field.metric'), metric, 'ax-metric-field');
+        const thresholdField = field(t('automations.field.threshold'), threshold, 'ax-threshold-field');
         const sync = (): void => {
             const which = kind.value as TriggerKind;
             everyField.hidden = which !== 'interval';
             timeField.hidden = which !== 'daily';
             metricField.hidden = which !== 'metric';
-            threshold.hidden = metric.value === 'dependency-cycle';
+            thresholdField.hidden = which !== 'metric' || metric.value === 'dependency-cycle';
         };
         kind.addEventListener('change', () => {
             if (isDefaultPrompt(prompt.value)) {
@@ -318,6 +318,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
                 everyField,
                 timeField,
                 metricField,
+                thresholdField,
                 field(t('automations.field.agent'), agent, 'ax-agent-field', agents.length === 0 ? el('p', { className: 'ui-field-hint', text: t('automations.noAgents') }) : undefined),
                 field(t('automations.field.target'), target, 'ax-target-field'),
             ]),
