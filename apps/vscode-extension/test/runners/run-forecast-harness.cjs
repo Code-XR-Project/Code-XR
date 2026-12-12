@@ -800,7 +800,7 @@ async function runTourCommandBoxScenario(browser, port) {
     assert.ok(720 - r.hud.bottom < 40, 'with the box closed the HUD is back at the bottom');
     // Narrower scenes (the IDE's pane beside the editor): the HUD never covers the
     // bottom corners, the microphone row on the left and the enter-VR button on the right.
-    for (const width of [1024, 800, 640]) {
+    for (const width of [1024, 800, 640, 531, 320]) {
         await page.setViewportSize({ width, height: Math.round(width * 9 / 16) });
         await sleep(300);
         const fit = await page.evaluate(() => {
@@ -813,13 +813,19 @@ async function runTourCommandBoxScenario(browser, port) {
                 micRight: mic.right, micTop: mic.top,
                 width: window.innerWidth, height: window.innerHeight,
                 buttonsInside: buttons.every((b) => b.left >= hud.left - 0.5 && b.right <= hud.right + 0.5),
+                title: Math.round(rect(document.querySelector('[data-codexr-tour="hud"] .cxt-title')).width),
+                titleText: document.querySelector('[data-codexr-tour="hud"] .cxt-title').textContent,
             };
         });
+        // Night audit r2: below 720 px the title was squeezed to "#." beside the tag;
+        // it must keep enough room to name the stop.
+        assert.ok(fit.titleText.length > 0 && fit.title >= Math.min(160, (fit.hud.right - fit.hud.left) - 40), `${width} px: the stop's title keeps a readable width ${JSON.stringify(fit)}`);
         // A-Frame's enter-VR button: 20 px from the right and the bottom, about 60 px square.
         const clearOfCorners = (fit.hud.left >= fit.micRight && fit.hud.right <= fit.width - 80) || fit.hud.bottom <= Math.min(fit.micTop, fit.height - 80);
         assert.ok(clearOfCorners, `${width} px: the tour HUD clears the corner buttons ${JSON.stringify(fit)}`);
         assert.ok(fit.buttonsInside, `${width} px: every HUD button inside the HUD`);
         if (width === 800) { await shot(page, '31-tour-hud-800'); }
+        if (width === 320) { await shot(page, '32-tour-hud-320'); }
     }
     await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
     await context.close();
