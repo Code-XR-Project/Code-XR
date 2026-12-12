@@ -25,6 +25,7 @@
     var rows = [
       { label: 'Bug-fix risk', value: percent(file.pFix) + '   #' + file.rankFix + ' of ' + total },
       { label: 'Change risk', value: percent(file.pChange) + '   #' + file.rankChange + ' of ' + total },
+      ...(file.learned ? [{ label: 'Fine-tuned', value: percent(target === 'change' ? file.learned.pChange : file.learned.pFix) + '   #' + (target === 'change' ? file.learned.rankChange : file.learned.rankFix) + ' (language model)' }] : []),
       { label: 'Sky', value: weatherName(file.weather) },
       { label: 'Size', value: size },
       { label: 'Last 3 windows', value: (file.recent?.changes || 0) + ' commits, ' + (file.recent?.fixes || 0) + ' fixes, ' + (file.recent?.authors || 0) + ((file.recent?.authors || 0) === 1 ? ' author' : ' authors') }

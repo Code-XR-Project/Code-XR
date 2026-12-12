@@ -91,6 +91,9 @@
     }
     refs.modelLine = text('', PANEL.left + ' ' + PANEL.modelY + ' 0.02', 5.7, '#bae6fd', 'left', 66);
     panel.appendChild(refs.modelLine);
+    // #1038: shown only when a fine-tuned failure predictor left predictions for this project.
+    refs.sourceToggle = panelButton('Fine-tuned', 2.35, PANEL.modelY, 1.2, function () { setSource(state.source === 'learned' ? 'v2' : 'learned'); });
+    panel.appendChild(refs.sourceToggle.el);
     refs.trained = text('', PANEL.left + ' ' + PANEL.trainedY + ' 0.02', 5.7, '#94a3b8', 'left', 66);
     panel.appendChild(refs.trained);
     refs.panelStatus = text('', PANEL.left + ' ' + PANEL.statusY + ' 0.02', 5.7, '#fde68a', 'left', 62);
@@ -175,13 +178,66 @@
     return 'Model: ' + label + '. AUC ' + fixed(chosen.auc, 2) + ', ' + shortName + ' ' + fixed(other.auc, 2);
   }
 
+  /**
+   * The same panel, listing the fine-tuned failure predictor (#1038): its
+   * top 10, its back-test on the project's last windows beside the naive
+   * baseline, and what it is. Falls back to the forecast's panel when the
+   * dataset carries no learned predictions.
+   */
+  function learnedPanelModel(dataset, target) {
+    var learned = dataset && dataset.learned;
+    if (!learned) { return panelModel(dataset, target); }
+    var base = panelModel(dataset, target);
+    var key = target === 'change' ? 'pChange' : 'pFix';
+    var rankKey = target === 'change' ? 'rankChange' : 'rankFix';
+    var rows = dataset.files.filter(function (file) { return file.learned; })
+      .sort(function (a, b) { return a.learned[rankKey] - b.learned[rankKey]; }).slice(0, TOP_LIST)
+      .map(function (file) { return { path: file.path, name: shortPath(file.path, 38), p: file.learned[key], weather: file.weather }; });
+    var bt = learned.backtest;
+    var own = bt ? bt[target] : null;
+    var naive = bt ? bt.naive[target] : null;
+    var v2 = dataset.models?.[target]?.backtest;
+    var metrics = own ? [
+      { label: 'Precision@10', value: fixed(own.precisionAt10, 2) + '  (naive ' + fixed(naive.precisionAt10, 2) + ')' },
+      { label: 'AUC', value: fixed(own.auc, 2) + '  (naive ' + fixed(naive.auc, 2) + ')' },
+      { label: 'Recall@10', value: fixed(own.recallAt10, 3) },
+      { label: 'Avg precision', value: fixed(own.averagePrecision, 2) + '  (naive ' + fixed(naive.averagePrecision, 2) + ')' },
+      { label: 'Forecast AUC', value: v2 ? fixed(v2.auc, 2) + ' (windows differ)' : '-' },
+      { label: 'Files scored', value: String(learned.files) }
+    ] : [];
+    var since = learned.commitsSince === null ? '' : (learned.commitsSince === 0 ? ' at the current commit' : ', ' + learned.commitsSince + ' commits ago');
+    return {
+      rows: rows,
+      metrics: metrics,
+      backtestTitle: bt ? 'Back-test of the fine-tuned model: last ' + bt.folds + ' windows of the project held out'
+        : 'Back-test: skipped when it was trained (Train only).',
+      modelLine: 'Model: ' + learned.label,
+      trained: 'Fine-tuned on ' + learned.examples + ' file-windows of this project' + since + '. Recompute keeps it; retrain with the command.',
+      subtitle: base.subtitle + ' (fine-tuned model)'
+    };
+  }
+
+  function setSource(source) {
+    state.source = source === 'learned' ? 'learned' : 'v2';
+    renderPanel();
+  }
+
   function renderPanel() {
     if (!refs.panel) { return; }
     var knowledgeLayer = state.layer === 'knowledge';
     var climateLayer = state.layer === 'climate';
+    // #1038: the fine-tuned predictor is a second opinion on the weather layer's ranking only.
+    var forecastLayer = !knowledgeLayer && !climateLayer && state.layer !== 'team';
+    var useLearned = forecastLayer && state.source === 'learned' && !!state.dataset?.learned;
     var model = knowledgeLayer ? knowledgePanelModel(state.dataset, state.showNames, state.focusAuthor)
       : (climateLayer ? climatePanelModel(state.dataset, view?.climateCells || climateCells(null, null), state.focusDistrict)
-        : (state.layer === 'team' ? teamPanelModel() : panelModel(state.dataset, state.target)));
+        : (state.layer === 'team' ? teamPanelModel()
+          : (useLearned ? learnedPanelModel(state.dataset, state.target) : panelModel(state.dataset, state.target))));
+    if (refs.sourceToggle) {
+      setNodeVisible(refs.sourceToggle.el, forecastLayer && !!state.dataset?.learned);
+      setText(refs.sourceToggle.label, useLearned ? 'Forecast v2' : 'Fine-tuned');
+      refs.sourceToggle.el.setAttribute('material', 'color', useLearned ? BUTTON_ACTIVE : BUTTON_IDLE);
+    }
     renderLayerControls();
     renderTourControls();
     refs.tabFix.el.setAttribute('material', 'color', state.target === 'fix' ? BUTTON_ACTIVE : BUTTON_IDLE);

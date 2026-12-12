@@ -467,6 +467,11 @@
         "title": "Code-XR: Show the Risk of This File"
       },
       {
+        "command": "codeXR.forecast.trainFailurePredictor",
+        "title": "Code-XR: Train Failure Predictor on This Project",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codeXR.editor.riskLens.showInXR",
         "title": "Code-XR: Show This File in the XR Code Forecast",
         "enablement": "codeXR.analysis.sceneRunning"
@@ -631,6 +636,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "After an analysis, show each function's complexity, lines of code and parameters above it (CodeLens), and mark the functions the scene draws as high or critical complexity beside the code."
+        },
+        "codeXR.forecast.failurePredictor.baseModelPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "A local folder holding the failure predictor's base model in Hugging Face layout (`config.json`, `model.safetensors`, tokenizer files). Empty: *Code-XR: Train Failure Predictor on This Project* downloads SmolLM2-135M-Instruct once, after asking, and checks every file's SHA-256."
         },
         "codeXR.editor.riskLens.enabled": {
           "type": "boolean",
