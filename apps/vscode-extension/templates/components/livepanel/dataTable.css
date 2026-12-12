@@ -151,6 +151,11 @@
 .data-table .align-center { text-align: center; }
 .data-table .align-right { text-align: right; }
 
+/* Right-aligned columns are numbers with a unit ("3.4 KB", "1,204"): they
+   never break, or a narrow column (Size at 1280 px) wraps every row into two
+   lines. The table already scrolls sideways inside .data-table-scroll. */
+.data-table tbody td.align-right { white-space: nowrap; }
+
 .data-table-empty {
   text-align: center;
   color: var(--text-secondary);
