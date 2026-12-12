@@ -403,6 +403,8 @@
     var carry = r.carry;
     var foot = v.city.getFootprint(carry.file);
     var height = carry.height;
+    var ghostW = foot.w * REFACTOR.ghostScale;
+    var ghostD = foot.d * REFACTOR.ghostScale;
     carry.hit = hitFile >= 0 ? hitFile : -1;
     var target = hitFile >= 0 ? hitFile : (local ? buildingAtLocal(v, local) : -1);
     if (target === carry.file) { target = -1; }
@@ -421,14 +423,17 @@
       visuals.bar.scale.set(tfoot.w + 0.03, REFACTOR.barHeight, tfoot.d + 0.03);
       visuals.bar.visible = true;
       // The ghost hovers just beside the target, at the gap: where it will land.
-      visuals.ghost.position.set(base.x + tfoot.w / 2 + foot.w * REFACTOR.ghostScale / 2 + 0.02, barY - height / 2, base.z);
+      // Beside the target, no wider than it: a big source floor would otherwise cover the neighbours.
+      ghostW = Math.min(ghostW, tfoot.w);
+      ghostD = Math.min(ghostD, tfoot.d);
+      visuals.ghost.position.set(base.x + tfoot.w / 2 + ghostW / 2 + 0.02, barY - height / 2, base.z);
     } else {
       carry.slot = null;
       visuals.target.visible = false;
       visuals.bar.visible = false;
       if (local) { visuals.ghost.position.set(local.x, local.y, local.z); }
     }
-    visuals.ghost.scale.set(foot.w * REFACTOR.ghostScale, Math.max(0.01, height), foot.d * REFACTOR.ghostScale);
+    visuals.ghost.scale.set(ghostW, Math.max(0.01, height), ghostD);
   }
 
   function hideCarry(v) {
