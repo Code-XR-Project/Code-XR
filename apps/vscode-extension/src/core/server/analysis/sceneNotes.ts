@@ -36,6 +36,17 @@ function realOrResolved(folder: string): string {
     }
 }
 
+/** The real path of `candidate` when it exists as a file (or a folder, for `folder`), else null. */
+function existingOfKind(candidate: string, kind: SceneNoteInput['kind']): string | null {
+    try {
+        const real = fs.realpathSync(candidate);
+        const stat = fs.statSync(real);
+        return (kind === 'file' ? stat.isFile() : stat.isDirectory()) ? real : null;
+    } catch {
+        return null;
+    }
+}
+
 /** Where a placed note's node is: its absolute path and its path relative to the workspace folder holding it. */
 export interface SceneNotePlace {
     readonly absolutePath: string;
@@ -58,17 +69,8 @@ export function placeSceneNote(analysisRoot: string, workspaceFolders: readonly 
     if (!isInside(analysisRoot, candidate)) {
         return null;
     }
-    let real: string;
-    try {
-        real = fs.realpathSync(candidate);
-        const stat = fs.statSync(real);
-        if (kind === 'file' ? !stat.isFile() : !stat.isDirectory()) {
-            return null;
-        }
-    } catch {
-        return null;
-    }
-    if (!isInside(realOrResolved(analysisRoot), real)) {
+    const real = existingOfKind(candidate, kind);
+    if (real === null || !isInside(realOrResolved(analysisRoot), real)) {
         return null;
     }
     const folder = workspaceFolders.find((root) => isInside(realOrResolved(root), real));
@@ -101,6 +103,16 @@ export class PendingSceneNotes {
         // The collection reported its change before the place was known: the markers follow now.
         showSceneNoteMarkers(this.markerFiles());
         return note;
+    }
+
+    /**
+     * Takes every note out with where its node is on disk: a host that keeps
+     * the notes elsewhere (the Code-XR IDE's chat composers) collects them.
+     */
+    takeWithPlaces(): { note: SceneNote; absolutePath: string }[] {
+        const placed = this.notes.list().map((note) => ({ note, absolutePath: this.places.get(note.id) ?? '' })).filter((entry) => entry.absolutePath !== '');
+        this.notes.take();
+        return placed;
     }
 
     /** Absolute paths of the files that carry a note. */

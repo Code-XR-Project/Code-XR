@@ -68,6 +68,10 @@ function cleanText(value: unknown): string | null {
     return text.length > SCENE_NOTE_MAX_TEXT ? text.slice(0, SCENE_NOTE_MAX_TEXT) : text;
 }
 
+function isNotePath(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0 && value.length <= MAX_PATH_LENGTH && !value.includes('\0');
+}
+
 /** The note if `value` is a well-formed one from a scene, else null. Metrics past the caps are dropped, long ones cut. */
 export function toSceneNoteInput(value: unknown): SceneNoteInput | null {
     if (typeof value !== 'object' || value === null) {
@@ -76,7 +80,7 @@ export function toSceneNoteInput(value: unknown): SceneNoteInput | null {
     const record = value as Record<string, unknown>;
     const kind = record['kind'];
     const path = record['path'];
-    if ((kind !== 'file' && kind !== 'folder') || typeof path !== 'string' || path.length === 0 || path.length > MAX_PATH_LENGTH || path.includes('\0')) {
+    if ((kind !== 'file' && kind !== 'folder') || !isNotePath(path)) {
         return null;
     }
     const text = cleanText(record['text']);
