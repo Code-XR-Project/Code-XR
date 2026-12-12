@@ -53,6 +53,9 @@
     })));
     mesh.frustumCulled = false;
     mesh.name = 'agentFlowTrail';
+    // A hairline (2-8 mm) of light, not matter: labels read through it, and the
+    // label placer's rays skip its ~5,000 triangles (#1064).
+    mesh.userData.codexrLabelIgnore = true;
     v.group.add(mesh);
     v.trail = { mesh: mesh, geometry: geometry, capacity: capacity, hops: [], points: 0 };
   }
