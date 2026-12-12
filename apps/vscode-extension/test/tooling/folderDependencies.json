@@ -42,6 +42,7 @@
       "features/analysis",
       "features/collaboration",
       "features/examples",
+      "features/futures",
       "features/learn-more",
       "features/metrics-in-editor",
       "features/python-env",
@@ -112,6 +113,11 @@
     "core/forecast": [
       "core/history"
     ],
+    "core/futures": [
+      "core/metrics",
+      "core/voice",
+      "core/worktrees"
+    ],
     "core/history": [
       "core/analysis",
       "core/host"
@@ -150,6 +156,7 @@
     "core/voice": [
       "core/host"
     ],
+    "core/worktrees": [],
     "core/xr": [],
     "features/active-servers": [
       "core/collaboration",
@@ -190,6 +197,14 @@
     ],
     "features/examples": [
       "core/server",
+      "platform"
+    ],
+    "features/futures": [
+      "core/analysis",
+      "core/futures",
+      "core/metrics",
+      "core/server",
+      "core/voice",
       "platform"
     ],
     "features/learn-more": [

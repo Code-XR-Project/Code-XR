@@ -4,7 +4,7 @@ import { compareBranchMetrics, type GitTextRunner } from '../metrics/branchMetri
 import type { FileSetMetricsRunner } from '../metrics/fileVersionMeasure';
 import { runWorktreeGit } from '../worktrees/worktreeGit';
 import {
-    canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, WorktreeError,
+    canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree,
     type MergeResult, type WorktreeInfo,
 } from '../worktrees/worktreeManager';
 import {
@@ -145,6 +145,15 @@ async function gitLine(cwd: string, args: readonly string[]): Promise<string | n
     }
 }
 
+/** The record fields an agent's progress report changes. */
+function progressChange(change: Parameters<FutureAgentRun['report']>[0]): Partial<FutureRecord> {
+    return {
+        ...(change.activity !== undefined ? { activity: change.activity } : {}),
+        ...(change.agentSessionId ? { agentSessionId: change.agentSessionId } : {}),
+        ...(change.chatId ? { chatId: change.chatId } : {}),
+    };
+}
+
 function message(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
@@ -280,20 +289,10 @@ export class FuturesController {
     private async runFuture(futureId: string, prompt: string): Promise<void> {
         const now = (): number => (this.ports.now ? this.ports.now() : Date.now());
         const signal = this.abort.signal;
-        let worktree: WorktreeInfo | null = null;
         try {
             await this.update(futureId, { status: 'preparing', startedAt: now() });
             const future = this.futureOf(futureId);
-            worktree = await this.ports.workspaces.create({
-                projectRoot: this.session.projectRoot,
-                worktreeId: futureWorktreeId(this.session.id, futureId),
-                label: `future ${futureId} ${future.strategy.label}`,
-            });
-            await this.update(futureId, { branch: worktree.branch, worktreePath: worktree.path, cwd: worktree.cwd });
-            if (worktree.baseCommit !== this.session.baseCommit) {
-                throw new Error('The project moved to another commit while the futures were being created; this future does not start from the same base.');
-            }
-            this.throwIfCancelled();
+            const worktree = await this.prepare(futureId, future.strategy.label);
             await this.update(futureId, { status: 'running', activity: 'Starting the agent' });
             const result = await this.ports.agent({
                 sessionId: this.session.id,
@@ -304,11 +303,7 @@ export class FuturesController {
                 worktree,
                 signal,
                 report: (change) => {
-                    void this.update(futureId, {
-                        ...(change.activity !== undefined ? { activity: change.activity } : {}),
-                        ...(change.agentSessionId ? { agentSessionId: change.agentSessionId } : {}),
-                        ...(change.chatId ? { chatId: change.chatId } : {}),
-                    });
+                    void this.update(futureId, progressChange(change));
                 },
             });
             this.throwIfCancelled();
@@ -325,13 +320,23 @@ export class FuturesController {
             await this.update(futureId, { status: 'ready', activity: null, finishedAt: now() });
         } catch (error) {
             const cancelled = signal.aborted;
-            await this.update(futureId, {
-                status: cancelled ? 'cancelled' : 'failed',
-                error: cancelled ? 'Cancelled.' : error instanceof WorktreeError ? error.message : message(error),
-                activity: null,
-                finishedAt: now(),
-            });
+            await this.update(futureId, { status: cancelled ? 'cancelled' : 'failed', error: cancelled ? 'Cancelled.' : message(error), activity: null, finishedAt: now() });
         }
+    }
+
+    /** Creates the future's worktree from the session's base commit. */
+    private async prepare(futureId: string, label: string): Promise<WorktreeInfo> {
+        const worktree = await this.ports.workspaces.create({
+            projectRoot: this.session.projectRoot,
+            worktreeId: futureWorktreeId(this.session.id, futureId),
+            label: `future ${futureId} ${label}`,
+        });
+        await this.update(futureId, { branch: worktree.branch, worktreePath: worktree.path, cwd: worktree.cwd });
+        if (worktree.baseCommit !== this.session.baseCommit) {
+            throw new Error('The project moved to another commit while the futures were being created; this future does not start from the same base.');
+        }
+        this.throwIfCancelled();
+        return worktree;
     }
 
     /** Commits the agent's work on the future's branch, measures it against the base and runs the tests. */

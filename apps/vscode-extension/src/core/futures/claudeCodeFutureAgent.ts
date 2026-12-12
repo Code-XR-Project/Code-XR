@@ -20,8 +20,10 @@ import type { FutureAgentResult, FutureAgentRun, FutureAgentRunner } from './fut
 export const FUTURE_AGENT_TIMEOUT_MS = 30 * 60_000;
 const MAX_SUMMARY = 4000;
 
-export function claudeFutureArgs(sessionId: string): string[] {
-    return ['-p', '--output-format', 'stream-json', '--verbose', '--session-id', sessionId, '--permission-mode', 'acceptEdits'];
+/** The CLI arguments of one future; `model` only when the person picked one (else their Claude Code default). */
+export function claudeFutureArgs(sessionId: string, model?: string | null): string[] {
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--session-id', sessionId, '--permission-mode', 'acceptEdits'];
+    return model && /^[A-Za-z0-9._-]{1,64}$/.test(model) ? [...args, '--model', model] : args;
 }
 
 function basename(value: unknown): string {
@@ -34,30 +36,27 @@ function clip(value: unknown, length: number): string {
     return text.length > length ? `${text.slice(0, length - 1)}…` : text;
 }
 
+/** Tools that act on one file, and the verb shown for them. */
+const FILE_TOOLS: Readonly<Record<string, string>> = { Edit: 'Editing', MultiEdit: 'Editing', Write: 'Writing', Read: 'Reading' };
+/** Tools shown by one of their inputs. */
+const INPUT_TOOLS: Readonly<Record<string, readonly [string, string, number]>> = {
+    Grep: ['Searching for', 'pattern', 40],
+    Glob: ['Listing', 'pattern', 40],
+    Bash: ['Running', 'command', 50],
+};
+const FIXED_TOOLS: Readonly<Record<string, string>> = { TodoWrite: 'Planning', Task: 'Delegating to a sub-agent', Agent: 'Delegating to a sub-agent' };
+
 /** What one tool call reads like in a progress line ("Editing app.ts"). */
 export function describeToolUse(name: string, input: Record<string, unknown>): string {
-    switch (name) {
-        case 'Edit':
-        case 'MultiEdit':
-            return `Editing ${basename(input['file_path'])}`;
-        case 'Write':
-            return `Writing ${basename(input['file_path'])}`;
-        case 'Read':
-            return `Reading ${basename(input['file_path'])}`;
-        case 'Grep':
-            return `Searching for ${clip(input['pattern'], 40)}`;
-        case 'Glob':
-            return `Listing ${clip(input['pattern'], 40)}`;
-        case 'Bash':
-            return `Running ${clip(input['command'], 50)}`;
-        case 'TodoWrite':
-            return 'Planning';
-        case 'Task':
-        case 'Agent':
-            return 'Delegating to a sub-agent';
-        default:
-            return `Using ${name}`;
+    const fileVerb = FILE_TOOLS[name];
+    if (fileVerb) {
+        return `${fileVerb} ${basename(input['file_path'])}`;
     }
+    const byInput = INPUT_TOOLS[name];
+    if (byInput) {
+        return `${byInput[0]} ${clip(input[byInput[1]], byInput[2])}`;
+    }
+    return FIXED_TOOLS[name] ?? `Using ${name}`;
 }
 
 export interface StreamEvent {
@@ -82,6 +81,16 @@ function toolActivity(block: Record<string, unknown>): string | undefined {
     return describeToolUse(block['name'], input);
 }
 
+function textOf(block: Record<string, unknown>): string | undefined {
+    const value = block['text'];
+    return block['type'] === 'text' && typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+/** The event without its undefined fields. */
+function compactEvent(fields: { activity?: string; text?: string; sessionId?: string }): StreamEvent {
+    return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as StreamEvent;
+}
+
 function assistantEvent(record: Record<string, unknown>, sessionId: string | undefined): StreamEvent {
     const message = record['message'] as { content?: unknown } | undefined;
     const content = Array.isArray(message?.content) ? message.content as Array<Record<string, unknown>> : [];
@@ -89,12 +98,9 @@ function assistantEvent(record: Record<string, unknown>, sessionId: string | und
     let text: string | undefined;
     for (const block of content) {
         activity = toolActivity(block) ?? activity;
-        if (block['type'] === 'text' && typeof block['text'] === 'string' && block['text'].trim()) {
-            text = block['text'];
-        }
+        text = textOf(block) ?? text;
     }
-    const shown = activity ?? (text ? 'Thinking' : undefined);
-    return { ...(shown ? { activity: shown } : {}), ...(text ? { text } : {}), ...(sessionId ? { sessionId } : {}) };
+    return compactEvent({ activity: activity ?? (text ? 'Thinking' : undefined), text, sessionId });
 }
 
 /** One line of `--output-format stream-json`, read for what the futures need; null when it carries nothing of it. */
@@ -179,6 +185,8 @@ export interface ClaudeFutureAgentOptions {
     readonly spawnImpl?: SpawnLike;
     readonly env?: NodeJS.ProcessEnv;
     readonly timeoutMs?: number;
+    /** A Claude Code model alias or id ("sonnet"); absent: the person's default. */
+    readonly model?: string | null;
     /** Session ids; tests fix them. */
     readonly newSessionId?: () => string;
 }
@@ -199,7 +207,7 @@ export function claudeCodeFutureAgent(options: ClaudeFutureAgentOptions): Future
         const reader = new StreamReader((activity) => run.report({ activity }));
         let child: ChildProcess;
         try {
-            child = spawnImpl(options.launch.command, [...(options.launch.prefixArgs ?? []), ...claudeFutureArgs(sessionId)], {
+            child = spawnImpl(options.launch.command, [...(options.launch.prefixArgs ?? []), ...claudeFutureArgs(sessionId, options.model)], {
                 cwd: run.cwd, env: cleanEnv(options.env ?? process.env), shell: options.launch.shell === true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
             });
         } catch (error) {

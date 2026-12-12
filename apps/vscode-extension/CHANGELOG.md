@@ -4,6 +4,10 @@
 
 #### Added
 
+- **Explore Alternative Futures...** (Command Palette, #997): describe a change and Claude Code implements it in two to four ways at once (Minimal change, Clean structure, Defensive and tested, or your own strategies), each in its own disposable git worktree.
+  - Every result is committed on its own branch and measured against the same commit: complexity added to product code and to tests, lines of code, functions, files, lines added and removed, the file that grows most, and your test command.
+  - A panel compares them side by side, names the best future per criterion and suggests a balanced one with its reason. Adopt one (merged into your branch) or discard all; every worktree and branch is then removed.
+  - Each future is a real Claude Code session you can resume in a terminal. Shared with the Code-XR IDE. Details: `docs/futures/README.md`.
 - **Agent Flow, the fifth analysis type.** Watch an AI coding agent work on the XR analysis table.
   - The project is a city: folders are plates, files are buildings.
   - Every agent is a worker. Sub-agents get their own worker and work in parallel.
