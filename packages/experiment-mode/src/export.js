@@ -118,7 +118,9 @@ export function blockMeasures(s, blockIndex) {
     const block = /** @type {SessionState['blocks'][number]} */ (s.blocks[blockIndex]);
     const records = block.taskIds.map((id) => s.tasks[id]).filter((r) => r !== undefined && r.status !== 'active');
     const scored = records.filter((r) => r.score !== null);
-    const active = records.map((r) => r.activeMs ?? 0);
+    // A task cut short by the end of the session is in tasks.csv, but its time says nothing about the condition.
+    const finished = records.filter((r) => r.status !== 'aborted');
+    const active = finished.map((r) => r.activeMs ?? 0);
     return {
         conditionId: block.conditionId,
         taskSets: block.taskSetIds.join('+'),
@@ -127,14 +129,14 @@ export function blockMeasures(s, blockIndex) {
         correct: records.filter((r) => r.correct === true).length,
         accuracy: scored.length === 0 ? null : Math.round((scored.filter((r) => r.correct === true).length / scored.length) * 1000) / 1000,
         meanScore: mean(scored.map((r) => /** @type {number} */ (r.score))),
-        totalActiveMs: records.length === 0 ? null : active.reduce((a, b) => a + b, 0),
+        totalActiveMs: finished.length === 0 ? null : active.reduce((a, b) => a + b, 0),
         medianActiveMs: median(active),
         agentPrompts: records.reduce((a, r) => a + r.counters.agentPrompts, 0),
         sceneVisibleMs: records.reduce((a, r) => a + r.counters.sceneVisibleMs, 0),
         violations: records.reduce((a, r) => a + r.counters.violations, 0),
         sus: block.questionnaires.sus?.score ?? null,
         tlx: block.questionnaires['nasa-tlx']?.score ?? null,
-        complete: records.length === block.taskIds.length,
+        complete: finished.length === block.taskIds.length,
     };
 }
 
@@ -192,7 +194,7 @@ const CODEBOOK = [
     ['task_set, task_sets', 'Task set(s) answered in the block.'],
     ['task_order', '1-based position of the task inside its block.'],
     ['task_id', 'Task id from the protocol (its prompt, answer type and ground truth are in sessions.json).'],
-    ['status', 'answered, skipped (the participant gave up) or timeout (the time limit ran out).'],
+    ['status', 'answered, skipped (the participant gave up), timeout (the time limit ran out) or aborted (the researcher ended the session during the task; unscored).'],
     ['correct', '1 right, 0 wrong (skipped and timed-out tasks with ground truth count as wrong), empty when the task has no ground truth.'],
     ['score', '0-1; partial credit only for list answers (F1 of the given items against the expected ones).'],
     ['duration_ms', 'From the task appearing to its end, pauses included.'],
@@ -200,7 +202,7 @@ const CODEBOOK = [
     ['paused_ms', 'Time the session was paused during the task.'],
     ['confidence', 'Self-rated confidence in the answer, 1 (not at all) to 5 (completely); empty if not asked.'],
     ['answer', 'The answer as entered.'],
-    ['agent_prompts, agent_prompt_chars', 'Prompts sent to an AI agent during the task and their total length in characters. Their text is never recorded.'],
+    ['agent_prompts, agent_prompt_chars', 'Prompts sent to an AI agent during the task and their total length in characters. Their text is never recorded. In the IDE they come from its chats; in VS Code from the local transcripts of Claude Code and Codex, which cut a prompt at 160 characters.'],
     ['agent_turns', 'Agent turns that ended during the task.'],
     ['scene_opens', 'Code-XR analyses (XR scenes) opened during the task.'],
     ['scene_visible_ms', 'Time a Code-XR scene was visible on screen during the task.'],
