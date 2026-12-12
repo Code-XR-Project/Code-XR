@@ -103,6 +103,29 @@ export interface SmokeResult {
     readonly platform: string;
 }
 
+/** A `.monaco-editor` element as the theme probe sees it. */
+export interface EditorSnapshot {
+    readonly className: string;
+    /** Laid out in the page (`offsetParent` is set): a hidden or offscreen fixed editor is not. */
+    readonly shown: boolean;
+}
+
+/**
+ * #972: the colour scheme of the Monaco editor the person sees, or 'none' when no text editor is
+ * shown. Monaco takes its view (the `.monaco-editor` element) out of the page while the editor
+ * has no model, which is the case whenever a Settings or Keyboard Shortcuts tab (#711, #765) is
+ * the active one: "no editor" must not read as "a dark editor". The custom themes (#705) keep
+ * the class of their base (`vs` or `vs-dark`), so the class answers for them too.
+ * Embedded in the renderer probe by its source: it must use nothing outside itself.
+ */
+export function shownEditorScheme(editors: readonly EditorSnapshot[]): 'light' | 'dark' | 'none' {
+    const editor = editors.find((candidate) => candidate.shown);
+    if (!editor) {
+        return 'none';
+    }
+    return /(^|\s)(vs-dark|hc-black)(\s|$)/.test(editor.className) ? 'dark' : 'light';
+}
+
 // Runs in the renderer's main world. Plain JS on purpose: it is sent as a string.
 const RENDERER_PROBE = `(async () => {
     const until = Date.now() + 10000;
@@ -409,11 +432,18 @@ const RENDERER_PROBE = `(async () => {
         press(field(), 'Escape', 'Escape');
         themeProbe.reverted = await waitFor(() => isLight() === systemLight);
     }
+    // #972: the Keyboard Shortcuts tab above is the active one, and Monaco takes its view out of the
+    // page while a custom tab is shown: bring package.json (opened by the Settings step) forward so
+    // there is an editor whose theme can be read.
+    const shownEditorScheme = (${shownEditorScheme.toString()});
+    const editorScheme = () => shownEditorScheme([...document.querySelectorAll('.monaco-editor')].map((node) => ({ className: node.className, shown: node.offsetParent !== null })));
+    tabOf('package.json')?.click();
+    themeDetail.editorShown = !!(await waitFor(() => editorScheme() !== 'none'));
     if (await openThemes()) {
         press(field(), 'ArrowDown', 'ArrowDown');
         press(field(), 'ArrowDown', 'ArrowDown');
         press(field(), 'Enter', 'Enter');
-        const monacoLight = () => { const editor = document.querySelector('.monaco-editor'); return !!editor && !editor.classList.contains('vs-dark'); };
+        const monacoLight = () => editorScheme() === 'light';
         // The picker writes the setting over IPC, and the setting is read back over IPC too: the read can
         // be answered before the picker's write lands (#489), so wait for the stored value as for the theme.
         const storedTheme = async () => { try { return (await window.codexr.settings.get()).user['workbench.colorTheme']; } catch (e) { return 'get failed: ' + String(e); } };
@@ -424,7 +454,7 @@ const RENDERER_PROBE = `(async () => {
             saved = await storedTheme();
         }
         themeProbe.stored = saved === 'light' && isLight() && monacoLight();
-        Object.assign(themeDetail, { saved: saved ?? null, lightAfterEnter: isLight(), monacoLight: monacoLight() });
+        Object.assign(themeDetail, { saved: saved ?? null, lightAfterEnter: isLight(), monaco: editorScheme() });
         await window.codexr.settings.update('user', 'workbench.colorTheme', null);
         await waitFor(() => isLight() === systemLight);
     }

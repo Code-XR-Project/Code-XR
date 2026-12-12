@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateSmoke, type SmokeProbe, type TerminalProbe } from '../src/main/smoke.ts';
+import vm from 'node:vm';
+import { evaluateSmoke, shownEditorScheme, type SmokeProbe, type TerminalProbe } from '../src/main/smoke.ts';
 
 const healthy: SmokeProbe = {
     title: 'Code-XR',
@@ -121,4 +122,30 @@ describe('evaluateSmoke', () => {
             assert.ok(result.failures.some((f) => message.test(f)), result.failures.join('; '));
         });
     }
+});
+
+describe('shownEditorScheme (#972)', () => {
+    it('reads the shown editor of a custom theme by its base class', () => {
+        assert.equal(shownEditorScheme([{ className: 'monaco-editor no-user-select showUnused vs', shown: true }]), 'light');
+        assert.equal(shownEditorScheme([{ className: 'monaco-editor no-user-select showUnused vs-dark', shown: true }]), 'dark');
+        assert.equal(shownEditorScheme([{ className: 'monaco-editor hc-black', shown: true }]), 'dark');
+    });
+
+    it('says none when a Settings or Keyboard Shortcuts tab is active and Monaco has taken its view out', () => {
+        assert.equal(shownEditorScheme([]), 'none');
+    });
+
+    it('ignores an editor that is not laid out, such as the offscreen warm-up editor', () => {
+        assert.equal(shownEditorScheme([{ className: 'monaco-editor vs-dark', shown: false }]), 'none');
+        assert.equal(shownEditorScheme([
+            { className: 'monaco-editor vs-dark', shown: false },
+            { className: 'monaco-editor vs', shown: true },
+        ]), 'light');
+    });
+
+    it('runs from its own source, as the renderer probe embeds it', () => {
+        const embedded = vm.runInNewContext(`(${shownEditorScheme.toString()})`) as typeof shownEditorScheme;
+        assert.equal(embedded([{ className: 'monaco-editor vs', shown: true }]), 'light');
+        assert.equal(embedded([]), 'none');
+    });
 });
