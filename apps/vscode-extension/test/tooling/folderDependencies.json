@@ -145,6 +145,7 @@
       "core/dependencies",
       "core/drilldown",
       "core/forecast",
+      "core/futures",
       "core/history",
       "core/host",
       "core/metrics",

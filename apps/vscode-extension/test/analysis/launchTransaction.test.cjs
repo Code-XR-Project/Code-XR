@@ -410,11 +410,12 @@ test('the host tables derived from the analysis types are unchanged', async () =
             'agent-flow': 'agent-flow',
             'drill-down': 'single.mapping',
             forecast: 'forecast',
+            futures: 'futures',
         });
         assert.equal(defaultControllerView('constructor'), 'single.mapping');
 
         const { getServerFeaturesForSurface, ANALYSIS_TYPES } = requireOut('core/analysis/launch/analysisTypes.js');
-        assert.deepEqual([...getServerFeaturesForSurface('XR')].sort(), ['agentFlow', 'dependencyGraph', 'drillDown', 'forecast', 'historicalComparison', 'projectEvolution']);
+        assert.deepEqual([...getServerFeaturesForSurface('XR')].sort(), ['agentFlow', 'dependencyGraph', 'drillDown', 'forecast', 'futures', 'historicalComparison', 'projectEvolution']);
         assert.deepEqual([...getServerFeaturesForSurface('LivePanel')].sort(), ['dependencyGraph', 'historicalComparison']);
         assert.deepEqual([...getServerFeaturesForSurface('VisualizeDOM')], []);
         assert.deepEqual([...getServerFeaturesForSurface(undefined)], []);
@@ -427,10 +428,15 @@ test('the host tables derived from the analysis types are unchanged', async () =
             'agent-flow': 'agent-flow',
             'drill-down': 'drill-down',
             forecast: 'forecast',
+            futures: 'futures',
         });
         const forecast = ANALYSIS_TYPES.find((t) => t.id === 'forecast').snapshotProbe;
         assert.equal(forecast.isAvailable({ datasetUrl: '/forecast/forecast-1.json' }), true);
         assert.equal(forecast.isAvailable({ datasetUrl: null }), false);
+        const futures = ANALYSIS_TYPES.find((t) => t.id === 'futures').snapshotProbe;
+        assert.equal(futures.entityKind, 'futures');
+        assert.equal(futures.isAvailable({ datasetUrl: '/futures/futures-1.json' }), true);
+        assert.equal(futures.isAvailable({ datasetUrl: null }), false);
         const drill = ANALYSIS_TYPES.find((t) => t.id === 'drill-down').snapshotProbe;
         assert.equal(drill.isAvailable({ datasetUrl: '/drilldown/drill-1.json' }), true);
         assert.equal(drill.isAvailable({ datasetUrl: null }), false);

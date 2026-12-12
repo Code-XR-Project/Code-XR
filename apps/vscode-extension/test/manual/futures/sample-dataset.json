@@ -1,0 +1,2241 @@
+{
+ "schemaVersion": 1,
+ "status": "ready",
+ "message": "",
+ "rootName": "shop",
+ "revision": 3,
+ "session": {
+  "id": "f1765530000000abcd",
+  "task": "Add a discount code to the checkout: the customer types a code, the order total drops by its amount.",
+  "status": "ready",
+  "baseCommit": "b7e3c1d9a2f4e6b8c0d1e2f3a4b5c6d7e8f9a0b1",
+  "baseBranch": "main",
+  "testCommand": "npm test",
+  "adoptedFutureId": null,
+  "createdAt": 1797066000000,
+  "updatedAt": 1797066400000
+ },
+ "sessions": [
+  {
+   "id": "f1765530000000abcd",
+   "task": "Add a discount code to the checkout: the customer types a code, the order total drops by its amount.",
+   "status": "ready",
+   "createdAt": 1797066000000,
+   "futures": 3
+  }
+ ],
+ "heightMetric": "complexity",
+ "paths": [
+  "scripts/seed.ts",
+  "src/api/auth.ts",
+  "src/api/errors.ts",
+  "src/api/handlers.ts",
+  "src/api/routes.ts",
+  "src/cart.ts",
+  "src/checkout.ts",
+  "src/discounts.ts",
+  "src/inventory.ts",
+  "src/models/order.ts",
+  "src/models/payment.ts",
+  "src/models/product.ts",
+  "src/models/user.ts",
+  "src/pricing.ts",
+  "src/ui/cartView.ts",
+  "src/ui/checkoutForm.ts",
+  "src/ui/header.ts",
+  "src/ui/productList.ts",
+  "src/util/dates.ts",
+  "src/util/log.ts",
+  "src/util/money.ts",
+  "src/util/validate.ts",
+  "test/cart.test.ts",
+  "test/discount.test.ts",
+  "test/pricing.test.ts"
+ ],
+ "lots": [
+  {
+   "x": 0.4245967006254339,
+   "z": 0.3881193475747508,
+   "w": 0.10144527899930574,
+   "d": 0.15980904388040051,
+   "depth": 1
+  },
+  {
+   "x": 0.06560734378267971,
+   "z": -0.17099204155390996,
+   "w": 0.19719621321369035,
+   "d": 0.12296340651306903,
+   "depth": 2
+  },
+  {
+   "x": 0.257024189146052,
+   "z": -0.17503743269822652,
+   "w": 0.10907073936770535,
+   "d": 0.12943603234397555,
+   "depth": 2
+  },
+  {
+   "x": 0.06560734378267971,
+   "z": -0.36192208531228903,
+   "w": 0.19719621321369035,
+   "d": 0.18252466350033753,
+   "depth": 2
+  },
+  {
+   "x": 0.257024189146052,
+   "z": -0.3659674764566056,
+   "w": 0.10907073936770535,
+   "d": 0.176052037669431,
+   "depth": 2
+  },
+  {
+   "x": 0.24282786714251572,
+   "z": 0.05865748161883225,
+   "w": 0.15098485457336333,
+   "d": 0.2252758305633185,
+   "depth": 1
+  },
+  {
+   "x": 0.04589786346908424,
+   "z": 0.05865748161883225,
+   "w": 0.16410315130412706,
+   "d": 0.2252758305633185,
+   "depth": 1
+  },
+  {
+   "x": 0.2260692923084897,
+   "z": 0.43056340591682385,
+   "w": 0.17779857430780688,
+   "d": 0.09189855053308181,
+   "depth": 1
+  },
+  {
+   "x": 0.2260692923084891,
+   "z": 0.28629084377727704,
+   "w": 0.17779857430780596,
+   "d": 0.13893754889019314,
+   "depth": 1
+  },
+  {
+   "x": -0.3642839309016529,
+   "z": 0.14959515546106794,
+   "w": 0.17874571055735533,
+   "d": 0.11546205166788331,
+   "depth": 2
+  },
+  {
+   "x": -0.3642839309016529,
+   "z": 0.0036457303426995213,
+   "w": 0.17874571055735533,
+   "d": 0.11805702852150615,
+   "depth": 2
+  },
+  {
+   "x": -0.1606172339496505,
+   "z": 0.004630346602329888,
+   "w": 0.14712100456584853,
+   "d": 0.11963241453691474,
+   "depth": 2
+  },
+  {
+   "x": -0.16061723394965047,
+   "z": 0.15057977172069828,
+   "w": 0.14712100456584856,
+   "d": 0.1138866656524747,
+   "depth": 2
+  },
+  {
+   "x": 0.029139288635057617,
+   "z": 0.3437274378604531,
+   "w": 0.13728943156968446,
+   "d": 0.23083609942327496,
+   "depth": 1
+  },
+  {
+   "x": -0.3592797187134783,
+   "z": -0.18579197394789793,
+   "w": 0.18675245005843466,
+   "d": 0.14664329834344983,
+   "depth": 2
+  },
+  {
+   "x": -0.3592797187134783,
+   "z": -0.376722017706277,
+   "w": 0.18675245005843466,
+   "d": 0.15884477166995672,
+   "depth": 2
+  },
+  {
+   "x": -0.16209986345141675,
+   "z": -0.16614970228404533,
+   "w": 0.12873531836086388,
+   "d": 0.11521566368128561,
+   "depth": 2
+  },
+  {
+   "x": -0.16209986345141672,
+   "z": -0.35707974604242443,
+   "w": 0.12873531836086394,
+   "d": 0.19027240633212095,
+   "depth": 2
+  },
+  {
+   "x": -0.25119367099399814,
+   "z": 0.42020343771905233,
+   "w": 0.16380901566643266,
+   "d": 0.08927449964951623,
+   "depth": 2
+  },
+  {
+   "x": -0.10873982114923644,
+   "z": 0.36087946887674766,
+   "w": 0.06411714408518603,
+   "d": 0.18419284979720424,
+   "depth": 2
+  },
+  {
+   "x": -0.25119367099399814,
+   "z": 0.30508290659579984,
+   "w": 0.16380901566643266,
+   "d": 0.09491835014768776,
+   "depth": 2
+  },
+  {
+   "x": -0.41478715289275925,
+   "z": 0.3608794688767475,
+   "w": 0.09794055537158515,
+   "d": 0.18419284979720402,
+   "depth": 2
+  },
+  {
+   "x": 0.4245967006254339,
+   "z": -0.3358348914727466,
+   "w": 0.10144527899930574,
+   "d": 0.2434641736436054,
+   "depth": 1
+  },
+  {
+   "x": 0.4245967006254339,
+   "z": 0.1626003932125896,
+   "w": 0.10144527899930574,
+   "d": 0.16262128309905743,
+   "depth": 1
+  },
+  {
+   "x": 0.4245967006254339,
+   "z": -0.06135384583490727,
+   "w": 0.10144527899930574,
+   "d": 0.19570549937693757,
+   "depth": 1
+  }
+ ],
+ "districts": [
+  {
+   "x": 0.4245967006254339,
+   "z": 0.3881193475747508,
+   "w": 0.15080659874913216,
+   "d": 0.2237613048505006,
+   "depth": 0,
+   "name": "scripts",
+   "path": "scripts"
+  },
+  {
+   "x": -0.07540329937456608,
+   "z": 0,
+   "w": 0.8491934012508678,
+   "d": 1,
+   "depth": 0,
+   "name": "src",
+   "path": "src"
+  },
+  {
+   "x": 0.13377655588749557,
+   "z": -0.2850699562416209,
+   "w": 0.40683369072674463,
+   "d": 0.4058600875167582,
+   "depth": 1,
+   "name": "api",
+   "path": "src/api"
+  },
+  {
+   "x": -0.2723333030479976,
+   "z": 0.07580951263512659,
+   "w": 0.4313333939040048,
+   "d": 0.3158988502367368,
+   "depth": 1,
+   "name": "models",
+   "path": "src/models"
+  },
+  {
+   "x": -0.27882014473793837,
+   "z": -0.2850699562416209,
+   "w": 0.41835971052412324,
+   "d": 0.4058600875167582,
+   "depth": 1,
+   "name": "ui",
+   "path": "src/ui"
+  },
+  {
+   "x": -0.2723333030479976,
+   "z": 0.3608794688767475,
+   "w": 0.4313333939040048,
+   "d": 0.254241062246505,
+   "depth": 1,
+   "name": "util",
+   "path": "src/util"
+  },
+  {
+   "x": 0.4245967006254339,
+   "z": -0.11188065242524975,
+   "w": 0.15080659874913216,
+   "d": 0.7762386951495005,
+   "depth": 0,
+   "name": "test",
+   "path": "test"
+  }
+ ],
+ "cities": [
+  {
+   "id": "base",
+   "kind": "base",
+   "label": "Base",
+   "status": "base",
+   "measured": true,
+   "adoptable": false,
+   "suggested": false,
+   "row": null,
+   "plaque": {
+    "title": "Base",
+    "status": "where every future starts",
+    "lines": [
+     "23 files",
+     "Commit b7e3c1d9a2 on main"
+    ],
+    "tests": "none"
+   },
+   "activity": null,
+   "error": null,
+   "buildings": [
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6571,
+     "ghost": false,
+     "before": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "after": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3153,
+     "ghost": false,
+     "before": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "after": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 1,
+     "ghost": false,
+     "before": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "after": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.8298,
+     "ghost": false,
+     "before": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "after": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.817,
+     "ghost": false,
+     "before": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "after": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    null,
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.5401,
+     "ghost": false,
+     "before": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "after": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.7127,
+     "ghost": false,
+     "before": {
+      "loc": 140,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 140,
+      "complexity": 18
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.7127,
+     "ghost": false,
+     "before": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.8422,
+     "ghost": false,
+     "before": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "after": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    null,
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.48,
+     "ghost": false,
+     "before": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "after": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    }
+   ]
+  },
+  {
+   "id": "A",
+   "kind": "future",
+   "label": "Minimal change",
+   "status": "ready",
+   "measured": true,
+   "adoptable": true,
+   "suggested": true,
+   "row": {
+    "id": "A",
+    "label": "Minimal change",
+    "status": "ready",
+    "measured": true,
+    "complexityDelta": 1,
+    "testComplexityDelta": 0,
+    "testFilesChanged": 0,
+    "filesAdded": 0,
+    "filesDeleted": 0,
+    "codeLinesDelta": 7,
+    "functionsDelta": 0,
+    "filesChanged": 1,
+    "additions": 9,
+    "deletions": 2,
+    "hotspot": {
+     "path": "src/pricing.ts",
+     "complexityDelta": 1
+    },
+    "tests": "passed",
+    "notMeasured": 0,
+    "durationMs": 239000,
+    "costUsd": 0.4
+   },
+   "plaque": {
+    "title": "A · Minimal change",
+    "status": "ready",
+    "lines": [
+     "Complexity +1",
+     "LOC +7",
+     "1 file changed",
+     "+9 / -2 lines",
+     "Tests pass"
+    ],
+    "tests": "pass"
+   },
+   "activity": null,
+   "error": null,
+   "buildings": [
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6571,
+     "ghost": false,
+     "before": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "after": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3153,
+     "ghost": false,
+     "before": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "after": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 1,
+     "ghost": false,
+     "before": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "after": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.8298,
+     "ghost": false,
+     "before": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "after": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.817,
+     "ghost": false,
+     "before": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "after": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    null,
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.5401,
+     "ghost": false,
+     "before": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "after": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "modified",
+     "tone": "worse",
+     "color": "#E69F00",
+     "height": 0.7295,
+     "ghost": false,
+     "before": {
+      "loc": 140,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 147,
+      "complexity": 19
+     },
+     "additions": 9,
+     "deletions": 2,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.7127,
+     "ghost": false,
+     "before": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.8422,
+     "ghost": false,
+     "before": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "after": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    null,
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.48,
+     "ghost": false,
+     "before": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "after": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    }
+   ]
+  },
+  {
+   "id": "B",
+   "kind": "future",
+   "label": "Clean structure",
+   "status": "ready",
+   "measured": true,
+   "adoptable": true,
+   "suggested": false,
+   "row": {
+    "id": "B",
+    "label": "Clean structure",
+    "status": "ready",
+    "measured": true,
+    "complexityDelta": 4,
+    "testComplexityDelta": 0,
+    "testFilesChanged": 0,
+    "filesAdded": 1,
+    "filesDeleted": 0,
+    "codeLinesDelta": 31,
+    "functionsDelta": 2,
+    "filesChanged": 3,
+    "additions": 62,
+    "deletions": 25,
+    "hotspot": {
+     "path": "src/discounts.ts",
+     "complexityDelta": 5
+    },
+    "tests": "passed",
+    "notMeasured": 0,
+    "durationMs": 299000,
+    "costUsd": 0.55
+   },
+   "plaque": {
+    "title": "B · Clean structure",
+    "status": "ready",
+    "lines": [
+     "Complexity +4",
+     "LOC +31",
+     "3 files changed, 1 new",
+     "+62 / -25 lines",
+     "Tests pass"
+    ],
+    "tests": "pass"
+   },
+   "activity": null,
+   "error": null,
+   "buildings": [
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6571,
+     "ghost": false,
+     "before": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "after": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3153,
+     "ghost": false,
+     "before": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "after": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 1,
+     "ghost": false,
+     "before": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "after": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.8298,
+     "ghost": false,
+     "before": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "after": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "modified",
+     "tone": "worse",
+     "color": "#E69F00",
+     "height": 0.8298,
+     "ghost": false,
+     "before": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "after": {
+      "loc": 215,
+      "complexity": 26
+     },
+     "additions": 8,
+     "deletions": 3,
+     "oldPath": null
+    },
+    {
+     "state": "added",
+     "tone": "new",
+     "color": "#009E73",
+     "height": 0.3645,
+     "ghost": false,
+     "before": null,
+     "after": {
+      "loc": 42,
+      "complexity": 5
+     },
+     "additions": 48,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.5401,
+     "ghost": false,
+     "before": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "after": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "modified",
+     "tone": "better",
+     "color": "#56B4E9",
+     "height": 0.6766,
+     "ghost": false,
+     "before": {
+      "loc": 140,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 124,
+      "complexity": 16
+     },
+     "additions": 6,
+     "deletions": 22,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.7127,
+     "ghost": false,
+     "before": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.8422,
+     "ghost": false,
+     "before": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "after": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    null,
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.48,
+     "ghost": false,
+     "before": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "after": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    }
+   ]
+  },
+  {
+   "id": "C",
+   "kind": "future",
+   "label": "Defensive and tested",
+   "status": "ready",
+   "measured": true,
+   "adoptable": true,
+   "suggested": false,
+   "row": {
+    "id": "C",
+    "label": "Defensive and tested",
+    "status": "ready",
+    "measured": true,
+    "complexityDelta": 3,
+    "testComplexityDelta": 6,
+    "testFilesChanged": 1,
+    "filesAdded": 1,
+    "filesDeleted": 0,
+    "codeLinesDelta": 76,
+    "functionsDelta": 7,
+    "filesChanged": 2,
+    "additions": 85,
+    "deletions": 2,
+    "hotspot": {
+     "path": "src/pricing.ts",
+     "complexityDelta": 3
+    },
+    "tests": "passed",
+    "notMeasured": 0,
+    "durationMs": 359000,
+    "costUsd": 0.7
+   },
+   "plaque": {
+    "title": "C · Defensive and tested",
+    "status": "ready",
+    "lines": [
+     "Complexity +3 (tests +6)",
+     "LOC +76",
+     "2 files changed, 1 new",
+     "+85 / -2 lines",
+     "Tests pass"
+    ],
+    "tests": "pass"
+   },
+   "activity": null,
+   "error": null,
+   "buildings": [
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6571,
+     "ghost": false,
+     "before": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "after": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3153,
+     "ghost": false,
+     "before": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "after": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 1,
+     "ghost": false,
+     "before": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "after": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.8298,
+     "ghost": false,
+     "before": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "after": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.817,
+     "ghost": false,
+     "before": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "after": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    null,
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.5401,
+     "ghost": false,
+     "before": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "after": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "modified",
+     "tone": "worse",
+     "color": "#E69F00",
+     "height": 0.761,
+     "ghost": false,
+     "before": {
+      "loc": 140,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 158,
+      "complexity": 21
+     },
+     "additions": 21,
+     "deletions": 2,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.7127,
+     "ghost": false,
+     "before": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.8422,
+     "ghost": false,
+     "before": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "after": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "added",
+     "tone": "new",
+     "color": "#009E73",
+     "height": 0.4074,
+     "ghost": false,
+     "before": null,
+     "after": {
+      "loc": 58,
+      "complexity": 6
+     },
+     "additions": 64,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "unchanged",
+     "tone": "unchanged",
+     "color": "#3e4a5c",
+     "height": 0.48,
+     "ghost": false,
+     "before": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "after": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "criterion": "complexity",
+   "label": "Least complexity added",
+   "winners": [
+    "A"
+   ]
+  },
+  {
+   "criterion": "size",
+   "label": "Smallest diff",
+   "winners": [
+    "A"
+   ]
+  },
+  {
+   "criterion": "spread",
+   "label": "Fewest files touched",
+   "winners": [
+    "A"
+   ]
+  },
+  {
+   "criterion": "hotspot",
+   "label": "No single file grows much",
+   "winners": [
+    "A"
+   ]
+  },
+  {
+   "criterion": "tests",
+   "label": "Tests pass",
+   "winners": [
+    "A",
+    "B",
+    "C"
+   ]
+  }
+ ],
+ "tradeoffs": [
+  "A (Minimal change): +1 complexity, +9/-2 lines in 1 file, most growth in src/pricing.ts (+1), tests pass, the least complexity of all (2 below the next).",
+  "B (Clean structure): +4 complexity, +62/-25 lines in 3 files, 1 new file, most growth in src/discounts.ts (+5), tests pass.",
+  "C (Defensive and tested): +3 complexity, +85/-2 lines in 2 files, 1 new file, 1 test file written or changed, most growth in src/pricing.ts (+3), tests pass."
+ ],
+ "suggestion": {
+  "futureId": "A",
+  "reason": "Balanced choice: A (Minimal change), because it is best on least complexity added, smallest diff, fewest files touched, no single file grows much, tests pass. Futures whose tests fail were left out. This is a suggestion from the numbers only; read the diffs before adopting."
+ },
+ "legend": [
+  {
+   "tone": "new",
+   "color": "#009E73",
+   "label": "New file"
+  },
+  {
+   "tone": "worse",
+   "color": "#E69F00",
+   "label": "More complex"
+  },
+  {
+   "tone": "much-worse",
+   "color": "#D55E00",
+   "label": "+5 or more"
+  },
+  {
+   "tone": "better",
+   "color": "#56B4E9",
+   "label": "Simpler"
+  },
+  {
+   "tone": "same",
+   "color": "#b8c2cf",
+   "label": "Edited, same complexity"
+  },
+  {
+   "tone": "gone",
+   "color": "#dbe4f0",
+   "label": "Deleted (ghost)"
+  }
+ ]
+}
