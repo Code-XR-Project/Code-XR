@@ -143,6 +143,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             remove: (sessionId: string, options?: { readonly removeWorktree?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.remove, sessionId, { removeWorktree: options?.removeWorktree === true }),
             markRead: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.markRead, sessionId),
             listPrompts: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.listPrompts, sessionId),
+            contextFiles: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.contextFiles, sessionId),
             // #538: the search runs in main over the stored chats; the export's path comes from main's save dialog.
             searchChats: (query: string) => ipc.invoke(AGENT_SESSION_CHANNELS.searchChats, query),
             exportMarkdown: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.exportMarkdown, sessionId),

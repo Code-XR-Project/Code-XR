@@ -211,8 +211,32 @@
 .af-status-pill[data-status='error']::before { background: var(--crit); }
 @media (prefers-reduced-motion: reduce) { .af-status-pill[data-status='running']::before { animation: none; } }
 :root[data-reduce-motion] .af-status-pill[data-status='running']::before { animation: none; }
-.af-usage { flex: none; margin-right: var(--space-1); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.af-usage { flex: none; height: var(--control-h-sm); margin-right: var(--space-1); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.af-usage:hover, .af-usage[aria-expanded='true'] { background: var(--hover); color: var(--fg); }
 .af-usage[hidden] { display: none; }
+/* #944: the context inspector, a popover under the context meter. */
+.af-context-pop { position: fixed; z-index: 70; display: grid; gap: var(--space-3); overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--overlay); color: var(--fg); box-shadow: var(--shadow-md); font-size: var(--fs-sm); animation: overlay-in var(--dur-fast) var(--ease-out); }
+.af-context-pop[hidden] { display: none; }
+.af-context-pop:focus-visible { outline: 1px solid var(--line-strong); outline-offset: -1px; }
+.af-context-title { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); }
+.af-context-section { display: grid; gap: 6px; min-width: 0; }
+.af-context-usage-text, .af-context-summary { margin: 0; font-variant-numeric: tabular-nums; }
+.af-context-note { margin: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; }
+.af-context-note.is-error { color: var(--crit); }
+.af-context-group { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--fs-xs); }
+.af-context-bar { height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--line); }
+.af-context-bar-fill { display: block; height: 100%; background: var(--accent); }
+.af-context-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.af-context-row { display: grid; gap: 2px; min-width: 0; }
+.af-context-file, .af-context-item { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: var(--control-h); padding: 4px 6px; border: 0; border-radius: var(--radius); background: transparent; color: var(--fg); font: inherit; text-align: left; }
+.af-context-file { cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out); }
+.af-context-file:hover { background: var(--hover); }
+.af-context-file-icon { flex: none; width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.af-context-file[data-oversize='true'] .af-context-file-icon { stroke: var(--warn); }
+.af-context-file-main { display: grid; flex: 1; min-width: 0; }
+.af-context-file-name { overflow: hidden; min-width: 0; flex: 1; font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.af-context-file-sub { overflow: hidden; color: var(--muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.af-context-reason { margin: 0 0 var(--space-1) 28px; color: var(--warn); font-size: var(--fs-xs); line-height: 1.45; }
 /* Header actions are ghost buttons; Changes, the one that leads somewhere, keeps a hairline. */
 .af-header-button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: var(--control-h); min-width: var(--control-h); padding: 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--raised); color: var(--fg); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .af-header-button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }

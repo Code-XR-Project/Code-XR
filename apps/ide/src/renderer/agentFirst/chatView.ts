@@ -32,6 +32,7 @@ import { createTurnRail } from './turnRail.ts';
 import { createSubagentStrip } from './subagentsView.ts';
 import { renderCompaction } from './compactionView.ts';
 import { contextWarning } from './contextModel.ts';
+import { createContextInspector } from './contextInspector.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
 import { composerKeyAction, toolCardOpen } from '../../shared/workbenchPreferences.ts';
 
@@ -162,7 +163,16 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             deps.openChanges?.(state);
         }
     });
-    const usageMeter = el('span', { className: 'af-usage muted', attrs: { hidden: '', 'data-testid': 'af-chat-usage' } });
+    // #944: the meter is a button: it opens the context inspector (instruction files, MCP servers, attachments).
+    const usageMeter = el('button', { className: 'af-usage muted', attrs: { type: 'button', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-testid': 'af-chat-usage' } });
+    const inspector = createContextInspector({
+        load: () => deps.api.contextFiles(sessionId),
+        state: () => state,
+        openFile: (path) => deps.openFile(path),
+        copy: (text) => deps.copy(text),
+        onStatus: (message) => deps.onStatus(message),
+    });
+    usageMeter.addEventListener('click', () => inspector.toggle(usageMeter));
     // AF12: the branch of a chat that runs in its own worktree, and its Worktree bar.
     const branchBadge = el('span', { className: 'af-badge af-branch', attrs: { hidden: '', 'data-testid': 'af-chat-branch' } });
     const worktreeBar = createWorktreeBar(sessionId, { api: deps.api, onStatus: deps.onStatus });
@@ -393,12 +403,16 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         statusPill.dataset['status'] = state.status;
         changesButton.hidden = state.pendingChanges === 0 || !deps.openChanges;
         setHeaderLabel(changesButton, t('chat.changesCount', { count: state.pendingChanges }), t('chat.changesTitle', { count: state.pendingChanges }));
-        usageMeter.hidden = !state.usage;
+        // #944: shown as soon as the chat is loaded, so the inspector is there before the first answer.
+        usageMeter.hidden = false;
+        usageMeter.classList.remove('is-low');
+        usageMeter.textContent = t('chat.contextUnknown');
+        usageMeter.title = t('chat.contextOpen');
         if (state.usage) {
             // #523: "Context 41k / 200k · $0.42"; no figure (never $0.00) when the agent reports no cost.
             const cost = formatAgentCost(state.usage.cost, getLocale());
             usageMeter.textContent = t('chat.context', { tokens: formatTokens(state.usage.used, state.usage.size) }) + (cost ? ` · ${cost}` : '');
-            usageMeter.title = `${t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() })}\n${cost ? t('chat.costTitle', { cost }) : t('chat.costNone')}`;
+            usageMeter.title = `${t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() })}\n${cost ? t('chat.costTitle', { cost }) : t('chat.costNone')}\n${t('chat.contextOpen')}`;
             // #588: 20 % or less of the window left: said in words, not only by the colour.
             const low = contextWarning(state.usage);
             usageMeter.classList.toggle('is-low', low !== null);
@@ -1274,6 +1288,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             sceneButtons.clear();
             disarmEscape();
             mentionObserver.disconnect();
+            inspector.dispose();
             if (frame) {
                 cancelAnimationFrame(frame);
             }

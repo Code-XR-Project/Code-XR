@@ -43,6 +43,8 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.remove, (event, id, options) => service.remove(portOf(event.sender), id, options));
     handle(C.markRead, (event, id) => service.markRead(portOf(event.sender), id));
     handle(C.listPrompts, (event, id) => service.listPrompts(portOf(event.sender), id));
+    // #944: the files are found from the chat's own folder in main; no path comes from the page.
+    handle(C.contextFiles, (event, id) => service.contextFiles(portOf(event.sender), id));
     // #538: the query is bounded and the chats read in main; the export's text and path never come from the page.
     handle(C.searchChats, (event, query) => service.searchChats(portOf(event.sender), query));
     handle(C.exportMarkdown, (event, id) => runtime.exportMarkdown(event.sender, id));
