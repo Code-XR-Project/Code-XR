@@ -17,7 +17,7 @@ function provider(overrides: Partial<ProviderView>): ProviderView {
     return { id: 'p1', kind: 'anthropic', label: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', hasKey: true, keyHint: 'abcd', keyStorage: 'os-encrypted', ...overrides };
 }
 function server(overrides: Partial<McpServerView>): McpServerView {
-    return { id: 'm1', name: 'GitHub', transport: 'stdio', command: 'npx', args: [], url: '', hasToken: false, enabled: true, status: 'ready', tools: [], ...overrides };
+    return { id: 'm1', name: 'GitHub', transport: 'stdio', command: 'npx', args: [], url: '', hasToken: false, env: [], enabled: true, status: 'ready', tools: [], ...overrides };
 }
 
 describe('connectors model (#708)', () => {

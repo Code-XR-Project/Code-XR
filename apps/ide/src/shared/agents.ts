@@ -111,6 +111,11 @@ export const AGENT_IPC_CHANNELS = {
     agentsSaveMcpServer: 'codexr:agents:save-mcp-server',
     agentsRemoveMcpServer: 'codexr:agents:remove-mcp-server',
     agentsRefreshMcpServer: 'codexr:agents:refresh-mcp-server',
+    agentsSetMcpToolEnabled: 'codexr:agents:set-mcp-tool-enabled',
+    agentsTestMcpServer: 'codexr:agents:test-mcp-server',
+    agentsMcpServerLog: 'codexr:agents:mcp-server-log',
+    agentsPreviewMcpImport: 'codexr:agents:preview-mcp-import',
+    agentsImportMcpServers: 'codexr:agents:import-mcp-servers',
     agentsUsage: 'codexr:agents:usage',
     agentsSavePrices: 'codexr:agents:save-prices',
     agentsSaveBudget: 'codexr:agents:save-budget',
@@ -141,7 +146,87 @@ export interface McpServerInput {
     readonly url?: string;
     /** http: a bearer token, kept in the OS secret store; absent keeps the stored one, '' removes it. */
     readonly token?: string;
+    /**
+     * stdio (#710): environment variables by name. A string is a new value
+     * (kept in the OS secret store, never sent back; '' leaves it unset), null
+     * keeps the stored value. A name left out is removed. Absent keeps them all.
+     */
+    readonly env?: Readonly<Record<string, string | null>>;
+    /** #709: the catalogue entry it was added from, for its tile. */
+    readonly catalogId?: string;
     readonly enabled: boolean;
+}
+
+/** An environment variable of a stdio server (#710): its name and whether a value is stored, never the value. */
+export interface McpEnvView {
+    readonly name: string;
+    readonly set: boolean;
+}
+
+/** A tool of an MCP server (#710), with the person's switch. */
+export interface McpToolView extends ToolInfo {
+    /** The name the server gives it (what `setMcpToolEnabled` takes). */
+    readonly toolName: string;
+    /** Off: listed here, never offered to agents. */
+    readonly enabled: boolean;
+}
+
+/** What "Test connection" found (#710). */
+export interface McpTestResult {
+    readonly ok: boolean;
+    readonly toolCount: number;
+    /** Time to connect and list the tools. */
+    readonly ms: number;
+    /** The server's own name and version, from the handshake. */
+    readonly serverInfo?: string;
+    readonly error?: string;
+    readonly server: McpServerView;
+}
+
+/** The recent log of a server (#710): its stderr (stdio) and the IDE's connection notes, bounded. */
+export interface McpServerLog {
+    readonly text: string;
+    readonly lineCount: number;
+    /** Older lines were dropped to stay within the bound. */
+    readonly truncated: boolean;
+}
+
+/** One server of a pasted configuration, as the import dialog previews it (#709): never an env value or token. */
+export interface McpImportPreviewEntry {
+    /** Its key in the pasted JSON: what `importMcpServers` takes. */
+    readonly key: string;
+    readonly name: string;
+    readonly transport: McpTransport | null;
+    /** The command line, or the URL. */
+    readonly target: string;
+    readonly envNames: readonly string[];
+    readonly hasToken: boolean;
+    readonly enabled: boolean;
+    readonly importable: boolean;
+    readonly duplicateOf?: string;
+    readonly problems: readonly { readonly code: string; readonly severity: 'error' | 'warning'; readonly message: string; readonly subject?: string }[];
+}
+
+export interface McpImportPreview {
+    /** `mcpServers`, `servers`, `bare` or `single`; null when nothing could be read. */
+    readonly format: string | null;
+    readonly error?: string;
+    readonly entries: readonly McpImportPreviewEntry[];
+}
+
+/** A chosen entry that was not imported: `code` is what the page translates, `reason` the English fallback. */
+export interface McpImportSkip {
+    readonly key: string;
+    readonly code: string;
+    readonly reason: string;
+    readonly subject?: string;
+}
+
+export interface McpImportOutcome {
+    readonly imported: readonly McpServerView[];
+    readonly skipped: readonly McpImportSkip[];
+    /** True when the person declined the native confirmation: nothing was added. */
+    readonly cancelled?: boolean;
 }
 
 export type McpServerStatus = 'stopped' | 'connecting' | 'ready' | 'error';
@@ -155,11 +240,16 @@ export interface McpServerView {
     readonly args: readonly string[];
     readonly url: string;
     readonly hasToken: boolean;
+    /** stdio (#710): its environment variables, names only. */
+    readonly env: readonly McpEnvView[];
+    readonly catalogId?: string;
     readonly enabled: boolean;
     readonly status: McpServerStatus;
     readonly error?: string;
-    /** The tools as last listed, under the names agents see (mcp__server__tool). */
-    readonly tools: readonly ToolInfo[];
+    /** The server's name and version from its last handshake. */
+    readonly serverInfo?: string;
+    /** The tools as last listed, under the names agents see (mcp__server__tool), turned-off ones included. */
+    readonly tools: readonly McpToolView[];
 }
 
 /** One tool call inside an answer, as the chat shows it. */
@@ -409,6 +499,16 @@ export interface AgentsApi {
     removeMcpServer(id: string): Promise<void>;
     /** Reconnects and lists the server's tools again. */
     refreshMcpServer(id: string): Promise<McpServerView>;
+    /** #710: turns one tool (or every tool, with null) of a server on or off for agents. */
+    setMcpToolEnabled(id: string, tool: string | null, enabled: boolean): Promise<McpServerView>;
+    /** #710: connects afresh, lists the tools and says how long it took, or why it failed. */
+    testMcpServer(id: string): Promise<McpTestResult>;
+    /** #710: the server's recent stderr and connection notes. */
+    mcpServerLog(id: string): Promise<McpServerLog>;
+    /** #709: what a pasted mcpServers / mcp.json configuration would add. */
+    previewMcpImport(json: string): Promise<McpImportPreview>;
+    /** #709: adds the chosen servers of a pasted configuration; local commands are confirmed natively first, in one dialog. */
+    importMcpServers(json: string, keys: readonly string[]): Promise<McpImportOutcome>;
     /** This month's tokens and costs, the price table and the budget (A13). */
     usage(): Promise<UsageSummary>;
     savePrices(prices: readonly ModelPrice[]): Promise<UsageSummary>;

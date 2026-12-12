@@ -5,6 +5,7 @@
 | Package | Contains | Used by |
 |---|---|---|
 | [`local-models`](local-models/) | Local models as agents (epic #310): server presets, endpoint rules, discovery, the agent loop and the coding tools. Plain TypeScript, no host imports. | Code-XR IDE (`@codexr/local-models/*` alias); VS Code extension in 1.3.0 (#315) |
+| [`mcp-config`](mcp-config/) | MCP servers (#709): the curated catalogue of well-known servers, the parser for pasted `mcpServers` / `mcp.json` JSON, and the VS Code `mcp.json` snippet. Plain JavaScript + declarations, no host imports. | Code-XR IDE (`@codexr/mcp-config/*` alias); VS Code extension ("Add MCP Server from Catalog") |
 | [`connectors`](connectors/) | Connection state (#708, #782): the status mapping and summary of the IDE's Connectors page, and the CLI-agent detection (PATH lookup, sign-in evidence) without network calls. Plain JavaScript + declarations, no host imports; each host supplies its own words. | Code-XR IDE (`@codexr/connectors/*`, workspace link); VS Code extension (AI AGENTS > Connectors, relative import) |
 | [`user-preferences`](user-preferences/) | User preferences both hosts offer (#714): the XR scene's voice defaults, their validation and the payload the core writes into each scene. Plain JavaScript + declarations, no host imports. | Code-XR IDE (`@codexr/user-preferences/*` alias); VS Code extension (`codeXR.voice.*`) |
 

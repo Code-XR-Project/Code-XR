@@ -1955,9 +1955,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .scene-headset-text .scene-address { display: block; color: var(--fg); }
 
 /* A12: MCP servers */
-.agents-mcp-target { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .agents-tool[hidden] { display: none; }
-.agents-mcp-tools { overflow-wrap: anywhere; }
 .agents-tool-filter { margin-bottom: 4px; }
 
 /* A13: usage and budget */

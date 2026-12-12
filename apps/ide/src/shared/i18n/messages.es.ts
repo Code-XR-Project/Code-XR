@@ -1,4 +1,5 @@
 import type { MessageKey } from './messages.en.ts';
+import { mcpEs } from './mcp.es.ts';
 
 /**
  * CI13 (#405): the IDE's own messages in Spanish (Spain), with the words
@@ -8,6 +9,8 @@ import type { MessageKey } from './messages.en.ts';
  * checks that each message keeps the English one's placeholders.
  */
 export const es: Readonly<Record<MessageKey, string>> = {
+    // #709/#710: el panel MCP (mcp.es.ts).
+    ...mcpEs,
     // Menú de la aplicación (proceso principal).
     'menu.file': 'Archivo',
     'menu.openFolder': 'Abrir carpeta...',
