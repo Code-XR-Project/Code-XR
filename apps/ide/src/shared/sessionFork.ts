@@ -1,4 +1,4 @@
-import type { TranscriptItem } from './agentSession.ts';
+import { startsTurn, type TranscriptItem } from './agentSession.ts';
 
 /**
  * #531 (O28): "Fork from here" on one of the person's messages. Pure rules,
@@ -65,7 +65,7 @@ export function forkTitle(title: string): string {
 function userIndexes(items: readonly TranscriptItem[]): number[] {
     const indexes: number[] = [];
     items.forEach((item, index) => {
-        if (item.kind === 'user') {
+        if (startsTurn(item)) {
             indexes.push(index);
         }
     });

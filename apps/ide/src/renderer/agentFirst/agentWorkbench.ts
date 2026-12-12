@@ -762,6 +762,16 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             options.onStatus(t('chats.nothingNeedsYou'));
         }
     } });
+    // #592: the side question box of the chat on screen (else the last one shown that is still open).
+    options.registry.register({ id: 'chat.askSide', category: 'Chat', title: t('command.chat.askSide'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        const view = target ? viewOf(target) : undefined;
+        if (!view) {
+            options.onStatus(t('side.noChat'));
+            return;
+        }
+        view.askSide();
+    } });
     options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: t('chats.searchCommand'), run: () => {
         workbench.showView('chats');
         sessions.focusSearch();
