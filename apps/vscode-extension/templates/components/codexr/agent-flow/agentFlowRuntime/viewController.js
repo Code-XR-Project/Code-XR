@@ -74,6 +74,7 @@
     v.placer?.dispose();
     v.placer = null;
     v.pin = null;
+    trackLeaderLines(v);
     var legendParts = legendNodes(v);
     v.city?.dispose();
     [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts).forEach(removeNode);
@@ -236,15 +237,15 @@
     var v = view;
     if (!v) { return 0; }
     var frames = 0;
-    var clock = 1e6;
     var moving = function () {
       return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating()
         || Object.keys(v.city.state.fadeTargets).length > 0 || v.city.rubbleIndexes().length > 0;
     };
     // A few frames at least: the see-through pass runs on its own interval.
+    // Frames on the view's own clock, ahead of the scene's: viewClock keeps
+    // it from running backwards once the real frames resume.
     while (frames < (maxFrames || 2000) && (frames < 12 || moving())) {
-      clock += 64;
-      tickView(clock, 64);
+      tickView((v.clockAt || 0) - (v.clockOffset || 0) + 64, 64);
       frames += 1;
     }
     return frames;
@@ -308,9 +309,26 @@
     }
   }
 
+  /**
+   * The view's clock: the scene time, never running backwards. Every
+   * time-gated pass (hover poll, see-through, forecast band, strikes) stamps
+   * this clock; a stamp ahead of the scene time (settleView's frames) would
+   * otherwise hold its gate shut until the scene caught up.
+   */
+  function viewClock(v, time) {
+    var t = (Number(time) || 0) + (v.clockOffset || 0);
+    if (t < (v.clockAt || 0)) {
+      v.clockOffset = (v.clockOffset || 0) + (v.clockAt - t);
+      t = v.clockAt;
+    }
+    v.clockAt = t;
+    return t;
+  }
+
   function tickView(time, delta) {
     var v = view;
     if (!v || !state.active) { return; }
+    time = viewClock(v, time);
     // Clamped: a tab that slept must not fast-forward every animation at once.
     var dt = Math.min(64, Math.max(0, Number(delta) || 16));
     var camera = v.rootEl.sceneEl?.camera;
