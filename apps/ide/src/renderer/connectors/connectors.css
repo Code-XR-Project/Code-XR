@@ -73,14 +73,22 @@
 /* ---- Body: nav column + sections ------------------------------------------ */
 .cn-body { display: grid; grid-template-columns: 1fr; gap: var(--space-5); padding-top: var(--space-5); }
 .cn-nav {
-  /* #855: below the column layout the entries wrap onto a second line rather than scroll out of
-     sight (a hidden scrollbar cut the last one mid-word in a 440-480 px editor column). */
+  /* #855: below the column layout the sections are one row that scrolls sideways, scrollbar hidden;
+     the side with more entries fades out (has-more-*, set by renderer/scrollStrip.ts), so no entry
+     is cut mid-word without a hint. Keyboard focus scrolls the focused entry clear of the fade. */
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-1);
+  overflow-x: auto;
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--line);
+  scrollbar-width: none;
 }
+.cn-nav::-webkit-scrollbar { display: none; }
+.cn-nav-item { flex: none; }
+.cn-nav.has-more-end { mask-image: linear-gradient(to left, transparent, currentColor var(--space-7)); }
+.cn-nav.has-more-start { mask-image: linear-gradient(to right, transparent, currentColor var(--space-7)); }
+.cn-nav.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, currentColor var(--space-7), currentColor calc(100% - var(--space-7)), transparent); }
 .cn-nav-item {
   display: inline-flex;
   align-items: center;
@@ -113,8 +121,10 @@
     align-self: start;
     flex-direction: column;
     flex-wrap: nowrap;
+    overflow: visible;
     padding: 0;
     border: 0;
+    mask-image: none;
   }
   .cn-nav-item { width: 100%; }
 }

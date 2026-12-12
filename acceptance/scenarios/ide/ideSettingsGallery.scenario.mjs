@@ -35,7 +35,7 @@ export default {
     id: 'ide-settings-gallery',
     title: 'IDE: Settings and Keyboard Shortcuts photographed wide and narrow, dark, light and Spanish, with their empty and error states (#854)',
     layer: 'ide',
-    issues: [854],
+    issues: [854, 855],
     manual: [
         { name: 'The two tabs read as a professional editor\'s settings in every shot', why: 'a judgement of look' },
     ],
@@ -74,6 +74,40 @@ export default {
                     const settingsTab = await ide.exec(tabWidth, 'settings-editor');
                     evidence.note(`[${tag}] ${size}: Settings tab ${JSON.stringify(settingsTab)}`);
                     await shot(`settings-${size}`, `Settings, ${width} px window (tab ${settingsTab?.width} px)`);
+                    if (size === 'narrow') {
+                        // #855: the categories are one flat row that scrolls sideways, faded on the side
+                        // with more, and Tab brings each entry into view.
+                        await evidence.check(`[${tag}] narrow: the Settings categories are one scrolling row; Tab reaches every entry in view, with no scrollbar`, async () => {
+                            const reach = await ide.exec(async () => {
+                                const nav = document.querySelector('[data-testid="settings-nav"]');
+                                const buttons = [...nav.querySelectorAll('.se-nav-item')];
+                                const tops = new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top)));
+                                const fadeEndAtStart = nav.classList.contains('has-more-end');
+                                const hidden = [];
+                                for (const button of buttons) {
+                                    button.focus();
+                                    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+                                    const box = nav.getBoundingClientRect();
+                                    const r = button.getBoundingClientRect();
+                                    if (r.left < box.left - 1 || r.right > box.right + 1) { hidden.push(button.dataset.category); }
+                                }
+                                const item = getComputedStyle(buttons[0]);
+                                return {
+                                    rows: tops.size, hidden, fadeEndAtStart, fadeStartAtEnd: nav.classList.contains('has-more-start'),
+                                    radius: item.borderTopLeftRadius, border: item.borderTopWidth,
+                                    scrollbar: nav.offsetHeight - nav.clientHeight - parseFloat(getComputedStyle(nav).borderBottomWidth || '0'),
+                                };
+                            });
+                            assert.equal(reach.rows, 1);
+                            assert.deepEqual(reach.hidden, []);
+                            assert.ok(reach.fadeEndAtStart && reach.fadeStartAtEnd, 'the row fades on the side with more entries');
+                            assert.equal(reach.border, '0px', 'flat entries, like the Connectors sections');
+                            assert.ok(reach.scrollbar <= 0, `a scrollbar of ${reach.scrollbar} px`);
+                            return JSON.stringify(reach);
+                        });
+                        await shot('settings-narrow-strip-end', 'Settings: the last category reached with Tab, the row faded at its start', true);
+                        await ide.exec(() => { const first = document.querySelector('[data-testid="settings-nav"] .se-nav-item'); first?.focus(); first?.blur(); });
+                    }
                     if (size === 'narrow' || locale === 'es') {
                         await ide.exec(settingsSearch, 'font');
                         await shot(`settings-${size}-search`, 'Settings: searching "font"');
