@@ -85,7 +85,14 @@ class Composer {
     private readonly sentences: string[] = [];
     private readonly used = new Set<string>();
 
-    constructor(private readonly dossier: FileDossier, readonly lang: TalkLang) {}
+    private readonly dossier: FileDossier;
+    readonly lang: TalkLang;
+
+    // Plain fields, no parameter properties: the IDE's tests load the core with Node's type stripping.
+    constructor(dossier: FileDossier, lang: TalkLang) {
+        this.dossier = dossier;
+        this.lang = lang;
+    }
 
     fact(topic: DossierTopic): DossierFact | null {
         return factOf(this.dossier, topic);
