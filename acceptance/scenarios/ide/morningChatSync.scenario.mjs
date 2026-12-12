@@ -75,7 +75,7 @@ export default {
     manual: [
         { name: 'With the real Claude Code signed in: a chat started in `claude` in the terminal appears in the IDE, and one started in the IDE appears in `claude --resume`', why: 'no Claude account in the container; the adapter\'s list/load were measured on 0.117.1 without login (docs/agents/chat-sync.md)', issues: [953] },
         { name: 'Codex signed in: the same with `codex resume`', why: 'no OpenAI account in the container', issues: [953] },
-        { name: 'VS Code: the Agent chats group of the AI Agents view (toggle, Continue in, Open in Code-XR IDE, Show in Agent Flow)', why: 'the extension side is unit-tested here, not driven in a VS Code window', issues: [953] },
+        { name: 'VS Code: the Agent chats group of the AI Agents view (toggle, Open in, Open in Code-XR IDE, Show in Agent Flow)', why: 'the extension side is unit-tested here, not driven in a VS Code window', issues: [953] },
     ],
     async run({ evidence }) {
         const why = ideLayerUnavailable();
@@ -201,22 +201,24 @@ export default {
                 assert.match(fs.readFileSync(fileOf(newId), 'utf8'), /Started in Code-XR/);
                 return newId;
             }, { issues: [953] });
-            const continueLabel = await ide.waitFor(() => {
-                const button = document.querySelector('[data-testid="af-chat-terminal"]');
-                return button && !button.hidden ? (button.getAttribute('aria-label') || button.title || button.innerText) : null;
-            }, { timeout: 10000, what: 'Continue in Claude Code' });
-            await clickEl(ide, '[data-testid="af-chat-terminal"]', 'Continue in Claude Code');
+            await ide.waitFor(() => {
+                const button = document.querySelector('[data-testid="af-chat-open-in"]');
+                return button && !button.hidden ? true : null;
+            }, { timeout: 10000, what: 'Open in' });
+            await clickEl(ide, '[data-testid="af-chat-open-in"]', 'Open in');
+            const continueLabel = await ide.waitFor(() => document.querySelector('[data-testid="af-open-in-claude-cli"]')?.innerText ?? null, { timeout: 5000, what: 'the Claude Code (terminal) entry' });
+            await clickEl(ide, '[data-testid="af-open-in-claude-cli"]', 'Open in > Claude Code (terminal)');
             const cli = await ide.waitFor(() => {
                 const rows = [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')].map((row) => row.textContent.replace(/ /g, ' ').trim());
                 const line = rows.find((row) => /Scripted Claude CLI/.test(row));
                 return line ? rows.filter(Boolean).slice(0, 4).join('\n') : null;
             }, { timeout: 20000, what: 'the Claude CLI in the terminal' });
-            await evidence.check('#953: "Continue in Claude Code" opens `claude --resume <id>` in the IDE terminal', () => {
-                assert.match(continueLabel, /Continue in Claude Code|Claude Code/);
+            await evidence.check('#953: "Open in > Claude Code (terminal)" opens `claude --resume <id>` in the IDE terminal', () => {
+                assert.match(continueLabel, /Claude Code \(terminal\)/);
                 assert.ok(cli.includes(`--resume ${newId}`), cli);
                 return cli;
             }, { issues: [953] });
-            await evidence.shot(ide.screenTarget(), 'continue-dark', '"Continue in Claude Code": the IDE terminal runs claude --resume with the chat\'s session id', { issues: [953] });
+            await evidence.shot(ide.screenTarget(), 'continue-dark', '"Open in > Claude Code (terminal)": the IDE terminal runs claude --resume with the chat\'s session id', { issues: [953] });
 
             // ---- Removing a chat from the list never deletes it in the tool ----------------
             await backToChats(ide);

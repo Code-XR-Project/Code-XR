@@ -67,8 +67,8 @@ export const CHAT_SYNC_TOOLS: Readonly<Record<ChatSyncToolId, ChatSyncTool>> = {
         id: 'gemini',
         name: 'Gemini CLI',
         verdict: 'one-way',
-        why: 'Gemini CLI saves chats started here in ~/.gemini/tmp (its /resume lists them), but its ACP mode cannot list its own chats, so chats started in Gemini CLI cannot appear here.',
-        resumeBin: null,
+        why: 'Gemini CLI saves chats started here in ~/.gemini/tmp (gemini --resume opens them), but its ACP mode cannot list its own chats, so chats started in Gemini CLI cannot appear here.',
+        resumeBin: 'gemini',
     },
 };
 
@@ -123,6 +123,10 @@ export function continueCommand(tool: ChatSyncToolId, sessionId: string): Contin
             break;
         case 'codex':
             args = ['resume', sessionId];
+            break;
+        case 'gemini':
+            // Its ACP session id is the session's UUID, which `gemini --resume <uuid>` takes.
+            args = ['--resume', sessionId];
             break;
         default:
             return null;

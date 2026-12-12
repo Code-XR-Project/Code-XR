@@ -244,7 +244,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
         "shell.openExternal" => {
             let url = required(params, "url")?;
             let scheme = Url::parse(url).map(|parsed| parsed.scheme().to_string()).unwrap_or_default();
-            if !matches!(scheme.as_str(), "http" | "https" | "mailto") {
+            if !matches!(scheme.as_str(), "http" | "https" | "mailto") && !is_agent_app_link(url) {
                 return Err("Only http, https and mailto links open outside the IDE.".into());
             }
             app.opener().open_url(url, None::<&str>).map_err(|error| error.to_string())?;
@@ -615,6 +615,20 @@ fn master_key() -> Result<Value, String> {
     Ok(json!({ "key": key, "backend": "keyring" }))
 }
 
+/// "Open in" on a chat: the two agent-app deep links the IDE builds itself
+/// (`agentSessionService.openInApp`), and nothing else of their schemes.
+/// The session id part is restricted to the characters a session id may have.
+fn is_agent_app_link(url: &str) -> bool {
+    let id_ok = |id: &str| !id.is_empty() && id.len() <= 200 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if let Some(id) = url.strip_prefix("vscode://anthropic.claude-code/open?session=") {
+        return id_ok(id);
+    }
+    if let Some(id) = url.strip_prefix("codex://threads/") {
+        return id_ok(id);
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -631,5 +645,18 @@ mod tests {
         let url = main_window_url("en", true, &options);
         assert_eq!(url.query(), Some("locale=en&bench=1&bench-open-delay=3000&bench-warm-editor=1"));
         assert_eq!(main_window_url("es", false, &options).query(), Some("locale=es"));
+    }
+
+    #[test]
+    fn only_the_two_agent_app_links_open_besides_web_links() {
+        assert!(is_agent_app_link("vscode://anthropic.claude-code/open?session=0f8b7c2e-1a2b-4c3d-9e8f-001122334455"));
+        assert!(is_agent_app_link("codex://threads/019a2b3c-0000-7000-8000-000000000000"));
+        assert!(!is_agent_app_link("vscode://anthropic.claude-code/open?session="));
+        assert!(!is_agent_app_link("vscode://anthropic.claude-code/open?session=x&prompt=rm"));
+        assert!(!is_agent_app_link("vscode://anthropic.claude-code/install-plugin?plugin=x"));
+        assert!(!is_agent_app_link("vscode://other.extension/open?session=abc"));
+        assert!(!is_agent_app_link("codex://settings"));
+        assert!(!is_agent_app_link("codex://threads/a/b"));
+        assert!(!is_agent_app_link("file:///etc/passwd"));
     }
 }

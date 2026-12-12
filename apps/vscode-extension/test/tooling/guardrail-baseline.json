@@ -78,6 +78,7 @@
       "src/core/agent-transcript/turnSummary.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/chat-sync/chatSync.ts",
+      "src/core/chat-sync/openTargets.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
     "templates.consoleLog": 31,
@@ -89,10 +90,10 @@
     }
   },
   "informational": {
-    "src.files": 467,
-    "src.lines": 80671,
-    "src.functions": 6473,
-    "src.unreachableLines": 3077,
+    "src.files": 486,
+    "src.lines": 83990,
+    "src.functions": 6812,
+    "src.unreachableLines": 3191,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -457,6 +458,13 @@
       "from": 15,
       "to": 16,
       "reason": "core/chat-sync is shared core the IDE consumes (#953); the extension's Agent chats view that reaches it is in the extension PR (#967)",
+      "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 16,
+      "to": 17,
+      "reason": "core/chat-sync/openTargets.ts is used by the IDE (chat header Open in); the extension side of #981 lives on experimental/night-11dic",
       "date": "2026-12-12"
     }
   ]

@@ -53,7 +53,7 @@ describe('guided tour: state (CI12)', () => {
     });
 
     it('skips the steps whose part is missing in the layout, both ways', () => {
-        // Classic layout with no scene: no live analysis column.
+        // Live analysis column hidden and no scene open.
         assert.deepEqual(walk(without('live')), ['activity-bar', 'chats', 'explorer', 'codexr', 'editor', 'status-bar', 'palette']);
         const statusBar: TourState = { phase: 'step', index: TOUR_STEP_IDS.indexOf('status-bar') };
         assert.equal(currentStep(reduceTour(statusBar, { type: 'back' }, without('live')).state), 'editor');
@@ -151,7 +151,7 @@ describe('guided tour: placement (CI12)', () => {
     });
 
     it('narrows the card to fit beside its target, down to the minimum width', () => {
-        // Classic layout: the editor runs from the side bar to the window's edge; 268px are left of it.
+        // Live analysis column hidden: the editor runs from the side bar to the window's edge; 268px are left of it.
         const editor: Rect = { left: 294, top: 0, width: 1146, height: 876 };
         const placement = placePopover({ ...base, target: editor, prefer: ['left', 'right'] });
         assert.equal(placement.side, 'left');

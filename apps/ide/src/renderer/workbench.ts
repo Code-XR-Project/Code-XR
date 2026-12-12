@@ -77,11 +77,9 @@ export interface Workbench {
     readonly debugView: HTMLElement;
     /** #272 (AF7): the Chats view's pane (projects and their agent chats). */
     readonly chatsView: HTMLElement;
-    /** #269 (AF4): the right-hand dock's placeholder, shown in Agent mode while no scene is open. */
+    /** #269 (AF4): the right-hand dock's placeholder, shown while no scene is open (unless hidden). */
     readonly dockArea: HTMLElement;
     /** #269 (AF4): the layout mode; Agent keeps the analysis column on the right even before a scene opens. */
-    readonly layoutMode: 'agent' | 'classic';
-    setLayoutMode(mode: 'agent' | 'classic'): void;
     /** The status bar's slot for the current branch (#17), at its left. */
     readonly branchStatus: HTMLElement;
     /** #177: the Restricted Mode item, at the start of the status bar (trustView.ts fills it). */
@@ -340,10 +338,9 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     // #137: the bottom panel (hidden until the terminal opens).
     const panel = el('section', { className: 'panel', attrs: { hidden: '' } });
 
-    // #269 (AF4): in Agent mode the scene column is always there; until a scene opens it holds this placeholder.
+    // #269 (AF4): the scene column is always there; until a scene opens it holds this placeholder.
     const dockArea = el('section', { className: 'af-dock', attrs: { 'aria-label': t('workbench.liveAnalysis'), 'data-testid': 'af-dock' } });
     const shell = el('div', { className: 'workbench' }, [activityBar, sideBarFrame, editorArea, panel, sceneArea, dockArea, statusBar]);
-    let layoutMode: 'agent' | 'classic' = 'classic';
     root.replaceChildren(shell);
     const layout = createLayout({ shell, sideBar: sideBarFrame, panel, sceneArea }, storage);
     showView('explorer', false);
@@ -357,13 +354,6 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
         debugView,
         chatsView,
         dockArea,
-        get layoutMode() {
-            return layoutMode;
-        },
-        setLayoutMode(mode: 'agent' | 'classic'): void {
-            layoutMode = mode;
-            shell.classList.toggle('mode-agent', mode === 'agent');
-        },
         branchStatus,
         trustStatus,
         autoSaveStatus,

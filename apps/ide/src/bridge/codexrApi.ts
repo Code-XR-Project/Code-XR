@@ -187,6 +187,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             setRemoteControl: (sessionId: string, on: boolean) => ipc.invoke(AGENT_SESSION_CHANNELS.setRemoteControl, sessionId, on === true),
             importFromWeb: (ref: string, link: string, cols?: number, rows?: number) => ipc.invoke(AGENT_SESSION_CHANNELS.importFromWeb, ref, link, cols, rows),
             continueInTerminal: (sessionId: string, cols?: number, rows?: number) => ipc.invoke(AGENT_SESSION_CHANNELS.continueInTerminal, sessionId, cols, rows),
+            openInApp: (sessionId: string, target: string) => ipc.invoke(AGENT_SESSION_CHANNELS.openInApp, sessionId, target),
             setChatSync: (ref: string, on: boolean) => ipc.invoke(AGENT_SESSION_CHANNELS.setChatSync, ref, on),
             describeInstall: (presetId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.describeInstall, presetId),
             install: (presetId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.install, presetId),

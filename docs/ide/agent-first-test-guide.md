@@ -17,7 +17,7 @@ Everything here has unit tests and the IDE smoke test, run on Linux, Windows and
 | # | Story | Steps | Expected |
 |---|---|---|---|
 | 1.1 | #278 | Start the IDE with no chats yet. | The welcome page shows "Get started" with three steps; steps already done are marked Done. **Skip** hides it for good; *Chat: Show Getting Started* in the palette (F1) reopens it as a tab. |
-| 1.2 | #269 | Look at the window, then press Ctrl+Alt+M (Cmd+Alt+M on macOS) twice. | Agent layout: Chats on the left, work area in the middle, live analysis on the right. Classic is the workbench as before. The choice survives a restart. |
+| 1.2 | #269 | Look at the window. | Chats on the left, work area in the middle, live analysis on the right (its close button hides it). The Agent / Classic switch of the first version was removed on 12 December 2026. |
 | 1.3 | #273 | Open your project in the Agent layout. | The right column shows the XR scene once the analysis finishes (or "Analyse this project"). The × hides the column; *View: Toggle Live Analysis Column* brings it back. |
 
 ## 2. Agents and sign-in

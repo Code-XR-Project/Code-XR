@@ -138,6 +138,16 @@ export interface ChatSyncAgentView {
     readonly folder: string;
     /** The tool's command that continues a session, with `{id}` for the session id; null when it has none. */
     readonly continueCommand: string | null;
+    /** "Open in": the agent's official apps, in menu order, from `openTargets` in the shared core. */
+    readonly openIn: readonly OpenInTargetView[];
+}
+
+/** One official app a chat can open in; `unavailable` ones carry why not. */
+export interface OpenInTargetView {
+    readonly id: string;
+    readonly label: string;
+    readonly kind: 'terminal' | 'link' | 'share' | 'unavailable';
+    readonly why: string;
 }
 
 /**
@@ -1295,6 +1305,7 @@ export const AGENT_SESSION_CHANNELS = {
     setRemoteControl: 'codexr:agent-sessions:set-remote-control',
     importFromWeb: 'codexr:agent-sessions:import-from-web',
     continueInTerminal: 'codexr:agent-sessions:continue-in-terminal',
+    openInApp: 'codexr:agent-sessions:open-in-app',
     setChatSync: 'codexr:agent-sessions:set-chat-sync',
     describeInstall: 'codexr:agent-sessions:describe-install',
     install: 'codexr:agent-sessions:install',
@@ -1472,6 +1483,8 @@ export interface AgentSessionsApi {
      * (`claude --resume`). The IDE lets go of the chat first, so one process writes it.
      */
     continueInTerminal(sessionId: string, cols?: number, rows?: number): Promise<LoginTerminal>;
+    /** "Open in": opens the chat in an official app of its agent by deep link; resolves to the app's name. */
+    openInApp(sessionId: string, target: string): Promise<string>;
     /**
      * #953: turns chat sync with the agent's own tool on (main asks natively
      * first, saying which folder and that the tool stays the source of truth)

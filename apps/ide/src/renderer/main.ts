@@ -1448,7 +1448,7 @@ const agentsView = createAgentsView(workbench.agentsView, api.agents, {
 });
 agentsView.refresh().catch((error: unknown) => workbench.setStatus(`Agents unavailable: ${String(error)}`));
 
-// Epic #265: the agent-first workbench (Chats view, chat tabs, Agent and Classic layouts).
+// Epic #265: the agent-first workbench (Chats view, chat tabs, live analysis column).
 let agentRoot: string | null = null;
 /** A path from an agent (absolute) as the workspace path the editor opens. */
 function workspacePathOf(path: string): string {
@@ -1515,6 +1515,9 @@ const agentWorkbench = installAgentWorkbench({
         api.app.writeClipboard(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
     },
     onStatus: (message) => workbench.setStatus(message),
+    openLink: (url) => {
+        api.workspace.openExternalLink(url).catch((error: unknown) => workbench.setStatus(`Could not open the link: ${String(error)}`));
+    },
     openProject: async (folder) => {
         await api.workspace.openRecent(folder);
     },

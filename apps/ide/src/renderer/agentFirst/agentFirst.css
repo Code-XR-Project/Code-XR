@@ -4,14 +4,14 @@
 
 /* ---- Agent layout (AF4) -------------------------------------------------- */
 .af-dock { display: none; }
-.workbench.mode-agent:not(.has-scene):not(.zen) {
+.workbench:not(.has-scene):not(.zen) {
   grid-template-columns: var(--activity-col) var(--side-col) minmax(0, 1fr) var(--dock-col, min(40%, 520px));
   grid-template-areas:
     'activity side editor scene'
     'activity side panel scene'
     'status status status status';
 }
-.workbench.mode-agent:not(.has-scene):not(.zen) .af-dock {
+.workbench:not(.has-scene):not(.zen) .af-dock {
   grid-area: scene;
   display: flex;
   flex-direction: column;
@@ -19,11 +19,11 @@
   border-left: 1px solid var(--line);
   background: var(--panel);
 }
-.workbench.mode-agent.dock-hidden:not(.has-scene) { --dock-col: 28px; }
+.workbench.dock-hidden:not(.has-scene) { --dock-col: 28px; }
 /* #532: a hidden column leaves a slim vertical tab at the right edge that brings it back. */
 .af-dock-reopen { display: none; }
-.workbench.mode-agent.dock-hidden:not(.has-scene) .af-dock > :not(.af-dock-reopen) { display: none; }
-.workbench.mode-agent.dock-hidden:not(.has-scene) .af-dock-reopen {
+.workbench.dock-hidden:not(.has-scene) .af-dock > :not(.af-dock-reopen) { display: none; }
+.workbench.dock-hidden:not(.has-scene) .af-dock-reopen {
   flex: 1;
   display: flex;
   align-items: flex-start;
@@ -41,8 +41,8 @@
 .af-dock-reopen:hover { background: var(--hover); color: var(--fg); }
 .af-dock-reopen-label { writing-mode: vertical-rl; white-space: nowrap; }
 @media (max-width: 1100px) {
-  .workbench.mode-agent:not(.has-scene) { --dock-col: 0px; }
-  .workbench.mode-agent:not(.has-scene) .af-dock { display: none; }
+  .workbench:not(.has-scene) { --dock-col: 0px; }
+  .workbench:not(.has-scene) .af-dock { display: none; }
 }
 .af-dock-head { display: flex; align-items: center; gap: var(--space-2); height: var(--header-h); padding: 0 6px 0 var(--space-3); border-bottom: 1px solid var(--line); background: var(--panel); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 /* The dock's empty state is the shared .ui-empty; these only size it for the column. */
@@ -63,13 +63,11 @@
 
 /* ---- Chats column (AF7) -------------------------------------------------- */
 /* #719: one quiet column, as in Cursor's agents sidebar or Zed's agent panel:
-   a segmented layout switch, New chat beside its agent, a search field with
+   the board and automations row, New chat beside its agent, a search field with
    its icon, and rows that are inset, rounded and tinted, never boxed. */
 .af-sessions { display: flex; flex-direction: column; gap: var(--space-2); padding: 10px 0 var(--space-3); min-height: 100%; }
 .af-head-row { display: flex; align-items: center; gap: 6px; margin: 0 var(--space-3); }
-.af-mode-switch { display: flex; margin: 0 var(--space-3); }
-.af-head-row .af-mode-switch { flex: 1; min-width: 0; margin: 0; }
-.af-board-button { flex: none; padding: 0 var(--space-2); }
+.af-board-button { flex: 1; min-width: 0; padding: 0 var(--space-2); }
 .af-board-button svg { width: 14px; height: 14px; }
 .af-new-row { display: flex; gap: 6px; margin: 0 var(--space-3); }
 .af-new-chat { flex: none; padding: 0 var(--space-3) 0 10px; gap: 6px; }
@@ -724,8 +722,7 @@
 
 /* ---- Agent board (#530) ---------------------------------------------------- */
 .af-head-row { display: flex; gap: 6px; margin: 0 12px; }
-.af-head-row .af-mode-switch { flex: 1; margin: 0; }
-.af-board-button { flex: none; width: auto; margin: 0; }
+.af-board-button { flex: 1; width: auto; margin: 0; }
 .af-board { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-4); height: 100%; overflow: auto; padding: var(--space-5) var(--space-5) var(--space-7); background: var(--editor); color: var(--fg); }
 /* The board takes focus programmatically so the arrow keys work; the focused card shows the ring, not the whole board. */
 .af-board:focus { outline: 1px solid transparent; }

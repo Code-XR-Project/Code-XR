@@ -7,7 +7,7 @@ import {
     attachmentLabel, changeCounts, composerAction, diffLinesForCard, displayPath, formatTokens, lastUserIndex, slashSuggestions, turnChanges,
 } from '../src/renderer/agentFirst/chatModel.ts';
 import { attentionCounts, defaultAgent, filterProjects, shortTime, splitCommand, statusLabel } from '../src/renderer/agentFirst/sessionsModel.ts';
-import { chatIdOf, chatTabId, parseLayoutMode } from '../src/renderer/agentFirst/agentWorkbenchModel.ts';
+import { chatIdOf, chatTabId } from '../src/renderer/agentFirst/agentWorkbenchModel.ts';
 import {
     changesIdOf, changesSummary, changesTabId, formatMetricChange, metricDeltaFileLines, metricDeltaHeadline, nextSelection, restorePrompt, statusLetter,
 } from '../src/renderer/agentFirst/changesModel.ts';
@@ -25,12 +25,6 @@ function agent(overrides: Partial<AgentView>): AgentView {
 }
 
 describe('agent workbench model', () => {
-    it('defaults to the Agent layout and remembers Classic', () => {
-        assert.equal(parseLayoutMode(null), 'agent');
-        assert.equal(parseLayoutMode('nonsense'), 'agent');
-        assert.equal(parseLayoutMode('classic'), 'classic');
-    });
-
     it('round-trips chat tab ids and ignores other tabs', () => {
         assert.equal(chatIdOf(chatTabId('abc')), 'abc');
         assert.equal(chatIdOf('/home/me/file.ts'), null);

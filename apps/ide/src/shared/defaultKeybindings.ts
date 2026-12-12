@@ -181,7 +181,6 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     'agents.newChat': { keys: ['Ctrl+Alt+I'], mac: ['Ctrl+Cmd+I'] },
     // The editor keeps Ctrl/Cmd+Shift+L (Select All Occurrences) while it has the focus.
     'chat.new': { keys: ['CmdOrCtrl+Shift+L'], when: '!editorTextFocus' },
-    'layout.toggleAgentMode': { keys: ['CmdOrCtrl+Alt+M'] },
     // #942: Claude Desktop's key for the next session needing input (VS Code gives it only to the search view's details);
     // #508's chord stays as a second key. The terminal keeps both (the command is off there).
     'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+Shift+J', 'CmdOrCtrl+K CmdOrCtrl+N'] },

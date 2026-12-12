@@ -1,4 +1,4 @@
-import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
+import { agentProcesses, app, BrowserWindow, dialog, net, shell, webContents, type WebContents, type MessageBoxOptions } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -433,6 +433,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         spawnAllowed: !options.isSmoke,
         probeDir: path.join(dir, 'probe'),
         homeDir: os.homedir(),
+        openExternal: (url) => shell.openExternal(url),
         terminalEnv: { ...terminalEnvironment(process.env), CI: '1', NO_COLOR: '1', GIT_PAGER: 'cat', PAGER: 'cat' },
         // O22 (#524): the core kills what agents ran if this process dies.
         agentProcesses,
