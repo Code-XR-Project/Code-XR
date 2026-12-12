@@ -5,13 +5,15 @@ import {
     AiAgentsTreeItem,
     createAgentSessionItem,
     createComingSoonItem,
+    createNextAgentSessionItem,
     createNoAgentSessionsItem,
     createAskTopHotspotItem,
     createPromptLibraryItem,
     createSuggestNextPromptsItem,
     createWatchAgentFlowItem,
 } from './aiAgentsItems';
-import { describeAge, listWorkspaceAgentSessions } from '../commands/agentFlowCommands';
+import { describeAge, listWorkspaceAgentSessions, workspaceInbox } from '../commands/agentFlowCommands';
+import { needingInput } from '../../../core/agent-board/sessionInbox';
 
 /** Recent sessions listed under the entry point; the quick pick offers all of them. */
 const RECENT_SESSIONS = 5;
@@ -46,10 +48,16 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
             sessions = [];
         }
         const now = Date.now();
+        // #942 (M1): which sessions finished since the person last looked, in the IDE's next-chat order.
+        const inbox = workspaceInbox(sessions);
+        const unread = new Set(inbox.filter((session) => session.unread).map((session) => session.id));
         return [
             createWatchAgentFlowItem(),
             ...(sessions.length > 0
-                ? sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now)))
+                ? [
+                    createNextAgentSessionItem(needingInput(inbox).length),
+                    ...sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now), unread.has(session.id))),
+                ]
                 : [createNoAgentSessionsItem()]),
             createAskTopHotspotItem(),
             createPromptLibraryItem(),

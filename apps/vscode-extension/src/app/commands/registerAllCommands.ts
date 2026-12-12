@@ -56,7 +56,7 @@ export function registerAllCommands(
         ...getVisualizationSettingsCommandRegistrations(context),
         ...getCollaborationCommandRegistrations(context, treeDataProvider),
         ...getLearnMoreCommandRegistrations(context),
-        ...getAgentFlowCommandRegistrations(),
+        ...getAgentFlowCommandRegistrations(context),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #590: the REVIEW.md files that apply to the Git working tree changes.
