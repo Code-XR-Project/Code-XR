@@ -259,6 +259,8 @@ def main(argv=None):
     parser.add_argument('--threads', type=int, default=4)
     parser.add_argument('--seed', type=int, default=7)
     parser.add_argument('--horizon', default=HORIZON)
+    parser.add_argument('--seed-runs', type=Path, nargs='*', default=[],
+                        help='work folders of the same LoRA run with other seeds (report stage: seed variance)')
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
     manifest, repos = load(args.data, args.horizon)
@@ -294,6 +296,41 @@ def main(argv=None):
         report(args, manifest, repos, train, tests)
 
 
+def seed_run_scores(args, scores) -> list[str]:
+    """Adds every seed's LoRA scores as `pooled:lm-lora@seed<n>`; returns the model names (this run's included)."""
+    names = []
+    if 'pooled:lm-lora' in scores:
+        name = f'pooled:lm-lora@seed{args.seed}'
+        scores[name] = scores['pooled:lm-lora']
+        names.append(name)
+    for folder in args.seed_runs:
+        lm_path, stats_path = folder / 'lm-scores.json', folder / 'lm-train.json'
+        if not lm_path.exists():
+            log(f'seed run {folder}: no lm-scores.json, skipped')
+            continue
+        seed = json.loads(stats_path.read_text()).get('seed', folder.name) if stats_path.exists() else folder.name
+        name = f'pooled:lm-lora@seed{seed}'
+        for row in json.loads(lm_path.read_text()):
+            for target in TARGETS:
+                scores.setdefault(name, defaultdict(dict))[target][row['key']] = row[target]
+        names.append(name)
+    return names
+
+
+def seed_spread(summary, names) -> dict | None:
+    """Mean and standard deviation, across seeds, of the evaluation-repository means."""
+    if len(names) < 2:
+        return None
+    import statistics
+    out = {'models': names}
+    for target in TARGETS:
+        out[target] = {}
+        for metric in ('auc', 'ap', 'p10', 'r10'):
+            values = [summary['eval'][n][target][metric] for n in names if summary['eval'].get(n, {}).get(target, {}).get(metric) is not None]
+            out[target][metric] = {'mean': statistics.fmean(values), 'sd': statistics.stdev(values), 'min': min(values), 'max': max(values), 'n': len(values)} if len(values) > 1 else None
+    return out
+
+
 def report(args, manifest, repos, train, tests):
     import numpy as np
     scores = ts_scores(repos)
@@ -313,6 +350,7 @@ def report(args, manifest, repos, train, tests):
         for target in TARGETS:
             scores.setdefault('fusion:lm-lora+v2-frozen', {})[target] = fuse(scores['pooled:lm-lora'][target], scores['ts:blend-v2:frozen'][target], repos)
             scores.setdefault('fusion:lm-lora+v2-rolling', {})[target] = fuse(scores['pooled:lm-lora'][target], scores['ts:blend-v2:rolling'][target], repos)
+    seed_models = seed_run_scores(args, scores)
     results = evaluate(repos, scores)
     summary = {role: summarise(results, repos, role) for role in ('eval', 'dev')}
     comparisons = {}
@@ -337,6 +375,7 @@ def report(args, manifest, repos, train, tests):
         'per_repo': {name: {t: {r: v['mean'] for r, v in by_repo.items()} for t, by_repo in by_t.items()} for name, by_t in results.items()},
         'per_fold': {name: {t: {r: {str(f): m for f, m in v['folds'].items()} for r, v in by_repo.items()} for t, by_repo in by_t.items()} for name, by_t in results.items()},
         'comparisons': comparisons,
+        'seeds': seed_spread(summary, seed_models),
     }
     (args.work / 'results.json').write_text(json.dumps(out, indent=2))
     log(f"results -> {args.work / 'results.json'}")
