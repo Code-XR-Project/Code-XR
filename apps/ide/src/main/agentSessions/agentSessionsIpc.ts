@@ -34,7 +34,10 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.get, (event, id) => service.get(portOf(event.sender), id));
     handle(C.create, (event, ref, options) => service.create(portOf(event.sender), ref, options));
     handle(C.prompt, (event, id, text, attachments) => service.prompt(portOf(event.sender), id, text, attachments));
-    handle(C.cancel, (event, id) => service.cancel(portOf(event.sender), id));
+    handle(C.cancel, (event, id, options) => service.cancel(portOf(event.sender), id, options));
+    handle(C.steer, (event, id, text, attachments) => service.steer(portOf(event.sender), id, text, attachments));
+    handle(C.askSide, (event, id, question) => service.askSide(portOf(event.sender), id, question));
+    handle(C.closeSide, (event, id, sideId) => service.closeSide(portOf(event.sender), id, sideId));
     handle(C.cancelSubagent, (event, id, subagentId) => service.cancelSubagent(portOf(event.sender), id, subagentId));
     handle(C.respondPermission, (event, id, requestId, optionId) => service.respondPermission(portOf(event.sender), id, requestId, optionId));
     handle(C.setMode, (event, id, modeId) => service.setMode(portOf(event.sender), id, modeId));
@@ -62,6 +65,10 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.undoHunks, (event, id, filePath, hunkIds) => service.undoHunks(portOf(event.sender), id, filePath, hunkIds));
     handle(C.previewRestore, (event, id, checkpointId) => service.previewRestore(portOf(event.sender), id, checkpointId));
     handle(C.restoreCheckpoint, (event, id, checkpointId) => service.restoreCheckpoint(portOf(event.sender), id, checkpointId));
+    // #946: the folder is the chat's own; the request's branch and the diff's commit and paths are checked in the service.
+    handle(C.compareBases, (event, id) => service.compareBases(portOf(event.sender), id));
+    handle(C.compareChanges, (event, id, request) => service.compareChanges(portOf(event.sender), id, request));
+    handle(C.compareDiff, (event, id, commit, filePath, oldPath) => service.compareDiff(portOf(event.sender), id, commit, filePath, oldPath));
     // #531: the message, the worktree choice and the restore consent are checked in main.
     handle(C.fork, (event, id, messageId, options) => service.fork(portOf(event.sender), id, messageId, options));
     // AF12: the worktree is looked up from the chat id in main; no path from the page is used.

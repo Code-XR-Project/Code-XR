@@ -67,7 +67,9 @@
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
+      "src/core/agent-prompts/messageQueue.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-prompts/sideQuestion.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
@@ -86,10 +88,10 @@
     }
   },
   "informational": {
-    "src.files": 451,
-    "src.lines": 78215,
-    "src.functions": 6216,
-    "src.unreachableLines": 2703,
+    "src.files": 463,
+    "src.lines": 80143,
+    "src.functions": 6433,
+    "src.unreachableLines": 2885,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -299,12 +301,12 @@
         "lines": 632
       },
       {
-        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 608
+        "file": "src/core/analysis/python/executePython.ts",
+        "lines": 619
       },
       {
-        "file": "src/core/analysis/python/executePython.ts",
-        "lines": 605
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 608
       }
     ]
   },
@@ -438,7 +440,14 @@
     {
       "metric": "reachability.unreachable",
       "from": 12,
-      "to": 13,
+      "to": 14,
+      "reason": "#943/#592: messageQueue and sideQuestion are shared core used by the IDE; the extension has no agent chat yet (#216)",
+      "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 14,
+      "to": 15,
       "reason": "core/chat-sync is shared core the IDE consumes (#953); the extension's Agent chats view that reaches it is in the extension PR (#967)",
       "date": "2026-12-12"
     }

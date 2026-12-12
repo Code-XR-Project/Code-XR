@@ -54,6 +54,15 @@ export class FunctionMetricsService {
         return tracker ? tracker.remeasure(root, files, signal) : Promise.resolve(null);
     }
 
+    /**
+     * #946: one run of the backend on exactly these files (absolute, under
+     * `target`), reported relative to `target`: the two versions of the files
+     * a branch changed (core/metrics/fileVersionMeasure). Not tracked.
+     */
+    measureFiles(target: string, files: readonly string[], signal?: AbortSignal): Promise<unknown> {
+        return this.python.functionMetrics(target, 'directory', target, signal, files);
+    }
+
     /** #520: the functions the window's last agent turn changed in `root` (replacing the previous turn's). */
     setTurnDeltas(contents: WebContents, root: string, deltas: readonly FunctionDelta[]): void {
         if (deltas.length === 0 && !this.turns.has(contents.id)) {

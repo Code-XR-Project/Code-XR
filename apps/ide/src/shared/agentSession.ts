@@ -15,6 +15,8 @@ import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import type { TerminalCreated } from './api.ts';
 import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
 import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
+import type { BranchCompareMode, BranchMetricsReport } from '@codexr/core/metrics/branchMetricsDelta';
+import type { CompareBases } from '@codexr/core/metrics/branchMetricsCompare';
 import type { SessionSnooze, SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 
 /** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
@@ -224,6 +226,8 @@ export type TranscriptItem =
           readonly remote?: boolean;
           /** #522: the images the message carried. */
           readonly images?: readonly MessageImageView[];
+          /** #943: sent with "Send now" into the running turn (agent steering), not as a turn of its own. */
+          readonly steered?: boolean;
       }
     | { readonly kind: 'assistant'; readonly id: string; readonly text: string }
     | { readonly kind: 'thought'; readonly id: string; readonly text: string }
@@ -261,6 +265,8 @@ export type TranscriptItem =
           readonly at: string;
           /** What the turn did to the live analysis' metrics (AF9), when a scene was open and something moved. */
           readonly metricDelta?: TurnMetricDeltaView;
+          /** #943: stopped by "Send now" so a queued message could go first. */
+          readonly interrupted?: boolean;
       }
     | {
           /** #588: the agent compacted its context (ACP `compaction_update`), shown as a divider. */
@@ -325,6 +331,18 @@ export interface ChangeDiffView {
     readonly path: string;
     readonly oldText: string | null;
     readonly newText: string | null;
+}
+
+/** #946: what the Changes view can compare against: the branches of the chat's folder, the current one and the default base. */
+export type CompareBasesView = CompareBases;
+
+/** #946: the files changed since a base, with their metric delta (core/metrics/branchMetricsDelta). */
+export type BranchCompareView = BranchMetricsReport;
+
+/** #946: what to compare against: the last commit, or the merge base with a branch. */
+export interface BranchCompareRequestView {
+    readonly mode: BranchCompareMode;
+    readonly ref?: string | null;
 }
 
 /** One metric of a file or of the project, before and after a turn. */
@@ -567,6 +585,10 @@ export interface AgentSessionState extends SessionSummary {
     readonly remoteControl?: RemoteControlView;
     /** #522: the agent accepts images in a prompt (`promptCapabilities.image`); absent until it started. */
     readonly promptImages?: boolean;
+    /** #943: the agent takes a message into its running turn (`_session/steering`); absent until it started. */
+    readonly steering?: boolean;
+    /** #592: the agent can answer a read-only side question in a fork of this chat's session; absent until it started. */
+    readonly sideQuestions?: boolean;
     /** #531: the person's messages this chat can be forked from (see `shared/sessionFork.ts`); absent until the agent started. */
     readonly forkable?: readonly string[];
     /** #531: the chat this one was forked from, for the note at the top of its transcript. */
@@ -693,9 +715,9 @@ export interface ProjectSessions {
  * receives the same events and applies the same function.
  */
 export type SessionEvent =
-    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string; readonly remote?: boolean; readonly images?: readonly MessageImageView[] }
+    | { readonly type: 'user'; readonly id: string; readonly text: string; readonly at: string; readonly attachments?: readonly string[]; readonly checkpoint?: string; readonly remote?: boolean; readonly images?: readonly MessageImageView[]; readonly steered?: boolean }
     /** #522: what the agent accepts in a prompt (its `promptCapabilities`), learned when it starts. */
-    | { readonly type: 'prompt-capabilities'; readonly image: boolean }
+    | { readonly type: 'prompt-capabilities'; readonly image: boolean; readonly steer?: boolean; readonly side?: boolean }
     /** #531: the messages the chat can be forked from changed. */
     | { readonly type: 'fork-support'; readonly messages: readonly string[] }
     /** #586: the agent replaced its suggested next prompts (an empty list withdraws them). */
@@ -728,7 +750,7 @@ export type SessionEvent =
     | { readonly type: 'usage'; readonly used: number; readonly size: number; readonly cost?: SessionCost }
     | { readonly type: 'notice'; readonly id: string; readonly level: 'info' | 'warning' | 'error'; readonly text: string }
     | { readonly type: 'status'; readonly status: SessionStatus }
-    | { readonly type: 'turn-end'; readonly id: string; readonly stopReason: Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason']; readonly at: string }
+    | { readonly type: 'turn-end'; readonly id: string; readonly stopReason: Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason']; readonly at: string; readonly interrupted?: boolean }
     | { readonly type: 'title'; readonly title: string }
     | { readonly type: 'agent-session'; readonly agentSessionId: string }
     /** #298: the imported history was read (false) or is still to read (true). */
@@ -767,6 +789,11 @@ export type SessionEvent =
     | { readonly type: 'compaction-chunk'; readonly id: string; readonly text: string };
 
 /** Main -> renderer: an event for one session, or a session list change. */
+/** #943: a message of the person that starts a turn (one sent with "Send now" into a running turn does not). */
+export function startsTurn(item: TranscriptItem | undefined): item is Extract<TranscriptItem, { kind: 'user' }> {
+    return item?.kind === 'user' && item.steered !== true;
+}
+
 export type AgentSessionMessage =
     | { readonly kind: 'event'; readonly sessionId: string; readonly event: SessionEvent; readonly updatedAt: string }
     | { readonly kind: 'sessions-changed' }
@@ -782,7 +809,20 @@ export type AgentSessionMessage =
     | { readonly kind: 'decisions-changed' }
     | ({ readonly kind: 'install-progress' } & InstallProgress)
     /** #523: the person clicked this chat's system notification: open it. */
-    | { readonly kind: 'open-chat'; readonly sessionId: string };
+    | { readonly kind: 'open-chat'; readonly sessionId: string }
+    /** #592: progress of a side question of this chat (never part of its transcript). */
+    | { readonly kind: 'side'; readonly sessionId: string; readonly sideId: string; readonly event: SideQuestionEvent };
+
+/**
+ * #592: what a side question streams. `text` chunks add up to the answer;
+ * `activity` names what the agent does meanwhile (a file it reads); `end`
+ * comes once, with `error` when it failed; the fork is gone by then.
+ */
+export type SideQuestionEvent =
+    | { readonly type: 'text'; readonly text: string }
+    | { readonly type: 'activity'; readonly text: string }
+    | { readonly type: 'refused'; readonly title: string }
+    | { readonly type: 'end'; readonly stopReason: string; readonly error?: string };
 
 /** #537: whether an event changes the step a board card shows (so the other windows hear of it). */
 export function changesAgentStep(type: SessionEvent['type']): boolean {
@@ -839,7 +879,7 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return {
                 ...current,
                 updatedAt,
-                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}), ...(event.remote ? { remote: true } : {}), ...(event.images?.length ? { images: event.images } : {}) }],
+                items: [...items, { kind: 'user', id: event.id, text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.checkpoint ? { checkpoint: event.checkpoint } : {}), ...(event.remote ? { remote: true } : {}), ...(event.images?.length ? { images: event.images } : {}), ...(event.steered ? { steered: true } : {}) }],
                 // #431: a message from claude.ai starts a turn the IDE did not send, so no turn-end follows it here.
                 status: event.remote ? state.status : 'running',
                 // A new prompt starts a new plan only when the agent sends one.
@@ -929,7 +969,10 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
         case 'commands':
             return touch({ commands: event.commands });
         case 'prompt-capabilities':
-            return state.promptImages === event.image ? state : touch({ promptImages: event.image });
+            if (state.promptImages === event.image && state.steering === (event.steer ?? false) && state.sideQuestions === (event.side ?? false)) {
+                return state;
+            }
+            return touch({ promptImages: event.image, steering: event.steer ?? false, sideQuestions: event.side ?? false });
         case 'fork-support':
             return { ...state, forkable: event.messages };
         case 'prompt-suggestions': {
@@ -954,7 +997,7 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             // Any permission still open was cancelled with the turn.
             const closed = items.map((item) => (item.kind === 'permission' && item.outcome === undefined ? { ...item, outcome: 'cancelled' } : item));
             return touch({
-                items: [...closed, { kind: 'turn-end', id: event.id, stopReason: event.stopReason, at: event.at }],
+                items: [...closed, { kind: 'turn-end', id: event.id, stopReason: event.stopReason, at: event.at, ...(event.interrupted ? { interrupted: true } : {}) }],
                 status: event.stopReason === 'error' ? 'error' : 'idle',
                 unread: true,
             });
@@ -1187,6 +1230,9 @@ export const AGENT_SESSION_CHANNELS = {
     prompt: 'codexr:agent-sessions:prompt',
     cancel: 'codexr:agent-sessions:cancel',
     cancelSubagent: 'codexr:agent-sessions:cancel-subagent',
+    steer: 'codexr:agent-sessions:steer',
+    askSide: 'codexr:agent-sessions:ask-side',
+    closeSide: 'codexr:agent-sessions:close-side',
     respondPermission: 'codexr:agent-sessions:respond-permission',
     setMode: 'codexr:agent-sessions:set-mode',
     setConfigOption: 'codexr:agent-sessions:set-config-option',
@@ -1204,6 +1250,9 @@ export const AGENT_SESSION_CHANNELS = {
     undoHunks: 'codexr:agent-sessions:undo-hunks',
     previewRestore: 'codexr:agent-sessions:preview-restore',
     restoreCheckpoint: 'codexr:agent-sessions:restore-checkpoint',
+    compareBases: 'codexr:agent-sessions:compare-bases',
+    compareChanges: 'codexr:agent-sessions:compare-changes',
+    compareDiff: 'codexr:agent-sessions:compare-diff',
     fork: 'codexr:agent-sessions:fork',
     worktreeAvailability: 'codexr:agent-sessions:worktree-availability',
     worktreeStatus: 'codexr:agent-sessions:worktree-status',
@@ -1291,7 +1340,23 @@ export interface AgentSessionsApi {
     create(agentRef: string, options?: { readonly worktree?: boolean }): Promise<AgentSessionState>;
     /** Sends a message; events stream through `onMessage`. Resolves when the turn ends. */
     prompt(sessionId: string, text: string, attachments?: readonly PromptAttachment[]): Promise<void>;
-    cancel(sessionId: string): Promise<void>;
+    /** Stops the running turn; with `sendNow` (#943) its end is marked as interrupted for a queued message. */
+    cancel(sessionId: string, options?: { readonly sendNow?: boolean }): Promise<void>;
+    /**
+     * #943: "Send now" into the running turn (`_session/steering`), without
+     * stopping it. `injected`: it is in the turn and in the transcript;
+     * `idle`: no turn runs any more, send it as usual; `unsupported`: the
+     * agent cannot steer, interrupt instead.
+     */
+    steer(sessionId: string, text: string, attachments?: readonly PromptAttachment[]): Promise<'injected' | 'idle' | 'unsupported'>;
+    /**
+     * #592: asks a read-only side question in a fork of the chat's session
+     * (the running turn goes on). Progress arrives as `side` messages; the
+     * fork is closed when the answer ends or `closeSide` stops it.
+     */
+    askSide(sessionId: string, question: string): Promise<{ readonly sideId: string }>;
+    /** #592: stops a side question that is still answering and closes its fork; nothing when it ended. */
+    closeSide(sessionId: string, sideId: string): Promise<void>;
     /** #587: stops one subagent's work (refused unless the child advertised `cancel`); the main agent keeps going. */
     cancelSubagent(sessionId: string, subagentSessionId: string): Promise<void>;
     respondPermission(sessionId: string, requestId: string, optionId: string): Promise<void>;
@@ -1323,6 +1388,12 @@ export interface AgentSessionsApi {
     previewRestore(sessionId: string, checkpointId: string): Promise<readonly string[]>;
     /** AF6: puts every file back as it was before the message with this checkpoint; returns the paths written. */
     restoreCheckpoint(sessionId: string, checkpointId: string): Promise<readonly string[]>;
+    /** #946: the branches the Changes view can compare the chat's folder against. */
+    compareBases(sessionId: string): Promise<CompareBasesView>;
+    /** #946: every file changed in the chat's folder since the last commit or the merge base with a branch, with its metric delta. */
+    compareChanges(sessionId: string, request: BranchCompareRequestView): Promise<BranchCompareView>;
+    /** #946: one file as it was at `commit` (a base `compareChanges` returned) and as it is on disk. */
+    compareDiff(sessionId: string, commit: string, path: string, oldPath: string | null): Promise<ChangeDiffView>;
     /**
      * #531: a new chat of the same project that continues this one from the end of
      * `messageId`'s turn, titled "<title> (fork)". With `worktree`, in a worktree of
