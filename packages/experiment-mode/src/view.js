@@ -161,7 +161,9 @@ export function mountExperimentView(root, host) {
             h(doc, 'span', { className: 'xm-rec-dot', attrs: { 'aria-hidden': 'true' } }),
             h(doc, 'span', { text: m.recording ? `${tx(lang, m.paused ? 'paused' : 'recording')} · ${m.participantId}` : tx(lang, 'notRecording') }),
         ]);
-        const progress = m.block ? h(doc, 'span', { className: 'xm-muted', text: `${tx(lang, 'blockOf', { n: m.block.n, total: m.block.total })}${m.task ? ` · ${tx(lang, 'taskOf', { n: m.task.n, total: m.task.total })}` : ''}` }) : null;
+        // The position means nothing once the session is over (ended early it would read "Part 2 of 2").
+        const over = m.phase === 'done' || m.phase === 'withdrawn' || m.phase === 'declined';
+        const progress = m.block && !over ? h(doc, 'span', { className: 'xm-muted', text: `${tx(lang, 'blockOf', { n: m.block.n, total: m.block.total })}${m.task ? ` · ${tx(lang, 'taskOf', { n: m.task.n, total: m.task.total })}` : ''}` }) : null;
         const controls = m.recording ? [
             button(tx(lang, m.paused ? 'resume' : 'pause'), () => host.post({ type: 'action', action: { type: m.paused ? 'resume' : 'pause' } }), { testId: 'experiment-pause' }),
             confirmButton(lang, tx(lang, 'endEarly'), tx(lang, 'endEarlyConfirm'), () => host.post({ type: 'action', action: { type: 'abort' } }), { testId: 'experiment-end' }),
