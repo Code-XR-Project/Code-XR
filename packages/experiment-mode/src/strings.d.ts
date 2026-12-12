@@ -46,6 +46,7 @@ export interface ExperimentStrings {
     readonly noProtocol: string;
     readonly design: string;
     readonly groups: string;
+    readonly newSession: string;
     readonly participant: string;
     readonly participantHint: string;
     readonly group: string;
