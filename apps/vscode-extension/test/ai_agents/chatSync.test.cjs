@@ -102,7 +102,11 @@ test('store folders and their signature use timestamps only', () => {
     const after = storeSignature('claude', root, { home, env });
     assert.notEqual(after, before);
     fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
-    assert.notEqual(storeSignature('claude', root, { home, env }), after);
+    const touched = storeSignature('claude', root, { home, env });
+    assert.notEqual(touched, after);
+    // A new project folder (another project's sessions) changes nothing: folders are not files.
+    fs.mkdirSync(path.join(projects, '-another-project'), { recursive: true });
+    assert.equal(storeSignature('claude', root, { home, env }), touched);
     // CLAUDE_CONFIG_DIR wins.
     assert.equal(sessionStoreDirs('claude', root, { home, env: { CLAUDE_CONFIG_DIR: path.join(home, 'cfg') } })[0], path.join(home, 'cfg', 'projects'));
     // Codex: its index and the newest day folders.
