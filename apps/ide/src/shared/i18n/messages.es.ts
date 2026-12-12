@@ -2,6 +2,7 @@ import type { MessageKey } from './messages.en.ts';
 import { mcpEs } from './mcp.es.ts';
 import { previewEs } from './preview.es.ts';
 import { dictationEs } from './dictation.es.ts';
+import { experimentEs } from './experiment.es.ts';
 import { automationsEs } from './automations.es.ts';
 
 /**
@@ -18,6 +19,8 @@ export const es: Readonly<Record<MessageKey, string>> = {
     ...previewEs,
     // #951: el dictado en el chat (dictation.es.ts).
     ...dictationEs,
+    // #1027: experiment mode (experiment.es.ts).
+    ...experimentEs,
     ...automationsEs,
     // Menú de la aplicación (proceso principal).
     'menu.file': 'Archivo',

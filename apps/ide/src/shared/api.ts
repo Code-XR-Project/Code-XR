@@ -28,6 +28,7 @@ import { AUTOMATION_IPC_CHANNELS, AUTOMATION_IPC_EVENTS, type AutomationsApi } f
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspApi } from './lsp.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TasksApi } from './tasks.ts';
 import { DICTATION_IPC_CHANNELS, DICTATION_IPC_EVENTS, type DictationApi } from './dictation.ts';
+import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, type ExperimentApi } from './experiment.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsApi } from './extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts';
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
@@ -473,6 +474,8 @@ export interface CodeXRApi {
     readonly tasks: TasksApi;
     /** #951: dictation in the chat composer with the local speech model (contract in dictation.ts). */
     readonly dictation: DictationApi;
+    /** #1027: experiment mode (contract in experiment.ts). */
+    readonly experiment: ExperimentApi;
     /** #180: the debugger; what runs is resolved in the main process, in trusted folders only. */
     readonly debug: DebugApi;
     /** #21: language servers for Monaco (contract in lsp.ts). */
@@ -913,6 +916,8 @@ export const IPC_CHANNELS = {
     ...TASK_IPC_CHANNELS,
     // #951: dictation keeps its own channel list in dictation.ts.
     ...DICTATION_IPC_CHANNELS,
+    // #1027: experiment mode keeps its own channel list in experiment.ts.
+    ...EXPERIMENT_IPC_CHANNELS,
     ...EXTENSION_IPC_CHANNELS,
     // #180: the debugger keeps its own channel list in debug.ts.
     ...DEBUG_IPC_CHANNELS,
@@ -958,6 +963,7 @@ export const IPC_EVENTS = {
     ...LSP_IPC_EVENTS,
     ...TASK_IPC_EVENTS,
     ...DICTATION_IPC_EVENTS,
+    ...EXPERIMENT_IPC_EVENTS,
     ...EXTENSION_IPC_EVENTS,
     ...DEBUG_IPC_EVENTS,
     ...CODEXR_IPC_EVENTS,
