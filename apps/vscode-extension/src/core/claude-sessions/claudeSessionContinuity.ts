@@ -112,12 +112,6 @@ export function commandLine(args: readonly string[], bin = 'claude'): string {
     return [bin, ...args].join(' ');
 }
 
-/** What every host says before it shares a chat: the only network-facing step of a chat. */
-export const REMOTE_CONTROL_CONSENT =
-    'Remote Control makes this Claude Code session reachable from claude.ai/code and the Claude mobile app, signed in with the same Claude account. '
-    + 'The code keeps running on this computer; messages and tool results travel through Anthropic\'s servers. It needs a claude.ai sign-in (Pro, Max, Team or Enterprise), not an API key. '
-    + 'Turn it off at any time.';
-
 /** What a host says when it brings a claude.ai session in. */
 export const TELEPORT_HINT =
     'Claude Code copies the claude.ai/code session into this folder (its conversation and its branch). It needs the same repository, a clean git tree and the branch pushed. '
@@ -194,3 +188,32 @@ export function remoteControlAtStartupIn(text: string | null): boolean {
         return false;
     }
 }
+
+// ---- #987: Remote Control that is already being changed ---------------------
+
+/**
+ * Whether Claude Code's adapter refused `/remote-control` because another
+ * Remote Control change is still running, as when it connects Remote Control
+ * by itself right after the session opens (`remoteControlAtStartup`). It is
+ * not a failure: the change in flight ends with its own notice.
+ */
+export function isRemoteControlInFlight(message: string): boolean {
+    return /Remote Control is already being changed|Another command is still running/i.test(message);
+}
+
+/**
+ * Whether a Remote Control failure means Claude Code is not signed in with a
+ * claude.ai account (Remote Control does not work with an API key), so a host
+ * can say that instead of the raw error.
+ */
+export function needsClaudeAiSignIn(reason: string): boolean {
+    return /api[ _-]?key|claude\.ai (?:account|sign|log)|not (?:signed|logged) in|log ?in|sign ?in|subscription|oauth|unauthori[sz]ed|authenticat/i.test(reason);
+}
+
+/** What a host asks the first time a chat is opened on claude.ai (#986): this chat, every chat, or cancel. */
+export const OPEN_ON_CLAUDE_AI_QUESTION = 'Continue this chat on claude.ai?';
+
+export const OPEN_ON_CLAUDE_AI_DETAIL =
+    'The chat opens on claude.ai/code and in the Claude mobile app, signed in with the same Claude account. '
+    + 'The code keeps running on this computer; messages and tool results travel through Anthropic\'s servers. It needs a claude.ai sign-in (Pro, Max, Team or Enterprise), not an API key.\n\n'
+    + '"Every chat" shares your next Claude Code chats as they start, so they are on claude.ai without asking again. Change it in the settings.';

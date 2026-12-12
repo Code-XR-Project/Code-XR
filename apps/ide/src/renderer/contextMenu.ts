@@ -93,6 +93,7 @@ export function showContextMenu(items: readonly ContextMenuItem[], x: number, y:
                     ...(checked === null ? {} : { 'aria-checked': String(checked) }),
                     ...(hasSubmenu ? { 'aria-haspopup': 'menu', 'aria-expanded': 'false' } : {}),
                     ...(item.testId ? { 'data-testid': item.testId } : {}),
+                    ...(!hasSubmenu && item.title ? { title: item.title } : {}),
                 },
             }, [
                 ...(checked === null ? [] : [el('span', { className: 'context-menu-check', attrs: { 'aria-hidden': 'true' } }, checked ? [icon(CHECK)] : [])]),
