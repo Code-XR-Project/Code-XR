@@ -41,6 +41,8 @@
     buildTrail(v);
     buildFloatingLabel(v);
     bindLegendClicks(v);
+    bindRefactorInput(v);
+    renderRefactorMarkers(v);
     buildTimelineLectern(v);
     buildTimelineGraphics(v);
     // Compiled after the first renderAt, once the workers of the opened step exist (#474).
@@ -69,6 +71,7 @@
     updateUnreadHalos(v, []);
     clearTimelineGraphics(v);
     v.unbindLegendClicks?.();
+    destroyRefactor(v);
     v.raycasterObserver?.disconnect?.();
     v.raycasterObserver = null;
     v.placer?.dispose();
@@ -111,6 +114,7 @@
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
     // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
     view.city.rebuildFloors(dataset.files);
+    renderRefactorMarkers(view);
     var kept = sameCrew(previousTimeline, view.timeline);
     if (kept) {
       // The UFOs keep flying (a hop in flight still lands and releases the transport).
@@ -352,6 +356,7 @@
     var now = time || 0;
     var accordionMoving = !!guardTick(v, 'accordion', tickAccordion, dt, camera);
     guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
+    guardTick(v, 'refactor', tickRefactor);
     guardTick(v, 'workers', tickWorkers, dt, now, camera);
     guardTick(v, 'airfield', tickAirfield, dt, now);
     guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
@@ -366,6 +371,7 @@
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
     guardTick(v, 'director', tickDirector, dt, now);
     faceLegends(v, camera);
+    faceRefactorCard(v, camera);
     followViewer(v);
     // Last: every label has its home for this frame; the placer keeps them readable (#611).
     guardTick(v, 'labels', tickLabels, now, dt);

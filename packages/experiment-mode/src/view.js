@@ -26,7 +26,7 @@ export const EXPERIMENT_CSS = `
 .xm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--xm-border, #8884); border-radius: 6px; margin-bottom: 16px; }
 .xm-rec { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .xm-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--xm-danger, #d33); flex: none; }
-.xm-rec[data-paused="true"] .xm-rec-dot { background: var(--xm-muted, #888); }
+.xm-rec[data-paused="true"] .xm-rec-dot, .xm-rec[data-recording="false"] .xm-rec-dot { background: var(--xm-muted, #888); }
 .xm-bar-spacer { flex: 1; }
 .xm-muted { color: var(--xm-muted, #888); }
 .xm-scroll { overflow-x: auto; }
@@ -41,16 +41,25 @@ export const EXPERIMENT_CSS = `
 .xm-btn[data-primary="true"] { background: var(--xm-accent, #38f); color: var(--xm-on-accent, #fff); border-color: var(--xm-accent, #38f); }
 .xm-btn[data-danger="true"] { color: var(--xm-danger, #d33); }
 .xm-btn:disabled { opacity: .5; cursor: default; }
-.xm-field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
+.xm-root .xm-field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
 .xm-input { font: inherit; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--xm-border, #8884); background: var(--xm-input-bg, transparent); color: inherit; width: 100%; }
 textarea.xm-input { min-height: 96px; resize: vertical; }
 .xm-check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
 .xm-choice { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
-.xm-scale { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
-.xm-likert { display: flex; gap: 4px; flex-wrap: wrap; }
-.xm-likert label { display: inline-flex; flex-direction: column; align-items: center; min-width: 36px; }
-.xm-item { padding: 10px 0; border-top: 1px solid var(--xm-border, #8884); }
-.xm-item:first-child { border-top: none; }
+.xm-scale { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.xm-scale > :nth-child(2) { flex: 1 1 160px; min-width: 0; }
+.xm-scale input[type=range] { width: 100%; }
+.xm-likert { display: flex; gap: 4px; flex-wrap: nowrap; }
+.xm-likert label { display: inline-flex; flex-direction: column; align-items: center; min-width: 32px; }
+/* Fieldsets carry the host's default groove border (WebKitGTK draws it black): one line between items only,
+   and a floated legend so it sits under that line instead of cutting through it. */
+.xm-root fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.xm-root legend { float: left; width: 100%; padding: 0; margin-bottom: 6px; }
+.xm-root legend + * { clear: both; }
+.xm-root .xm-item { padding: 10px 0; border-top: 1px solid var(--xm-border, #8884); }
+.xm-root .xm-item:first-child { border-top: none; }
+.xm-scale input[type=range][data-untouched] { opacity: .45; }
+.xm-root .xm-item[data-missing] { border-left: 3px solid var(--xm-danger, #d33); padding-left: 10px; }
 .xm-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .xm-table { width: 100%; border-collapse: collapse; }
 .xm-table td, .xm-table th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--xm-border, #8884); }
@@ -92,6 +101,8 @@ export function mountExperimentView(root, host) {
     const doc = root.ownerDocument;
     /** @type {string | null} */
     let renderedKey = null;
+    /** @type {string | null} */
+    let renderedPlace = null;
     /** @type {ReturnType<typeof setInterval> | null} */
     let timer = null;
     root.classList.add('xm-root');
@@ -146,7 +157,7 @@ export function mountExperimentView(root, host) {
     /** @param {ParticipantViewModel} m */
     const recordingBar = (m) => {
         const lang = m.language;
-        const rec = h(doc, 'span', { className: 'xm-rec', attrs: { 'data-testid': 'experiment-recording', 'data-paused': String(m.paused), role: 'status' } }, [
+        const rec = h(doc, 'span', { className: 'xm-rec', attrs: { 'data-testid': 'experiment-recording', 'data-paused': String(m.paused), 'data-recording': String(m.recording), role: 'status' } }, [
             h(doc, 'span', { className: 'xm-rec-dot', attrs: { 'aria-hidden': 'true' } }),
             h(doc, 'span', { text: m.recording ? `${tx(lang, m.paused ? 'paused' : 'recording')} · ${m.participantId}` : tx(lang, 'notRecording') }),
         ]);
@@ -249,6 +260,14 @@ export function mountExperimentView(root, host) {
         const refresh = () => { submit.disabled = m.paused || answer.value().trim() === ''; };
         answer.onInput(refresh);
         refresh();
+        // Enter in a one-line answer submits it, as in any form; lists and open answers keep Enter for new lines.
+        const field = answer.node.querySelector('input.xm-input');
+        field?.addEventListener('keydown', (event) => {
+            if (/** @type {KeyboardEvent} */ (event).key === 'Enter' && !submit.disabled) {
+                event.preventDefault();
+                submit.click();
+            }
+        });
         const timerNode = task.remainingMs === null ? null : h(doc, 'span', { className: 'xm-timer', attrs: { 'data-testid': 'experiment-timer' } });
         if (timerNode && task.remainingMs !== null) {
             const deadline = Date.now() + task.remainingMs;
@@ -302,9 +321,12 @@ export function mountExperimentView(root, host) {
             return h(doc, 'fieldset', { className: 'xm-item' }, [h(doc, 'legend', { text: item.text }), scale]);
         }
         if (item.kind === 'slider') {
-            const range = /** @type {HTMLInputElement} */ (h(doc, 'input', { attrs: { type: 'range', min: String(item.min), max: String(item.max), step: String(item.step), value: '50', 'aria-label': item.label ?? item.text, 'data-testid': name } }));
+            const range = /** @type {HTMLInputElement} */ (h(doc, 'input', { attrs: { type: 'range', min: String(item.min), max: String(item.max), step: String(item.step), value: '50', 'data-untouched': '', 'aria-label': item.label ?? item.text, 'data-testid': name } }));
             const shown = h(doc, 'output', { text: '—' });
-            range.addEventListener('input', () => { responses[item.id] = Number(range.value); shown.textContent = range.value; });
+            const record = () => { responses[item.id] = Number(range.value); shown.textContent = range.value; range.removeAttribute('data-untouched'); };
+            range.addEventListener('input', record);
+            // A click on the thumb where it already is (the middle) is an answer too; untouched, the item stays unanswered.
+            range.addEventListener('pointerup', record);
             return h(doc, 'div', { className: 'xm-item' }, [
                 h(doc, 'div', {}, [h(doc, 'strong', { text: item.label ?? '' }), h(doc, 'span', { text: ` · ${item.text}` })]),
                 h(doc, 'div', { className: 'xm-scale' }, [h(doc, 'span', { className: 'xm-muted', text: item.anchors?.[0] ?? '' }), range, h(doc, 'span', { className: 'xm-muted', text: item.anchors?.[1] ?? '' })]),
@@ -321,11 +343,21 @@ export function mountExperimentView(root, host) {
         const q = /** @type {NonNullable<ParticipantViewModel['questionnaire']>} */ (m.questionnaire);
         /** @type {Record<string, unknown>} */
         const responses = {};
+        /** @type {Map<string, HTMLElement>} */
+        const itemNodes = new Map();
         const error = h(doc, 'p', { className: 'xm-error', attrs: { role: 'alert' } });
         const submit = button(tx(m.language, 'submitQuestionnaire'), () => {
-            const missing = q.items.some((item) => !item.optional && responses[item.id] === undefined);
-            if (missing) {
+            const missing = q.items.filter((item) => !item.optional && responses[item.id] === undefined);
+            for (const item of q.items) {
+                const node = itemNodes.get(item.id);
+                if (node) {
+                    node.toggleAttribute('data-missing', missing.includes(item));
+                    if (missing.includes(item)) { node.setAttribute('aria-invalid', 'true'); } else { node.removeAttribute('aria-invalid'); }
+                }
+            }
+            if (missing.length > 0) {
                 error.textContent = tx(m.language, 'answerAll');
+                /** @type {HTMLElement | undefined} */ (itemNodes.get(/** @type {typeof missing[number]} */ (missing[0]).id)?.querySelector('input, textarea'))?.focus();
                 return;
             }
             host.post({ type: 'action', action: { type: 'questionnaire', id: q.id, responses: { ...responses } } });
@@ -334,7 +366,7 @@ export function mountExperimentView(root, host) {
             m.block && m.phase === 'questionnaire' ? h(doc, 'p', { className: 'xm-muted', text: `${tx(m.language, 'blockOf', { n: m.block.n, total: m.block.total })} · ${m.block.title}` }) : null,
             h(doc, 'h1', { className: 'xm-title', text: q.title }),
             h(doc, 'p', { className: 'xm-muted', text: q.intro }),
-            ...q.items.map((item) => questionnaireItem(item, responses)),
+            ...q.items.map((item) => { const node = questionnaireItem(item, responses); itemNodes.set(item.id, node); return node; }),
             error,
             h(doc, 'div', { className: 'xm-actions' }, [submit]),
         ]);
@@ -377,6 +409,13 @@ export function mountExperimentView(root, host) {
             ...m.groups.map((g) => h(doc, 'option', { text: g.label, attrs: { value: String(g.index) } })),
         ]));
         const idError = h(doc, 'p', { className: 'xm-error', attrs: { role: 'alert', 'data-testid': 'experiment-participant-error' } });
+        // A shown problem follows the typing, so a fixed code does not keep a stale error under it.
+        idInput.addEventListener('input', () => {
+            if (idError.textContent) {
+                const problem = participantProblem(idInput.value, m.existingIds);
+                idError.textContent = problem ? tx(lang, problem) : '';
+            }
+        });
         const start = button(tx(lang, 'start'), () => {
             const problem = participantProblem(idInput.value, m.existingIds);
             if (problem) {
@@ -387,7 +426,7 @@ export function mountExperimentView(root, host) {
         }, { primary: true, testId: 'experiment-start' });
         start.disabled = m.protocol === null || m.protocolErrors.length > 0;
         const startCard = h(doc, 'div', { className: 'xm-card' }, [
-            h(doc, 'h2', { className: 'xm-sub', text: tx(lang, 'participant') }),
+            h(doc, 'h2', { className: 'xm-sub', text: tx(lang, 'newSession') }),
             h(doc, 'div', { className: 'xm-field' }, [h(doc, 'label', { text: tx(lang, 'participant'), attrs: { for: 'xm-participant' } }), idInput, h(doc, 'span', { className: 'xm-muted', text: tx(lang, 'participantHint') })]),
             h(doc, 'div', { className: 'xm-field' }, [h(doc, 'label', { text: tx(lang, 'group'), attrs: { for: 'xm-group' } }), groupSelect]),
             idError,
@@ -422,16 +461,84 @@ export function mountExperimentView(root, host) {
                 return;
             }
             renderedKey = model.key;
+            // #1050: pausing and resuming rebuild the screen; what was filled in at this place survives it.
+            const kept = model.place !== null && model.place === renderedPlace ? snapshotForm(root) : null;
+            renderedPlace = model.place;
             stopTimer();
             root.replaceChildren(...(model.mode === 'setup' ? [setupScreen(model)] : [recordingBar(model), sessionScreen(model)]));
-            const first = /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="experiment-answer"], [data-testid="experiment-continue"], [data-testid="experiment-consent-0"]'));
-            first?.focus();
+            if (kept) {
+                restoreForm(root, kept);
+            }
+            const again = kept?.focused ? /** @type {HTMLElement | null} */ (root.querySelector(`[data-testid="${kept.focused}"]`)) : null;
+            // Keyboard and screen-reader users land on the new screen's first control, else on its heading.
+            const first = again ?? /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="experiment-answer"], [data-testid="experiment-answer-0"], [data-testid="experiment-continue"], [data-testid="experiment-consent-0"], .xm-item input, [data-testid="experiment-close"]'));
+            if (first) {
+                first.focus();
+            } else if (model.mode !== 'setup') {
+                const heading = /** @type {HTMLElement | null} */ (root.querySelector('.xm-title, .xm-prompt'));
+                heading?.setAttribute('tabindex', '-1');
+                heading?.focus();
+            }
         },
         dispose() {
             stopTimer();
             root.replaceChildren();
         },
     };
+}
+
+/**
+ * @typedef {{ fields: Map<string, { value: string; checked: boolean; touched: boolean }>; focused: string | null }} FormSnapshot
+ */
+
+/** @param {Element} node */
+const fieldKey = (node) => {
+    const input = /** @type {HTMLInputElement} */ (node);
+    const choice = input.type === 'radio' || input.type === 'checkbox';
+    return `${input.getAttribute('data-testid') ?? ''}|${input.id}|${input.name}|${choice ? input.value : ''}`;
+};
+
+/**
+ * What is filled in on the screen, by field.
+ * @param {HTMLElement} root
+ * @returns {FormSnapshot}
+ */
+function snapshotForm(root) {
+    /** @type {FormSnapshot['fields']} */
+    const fields = new Map();
+    for (const node of root.querySelectorAll('input, textarea, select')) {
+        const input = /** @type {HTMLInputElement} */ (node);
+        fields.set(fieldKey(input), { value: input.value, checked: input.checked, touched: !input.hasAttribute('data-untouched') });
+    }
+    const active = root.ownerDocument.activeElement;
+    return { fields, focused: active && root.contains(active) ? active.getAttribute('data-testid') : null };
+}
+
+/**
+ * Puts the snapshot back, firing the events the screen listens to so its own state follows.
+ * @param {HTMLElement} root
+ * @param {FormSnapshot} snapshot
+ */
+function restoreForm(root, snapshot) {
+    const EventCtor = root.ownerDocument.defaultView?.Event ?? Event;
+    for (const node of root.querySelectorAll('input, textarea, select')) {
+        const input = /** @type {HTMLInputElement} */ (node);
+        const saved = snapshot.fields.get(fieldKey(input));
+        if (!saved) {
+            continue;
+        }
+        const choice = input.type === 'radio' || input.type === 'checkbox';
+        if (choice ? !saved.checked : (input.type === 'range' ? !saved.touched : saved.value === input.value)) {
+            continue;
+        }
+        if (choice) {
+            input.checked = true;
+        } else {
+            input.value = saved.value;
+        }
+        input.dispatchEvent(new EventCtor('input', { bubbles: true }));
+        input.dispatchEvent(new EventCtor('change', { bubbles: true }));
+    }
 }
 
 const ID_PROBLEM_TEXT = /** @type {const} */ ({ empty: 'idEmpty', format: 'idFormat', needsDigit: 'idNeedsDigit', taken: 'idTaken' });

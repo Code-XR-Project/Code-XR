@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-codexr-events"
+description = "Enables the codexr_events command without any pre-configured scope."
+commands.allow = ["codexr_events"]
+
+[[permission]]
+identifier = "deny-codexr-events"
+description = "Denies the codexr_events command without any pre-configured scope."
+commands.deny = ["codexr_events"]

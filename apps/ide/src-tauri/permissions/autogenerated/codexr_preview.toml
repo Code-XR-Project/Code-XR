@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-codexr-preview"
+description = "Enables the codexr_preview command without any pre-configured scope."
+commands.allow = ["codexr_preview"]
+
+[[permission]]
+identifier = "deny-codexr-preview"
+description = "Denies the codexr_preview command without any pre-configured scope."
+commands.deny = ["codexr_preview"]

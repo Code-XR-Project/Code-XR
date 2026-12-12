@@ -8,7 +8,8 @@ export type AnalysisTableMode =
     | 'dependency-graph'
     | 'agent-flow'
     | 'drill-down'
-    | 'forecast';
+    | 'forecast'
+    | 'futures';
 
 export type GitReferenceType = 'branch' | 'tag' | 'commit';
 export type GitRevisionType = 'working-copy' | 'branch' | 'tag' | 'commit' | 'merge';

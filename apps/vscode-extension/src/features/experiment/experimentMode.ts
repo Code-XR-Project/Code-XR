@@ -9,6 +9,7 @@ import { EXPERIMENT_CSS } from '../../../../../packages/experiment-mode/src/view
 import { ExtensionCommandRegistration } from '../../platform/commands/commandRegistry';
 import { getLogger } from '../../platform/logging/sink';
 import { recordExperimentEvent, setExperimentGate } from '../../core/experiment/sceneGate';
+import { watchExternalAgentPrompts } from '../../core/experiment/externalAgentPrompts';
 
 /**
  * #1028: "Code-XR: Open Experiment Mode". The study screens are the shared
@@ -171,6 +172,20 @@ function panelMessageHandler(webview: vscode.Webview, controller: ExperimentCont
     };
 }
 
+/** Prompts to external agents (Claude Code, Codex), counted from their local transcripts while recording. */
+function agentPromptFollower(): (recording: boolean) => void {
+    let stop: (() => void) | null = null;
+    return (recording) => {
+        if (recording && !stop) {
+            const roots = (vscode.workspace.workspaceFolders ?? []).filter((folder) => folder.uri.scheme === 'file').map((folder) => folder.uri.fsPath);
+            stop = watchExternalAgentPrompts({ roots, since: Date.now(), record: (kind, data) => recordExperimentEvent(kind, data) });
+        } else if (!recording && stop) {
+            stop();
+            stop = null;
+        }
+    };
+}
+
 interface ExperimentMode {
     readonly controller: ExperimentController;
     readonly ready: Promise<void>;
@@ -189,6 +204,9 @@ function startExperimentMode(context: vscode.ExtensionContext): ExperimentMode {
     indicator.command = OPEN_EXPERIMENT_COMMAND;
     context.subscriptions.push(indicator);
 
+    const followAgents = agentPromptFollower();
+    context.subscriptions.push({ dispose: () => followAgents(false) });
+
     const controller = createExperimentController({
         host: 'vscode',
         hostVersion: String((context.extension.packageJSON as { version?: unknown }).version ?? ''),
@@ -203,7 +221,10 @@ function startExperimentMode(context: vscode.ExtensionContext): ExperimentMode {
         },
         pickers: experimentPickers(dir),
         onModel: (model: ExperimentViewModel) => void panel?.webview.postMessage({ kind: 'model', model }),
-        onStatus: (status) => showIndicator(indicator, recordingIndicator(status, lang)),
+        onStatus: (status) => {
+            showIndicator(indicator, recordingIndicator(status, lang));
+            followAgents(status.recording);
+        },
         onNotice: (_kind, where) => void vscode.window.showInformationMessage(say(lang, 'exported', { where })),
         onError: (error) => logger.error('Experiment mode:', error),
     });

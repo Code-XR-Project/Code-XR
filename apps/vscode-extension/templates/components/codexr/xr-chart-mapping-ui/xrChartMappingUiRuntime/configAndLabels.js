@@ -53,7 +53,8 @@
     'project-evolution.playback': 'project-evolution',
     'project-evolution.mapping': 'mapping',
     'agent-flow': 'agent-flow',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
 
   var CONTROLLER_VIEW_BY_PANEL = {
@@ -63,7 +64,8 @@
     'historical-selection': 'historical.selection',
     'project-evolution': 'project-evolution',
     'agent-flow': 'agent-flow',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
 
   var refs = {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-codexr-scene"
+description = "Enables the codexr_scene command without any pre-configured scope."
+commands.allow = ["codexr_scene"]
+
+[[permission]]
+identifier = "deny-codexr-scene"
+description = "Denies the codexr_scene command without any pre-configured scope."
+commands.deny = ["codexr_scene"]

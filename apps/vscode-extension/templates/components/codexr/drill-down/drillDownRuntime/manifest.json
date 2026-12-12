@@ -6,6 +6,7 @@
     "chartView.js",
     "inspectorCard.js",
     "sceneNotes.js",
+    "buildingTalk.js",
     "breadcrumbBar.js",
     "modeLifecycle.js"
   ]

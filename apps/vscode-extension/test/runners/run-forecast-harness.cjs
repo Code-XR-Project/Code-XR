@@ -473,6 +473,12 @@ async function runClimateScenario(browser, port) {
         console.log(`[forecast-harness] climate flashes in 6 s: ${after - before}`);
     }
 
+    // The layer's own script cost per frame (decks, rain, fog, lightning; flashes included).
+    const cost = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.profileClimate(1200));
+    console.log(`[forecast-harness] climate script per frame: ${cost.msPerFrame.toFixed(3)} ms over ${cost.frames} frames, ${cost.flashes} flashes`);
+    assert.ok(cost.flashes >= 5, 'the profile covers flashes');
+    assert.ok(cost.msPerFrame < 1, `the climate layer costs under 1 ms of script a frame (${cost.msPerFrame.toFixed(3)} ms)`);
+
     // A close look and the hover card of a district of each kind.
     const picks = await page.evaluate(() => {
         const view = window.CodeXRForecastRuntime.__testing.getView();
@@ -496,6 +502,7 @@ async function runClimateScenario(browser, port) {
         assert.ok(card[0][1].endsWith({ storm: 'Storm', 'storm-fog': 'Storm in fog', fog: 'Fog', sun: 'Sun' }[pick.condition]), card[0][1]);
         assert.equal(card[1][0], 'Why');
         assert.ok(card.some(([label]) => label === 'Failure risk') && card.some(([label]) => label === 'Knowledge') && card.some(([label]) => label === 'Tests'));
+        assert.equal((await snapshot(page)).climate.labelsShown, 0, 'the district plates step back while a file card is up');
         await shot(page, `${n}-climate-${kind}`);
         n += 1;
         await page.evaluate(() => window.CodeXRForecastRuntime.hoverFile(null));

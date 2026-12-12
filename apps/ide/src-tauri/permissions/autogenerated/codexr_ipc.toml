@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-codexr-ipc"
+description = "Enables the codexr_ipc command without any pre-configured scope."
+commands.allow = ["codexr_ipc"]
+
+[[permission]]
+identifier = "deny-codexr-ipc"
+description = "Denies the codexr_ipc command without any pre-configured scope."
+commands.deny = ["codexr_ipc"]
