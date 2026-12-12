@@ -72,6 +72,8 @@ describe('chat model', () => {
     it('picks the composer action', () => {
         assert.equal(composerAction({ status: 'idle' }, 'hi'), 'send');
         assert.equal(composerAction({ status: 'running' }, 'hi'), 'queue');
+        assert.equal(composerAction({ status: 'idle', worktree: { removed: true } }, 'hi'), 'none', '#1063: a discarded worktree chat sends nothing');
+        assert.equal(composerAction({ status: 'running', worktree: { removed: true } }, ''), 'stop');
         assert.equal(composerAction({ status: 'awaiting' }, ' '), 'stop');
         assert.equal(composerAction({ status: 'idle' }, ''), 'none');
     });

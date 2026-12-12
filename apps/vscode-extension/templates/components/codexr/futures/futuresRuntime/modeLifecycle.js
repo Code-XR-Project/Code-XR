@@ -32,7 +32,25 @@
     };
   }
 
-  function normalizeCity(raw, count) {
+  // Schema 2: a future's untouched ('unchanged') or not yet measured
+  // ('pending') file is a shorthand string standing for the base building.
+  var SHORTHAND_STATES = ['unchanged', 'pending'];
+  var SHORTHAND_FALLBACK = { unchanged: '#3e4a5c', pending: '#2c3646' };
+
+  function expandShorthand(state, base, colors) {
+    if (!base) { return null; }
+    var color = /^#[0-9a-fA-F]{6}$/.test(colors?.[state]) ? colors[state] : SHORTHAND_FALLBACK[state];
+    return { state: state, tone: state, color: color, height: base.height, ghost: false, before: base.before, after: base.before, additions: 0, deletions: 0, oldPath: null };
+  }
+
+  function normalizeCityBuilding(raw, index, baseBuildings, colors) {
+    if (typeof raw === 'string') {
+      return SHORTHAND_STATES.indexOf(raw) >= 0 ? expandShorthand(raw, baseBuildings ? baseBuildings[index] : null, colors) : null;
+    }
+    return normalizeBuilding(raw);
+  }
+
+  function normalizeCity(raw, count, baseBuildings, colors) {
     var plaque = raw.plaque && typeof raw.plaque === 'object' ? raw.plaque : {};
     var buildings = Array.isArray(raw.buildings) ? raw.buildings.slice(0, count) : [];
     while (buildings.length < count) { buildings.push(null); }
@@ -53,16 +71,20 @@
         lines: Array.isArray(plaque.lines) ? plaque.lines.map(String) : [],
         tests: ['pass', 'fail'].indexOf(plaque.tests) >= 0 ? plaque.tests : 'none'
       },
-      buildings: buildings.map(normalizeBuilding)
+      buildings: buildings.map(function (building, index) { return normalizeCityBuilding(building, index, baseBuildings, colors); })
     };
   }
 
   /** A FuturesSceneDataset made safe to draw, or null when it is not one. */
   function normalizeDataset(raw) {
-    if (!raw || typeof raw !== 'object' || raw.schemaVersion !== 1 || !Array.isArray(raw.paths) || !Array.isArray(raw.lots) || !Array.isArray(raw.cities)) { return null; }
+    if (!raw || typeof raw !== 'object' || raw.schemaVersion !== 2 || !Array.isArray(raw.paths) || !Array.isArray(raw.lots) || !Array.isArray(raw.cities)) { return null; }
     var count = raw.paths.length;
-    var cities = raw.cities.filter(function (city) { return city && typeof city === 'object'; }).slice(0, MAX_FUTURES + 1)
-      .map(function (city) { return normalizeCity(city, count); });
+    var colors = raw.shorthandColors && typeof raw.shorthandColors === 'object' ? raw.shorthandColors : null;
+    var listed = raw.cities.filter(function (city) { return city && typeof city === 'object'; }).slice(0, MAX_FUTURES + 1);
+    // The base city first: the shorthand of every future resolves against it.
+    var baseRaw = listed.find(function (city) { return city.kind === 'base'; });
+    var base = baseRaw ? normalizeCity(baseRaw, count, null, colors) : null;
+    var cities = listed.map(function (city) { return city === baseRaw ? base : normalizeCity(city, count, base ? base.buildings : null, colors); });
     if (!cities.length || raw.lots.length !== count) { return null; }
     return {
       status: raw.status === 'ready' ? 'ready' : 'none',

@@ -852,6 +852,7 @@ export const en = {
     'chat.starter.tests': 'Add tests for the file I have open',
     'chat.starter.review': 'Review my uncommitted changes',
     'chat.placeholder': 'Ask the agent to build, fix or explain something. @ to attach, / for commands.',
+    'chat.readOnlyPlaceholder': 'This chat is read-only: its worktree was discarded or adopted. Start a new chat to continue.',
     'chat.message': 'Message',
     'chat.commands': 'Commands',
     'chat.mention.hotspots': '@hotspots: the project\'s complexity hotspots',
