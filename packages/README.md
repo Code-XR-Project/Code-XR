@@ -7,6 +7,7 @@
 | [`connectors`](connectors/) | Connection state (#708, #782): the status mapping and summary of the IDE's Connectors page, and the CLI-agent detection (PATH lookup, sign-in evidence) without network calls. Plain JavaScript + declarations, no host imports; each host supplies its own words. | Code-XR IDE (`@codexr/connectors/*`, workspace link); VS Code extension (AI AGENTS > Connectors, relative import) |
 | [`mcp-config`](mcp-config/) | MCP servers (#709): the curated catalogue of well-known servers, the parser for pasted `mcpServers` / `mcp.json` JSON, and the VS Code `mcp.json` snippet. Plain JavaScript + declarations, no host imports. | Code-XR IDE (`@codexr/mcp-config/*` alias); VS Code extension ("Add MCP Server from Catalog") |
 | [`user-preferences`](user-preferences/) | User preferences both hosts offer (#714): the XR scene's voice defaults, their validation and the payload the core writes into each scene. Plain JavaScript + declarations, no host imports. | VS Code extension (`codeXR.voice.*`); Code-XR IDE (`@codexr/user-preferences/*` alias) |
+| [`experiment-mode`](experiment-mode/) | Experiment mode (#1024): the user-study tool that measures tasks with and without XR. Protocol format, counterbalancing, SUS and NASA-TLX, the consent-gated session, scoring, CSV/JSON export and the participant screens. Plain JavaScript + declarations, no host imports, no network code. | Code-XR IDE (`@codexr/experiment-mode/*` alias); VS Code extension ("Code-XR: Open Experiment Mode", relative import) |
 
 The two larger extractions below are still planned.
 
