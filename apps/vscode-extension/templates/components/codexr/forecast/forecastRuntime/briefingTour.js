@@ -1006,7 +1006,11 @@
     // A narrow scene (the IDE's pane beside the editor) has no room between the
     // corners: the HUD takes the width and sits above the corner buttons.
     '@media (max-width:960px){.cxt-hud{bottom:84px;min-width:0;max-width:calc(100vw - 32px)}}',
-    '@media (max-width:600px){.cxt-hud{width:calc(100vw - 32px)}.cxt-row{flex-wrap:wrap;row-gap:8px}.cxt-title{flex-basis:calc(100% - 220px)}}',
+    // Too narrow for one line (the IDE's pane is 275-560 px): the buttons wrap
+    // and the stop's title takes a line of its own, last, instead of being
+    // squeezed beside the tag down to "#." (night audit r2). `.cxt-row .cxt-title`
+    // outranks the base `.cxt-title{flex:1}` declared after this query.
+    '@media (max-width:720px){.cxt-hud{width:calc(100vw - 32px)}.cxt-row{flex-wrap:wrap;row-gap:8px}.cxt-row .cxt-title{order:1;flex-basis:100%}}',
     'body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:108px}',
     '.cxt-row{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px}',
     '.cxt-tag{font:600 11px/1 ui-monospace,monospace;letter-spacing:.14em;color:#94a3b8;white-space:nowrap}',
