@@ -9,10 +9,12 @@ import { getVisualizationSettingsCommandRegistrations } from '../../features/vis
 import { getLearnMoreCommandRegistrations } from '../../features/learn-more/commands/learnMoreCommandRegistrations';
 import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/commands/agentFlowCommands';
 import { getClaudeSessionCommandRegistrations } from '../../features/ai-agents/commands/claudeSessionCommands';
+import { getAgentChatsCommandRegistrations } from '../../features/ai-agents/commands/agentChatsCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
+import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
 import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
@@ -61,6 +63,7 @@ export function registerAllCommands(
         ...getLearnMoreCommandRegistrations(context),
         ...getAgentFlowCommandRegistrations(),
         ...getClaudeSessionCommandRegistrations(),
+        ...getAgentChatsCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
@@ -73,6 +76,8 @@ export function registerAllCommands(
         ...getMcpCatalogCommandRegistrations(),
         // #946: the per-file metric delta of the branch against a base.
         ...getCompareBranchCommandRegistrations(context),
+        // #951: dictate a prompt with the local speech model.
+        ...getDictatePromptCommandRegistrations(context),
         // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
         ...getSceneNotesCommandRegistrations(context),
     ];

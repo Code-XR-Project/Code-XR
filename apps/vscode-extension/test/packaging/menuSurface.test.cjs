@@ -50,6 +50,10 @@ const MENU_SURFACE = {
         'codeXR.analysis.activeAnalyses.exportFolder',
         'codeXR.analysis.activeAnalyses.close',
         'codeXR.activeServers.removeParticipant',
+        // #953: a chat row of AI AGENTS > Agent chats.
+        'codeXR.agentChats.continueInTool',
+        'codeXR.agentChats.openInIde',
+        'codeXR.agentChats.showInAgentFlow',
         // #431: a Claude Code session row of AI AGENTS.
         'codeXR.claudeSessions.continueOnClaudeAi',
         'codeXR.claudeSessions.continueInTerminal',
