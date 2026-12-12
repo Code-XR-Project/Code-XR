@@ -38,9 +38,9 @@ mod notifications;
 #[cfg(test)]
 mod parity;
 mod permissions;
+mod preview;
 mod profiles;
 mod recent;
-mod preview;
 mod scene;
 mod search;
 mod sidecar;
