@@ -2,7 +2,7 @@ import { autosizeTextarea } from '../fieldSizing.ts';
 import type { ChatAttachment } from '../../shared/agents.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import {
-    applySessionEvent, configValueLabel, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
+    applySessionEvent, configValueLabel, startsTurn, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
     type PlanEntryView, type PromptAttachment, type PromptCommandView, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
 } from '../../shared/agentSession.ts';
 import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
@@ -35,6 +35,9 @@ import { contextWarning } from './contextModel.ts';
 import { createContextInspector } from './contextInspector.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
 import { composerKeyAction, toolCardOpen } from '../../shared/workbenchPreferences.ts';
+import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sendNowStrategy, takeQueued, type QueuedMessage } from '@codexr/core/agent-prompts/messageQueue';
+import { createQueueCards } from './queueCards.ts';
+import { createSidePanel } from './sidePanel.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -92,6 +95,8 @@ export interface ChatView {
     attach(item: ChatAttachment): void;
     /** Loads the chat again; a failure shows in the chat (with Retry) instead of rejecting. */
     reload(): Promise<void>;
+    /** #592: opens the side question box (the agent must be able to answer one). */
+    askSide(): void;
     dispose(): void;
 }
 
@@ -113,7 +118,13 @@ const ICONS = {
     more: 'M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z',
     spark: 'M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12h5',
     starter: 'M5 12h14M13 6l6 6-6 6',
+    side: 'M4 5h11v8H8l-4 3zM15 9h5v8l-3-2h-6v-2',
 } as const;
+
+/** #943: the key that sends now, as this platform names it. */
+function sendNowKey(): string {
+    return /Mac|iPhone|iPad/.test(navigator.platform) ? t('chat.sendNowKeyMac') : t('chat.sendNowKey');
+}
 
 /** #713: the Send button's tooltip names the key the chat.sendKey setting picked. */
 function sendTitle(): string {
@@ -144,7 +155,9 @@ function setHeaderLabel(button: HTMLButtonElement, label: string, title: string)
 export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView {
     let state: AgentSessionState | null = null;
     let disposed = false;
-    const queue: { text: string; attachments: PromptAttachment[] }[] = [];
+    /** #943: messages written while the agent works (rules: core/agent-prompts/messageQueue). */
+    let queue: QueuedMessage<PromptAttachment[]>[] = [];
+    let queueSeq = 0;
     const rendered = new Map<string, { item: TranscriptItem; node: HTMLElement }>();
     let frame = 0;
     /** #510: why the last load failed, while nothing is loaded. */
@@ -356,15 +369,39 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     // The attachment bar shows and hides its own popup: the combobox follows it.
     const mentionObserver = new MutationObserver(() => syncCombobox());
     mentionObserver.observe(bar.popup, { attributes: true, attributeFilter: ['hidden'] });
-    const queueNote = el('p', { className: 'af-queue muted', attrs: { hidden: '', 'data-testid': 'af-queue' } });
+    // #943: the composer's key hint while the agent works (and the double-Esc prompt).
+    const composerHint = el('p', { className: 'af-composer-hint muted', attrs: { hidden: '', 'data-testid': 'af-composer-hint' } });
+    const queueCards = createQueueCards<PromptAttachment[]>({
+        sendNow: (message) => void sendNow(message),
+        edit: (id, text) => {
+            queue = editQueued(queue, id, text);
+            updateSendButton();
+        },
+        remove: (id) => {
+            queue = removeQueued(queue, id);
+            updateSendButton();
+        },
+        focusComposer: () => input.focus(),
+    });
+    // #592: the read-only side question box.
+    const sidePanel = createSidePanel({
+        ask: (question) => deps.api.askSide(sessionId, question),
+        stop: (sideId) => deps.api.closeSide(sessionId, sideId),
+        insert: (text) => insertText(text),
+        copy: (text) => deps.copy(text),
+        onStatus: (message) => deps.onStatus(message),
+        onClose: () => input.focus(),
+    });
+    const sideButton = el('button', { className: 'icon-button', attrs: { type: 'button', hidden: '', title: t('side.openTitle'), 'aria-label': t('side.open'), 'data-testid': 'af-side-open' } }, [icon(ICONS.side)]);
+    sideButton.addEventListener('click', () => openSide());
     const modeSelect = el('select', { className: 'af-select', attrs: { 'aria-label': t('chat.agentMode'), hidden: '', 'data-testid': 'af-mode' } });
     const optionsSlot = el('span', { className: 'af-options' });
     const sendButton = el('button', { className: 'af-send', attrs: { type: 'button', 'aria-label': t('chat.send'), title: sendTitle(), 'data-testid': 'af-send' } }, [icon(ICONS.send)]);
     const composer = el('div', { className: 'af-composer' }, [
         bar.chips,
         el('div', { className: 'af-input-wrap' }, [input, bar.popup, slashPopup]),
-        queueNote,
-        el('div', { className: 'af-composer-row' }, [bar.attachButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
+        composerHint,
+        el('div', { className: 'af-composer-row' }, [bar.attachButton, sideButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
     ]);
 
     // #586: suggested next prompts over the composer; a chip fills the composer, never sends.
@@ -372,7 +409,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         insertText(text);
         files.forEach((path) => bar.restore({ kind: 'file', path }));
     });
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, subagentStrip.element, plan, suggestions.element, composer, announcer]);
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, subagentStrip.element, plan, suggestions.element, sidePanel.element, queueCards.element, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {
@@ -551,6 +588,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                     : null;
                 return el('div', { className: item.remote ? 'af-message is-user is-remote' : 'af-message is-user', attrs: { 'data-testid': 'af-user' } }, [
                     ...(item.remote ? [el('span', { className: 'af-remote-origin muted', text: t('chat.fromClaude') })] : []),
+                    ...(item.steered ? [el('span', { className: 'af-steered-origin muted', text: t('chat.steered'), attrs: { title: t('chat.steeredTitle'), 'data-testid': 'af-user-steered' } })] : []),
                     el('p', { className: 'af-user-text', text: item.text }),
                     ...(images ? [images] : []),
                     ...(chips ? [chips] : []),
@@ -669,7 +707,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         const footer = el('div', { className: 'af-turn-end', attrs: { 'data-reason': item.stopReason } });
         let start = 0;
         for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-            if (current.items[cursor]?.kind === 'user') {
+            if (startsTurn(current.items[cursor])) {
                 start = cursor;
                 break;
             }
@@ -684,7 +722,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 }),
             ]));
         }
-        const reasonKey = STOP_TEXT[item.stopReason];
+        const reasonKey = item.interrupted ? 'chat.stopReason.interrupted' : STOP_TEXT[item.stopReason];
         const reason = reasonKey ? t(reasonKey) : '';
         if (reason) {
             footer.append(el('p', { className: `af-stop muted${item.stopReason === 'error' ? ' is-error' : ''}`, text: reason }));
@@ -917,11 +955,71 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         sendButton.disabled = action === 'none';
         sendButton.dataset['action'] = action;
         const armed = escapeArmedAt !== null;
-        queueNote.hidden = !armed && queue.length === 0;
-        queueNote.classList.toggle('is-armed', armed);
-        queueNote.textContent = armed
+        const busy = isBusy();
+        composerHint.hidden = !armed && !busy;
+        composerHint.classList.toggle('is-armed', armed);
+        const queueKey = currentChatPreferences().sendKey === 'ctrlEnter' ? t('chat.queueKeyCtrl') : t('chat.queueKey');
+        composerHint.textContent = armed
             ? t('chat.escAgain')
-            : queue.length === 1 ? t('chat.queuedOne') : t('chat.queuedMany', { count: queue.length });
+            : t(state?.steering ? 'chat.hintSteer' : 'chat.hintInterrupt', { queueKey, nowKey: sendNowKey() });
+        queueCards.update(queue, state?.steering === true);
+        sideButton.hidden = state?.sideQuestions !== true;
+    }
+
+    /** #943: a turn runs, or a message is on its way to start one. */
+    function isBusy(): boolean {
+        return sending || state?.status === 'running' || state?.status === 'awaiting';
+    }
+
+    /**
+     * #943: "Send now". Into the running turn when the agent steers; else the
+     * turn is stopped (ACP `session/cancel`, its end marked interrupted) and
+     * the message goes first once it has stopped. Nothing running: a send.
+     */
+    async function sendNow(message: QueuedMessage<PromptAttachment[]>): Promise<void> {
+        if (!state || disposed) {
+            return;
+        }
+        const strategy = sendNowStrategy({ running: isBusy(), canSteer: state.steering === true });
+        if (strategy === 'steer') {
+            queue = takeQueued(queue, message.id)?.rest ?? queue;
+            updateSendButton();
+            let outcome: 'injected' | 'idle' | 'unsupported';
+            try {
+                outcome = await deps.api.steer(sessionId, message.text, message.payload);
+            } catch (error) {
+                // Not taken: it waits again, first.
+                queue = [{ ...message, now: false }, ...queue];
+                updateSendButton();
+                deps.onStatus(errorText(error));
+                return;
+            }
+            if (outcome === 'injected') {
+                announce(t('queue.steered'));
+                return;
+            }
+            if (outcome === 'idle') {
+                queue = [{ ...message, now: false }, ...queue];
+                drainQueue();
+                return;
+            }
+        }
+        queue = promoteForInterrupt(queue, message);
+        if (strategy === 'send' && !sending) {
+            drainQueue();
+            return;
+        }
+        updateSendButton();
+        announce(t('queue.interrupting'));
+        deps.api.cancel(sessionId, { sendNow: true }).catch((error: unknown) => deps.onStatus(errorText(error)));
+    }
+
+    function openSide(): void {
+        if (state?.sideQuestions !== true) {
+            deps.onStatus(t('side.unavailable'));
+            return;
+        }
+        sidePanel.open();
     }
 
     function disarmEscape(): void {
@@ -1069,11 +1167,32 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         // #574: a message sent while the previous one is still on its way (the chat's
         // status has not turned to running yet) waits in the queue too.
         if (action === 'queue' || sending) {
-            queue.push({ text, attachments });
+            queue = enqueue(queue, newQueued(text, attachments));
             updateSendButton();
             return;
         }
         send(text, attachments);
+    }
+
+    function newQueued(text: string, attachments: PromptAttachment[]): QueuedMessage<PromptAttachment[]> {
+        queueSeq += 1;
+        return { id: `q${queueSeq}`, text, payload: attachments };
+    }
+
+    /** #943: Alt/Option+Enter: the composer's message goes now (interrupting or steering) instead of queueing. */
+    function submitNow(): void {
+        if (!state || !input.value.trim() || !isBusy()) {
+            submit();
+            return;
+        }
+        const text = input.value;
+        const attachments = toPromptAttachments(text, bar.items());
+        input.value = '';
+        fitInput();
+        bar.clear();
+        hideSlash();
+        stickToBottom = true;
+        void sendNow(newQueued(text, attachments));
     }
 
     /**
@@ -1098,9 +1217,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         if (!state || sending || state.status === 'running' || state.status === 'awaiting') {
             return;
         }
-        const next = queue.shift();
+        const next = nextToSend(queue);
         if (next) {
-            send(next.text, next.attachments);
+            queue = next.rest;
+            send(next.message.text, next.message.payload);
         }
         updateSendButton();
     }
@@ -1197,6 +1317,11 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             submit();
             return;
         }
+        if (keyAction === 'sendNow') {
+            event.preventDefault();
+            submitNow();
+            return;
+        }
         if (keyAction === 'newline') {
             // The textarea's own Enter: a new line.
             return;
@@ -1257,6 +1382,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return state;
         },
         handle(message: AgentSessionMessage): void {
+            if (message.kind === 'side' && message.sessionId === sessionId) {
+                sidePanel.handle(message.sideId, message.event);
+                return;
+            }
             if (message.kind !== 'event' || message.sessionId !== sessionId || !state) {
                 return;
             }
@@ -1284,8 +1413,10 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         insert: insertText,
         attach: (item) => bar.restore(item),
         reload,
+        askSide: openSide,
         dispose(): void {
             disposed = true;
+            sidePanel.dispose();
             stopPreferences();
             stopSceneSync?.();
             sceneButtons.clear();

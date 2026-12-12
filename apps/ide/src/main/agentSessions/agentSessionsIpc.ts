@@ -34,7 +34,10 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.get, (event, id) => service.get(portOf(event.sender), id));
     handle(C.create, (event, ref, options) => service.create(portOf(event.sender), ref, options));
     handle(C.prompt, (event, id, text, attachments) => service.prompt(portOf(event.sender), id, text, attachments));
-    handle(C.cancel, (event, id) => service.cancel(portOf(event.sender), id));
+    handle(C.cancel, (event, id, options) => service.cancel(portOf(event.sender), id, options));
+    handle(C.steer, (event, id, text, attachments) => service.steer(portOf(event.sender), id, text, attachments));
+    handle(C.askSide, (event, id, question) => service.askSide(portOf(event.sender), id, question));
+    handle(C.closeSide, (event, id, sideId) => service.closeSide(portOf(event.sender), id, sideId));
     handle(C.cancelSubagent, (event, id, subagentId) => service.cancelSubagent(portOf(event.sender), id, subagentId));
     handle(C.respondPermission, (event, id, requestId, optionId) => service.respondPermission(portOf(event.sender), id, requestId, optionId));
     handle(C.setMode, (event, id, modeId) => service.setMode(portOf(event.sender), id, modeId));

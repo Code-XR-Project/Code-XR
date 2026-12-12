@@ -44,6 +44,7 @@ import {
     type PromptCommandView,
     type SessionEvent,
     type SessionSummary,
+    type SideQuestionEvent,
     type ToolKind,
     type TurnMetricDeltaView,
     type TranscriptItem,
@@ -99,6 +100,7 @@ import {
     type RemoteControlReply,
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
+import { readOnlyModeId, refusalOption, sideQuestionPrompt, validSideQuestion } from '@codexr/core/agent-prompts/sideQuestion';
 import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
 import { readInstructionFiles } from '@codexr/core/agent-context/instructionFilesFs';
 import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
@@ -359,6 +361,27 @@ interface Live {
     readonly subagentSessions: Set<string>;
     /** #944: the MCP servers passed when the agent's session last started (null until then). */
     mcpServers: readonly ContextMcpServerView[] | null;
+    /** #943: the running turn is being stopped by "Send now": its end is marked interrupted. */
+    sendNowCancel: boolean;
+    /** #592: side questions in flight, by the forked session's id (their updates never reach this transcript). */
+    readonly sides: Map<string, SideQuestion>;
+}
+
+/** #592: one side question, asked in a fork of the chat's session on the chat's own agent. */
+interface SideQuestion {
+    readonly id: string;
+    readonly forkSessionId: string;
+    readonly agent: AgentRuntime;
+    /** The window that asked: it alone hears the answer. */
+    readonly windowId: number;
+    cancelled: boolean;
+}
+
+/** #943: the agent takes a message into its running turn (`_session/steering`, advertised in `initialize`'s `_meta`). */
+export function supportsSteering(init: InitializeResponse): boolean {
+    const meta = (init as { readonly _meta?: unknown })._meta;
+    const steering = meta && typeof meta === 'object' ? (meta as Record<string, unknown>)['steering'] : undefined;
+    return !!steering && typeof steering === 'object' && (steering as Record<string, unknown>)['supported'] === true;
 }
 
 /** #944: an MCP server as the context inspector names it (never its command, arguments or headers). */
@@ -1416,6 +1439,7 @@ export class AgentSessionService {
         }
         live.turnActive = true;
         live.cancelRequested = false;
+        live.sendNowCancel = false;
         let message: PreparedMessage;
         try {
             message = await this.prepareMessage(live, text, attachments);
@@ -1440,14 +1464,14 @@ export class AgentSessionService {
             const response = await agent.connection.prompt(agent.sessionId, buildPromptBlocks(message.text, resolved, embedded, { contexts: message.contexts, images: message.images }));
             this.flushTerminalOutput(live);
             const turnId = randomUUID();
-            this.emit(live, { type: 'turn-end', id: turnId, stopReason: live.cancelRequested ? 'cancelled' : stopReasonOf(response.stopReason), at: this.now() });
+            this.emit(live, { type: 'turn-end', id: turnId, stopReason: live.cancelRequested ? 'cancelled' : stopReasonOf(response.stopReason), at: this.now(), ...(live.cancelRequested && live.sendNowCancel ? { interrupted: true } : {}) });
             await this.reportPendingChanges(live, turnId);
         } catch (error) {
             this.flushTerminalOutput(live);
             this.cancelPermissions(live);
             const turnId = randomUUID();
             if (live.cancelRequested) {
-                this.emit(live, { type: 'turn-end', id: turnId, stopReason: 'cancelled', at: this.now() });
+                this.emit(live, { type: 'turn-end', id: turnId, stopReason: 'cancelled', at: this.now(), ...(live.sendNowCancel ? { interrupted: true } : {}) });
             } else {
                 this.reportFailure(live, error);
                 this.emit(live, { type: 'turn-end', id: turnId, stopReason: 'error', at: this.now() });
@@ -1456,6 +1480,7 @@ export class AgentSessionService {
         } finally {
             live.turnActive = false;
             live.cancelRequested = false;
+            live.sendNowCancel = false;
             if (live.cancelTimer) {
                 clearTimeout(live.cancelTimer);
                 live.cancelTimer = null;
@@ -1466,13 +1491,15 @@ export class AgentSessionService {
         }
     }
 
-    async cancel(window: WindowPort, sessionId: unknown): Promise<void> {
+    async cancel(window: WindowPort, sessionId: unknown, cancelOptions?: unknown): Promise<void> {
         this.remember(window);
         const live = await this.open(window, sessionId);
         if (!live.turnActive) {
             return;
         }
         live.cancelRequested = true;
+        // #943: "Send now" on an agent that cannot steer: the turn's end says why it stopped.
+        live.sendNowCancel ||= !!cancelOptions && typeof cancelOptions === 'object' && (cancelOptions as { sendNow?: unknown }).sendNow === true;
         // ACP: after session/cancel the client answers every pending permission with `cancelled`.
         this.cancelPermissions(live);
         const agent = live.agent;
@@ -1487,6 +1514,142 @@ export class AgentSessionService {
                 agent.connection.close();
             }
         }, this.options.cancelGraceMs ?? 15_000);
+    }
+
+    /**
+     * #943: "Send now" into the running turn (`_session/steering`). The
+     * message is prepared as a prompt is (attachments, context mentions) and
+     * recorded in the transcript once the agent took it, marked as steered.
+     * `idle` when no turn runs (the renderer sends it as usual), `unsupported`
+     * when the agent cannot steer (the renderer interrupts and sends).
+     */
+    async steer(window: WindowPort, sessionId: unknown, text: unknown, attachments: unknown): Promise<'injected' | 'idle' | 'unsupported'> {
+        this.remember(window);
+        if (typeof text !== 'string' || text.length > MAX_PROMPT_LENGTH || (!text.trim() && !(Array.isArray(attachments) && attachments.length))) {
+            throw new Error('A message needs text of at most 200,000 characters.');
+        }
+        const live = await this.open(window, sessionId);
+        this.assertContinuable(live, window);
+        const agent = live.agent;
+        if (!live.turnActive || !agent) {
+            return 'idle';
+        }
+        if (!supportsSteering(agent.init)) {
+            return 'unsupported';
+        }
+        const message = await this.prepareMessage(live, text, attachments);
+        if (message.images.length && agent.init.agentCapabilities?.promptCapabilities?.image !== true) {
+            throw new Error(`${live.state.agentName} does not accept images; the message was not sent.`);
+        }
+        const embedded = agent.init.agentCapabilities?.promptCapabilities?.embeddedContext === true;
+        const outcome = await agent.connection.steer(agent.sessionId, buildPromptBlocks(message.text, message.resolved, embedded, { contexts: message.contexts, images: message.images }));
+        if (outcome !== 'injected' || !live.turnActive) {
+            return outcome === 'injected' ? 'injected' : 'idle';
+        }
+        this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), steered: true, ...(message.labels.length ? { attachments: [...message.labels] } : {}), ...(message.imageViews.length ? { images: message.imageViews } : {}) });
+        return 'injected';
+    }
+
+    /**
+     * #592: a read-only side question. The chat's session is forked on its own
+     * agent (the running turn goes on), the fork is put in the agent's
+     * read-only mode when it has one, asked the question with an instruction
+     * to change nothing, and every permission it asks for is refused. Its
+     * answer streams to the asking window as `side` messages, never into the
+     * transcript, and the fork is closed when it ends.
+     */
+    async askSide(window: WindowPort, sessionId: unknown, question: unknown): Promise<{ readonly sideId: string }> {
+        this.remember(window);
+        if (!validSideQuestion(question)) {
+            throw new Error('A side question needs text of at most 4,000 characters.');
+        }
+        const live = await this.open(window, sessionId);
+        this.assertContinuable(live, window);
+        const agent = await this.ensureAgent(live, window);
+        if (!supportsFork(agent.init)) {
+            throw new Error(`${live.state.agentName} cannot answer side questions: it does not fork sessions.`);
+        }
+        const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(live.root, { agentRef: live.state.agentRef, agentCapabilities: agent.init.agentCapabilities }))) ?? [])];
+        const forked = await withTimeout(
+            agent.connection.forkSession(agent.sessionId, this.workRoot(live), mcpServers, null),
+            this.options.startTimeoutMs ?? 60_000,
+            'The agent did not open the side question in time.',
+        );
+        const side: SideQuestion = { id: randomUUID(), forkSessionId: forked.sessionId, agent, windowId: window.id, cancelled: false };
+        live.sides.set(forked.sessionId, side);
+        void this.runSide(live, side, forked, question);
+        return { sideId: side.id };
+    }
+
+    /** #592: stops a side question still answering; its fork is closed when the turn ends. */
+    async closeSide(window: WindowPort, sessionId: unknown, sideId: unknown): Promise<void> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const side = [...live.sides.values()].find((candidate) => candidate.id === sideId);
+        if (!side || side.cancelled) {
+            return;
+        }
+        side.cancelled = true;
+        await side.agent.connection.cancel(side.forkSessionId).catch(() => undefined);
+    }
+
+    private async runSide(live: Live, side: SideQuestion, forked: ForkSessionResult, question: string): Promise<void> {
+        const send = (event: SideQuestionEvent): void => {
+            const port = this.ports.get(side.windowId);
+            if (port && !port.isDestroyed()) {
+                port.send({ kind: 'side', sessionId: live.state.id, sideId: side.id, event });
+            }
+        };
+        let stopReason = 'end_turn';
+        let failure: string | undefined;
+        try {
+            const modeId = readOnlyModeId(forked.modes?.availableModes ?? []);
+            if (modeId && forked.modes?.currentModeId !== modeId) {
+                await side.agent.connection.setMode(side.forkSessionId, modeId).catch((error: unknown) => this.options.log?.(`Side question: could not switch the fork to ${modeId}: ${errorMessage(error)}`));
+            }
+            if (!side.cancelled) {
+                const response = await side.agent.connection.prompt(side.forkSessionId, [{ type: 'text', text: sideQuestionPrompt(question) }]);
+                stopReason = side.cancelled ? 'cancelled' : response.stopReason;
+            } else {
+                stopReason = 'cancelled';
+            }
+        } catch (error) {
+            stopReason = side.cancelled ? 'cancelled' : 'error';
+            failure = side.cancelled ? undefined : errorMessage(error);
+        } finally {
+            live.sides.delete(side.forkSessionId);
+            // The fork was only ever a vehicle for one answer: the agent lets go of it.
+            live.foreignSessions.add(side.forkSessionId);
+            if (supportsClose(side.agent.init) && !side.agent.connection.isClosed) {
+                void side.agent.connection.closeSession(side.forkSessionId).catch(() => undefined);
+            }
+            send({ type: 'end', stopReason, ...(failure ? { error: failure } : {}) });
+        }
+    }
+
+    /** #592: an update of a side question's fork: its answer and what it reads, for the asking window only. */
+    private onSideUpdate(live: Live, side: SideQuestion, update: SessionUpdate): void {
+        const port = this.ports.get(side.windowId);
+        if (!port || port.isDestroyed()) {
+            return;
+        }
+        const send = (event: SideQuestionEvent): void => port.send({ kind: 'side', sessionId: live.state.id, sideId: side.id, event });
+        if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text' && update.content.text) {
+            send({ type: 'text', text: update.content.text });
+        } else if (update.sessionUpdate === 'tool_call' && typeof update.title === 'string' && update.title) {
+            send({ type: 'activity', text: update.title.slice(0, 200) });
+        }
+    }
+
+    /** #592: a side question's fork asks to act: refused, it only reads. */
+    private refuseSidePermission(live: Live, side: SideQuestion, params: RequestPermissionRequest): RequestPermissionResponse {
+        const title = (typeof params.toolCall.title === 'string' && params.toolCall.title) || 'An action';
+        const port = this.ports.get(side.windowId);
+        if (port && !port.isDestroyed()) {
+            port.send({ kind: 'side', sessionId: live.state.id, sideId: side.id, event: { type: 'refused', title: title.slice(0, 200) } });
+        }
+        const optionId = refusalOption(params.options.map((option) => ({ optionId: option.optionId, kind: option.kind })));
+        return optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } };
     }
 
     /**
@@ -2050,6 +2213,8 @@ export class AgentSessionService {
             forkWhole: null,
             foreignSessions: new Set(),
             subagentSessions: new Set(),
+            sendNowCancel: false,
+            sides: new Map(),
             mcpServers: null,
         };
         this.live.set(state.id, live);
@@ -2311,7 +2476,7 @@ export class AgentSessionService {
             const runtime: AgentRuntime = { connection, sessionId, init, terminals };
             live.agent = runtime;
             // #522: the composer offers images only to an agent that accepts them.
-            this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true });
+            this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true, steer: supportsSteering(init), side: supportsFork(init) });
             live.forkWhole = supportsFork(init);
             this.refreshForkSupport(live);
             return runtime;
@@ -2336,10 +2501,20 @@ export class AgentSessionService {
         const ctx: MappingContext = { newId: () => randomUUID(), terminal: (id) => terminals.snapshot(id) };
         return {
             onUpdate: (sessionId, update) => {
+                // #592: a side question's fork streams to its panel, never into this transcript.
+                const side = live.sides.get(sessionId);
+                if (side) {
+                    this.onSideUpdate(live, side, update);
+                    return;
+                }
                 // #531: a session forked off this agent is another chat's.
                 // #587: a subagent's own messages and tools are its session's, not this transcript's:
                 // the strip shows the state its parent reports (a nested subagent's announcement included).
                 if (live.foreignSessions.has(sessionId) || live.subagentSessions.has(sessionId)) {
+                    return;
+                }
+                // A fork being set up (#531, #592) announces itself before the IDE knows its id: only the chat's own session speaks here.
+                if (live.agent && sessionId !== live.agent.sessionId) {
                     return;
                 }
                 if (update.sessionUpdate === 'subagent_update' && update.sessionId !== sessionId && live.subagentSessions.size < MAX_SUBAGENTS) {
@@ -2349,10 +2524,17 @@ export class AgentSessionService {
             },
             onCursorUpdate: (sessionId, update) => this.onCursorUpdate(live, sessionId, update),
             onPromptSuggestions: (sessionId, update) => this.onPromptSuggestions(live, sessionId, update),
-            requestPermission: (params, signal) => this.onPermission(live, params, signal, ctx),
+            requestPermission: (params, signal) => {
+                const side = live.sides.get(params.sessionId);
+                return side ? Promise.resolve(this.refuseSidePermission(live, side, params)) : this.onPermission(live, params, signal, ctx);
+            },
             readTextFile: (params) => this.onReadText(live, params),
-            writeTextFile: (params) => this.onWriteText(live, params),
+            // #592: a side question only reads.
+            writeTextFile: (params) => (live.sides.has(params.sessionId) ? Promise.reject(new Error('A side question is read-only.')) : this.onWriteText(live, params)),
             createTerminal: (params) => {
+                if (live.sides.has(params.sessionId)) {
+                    return Promise.reject(new Error('A side question is read-only: it cannot run commands.'));
+                }
                 this.flushTerminalOutput(live);
                 return Promise.resolve({ terminalId: terminals.create(params) });
             },

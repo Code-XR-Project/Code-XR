@@ -67,7 +67,9 @@
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
+      "src/core/agent-prompts/messageQueue.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-prompts/sideQuestion.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
@@ -433,6 +435,13 @@
       "to": 13,
       "reason": "core/briefing/briefingPage.ts is used by the Code-XR IDE's Project Briefing tab (#646); the VS Code panel that also imports it is not on this branch",
       "date": "2026-12-10"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 12,
+      "to": 14,
+      "reason": "#943/#592: messageQueue and sideQuestion are shared core used by the IDE; the extension has no agent chat yet (#216)",
+      "date": "2026-12-12"
     }
   ]
 }
