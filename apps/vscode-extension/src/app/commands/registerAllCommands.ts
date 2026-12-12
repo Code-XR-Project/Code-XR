@@ -11,6 +11,7 @@ import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/comma
 import { getClaudeSessionCommandRegistrations } from '../../features/ai-agents/commands/claudeSessionCommands';
 import { getAgentChatsCommandRegistrations } from '../../features/ai-agents/commands/agentChatsCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
+import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agents/commands/agentInstructionsCommands';
 import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-editor/unsavedImpactCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
@@ -67,6 +68,7 @@ export function registerAllCommands(
         ...getAgentChatsCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
+        ...getAgentInstructionsCommandRegistrations(context),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
         // #948: the metric impact of the active editor's unsaved changes (shared with the IDE's permission card).
