@@ -1470,6 +1470,7 @@ const agentWorkbench = installAgentWorkbench({
     onFirstRunGuide: (phase) => firstRunGate.guide(phase),
     workbench,
     api: api.agentSessions,
+    automations: api.automations,
     registry,
     notifications,
     // #523: operating-system notifications while the window is in the background.

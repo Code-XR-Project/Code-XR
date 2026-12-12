@@ -131,16 +131,30 @@ export class PythonEnvironmentService {
      * `signal` stops a run a newer one replaced.
      */
     async functionMetrics(target: string, kind: 'directory' | 'file', root: string, signal?: AbortSignal): Promise<unknown> {
+        const args = ['--mode', 'functions', '--type', kind, '--target', target, ...(kind === 'directory' ? ['--deep'] : ['--project-root', root])];
+        return this.runBackend(args, kind === 'directory' ? 10 * 60_000 : 60_000, signal);
+    }
+
+    /**
+     * #950: the dependency graph of a folder (every analysable file under it),
+     * as the backend's dependencies mode reports it (`nodes`, `edges`): the
+     * input of the core's architecture smells, for the "new dependency cycle"
+     * automation.
+     */
+    async dependencyGraph(root: string, signal?: AbortSignal): Promise<unknown> {
+        return this.runBackend(['--mode', 'dependencies', '--type', 'directory', '--target', root, '--deep', '--project-root', root], 10 * 60_000, signal);
+    }
+
+    /** Runs the backend's main.py with the venv's Python only; resolves with its JSON, or rejects. */
+    private runBackend(args: readonly string[], timeout: number, signal?: AbortSignal): Promise<unknown> {
         if (this.busy || !this.venv.getEnvironmentStatus().isValid) {
-            throw new Error('The Python environment is not ready.');
+            return Promise.reject(new Error('The Python environment is not ready.'));
         }
         const script = resolveBackendScriptPath(getHost().paths, 'main.py');
-        const args = [script, '--mode', 'functions', '--type', kind, '--target', target];
-        args.push(...(kind === 'directory' ? ['--deep'] : ['--project-root', root]));
-        const command = PythonEnvUtils.getVenvPythonCommand(this.venvFolder, args);
+        const command = PythonEnvUtils.getVenvPythonCommand(this.venvFolder, [script, ...args]);
         return new Promise((resolve, reject) => {
             execFile(command.executable, command.args, {
-                timeout: kind === 'directory' ? 10 * 60_000 : 60_000,
+                timeout,
                 maxBuffer: 64 * 1024 * 1024,
                 windowsHide: true,
                 env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },

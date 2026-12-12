@@ -21,6 +21,9 @@ import { attentionText } from './sessionsModel.ts';
 import { createSessionNoticeTracker } from './sessionNotices.ts';
 import { createBoardView, type BoardView } from './boardView.ts';
 import { BOARD_TAB_ID } from './boardModel.ts';
+import { AUTOMATIONS_TAB_ID, type AutomationsApi } from '../../shared/automations.ts';
+import { createAutomationsView, type AutomationsView } from '../automations/automationsView.ts';
+import { askConfirm } from '../confirmDialog.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
 import { agentNoticeKind, shouldNotifySystem, type AgentNoticeEvent, type AgentNoticeKind } from '@codexr/core/agent-prompts/agentActivity';
@@ -52,6 +55,8 @@ import './agentFirst.css';
 export interface AgentWorkbenchOptions {
     readonly workbench: Workbench;
     readonly api: AgentSessionsApi;
+    /** #950: the open project's automations (absent: no Automations view). */
+    readonly automations?: AutomationsApi;
     readonly registry: CommandRegistry;
     readonly notifications: NotificationCenter;
     readonly attachments: AttachmentSources;
@@ -358,6 +363,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (id === BOARD_TAB_ID) {
             return boardInput();
         }
+        if (id === AUTOMATIONS_TAB_ID) {
+            return automationsInput();
+        }
         const sessionId = chatIdOf(id);
         if (sessionId) {
             return chatInput(sessionId);
@@ -414,6 +422,48 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     async function openBoard(): Promise<void> {
         const group = await options.editorGroup();
         await group.openCustom(boardInput(), { preview: false });
+    }
+
+    // ---- Automations (#950) ----------------------------------------------------
+    const automationViews = new Set<AutomationsView>();
+    function automationsInput(): CustomEditorInput | null {
+        const automations = options.automations;
+        if (!automations) {
+            return null;
+        }
+        return {
+            id: AUTOMATIONS_TAB_ID,
+            title: t('automations.title'),
+            iconName: 'automations.md',
+            create() {
+                const view = createAutomationsView({
+                    api: automations,
+                    agents: api,
+                    openChat: (sessionId) => void openChat(sessionId).catch((error: unknown) => options.onStatus(errorText(error))),
+                    confirm: askConfirm,
+                    onStatus: options.onStatus,
+                });
+                automationViews.add(view);
+                return {
+                    element: view.element,
+                    onShow: () => void view.refresh(),
+                    onHide: () => undefined,
+                    focus: () => view.focus(),
+                    dispose: () => {
+                        view.dispose();
+                        automationViews.delete(view);
+                    },
+                };
+            },
+        };
+    }
+
+    async function openAutomations(): Promise<void> {
+        const input = automationsInput();
+        if (input) {
+            const group = await options.editorGroup();
+            await group.openCustom(input, { preview: false });
+        }
     }
 
     // ---- Drafts from the analysis (#514) -------------------------------------
@@ -481,6 +531,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         ...(options.openConnectors ? { openConnectors: options.openConnectors } : {}),
         onRemoved: (id) => tabClosers.get(id)?.(),
         openBoard: () => void openBoard().catch((error: unknown) => options.onStatus(errorText(error))),
+        ...(options.automations ? { openAutomations: () => void openAutomations().catch((error: unknown) => options.onStatus(errorText(error))) } : {}),
         onAttention: (counts) => {
             // #508: the status bar says what is going on, finished chats included; the Chats item counts the "Needs you" group.
             const text = attentionText(counts);
@@ -755,6 +806,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     options.registry.register({ id: 'chat.openBoard', category: 'Chat', title: t('board.open'), run: () => {
         openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
     } });
+    if (options.automations) {
+        options.registry.register({ id: 'chat.openAutomations', category: 'Chat', title: t('automations.open'), run: () => {
+            openAutomations().catch((error: unknown) => options.onStatus(errorText(error)));
+        } });
+    }
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
     // #508: walks the "Needs you" group, from the chat on screen.
     options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
@@ -841,6 +897,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 workbench.showView('chats');
             }
             sessions.refresh().catch(() => undefined);
+            for (const view of automationViews) {
+                void view.refresh();
+            }
             for (const board of boards) {
                 board.refresh().catch(() => undefined);
             }

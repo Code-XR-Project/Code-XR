@@ -49,6 +49,8 @@ export interface SessionsViewDeps {
     readonly extraSections?: readonly HTMLElement[];
     /** #530: opens the agent board tab (a button beside the layout switch). */
     openBoard?(): void;
+    /** #950: opens the Automations tab (an icon button beside the board's). */
+    openAutomations?(): void;
     /** #708: opens the Connectors page (a link under the agents list). */
     openConnectors?(): void;
     /** #538: the OS, for Ctrl+F or Cmd+F (`process.platform` names); guessed from the user agent without it. */
@@ -92,6 +94,7 @@ const ICONS = {
     chevron: 'M9 6l6 6-6 6',
     search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
     board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    automations: 'M12 8v4l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
 } as const;
 
 /** The status dot of an agent row: the colour repeats the badge's words. */
@@ -309,8 +312,11 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     // #530: the agent board, every chat of every project as a card.
     const boardButton = el('button', { className: 'ui-button is-ghost af-board-button', attrs: { type: 'button', title: t('board.openTitle'), 'data-testid': 'af-open-board' } }, [icon(ICONS.board), el('span', { text: t('board.openButton') })]);
     boardButton.addEventListener('click', () => deps.openBoard?.());
+    // #950: the project's automations, a tab beside the board.
+    const automationsButton = el('button', { className: 'ui-button is-ghost is-icon af-automations-button', attrs: { type: 'button', title: t('automations.openTitle'), 'aria-label': t('automations.openButton'), 'data-testid': 'af-open-automations' } }, [icon(ICONS.automations)]);
+    automationsButton.addEventListener('click', () => deps.openAutomations?.());
     container.replaceChildren(el('div', { className: 'af-sessions' }, [
-        deps.openBoard ? el('div', { className: 'af-head-row' }, [modeSwitch, boardButton]) : modeSwitch,
+        deps.openBoard ? el('div', { className: 'af-head-row' }, [modeSwitch, boardButton, ...(deps.openAutomations ? [automationsButton] : [])]) : modeSwitch,
         el('div', { className: 'af-new-row' }, [newChatButton, el('span', { className: 'af-select-wrap' }, [agentSelect])]),
         worktreeOption,
         searchField,

@@ -186,6 +186,8 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+K CmdOrCtrl+N'] },
     // #532: VS Code's Toggle Secondary Side Bar key (the live analysis column is the agent layout's right-hand bar); free on every OS and in Monaco.
     'layout.toggleLiveAnalysis': { keys: ['CmdOrCtrl+Alt+B'] },
+    // #950: a chord free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+A unbound too).
+    'chat.openAutomations': { keys: ['CmdOrCtrl+K CmdOrCtrl+A'] },
     ...Object.fromEntries(EDITOR_ACTIONS.map((action) => [action.id, {
         keys: action.keys,
         ...(action.mac ? { mac: action.mac } : {}),

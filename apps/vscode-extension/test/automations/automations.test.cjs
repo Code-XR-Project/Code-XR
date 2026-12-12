@@ -225,7 +225,7 @@ test('the engine fires commit and metric automations on a commit only', async ()
     engine.save({ ...automation({ kind: 'commit' }), id: 'c' });
     engine.save({ ...automation({ kind: 'metric', metric: 'complexity', threshold: 10 }), id: 'm10' });
     engine.save({ ...automation({ kind: 'metric', metric: 'complexity', threshold: 50 }), id: 'm50' });
-    const commit = { sha: 'b', label: 'b000000 Grow', files: ['src/a.ts'] };
+    const commit = { sha: 'b', base: 'a', label: 'b000000 Grow', files: ['src/a.ts'] };
     await engine.headMoved({ previous: 'x', current: 'b', currentParents: ['y'], previousParents: ['w'] }, commit);
     assert.equal(host.runs.length, 0, 'a branch switch is not a commit');
     await engine.headMoved({ previous: 'a', current: 'b', currentParents: ['a'] }, commit);
@@ -244,7 +244,7 @@ test('a failed measurement is logged as skipped; a failed run as failed', async 
     const engine = new AutomationEngine(host, clock);
     engine.save({ ...automation({ kind: 'metric', metric: 'file-lines', threshold: 10 }), id: 'm' });
     engine.save({ ...automation({ kind: 'commit' }), id: 'c' });
-    await engine.headMoved({ previous: 'a', current: 'b', currentParents: ['a'] }, { sha: 'b', label: 'b', files: [] });
+    await engine.headMoved({ previous: 'a', current: 'b', currentParents: ['a'] }, { sha: 'b', base: 'a', label: 'b', files: [] });
     await engine.settled();
     const byId = Object.fromEntries(engine.list().map((view) => [view.automation.id, view.lastRun]));
     assert.equal(byId.m.outcome, 'skipped');

@@ -33,6 +33,8 @@ export interface EngineClock {
 /** A commit the host saw, after `classifyHeadChange` said it counts. */
 export interface CommitInfo {
     readonly sha: string;
+    /** The commit it is measured against: the previous HEAD. */
+    readonly base: string;
     /** `commitLabel(sha, subject)`. */
     readonly label: string;
     /** Files it changed, relative to the project folder. */
