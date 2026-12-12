@@ -94,11 +94,11 @@
   function sceneEl() { return doc()?.querySelector?.('a-scene') || null; }
   function now() { return Date.now(); }
 
-  function entity(tag, attributes) {
-    var el = doc().createElement(tag);
-    Object.keys(attributes || {}).forEach(function (key) { el.setAttribute(key, attributes[key]); });
-    return el;
-  }
+  // Scene helpers shared by every analysis runtime: codexrCommonRuntime.js is
+  // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
+  function common() { return root.CodeXRCommonRuntime; }
+  function entity(tag, attributes) { return common().createEntity(tag, attributes); }
+  function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
 
   function text(value, position, width, color, align, wrapCount) {
     return entity('a-text', {
@@ -106,12 +106,6 @@
       color: color || COLORS.text, align: align || 'center', baseline: 'center',
       'wrap-count': wrapCount || 40
     });
-  }
-
-  function setNodeVisible(node, visible) {
-    if (!node) { return; }
-    if (node.object3D) { node.object3D.visible = !!visible; }
-    node.setAttribute?.('visible', visible ? 'true' : 'false');
   }
 
   function setText(node, value, color) {
