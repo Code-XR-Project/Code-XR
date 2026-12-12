@@ -23,8 +23,10 @@ import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentsApi } from './agents.t
 import { PREVIEW_IPC_CHANNELS, PREVIEW_IPC_EVENTS, type PreviewApi } from './preview.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AgentSessionsApi } from './agentSession.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS, type GitApi } from './git.ts';
+import { AUTOMATION_IPC_CHANNELS, AUTOMATION_IPC_EVENTS, type AutomationsApi } from './automations.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspApi } from './lsp.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TasksApi } from './tasks.ts';
+import { DICTATION_IPC_CHANNELS, DICTATION_IPC_EVENTS, type DictationApi } from './dictation.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsApi } from './extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts';
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
@@ -464,8 +466,12 @@ export interface CodeXRApi {
     readonly agentSessions: AgentSessionsApi;
     /** #17: Source Control for the open folder (contract in git.ts). */
     readonly git: GitApi;
+    /** #950: the open project's automations. */
+    readonly automations: AutomationsApi;
     /** #176: the folder's tasks and Run Current File; command lines are built in the main process. */
     readonly tasks: TasksApi;
+    /** #951: dictation in the chat composer with the local speech model (contract in dictation.ts). */
+    readonly dictation: DictationApi;
     /** #180: the debugger; what runs is resolved in the main process, in trusted folders only. */
     readonly debug: DebugApi;
     /** #21: language servers for Monaco (contract in lsp.ts). */
@@ -891,10 +897,14 @@ export const IPC_CHANNELS = {
     ...AGENT_SESSION_CHANNELS,
     // #17: Source Control keeps its own channel list in git.ts.
     ...GIT_IPC_CHANNELS,
+    // #950: automations keep their own channel list in automations.ts.
+    ...AUTOMATION_IPC_CHANNELS,
     // #21: the language client keeps its own channel list in lsp.ts.
     ...LSP_IPC_CHANNELS,
     // #176: tasks keep their own channel list in tasks.ts.
     ...TASK_IPC_CHANNELS,
+    // #951: dictation keeps its own channel list in dictation.ts.
+    ...DICTATION_IPC_CHANNELS,
     ...EXTENSION_IPC_CHANNELS,
     // #180: the debugger keeps its own channel list in debug.ts.
     ...DEBUG_IPC_CHANNELS,
@@ -936,8 +946,10 @@ export const IPC_EVENTS = {
     ...AGENT_IPC_EVENTS,
     agentSessionMessage: AGENT_SESSION_EVENTS.message,
     ...GIT_IPC_EVENTS,
+    ...AUTOMATION_IPC_EVENTS,
     ...LSP_IPC_EVENTS,
     ...TASK_IPC_EVENTS,
+    ...DICTATION_IPC_EVENTS,
     ...EXTENSION_IPC_EVENTS,
     ...DEBUG_IPC_EVENTS,
     ...CODEXR_IPC_EVENTS,

@@ -75,6 +75,7 @@
       "src/core/agent-transcript/transcriptMarkdown.ts",
       "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/agent-transcript/turnNavigator.ts",
+      "src/core/agent-transcript/turnSummary.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
@@ -87,10 +88,10 @@
     }
   },
   "informational": {
-    "src.files": 447,
-    "src.lines": 77312,
-    "src.functions": 6127,
-    "src.unreachableLines": 2300,
+    "src.files": 466,
+    "src.lines": 80268,
+    "src.functions": 6444,
+    "src.unreachableLines": 2674,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -276,12 +277,12 @@
         "lines": 803
       },
       {
-        "file": "src/core/export/exportManifest.ts",
-        "lines": 766
+        "file": "src/core/server/httpServer.ts",
+        "lines": 783
       },
       {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 760
+        "file": "src/core/export/exportManifest.ts",
+        "lines": 766
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -300,12 +301,12 @@
         "lines": 632
       },
       {
-        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 608
+        "file": "src/core/analysis/python/executePython.ts",
+        "lines": 619
       },
       {
-        "file": "src/core/analysis/python/executePython.ts",
-        "lines": 605
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 608
       }
     ]
   },
@@ -439,8 +440,15 @@
     {
       "metric": "reachability.unreachable",
       "from": 12,
-      "to": 14,
-      "reason": "#943/#592: messageQueue and sideQuestion are shared core used by the IDE; the extension has no agent chat yet (#216)",
+      "to": 13,
+      "reason": "turnSummary.ts is shared core used by the IDE's chat and the Markdown export (#952), like transcriptMarkdown.ts",
+      "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 13,
+      "to": 15,
+      "reason": "M8 permission impact + turn summary shared core; merge of night-11dic-ide",
       "date": "2026-12-12"
     }
   ]

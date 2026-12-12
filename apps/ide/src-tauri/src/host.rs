@@ -497,6 +497,9 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
     crate::trace(format_args!("building window {}", spec.label));
     let window = builder.build().map_err(|error| error.to_string())?;
     crate::trace(format_args!("built window {}", spec.label));
+    // #951: the microphone for dictation in the chat composer (granted per request by the sidecar).
+    #[cfg(target_os = "linux")]
+    crate::permissions::enable_media_stream(window.as_ref());
     #[cfg(windows)]
     crate::permissions::guard_screen_capture(window.as_ref());
     let _ = window.set_min_size(Some(LogicalSize::new(spec.min_width, spec.min_height)));

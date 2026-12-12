@@ -7,6 +7,8 @@ import {
 } from '../../shared/agentSession.ts';
 import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
 import { renderRegressionChip } from './regressionChip.ts';
+import { renderPermissionPreview } from './permissionPreview.ts';
+import { createTurnGroups } from './turnGroups.ts';
 import { createSuggestionChips } from './suggestionChips.ts';
 import type { MetricThresholds } from '../../shared/problems.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
@@ -35,6 +37,8 @@ import { contextWarning } from './contextModel.ts';
 import { createContextInspector } from './contextInspector.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
 import { composerKeyAction, toolCardOpen } from '../../shared/workbenchPreferences.ts';
+import type { DictationApi } from '../../shared/dictation.ts';
+import { createComposerDictation } from './composerDictation.ts';
 import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sendNowStrategy, takeQueued, type QueuedMessage } from '@codexr/core/agent-prompts/messageQueue';
 import { createQueueCards } from './queueCards.ts';
 import { createSidePanel } from './sidePanel.ts';
@@ -78,8 +82,13 @@ export interface ChatViewDeps {
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
     /** #538: "Export chat as Markdown" in the header's More actions menu (no menu without it). */
     exportMarkdown?(state: AgentSessionState): void;
+    /** #948: opens two texts of a file (an agent's pending edit) in the editor's diff view. */
+    openDiff?(path: string, original: string, modified: string, title: string): void;
     /** #541 (O38): "Show in scene" under a finished turn that edited files (no button without it). */
     readonly sceneHighlight?: TurnSceneHighlight;
+    /** #951: dictation in the composer (no microphone button without it) and the key of `chat.dictate`. */
+    readonly dictation?: DictationApi;
+    dictationKey?(): string;
 }
 
 export interface ChatView {
@@ -91,6 +100,8 @@ export interface ChatView {
     focus(): void;
     /** Puts text in the composer without sending it (for "Ask about this selection", the starter prompts and the like). */
     insert(text: string): void;
+    /** #951: starts or stops dictation in the composer (the `chat.dictate` key). */
+    toggleDictation(): void;
     /** #591: adds a chip to the composer (a scene note), without sending it. */
     attach(item: ChatAttachment): void;
     /** Loads the chat again; a failure shows in the chat (with Retry) instead of rejecting. */
@@ -159,6 +170,11 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     let queue: QueuedMessage<PromptAttachment[]>[] = [];
     let queueSeq = 0;
     const rendered = new Map<string, { item: TranscriptItem; node: HTMLElement }>();
+    const turnGroups = createTurnGroups(() => {
+        if (state) {
+            renderItems(state);
+        }
+    });
     let frame = 0;
     /** #510: why the last load failed, while nothing is loaded. */
     let loadError: string | null = null;
@@ -397,12 +413,18 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const modeSelect = el('select', { className: 'af-select', attrs: { 'aria-label': t('chat.agentMode'), hidden: '', 'data-testid': 'af-mode' } });
     const optionsSlot = el('span', { className: 'af-options' });
     const sendButton = el('button', { className: 'af-send', attrs: { type: 'button', 'aria-label': t('chat.send'), title: sendTitle(), 'data-testid': 'af-send' } }, [icon(ICONS.send)]);
+    // #951: the microphone button and the dictation panel (composerDictation.ts).
+    const dictation = deps.dictation
+        ? createComposerDictation({ api: deps.dictation, input, keyLabel: () => deps.dictationKey?.() ?? '', onInput: () => { fitInput(); updateSendButton(); }, announce: (text) => announce(text) })
+        : null;
     const composer = el('div', { className: 'af-composer' }, [
         bar.chips,
         el('div', { className: 'af-input-wrap' }, [input, bar.popup, slashPopup]),
+        ...(dictation ? [dictation.panel] : []),
         composerHint,
-        el('div', { className: 'af-composer-row' }, [bar.attachButton, sideButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
+        el('div', { className: 'af-composer-row' }, [bar.attachButton, sideButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), ...(dictation ? [dictation.button] : []), sendButton]),
     ]);
+    dictation?.attach(composer);
 
     // #586: suggested next prompts over the composer; a chip fills the composer, never sends.
     const suggestions = createSuggestionChips((text, files) => {
@@ -513,6 +535,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     function renderItems(current: AgentSessionState): void {
         const seen = new Set<string>();
         let previous: Node = empty;
+        // #952: the "Worked for" header after each finished turn's message, and the steps it folds.
+        const turns = turnGroups.layout(current.items, workRootOf(current), currentChatPreferences().collapseFinishedTurns);
         current.items.forEach((item, index) => {
             const key = `${item.kind}:${item.id}`;
             seen.add(key);
@@ -531,6 +555,14 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 transcript.insertBefore(node, previous.nextSibling);
             }
             previous = node;
+            node.classList.toggle('is-turn-folded', turns.folded.has(index));
+            const header = turns.headers.get(index);
+            if (header) {
+                if (previous.nextSibling !== header) {
+                    transcript.insertBefore(header, previous.nextSibling);
+                }
+                previous = header;
+            }
         });
         for (const [key, entry] of rendered) {
             if (!seen.has(key)) {
@@ -608,7 +640,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             case 'tool':
                 return renderTool(item, current);
             case 'permission':
-                return renderPermission(item);
+                return renderPermission(item, current);
             case 'notice':
                 return el('p', { className: `af-notice is-${item.level}`, text: item.text, attrs: { role: item.level === 'error' ? 'alert' : 'note' } });
             case 'turn-end':
@@ -675,7 +707,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         }
     }
 
-    function renderPermission(item: Extract<TranscriptItem, { kind: 'permission' }>): HTMLElement {
+    function renderPermission(item: Extract<TranscriptItem, { kind: 'permission' }>, current: AgentSessionState): HTMLElement {
         const card = el('div', { className: 'af-permission', attrs: { role: 'group', 'aria-label': item.title, 'data-testid': 'af-permission' } }, [
             el('p', { className: 'af-permission-title', text: item.title }),
         ]);
@@ -684,6 +716,22 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             card.classList.add('is-resolved');
             card.append(el('p', { className: 'muted', text: chosen ? t('chat.youChose', { option: chosen.name }) : item.outcome === 'cancelled' ? t('chat.permissionCancelled') : t('chat.answered', { outcome: item.outcome }) }));
             return card;
+        }
+        // #948: a file edit shows its diff and metric impact; the buttons below never wait for them.
+        const preview = renderPermissionPreview(sessionId, item, current.items, {
+            api: deps.api,
+            complexityLimit: () => deps.metricThresholds?.()?.complexity || DEFAULT_COMPLEXITY_LIMIT,
+            ...(deps.openDiff ? { openDiff: deps.openDiff } : {}),
+            onStatus: deps.onStatus,
+            fileLink: (path) => fileLink(path, undefined, workRootOf(current)),
+        });
+        if (preview) {
+            card.append(preview);
+            // The permission card shows the same diff: the tool card above it folds instead of repeating it.
+            const toolCard = item.toolCallId ? rendered.get(`tool:${item.toolCallId}`)?.node : undefined;
+            if (toolCard instanceof HTMLDetailsElement) {
+                toolCard.open = false;
+            }
         }
         const buttons = el('div', { className: 'af-permission-actions' }, item.options.map((option) => {
             const button = el('button', {
@@ -1336,7 +1384,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     });
     sendButton.addEventListener('click', submit);
     // #713: the tooltip follows a change of chat.sendKey.
-    const stopPreferences = onChatPreferences(() => updateSendButton());
+    const stopPreferences = onChatPreferences(() => {
+        updateSendButton();
+        // #952: "Collapse finished turns" applies to the turns the person has not opened or folded.
+        if (state) {
+            renderItems(state);
+        }
+    });
 
     // ---- Lifecycle ---------------------------------------------------------
     /** #510: never rejects: a failure shows the error notice with Retry (or, over a chat on screen, a status message). */
@@ -1411,11 +1465,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             input.focus();
         },
         insert: insertText,
+        toggleDictation: () => dictation?.toggle(),
         attach: (item) => bar.restore(item),
         reload,
         askSide: openSide,
         dispose(): void {
             disposed = true;
+            dictation?.dispose();
             sidePanel.dispose();
             stopPreferences();
             stopSceneSync?.();
@@ -1429,6 +1485,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         },
     };
 }
+
+/** #948: the complexity limit when the Problems one is off or unknown (the scene's "high" band starts above it). */
+const DEFAULT_COMPLEXITY_LIMIT = 10;
 
 const STOP_TEXT: Readonly<Record<Extract<TranscriptItem, { kind: 'turn-end' }>['stopReason'], MessageKey | null>> = {
     end_turn: null,

@@ -206,7 +206,7 @@ fn create(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, params: &
         error.to_string()
     })?;
     #[cfg(target_os = "linux")]
-    crate::permissions::allow_screen_capture(&webview);
+    crate::permissions::enable_media_stream(&webview);
     #[cfg(windows)]
     crate::permissions::guard_screen_capture(&webview);
     let visible = params.get("visible").and_then(Value::as_bool).unwrap_or(true);

@@ -388,7 +388,7 @@ State on 5 Dec 2026: every "not yet on Tauri (R9)" line is gone. The pieces eith
 
 **Screen capture for the virtual screen.** A system webview cannot be handed a stream picked outside it: there is no `desktopCapturer` and no way to answer `getDisplayMedia` with a source. So the scene's capture goes to the engine's own picker, behind the same rule as on Electron (a scene, on its own origin, with a display-media handler set):
 
-- WebKitGTK exposes `getDisplayMedia` only with its `enable-media-stream` setting, which only the scene views turn on (`allow_screen_capture`); the capture then goes through the desktop portal's picker (PipeWire).
+- WebKitGTK exposes `getUserMedia` and `getDisplayMedia` only with its `enable-media-stream` setting, which the scene views and (#951, dictation in the chat) the app windows turn on (`enable_media_stream`); every request is still decided by the sidecar, a screen capture from a window is refused, and the capture goes through the desktop portal's picker (PipeWire).
 - WebView2 starts a capture without a permission request, so `ScreenCaptureStarting` (`ICoreWebView2_27`, WebView2 1.0.2420+) asks the sidecar the same question and cancels it when refused (`guard_screen_capture`, every webview of the core). An older runtime has no such event and its own picker decides (logged).
 - WKWebView reports only camera and microphone to its delegate; its `getDisplayMedia` (macOS 13+) shows the system's picker.
 

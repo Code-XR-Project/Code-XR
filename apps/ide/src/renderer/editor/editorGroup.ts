@@ -18,7 +18,7 @@ import type { MarkdownPreview } from './markdownPreview.ts';
 import { isMarkdownPath } from './markdownPath.ts';
 import { applyTextEdits, type FileTextEdits, type WorkspaceEditOutcome } from '../lsp/lspEdits.ts';
 import type { CustomEditorContext, CustomEditorInput, CustomEditorResolver, CustomEditorView } from './customEditor.ts';
-import { compareFilesId, compareSavedId, CustomEditorRegistry, parseCompareId } from './customEditorRegistry.ts';
+import { compareFilesId, compareSavedId, COMPARE_TEXTS_PREFIX, CustomEditorRegistry, parseCompareId } from './customEditorRegistry.ts';
 import { createCompareView, type CompareSide } from './compareTab.ts';
 import {
     clampSplit, closeTargets, cycleTab, DEFAULT_SPLIT, discardQuestion, moveTab,
@@ -254,6 +254,8 @@ export interface EditorGroup {
     compareWithSaved(path?: string): boolean;
     /** #288: compares two workspace files in a tab, `left` as the original. */
     compareFiles(left: string, right: string): void;
+    /** #948: compares two texts of one file (a pending edit) in a read-only tab titled `title`. */
+    compareTexts(path: string, original: string, modified: string, title: string): void;
     closeMarkdownPreview(): void;
     canPreviewMarkdown(): boolean;
     markdownPreviewOpen(): boolean;
@@ -440,6 +442,26 @@ export function createEditorGroup(
         return {
             id, title: `${nameOf(target.left)} \u2194 ${nameOf(target.right)}`, iconName: nameOf(target.right), filePath: target.right, alsoWatches: [target.left],
             create: (context) => create(side(target.left, true), side(target.right, true))(context),
+        };
+    });
+    // #948: two texts held in memory (an agent's pending edit), read-only; such a tab is not restored after a restart.
+    const textComparisons = new Map<string, { readonly path: string; readonly original: string; readonly modified: string; readonly title: string }>();
+    let textComparisonSequence = 0;
+    customEditors.register((id) => {
+        const entry = id.startsWith(COMPARE_TEXTS_PREFIX) ? textComparisons.get(id) : undefined;
+        if (!entry) {
+            return null;
+        }
+        const name = entry.path.slice(entry.path.lastIndexOf('/') + 1);
+        return {
+            id, title: entry.title, iconName: name,
+            create: (context) => createCompareView({
+                original: { path: entry.path, read: () => Promise.resolve(entry.original) },
+                modified: { path: entry.path, read: () => Promise.resolve(entry.modified) },
+                editorOptions,
+                onLiveModelGone: () => context.close(),
+                onStatus: (message) => callbacks.onStatus(message),
+            }),
         };
     });
     const tabsOf = (doc: Doc): Tab[] => groups.flatMap((group) => {
@@ -1860,6 +1882,15 @@ export function createEditorGroup(
         },
         compareFiles(left: string, right: string): void {
             const input = customEditors.resolve(compareFilesId(left, right));
+            if (input) {
+                showDoc(current, docs.get(input.id) ?? createCustomDoc(input));
+            }
+        },
+        compareTexts(path: string, original: string, modified: string, title: string): void {
+            textComparisonSequence += 1;
+            const id = `${COMPARE_TEXTS_PREFIX}${textComparisonSequence}`;
+            textComparisons.set(id, { path, original, modified, title });
+            const input = customEditors.resolve(id);
             if (input) {
                 showDoc(current, docs.get(input.id) ?? createCustomDoc(input));
             }

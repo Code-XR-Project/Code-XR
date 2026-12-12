@@ -26,6 +26,7 @@
       "features/active-servers",
       "features/ai-agents",
       "features/analysis",
+      "features/automations",
       "features/metrics-in-editor",
       "features/python-env",
       "platform"
@@ -60,7 +61,10 @@
     "core/agent-prompts": [
       "core/metrics"
     ],
-    "core/agent-review": [],
+    "core/agent-review": [
+      "core/analysis",
+      "core/metrics"
+    ],
     "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
@@ -70,6 +74,10 @@
       "core/server",
       "platform",
       "shared"
+    ],
+    "core/automations": [
+      "core/dependencies",
+      "core/metrics"
     ],
     "core/briefing": [
       "core/dependencies",
@@ -167,6 +175,11 @@
       "core/server",
       "platform"
     ],
+    "features/automations": [
+      "core/analysis",
+      "core/automations",
+      "platform"
+    ],
     "features/collaboration": [
       "core/collaboration",
       "core/remote-access",
@@ -180,6 +193,7 @@
       "platform"
     ],
     "features/metrics-in-editor": [
+      "core/agent-review",
       "core/analysis",
       "core/metrics",
       "platform"

@@ -34,6 +34,15 @@ export function exportLabels(): TranscriptMarkdownLabels {
             error: t('chatExport.stop.error'),
         },
         exportedBy: t('chatExport.exportedBy'),
+        // #952: the "Worked for" line under each turn, in the same words as the chat's turn header.
+        turnSummary: {
+            workedFor: t('turnSummary.workedFor', { duration: '{duration}' }),
+            stepOne: t('turnSummary.stepOne'),
+            stepMany: t('turnSummary.stepMany', { count: '{count}' }),
+            fileOne: t('turnSummary.fileOne'),
+            fileMany: t('turnSummary.fileMany', { count: '{count}' }),
+            units: { hours: t('turnSummary.hours'), minutes: t('turnSummary.minutes'), seconds: t('turnSummary.seconds') },
+        },
     };
 }
 
