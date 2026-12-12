@@ -10,7 +10,7 @@ import { ConnectedParticipantSummary } from '../collaboration/connectedParticipa
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
-import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage } from './analysis/buildingTalkBridge';
+import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage, pythonFunctionsMeasure } from './analysis/buildingTalkBridge';
 import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
 import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
@@ -670,7 +670,9 @@ export class HttpServer {
         }
         if (message.type === BUILDING_ASK_MESSAGE) {
             const folder = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleBuildingAskMessage(messageContext, message.payload, { analysisRoot: this.config.staticRoot ?? null, folder });
+            return handleBuildingAskMessage(messageContext, message.payload, {
+                analysisRoot: this.config.staticRoot ?? null, folder, measureFunctions: pythonFunctionsMeasure(this.config.extensionContext),
+            });
         }
         if (message.type === VOICE_SPEECH_MESSAGE) {
             return handleVoiceSpeechMessage(messageContext, message.payload);

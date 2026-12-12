@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import { askBuilding, buildingTalkMarkdown, MAX_QUESTION_CHARS, type BuildingTalkResult } from '../../../core/agent-context/building-talk/buildingTalk';
 import type { TalkTurn } from '../../../core/agent-context/building-talk/aiAnswer';
 import { SUGGESTED_QUESTIONS, TALK_INTENTS, type TalkLang } from '../../../core/agent-context/building-talk/questionIntent';
+import { ExecutePython } from '../../../core/analysis/python/executePython';
+import type { ExtensionContextPaths } from '../../../core/host/hostPaths';
 import { getHost } from '../../../core/host/hostRegistry';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { currentRiskLens } from '../services/riskLens';
@@ -54,6 +56,12 @@ interface AskItem extends vscode.QuickPickItem {
 }
 
 const conversations = new Map<string, TalkTurn[]>();
+
+/**
+ * Measures one file's functions with the backend (its functions mode on that
+ * file), so the answer can name the most complex ones; set at registration.
+ */
+let measureFunctions: ((absolutePath: string, folder: string) => Promise<unknown>) | undefined;
 
 /** The language of the answers: the editor's display language when it is Spanish, else English. */
 export function editorTalkLang(language: string | undefined = vscode.env.language): TalkLang {
@@ -138,6 +146,7 @@ export async function askFile(value?: unknown, givenQuestion?: unknown): Promise
             folder: analysis.targetRoot,
             request: { path: analysis.relativePath, question, lang, ai, turns },
             interpretWithAi: ai ? host.interpretWithAi?.bind(host) : undefined,
+            measureFunctions,
         }),
     );
     if (result.ok) {
@@ -152,7 +161,10 @@ export function clearAskFileConversations(): void {
     conversations.clear();
 }
 
-export function getAskFileCommandRegistrations(): ExtensionCommandRegistration[] {
+export function getAskFileCommandRegistrations(context?: ExtensionContextPaths): ExtensionCommandRegistration[] {
+    measureFunctions = context
+        ? (absolutePath, folder) => new ExecutePython(context).executeFunctionMetrics(absolutePath, 'file', folder)
+        : undefined;
     return [
         {
             id: ASK_FILE_COMMAND,

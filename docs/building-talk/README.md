@@ -42,7 +42,9 @@ panel.
 1. **Dossier** (`core/agent-context/building-talk/fileDossier.ts`). The file's
    facts, each with an id (`F1`, `F2`…), a topic and one English sentence:
    size, complexity (max, high and critical functions), the most complex
-   functions (where per-function metrics exist), maintainability, the forecast
+   functions (from the host's per-function snapshot when it covers the file,
+   else one run of the backend's functions mode on that file, beside Git and
+   bounded at 8 s), maintainability, the forecast
    (weather, change and bug-fix probability), dependencies (fan-in, fan-out),
    smells (cycle, hub, stable dependencies), history anomalies, the overall
    risk (the same assessment as `get_file_risk` and the risk lens) and, from
@@ -50,6 +52,16 @@ panel.
    creation, last change, commit count, authors and their shares, bug-fix
    commits (the forecast's SZZ-style subject rule, `isFixCommit`), renames and
    the last 90 days. What is missing is listed, never guessed.
+
+   Performance: the analysis artefacts (data.json, the forecast, the
+   dependency graph, the last movie manifest) are parsed once per version
+   (`analysisInputs.ts`, keyed by size and modification time, last three
+   analysis folders) instead of once per question, and a dossier is kept a
+   minute per file, so follow-ups run neither Git nor the parse again.
+   Measured on a synthetic analysis of 20,000 files (4.4 MB data.json, 4.2 MB
+   graph): a question to a new building went from ~44 ms to ~0.5 ms after the
+   first; `git log --follow` on a 6,186-commit repository takes 25-205 ms per
+   file.
 2. **Local answer** (`questionIntent.ts`, `localAnswer.ts`). The question is
    classified into one of nine intents (summary, complexity, history, authors,
    bugs, risk, dependencies, refactor, size) by cue words in both languages,
@@ -96,7 +108,7 @@ panel.
 
 | Part | Files |
 |---|---|
-| Core (shared by both hosts) | `apps/vscode-extension/src/core/agent-context/building-talk/` (`fileHistory.ts`, `fileDossier.ts`, `questionIntent.ts`, `localAnswer.ts`, `aiAnswer.ts`, `buildingTalk.ts`), `core/server/analysis/buildingTalkBridge.ts` (room handler), `core/agent-context/analysisQueries.ts` (`get_file_story`) |
+| Core (shared by both hosts) | `apps/vscode-extension/src/core/agent-context/building-talk/` (`fileHistory.ts`, `analysisInputs.ts`, `fileDossier.ts`, `questionIntent.ts`, `localAnswer.ts`, `aiAnswer.ts`, `buildingTalk.ts`), `core/server/analysis/buildingTalkBridge.ts` (room handler), `core/agent-context/analysisQueries.ts` (`get_file_story`) |
 | Scene | `templates/components/codexr/drill-down/drillDownRuntime/buildingTalk.js` (after `sceneNotes.js` in the manifest), `inspectorCard.js` (Ask), `modeLifecycle.js` (lifecycle, API `askBuilding` / `talk`) |
 | Voice | `codexrVoiceRuntime/grammar.js` (ask rules), `executor.js` (`runAsk`), `registration.js` (armed building), `interpreter.js` (labels) |
 | VS Code | `features/ai-agents/commands/askFileCommands.ts` |
@@ -118,9 +130,6 @@ and a headset are needed for the voice and VR parts.
 
 ## Open decisions
 
-- Per-function names in the VS Code dossier: the extension's analysis keeps no
-  per-function snapshot for the scene's server, so its answers name the most
-  complex function only through the max complexity; the IDE's MCP has them.
 - Reading typed answers aloud is off by default.
 - Whether "ask" should join the voice AI action catalogue, so free language
   that the grammar misses ("hey parser, what's up with you") also reaches a

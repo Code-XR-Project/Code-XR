@@ -6,7 +6,8 @@
  * answer everywhere.
  *
  *   1. read the dossier (cached a minute per analysis and file: follow-ups
- *      do not run Git again);
+ *      do not run Git again; the analysis artefacts are parsed once per
+ *      version, analysisInputs.ts, so the next building does not re-read them);
  *   2. answer locally (localAnswer.ts) and hand that to `onLocal` at once;
  *   3. when the person consented to the AI and the host has one, ask it
  *      (aiAnswer.ts) and return its checked answer; on any failure return
@@ -14,6 +15,7 @@
  */
 import type { HostAiAnswer, HostAiRequest } from '../../host/codeXRHost';
 import type { FunctionsSnapshot } from '../analysisState';
+import { clearAnalysisInputsCache } from './analysisInputs';
 import { readFileDossier, type FileDossier } from './fileDossier';
 import type { FileHistoryGit } from './fileHistory';
 import { answerLocally, type BuildingAnswer } from './localAnswer';
@@ -89,6 +91,8 @@ export interface AskBuildingOptions {
     /** The host's AI; absent when the host has none. */
     readonly interpretWithAi?: (request: HostAiRequest) => Promise<HostAiAnswer>;
     readonly functions?: () => Promise<FunctionsSnapshot | null>;
+    /** Measures one file's functions when `functions` does not cover it (fileDossier.ts). */
+    readonly measureFunctions?: (absolutePath: string, folder: string) => Promise<unknown>;
     readonly git?: FileHistoryGit;
     readonly now?: number;
     /** Called with the local answer before the AI is asked (only when it will be). */
@@ -104,7 +108,7 @@ function cachedDossier(options: AskBuildingOptions, now: number): Promise<FileDo
     if (hit && now - hit.at < CACHE_MS) {
         return hit.dossier;
     }
-    const dossier = readFileDossier(options.analysisRoot, options.request.path, { functions: options.functions, git: options.git, now, folder: options.folder });
+    const dossier = readFileDossier(options.analysisRoot, options.request.path, { functions: options.functions, measureFunctions: options.measureFunctions, git: options.git, now, folder: options.folder });
     dossierCache.set(key, { at: now, dossier });
     dossier.catch(() => dossierCache.delete(key));
     if (dossierCache.size > 50) {
@@ -116,6 +120,7 @@ function cachedDossier(options: AskBuildingOptions, now: number): Promise<FileDo
 /** Forgets every cached dossier (the analysis was refreshed, or tests). */
 export function clearBuildingTalkCache(): void {
     dossierCache.clear();
+    clearAnalysisInputsCache();
 }
 
 function resultOf(dossier: FileDossier, answer: BuildingAnswer, stage: 'local' | 'final', pendingAi: boolean): BuildingTalkResult {
