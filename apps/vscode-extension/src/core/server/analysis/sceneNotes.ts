@@ -84,6 +84,12 @@ export function placeSceneNote(analysisRoot: string, workspaceFolders: readonly 
 /** The notes waiting in this process, with where each node is on disk (for the markers). */
 export class PendingSceneNotes {
     readonly notes = new SceneNoteCollection();
+    /**
+     * Whether the scenes' markers follow these notes (VS Code). A host that
+     * hands the notes on and marks them itself (the Code-XR IDE, per window)
+     * turns it off, or this collection's empty list would wipe its markers.
+     */
+    markersFollowNotes = true;
     private readonly places = new Map<string, string>();
 
     constructor() {
@@ -101,7 +107,9 @@ export class PendingSceneNotes {
         const note = this.notes.add({ ...input, path: place.workspacePath });
         this.places.set(note.id, place.absolutePath);
         // The collection reported its change before the place was known: the markers follow now.
-        showSceneNoteMarkers(this.markerFiles());
+        if (this.markersFollowNotes) {
+            showSceneNoteMarkers(this.markerFiles());
+        }
         return note;
     }
 
@@ -127,7 +135,11 @@ let pending: PendingSceneNotes | null = null;
 export function pendingSceneNotes(): PendingSceneNotes {
     if (!pending) {
         const created = new PendingSceneNotes();
-        created.notes.onDidChange(() => showSceneNoteMarkers(created.markerFiles()));
+        created.notes.onDidChange(() => {
+            if (created.markersFollowNotes) {
+                showSceneNoteMarkers(created.markerFiles());
+            }
+        });
         pending = created;
     }
     return pending;
