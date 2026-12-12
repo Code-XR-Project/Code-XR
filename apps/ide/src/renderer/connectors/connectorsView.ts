@@ -17,6 +17,7 @@ import {
     acpAgents, agentCard, CONNECTOR_FILTERS, CONNECTORS_TAB_ID, filterLabel, matchesFilter, mcpHealth, parseFilter, rememberedCounts, sortCards, summarize, summaryText,
     type ConnectorFilter, type ConnectorHealth,
 } from './connectorsModel.ts';
+import { attachScrollStrip } from '../scrollStrip.ts';
 import './connectors.css';
 
 /**
@@ -270,6 +271,8 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         markNav(id);
     }
     const nav = el('nav', { className: 'cn-nav', attrs: { 'aria-label': t('connectors.navLabel') } }, navButtons);
+    // #855: a narrow page lays the sections out as one sideways-scrolling row with faded edges.
+    const navStrip = attachScrollStrip(nav, () => getComputedStyle(nav).flexDirection === 'row');
     for (const node of sectionList.querySelectorAll<HTMLElement>('.cn-section-title')) {
         node.tabIndex = -1;
     }
@@ -277,6 +280,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         for (const item of navButtons) {
             if (item.dataset['section'] === id) {
                 item.setAttribute('aria-current', 'true');
+                navStrip.reveal(item);
             } else {
                 item.removeAttribute('aria-current');
             }
@@ -728,6 +732,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         },
         dispose(): void {
             disposed = true;
+            navStrip.dispose();
             observer.disconnect();
             offMessages();
             if (countsFrame) {

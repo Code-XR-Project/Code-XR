@@ -10,6 +10,7 @@ import {
     defaultAgentOptions, type AgentChoice, type SettingGroup, type SettingRow,
 } from './settingsModel.ts';
 import { DEFAULT_AGENT_SETTING } from '../../shared/workbenchPreferences.ts';
+import { attachScrollStrip } from '../scrollStrip.ts';
 import './settingsEditor.css';
 
 /**
@@ -192,6 +193,8 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
         // The body: the categories and the settings, in one scrolling column so its scrollbar sits at the tab's edge.
         const navList = el('ul', { className: 'se-nav-list' });
         const nav = el('nav', { className: 'se-nav', attrs: { 'aria-label': t('settings.categories'), 'data-testid': 'settings-nav' } }, [navList]);
+        // #854/#855: in a narrow tab the categories are a sideways-scrolling strip with faded edges.
+        const strip = attachScrollStrip(nav, () => nav.classList.contains('is-strip'));
         const content = el('div', { className: 'se-content', attrs: { 'data-testid': 'settings-list' } });
         const body = el('div', { className: 'se-body' }, [el('div', { className: 'se-frame se-grid' }, [nav, content])]);
         const element = el('div', { className: 'settings-editor', attrs: { 'data-testid': 'settings-editor' } }, [header, body]);
@@ -279,7 +282,11 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
                 item.classList.toggle('is-active', current);
                 if (current) {
                     item.setAttribute('aria-current', 'true');
-                    keepInView(nav, item);
+                    if (nav.classList.contains('is-strip')) {
+                        strip.reveal(item);
+                    } else {
+                        keepInView(nav, item);
+                    }
                 } else {
                     item.removeAttribute('aria-current');
                 }
@@ -316,12 +323,8 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
         });
         // #854: the strip scrolls sideways; a fade on the side with more categories says so.
         function updateStripFade(): void {
-            const strip = nav.classList.contains('is-strip');
-            const more = nav.scrollWidth - nav.clientWidth;
-            nav.classList.toggle('has-more-start', strip && nav.scrollLeft > 1);
-            nav.classList.toggle('has-more-end', strip && nav.scrollLeft < more - 1);
+            strip.update();
         }
-        nav.addEventListener('scroll', updateStripFade, { passive: true });
         resize.observe(element);
 
         function update(setting: SettingDefinition, value: SettingValue | null): void {
@@ -635,6 +638,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             dispose: () => {
                 views.delete(handle);
                 resize.disconnect();
+                strip.dispose();
                 if (lastShown === handle) { lastShown = null; }
             },
         };

@@ -104,7 +104,7 @@
 .se-search-clear:hover { background: var(--hover); color: var(--fg); }
 .se-search-clear svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 
-/* The Modified filter: a chip that stays pressed. */
+/* The Modified filter: a toggle that stays pressed, shaped like the other controls (#855). */
 .se-chip {
   display: inline-flex;
   flex: none;
@@ -113,7 +113,7 @@
   height: var(--control-h);
   padding: 0 var(--space-3);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   background: none;
   color: var(--muted);
   font: inherit;
@@ -280,16 +280,19 @@
     background: var(--editor);
     scrollbar-width: none;
   }
-  .se-nav-list { flex-direction: row; gap: 6px; }
-  .se-nav-item { width: auto; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); font-size: var(--fs-sm); }
-  .se-nav-item.is-active { border-color: var(--accent-line); background: var(--accent-soft); }
+  /* #855: the same flat tab row as the Connectors sections (.cn-nav): no pill, the current one on --active. */
+  .se-nav-list { flex-direction: row; gap: var(--space-1); }
+  .se-nav-item { width: auto; height: var(--control-h); padding: 0 var(--space-3); gap: var(--space-2); }
   .se-nav-icon { display: none; }
+  .se-nav-count { min-width: 0; height: auto; padding: 0; background: none; line-height: inherit; }
+  .se-nav-count.is-modified { background: none; color: var(--accent); }
   .se-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3) var(--space-4); }
   .se-row-control { justify-self: start; }
   .se-field { align-items: flex-start; }
 }
 
 /* #854: the strip of categories scrolls sideways; the side with more of them fades out. */
+.se-nav.is-strip::-webkit-scrollbar { display: none; }
 .se-nav.has-more-end { mask-image: linear-gradient(to left, transparent, currentColor var(--space-7)); }
 .se-nav.has-more-start { mask-image: linear-gradient(to right, transparent, currentColor var(--space-7)); }
 .se-nav.has-more-start.has-more-end { mask-image: linear-gradient(to right, transparent, currentColor var(--space-7), currentColor calc(100% - var(--space-7)), transparent); }

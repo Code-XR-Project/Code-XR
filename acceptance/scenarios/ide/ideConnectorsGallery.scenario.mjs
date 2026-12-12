@@ -52,14 +52,49 @@ function scrollTo(ide, section) {
     }, VIEW, section ?? null);
 }
 
-/** The nav entries not wholly inside the nav's own box (a scroller hiding one counts as clipped). */
+/**
+ * What is wrong with the nav in a narrow tab (#855): a label cut inside its own entry, a second line
+ * of entries, or an entry out of the nav's box on a side that does not fade to say the row scrolls.
+ */
 function clippedNav(ide) {
     return ide.exec((view) => {
         const root = [...document.querySelectorAll(view)].find((node) => node.offsetParent);
         const nav = root.querySelector('.cn-nav');
         if (!nav) { return ['no nav']; }
         const box = nav.getBoundingClientRect();
-        return [...nav.querySelectorAll('button')].filter((button) => { const r = button.getBoundingClientRect(); return r.width === 0 || r.right > box.right + 1 || r.left < box.left - 1 || button.scrollWidth > button.clientWidth + 1; }).map((button) => button.textContent.trim());
+        const buttons = [...nav.querySelectorAll('button')];
+        const problems = [];
+        if (getComputedStyle(nav).flexDirection === 'row' && new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top))).size > 1) {
+            problems.push('wraps');
+        }
+        for (const button of buttons) {
+            const r = button.getBoundingClientRect();
+            const name = button.textContent.trim();
+            if (r.width === 0 || button.scrollWidth > button.clientWidth + 1) { problems.push(`cut: ${name}`); }
+            if (r.right > box.right + 1 && !nav.classList.contains('has-more-end')) { problems.push(`hidden right, no fade: ${name}`); }
+            if (r.left < box.left - 1 && !nav.classList.contains('has-more-start')) { problems.push(`hidden left, no fade: ${name}`); }
+        }
+        return problems;
+    }, VIEW);
+}
+
+/** Focuses each nav entry in turn, as Tab does, and lists the ones left outside the visible part of the row. */
+function navKeyboardReach(ide) {
+    return ide.exec(async (view) => {
+        const root = [...document.querySelectorAll(view)].find((node) => node.offsetParent);
+        const nav = root.querySelector('.cn-nav');
+        const hidden = [];
+        for (const button of nav.querySelectorAll('button')) {
+            button.focus();
+            await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+            const box = nav.getBoundingClientRect();
+            const r = button.getBoundingClientRect();
+            if (r.left < box.left - 1 || r.right > box.right + 1) { hidden.push(button.textContent.trim()); }
+        }
+        const last = nav.querySelector('button:last-of-type');
+        const state = { hidden, fadeStart: nav.classList.contains('has-more-start'), scrollbar: nav.offsetHeight - nav.clientHeight - parseFloat(getComputedStyle(nav).borderBottomWidth || '0'), last: last?.textContent.trim() };
+        nav.querySelector('button')?.focus();
+        return state;
     }, VIEW);
 }
 
@@ -164,6 +199,12 @@ export default {
                     assert.deepEqual(clipped, []);
                     return `tab ${state.width} px`;
                 });
+                await evidence.check(`${theme}: in the narrow column the sections are one scrolling row; Tab reaches every entry in view, with no scrollbar`, async () => {
+                    const reach = await navKeyboardReach(ide);
+                    assert.deepEqual(reach.hidden, []);
+                    assert.ok(reach.scrollbar <= 0, `a scrollbar of ${reach.scrollbar} px`);
+                    return JSON.stringify(reach);
+                });
                 await shot(ide, `connectors-${theme}-column`, `${theme}: the Connectors tab in the editor column beside the scene`);
             } finally {
                 await ide.close();
@@ -194,7 +235,7 @@ export default {
             await tabToWidth(es, 460);
             await settle(es);
             await scrollTo(es, null);
-            await evidence.check('Spanish: a ~460 px tab shows every nav entry whole, with no sideways scrolling', async () => {
+            await evidence.check('Spanish: a ~460 px tab has no sideways scrolling; the nav is one row, no entry cut, faded where it scrolls', async () => {
                 const state = await overflowOf(es);
                 assert.equal(state.overflow, false);
                 assert.deepEqual(await clippedNav(es), []);
