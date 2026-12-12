@@ -190,7 +190,8 @@ command the registry knows runs from a key.
 | Chat: New Chat (`chat.new`, agent layout) | none | `Ctrl+Shift+L` / `Shift+Cmd+L` | same, but while an editor has the focus the key stays Monaco's Select All Occurrences (VS Code's) |
 | Toggle Agent / Classic Layout (`layout.toggleAgentMode`) | n/a | `Ctrl+Alt+M` / `Option+Cmd+M` | same |
 | Toggle Live Analysis Column (`layout.toggleLiveAnalysis`, agent layout) | Toggle Secondary Side Bar: `Ctrl+Alt+B` / `Option+Cmd+B` | none | **`Ctrl+Alt+B` / `Option+Cmd+B`** (#532) |
-| Chat: Next Chat Needing Attention (`chat.nextNeedingAttention`) | n/a | none | `Ctrl+K Ctrl+N` / `Cmd+K Cmd+N` (#508) |
+| Chat: Next Chat Needing Input (`chat.nextNeedingAttention`) | Claude Desktop: `Ctrl+Shift+J` / `Cmd+Shift+J`; VS Code gives the key only to the search view's details | none | **`Ctrl+Shift+J` / `Cmd+Shift+J`** (#942), and `Ctrl+K Ctrl+N` / `Cmd+K Cmd+N` (#508); off while the terminal has the focus |
+| Chat: Previous Chat / Next Chat (`chat.previousChat`, `chat.nextChat`) | Grok Build: `Ctrl+[` / `Ctrl+]` | none | **`Ctrl+[` / `Ctrl+]`** on every OS (#942): the previous or next chat of this project's list as filtered and sorted, wrapping; while an editor has the focus the keys stay Monaco's Outdent / Indent Line (Windows, Linux), and the terminal keeps them |
 | Chat: Open Agent Board (`chat.openBoard`) | n/a | none | none (bindable); also the Board button of the Chats view |
 | Chat: Search Chats (`chat.searchChats`) | n/a | none | none (bindable); `Ctrl+F` / `Cmd+F` with the focus in the Chats view, Escape clears the box, Down moves into the list (#538) |
 | Chat: Export Chat as Markdown (`chat.exportMarkdown`) | n/a | none | none (bindable); also the chat header's More actions menu (#538) |
@@ -214,8 +215,8 @@ has a replace field but no command to focus it), `Ctrl+Shift+B` (Run Build
 Task), `Ctrl+Shift+C` (Open External Terminal), `Ctrl+K R` (Reveal in the OS
 file manager; the explorer's context menu has it), `Ctrl+3` and `Ctrl+K
 Ctrl+Left/Right` (a third group and moving between groups), `Ctrl+K O` (open
-the active file in a new window), `F8` / `Shift+F8` (next problem across files),
-`Ctrl+Shift+J` (search details). Each becomes bindable as soon as its command exists.
+the active file in a new window), `F8` / `Shift+F8` (next problem across files).
+`Ctrl+Shift+J` (VS Code's search details) went to Next Chat Needing Input (#942). Each becomes bindable as soon as its command exists.
 
 ## keybindings.json
 

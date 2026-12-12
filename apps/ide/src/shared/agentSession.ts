@@ -17,6 +17,7 @@ import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMenti
 import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
 import type { BranchCompareMode, BranchMetricsReport } from '@codexr/core/metrics/branchMetricsDelta';
 import type { CompareBases } from '@codexr/core/metrics/branchMetricsCompare';
+import type { SessionSnooze, SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 
 /** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
 export interface SessionCost {
@@ -434,6 +435,12 @@ export interface SessionSummary {
     readonly pendingChanges: number;
     /** AF12: the git worktree the chat's agent works in, when the chat was started in one. */
     readonly worktree?: SessionWorktree;
+    /**
+     * #942 (M1): the chat is snoozed: out of the list and of "needs you" until
+     * the time passes or its state changes. Kept by the IDE beside its chat
+     * store (`snoozes.json`), never in the agent's session; set by main.
+     */
+    readonly snooze?: SessionSnooze;
 }
 
 /**
@@ -1100,6 +1107,8 @@ export const AGENT_SESSION_CHANNELS = {
     rename: 'codexr:agent-sessions:rename',
     remove: 'codexr:agent-sessions:remove',
     markRead: 'codexr:agent-sessions:mark-read',
+    snooze: 'codexr:agent-sessions:snooze',
+    unsnooze: 'codexr:agent-sessions:unsnooze',
     watchInXr: 'codexr:agent-sessions:watch-in-xr',
     changes: 'codexr:agent-sessions:changes',
     changeDiff: 'codexr:agent-sessions:change-diff',
@@ -1206,6 +1215,10 @@ export interface AgentSessionsApi {
     /** Deletes a chat; with `removeWorktree`, also its worktree and branch (AF12), else they are kept. */
     remove(sessionId: string, options?: { readonly removeWorktree?: boolean }): Promise<void>;
     markRead(sessionId: string): Promise<void>;
+    /** #942 (M1): snoozes a chat for an hour, until tomorrow morning, or until its state changes. */
+    snooze(sessionId: string, kind: SnoozeKind): Promise<void>;
+    /** #942 (M1): brings a snoozed chat back now. */
+    unsnooze(sessionId: string): Promise<void>;
     /** Agent Flow (#319): opens the chat on the table of the project's XR scenes; how many it reached (0: none open). */
     watchInXr(sessionId: string): Promise<{ readonly scenes: number }>;
     /** AF5: the files the chat changed that still await review. */

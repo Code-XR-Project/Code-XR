@@ -24,7 +24,7 @@ const REGISTERED_ELSEWHERE = new Set([
     'workbench.view.debug', 'workbench.action.debug.start', 'workbench.action.debug.pause', 'workbench.action.debug.stepOver',
     'workbench.action.debug.stepInto', 'workbench.action.debug.stepOut', 'workbench.action.debug.stop', 'workbench.action.debug.restart',
     'editor.debug.action.toggleBreakpoint', 'workbench.debug.action.toggleRepl', 'extensions.showView', 'agents.newChat', 'chat.new',
-    'layout.toggleAgentMode', 'chat.nextNeedingAttention', 'layout.toggleLiveAnalysis',
+    'layout.toggleAgentMode', 'chat.nextNeedingAttention', 'chat.previousChat', 'chat.nextChat', 'layout.toggleLiveAnalysis',
 ]);
 
 function registry(platform = 'linux'): ReturnType<typeof createCommandRegistry> {
