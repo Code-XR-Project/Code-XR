@@ -367,6 +367,17 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
                 log.permissionOutcome = response.outcome;
                 return { stopReason: response.outcome.outcome === 'cancelled' ? 'cancelled' : 'end_turn' };
             }
+            // #948: an edit of `arg` (absolute) that asks permission with its diff.
+            if (command === 'editperm') {
+                await update(sid, { sessionUpdate: 'tool_call', toolCallId: 'tc-edit', title: 'Edit a.txt', kind: 'edit', status: 'pending', content: [{ type: 'diff', path: arg ?? '', oldText: 'two\n', newText: 'TWO\nTWO-B\n' }] });
+                const response = await ctx.request(methods.client.session.requestPermission, {
+                    sessionId: sid,
+                    toolCall: { toolCallId: 'tc-edit' },
+                    options: [{ optionId: 'once', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }],
+                });
+                log.permissionOutcome = response.outcome;
+                return { stopReason: 'end_turn' };
+            }
             if (command === 'read' || command === 'write') {
                 try {
                     if (command === 'read') {
@@ -641,6 +652,32 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.deepEqual(log.permissionOutcome, { outcome: 'selected', optionId: 'always' });
         const state = await service.get(window, created.id);
         assert.equal(state.items.filter((item) => item.kind === 'permission').length, 1);
+        await service.stopAll();
+    });
+
+    it('resolves the pending edit of a permission against the file on disk, inside the project only (#948)', async () => {
+        const { service, window, ref, root } = await setup('pending-edit');
+        const created = await service.create(window, ref);
+        for (const [target, expected] of [[path.join(root, 'a.txt'), true], [path.join(root, '..', 'secret.txt'), false]] as const) {
+            const turn = service.prompt(window, created.id, `editperm ${target}`, []);
+            let waiting: Extract<TranscriptItem, { kind: 'permission' }> | undefined;
+            await waitFor(() => {
+                void service.get(window, created.id).then((state) => {
+                    waiting = state.items.find((item): item is Extract<TranscriptItem, { kind: 'permission' }> => item.kind === 'permission' && item.outcome === undefined);
+                });
+                return waiting !== undefined;
+            }, 'the edit permission');
+            assert.ok(waiting?.toolCallId);
+            const edit = await service.pendingEdit(window, created.id, waiting.toolCallId);
+            if (expected) {
+                assert.deepEqual(edit, { path: target, relativePath: 'a.txt', before: 'one\ntwo\nthree\n', after: 'one\nTWO\nTWO-B\nthree\n' });
+            } else {
+                assert.equal(edit, null, 'a file outside the project is never read');
+            }
+            assert.equal(await service.pendingEdit(window, created.id, 'no-such-call'), null);
+            await service.respondPermission(window, created.id, waiting.id, 'no');
+            await turn;
+        }
         await service.stopAll();
     });
 

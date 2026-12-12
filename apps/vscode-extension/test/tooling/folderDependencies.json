@@ -60,7 +60,10 @@
     "core/agent-prompts": [
       "core/metrics"
     ],
-    "core/agent-review": [],
+    "core/agent-review": [
+      "core/analysis",
+      "core/metrics"
+    ],
     "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
@@ -180,6 +183,7 @@
       "platform"
     ],
     "features/metrics-in-editor": [
+      "core/agent-review",
       "core/analysis",
       "core/metrics",
       "platform"

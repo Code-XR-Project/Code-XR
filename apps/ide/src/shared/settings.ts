@@ -13,7 +13,7 @@ import { LOCALE_SETTING, LOCALE_SETTING_VALUES } from './i18n/i18n.ts';
 import { SCENE_PREFERENCES, type ScenePreferenceDefinition } from '@codexr/user-preferences/scenePreferences.js';
 import {
     ACCENT_COLOR_SETTING, ACCENT_COLORS, AGENT_SOUND_SETTING, CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONT_SIZE_SETTING,
-    CHAT_SEND_KEY_SETTING, CHAT_SEND_KEYS, CHAT_TOOL_CALLS, CHAT_TOOL_CALLS_SETTING, DEFAULT_AGENT_SETTING, DENSITIES, DENSITY_SETTING,
+    CHAT_SEND_KEY_SETTING, CHAT_SEND_KEYS, CHAT_TOOL_CALLS, CHAT_TOOL_CALLS_SETTING, CHAT_COLLAPSE_TURNS_SETTING, DEFAULT_AGENT_SETTING, DENSITIES, DENSITY_SETTING,
     INTERFACE_FONT_SETTING, INTERFACE_SIZE_SETTING, INTERFACE_SIZES, REDUCE_MOTION_SETTING, REDUCE_MOTION_VALUES, SOUND_ONLY_UNFOCUSED_SETTING,
 } from './workbenchPreferences.ts';
 
@@ -152,6 +152,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: CHAT_FONT_SIZE_SETTING, category: 'Chat', title: 'Font size', description: 'The size of the messages in a chat and of the message box, in pixels (scaled with Interface size).', type: 'number', min: CHAT_FONT_SIZE_MIN, max: CHAT_FONT_SIZE_MAX, integer: true, default: CHAT_FONT_SIZE_DEFAULT, userOnly: true },
     { key: CHAT_SEND_KEY_SETTING, category: 'Chat', title: 'Send messages with', description: 'Which key sends a message. With Enter, Shift+Enter starts a new line; with Ctrl+Enter (Cmd+Enter on macOS), Enter starts a new line. Ctrl+Enter sends in both.', type: 'enum', options: CHAT_SEND_KEYS, optionLabels: ['Enter', 'Ctrl+Enter (Cmd+Enter on macOS)'], default: 'enter', userOnly: true },
     { key: CHAT_TOOL_CALLS_SETTING, category: 'Chat', title: 'Tool calls', description: 'Whether the cards of the tools an agent used (reads, edits, commands) start open. Auto opens edits, commands and failures, the ones you review, and folds the rest. Applies to cards drawn after the change.', type: 'enum', options: CHAT_TOOL_CALLS, optionLabels: ['Auto (edits, commands and failures open)', 'Collapsed', 'Expanded'], default: 'auto', userOnly: true },
+    { key: CHAT_COLLAPSE_TURNS_SETTING, category: 'Chat', title: 'Collapse finished turns', description: 'Whether each finished agent turn folds its steps (tool calls, thinking, intermediate messages) under its "Worked for" header, keeping the agent\'s final message visible. Click the header to open or fold one turn. The running turn is always open.', type: 'boolean', default: true, userOnly: true },
     // #713: the agent a new chat starts with.
     { key: DEFAULT_AGENT_SETTING, category: 'Agents', title: 'Default agent', description: 'The agent New chat starts, by name (Claude Code) or id (acp:claude-code). Empty uses the agent you used last, else the first one installed. An agent that is not installed is skipped.', type: 'string', maxLength: 200, default: '', userOnly: true },
     // #713: a sound when an agent finishes or waits for you.
