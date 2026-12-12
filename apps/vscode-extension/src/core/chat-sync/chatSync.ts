@@ -214,18 +214,26 @@ export function storeSignature(tool: ChatSyncToolId, root: string, options: Stor
     let newest = 0;
     let count = 0;
     for (const dir of sessionStoreDirs(tool, root, options)) {
-        let names: string[];
+        let entries: fs.Dirent[];
         try {
-            names = fs.readdirSync(dir);
+            // The entry types come with the listing: folders (Claude's projects folder holds one per
+            // project) are skipped without a stat each. This runs every few seconds, and since #985
+            // for everyone, so it reads as little as it can.
+            entries = fs.readdirSync(dir, { withFileTypes: true });
         } catch {
             continue;
         }
-        for (const name of names) {
+        for (const entry of entries) {
+            if (entry.isDirectory()) {
+                continue;
+            }
+            const name = entry.name;
             // Codex's own home: only its session index counts, not its logs.
             if (tool === 'codex' && dir === codexHomeDir(options) && !/^state_\d+\.sqlite/.test(name)) {
                 continue;
             }
             try {
+                // A symbolic link is followed, as before: a linked session file still counts.
                 const stat = fs.statSync(path.join(dir, name));
                 if (stat.isFile()) {
                     count += 1;
