@@ -8,7 +8,7 @@ import type { AgentSessionState } from '../../shared/agentSession.ts';
 import type { AutomationsSnapshot } from '../../shared/automations.ts';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
 import type { GitRunner } from '../git/gitRunner.ts';
-import { changedFiles, dependencyCycles, measureCommit, type CommitMeasureDeps } from './commitMeasure.ts';
+import { changedFiles, dependencyCycles, measureCommit, type CommitMeasureDeps } from '@codexr/core/automations/commitMeasure';
 import { HeadWatcher, type HeadMoveEvent } from './headWatcher.ts';
 
 /**

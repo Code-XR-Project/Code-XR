@@ -183,9 +183,13 @@ export class AutomationEngine {
             this.fire(automation, reason, { commit: commit.label, files: commit.files });
         }
         const metric = active.filter((entry) => entry.trigger.kind === 'metric');
-        if (metric.length === 0) {
-            return;
+        if (metric.length > 0) {
+            await this.fireMetric(metric, commit, reason);
         }
+    }
+
+    /** Measures the commit once for every metric automation, then fires those whose threshold it crossed. */
+    private async fireMetric(metric: readonly Automation[], commit: CommitInfo, reason: string): Promise<void> {
         if (this.host.blocked()) {
             for (const automation of metric) {
                 this.fire(automation, reason, {});

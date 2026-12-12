@@ -1,15 +1,17 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { parseFunctionMetrics, type FunctionMetric } from '@codexr/core/metrics/functionMetrics';
-import { computeArchitectureSmells, type ArchitectureSmellsInput } from '@codexr/core/dependencies/architectureSmells';
-import { countLines, measurementNeeds, type ChangedFileMetrics, type CommitMetrics, type FileSide } from '@codexr/core/automations/metricTrigger';
-import type { AutomationTrigger } from '@codexr/core/automations/automations';
-import type { GitRunner } from '../git/gitRunner.ts';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { parseFunctionMetrics, type FunctionMetric } from '../metrics/functionMetrics';
+import { computeArchitectureSmells, type ArchitectureSmellsInput } from '../dependencies/architectureSmells';
+import { countLines, measurementNeeds, type ChangedFileMetrics, type CommitMetrics, type FileSide } from './metricTrigger';
+import type { AutomationTrigger } from './automations';
+
+/** Runs git in a folder (no shell); rejects when git fails. The IDE passes its `runGit`, the extension `execFile`. */
+export type GitRun = (cwd: string, args: readonly string[]) => Promise<{ readonly stdout: string }>;
 
 /**
- * #950 (M10): what a commit did to the metrics the automations watch, in the
- * IDE. Both sides of every file the commit changed are read from git (never
+ * #950 (M10): what a commit did to the metrics the automations watch, shared
+ * by the Code-XR IDE and the VS Code extension (Node only). Both sides of every file the commit changed are read from git (never
  * the working tree, which may hold edits that are not committed), written to
  * a temporary folder under their own names and measured with the backend's
  * functions mode; lines are counted from the same text. The dependency
@@ -25,21 +27,21 @@ export const MAX_MEASURED_FILES = 40;
 const MAX_MEASURED_BYTES = 1024 * 1024;
 
 export interface CommitMeasureDeps {
-    readonly git: GitRunner;
-    /** The backend's functions mode on one file (`PythonEnvironmentService.functionMetrics`). */
+    readonly git: GitRun;
+    /** The backend's functions mode on one file (the IDE's `PythonEnvironmentService.functionMetrics`, the extension's `ExecutePython`). */
     functionMetrics(target: string, kind: 'file', root: string, signal?: AbortSignal): Promise<unknown>;
-    /** The backend's dependencies mode over the folder (`PythonEnvironmentService.dependencyGraph`). */
+    /** The backend's dependencies mode over the folder (`nodes`, `edges`). */
     dependencyGraph(root: string, signal?: AbortSignal): Promise<unknown>;
 }
 
 /** Files a commit changed relative to `root` (the open folder, which may be inside the repository). */
-export async function changedFiles(git: GitRunner, root: string, from: string, to: string): Promise<string[]> {
+export async function changedFiles(git: GitRun, root: string, from: string, to: string): Promise<string[]> {
     const { stdout } = await git(root, ['diff', '--name-only', '--relative', '--no-renames', '-z', from, to, '--', '.']);
     return stdout.split('\0').filter(Boolean).map((file) => file.replace(/\\/g, '/'));
 }
 
 /** The text of `file` at `revision`, or null when it is not there (added or deleted by the commit). */
-async function textAt(git: GitRunner, root: string, revision: string, file: string): Promise<string | null> {
+async function textAt(git: GitRun, root: string, revision: string, file: string): Promise<string | null> {
     try {
         const { stdout } = await git(root, ['show', `${revision}:./${file}`]);
         return stdout;
@@ -48,7 +50,8 @@ async function textAt(git: GitRunner, root: string, revision: string, file: stri
     }
 }
 
-async function functionsOf(deps: CommitMeasureDeps, scratch: string, side: string, file: string, text: string, signal?: AbortSignal): Promise<readonly FunctionMetric[] | null> {
+async function functionsOf(deps: CommitMeasureDeps, at: { readonly scratch: string; readonly side: string; readonly file: string; readonly text: string }, signal?: AbortSignal): Promise<readonly FunctionMetric[] | null> {
+    const { scratch, side, file, text } = at;
     if (Buffer.byteLength(text) > MAX_MEASURED_BYTES) {
         return null;
     }
@@ -97,7 +100,7 @@ export async function measureCommit(
                     if (text === null) {
                         return null;
                     }
-                    return { lines: countLines(text), functions: needs.functions ? await functionsOf(deps, scratch, name, file, text, signal) : null };
+                    return { lines: countLines(text), functions: needs.functions ? await functionsOf(deps, { scratch, side: name, file, text }, signal) : null };
                 };
                 files.push({ path: file, before: await side('before', input.from), after: await side('after', input.to) });
             }

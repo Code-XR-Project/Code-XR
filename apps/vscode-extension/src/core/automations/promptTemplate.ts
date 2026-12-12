@@ -18,7 +18,7 @@ const EMPTY = '(none)';
 export function fillPromptTemplate(template: string, values: PromptValues): string {
     return template.replace(/\{(files|functions|metric|commit)\}/g, (_match, name: PromptPlaceholder) => {
         const value = values[name];
-        return value && value.trim() ? value : EMPTY;
+        return value?.trim() ? value : EMPTY;
     });
 }
 
