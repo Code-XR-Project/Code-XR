@@ -24,7 +24,9 @@ import {
     type AgentSessionMessage,
     type AgentSessionState,
     type AgentView,
+    type BranchCompareView,
     type ChangeDiffView,
+    type CompareBasesView,
     type ChatChanges,
     type ChatSearchHitView,
     type ChatSearchResult,
@@ -55,6 +57,10 @@ import {
 } from '../../shared/agentSession.ts';
 import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor, type StoredCursor } from '../../shared/sessionFork.ts';
 import { normalizeProjectPath } from '../checkpoints/checkpointStore.ts';
+import { compareBranchMetrics, isCommitHash, listCompareBases, readBaseVersion, sourcePathCheck, type GitTextRunner } from '@codexr/core/metrics/branchMetricsCompare';
+import { isSupportedExtension } from '@codexr/core/analysis/languages/supportedLanguages';
+import type { FileSetMetricsRunner } from '@codexr/core/metrics/fileVersionMeasure';
+import type { GitRunner } from '../git/gitRunner.ts';
 import { isSameOrInside } from '../trust/trustModel.ts';
 import { AcpConnection, type AcpClientHandlers, type AgentLaunch, type ForkSessionResult } from './acpConnection.ts';
 import {
@@ -183,6 +189,12 @@ export interface AgentSessionServiceOptions {
     readonly worktreeStorageDir?: string;
     /** The review of a chat's changes and its checkpoints (AF5, AF6); absent, the review calls refuse. */
     readonly review?: ChangeReview;
+    /**
+     * #946: git and the backend's functions mode on a set of files, for
+     * comparing a chat's folder against the last commit or a branch (the
+     * Changes view's "Compare against"); absent, those calls refuse.
+     */
+    readonly branchCompare?: { readonly git: GitRunner; readonly measure: FileSetMetricsRunner; readonly maxFiles?: number };
     /**
      * Agent Flow (#319, AG7): sees every event of every chat (the XR scene's
      * live trace sources) and opens a chat on the table. Absent, "Watch in XR"
@@ -1646,6 +1658,50 @@ export class AgentSessionService {
         }
         await review.undoHunks(live.state.id, this.workRoot(live), relative, chosen);
         return this.refreshChanges(live, review);
+    }
+
+    // ---- Compare against the last commit or a branch (#946) -------------------
+
+    /** The chat's folder and a git runner in it, for the comparison calls. */
+    private async compareContext(window: WindowPort, sessionId: unknown): Promise<{ readonly root: string; readonly git: GitTextRunner; readonly measure: FileSetMetricsRunner; readonly maxFiles?: number }> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const compare = this.options.branchCompare;
+        if (!compare) {
+            throw new Error('Comparing against a branch is not available here.');
+        }
+        const root = this.workRoot(live);
+        const git: GitTextRunner = async (args) => (await compare.git(root, args, { timeoutMs: 60_000 })).stdout;
+        return { root, git, measure: compare.measure, ...(compare.maxFiles !== undefined ? { maxFiles: compare.maxFiles } : {}) };
+    }
+
+    async compareBases(window: WindowPort, sessionId: unknown): Promise<CompareBasesView> {
+        const { git } = await this.compareContext(window, sessionId);
+        return listCompareBases(git);
+    }
+
+    async compareChanges(window: WindowPort, sessionId: unknown, request: unknown): Promise<BranchCompareView> {
+        const record = request && typeof request === 'object' ? request as { mode?: unknown; ref?: unknown } : {};
+        if (record.mode !== 'commit' && record.mode !== 'branch') {
+            throw new Error('Choose what to compare against.');
+        }
+        const ref = record.mode === 'branch' ? requireString(record.ref, 'branch', 250) : null;
+        const { root, git, measure, maxFiles } = await this.compareContext(window, sessionId);
+        return compareBranchMetrics({ mode: record.mode, ref }, { git, run: measure, root, isSource: sourcePathCheck(isSupportedExtension), ...(maxFiles !== undefined ? { maxFiles } : {}) });
+    }
+
+    async compareDiff(window: WindowPort, sessionId: unknown, commit: unknown, filePath: unknown, oldPath: unknown): Promise<ChangeDiffView> {
+        if (!isCommitHash(commit)) {
+            throw new Error('Not a commit to compare against.');
+        }
+        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
+        const previous = oldPath === null || oldPath === undefined ? relative : normalizeProjectPath(requireString(oldPath, 'file path'));
+        const { root, git } = await this.compareContext(window, sessionId);
+        const [oldText, newText] = await Promise.all([
+            readBaseVersion(git, commit, previous),
+            fs.promises.readFile(path.join(root, ...relative.split('/')), 'utf8').catch(() => null),
+        ]);
+        return { path: relative, oldText, newText };
     }
 
     async previewRestore(window: WindowPort, sessionId: unknown, checkpointId: unknown): Promise<readonly string[]> {
