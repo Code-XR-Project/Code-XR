@@ -1,4 +1,5 @@
 import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
+import type { RefactorPreview, RefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import type { RevealInSceneRequestOptions, RiskLensInfo } from './riskLens.ts';
 import type { BriefingCommand, BriefingTheme, ProjectBriefingResult } from './briefing.ts';
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
@@ -397,6 +398,17 @@ export const SCENE_LOAD_TIMEOUT_MS = 45_000;
  */
 export type SceneNoteEvent = SceneNoteInput;
 
+/**
+ * #1021 (HR6): a refactor proposal the scene's person confirmed ("Send to
+ * agent" after dropping a function floor on another building), placed and
+ * previewed by the main process (core handsRefactor.ts): paths are
+ * workspace-relative. The window sends it in the active chat.
+ */
+export interface SceneRefactorEvent {
+    readonly proposal: RefactorProposalInput;
+    readonly preview: RefactorPreview;
+}
+
 /** #16: the scene asked to open a file of the open folder in the editor. */
 export interface SceneOpenInEditorEvent {
     /** Workspace-relative, already checked by the main process. */
@@ -581,6 +593,8 @@ export interface CodeXRApi {
         clearSceneHighlight(): Promise<void>;
         /** #591: the scene added a note on a building or district, for the active chat's composer. */
         onDidAddSceneNote(listener: (event: SceneNoteEvent) => void): Unsubscribe;
+        /** #1021: the scene proposed a refactor (a function dragged to another file), for the active chat. */
+        onDidProposeRefactor(listener: (event: SceneRefactorEvent) => void): Unsubscribe;
         /** #591: marks these files (workspace paths) of this window's scene as carrying a note not sent yet; [] clears. */
         setSceneNoteMarkers(paths: readonly string[]): Promise<void>;
         /** #16: the scene asked to open a file ("Open in editor", a LivePanel row). */
@@ -937,6 +951,7 @@ export const IPC_EVENTS = {
     analysisSceneLoad: 'codexr:analysis:scene-load',
     analysisOpenInEditor: 'codexr:analysis:open-in-editor',
     analysisSceneNote: 'codexr:analysis:scene-note',
+    analysisSceneRefactor: 'codexr:analysis:scene-refactor',
     terminalData: 'codexr:terminal:data',
     terminalExit: 'codexr:terminal:exit',
     settingsChanged: 'codexr:settings:changed',

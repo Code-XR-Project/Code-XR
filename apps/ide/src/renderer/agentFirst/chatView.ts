@@ -107,6 +107,13 @@ export interface ChatView {
     toggleDictation(): void;
     /** #591: adds a chip to the composer (a scene note), without sending it. */
     attach(item: ChatAttachment): void;
+    /**
+     * #1021: sends `text` as the person's next message, as if typed and sent
+     * (the scene's "Send to agent"): now when the chat is idle, else it waits
+     * in the queue like any message sent while a turn runs. Null before the
+     * chat has loaded.
+     */
+    submitText(text: string): 'sent' | 'queued' | null;
     /** Loads the chat again; a failure shows in the chat (with Retry) instead of rejecting. */
     reload(): Promise<void>;
     /** #592: opens the side question box (the agent must be able to answer one). */
@@ -1557,6 +1564,19 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         insert: insertText,
         toggleDictation: () => dictation?.toggle(),
         attach: (item) => bar.restore(item),
+        submitText(text: string): 'sent' | 'queued' | null {
+            if (!state || disposed || !text.trim()) {
+                return null;
+            }
+            stickToBottom = true;
+            if (isBusy()) {
+                queue = enqueue(queue, newQueued(text, []));
+                updateSendButton();
+                return 'queued';
+            }
+            send(text, []);
+            return 'sent';
+        },
         reload,
         askSide: openSide,
         dispose(): void {

@@ -115,6 +115,13 @@ function install(): void {
                 send({ type: 'scene-note', note: safe as Record<string, unknown> });
             }
         },
+        // #1021: the person dropped a function floor on another building and pressed "Send to agent".
+        proposeRefactor(proposal: unknown): void {
+            const safe = jsonSafe(proposal);
+            if (typeof safe === 'object' && safe !== null && !Array.isArray(safe)) {
+                send({ type: 'scene-refactor', proposal: safe as Record<string, unknown> });
+            }
+        },
     }));
     define(SCENE_EVAL_REPLY, (id: unknown, ok: unknown, value: unknown): void => {
         if (typeof id === 'string' && typeof ok === 'boolean') {
