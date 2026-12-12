@@ -109,24 +109,34 @@ requester only.
 ### Dataset (`futures/futures-<revision>.json`, also `futures/futures.json`)
 
 ```text
-schemaVersion: 1
+schemaVersion: 2
 status: 'ready' | 'none', message, rootName, revision
 session: { id, task, status, baseCommit, baseBranch, testCommand, adoptedFutureId, createdAt, updatedAt } | null
 sessions: [{ id, task, status, createdAt, futures }]      newest first, at most 10
 heightMetric: 'complexity' | 'loc'
 paths: string[]                                           the union, sorted; index = file
-lots: [{ x, z, w, d, depth }]                             unit square centred on 0, one per path
+lots: [{ x, z, w, d, depth }]                             unit square centred on 0, one per path, 4 decimals
 districts: [{ x, z, w, d, depth, name, path }]
 cities: [{
   id: 'base' | 'A'..'D', kind: 'base' | 'future', label, status, measured, adoptable, suggested,
   row: FutureRow | null,                                  futuresCompare.ts
   plaque: { title, status, lines[], tests: 'pass' | 'fail' | 'none' },
   activity, error,
-  buildings: (null | { state, tone, color, height (0..1), ghost, before, after, additions, deletions, oldPath })[]
+  buildings: (null | 'unchanged' | 'pending' | { state, tone, color, height (0..1), ghost, before, after, additions, deletions, oldPath })[]
 }]
 criteria, tradeoffs, suggestion                           futuresCompare.ts
 legend: [{ tone, color, label }]
+shorthandColors: { unchanged, pending }
 ```
+
+Schema 2 (performance): a future's file it did not touch, or one not measured
+yet, is the string `'unchanged'` / `'pending'`, standing for the base city's
+building at that index drawn in `shorthandColors` (`resolveFuturesBuilding()`
+in futuresScene.ts spells it out; the runtime does the same on load). With
+2,000 files and three futures the dataset went from 1.9 MB to 640 KB, and it
+is re-fetched by every peer on each revision. The service also skips a
+rebuild whose dataset only differs by its revision and the session's save
+time (agents save the session on every tool call).
 
 ## Browser runtime
 

@@ -201,6 +201,7 @@
     "test:analysis",
     "test:basic",
     "test:core-smoke",
+    "test:futures-harness",
     "test:harnesses",
     "test:htmlanalysis",
     "test:integration",
