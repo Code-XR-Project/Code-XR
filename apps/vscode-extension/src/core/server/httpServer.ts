@@ -15,6 +15,8 @@ import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscr
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
 import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
+import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
+import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
@@ -419,6 +421,23 @@ export class HttpServer {
     }
 
     /**
+     * #591: tells the room which files of its analysed folder carry a scene
+     * note not sent yet (`scene-note-markers`); an empty list clears them.
+     * False without a room.
+     */
+    public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
+        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+        if (!this.collaborationRoomServer || root === null) {
+            return false;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: SCENE_NOTE_MARKERS_MESSAGE,
+            payload: sceneNoteMarkersPayload(root, absolutePaths),
+        });
+        return true;
+    }
+
+    /**
      * #339: drills the table into a file or folder the host named, when it is
      * inside this server's drill-down boundary. The jump runs in the
      * background; its progress and errors reach the scene through the entity.
@@ -699,6 +718,10 @@ export class HttpServer {
         if (message.type === 'open-in-editor') {
             const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleOpenInEditorMessage(messageContext, message.payload, root);
+        }
+        if (message.type === SCENE_NOTE_MESSAGE) {
+            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            return handleSceneNoteMessage(messageContext, message.payload, root);
         }
         if (message.type === VOICE_INTERPRET_MESSAGE) {
             return handleVoiceInterpretMessage(messageContext, message.payload);
