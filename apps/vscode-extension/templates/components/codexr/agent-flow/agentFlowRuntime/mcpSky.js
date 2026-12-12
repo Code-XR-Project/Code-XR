@@ -13,6 +13,8 @@
     z: -1.55,
     // Half the name plate's height (planetNameplate): a pinned card stands just over it.
     plateHalf: 0.05,
+    // How far the name plates stand in front of the planets' plane (toward the city).
+    plateForward: 0.17,
     span: 4.3,
     // The radius of the largest body (Jupiter); the others scale by their spec.
     slot: 0.15,
@@ -79,7 +81,10 @@
       halo.rotation.x = Math.PI / 2;
       halo.visible = false;
       group.add(halo);
-      var plateHome = { x: spot.x, y: spot.y + model.radius * 1.45 + 0.05, z: spot.z };
+      // In front of every body (the largest is MCP_SKY.slot): a long name
+      // wider than the gap between two planets would otherwise slip behind
+      // its neighbour's sphere, a cover too thin for the placer's samples.
+      var plateHome = { x: spot.x, y: spot.y + model.radius * 1.45 + 0.05, z: spot.z + MCP_SKY.plateForward };
       var label = planetNameplate(server, plateHome.x + ' ' + plateHome.y + ' ' + plateHome.z);
       setNodeVisible(label, false);
       v.rootEl.appendChild(label);
