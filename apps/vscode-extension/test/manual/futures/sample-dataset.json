@@ -754,15 +754,15 @@
     "filesDeleted": 0,
     "codeLinesDelta": 7,
     "functionsDelta": 0,
-    "filesChanged": 1,
     "additions": 9,
     "deletions": 2,
+    "notMeasured": 0,
+    "filesChanged": 1,
     "hotspot": {
      "path": "src/pricing.ts",
      "complexityDelta": 1
     },
     "tests": "passed",
-    "notMeasured": 0,
     "durationMs": 239000,
     "costUsd": 0.4
    },
@@ -1219,15 +1219,15 @@
     "filesDeleted": 0,
     "codeLinesDelta": 31,
     "functionsDelta": 2,
-    "filesChanged": 3,
     "additions": 62,
     "deletions": 25,
+    "notMeasured": 0,
+    "filesChanged": 3,
     "hotspot": {
      "path": "src/discounts.ts",
      "complexityDelta": 5
     },
     "tests": "passed",
-    "notMeasured": 0,
     "durationMs": 299000,
     "costUsd": 0.55
    },
@@ -1698,15 +1698,15 @@
     "filesDeleted": 0,
     "codeLinesDelta": 76,
     "functionsDelta": 7,
-    "filesChanged": 2,
     "additions": 85,
     "deletions": 2,
+    "notMeasured": 0,
+    "filesChanged": 2,
     "hotspot": {
      "path": "src/pricing.ts",
      "complexityDelta": 3
     },
     "tests": "passed",
-    "notMeasured": 0,
     "durationMs": 359000,
     "costUsd": 0.7
    },
@@ -2190,11 +2190,7 @@
   {
    "criterion": "tests",
    "label": "Tests pass",
-   "winners": [
-    "A",
-    "B",
-    "C"
-   ]
+   "winners": []
   }
  ],
  "tradeoffs": [
@@ -2204,7 +2200,7 @@
  ],
  "suggestion": {
   "futureId": "A",
-  "reason": "Balanced choice: A (Minimal change), because it is best on least complexity added, smallest diff, fewest files touched, no single file grows much, tests pass. Futures whose tests fail were left out. This is a suggestion from the numbers only; read the diffs before adopting."
+  "reason": "Balanced choice: A (Minimal change), because it is best on least complexity added, smallest diff, fewest files touched, no single file grows much. This is a suggestion from the numbers only; read the diffs before adopting."
  },
  "legend": [
   {
