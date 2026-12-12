@@ -33,7 +33,7 @@
     ghostScale: 0.82,
     barHeight: 0.006,
     cardLift: 0.3,
-    cardScale: 0.36,
+    cardScale: 0.46,
     cardWidth: 1.9,
     noticeMs: 2600,
     markerCap: 12
@@ -77,6 +77,29 @@
     return !!file && !!floor && !file.deleted && !!file.path && !(floor.diedStep >= 0) && floor.lineStart > 0;
   }
 
+  // The language families a move may cross, by extension (the host checks
+  // again with its own language table): JavaScript, TypeScript and Vue
+  // together, C, C++ and Objective-C together, every other code language
+  // alone. An extension not listed (Markdown, a config file...) is not judged here.
+  var REFACTOR_FAMILIES = {
+    js: 'js', jsx: 'js', mjs: 'js', cjs: 'js', ts: 'js', tsx: 'js', mts: 'js', cts: 'js', vue: 'js',
+    c: 'c', h: 'c', cc: 'c', cpp: 'c', cxx: 'c', hpp: 'c', hh: 'c', hxx: 'c', m: 'c', mm: 'c',
+    py: 'py', java: 'java', kt: 'kotlin', kts: 'kotlin', go: 'go', rs: 'rust', rb: 'ruby', php: 'php',
+    cs: 'csharp', swift: 'swift', scala: 'scala', lua: 'lua', dart: 'dart', r: 'r', jl: 'julia', pl: 'perl', sh: 'shell'
+  };
+
+  function refactorFamily(path) {
+    var match = /\.([a-z0-9]+)$/i.exec(String(path || ''));
+    return match ? (REFACTOR_FAMILIES[match[1].toLowerCase()] || null) : null;
+  }
+
+  /** False only when both files have a known extension of different families: the host would refuse it. */
+  function refactorSameFamily(sourcePath, targetPath) {
+    var a = refactorFamily(sourcePath);
+    var b = refactorFamily(targetPath);
+    return a === null || b === null || a === b;
+  }
+
   /**
    * The proposal for dropping floor `floorIndex` of `sourceIndex` on
    * `targetIndex` in the gap `slot` (refactorSlotAt), or null when that drop
@@ -87,6 +110,7 @@
     if (!refactorSourceOk(files, sourceIndex, floorIndex)) { return null; }
     var target = files?.[targetIndex];
     if (!target || target.deleted || !target.path || targetIndex === sourceIndex || target.path === files[sourceIndex].path) { return null; }
+    if (!refactorSameFamily(files[sourceIndex].path, target.path)) { return null; }
     var floor = files[sourceIndex].floors[floorIndex];
     var nameAt = function (index) { return index >= 0 && target.floors?.[index] ? String(target.floors[index].name) : null; };
     return {
@@ -351,9 +375,20 @@
     return Math.max(1e-6, (Math.abs(scale.x) + Math.abs(scale.z)) / 2);
   }
 
-  function setLookControls(enabled) {
+  /** Stops the mouse from turning the camera while it carries; returns whether it could turn before (null without look-controls). */
+  function pauseLookControls() {
     var head = doc()?.querySelector?.('[look-controls]');
-    if (head?.components?.['look-controls']) { head.setAttribute('look-controls', 'enabled', !!enabled); }
+    var controls = head?.components?.['look-controls'];
+    if (!controls) { return null; }
+    var was = controls.data?.enabled !== false;
+    if (was) { head.setAttribute('look-controls', 'enabled', false); }
+    return was;
+  }
+
+  /** Gives the camera back only if the carry took it: a page that had look-controls off keeps them off. */
+  function resumeLookControls(was) {
+    var head = doc()?.querySelector?.('[look-controls]');
+    if (was && head?.components?.['look-controls']) { head.setAttribute('look-controls', 'enabled', true); }
   }
 
   /**
@@ -368,6 +403,7 @@
     var carry = r.carry;
     var foot = v.city.getFootprint(carry.file);
     var height = carry.height;
+    carry.hit = hitFile >= 0 ? hitFile : -1;
     var target = hitFile >= 0 ? hitFile : (local ? buildingAtLocal(v, local) : -1);
     if (target === carry.file) { target = -1; }
     if (target >= 0 && !buildRefactorProposal(v.files, carry.file, carry.floor, target, null)) { target = -1; }
@@ -414,14 +450,14 @@
       frameBuilding(v, visuals.source, pick.file, rect.y0, rect.y1, 0.006);
       visuals.source.scale.x = foot.w + 0.012;
     }
-    if (pointer?.kind === 'mouse') { setLookControls(false); }
+    v.refactor.carry.lookWas = pointer?.kind === 'mouse' ? pauseLookControls() : null;
     v.refactor.suppressClickUntil = now() + 400;
     setStatus('Carrying ' + (v.files[pick.file]?.floors?.[pick.floor]?.name || 'function') + '(): drop it on another building, or press Escape.');
     updateCarry(v, null);
   }
 
   function endCarry(v) {
-    if (v.refactor?.carry?.pointer?.kind === 'mouse') { setLookControls(true); }
+    resumeLookControls(v.refactor?.carry?.lookWas);
     if (v.refactor) {
       v.refactor.carry = null;
       v.refactor.suppressClickUntil = now() + 400;
@@ -509,6 +545,8 @@
     card.cancel.setAttribute('class', RAYCAST_CLASS + ' codexr-agent-flow-button');
     setText(card.cancel.children?.[0] || card.cancel.firstChild, open.status === 'sent' ? 'Close' : 'Cancel');
     var at = cardPosition(v, open.target);
+    // Its bottom edge (buttons included) at the lift above the roof, not its centre: a tall card would sink into the building.
+    at.y += (card.tooltip.height || 1) * REFACTOR.cardScale / 2;
     card.wrap.setAttribute('position', at.x.toFixed(4) + ' ' + at.y.toFixed(4) + ' ' + at.z.toFixed(4));
     setNodeVisible(card.wrap, true);
   }
@@ -715,7 +753,7 @@
     v.unbindRefactorInput = function () {
       listeners.forEach(function (off) { off(); });
       listeners = [];
-      if (gesture.state === 'carrying') { setLookControls(true); }
+      if (gesture.state === 'carrying') { resumeLookControls(v.refactor?.carry?.lookWas); }
       gesture.cancel();
     };
   }
@@ -813,7 +851,7 @@
     var visuals = r?.visuals;
     return {
       gesture: r?.gesture?.state || 'idle',
-      carrying: r?.carry ? { file: r.carry.file, floor: r.carry.floor, target: r.carry.target, slot: r.carry.slot } : null,
+      carrying: r?.carry ? { file: r.carry.file, floor: r.carry.floor, target: r.carry.target, slot: r.carry.slot, hit: r.carry.hit ?? -1 } : null,
       ghost: !!visuals?.ghost?.visible,
       targetFrame: !!visuals?.target?.visible,
       bar: !!visuals?.bar?.visible,
