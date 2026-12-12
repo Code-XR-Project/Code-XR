@@ -398,9 +398,17 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
                 riskSenders.delete(contents.id);
             });
         }
-        const location = await riskLens.fileOf(contents.id, workspaceOf(contents).displayPath(path, 'absolute'));
+        const absolutePath = workspaceOf(contents).displayPath(path, 'absolute');
+        const location = await riskLens.fileOf(contents.id, absolutePath);
         const host = getHost();
-        return askFile(location, checked, host.interpretWithAi?.bind(host));
+        // The window's per-function metrics when they cover the file, else one run of the backend on it.
+        const functions = location
+            ? async () => {
+                const file = await core.metrics.fileFunctions(contents, location.folder, location.relativePath, absolutePath);
+                return file ? { files: [file] } : null;
+            }
+            : undefined;
+        return askFile(location, checked, host.interpretWithAi?.bind(host), functions);
     });
     // #646: the Project Briefing of the calling window's analysis.
     const briefingSenders = new Map<number, WebContents>();

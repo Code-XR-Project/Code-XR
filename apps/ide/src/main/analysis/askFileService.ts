@@ -43,6 +43,8 @@ export async function askFile(
     location: AskFileLocation | null,
     request: AskFileRequest,
     interpretWithAi?: AskBuildingOptions['interpretWithAi'],
+    /** The file's functions (the window's metrics, else one backend run), so answers can name them. */
+    functions?: AskBuildingOptions['functions'],
 ): Promise<AskFileResult> {
     if (!location) {
         return {
@@ -58,5 +60,6 @@ export async function askFile(
         folder: location.folder,
         request: { path: location.relativePath, question: request.question, lang: request.lang, ai: request.ai, turns: request.turns },
         ...(request.ai && interpretWithAi ? { interpretWithAi } : {}),
+        ...(functions ? { functions } : {}),
     }));
 }

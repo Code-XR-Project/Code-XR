@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { clearBuildingTalkCache } from '@codexr/core/agent-context/building-talk/buildingTalk';
 import { askFile, toAskFileResult } from '../src/main/analysis/askFileService.ts';
 import { RiskLensService } from '../src/main/analysis/riskLensService.ts';
 import { toAskFileRequest, type AskFileResult } from '../src/shared/askFile.ts';
@@ -70,6 +71,19 @@ describe('#1005 Ask This File in the IDE', () => {
         assert.equal(calls, 1);
         assert.ok(result.ok && result.source === 'ai' && result.answer === 'My checkout grew complex.');
         assert.match(result.ok ? result.sourceLine : '', /AI answer \(Claude Code\), checked against the facts\. Citations with no fact, dropped: F99\./);
+    });
+
+    it('names the most complex functions when the window measured them', async () => {
+        clearBuildingTalkCache();
+        const location = { analysisDir: analysis, folder: project, relativePath: 'src/cart.ts' };
+        const functions = async () => ({ files: [{ path: 'src/cart.ts', functions: [
+            { name: 'applyCoupons', lineStart: 12, lineEnd: 60, lineCount: 49, complexity: 14, parameters: 3 },
+            { name: 'total', lineStart: 61, lineEnd: 70, lineCount: 10, complexity: 2, parameters: 1 },
+        ] }] });
+        const result = await askFile(location, { question: 'why are you complex?', lang: 'en', ai: false, turns: [] }, undefined, functions);
+        assert.ok(result.ok, result.ok ? '' : result.detail);
+        assert.match(result.ok ? result.answer : '', /applyCoupons/);
+        clearBuildingTalkCache();
     });
 
     it('says why when no analysis holds the file, and passes failures through', async () => {
