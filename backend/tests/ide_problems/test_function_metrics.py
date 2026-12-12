@@ -44,6 +44,9 @@ class FunctionMetricsTests(unittest.TestCase):
         engine = by_path['src/deep/engine.py']
         self.assertEqual(engine['language'], 'Python')
         self.assertEqual(engine['status'], 'success')
+        # #946: the whole file's lines of code, to compare two versions of it.
+        self.assertIsInstance(engine['nloc'], int)
+        self.assertGreaterEqual(engine['nloc'], 5)
         # Sorted by line, trimmed to the fields the IDE reads.
         self.assertEqual([function['functionName'] for function in engine['functions']], ['engine_main', 'engine_late'])
         self.assertEqual(engine['functions'][0], {
@@ -54,6 +57,15 @@ class FunctionMetricsTests(unittest.TestCase):
     def test_shallow_directory_skips_subfolders(self):
         entries = analyze_function_metrics(self.root.name, 'directory', recursive=False)
         self.assertEqual([entry['relativePath'] for entry in entries], ['app.ts'])
+
+    def test_explicit_files_are_measured_whatever_their_folder_is_called(self):
+        # #946: a host passes exactly the files to measure (--files), even under a folder the scan skips.
+        hidden = Path(self.root.name) / 'build' / 'gen.py'
+        hidden.parent.mkdir(parents=True)
+        hidden.write_text('def gen(x):\n    return x\n', encoding='utf-8')
+        entries = analyze_function_metrics(self.root.name, 'directory', filtered_files=[str(hidden)])
+        self.assertEqual([entry['relativePath'] for entry in entries], ['build/gen.py'])
+        self.assertEqual(entries[0]['nloc'], 2)
 
     def test_file_path_is_relative_to_the_project_root(self):
         target = str(Path(self.root.name) / 'src' / 'deep' / 'engine.py')

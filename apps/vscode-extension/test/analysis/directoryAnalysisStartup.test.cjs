@@ -21,7 +21,13 @@ test('directory sessions defer recursive discovery and initial hashing until aft
 test('directory python execution avoids passing large --files argument lists', () => {
     const source = readProjectFile('src', 'core', 'analysis', 'python', 'executePython.ts');
 
-    assert.equal(source.includes("'--files'"), false);
+    // #946: the one exception is the functions mode on an explicit, capped set of files
+    // (the two versions of a branch's changed files, core/metrics/fileVersionMeasure).
+    const withFiles = source.split('\n').filter((line) => line.includes("'--files'"));
+    assert.equal(withFiles.length, 1);
+    assert.match(withFiles[0], /'--mode', 'functions'/);
+    const bounded = source.slice(source.indexOf('executeFunctionMetricsForFiles('));
+    assert.equal(bounded.slice(bounded.indexOf('\n    public ', 1)).includes("'--files'"), false);
     assert.match(source, /Python coordinator will scan and filter directory contents internally/);
 });
 
