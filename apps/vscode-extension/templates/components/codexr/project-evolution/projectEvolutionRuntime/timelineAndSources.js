@@ -162,6 +162,25 @@
     return Math.round(ratio * (count - 1));
   }
 
+  // The frames that get a tick: every frame up to `max`, else `max` frames
+  // spread over the movie. Each tick sits on a real frame, measured on the
+  // same count - 1 scale as the cursor: spacing `max` ticks evenly put tick k
+  // at k / (max - 1) while frame k sat at k / (count - 1), so above `max`
+  // frames the cursor drifted off the ticks (pure: tests read it).
+  function timelineTickFrames(count, max) {
+    var total = Math.max(0, Math.floor(Number(count) || 0));
+    var limit = Math.max(1, Math.floor(Number(max) || 1));
+    var frames = [];
+    if (total <= limit) {
+      for (var all = 0; all < total; all += 1) { frames.push(all); }
+      return frames;
+    }
+    for (var index = 0; index < limit; index += 1) {
+      frames.push(limit === 1 ? 0 : Math.round(index * (total - 1) / (limit - 1)));
+    }
+    return frames;
+  }
+
   function renderTimelineBar(store) {
     if (!store?.root) { return; }
     var frames = state.result?.frames || [];
@@ -170,12 +189,12 @@
     setNodeVisible(store.root, count > 0);
     renderAnomalyMarkers(store);
     if (!count) { return; }
-    var shown = Math.min(count, TIMELINE_MAX_TICKS);
+    var tickFrames = timelineTickFrames(count, TIMELINE_MAX_TICKS);
     store.ticks.forEach(function (tick, index) {
-      var active = index < shown;
+      var active = index < tickFrames.length;
       setNodeVisible(tick, active);
       if (!active) { return; }
-      var ratio = shown === 1 ? 0.5 : index / (shown - 1);
+      var ratio = count === 1 ? 0.5 : tickFrames[index] / (count - 1);
       tick.setAttribute('position', ((ratio - 0.5) * barWidth) + ' 0 0.001');
     });
     var cursorRatio = count === 1 ? 0.5 : state.frameIndex / (count - 1);

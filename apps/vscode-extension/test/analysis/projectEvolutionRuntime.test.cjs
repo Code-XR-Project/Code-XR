@@ -679,3 +679,33 @@ test('a timeline click without an intersection point seeks nowhere', () => {
     assert.equal(timelineClickFrame(at(2.7), strip, 5.4, 10), 9);
     assert.equal(timelineClickFrame(at(99), strip, 5.4, 10), 9, 'clamped past the edge');
 });
+
+test('timeline ticks sit on real frames, on the cursor\'s scale, above 40 frames too', () => {
+    const { timelineTickFrames } = loadRuntime().__testing;
+    assert.deepEqual(Array.from(timelineTickFrames(5, 40)), [0, 1, 2, 3, 4]);
+    assert.deepEqual(Array.from(timelineTickFrames(0, 40)), []);
+    const ticks = Array.from(timelineTickFrames(100, 40));
+    assert.equal(ticks.length, 40);
+    assert.equal(ticks[0], 0);
+    assert.equal(ticks[39], 99, 'the last tick is the last frame');
+    for (let index = 1; index < ticks.length; index += 1) {
+        assert.ok(ticks[index] > ticks[index - 1], 'strictly increasing frames');
+    }
+    // The cursor of frame 99 (ratio 99/99) lands on the last tick; capped
+    // even spacing used to put tick k at k/39 while frame k sat at k/99.
+    assert.equal(ticks[39] / 99, 1);
+});
+
+test('pausing or leaving the movie clears the playback countdown from the status line', () => {
+    const { stop, setStatus, getStatus } = loadRuntime().__testing;
+    setStatus('Next frame in 1s...', 'info');
+    stop();
+    assert.equal(getStatus(), '');
+    setStatus('Waiting for chart animation to settle...', 'info');
+    stop();
+    assert.equal(getStatus(), '');
+    // Anything else on the line is the user's to read and stays.
+    setStatus('Project evolution finished.', 'info');
+    stop();
+    assert.equal(getStatus(), 'Project evolution finished.');
+});
