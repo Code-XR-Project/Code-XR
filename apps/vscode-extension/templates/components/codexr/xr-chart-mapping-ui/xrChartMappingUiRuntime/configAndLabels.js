@@ -154,6 +154,15 @@
   // Text width relative to the plate, the same ratio the panel's option
   // buttons use — at the inherited `width: 1` a label was ~5 mm tall.
   var HEADER_BUTTON_TEXT_RATIO = 1.9;
+  // The panel title: its a-text width and wrap-count, the backdrop it never
+  // shrinks below, the margin each side of the text, and the per-character
+  // advance assumed before the font has loaded (Roboto mixed case at this
+  // size measures 0.13-0.15 m per character).
+  var TITLE_TEXT_WIDTH = 7;
+  var TITLE_WRAP_COUNT = 40;
+  var TITLE_BACKDROP_MIN_WIDTH = 2.7;
+  var TITLE_BACKDROP_PADDING = 0.24;
+  var TITLE_GLYPH_ESTIMATE = 0.15;
 
   function getPanelContentWidth() {
     return PANEL_LAYOUT.right - PANEL_LAYOUT.left;
