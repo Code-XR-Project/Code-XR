@@ -26,11 +26,26 @@
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: normal;
- 
   color: var(--muted);
   cursor: pointer;
   user-select: none;
+  list-style: none;
 }
+/* #705 R11: a flex summary loses the native disclosure triangle, so the section draws its own chevron. */
+.debug-section-title::-webkit-details-marker { display: none; }
+.debug-section-title::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 4px 0 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.debug-section[open] > .debug-section-title::before { transform: rotate(45deg); }
+.debug-section-title:hover { color: var(--fg); }
 .debug-section-title > span:first-of-type { flex: 1; }
 .debug-section-actions { display: flex; gap: 2px; }
 .debug-section-body { padding-bottom: 6px; }

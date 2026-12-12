@@ -41,6 +41,9 @@
 .agent-mcp-text .mcp-status .ui-dot { margin-top: 0.45em; }
 .agent-mcp-row[data-unsupported='http-unsupported'] .mcp-card-name { color: var(--muted); }
 .agent-mcp-empty { padding: var(--space-3); }
+.agent-mcp-loading { display: flex; align-items: center; gap: var(--space-2); }
+.agent-mcp-always { display: flex; justify-content: flex-end; }
+.agent-mcp-foot { line-height: 1.5; }
 
 @container agent-mcp (max-width: 340px) {
   .agent-mcp-row { grid-template-columns: minmax(0, 1fr) auto; }

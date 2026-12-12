@@ -3,7 +3,7 @@ import { joinArgs, splitArgs } from '../../shared/argLine.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
 import { envFromRows } from './mcpPanelModel.ts';
-import { button, errorText, field, ICON, input, switchInput } from './mcpUi.ts';
+import { button, clearInvalid, errorText, field, ICON, input, markInvalid, switchInput } from './mcpUi.ts';
 
 /**
  * #709 / #710: the "Add custom" and "Edit" form of an MCP server: name,
@@ -140,9 +140,34 @@ export function createServerForm(options: ServerFormOptions): HTMLElement {
         error.hidden = false;
         error.textContent = message;
     };
+    // #856: the fields a save needs are checked here, in the person's language, next to the field;
+    // the main process still validates everything it is sent.
+    const required: readonly { control: HTMLInputElement; when: () => boolean; message: () => string }[] = [
+        { control: name, when: () => true, message: () => t('mcp.form.needName') },
+        { control: command, when: () => transport === 'stdio', message: () => t('mcp.form.needCommand') },
+        { control: url, when: () => transport === 'http', message: () => t('mcp.form.needUrl') },
+    ];
+    for (const item of required) {
+        item.control.addEventListener('input', () => {
+            if (item.control.value.trim()) {
+                clearInvalid(item.control);
+            }
+        });
+    }
     form.addEventListener('submit', (event) => {
         event.preventDefault();
         error.hidden = true;
+        const missing = required.filter((item) => {
+            clearInvalid(item.control);
+            return item.when() && !item.control.value.trim();
+        });
+        for (const item of missing) {
+            markInvalid(item.control, item.message());
+        }
+        if (missing[0]) {
+            missing[0].control.focus();
+            return;
+        }
         let env: Readonly<Record<string, string | null>> | undefined;
         if (transport === 'stdio') {
             const result = envFromRows(envRows.map((row) => ({ name: row.name.value, value: row.value.value })), stored);

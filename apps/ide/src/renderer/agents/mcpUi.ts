@@ -107,3 +107,25 @@ export function input(id: string, options: { type?: string; value?: string; plac
 }
 
 export const errorText = (failure: unknown): string => (failure instanceof Error ? failure.message : String(failure)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '').replace(/^Error: /, '');
+
+/**
+ * #856: an error under one field, tied to it for screen readers
+ * (aria-invalid + aria-describedby), instead of one line at the foot of the form.
+ */
+export function markInvalid(control: HTMLInputElement, message: string): void {
+    const errorId = `${control.id}-error`;
+    let node = control.ownerDocument.getElementById(errorId);
+    if (!node) {
+        node = el('p', { className: 'mcp-field-error', attrs: { id: errorId } });
+        control.insertAdjacentElement('afterend', node);
+    }
+    node.textContent = message;
+    control.setAttribute('aria-invalid', 'true');
+    control.setAttribute('aria-describedby', errorId);
+}
+
+export function clearInvalid(control: HTMLInputElement): void {
+    control.ownerDocument.getElementById(`${control.id}-error`)?.remove();
+    control.removeAttribute('aria-invalid');
+    control.removeAttribute('aria-describedby');
+}

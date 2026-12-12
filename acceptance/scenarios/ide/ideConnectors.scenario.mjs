@@ -234,7 +234,7 @@ export default {
                         return null;
                     }
                     return {
-                        rows: rows.map((row) => `${row.dataset.server === 'code-xr' ? 'code-xr' : row.querySelector('.mcp-card-name')?.textContent.trim()}:${row.querySelector('input')?.checked}`),
+                        rows: rows.map((row) => `${row.dataset.server === 'code-xr' ? 'code-xr' : row.querySelector('.mcp-card-name')?.textContent.trim()}:${row.querySelector('input')?.checked ?? row.dataset.always === 'true'}`),
                         count: card.querySelector('[data-testid="cn-agent-mcp-count"]')?.textContent.trim() || '',
                         builtinHasPicker: !![...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.dataset.connector === 'agent:builtin')?.querySelector('[data-testid="cn-agent-mcp"]'),
                     };
