@@ -22,6 +22,7 @@ import { getLocalPreviewCommandRegistrations } from '../../features/ai-agents/co
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
 import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
+import { getFuturesCommandRegistrations } from '../../features/futures/futuresCommands';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -86,6 +87,7 @@ export function registerAllCommands(
         ...getSceneNotesCommandRegistrations(context),
         // #946: the per-file metric delta of the branch against a base.
         ...getCompareBranchCommandRegistrations(context),
+        ...getFuturesCommandRegistrations(context),
         ...getLocalPreviewCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);

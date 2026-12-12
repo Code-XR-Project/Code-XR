@@ -132,25 +132,28 @@ function testsOf(future: FutureRecord): FutureRow['tests'] {
     return future.tests.passed ? 'passed' : 'failed';
 }
 
+function totalsOf(report: FutureRecord['report']): Pick<FutureRow, 'codeLinesDelta' | 'functionsDelta' | 'additions' | 'deletions' | 'notMeasured'> {
+    if (!report) {
+        return { codeLinesDelta: 0, functionsDelta: 0, additions: 0, deletions: 0, notMeasured: 0 };
+    }
+    const { delta, additions, deletions } = report.totals;
+    return { codeLinesDelta: delta.codeLines, functionsDelta: delta.functions, additions, deletions, notMeasured: report.notMeasured };
+}
+
 /** One future's row of the comparison. */
 export function futureRow(future: FutureRecord): FutureRow {
     const report = future.report;
     const files = report?.files ?? [];
-    const totals = report?.totals;
     return {
         id: future.id,
         label: future.strategy.label,
         status: future.status,
         measured: report !== null,
         ...fileStats(files),
-        codeLinesDelta: totals?.delta.codeLines ?? 0,
-        functionsDelta: totals?.delta.functions ?? 0,
+        ...totalsOf(report),
         filesChanged: files.length,
-        additions: totals?.additions ?? 0,
-        deletions: totals?.deletions ?? 0,
         hotspot: hotspotOf(files),
         tests: testsOf(future),
-        notMeasured: report?.notMeasured ?? 0,
         durationMs: durationOf(future),
         costUsd: future.costUsd,
     };
@@ -178,7 +181,9 @@ function winnersOf(rows: readonly FutureRow[], criterion: FuturesCriterion): str
     if (criterion === 'tests' && best !== 0) {
         return [];
     }
-    return values.filter(([, value]) => value === best).map(([id]) => id);
+    const winners = values.filter(([, value]) => value === best).map(([id]) => id);
+    // A criterion every future ties on tells nothing apart: it names no winner.
+    return winners.length === rows.length ? [] : winners;
 }
 
 /** The 0-based rank of a row on a criterion among `rows` (ties share the rank). */
@@ -231,29 +236,31 @@ function tradeoffOf(row: FutureRow, rows: readonly FutureRow[]): string {
  * criteria; ties go to the smaller diff. The reason names the criteria it
  * wins.
  */
-function suggestionOf(rows: readonly FutureRow[], criteria: readonly CriterionResult[]): FuturesSuggestion | null {
-    if (rows.length < 2) {
-        return null;
-    }
+/** When tests ran and some pass, only the passing futures can be suggested. */
+function candidatesOf(rows: readonly FutureRow[]): readonly FutureRow[] {
     const passing = rows.filter((row) => row.tests === 'passed');
-    const candidates = rows.some((row) => row.tests !== 'none') && passing.length > 0 ? passing : rows;
-    let best: { row: FutureRow; score: number } | null = null;
-    for (const row of candidates) {
-        const score = CRITERIA.reduce((sum, criterion) => sum + (rankOf(rows, row, criterion) ?? 0), 0);
-        const size = row.additions + row.deletions;
-        if (!best || score < best.score || (score === best.score && size < best.row.additions + best.row.deletions)) {
-            best = { row, score };
-        }
-    }
+    return rows.some((row) => row.tests !== 'none') && passing.length > 0 ? passing : rows;
+}
+
+function bestOf(rows: readonly FutureRow[], candidates: readonly FutureRow[]): FutureRow | null {
+    const size = (row: FutureRow): number => row.additions + row.deletions;
+    const scored = candidates.map((row) => ({ row, score: CRITERIA.reduce((sum, criterion) => sum + (rankOf(rows, row, criterion) ?? 0), 0) }));
+    scored.sort((a, b) => a.score - b.score || size(a.row) - size(b.row));
+    return scored[0]?.row ?? null;
+}
+
+function suggestionOf(rows: readonly FutureRow[], criteria: readonly CriterionResult[]): FuturesSuggestion | null {
+    const candidates = candidatesOf(rows);
+    const best = rows.length >= 2 ? bestOf(rows, candidates) : null;
     if (!best) {
         return null;
     }
-    const wins = criteria.filter((entry) => entry.winners.includes(best.row.id)).map((entry) => entry.label.toLowerCase());
+    const wins = criteria.filter((entry) => entry.winners.includes(best.id)).map((entry) => entry.label.toLowerCase());
     const because = wins.length > 0 ? `it is best on ${wins.join(', ')}` : 'it is the best compromise across the criteria, without winning any outright';
-    const testsNote = candidates !== rows ? ' Futures whose tests fail were left out.' : '';
+    const testsNote = candidates.length < rows.length ? ' Futures whose tests fail were left out.' : '';
     return {
-        futureId: best.row.id,
-        reason: `Balanced choice: ${best.row.id} (${best.row.label}), because ${because}.${testsNote} This is a suggestion from the numbers only; read the diffs before adopting.`,
+        futureId: best.id,
+        reason: `Balanced choice: ${best.id} (${best.label}), because ${because}.${testsNote} This is a suggestion from the numbers only; read the diffs before adopting.`,
     };
 }
 
