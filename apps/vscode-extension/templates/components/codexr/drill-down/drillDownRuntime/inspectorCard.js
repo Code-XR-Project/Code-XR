@@ -93,16 +93,16 @@
 
   function cardTitle(target) {
     var prefix = target.type === 'folder' ? 'Folder' : target.type === 'function' ? 'Function' : 'File';
-    return prefix + ': ' + compact(target.label, 30);
+    return prefix + ': ' + compactMiddle(target.label, 30);
   }
 
   function cardSubtitle(target) {
     if (target.type === 'function') {
       var lines = target.line ? 'Lines ' + target.line + (target.lineEnd ? '-' + target.lineEnd : '') : '';
-      return [lines, compact(baseName(target.filePath), 30)].filter(Boolean).join('  ·  ');
+      return [lines, compactMiddle(baseName(target.filePath), 30)].filter(Boolean).join('  ·  ');
     }
     var relative = target.relativePath;
-    return relative === null ? compact(target.path, 44) : (relative ? compact(relative, 44) : (state.entity?.rootLabel || ''));
+    return relative === null ? compactMiddle(target.path, 44) : (relative ? compactMiddle(relative, 44) : (state.entity?.rootLabel || ''));
   }
 
   function worldPositionOf(element) {

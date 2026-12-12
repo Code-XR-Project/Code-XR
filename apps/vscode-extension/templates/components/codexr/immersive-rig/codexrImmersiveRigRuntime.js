@@ -421,6 +421,21 @@
         }
       },
 
+      // A desktop camera move that owned the rig when the session started
+      // (the Agent Flow Director, the Briefing tour) has just put the rig
+      // back at the viewer's own pre-move pose: that, not the last shot, is
+      // the pre-entry pose to keep and to restore on exit. Re-runs the entry
+      // adaptation on it (AR recenter, floor alignment). Safe whichever
+      // enter-vr handler ran first: if this one has not run yet, its own call
+      // finds the pose saved and changes nothing.
+      adoptEntryPose: function () {
+        if (!isImmersive(this.el.sceneEl)) {
+          return;
+        }
+        this.savedPose = null;
+        this.onEnterVR();
+      },
+
       onExitVR: function () {
         const object3D = this.el.object3D;
 

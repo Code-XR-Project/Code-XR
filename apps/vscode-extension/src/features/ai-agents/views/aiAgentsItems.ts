@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import type { ConnectorTone } from '../../../../../../packages/connectors/src/connectorStatus.js';
+import { agentTooltip, type AgentConnector, type McpConnector } from '../services/connectorsStatus';
 
 /**
  * Rows of the AI AGENTS section. Agent Flow (epic #319) lives here: watch an
@@ -7,7 +9,8 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library'
+    | 'connectors-group' | 'connector-agent' | 'connector-mcp' | 'connectors-refresh';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -151,5 +154,82 @@ export function createComingSoonItem(): AiAgentsTreeItem {
         CHAT_COMING_SOON_TOOLTIP,
         undefined,
         'codeXR.aiAgents.comingSoon',
+    );
+}
+
+// ---- #782: Connectors (parity with the IDE's Connectors page) ---------------
+
+/** The codicon of a shared status tone: a filled dot when connected, an outline otherwise. */
+const TONE_ICONS: Readonly<Record<ConnectorTone, [string, string]>> = {
+    ok: ['pass-filled', 'testing.iconPassed'],
+    warn: ['warning', 'list.warningForeground'],
+    crit: ['error', 'list.errorForeground'],
+    idle: ['circle-large-outline', 'disabledForeground'],
+    busy: ['loading~spin', 'foreground'],
+};
+
+function toneIcon(tone: ConnectorTone): vscode.ThemeIcon {
+    const [id, color] = TONE_ICONS[tone];
+    return new vscode.ThemeIcon(id, new vscode.ThemeColor(color));
+}
+
+/** "Connectors": the CLI agents and the Code-XR MCP server, read-only. */
+export function createConnectorsGroupItem(summary: string | undefined): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Connectors',
+        vscode.TreeItemCollapsibleState.Collapsed,
+        'connectors-group',
+        undefined,
+        new vscode.ThemeIcon('plug'),
+        'Whether Claude Code, Codex and Gemini CLI are installed and signed in on this machine, and whether VS Code chat can use the Code-XR MCP server. Checked locally: no network call, no key read or stored.',
+        summary,
+        'codeXR.aiAgents.connectors',
+    );
+}
+
+/** One CLI agent: its status as a word, and the vendor's install or sign-in command on click. */
+export function createConnectorAgentItem(agent: AgentConnector): AiAgentsTreeItem {
+    const { spec, step } = agent;
+    return new AiAgentsTreeItem(
+        spec.name,
+        vscode.TreeItemCollapsibleState.None,
+        'connector-agent',
+        step
+            ? { command: 'codeXR.connectors.setUpAgent', title: step.kind === 'install' ? `Install ${spec.name}` : `Sign in to ${spec.name}`, arguments: [spec.id] }
+            : undefined,
+        toneIcon(agent.status.tone),
+        agentTooltip(agent),
+        agent.word,
+        step ? `codeXR.aiAgents.connector.${step.kind}` : 'codeXR.aiAgents.connector.ready',
+    );
+}
+
+/** The Code-XR MCP server: whether this VS Code can offer it to its chat. */
+export function createConnectorMcpItem(mcp: McpConnector): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Code-XR MCP server',
+        vscode.TreeItemCollapsibleState.None,
+        'connector-mcp',
+        undefined,
+        toneIcon(mcp.available ? 'ok' : 'idle'),
+        mcp.available
+            ? 'Code-XR publishes its MCP server to VS Code: agent mode in VS Code chat can read the analyses and drive the scenes. Turn it on or off in the chat\'s tools picker.'
+            : 'VS Code 1.101 or later lets extensions offer MCP servers to its chat. Update VS Code to use the Code-XR MCP server there.',
+        mcp.word,
+        'codeXR.aiAgents.connector.mcp',
+    );
+}
+
+/** Detect again: after installing or signing in outside the terminals Code-XR opened. */
+export function createConnectorsRefreshItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Check again',
+        vscode.TreeItemCollapsibleState.None,
+        'connectors-refresh',
+        { command: 'codeXR.connectors.refresh', title: 'Check again' },
+        new vscode.ThemeIcon('refresh'),
+        'Look for the agents on PATH and for their sign-in again. Local only.',
+        undefined,
+        'codeXR.aiAgents.connectors.refresh',
     );
 }
