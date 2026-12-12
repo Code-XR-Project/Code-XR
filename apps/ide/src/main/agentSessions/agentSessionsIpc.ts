@@ -34,7 +34,10 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.get, (event, id) => service.get(portOf(event.sender), id));
     handle(C.create, (event, ref, options) => service.create(portOf(event.sender), ref, options));
     handle(C.prompt, (event, id, text, attachments) => service.prompt(portOf(event.sender), id, text, attachments));
-    handle(C.cancel, (event, id) => service.cancel(portOf(event.sender), id));
+    handle(C.cancel, (event, id, options) => service.cancel(portOf(event.sender), id, options));
+    handle(C.steer, (event, id, text, attachments) => service.steer(portOf(event.sender), id, text, attachments));
+    handle(C.askSide, (event, id, question) => service.askSide(portOf(event.sender), id, question));
+    handle(C.closeSide, (event, id, sideId) => service.closeSide(portOf(event.sender), id, sideId));
     handle(C.cancelSubagent, (event, id, subagentId) => service.cancelSubagent(portOf(event.sender), id, subagentId));
     handle(C.respondPermission, (event, id, requestId, optionId) => service.respondPermission(portOf(event.sender), id, requestId, optionId));
     handle(C.setMode, (event, id, modeId) => service.setMode(portOf(event.sender), id, modeId));
@@ -42,7 +45,14 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.rename, (event, id, title) => service.rename(portOf(event.sender), id, title));
     handle(C.remove, (event, id, options) => service.remove(portOf(event.sender), id, options));
     handle(C.markRead, (event, id) => service.markRead(portOf(event.sender), id));
+    // #942: snoozes live beside the chat store; the time is computed in main from the kind.
+    handle(C.snooze, (event, id, kind) => service.snooze(portOf(event.sender), id, kind));
+    handle(C.unsnooze, (event, id) => service.unsnooze(portOf(event.sender), id));
     handle(C.listPrompts, (event, id) => service.listPrompts(portOf(event.sender), id));
+    // #944: the files are found from the chat's own folder in main; no path comes from the page.
+    handle(C.contextFiles, (event, id) => service.contextFiles(portOf(event.sender), id));
+    // #945: the folder and the analysis are the window's own; the page only names the file (checked in main).
+    handle(C.instructionsDraft, (event, file) => runtime.instructionsDraft(event.sender, file));
     // #538: the query is bounded and the chats read in main; the export's text and path never come from the page.
     handle(C.searchChats, (event, query) => service.searchChats(portOf(event.sender), query));
     handle(C.exportMarkdown, (event, id) => runtime.exportMarkdown(event.sender, id));
@@ -55,6 +65,10 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.undoHunks, (event, id, filePath, hunkIds) => service.undoHunks(portOf(event.sender), id, filePath, hunkIds));
     handle(C.previewRestore, (event, id, checkpointId) => service.previewRestore(portOf(event.sender), id, checkpointId));
     handle(C.restoreCheckpoint, (event, id, checkpointId) => service.restoreCheckpoint(portOf(event.sender), id, checkpointId));
+    // #946: the folder is the chat's own; the request's branch and the diff's commit and paths are checked in the service.
+    handle(C.compareBases, (event, id) => service.compareBases(portOf(event.sender), id));
+    handle(C.compareChanges, (event, id, request) => service.compareChanges(portOf(event.sender), id, request));
+    handle(C.compareDiff, (event, id, commit, filePath, oldPath) => service.compareDiff(portOf(event.sender), id, commit, filePath, oldPath));
     // #531: the message, the worktree choice and the restore consent are checked in main.
     handle(C.fork, (event, id, messageId, options) => service.fork(portOf(event.sender), id, messageId, options));
     // AF12: the worktree is looked up from the chat id in main; no path from the page is used.

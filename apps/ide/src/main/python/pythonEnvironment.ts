@@ -128,15 +128,20 @@ export class PythonEnvironmentService {
      * #173: per-function metrics from the backend's functions mode, for a
      * folder (every analysable file under it) or one file of it. Runs the
      * venv's Python only; resolves with the parsed JSON, or rejects.
-     * `signal` stops a run a newer one replaced.
+     * `signal` stops a run a newer one replaced. #946: `files` (absolute,
+     * under the `directory` target) measures exactly those files instead of
+     * scanning the folder.
      */
-    async functionMetrics(target: string, kind: 'directory' | 'file', root: string, signal?: AbortSignal): Promise<unknown> {
+    async functionMetrics(target: string, kind: 'directory' | 'file', root: string, signal?: AbortSignal, files?: readonly string[]): Promise<unknown> {
         if (this.busy || !this.venv.getEnvironmentStatus().isValid) {
             throw new Error('The Python environment is not ready.');
         }
         const script = resolveBackendScriptPath(getHost().paths, 'main.py');
         const args = [script, '--mode', 'functions', '--type', kind, '--target', target];
         args.push(...(kind === 'directory' ? ['--deep'] : ['--project-root', root]));
+        if (kind === 'directory' && files && files.length > 0) {
+            args.push('--files', ...files);
+        }
         const command = PythonEnvUtils.getVenvPythonCommand(this.venvFolder, args);
         return new Promise((resolve, reject) => {
             execFile(command.executable, command.args, {

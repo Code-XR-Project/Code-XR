@@ -6,7 +6,8 @@
 
 /** An entry: a command, a submenu (#398), or a separator. Labels are plain text, never markup. */
 export type ContextMenuItem =
-    | { readonly label: string; readonly run: () => void; readonly enabled?: boolean; readonly keybinding?: string; readonly testId?: string }
+    /** `checked` (#942): one choice of a group (a filter, a sort), drawn as a radio item with a check mark. */
+    | { readonly label: string; readonly run: () => void; readonly enabled?: boolean; readonly keybinding?: string; readonly testId?: string; readonly checked?: boolean }
     | { readonly label: string; readonly submenu: readonly ContextMenuItem[]; readonly enabled?: boolean; readonly testId?: string }
     | { readonly separator: true };
 
