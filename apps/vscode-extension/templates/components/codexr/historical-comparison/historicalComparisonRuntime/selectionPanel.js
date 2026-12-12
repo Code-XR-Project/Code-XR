@@ -131,11 +131,19 @@
       showOfflineReplayStatus();
       return;
     }
+    var now = Date.now();
+    if (state.referencesRequestedAt && now - state.referencesRequestedAt < REFERENCES_REFRESH_MS) {
+      // Already asked for this entry; the status is left to the reply, which
+      // may already have arrived.
+      return;
+    }
     setStatus('Loading local Git references...', 'info');
     var client = getClient();
     if (!client?.sendMessage?.('historical-comparison-references-request', {})) {
       setStatus('Collaboration connection is not ready.', 'error');
+      return;
     }
+    state.referencesRequestedAt = now;
   }
 
   // Feeds the shared picker with the latest references and refreshes the

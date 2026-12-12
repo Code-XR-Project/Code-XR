@@ -319,7 +319,9 @@
       // The offline delta port is asserted by CALLING it over payload pairs,
       // not by reading its source.
       buildOfflineDelta: buildOfflineDelta,
-      synthesizeOfflineHistoricalReferences: synthesizeOfflineHistoricalReferences
+      synthesizeOfflineHistoricalReferences: synthesizeOfflineHistoricalReferences,
+      showSourceSelection: showSourceSelection,
+      state: state
     }
   };
 
