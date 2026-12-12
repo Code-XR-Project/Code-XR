@@ -18,6 +18,7 @@ import { getBriefingCommandRegistrations } from '../../features/ai-agents/comman
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
 import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
+import { getLocalPreviewCommandRegistrations } from '../../features/ai-agents/commands/localPreviewCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
 import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
@@ -85,6 +86,7 @@ export function registerAllCommands(
         ...getSceneNotesCommandRegistrations(context),
         // #946: the per-file metric delta of the branch against a base.
         ...getCompareBranchCommandRegistrations(context),
+        ...getLocalPreviewCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);
