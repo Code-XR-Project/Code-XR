@@ -454,7 +454,7 @@ test('the tour commands drive the forecast runtime; next / pause / play follow t
     assert.equal(run(executor, 'next stop').message, 'No briefing tour is running. Say "start the briefing"');
     const started = run(executor, 'start the briefing');
     assert.equal(started.ok, true);
-    assert.equal(started.message, 'Briefing tour: 3 stops');
+    assert.equal(started.message, 'Briefing tour: 4 stops', 'the count the HUD shows ("1 / 4"), the opening included (#911)');
     assert.equal(tour.active, true);
     const next = run(executor, 'next');
     assert.equal(next.intent, 'step');
