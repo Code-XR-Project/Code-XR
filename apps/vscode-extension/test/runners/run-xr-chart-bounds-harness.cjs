@@ -20,13 +20,13 @@ const { launchHarnessChromium } = require('../helpers/harnessBrowser.cjs');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const CHART_TYPES = (process.env.CODEXR_CHART_BOUNDS_TYPES || 'bars,barsmap,cyls,cylsmap,pie,donut,bubbles,boats').split(',');
 const ROW_COUNTS = (process.env.CODEXR_CHART_BOUNDS_ROWS || '3,30,300').split(',').map(Number);
-// A 300-slice pie on a shared CI runner (software WebGL) has twice needed
-// more than 25 s for its fit controller to stand down, while reporting the
-// chart on the table and the reason 'ok' throughout. The loop leaves as soon
-// as the chart settles, so the larger budget for big datasets costs a passing
-// run nothing; CODEXR_CHART_BOUNDS_SETTLE_MS overrides it.
-const settleTimeoutFor = (rowCount) => Number(process.env.CODEXR_CHART_BOUNDS_SETTLE_MS)
-    || (rowCount >= 300 ? 60000 : 25000);
+// How long a chart may take to settle; CODEXR_CHART_BOUNDS_SETTLE_MS
+// overrides it. The 300-file pie once had 60 s here, and the 30-file pie still
+// timed out now and then (#973): neither was slow. The settled watch judged
+// the standing pie against the table's bar height band instead of its own
+// 2 m budget, so it un-settled on every check and was only "stabilized" in the
+// gap between two checks, a gap that closes when a runner's frames are slow.
+const settleTimeoutFor = () => Number(process.env.CODEXR_CHART_BOUNDS_SETTLE_MS) || 25000;
 // The physical tabletop (codexr-analysis-table) and how far a mesh may poke
 // past it (float noise, sub-centimetre bevels).
 const TABLE = { width: 6.514, depth: 4.118 };
@@ -196,7 +196,7 @@ async function checkScene(browser, chartId, rowCount, workRoot) {
         const started = Date.now();
         let probe = null;
         const sources = new Set();
-        const settleTimeout = settleTimeoutFor(rowCount);
+        const settleTimeout = settleTimeoutFor();
         while (Date.now() - started < settleTimeout) {
             probe = await page.evaluate(probeChart, TABLE);
             if (probe && probe.from) {
