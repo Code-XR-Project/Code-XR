@@ -475,6 +475,8 @@ export function measureChangedFiles(core: CoreServices, contents: WebContents, w
  */
 function routeRoomSceneNotes(): void {
     const pending = pendingSceneNotes();
+    // Each window marks the notes waiting in its own chats (sceneNotesStore.ts).
+    pending.markersFollowNotes = false;
     pending.notes.onDidChange(() => {
         // After the core has recorded where the node is (it does so right after adding).
         setImmediate(() => {
