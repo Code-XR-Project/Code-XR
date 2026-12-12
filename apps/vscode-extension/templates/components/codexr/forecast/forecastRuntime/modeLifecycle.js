@@ -608,6 +608,7 @@
       describeReason: describeReason,
       normalizeBriefing: normalizeBriefing,
       normalizeTeam: normalizeTeam,
+      sameHistory: sameHistory,
       teamTourStops: teamTourStops,
       teamTourCardModel: teamTourCardModel,
       teamNarrationText: teamNarrationText,

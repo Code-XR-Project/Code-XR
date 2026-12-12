@@ -962,12 +962,25 @@
     });
   }
 
+  /** Whether two normalised team histories are the same commits (only their tours may differ). */
+  function sameHistory(a, b) {
+    return !!(a && b && a.events.length === b.events.length && a.start === b.start && a.end === b.end && a.authors.length === b.authors.length);
+  }
+
   /** (Re)binds the team history to the city on show: the files must be the view's. */
   function setTeamData(raw) {
     var files = view ? view.files : (state.dataset ? state.dataset.files : []);
     var previous = team.data;
+    var next = raw ? normalizeTeam(raw, files) : null;
     team.raw = raw || null;
-    team.data = raw ? normalizeTeam(raw, files) : null;
+    if (sameHistory(previous, next)) {
+      // TG4 (#1012): the AI-narrated twin of the same history only brings a
+      // new tour; the replay, the follow and the ghosts stay where they are.
+      previous.tour = next.tour;
+      renderPanel();
+      return;
+    }
+    team.data = next;
     team.positioned = false;
     team.playing = false;
     team.follow = null;

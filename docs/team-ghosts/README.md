@@ -12,7 +12,7 @@ where to start reading and who is who.
 | TG1 | #1009 | Team history dataset (shared core) |
 | TG2 | #1010 | Team layer: ghosts, replay timeline, follow a person |
 | TG3 | #1011 | Newcomer tour (script in the core, tour engine in the scene) |
-| TG4 | #1012 | Optional AI narrator, grounded in the script's facts (not built yet, see *Open decisions*) |
+| TG4 | #1012 | Optional AI narrator, grounded in the script's facts (opt-in setting) |
 | TG5 | #1013 | Hosts: setting, commands, voice |
 | TG6 | #1014 | Acceptance and docs |
 
@@ -69,10 +69,32 @@ Spanish, from the team history and the forecast:
 
 People are `{@n}` tokens the scene fills with initials or names, so the names
 setting never needs a new script. Each stop lists the `facts` its text may
-state (numbers, paths, dates), which TG4's AI narrator would be checked
-against. In the scene the stop's **guide ghost** flies to the stop's
+state (numbers, paths, dates), which TG4's AI narrator is checked against
+(see *AI narrator*). In the scene the stop's **guide ghost** flies to the stop's
 buildings and is followed; the card, HUD and local-voice narration are the
 Briefing tour's (`briefingTour.js`, now source-aware: `briefing` or `team`).
+
+## AI narrator (TG4, opt-in)
+
+`codeXR.team.aiNarrator` (VS Code) / `team.aiNarrator` (IDE, *Team*), off by
+default. When on, after each forecast the server asks the host's AI
+(`CodeXRHost.interpretWithAi`: Claude Code, or the editor's language model;
+the same channel as the voice interpreter) to reword every stop in a guide's
+voice, in one call per language (`src/core/forecast/forecastTeamNarrator.ts`).
+
+- **What it receives**: the stops' titles, narrations, card rows and facts
+  (paths, numbers, dates), with people as `{@n}` tokens. No name, email or
+  commit message.
+- **Grounding check** (`narrationProblems`): every number, file-like token
+  and person token of a rewording must appear in that stop's facts or
+  script. A stop that fails keeps the script's words and is listed in
+  `tour.rejected`; with no grounded stop the narrated file is not written.
+- **Files**: `team-<rev>.ai.json` / `team-<rev>.ai.es.json` next to the
+  scripted ones (`core/server/analysis/forecastTeamNarration.ts`), then the
+  entity's `teamUrl` points to them. The scene swaps only the tour (the
+  replay keeps playing) and the card shows an *AI narrator* chip.
+- The scripted tour is always there first; the narration arrives when the AI
+  answers (up to 90 s) and never blocks the city.
 
 ## Privacy
 
@@ -124,6 +146,9 @@ fraction)`, `setTeamSpeed(x)`, `followGhost(index | initials | name | null)`,
 - `test/analysis/forecastTeam.test.cjs`: renames, areas, replay, pruning,
   tour stops and their facts, Spanish twin, anonymous mode, ForecastService
   writing the files.
+- `test/analysis/forecastTeamNarrator.test.cjs`: grounding check (invented
+  number, file, person), one AI call per tour, rejected stops keep the
+  script, failures give nothing, `.ai` files, wiring only with the setting.
 - `test/analysis/forecastTeamRuntime.test.cjs`: the fixture binds to the
   sample city, broken input, tour stops, cards and narration, panel model.
 - `test/analysis/voiceRuntime.test.cjs`, `test/servers/sceneReveal.test.cjs`,
@@ -147,12 +172,15 @@ fraction)`, `setTeamSpeed(x)`, `followGhost(index | initials | name | null)`,
    it; Next / Back / Stop on the HUD.
 6. Voice: "replay the history", "sigue a <iniciales>", "visita guiada".
 7. Settings: *Team: Author Names* = Anonymous, recompute: Dev 1, Dev 2...
+8. Settings: *Team: AI Narrator* on, recompute the forecast, wait for the AI:
+   the tour card shows *AI narrator* and reworded stops.
 
 ## Limitations and open decisions
 
-- **TG4 AI narrator not built**: the tour is a deterministic script. The
-  facts per stop are there to check an AI rewording (the TFM's grounding
-  experiment); to decide whether it is worth it.
+- **TG4 AI narrator** is opt-in and only checks numbers, files and people:
+  a rewording can still change the tone or stress of a fact. Measuring how
+  often stops are rejected (`tour.rejected`) is a ready-made grounding
+  experiment for the TFM.
 - The replay is **local to each viewer** (not synced in a collaboration
   session), like the Knowledge layer's names toggle.
 - **VR** has no slider: Play/Pause on the panel and voice only.
