@@ -994,10 +994,16 @@
     // A narrow scene (the IDE's pane beside the editor) has no room between the
     // corners: the HUD takes the width and sits above the corner buttons.
     '@media (max-width:960px){.cxt-hud{bottom:84px;min-width:0;max-width:calc(100vw - 32px)}}',
-    '@media (max-width:600px){.cxt-hud{width:calc(100vw - 32px)}.cxt-row{flex-wrap:wrap;row-gap:8px}.cxt-title{flex-basis:calc(100% - 220px)}}',
+    // Too narrow for one line (the IDE's pane is 275-560 px): the buttons wrap
+    // and the stop's title takes a line of its own, last, instead of being
+    // squeezed beside the tag down to "#." (night audit r2). `.cxt-row .cxt-title`
+    // outranks the base `.cxt-title{flex:1}` declared after this query.
+    '@media (max-width:720px){.cxt-hud{width:calc(100vw - 32px)}.cxt-row{flex-wrap:wrap;row-gap:8px}.cxt-row .cxt-title{order:1;flex-basis:100%}}',
     'body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:108px}',
     // Narrow, the open box sits above the microphone row (hud.js): the HUD goes above it.
     '@media (max-width:600px){body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:162px}}',
+    // At the IDE's 320-400 px minimum the box's text wraps and it grows ~16 px taller.
+    '@media (max-width:400px){body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:178px}}',
     // The voice answers (toasts, captions, the AI card) stack up from the
     // microphone row, 68 px from the bottom: while the HUD is up they start
     // above it (--codexr-tour-hud-top, its top edge from the bottom, kept by

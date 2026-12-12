@@ -824,8 +824,9 @@ async function runTourCommandBoxScenario(browser, port) {
     assert.ok(720 - r.hud.bottom < 40, 'with the box closed the HUD is back at the bottom');
     // Narrower scenes (the IDE's pane beside the editor): the HUD never covers the
     // bottom corners, the microphone row on the left and the enter-VR button on the right.
-    for (const width of [1024, 800, 640]) {
-        await page.setViewportSize({ width, height: Math.round(width * 9 / 16) });
+    // 531x700 is the IDE's scene pane beside the editor: narrow but tall enough for both.
+    for (const [width, height] of [[1024], [800], [640], [531], [531, 700], [320], [320, 568]]) {
+        await page.setViewportSize({ width, height: height || Math.round(width * 9 / 16) });
         await sleep(300);
         const fit = await page.evaluate(() => {
             const rect = (el) => el.getBoundingClientRect();
@@ -837,13 +838,24 @@ async function runTourCommandBoxScenario(browser, port) {
                 micRight: mic.right, micTop: mic.top,
                 width: window.innerWidth, height: window.innerHeight,
                 buttonsInside: buttons.every((b) => b.left >= hud.left - 0.5 && b.right <= hud.right + 0.5),
+                title: Math.round(rect(document.querySelector('[data-codexr-tour="hud"] .cxt-title')).width),
+                titleText: document.querySelector('[data-codexr-tour="hud"] .cxt-title').textContent,
             };
         });
+        // Night audit r2: below 720 px the title was squeezed to "#." beside the tag;
+        // it must keep enough room to name the stop.
+        assert.ok(fit.titleText.length > 0 && fit.title >= Math.min(160, (fit.hud.right - fit.hud.left) - 40), `${width} px: the stop's title keeps a readable width ${JSON.stringify(fit)}`);
         // A-Frame's enter-VR button: 20 px from the right and the bottom, about 60 px square.
         const clearOfCorners = (fit.hud.left >= fit.micRight && fit.hud.right <= fit.width - 80) || fit.hud.bottom <= Math.min(fit.micTop, fit.height - 80);
         assert.ok(clearOfCorners, `${width} px: the tour HUD clears the corner buttons ${JSON.stringify(fit)}`);
         assert.ok(fit.buttonsInside, `${width} px: every HUD button inside the HUD`);
         if (width === 800) { await shot(page, '31-tour-hud-800'); }
+        // A landscape window under 360 px tall (531x299, 320x180) has no room for the
+        // HUD, the open box and the microphone row at once; the IDE's narrow pane is tall.
+        if (height === undefined && width < 640) {
+            if (width === 320) { await shot(page, '32-tour-hud-320'); }
+            continue;
+        }
         // The open command box clears the microphone row too (#924: at 800 px it covered the language chip).
         await page.keyboard.press('/');
         await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
@@ -860,10 +872,20 @@ async function runTourCommandBoxScenario(browser, port) {
         assert.ok(open.box.left >= open.micRight + 8 || open.box.bottom <= open.micTop - 8, `${width} px: the open command box clears the microphone row ${JSON.stringify(open)}`);
         assert.ok(open.hudBottom <= open.box.top, `${width} px: the tour HUD stays above the open command box ${JSON.stringify(open)}`);
         answers = await answersOverHud();
-        assert.deepEqual(answers.filter((answer) => answer.covers), [], `${width} px: no voice answer covers the tour HUD ${JSON.stringify(answers)}`);
+        // briefingTour.js keeps the answers on screen when the window is too short
+        // for both (margin capped at 100vh - 216px): only a window with room for
+        // the HUD and the answers must keep them apart.
+        const room = await page.evaluate(() => {
+            const top = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--codexr-tour-hud-top')) || 0;
+            return top - 68 <= window.innerHeight - 216;
+        });
+        if (room) {
+            assert.deepEqual(answers.filter((answer) => answer.covers), [], `${width} px: no voice answer covers the tour HUD ${JSON.stringify(answers)}`);
+        }
         assert.ok(answers.every((answer) => answer.top >= 0), `${width} px: the answers stay on screen ${JSON.stringify(answers)}`);
         if (width === 800) { await shot(page, '31b-tour-hud-800-box-open'); }
         await page.keyboard.press('Escape');
+        if (width === 320) { await shot(page, '32-tour-hud-320'); }
     }
     await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
     await context.close();
