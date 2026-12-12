@@ -492,8 +492,14 @@
       );
 
       // Hard violation: physically past the table limits — react now.
+      // The height budget is the chart's OWN (resolveChartFitData), the one
+      // the fit converged to: the standing pie and donut fit to their profile
+      // maxHeight (2 m), far above the table's bar band (~1.3 m). Judged
+      // against the bar band, every settled pie was a "hard violation" on the
+      // next check, so it re-fitted forever and was only ever settled for the
+      // moment between two checks.
       var limits = computeContainmentLimits(this.data);
-      var heightTargets = resolveHeightBandTargets(this.data);
+      var heightTargets = resolveHeightBandTargets(resolveChartFitData(this.el, this.data));
       var hardViolation = measurements.containment.size.x > limits.containmentWidthLimit * SETTLED_WATCH.hardViolationRatio
         || measurements.containment.size.z > limits.containmentDepthLimit * SETTLED_WATCH.hardViolationRatio
         || (Number.isFinite(measurements.peakHeight)
