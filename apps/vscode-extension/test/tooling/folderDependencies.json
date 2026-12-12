@@ -43,6 +43,7 @@
       "features/analysis",
       "features/collaboration",
       "features/examples",
+      "features/experiment",
       "features/learn-more",
       "features/mcp-catalog",
       "features/metrics-in-editor",
@@ -105,6 +106,9 @@
       "core/host"
     ],
     "core/drilldown": [],
+    "core/experiment": [
+      "platform"
+    ],
     "core/export": [
       "core/analysis",
       "core/history",
@@ -180,6 +184,7 @@
     "features/analysis": [
       "core/analysis",
       "core/charts",
+      "core/experiment",
       "core/export",
       "core/server",
       "platform"
@@ -196,6 +201,10 @@
     ],
     "features/examples": [
       "core/server",
+      "platform"
+    ],
+    "features/experiment": [
+      "core/experiment",
       "platform"
     ],
     "features/learn-more": [

@@ -24,6 +24,7 @@ import { currentFunctionMetrics } from '../../features/metrics-in-editor/metrics
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
 import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
 import { getGeneralCommandRegistrations } from './generalCommands';
+import { getExperimentCommandRegistrations } from '../../features/experiment/experimentMode';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
 import { CommandBuilder } from '../../platform/commands/commandBuilder';
@@ -90,6 +91,7 @@ export function registerAllCommands(
         // #946: the per-file metric delta of the branch against a base.
         ...getCompareBranchCommandRegistrations(context),
         ...getLocalPreviewCommandRegistrations(context),
+        ...getExperimentCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

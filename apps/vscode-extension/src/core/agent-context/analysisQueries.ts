@@ -6,6 +6,7 @@ import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport,
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
 import { knowledgeFilterOf, knowledgeReport } from './knowledgeReports';
 import { healthTimelineReport } from './healthReports';
+import { climateReport } from './climateReports';
 import { clip, limitArg, stringArg } from './queryArgs';
 import { buildProjectBriefing } from '../briefing/projectBriefing';
 import { briefingText } from '../briefing/briefingText';
@@ -164,6 +165,26 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 throw new Error(NO_FORECAST);
             }
             return clip(knowledgeReport(dataset, filter, limitArg(args, 15, 60), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_city_climate',
+        title: 'The weather over the code city',
+        description: 'The city climate of Code-XR\'s Code Forecast (#988): one sky per folder, fused from three signals the code alone does not show. Storm = predicted failures concentrate there (Code Forecast\'s bug-fix risk, or a repo-trained predictor\'s .codexr/predictions/failure-risk.json when present); fog = the code is known by one active person or by nobody active; sun = good test evidence (a coverage report when there is one, otherwise test files named after or naming the code and co-changing with it). Without a path: the worst folders first (storm in fog, storm, fog). With a file or folder path: its sky and the reasons. Use it to decide where a change needs extra tests or a second reviewer.',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: pathProperty('A file or folder, relative to the project root; omit for the whole city.'),
+                limit: limitProperty(12, 60),
+            },
+        },
+        summary: (args) => `the climate of ${args['path'] ? pathOf(args) : 'the code city'}`,
+        async run(args, root) {
+            const dataset = await readForecast(root);
+            if (!dataset) {
+                throw new Error(NO_FORECAST);
+            }
+            return clip(climateReport(dataset, stringArg(args, 'path', false), limitArg(args, 12, 60)));
         },
     },
     {
@@ -331,7 +352,10 @@ function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): str
         ? ` Knowledge (get_knowledge): truck factor ${forecast.knowledge.truckFactor.value}, ${forecast.knowledge.orphaned} orphaned files.`
         : '';
     const health = forecast.health ? ` Health timeline (get_health_timeline): ${forecast.health.windows.length} windows.` : '';
-    return `Code Forecast (get_forecast): ${detail}.${knowledge}${health}`;
+    const climate = forecast.climate
+        ? ` City climate (get_city_climate): ${forecast.climate.folders.filter((folder) => folder.condition === 'storm' || folder.condition === 'storm-fog').length} stormy folders.`
+        : '';
+    return `Code Forecast (get_forecast): ${detail}.${knowledge}${health}${climate}`;
 }
 
 function evolutionStatus(movie: Awaited<ReturnType<typeof readEvolutionManifest>>): string {

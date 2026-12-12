@@ -1,0 +1,10 @@
+{
+  "name": "@codexr/experiment-mode",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Experiment mode shared by the Code-XR IDE and the VS Code extension: study protocols, counterbalancing, consent-gated session recording, task scoring, SUS and NASA-TLX, CSV/JSON export and the experiment screens. Plain JavaScript with type declarations, no host imports.",
+  "license": "GPL-3.0-only",
+  "exports": {
+    "./*": "./src/*"
+  }
+}

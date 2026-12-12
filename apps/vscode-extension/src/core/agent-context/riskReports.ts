@@ -5,6 +5,7 @@ import type { FunctionsSnapshot } from './analysisState';
 import { frameWhen, inScope, nodePath, normalize, samePath, type DependencyGraph, type EvolutionMovie, type FileMetrics, type GraphNode } from './analysisFiles';
 import { formatFunction, numeric } from './metricReports';
 import { knowledgeFact, knowledgeFindings } from './knowledgeReports';
+import { climateFact } from './climateReports';
 import { percent, round } from './queryArgs';
 
 /**
@@ -325,6 +326,10 @@ function riskFacts(inputs: FileRiskInputs, relative: string, record: FileMetrics
     const knowledge = knowledgeFact(inputs.forecast, forecastFile);
     if (knowledge) {
         facts.push(knowledge);
+    }
+    const climate = climateFact(inputs.forecast, forecastFile);
+    if (climate) {
+        facts.push(climate);
     }
     const file = inputs.functions?.files.find((candidate) => normalize(candidate.path) === relative);
     const riskiest = file ? file.functions.slice().sort((a, b) => b.complexity - a.complexity).slice(0, 3) : [];
