@@ -21,6 +21,7 @@ import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
 import { createSceneHighlightStore } from './sceneHighlightStore.ts';
 import { createSceneNotesStore } from './sceneNotesStore.ts';
+import { createSceneRefactorDelivery } from './sceneRefactorDelivery.ts';
 import { createPreviewWiring } from './preview/previewWiring.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
@@ -1572,6 +1573,12 @@ const agentWorkbench = installAgentWorkbench({
 const sceneNotes = createSceneNotesStore({
     api,
     attach: (item) => agentWorkbench.attachInChat(item),
+    onStatus: (message) => workbench.setStatus(message),
+});
+// #1021: a function floor dragged to another building and sent from the scene goes to the active chat.
+createSceneRefactorDelivery({
+    api,
+    sendInChat: (text) => agentWorkbench.sendInChat(text),
     onStatus: (message) => workbench.setStatus(message),
 });
 // #641: the risk lens' quick pick: Show in XR (the Code forecast) and Ask agent (drafted, never sent).

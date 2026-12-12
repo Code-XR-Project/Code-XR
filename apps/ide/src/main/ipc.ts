@@ -28,9 +28,11 @@ import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
-import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
+import { pendingRefactors, showRefactorMarkers } from '@codexr/core/server/analysis/handsRefactor';
+import { refactorLabel, refactorRefusalText, toRefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
@@ -336,6 +338,25 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         }
     });
     routeRoomSceneNotes();
+    // #1021: a function floor dropped on another building and sent: to the window's active chat.
+    ipcMain.on(SCENE_REFACTOR_CHANNEL, (event, value) => {
+        const win = windowOfScene(event.sender);
+        if (!win || win.isDestroyed() || event.senderFrame !== event.sender.mainFrame) {
+            return;
+        }
+        void core.analysis.checkSceneRefactor(win, currentWorkspaceInfo(win.webContents)?.root, value).then((checked) => {
+            if (win.isDestroyed()) {
+                return;
+            }
+            if (checked.ok) {
+                win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: checked.proposal, preview: checked.preview });
+                return;
+            }
+            const asked = toRefactorProposalInput(value);
+            win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { refused: refactorRefusalText(checked.reason), label: asked ? refactorLabel(asked) : 'Move a function' });
+        });
+    });
+    routeRoomRefactors();
     handle(IPC_CHANNELS.analysisSetSceneNoteMarkers, (event, paths) => core.analysis.setSceneNoteMarkers(ownerOf(event), currentWorkspaceInfo(event.sender)?.root, paths));
     handle(IPC_CHANNELS.analysisSetSceneBounds, (event, bounds) => setSceneBounds(ownerOf(event), sanitizeBounds(bounds)));
     handle(IPC_CHANNELS.analysisCloseScene, (event) => core.analysis.closeScene(ownerOf(event)));
@@ -555,6 +576,37 @@ function routeRoomSceneNotes(): void {
                     }
                 }
             }
+        });
+    });
+}
+
+/**
+ * #1021: a scene page on this machine outside a window's own view (opened in
+ * a browser) sends its refactor proposals over the room, and the core keeps
+ * them (core handsRefactor.ts, as VS Code does). In the IDE they go to a chat:
+ * each to the window whose folder holds the source file. The IDE delivers at
+ * once, so the scene's "waiting" frames are cleared again.
+ */
+function routeRoomRefactors(): void {
+    const pending = pendingRefactors();
+    pending.markersFollowProposals = false;
+    pending.proposals.onDidChange(() => {
+        setImmediate(() => {
+            if (pending.proposals.size === 0) {
+                return;
+            }
+            for (const { proposal, source } of pending.takeWithPlaces()) {
+                for (const win of BrowserWindow.getAllWindows()) {
+                    const root = win.isDestroyed() ? undefined : currentWorkspaceInfo(win.webContents)?.root;
+                    const relative = root ? path.relative(path.resolve(root), source) : '..';
+                    if (root && relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative) && proposal.preview) {
+                        const { id: _id, preview, ...input } = proposal;
+                        win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: input, preview });
+                        break;
+                    }
+                }
+            }
+            showRefactorMarkers([]);
         });
     });
 }

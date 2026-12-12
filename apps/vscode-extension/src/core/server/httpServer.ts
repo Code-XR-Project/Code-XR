@@ -18,6 +18,8 @@ import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SC
 import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
 import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
+import { handleRefactorPreviewMessage, handleRefactorProposeMessage, refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
+import { REFACTOR_MARKERS_MESSAGE, REFACTOR_PREVIEW_MESSAGE, REFACTOR_PROPOSE_MESSAGE } from '../agent-prompts/handsRefactor';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
@@ -426,14 +428,25 @@ export class HttpServer {
      * False without a room.
      */
     public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
+        return this.broadcastWithRoot(SCENE_NOTE_MARKERS_MESSAGE, (root) => sceneNoteMarkersPayload(root, absolutePaths));
+    }
+
+    /**
+     * #1015 (HR3): tells the room which refactor proposals from its scene are
+     * still waiting (`scene-refactor-markers`); an empty list clears them.
+     * False without a room.
+     */
+    public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
+        return this.broadcastWithRoot(REFACTOR_MARKERS_MESSAGE, (root) => refactorMarkersPayload(root, entries));
+    }
+
+    /** Broadcasts a message whose payload needs the session's analysed folder; false without a room or a folder. */
+    private broadcastWithRoot(type: string, payloadOf: (root: string) => unknown): boolean {
         const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
         if (!this.collaborationRoomServer || root === null) {
             return false;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: SCENE_NOTE_MARKERS_MESSAGE,
-            payload: sceneNoteMarkersPayload(root, absolutePaths),
-        });
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload: payloadOf(root) });
         return true;
     }
 
@@ -722,6 +735,10 @@ export class HttpServer {
         if (message.type === SCENE_NOTE_MESSAGE) {
             const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleSceneNoteMessage(messageContext, message.payload, root);
+        }
+        if (message.type === REFACTOR_PREVIEW_MESSAGE || message.type === REFACTOR_PROPOSE_MESSAGE) {
+            const handle = message.type === REFACTOR_PREVIEW_MESSAGE ? handleRefactorPreviewMessage : handleRefactorProposeMessage;
+            return handle(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
         }
         if (message.type === VOICE_INTERPRET_MESSAGE) {
             return handleVoiceInterpretMessage(messageContext, message.payload);
