@@ -62,7 +62,7 @@ export function registerAllCommands(
         ...getClaudeSessionCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
-        ...getAgentInstructionsCommandRegistrations(),
+        ...getAgentInstructionsCommandRegistrations(context),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
         // #646: the project briefing panel.
