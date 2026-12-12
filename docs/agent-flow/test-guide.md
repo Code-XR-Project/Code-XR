@@ -386,4 +386,6 @@ press Send. Details: `hands-refactor.md`.
 Automated: `test/agent_prompts/handsRefactor.test.cjs`,
 `test/analysis/agentFlowHandsRefactor.test.cjs`,
 `apps/ide/test/sceneRefactor.test.ts` and the acceptance scenario
-`agent-flow-hands-refactor` (steps 2-8 with the real mouse in Chromium).
+`agent-flow-hands-refactor` (steps 2-8 with the real mouse in Chromium)
+and `agent-flow-hands-refactor-edges` (Escape, a drop on nothing, another
+language, a changed file, a pinch emitted as hand-tracking-controls does).

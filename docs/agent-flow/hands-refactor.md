@@ -46,7 +46,10 @@ shows **where** the function will land between the target's floors (computed
 from the pointer height over the target, `refactorSlotAt`: the floor below
 and the floor above the pointer, so the prompt says "between a() and c()").
 The target is the building the ray hits (the footprint test is only the
-fallback when the ray is over open ground). The source floor is drawn with a
+fallback when the ray is over open ground). A building of another language
+family is no target (by extension: JS/TS/Vue together, C/C++/Objective-C
+together; a file the scene's table does not know is left to the host), and
+carrying never changes whether the mouse turns the camera once it ends. The source floor is drawn with a
 dashed outline while it is in the air.
 
 ## The proposal and its preview
@@ -69,8 +72,8 @@ the page, from the files on disk:
 - a function of the same name already in the target (warning);
 - the files outside the source that mention the name (whole word), so the
   person sees how many callers and imports the agent will touch (at most
-  4,000 files of known languages read, 1 MB each, dot folders and build
-  folders skipped; 8 named, "at least" when the cap was hit);
+  4,000 files of known languages read, 1 MB each, 16 at a time, dot
+  folders and build folders skipped; about 0.2 s on the Code-XR repository; 8 named, "at least" when the cap was hit);
 - line counts before and after for both files, and a warning for a function
   over 150 lines.
 

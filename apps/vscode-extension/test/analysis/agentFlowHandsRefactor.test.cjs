@@ -59,6 +59,15 @@ test('a drop becomes a proposal only for a standing function moved to another li
     assert.deepEqual(JSON.parse(JSON.stringify(anywhere.target)), { path: 'README.md', after: null, before: null });
 });
 
+test('a drop on a building of another language family is no target, as the host would refuse it', () => {
+    assert.equal(api.refactorSameFamily('src/a.js', 'src/b.ts'), true, 'JavaScript to TypeScript');
+    assert.equal(api.refactorSameFamily('src/a.c', 'src/b.hpp'), true, 'C to C++');
+    assert.equal(api.refactorSameFamily('src/a.py', 'src/b.ts'), false);
+    assert.equal(api.refactorSameFamily('src/a.py', 'README.md'), true, 'a file this table does not know is left to the host');
+    const mixed = files.concat([{ path: 'tools/build.py', floors: [{ name: 'main', lineStart: 1, lineEnd: 4 }] }]);
+    assert.equal(api.buildRefactorProposal(mixed, 0, 1, mixed.length - 1, null), null, 'TypeScript onto Python');
+});
+
 test('the gesture: a hold picks up, a short press is a click, movement or another floor aborts', () => {
     const events = [];
     const make = () => api.createRefactorGesture({

@@ -43,6 +43,8 @@ const SKIPPED_FOLDERS = new Set([
 /** The caller search reads at most this many files... */
 export const CALLER_SEARCH_MAX_FILES = 4000;
 /** ...of at most this size each. */
+/** Files read at once by the caller search. */
+const CALLER_SEARCH_PARALLEL = 16;
 const CALLER_SEARCH_MAX_BYTES = 1_000_000;
 /** A function longer than this gets a "large" warning. */
 const LARGE_FUNCTION_LINES = 150;
@@ -219,10 +221,24 @@ async function* sourceFiles(root: string, budget: { left: number }): AsyncGenera
     }
 }
 
+/** Whether one file mentions the name; a file too big, vanished or unreadable does not. */
+async function mentions(file: string, matcher: RegExp): Promise<boolean> {
+    try {
+        const stat = await fs.promises.stat(file);
+        if (stat.size > CALLER_SEARCH_MAX_BYTES) {
+            return false;
+        }
+        return matcher.test(await fs.promises.readFile(file, 'utf8'));
+    } catch {
+        return false;
+    }
+}
+
 /** The files under `root` other than `exclude` that mention `name` (whole word), relative to `root`. */
 export async function findMentions(root: string, name: string, exclude: readonly string[], maxFiles = CALLER_SEARCH_MAX_FILES): Promise<{ files: string[]; capped: boolean }> {
     const matcher = nameMatcher(name);
-    // Real paths on both sides: a temp or symlinked folder (/var -> /private/var on macOS) would otherwise not match.
+    // Compared relative to the root, through real paths: a temp or symlinked
+    // folder (/var -> /private/var on macOS) names the same file two ways.
     const real = (file: string): string => {
         try {
             return fs.realpathSync(file);
@@ -230,26 +246,27 @@ export async function findMentions(root: string, name: string, exclude: readonly
             return path.resolve(file);
         }
     };
-    const skip = new Set(exclude.map(real));
+    const realRoot = real(root);
+    const skip = new Set(exclude.map((file) => path.relative(realRoot, real(file))));
     const budget = { left: maxFiles };
-    const files: string[] = [];
+    const candidates: string[] = [];
     for await (const file of sourceFiles(root, budget)) {
-        if (skip.has(real(file))) {
-            continue;
-        }
-        try {
-            const stat = await fs.promises.stat(file);
-            if (stat.size > CALLER_SEARCH_MAX_BYTES) {
-                continue;
-            }
-            const text = await fs.promises.readFile(file, 'utf8');
-            if (matcher.test(text)) {
-                files.push(path.relative(root, file).split(path.sep).join('/'));
-            }
-        } catch {
-            // A file that vanished or cannot be read is not a caller we can name.
+        if (!skip.has(path.relative(root, file))) {
+            candidates.push(file);
         }
     }
+    // Read a few files at a time: the walk is cheap, the reads are the cost,
+    // and the order of the answer stays the walk's (slot per candidate).
+    const hits: boolean[] = new Array(candidates.length).fill(false);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+        while (next < candidates.length) {
+            const index = next++;
+            hits[index] = await mentions(candidates[index], matcher);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(CALLER_SEARCH_PARALLEL, candidates.length) }, worker));
+    const files = candidates.filter((_, index) => hits[index]).map((file) => path.relative(root, file).split(path.sep).join('/'));
     return { files, capped: budget.left <= 0 };
 }
 
