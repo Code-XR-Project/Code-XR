@@ -212,6 +212,10 @@ describe('the Futures board view-model (#1004)', () => {
         assert.ok(model.cards.every((card) => !card.canAdopt), 'no adoption while a future works');
         assert.equal(model.canCancelAll, true);
         assert.equal(model.sessionStatus, 'Working');
+        // A and C finished, so they are compared already; B shows no early "No file changed".
+        assert.equal(model.tableWaiting, false);
+        assert.ok(!model.criteria.some((line) => line.winners.includes('B')));
+        assert.equal(b?.filesShown, false);
         assert.equal(boardModel({ ...state(), session: futuresSessionView(session, false) }).canCancelAll, false);
     });
 

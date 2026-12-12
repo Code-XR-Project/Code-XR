@@ -144,7 +144,7 @@ function cardOf(card: FutureCardModel, actions: Parameters<typeof renderBoardSes
             el('span', { text: card.activity ?? '' }),
         ]),
         ...(card.error ? [el('p', { className: 'fx-error', text: card.error, attrs: { role: 'status' } })] : []),
-        el('div', { className: 'fx-files' }, [
+        el('div', { className: 'fx-files', attrs: card.filesShown ? {} : { hidden: '' } }, [
             el('span', { className: 'fx-files-count', text: card.filesText }),
             ...(shownFiles.length > 0 ? [el('ul', { className: 'fx-file-list' }, shownFiles.map((file) => el('li', {}, [
                 el('span', { className: 'fx-file-status', text: file.status }),
@@ -365,12 +365,12 @@ export function createFuturesView(deps: FuturesViewDeps): FuturesView {
         const drawRows = (): void => {
             strategyList.replaceChildren(...rows.map((row, index) => {
                 const letter = letterOf(index);
-                const label = el('input', { attrs: { type: 'text', maxlength: '48', 'aria-label': t('futures.form.strategyName', { letter }), 'data-testid': 'fx-strategy-label' } });
+                const label = el('input', { className: 'ui-input', attrs: { type: 'text', maxlength: '48', 'aria-label': t('futures.form.strategyName', { letter }), 'data-testid': 'fx-strategy-label' } });
                 label.value = row.label;
                 label.addEventListener('input', () => {
                     rows[index] = { ...rows[index] ?? { brief: '' }, label: label.value };
                 });
-                const brief = el('textarea', { attrs: { rows: '2', maxlength: '1200', 'aria-label': t('futures.form.strategyBrief', { letter }), 'data-testid': 'fx-strategy-brief' } });
+                const brief = el('textarea', { className: 'ui-input', attrs: { rows: '2', maxlength: '1200', 'aria-label': t('futures.form.strategyBrief', { letter }), 'data-testid': 'fx-strategy-brief' } });
                 brief.value = row.brief;
                 brief.addEventListener('input', () => {
                     rows[index] = { ...rows[index] ?? { label: '' }, brief: brief.value };

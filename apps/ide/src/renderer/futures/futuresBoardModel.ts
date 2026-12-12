@@ -83,6 +83,8 @@ export interface FutureCardModel {
     readonly testsText: string | null;
     readonly testsTone: Tone;
     readonly filesText: string;
+    /** False while the future works and has nothing measured yet (no "No file changed" too early). */
+    readonly filesShown: boolean;
     readonly files: readonly { readonly path: string; readonly status: string; readonly delta: string | null }[];
     readonly suggested: boolean;
     readonly adopted: boolean;
@@ -122,6 +124,7 @@ export function futureCard(future: FutureView, session: FuturesSessionView, idle
         testsText: tests.text,
         testsTone: tests.tone,
         filesText: count === 0 ? t('futures.noFiles') : count === 1 ? t('futures.filesOne') : t('futures.files', { count }),
+        filesShown: count > 0 || !isActive(future.status),
         files: future.files.map((file) => ({ path: file.path, status: FILE_LETTERS[file.status] ?? 'M', delta: file.complexityDelta === null || file.complexityDelta === 0 ? null : signed(file.complexityDelta) })),
         suggested: !closed && session.comparison.suggestion?.futureId === future.id,
         adopted: session.adoptedFutureId === future.id,
@@ -312,7 +315,7 @@ export function boardModel(state: FuturesBoardState): BoardModel {
         : session.status === 'ready' ? t('futures.session.ready')
             : session.status === 'adopted' ? t('futures.session.adopted', { id: session.adoptedFutureId ?? '?' })
                 : t('futures.session.discarded');
-    const measured = session.comparison.rows.filter((row) => row.measured).length;
+    const compared = comparedRows(session).length;
     return {
         session,
         sessionStatus,
@@ -324,7 +327,7 @@ export function boardModel(state: FuturesBoardState): BoardModel {
         criteria: criterionLines(session),
         tradeoffs: tradeoffLines(session),
         suggestion: suggestionOf(session),
-        tableWaiting: measured < 2,
+        tableWaiting: compared < 2,
         canCancelAll: session.live && active,
         canDiscardAll: !closed && !otherHost,
         canExplore: closed && state.availability.ok,

@@ -52,6 +52,7 @@
 .fx-dot.is-live { background: var(--accent); }
 .fx-error { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--crit); overflow-wrap: anywhere; }
 .fx-files { display: grid; gap: 4px; font-size: var(--fs-sm); }
+.fx-files[hidden] { display: none; }
 .fx-files-count { color: var(--muted); }
 .fx-file-list { display: grid; gap: 2px; margin: 0; padding: var(--space-1); list-style: none; border-radius: var(--radius); background: var(--inset); }
 .fx-file-list > li { display: flex; align-items: center; gap: var(--space-2); padding: 2px var(--space-1); min-width: 0; }
@@ -102,6 +103,7 @@
 .fx-strategy { display: flex; align-items: flex-start; gap: var(--space-2); }
 .fx-strategy .fx-letter { margin-top: 4px; }
 .fx-strategy-fields { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.fx-strategy-fields textarea.ui-input { height: auto; min-height: calc(var(--control-h) * 2); padding: 6px var(--space-2); }
 .fx-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .fx-form-error { margin: 0; font-size: var(--fs-sm); color: var(--crit); }
 .fx-form-error[hidden] { display: none; }
