@@ -11,7 +11,7 @@
 (function registerCodeXRVoiceRuntime(root) {
   'use strict';
 
-  var MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast'];
+  var MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast', 'futures'];
   var OVERLAYS = ['legends', 'trail', 'heat', 'blast', 'rings', 'seeThrough'];
 
   // ---- Normalisation ------------------------------------------------------
@@ -83,6 +83,11 @@
     'forecast': {
       en: '(?:the )?(?:code )?(?:forecast|weather|prediction|predictions)(?: view| map)?|(?:the )?risk(?: map| forecast)?',
       es: '(?:el )?pronostico(?: del codigo)?|(?:el )?tiempo del codigo|(?:la |las )?predicci(?:on|ones)|(?:el )?mapa de riesgo|(?:el )?riesgo'
+    },
+    'futures': {
+      // #1006: the cities of the alternative futures of one change.
+      en: '(?:the )?alternative futures|(?:the )?futures(?: cities| board)?|(?:the )?alternatives',
+      es: '(?:los )?futuros(?: alternativos)?|(?:las )?alternativas|(?:las )?ciudades de los futuros'
     }
   };
 

@@ -257,7 +257,8 @@ function suggestionOf(rows: readonly FutureRow[], criteria: readonly CriterionRe
     }
     const wins = criteria.filter((entry) => entry.winners.includes(best.id)).map((entry) => entry.label.toLowerCase());
     const because = wins.length > 0 ? `it is best on ${wins.join(', ')}` : 'it is the best compromise across the criteria, without winning any outright';
-    const testsNote = candidates.length < rows.length ? ' Futures whose tests fail were left out.' : '';
+    const leftOut = rows.filter((row) => !candidates.includes(row) && row.tests === 'failed').map((row) => row.id);
+    const testsNote = leftOut.length > 0 ? ` Left out because their tests fail: ${leftOut.join(', ')}.` : '';
     return {
         futureId: best.id,
         reason: `Balanced choice: ${best.id} (${best.label}), because ${because}.${testsNote} This is a suggestion from the numbers only; read the diffs before adopting.`,

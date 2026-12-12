@@ -33,7 +33,7 @@ export interface VoiceActionSpec {
     readonly fields: Readonly<Record<string, VoiceFieldSpec>>;
 }
 
-export const VOICE_MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast'] as const;
+export const VOICE_MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast', 'futures'] as const;
 export const VOICE_OVERLAYS = ['legends', 'trail', 'heat', 'blast', 'rings', 'seeThrough'] as const;
 
 /** The executor's vocabulary. Same content, key order included, as ACTION_CATALOGUE in interpreter.js. */
