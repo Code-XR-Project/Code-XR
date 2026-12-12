@@ -88,6 +88,8 @@ export interface ChatView {
     focus(): void;
     /** Puts text in the composer without sending it (for "Ask about this selection", the starter prompts and the like). */
     insert(text: string): void;
+    /** #591: adds a chip to the composer (a scene note), without sending it. */
+    attach(item: ChatAttachment): void;
     /** Loads the chat again; a failure shows in the chat (with Retry) instead of rejecting. */
     reload(): Promise<void>;
     dispose(): void;
@@ -1280,6 +1282,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             input.focus();
         },
         insert: insertText,
+        attach: (item) => bar.restore(item),
         reload,
         dispose(): void {
             disposed = true;

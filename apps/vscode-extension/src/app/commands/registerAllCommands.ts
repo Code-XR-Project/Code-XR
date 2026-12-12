@@ -13,6 +13,7 @@ import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agent
 import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agents/commands/agentInstructionsCommands';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
+import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
@@ -66,6 +67,8 @@ export function registerAllCommands(
         ...getRiskLensCommandRegistrations(),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
+        // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
+        ...getSceneNotesCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

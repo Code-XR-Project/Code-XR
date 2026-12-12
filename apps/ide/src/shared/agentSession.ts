@@ -10,6 +10,7 @@
  * extension (1.3.0) can reuse it as is.
  */
 
+import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import type { TerminalCreated } from './api.ts';
 import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
@@ -1070,7 +1071,9 @@ export type PromptAttachment =
      */
     | { readonly kind: 'context'; readonly context: ContextMentionKind; readonly path?: string; readonly text?: string; readonly inline?: boolean }
     /** #522: a pasted or dropped image (base64), sent only to agents that accept images; `thumbnail` is a small data URL kept on the message. */
-    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name?: string; readonly thumbnail?: string };
+    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name?: string; readonly thumbnail?: string }
+    /** #591: a note pinned on a scene node; the main process checks it and turns the message's notes into one text block (`sceneNotesPrompt`). */
+    | { readonly kind: 'scene-note'; readonly note: SceneNoteInput };
 
 /** #528: a prompt of the library, offered as a slash command beside the agent's own. */
 export interface PromptCommandView {
