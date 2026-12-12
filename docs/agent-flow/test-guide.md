@@ -348,3 +348,42 @@ sliced or not, restarts, starvation guard) and the `placerMs*` rows of
 3. Walk round so the Agent flow panel would stand between you and the city, then press **C** again and let the Director pick shots: the panel disappears while it would block the shot (and cannot be clicked), and comes back when you turn the Director off.
 4. Press **C** (or Exit Director on the bar): the camera flies back to where you were in step 1, at your height.
 5. Turn it on again and take the camera with the wheel or a drag: it stays where you took it. Hold **Q** to come down and **E** to go up (PageDown / PageUp work too); you never go below the floor.
+
+## Refactor with your hands (#1015)
+
+Drag a function floor to another building; the agent does the move after you
+press Send. Details: `hands-refactor.md`.
+
+1. Open a past session in Agent flow (IDE scene view, or VS Code with the scene
+   in a browser on this machine) and go to the last step so the floors stand.
+2. Click a floor briefly: its legend pins as before, nothing is picked up.
+3. Press and hold a floor (about half a second) without moving: the status
+   line says "Carrying name()"; the camera stops turning; the floor gets a
+   dashed outline.
+4. Move over another building of the same language: a translucent ghost
+   stands next to it, the building is framed in blue and a yellow bar shows
+   between which floors it would land. Over a building of another language or
+   the same building nothing is framed.
+5. Release: a card over the target says "Move name()", where it goes, the
+   lines, the callers and any warning (same name already there, a very long
+   function). Nothing has been sent yet.
+6. Escape or Cancel: the card closes, "Nothing was sent".
+7. Repeat and press **Send to agent**. IDE: the active chat receives the
+   request (queued if a turn is running; in a new chat it is only drafted);
+   approve or reject the edit in the agent's permission prompt; the turn's
+   checkpoint undoes it. VS Code: a notification offers **Copy as Prompt**
+   (clipboard + untitled Markdown) and **Discard**.
+8. While it waits, the target has a dashed amber frame and the source floor a
+   dashed outline; they go once it is sent, copied or discarded.
+9. Edit the source file so the function moves, then drop it again: the card
+   says the file changed since the scene was drawn and offers no Send.
+10. A guest over the LAN or a tunnel: nothing can be picked up (no Send).
+11. Headset, controllers: point at a floor and squeeze the grip: it is picked
+    up at once; release the grip over another building. B or Y cancels.
+12. Headset, hands: pinch at a floor (fingertips within a few cm), move the
+    hand, open the pinch at another building.
+
+Automated: `test/agent_prompts/handsRefactor.test.cjs`,
+`test/analysis/agentFlowHandsRefactor.test.cjs`,
+`apps/ide/test/sceneRefactor.test.ts` and the acceptance scenario
+`agent-flow-hands-refactor` (steps 2-8 with the real mouse in Chromium).

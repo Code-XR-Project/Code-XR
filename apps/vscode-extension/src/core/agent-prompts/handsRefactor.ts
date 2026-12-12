@@ -18,7 +18,6 @@
  * paths on disk, computing the preview) is core/server/analysis/handsRefactor.ts.
  */
 
-import { getLanguageForFile } from '../analysis/languages/languageMetadata';
 import { codeSpan } from './hotspotPrompt';
 
 /** Room message, scene to server: `{ requestId, proposal }`, asks for the impact preview. */
@@ -196,34 +195,6 @@ export function toRefactorProposalInput(value: unknown): RefactorProposalInput |
 /** Forward slashes, no leading './' or trailing slash. */
 export function normalizeRefactorPath(path: string): string {
     return path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '');
-}
-
-/**
- * The language family a file belongs to for a move: a JavaScript function may
- * go to a TypeScript file (and into a Vue component), a C one to C++, else
- * the language itself. Null for a file Code-XR does not know.
- */
-export function languageFamilyOf(path: string): string | null {
-    const language = getLanguageForFile(path)?.name ?? null;
-    if (language === 'JavaScript' || language === 'TypeScript' || language === 'Vue') {
-        return 'JavaScript/TypeScript';
-    }
-    if (language === 'C' || language === 'C++' || language === 'Objective-C') {
-        return 'C/C++';
-    }
-    return language;
-}
-
-/** The language name the preview shows. */
-export function languageNameOf(path: string): string | null {
-    return getLanguageForFile(path)?.name ?? null;
-}
-
-/** True when a function of `sourcePath` may move to `targetPath` (same family, or a file Code-XR does not know on either side). */
-export function sameLanguageFamily(sourcePath: string, targetPath: string): boolean {
-    const a = languageFamilyOf(sourcePath);
-    const b = languageFamilyOf(targetPath);
-    return a === null || b === null || a === b;
 }
 
 /** "Move parseRows() to src/io/csv.ts": the chip's, the notification's and the card's title. */
