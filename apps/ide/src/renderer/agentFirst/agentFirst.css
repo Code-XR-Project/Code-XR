@@ -699,7 +699,8 @@ details.af-board-col > summary:focus-visible { outline: 1px solid var(--accent);
 }
 
 /* #313/#314: local models (epic #310) in the Agents section. */
-.af-local-add-row { display: flex; margin: 2px 6px 0; }
+.af-local-add-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-2); margin: 2px 6px 0; }
+.af-local-add-row .af-connectors-link { align-self: center; padding: 0 var(--space-2); white-space: nowrap; }
 .af-local-add-row:has(.af-add-local[hidden]) { display: none; }
 .af-local-slot:empty { display: none; }
 .af-local-form { margin: 8px 12px 4px; }
