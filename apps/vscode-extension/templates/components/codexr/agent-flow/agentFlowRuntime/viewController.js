@@ -45,6 +45,11 @@
     buildTimelineGraphics(v);
     // Compiled after the first renderAt, once the workers of the opened step exist (#474).
     v.needsShaderWarmup = true;
+    // Again on entering VR: with multiviewStereo every program a headset draws
+    // has its own multiview key, so the desktop warm-up does not cover it. The
+    // next tick compiles them, inside an XR frame (multiview target bound).
+    v.onEnterVrWarmup = function () { v.needsShaderWarmup = true; };
+    rootEl.sceneEl?.addEventListener?.('enter-vr', v.onEnterVrWarmup);
     return v;
   }
 
@@ -52,6 +57,7 @@
 
   function destroyView(v) {
     if (!v) { return; }
+    v.rootEl.sceneEl?.removeEventListener?.('enter-vr', v.onEnterVrWarmup);
     destroyForecastWeather(v);
     closeAccordionNow(v);
     clearEffects(v);
@@ -63,6 +69,8 @@
     updateUnreadHalos(v, []);
     clearTimelineGraphics(v);
     v.unbindLegendClicks?.();
+    v.raycasterObserver?.disconnect?.();
+    v.raycasterObserver = null;
     v.placer?.dispose();
     v.placer = null;
     v.pin = null;
@@ -209,7 +217,9 @@
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
-    if (v.needsShaderWarmup) {
+    // In an immersive session the tick compiles instead: only an XR frame has
+    // the headset's (multiview) render target bound.
+    if (v.needsShaderWarmup && !xrPresenting(v)) {
       v.needsShaderWarmup = false;
       prewarmShaders(v);
     }
@@ -343,10 +353,22 @@
       if ((followRoofs || v.accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
-    guardTick(v, 'director', function () { tickDirector(v, dt, time || 0); });
+    guardTick(v, 'director', tickDirector, dt, now);
     faceLegends(v, camera);
     followViewer(v);
     // Last: every label has its home for this frame; the placer keeps them readable (#611).
-    guardTick(v, 'labels', function () { v.placer?.tick(time || 0, dt); });
+    guardTick(v, 'labels', tickLabels, now, dt);
     pollHover(v, time || 0);
+    // Re-armed by enter-vr: compiled here, inside the frame, never from a timer.
+    if (v.needsShaderWarmup && v.cityState) {
+      v.needsShaderWarmup = false;
+      prewarmShaders(v);
+    }
   }
+
+  /** True while an immersive session is presenting. */
+  function xrPresenting(v) {
+    return !!v?.rootEl?.sceneEl?.renderer?.xr?.isPresenting;
+  }
+
+  function tickLabels(v, now, dt) { v.placer?.tick(now, dt); }

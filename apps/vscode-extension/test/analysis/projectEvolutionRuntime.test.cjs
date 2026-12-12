@@ -667,3 +667,15 @@ test('a timeline click without an intersection point seeks nowhere', () => {
     assert.equal(timelineClickFrame(at(2.7), strip, 5.4, 10), 9);
     assert.equal(timelineClickFrame(at(99), strip, 5.4, 10), 9, 'clamped past the edge');
 });
+
+test('the sparkline bars stop under their "Files per frame" label instead of running through it', () => {
+    // The label sits over the first bar; at a 0.32 maximum the bars of a
+    // steady project reached y 0.2 and the label was drawn across frame 1.
+    const label = runtimeSource.match(/smallText\('Files per frame', \(-TIMELINE_WIDTH \/ 2\) \+ ' (-?[\d.]+) /);
+    const tallest = runtimeSource.match(/var maxHeight = ([\d.]+);/);
+    assert.ok(label && tallest, 'the sparkline label and bar maximum are where this test reads them');
+    const baseY = Number(runtimeSource.match(/\+ ' ' \+ \((-[\d.]+) \+ \(height \/ 2\)\)/)?.[1]);
+    assert.ok(Number.isFinite(baseY), 'the bar base is where this test reads it');
+    assert.ok(baseY + Number(tallest[1]) <= Number(label[1]) - 0.06,
+        `tallest bar top ${baseY + Number(tallest[1])} clears the label at ${label[1]}`);
+});

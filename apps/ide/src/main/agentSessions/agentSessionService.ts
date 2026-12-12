@@ -51,6 +51,7 @@ import {
     type WorktreeStatusView,
     type DetectedLocalServer,
     type LocalModelList,
+    type RememberedDecision,
 } from '../../shared/agentSession.ts';
 import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor, type StoredCursor } from '../../shared/sessionFork.ts';
 import { normalizeProjectPath } from '../checkpoints/checkpointStore.ts';
@@ -98,6 +99,7 @@ import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
 import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '../worktrees/worktreeManager.ts';
 import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
+import { decisionIn, listDecisions as listRememberedDecisions, withDecision, withoutDecision } from './rememberedDecisions.ts';
 
 /**
  * AF1: the agent-first chat in the main process. It owns the authoritative
@@ -144,6 +146,8 @@ export interface AgentSessionServiceOptions {
     readonly store: SessionStore;
     /** Where `allow_always` / `reject_always` answers are kept. */
     readonly decisions: KeyValueStore;
+    /** #770: the `agents.rememberDecisions` setting; false, a new "always" answer applies once and is not stored. Absent: on. */
+    readonly rememberDecisions?: () => Promise<boolean>;
     /** The folder open in the window, or null. */
     readonly rootOf: (window: WindowPort) => string | null;
     readonly isTrusted: (window: WindowPort) => boolean;
@@ -2311,14 +2315,43 @@ export class AgentSessionService {
     }
 
     private decisionFor(agentRef: string, toolKind: ToolKind): 'allow' | 'reject' | null {
-        const all = this.options.decisions.get<Record<string, Record<string, unknown>>>(DECISIONS_KEY) ?? {};
-        const value = all[agentRef]?.[toolKind];
-        return value === 'allow' || value === 'reject' ? value : null;
+        return decisionIn(this.options.decisions.get<unknown>(DECISIONS_KEY), agentRef, toolKind);
     }
 
     private async rememberDecision(agentRef: string, toolKind: ToolKind, decision: 'allow' | 'reject'): Promise<void> {
-        const all = this.options.decisions.get<Record<string, Record<string, string>>>(DECISIONS_KEY) ?? {};
-        await this.options.decisions.update(DECISIONS_KEY, { ...all, [agentRef]: { ...(all[agentRef] ?? {}), [toolKind]: decision } });
+        // #770: with agents.rememberDecisions off, "always" answers this request only.
+        if (this.options.rememberDecisions && !(await this.options.rememberDecisions().catch(() => true))) {
+            return;
+        }
+        await this.options.decisions.update(DECISIONS_KEY, withDecision(this.options.decisions.get<unknown>(DECISIONS_KEY), agentRef, toolKind, decision, new Date()));
+        this.broadcast({ kind: 'decisions-changed' });
+    }
+
+    /** #770: every remembered "always" answer, newest first, with the agent's name. */
+    async listDecisions(): Promise<RememberedDecision[]> {
+        return listRememberedDecisions(this.options.decisions.get<unknown>(DECISIONS_KEY), (ref) => this.options.catalog.definition(ref)?.name ?? null);
+    }
+
+    /** #770: forgets one remembered answer: that agent asks again for that kind of tool. */
+    async revokeDecision(agentRef: unknown, toolKind: unknown): Promise<RememberedDecision[]> {
+        const ref = requireString(agentRef, 'agent', 300);
+        const kind = requireString(toolKind, 'tool kind', 40);
+        const { store, removed } = withoutDecision(this.options.decisions.get<unknown>(DECISIONS_KEY), ref, kind);
+        if (removed) {
+            await this.options.decisions.update(DECISIONS_KEY, store);
+            this.broadcast({ kind: 'decisions-changed' });
+        }
+        return this.listDecisions();
+    }
+
+    /** #770: forgets every remembered answer; answers how many there were. */
+    async clearDecisions(): Promise<number> {
+        const count = (await this.listDecisions()).length;
+        await this.options.decisions.update(DECISIONS_KEY, {});
+        if (count > 0) {
+            this.broadcast({ kind: 'decisions-changed' });
+        }
+        return count;
     }
 
     /** An absolute path the agent named, refused unless it is inside the chat's project (symbolic links followed). */

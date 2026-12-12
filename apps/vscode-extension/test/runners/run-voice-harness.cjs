@@ -185,6 +185,21 @@ async function runModeScenario(browser, server) {
     const rigZ = await page.evaluate(() => document.getElementById('rig').getAttribute('position').z);
     await sleep(300);
     assert.equal(await page.evaluate(() => document.getElementById('rig').getAttribute('position').z), rigZ, 'typing does not walk the rig');
+    // A movement key held while "/" opens the box is released inside it: the
+    // release must still reach the scene, or the camera walks on by itself.
+    await page.keyboard.press('Escape');
+    await page.mouse.click(700, 120);
+    const headZ = () => page.evaluate(() => document.getElementById('head').object3D.position.z);
+    await page.keyboard.down('w');
+    await sleep(150);
+    await page.keyboard.press('/');
+    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
+    await page.keyboard.up('w');
+    // wasd-controls eases out for a moment after a release; held, it never stops.
+    await sleep(1500);
+    const releasedAt = await headZ();
+    await sleep(500);
+    assert.ok(Math.abs((await headZ()) - releasedAt) < 0.01, 'a key released in the command box stops the walk');
     await page.fill('[data-codexr-voice="command-box"] input', '');
     await page.keyboard.type('vuelve al análisis clásico');
     await page.keyboard.press('Enter');
@@ -204,6 +219,34 @@ async function runModeScenario(browser, server) {
     await shot(page, '04-help-overlay');
     await page.keyboard.press('Escape');
     assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false);
+
+    // #707 N10: in a headset the help card is invisible. Entering VR closes an open
+    // one; "help" there opens none and puts example phrases on the VR caption.
+    await speak(page, 'what can I say');
+    await page.waitForSelector('[data-codexr-voice="help"][data-shown="true"]');
+    await page.evaluate(() => {
+        const scene = document.querySelector('a-scene');
+        scene.__isBeforeVr = scene.is;
+        scene.is = (state) => state === 'vr-mode' || scene.__isBeforeVr.call(scene, state);
+        scene.emit('enter-vr');
+    });
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false, 'enter-vr closes the help card');
+    const vrHelp = await speak(page, 'help');
+    assert.equal(vrHelp.result.ok, true);
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false, 'no help card in VR');
+    const vrCaption = await page.evaluate(() => document.querySelector('[data-codexr-voice="vr-caption"] a-text').getAttribute('value'));
+    assert.match(vrCaption, /Try saying: “show dependency graph”/, `the VR caption carries examples: ${vrCaption}`);
+    // (The glyph check is in test/analysis/vrVoiceHelp.test.cjs: this page does not load the Code-XR font.)
+    // "turn on AI interpretation" in VR: no DOM consent card, a VR notice instead.
+    await speak(page, 'turn on AI interpretation');
+    await sleep(50);
+    assert.notEqual(await page.evaluate(() => document.querySelector('[data-codexr-voice="consent"]').getAttribute('data-shown')), 'true', 'no AI consent card in VR');
+    assert.match(await page.evaluate(() => document.querySelector('[data-codexr-voice="vr-caption"] a-text').getAttribute('value')), /outside the headset/);
+    await page.evaluate(() => {
+        const scene = document.querySelector('a-scene');
+        scene.is = scene.__isBeforeVr;
+        scene.emit('exit-vr');
+    });
 
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();

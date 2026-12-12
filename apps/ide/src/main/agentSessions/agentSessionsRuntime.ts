@@ -107,6 +107,8 @@ export interface AgentSessionsRuntimeOptions {
     /** #523: the usage ledger (Agents > Usage and budget), where ACP chats' reported costs are recorded. */
     readonly usage?: Pick<UsageLedger, 'record'>;
     /** #456: reads and stores the user's `agents.claude.remoteControl` setting. Absent (the smoke run), chats never start with it. */
+    /** #770: the user's `agents.rememberDecisions` setting (absent: on). */
+    readonly rememberDecisions?: () => Promise<boolean>;
     readonly claudeRemoteControlSetting?: {
         get(): Promise<unknown>;
         set(mode: 'always' | 'never'): Promise<void>;
@@ -299,6 +301,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         ...(options.isSmoke ? {} : { installer: new AgentInstaller({ packagesDir, fetchJson: fetchRegistryJson, env: process.env, platform: process.platform, arch: process.arch }) }),
         store: new SessionStore(dir),
         decisions: new JsonKeyValueStore(path.join(dir, 'permissions.json')),
+        ...(options.rememberDecisions ? { rememberDecisions: options.rememberDecisions } : {}),
         ...(options.claudeRemoteControlSetting ? {
             claudeRemoteControl: {
                 mode: async () => {

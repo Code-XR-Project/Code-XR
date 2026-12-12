@@ -240,3 +240,9 @@ export function availabilityLabel(agent: AgentView): string {
             return t('agent.availability.error');
     }
 }
+
+/** #719: an agent's detail with the manual install command (`npm install ...`) apart, to show it as code. */
+export function splitCommand(detail: string): { text: string; command: string | null } {
+    const match = /^(.*?)\s*((?:npm|npx|pnpm|yarn|brew|pip|pipx|uv) (?:install|add|i) \S.*)$/s.exec(detail);
+    return match ? { text: match[1] ?? detail, command: (match[2] ?? '').replace(/[.\s]+$/, '') } : { text: detail, command: null };
+}

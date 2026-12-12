@@ -15,6 +15,7 @@
  *   node test/runners/run-forecast-harness.cjs            run the scenario
  *   node test/runners/run-forecast-harness.cjs --serve    only serve the page
  *   node test/runners/run-forecast-harness.cjs --tour     only the Briefing tour
+ *   node test/runners/run-forecast-harness.cjs --lifecycle  only leaving / re-entering the mode
  *   node test/runners/run-forecast-harness.cjs --video    also record a short webm of the storm
  *
  * Screenshots go to $FORECAST_SHOT_DIR when set, else
@@ -26,6 +27,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
 const { readFlight, waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
+const { emulateHeadset, exitHeadset, headsetStats } = require('../helpers/headsetEmulation.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const samplePath = path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-dataset.json');
@@ -386,6 +388,53 @@ async function runKnowledgeScenario(browser, port) {
     await context.close();
 }
 
+// ---- Mode lifecycle (night 11-dic) ------------------------------------------------
+
+/**
+ * The analysis surface shows a root's whole tree when it mounts it, so the
+ * runtime must mount its root once: mounting it again on every entity update
+ * re-showed the weather in the Knowledge layer. And a tour asked for while
+ * the city loads is dropped when the viewer leaves the mode first.
+ */
+async function runLifecycleScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('knowledge'));
+    await sleep(300);
+    const mounts = await page.evaluate(() => window.CodeXRForecastHarnessStubs.mounts());
+    // The server publishes the entity again (here: the same ready revision, as the briefing does).
+    await page.evaluate(() => window.CodeXRForecastHarnessStubs.publishEntity({ status: 'ready', revision: 1, datasetUrl: 'forecast/sample-dataset.json', briefingUrl: 'forecast/sample-briefing.json' }));
+    await sleep(400);
+    let state = await snapshot(page);
+    assert.equal(state.knowledge.weatherVisible, false, 'an entity update keeps the weather hidden in the Knowledge layer');
+    assert.equal(await page.evaluate(() => window.CodeXRForecastHarnessStubs.mounts()), mounts, 'an entity update does not mount the root again');
+    // Leave and come back: the Knowledge layer is restored without the sky.
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('forecast'));
+    await waitFor(page, () => window.CodeXRForecastRuntime.getState().buildings > 0);
+    await sleep(400);
+    state = await snapshot(page);
+    assert.equal(state.layer, 'knowledge');
+    assert.equal(state.knowledge.weatherVisible, false, 'back in the mode, the Knowledge layer shows no weather');
+    await shot(page, '40-lifecycle-knowledge-reentry');
+    await context.close();
+
+    // A slow forecast: a tour asked for while it loads, then the viewer leaves.
+    const slow = await openPage(browser, port, '&delay=2500');
+    await waitFor(slow.page, () => window.CodeXRForecastRuntime?.getState?.().active === true);
+    const asked = await slow.page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(asked.pending, true, 'the tour waits for the city');
+    await slow.page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    assert.equal((await slow.page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).pending, false, 'leaving drops the pending tour');
+    await slow.page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('forecast'));
+    await waitFor(slow.page, () => window.CodeXRForecastRuntime.getState().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await sleep(600);
+    assert.equal((await slow.page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).active, false, 'no tour starts on a later visit');
+    await slow.context.close();
+    console.log('[forecast-harness] lifecycle: root mounted once, Knowledge layer kept on update and re-entry, pending tour dropped on leave');
+}
+
 // ---- Briefing tour (#646) --------------------------------------------------------
 
 /** The tour state with what the camera sees: the stop's buildings and the card, projected (NDC). */
@@ -626,8 +675,86 @@ async function runTourScenario(browser, port) {
     await bare.context.close();
 
     await runTourBannerScenario(browser, port);
+    await runTourImmersiveScenario(browser, port);
     await runNarrationScenario(browser, port);
     await runSpanishTourScenario(browser, port);
+}
+
+/**
+ * #707: a headset session started mid-tour. The tour ends and the rig goes
+ * back to where the tour found it (a stop's shot hangs over the city, and the
+ * immersive rig keeps the pose a session starts from as the one to restore
+ * on exit), at floor height for a real session (sceneEl.xrSession set before
+ * enter-vr, as A-Frame does). In the session the panel's tour button says
+ * why it does nothing, and a refused tour is never left pending to start by
+ * itself after exit.
+ */
+async function runTourImmersiveScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => {
+        window.CodeXRForecastHarness.hideControls();
+        window.CodeXRForecastHarness.camera('overview');
+        window.CodeXRForecastRuntime.__testing.setMotion(false);
+        // The real scenes' order: the rig's enter-vr handler is bound before the runtime's.
+        document.getElementById('rig').setAttribute('codexr-immersive-rig', 'autoFly: false; verticalKeys: false');
+    });
+    await sleep(400);
+    const rigPose = () => page.evaluate(() => {
+        const rig = document.getElementById('rig');
+        const o = rig.object3D;
+        const saved = rig.components['codexr-immersive-rig'].savedPose;
+        return {
+            pose: { x: o.position.x, y: o.position.y, z: o.position.z, pitch: o.rotation.x, yaw: o.rotation.y },
+            saved: saved ? { x: saved.position.x, y: saved.position.y, z: saved.position.z, pitch: saved.rotation.x, yaw: saved.rotation.y } : null,
+        };
+    });
+    const same = (a, b) => !!a && !!b && ['x', 'y', 'z', 'pitch', 'yaw'].every((key) => Math.abs(a[key] - b[key]) < 1e-6);
+    const before = (await rigPose()).pose;
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(started.started, true);
+    await page.evaluate(() => { window.CodeXRForecastRuntime.nextStop(); window.CodeXRForecastRuntime.nextStop(); });
+    let tour = await waitForStop(page, 2);
+    const shotPose = (await rigPose()).pose;
+    assert.ok(!same(shotPose, before), `the tour moved the camera (${JSON.stringify({ before, shotPose })})`);
+
+    await page.evaluate(() => {
+        const scene = document.querySelector('a-scene');
+        scene.xrSession = { addEventListener() {}, removeEventListener() {} };
+        scene.addState('vr-mode');
+        scene.emit('enter-vr');
+    });
+    await sleep(100);
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'entering VR ends the tour');
+    assert.equal(tour.endReason, 'immersive');
+    let rig = await rigPose();
+    assert.ok(Math.abs(rig.pose.x - before.x) < 1e-6 && Math.abs(rig.pose.z - before.z) < 1e-6 && Math.abs(rig.pose.yaw - before.yaw) < 1e-6,
+        `in VR the rig stands where the tour found it, not at the stop (${JSON.stringify({ before, inVr: rig.pose })})`);
+    assert.equal(rig.pose.y, 0, 'a real session keeps the rig on the floor');
+    assert.ok(same(rig.saved, before), `the pose restored on exit is the pre-tour one (${JSON.stringify({ before, saved: rig.saved })})`);
+
+    // The panel button in the headset: refused, and it says why.
+    await page.evaluate(() => document.querySelector('[data-codexr-tour="button"]').emit('click'));
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'the button cannot start a tour in VR');
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.getState().status),
+        'The briefing tour is a desktop view: leave the headset first.', 'the panel says why');
+    // A tour asked for before the session (still waiting for its city) is dropped, not deferred past exit.
+    await page.evaluate(() => { window.CodeXRForecastRuntime.__testing.state.tourPending = true; });
+    const refused = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(refused.reason, 'immersive');
+    assert.equal((await readTour(page)).pending, false, 'a refused tour is not left pending');
+
+    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); delete scene.xrSession; });
+    rig = await rigPose();
+    assert.ok(same(rig.pose, before), `exiting VR returns to the pre-tour pose (${JSON.stringify({ before, after: rig.pose })})`);
+    await sleep(600);
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'no tour starts by itself after exit');
+    assert.equal(tour.pending, false);
+    console.log('[forecast-harness] OK: briefing tour meets a headset session');
+    await context.close();
 }
 
 /**
@@ -1125,6 +1252,39 @@ async function runOverlayScenario(browser, port) {
     await context.close();
 }
 
+/**
+ * #707 (VR review, frameloop): "Show in XR" with a fly asked for while the
+ * user is in a headset. The flight is desktop-only, so it is dropped (the
+ * file stays focused); it used to wait on window animation frames, which a
+ * headset does not fire during an immersive session, and then fly the
+ * camera after exit-vr. test/helpers/headsetEmulation.cjs holds the window's
+ * frames for the session and answers them on exit, as a headset does.
+ */
+async function runHeadsetScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    const target = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().files[0].path);
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    await waitFor(page, () => window.CodeXRAnalysisModeRuntime.getState().mode === 'selection');
+    await emulateHeadset(page);
+    const flightsBefore = (await readFlight(page)).flights;
+    await page.evaluate((file) => window.CodeXRForecastRuntime.reveal(file, { fly: true }), target);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getState().buildings > 0
+        && window.CodeXRAnalysisModeRuntime.getState().mode === 'forecast');
+    await sleep(1500);
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.getState().focusPath), target, 'the file stays focused in the headset');
+    assert.equal((await readFlight(page)).flights, flightsBefore, 'no flight inside the headset');
+    assert.ok((await headsetStats(page)).sessionFrames > 0);
+    await exitHeadset(page);
+    // The old poll needed five more steady frames after exit before flying;
+    // a software-rendered page runs a few frames a second.
+    await sleep(6000);
+    const after = await readFlight(page);
+    assert.equal(after.flights, flightsBefore, `the dropped flight is not replayed after exit-vr: ${JSON.stringify({ flights: after.flights, label: after.label })}`);
+    await context.close();
+    console.log('[forecast-harness] headset: a fly asked for in VR is dropped, not replayed after exit.');
+}
+
 async function runErrorScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '&fail=' + encodeURIComponent('Code forecast learns from Git history, and this folder is not inside a Git repository.'));
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().hint === 'No forecast');
@@ -1179,15 +1339,21 @@ async function main() {
         }
         const browser = await launchHarnessChromium(chromium);
         try {
-            if (process.argv.includes('--tour')) {
+            if (process.argv.includes('--tour-vr')) {
+                await runTourImmersiveScenario(browser, port);
+            } else if (process.argv.includes('--tour')) {
                 await runTourScenario(browser, port);
+            } else if (process.argv.includes('--lifecycle')) {
+                await runLifecycleScenario(browser, port);
             } else {
                 await runScenario(browser, port);
                 await runKnowledgeScenario(browser, port);
+                await runLifecycleScenario(browser, port);
                 await runHealthScenario(browser, port);
                 await runOverlayScenario(browser, port);
                 await runTourScenario(browser, port);
                 await runErrorScenario(browser, port);
+                await runHeadsetScenario(browser, port);
             }
             if (process.argv.includes('--video')) { await recordVideo(browser, port); }
         } catch (error) {

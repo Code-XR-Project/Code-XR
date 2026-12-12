@@ -26,6 +26,8 @@ export interface ScenePanel {
 }
 
 const COPY_ICON = 'M9 9h11v11H9z M5 15H4V4h11v1';
+/** #720: the scene placeholder's error tile (a circle with an exclamation mark). */
+const PLACEHOLDER_ERROR_ICON = 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17zM12 8v5M12 16h.01';
 const COPIED_MS = 1500;
 /** O10 (#512): how long the chip stays highlighted after a refresh (no highlight under reduced motion: styles.css). */
 const UPDATED_HIGHLIGHT_MS = 1200;
@@ -73,11 +75,14 @@ export function createScenePanel(
         xr.headset,
     ]);
     // O10 (#512): shown in the slot until the page loaded, and after it failed, under the (hidden) native view.
-    const placeholderText = el('p', { className: 'scene-placeholder-text', attrs: { role: 'status' } });
-    const reload = el('button', { className: 'secondary-button', text: t('scene.placeholder.reload'), attrs: { type: 'button', title: t('scene.placeholder.reloadTitle'), 'data-testid': 'scene-reload' } });
-    const rerun = el('button', { className: 'secondary-button', text: t('scene.placeholder.rerun'), attrs: { type: 'button', title: t('scene.placeholder.rerunTitle'), 'data-testid': 'scene-rerun' } });
-    const placeholderActions = el('div', { className: 'scene-placeholder-actions' }, [reload, rerun]);
-    const placeholder = el('div', { className: 'scene-placeholder', attrs: { 'data-testid': 'scene-placeholder' } }, [placeholderText, placeholderActions]);
+    // #720: the shared empty-state pattern: a spinner while the page loads, an error tile once it failed.
+    const placeholderSpinner = el('span', { className: 'ui-spinner scene-placeholder-spinner', attrs: { 'aria-hidden': 'true' } });
+    const placeholderIcon = el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true', hidden: '' } }, [icon(PLACEHOLDER_ERROR_ICON)]);
+    const placeholderText = el('p', { className: 'scene-placeholder-text ui-empty-text', attrs: { role: 'status' } });
+    const reload = el('button', { className: 'ui-button is-sm', text: t('scene.placeholder.reload'), attrs: { type: 'button', title: t('scene.placeholder.reloadTitle'), 'data-testid': 'scene-reload' } });
+    const rerun = el('button', { className: 'ui-button is-sm', text: t('scene.placeholder.rerun'), attrs: { type: 'button', title: t('scene.placeholder.rerunTitle'), 'data-testid': 'scene-rerun' } });
+    const placeholderActions = el('div', { className: 'scene-placeholder-actions ui-empty-actions' }, [reload, rerun]);
+    const placeholder = el('div', { className: 'scene-placeholder ui-empty', attrs: { 'data-testid': 'scene-placeholder' } }, [placeholderSpinner, placeholderIcon, placeholderText, placeholderActions]);
     const slot = el('div', { className: 'scene-slot', attrs: { 'data-testid': 'scene-slot' } }, [placeholder]);
     area.replaceChildren(header, slot);
 
@@ -259,6 +264,9 @@ export function createScenePanel(
         }
         placeholderText.textContent = scenePlaceholderText(next);
         placeholderActions.hidden = next.kind !== 'failed';
+        placeholderSpinner.hidden = next.kind !== 'loading';
+        placeholderIcon.hidden = next.kind !== 'failed';
+        placeholder.classList.toggle('is-error', next.kind === 'failed');
         reload.disabled = false;
         rerun.disabled = false;
         renderStatus();

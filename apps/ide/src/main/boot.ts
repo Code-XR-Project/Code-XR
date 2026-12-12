@@ -9,7 +9,7 @@ import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
 import { applyColorTheme } from './settings/theme.ts';
 import { applyScenePreferences } from './settings/scenePreferences.ts';
 import { OutputService } from './outputPanel/outputService.ts';
-import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, formatSettingsFile } from '../shared/settings.ts';
+import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, formatSettingsFile, REMEMBER_DECISIONS_SETTING } from '../shared/settings.ts';
 import { startCore, type CoreServices } from './core/coreRuntime.ts';
 import { installApplicationMenu, setAboutDependencies } from './menu.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
@@ -131,9 +131,11 @@ export async function startServices(options: BootOptions): Promise<BootedService
     agentServices = startAgents({ isSmoke, commandRunner: terminalHost.commandRunner });
     // The smoke run may never start an agent: the service refuses to spawn there.
     const agentMcp = agentServices;
-    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, usage: agentServices.usage,
+    agentSessions = startAgentSessions({ isSmoke, terminal: terminalHost, profiles: agentServices.profiles, usage: agentServices.usage, analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis, functionMetrics: core.metrics,
         // #824: the MCP servers the person turned on for each coding agent, resolved here in the main process.
-        personMcpServers: (agentRef, agentCapabilities, taken) => agentMcpSpecs(agentMcp.mcp, agentMcp.mcpSelection, agentRef, capabilitiesOf(agentCapabilities), taken, (line) => log.info(`[agent] ${line}`)), analysisOutput: (contents) => core.analysis.outputDirectory(contents), analysis: core.analysis, functionMetrics: core.metrics,
+        personMcpServers: (agentRef, agentCapabilities, taken) => agentMcpSpecs(agentMcp.mcp, agentMcp.mcpSelection, agentRef, capabilitiesOf(agentCapabilities), taken, (line) => log.info(`[agent] ${line}`)),
+        // #770: whether "always" answers are remembered (the user's setting).
+        rememberDecisions: async () => (await settings.snapshot(null)).effective[REMEMBER_DECISIONS_SETTING] !== false,
         // #456: Claude Code chats on claude.ai, from the user's settings (the smoke run never asks).
         ...(isSmoke ? {} : {
             claudeRemoteControlSetting: {

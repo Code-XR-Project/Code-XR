@@ -417,7 +417,7 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
         });
 }
 
-async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary']; mcpServers?: AgentSessionServiceOptions['mcpServers']; mcpHttp?: boolean } = {}) {
+async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary']; rememberDecisions?: AgentSessionServiceOptions['rememberDecisions']; mcpServers?: AgentSessionServiceOptions['mcpServers']; mcpHttp?: boolean } = {}) {
     const root = path.join(base, name, 'project');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');
@@ -468,6 +468,7 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         cancelGraceMs: 2000,
         ...(options.claudeRemoteControl ? { claudeRemoteControl: options.claudeRemoteControl } : {}),
         ...(options.recordCost ? { recordCost: options.recordCost } : {}),
+        ...(options.rememberDecisions ? { rememberDecisions: options.rememberDecisions } : {}),
     });
     return { root, service, window, messages, log, written, store, ref: `acp:${custom.id}` };
 }
@@ -595,6 +596,67 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.deepEqual(log.permissionOutcome, { outcome: 'selected', optionId: 'always' });
         const state = await service.get(window, created.id);
         assert.equal(state.items.filter((item) => item.kind === 'permission').length, 1);
+        await service.stopAll();
+    });
+
+    /** #770: answers the next permission request of a turn with the given option. */
+    async function answerPermission(service: AgentSessionService, window: WindowPort, sessionId: string, optionId: string): Promise<void> {
+        const turn = service.prompt(window, sessionId, 'perm', []);
+        let waiting: Extract<TranscriptItem, { kind: 'permission' }> | undefined;
+        await waitFor(() => {
+            void service.get(window, sessionId).then((state) => {
+                waiting = state.items.find((item): item is Extract<TranscriptItem, { kind: 'permission' }> => item.kind === 'permission' && item.outcome === undefined);
+            });
+            return waiting !== undefined;
+        }, 'the permission request');
+        await service.respondPermission(window, sessionId, waiting!.id, optionId);
+        await turn;
+    }
+
+    it('lists a remembered answer with its agent, tool kind and date, and revoking it asks again (#770)', async () => {
+        const { service, window, ref, log, messages } = await setup('decisions-revoke');
+        assert.deepEqual(await service.listDecisions(), []);
+        const created = await service.create(window, ref);
+        await service.listProjects(window);
+        await answerPermission(service, window, created.id, 'always');
+        const list = await service.listDecisions();
+        assert.equal(list.length, 1);
+        assert.equal(list[0]?.agentRef, ref);
+        assert.equal(list[0]?.agentName, 'Fake');
+        assert.equal(list[0]?.toolKind, 'execute');
+        assert.equal(list[0]?.decision, 'allow');
+        assert.ok(list[0]?.rememberedAt && !Number.isNaN(Date.parse(list[0].rememberedAt)), 'the date it was given');
+        assert.ok(messages.some((message) => message.kind === 'decisions-changed'), 'the pages are told');
+        // Unknown entries change nothing; bad arguments are refused.
+        assert.equal((await service.revokeDecision(ref, 'read')).length, 1);
+        await assert.rejects(service.revokeDecision(42, 'execute'));
+        assert.deepEqual(await service.revokeDecision(ref, 'execute'), []);
+        // Revoked: the same request asks again instead of being answered.
+        const before = (await service.get(window, created.id)).items.filter((item) => item.kind === 'permission').length;
+        await answerPermission(service, window, created.id, 'once');
+        assert.equal((await service.get(window, created.id)).items.filter((item) => item.kind === 'permission').length, before + 1);
+        assert.deepEqual(log.permissionOutcome, { outcome: 'selected', optionId: 'once' });
+        await service.stopAll();
+    });
+
+    it('clears every remembered answer and says how many there were (#770)', async () => {
+        const { service, window, ref } = await setup('decisions-clear');
+        const created = await service.create(window, ref);
+        await answerPermission(service, window, created.id, 'always');
+        assert.equal(await service.clearDecisions(), 1);
+        assert.deepEqual(await service.listDecisions(), []);
+        assert.equal(await service.clearDecisions(), 0);
+        await service.stopAll();
+    });
+
+    it('with agents.rememberDecisions off, an "always" answer applies once and is not stored (#770)', async () => {
+        const { service, window, ref } = await setup('decisions-off', { rememberDecisions: () => Promise.resolve(false) });
+        const created = await service.create(window, ref);
+        await answerPermission(service, window, created.id, 'always');
+        assert.deepEqual(await service.listDecisions(), []);
+        // Not remembered: the next request asks again.
+        await answerPermission(service, window, created.id, 'once');
+        assert.equal((await service.get(window, created.id)).items.filter((item) => item.kind === 'permission').length, 2);
         await service.stopAll();
     });
 
