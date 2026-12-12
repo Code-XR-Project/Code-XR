@@ -15,7 +15,10 @@
   var HUD_CSS = [
     '#' + HUD_ID + '{position:fixed;left:16px;bottom:16px;z-index:9998;display:flex;flex-direction:column;align-items:flex-start;gap:8px;',
     'font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#e2e8f0;pointer-events:none;max-width:min(560px,calc(100vw - 32px))}',
-    '#' + HUD_ID + ' *{box-sizing:border-box}',
+    // The command box and the help dialog are the body's children, not the
+    // HUD's: they size by their border box too, or their padding and border
+    // pushed them past a narrow scene's edge (the IDE's pane, a side panel).
+    '#' + HUD_ID + ' *,.cxv-box,.cxv-box *,.cxv-help,.cxv-help *{box-sizing:border-box}',
     '.cxv-row{display:flex;align-items:center;gap:10px;pointer-events:none}',
     '.cxv-panel{background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.28);border-radius:14px;box-shadow:0 8px 28px rgba(2,6,23,.45);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}',
     '.cxv-mic{pointer-events:auto;position:relative;width:52px;height:52px;border-radius:50%;border:1px solid rgba(148,163,184,.4);background:rgba(11,18,32,.88);color:#e2e8f0;display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s,border-color .15s}',

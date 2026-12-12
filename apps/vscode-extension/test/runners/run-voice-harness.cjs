@@ -302,6 +302,39 @@ async function runAgentFlowScenario(browser, server) {
     await page.close();
 }
 
+// Night audit r2: the help dialog and the command box are the body's
+// children, outside the HUD's border-box rule, so their padding and border
+// came on top of `calc(100vw - 32px)`: in the IDE's scene pane (320-560 px
+// wide) the help card ran 18 px past the right edge. Both must stay inside a
+// narrow scene with the same 16 px margin as the HUD.
+async function runNarrowPaneScenario(browser, server) {
+    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
+        initScript: () => { try { globalThis.localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ } },
+    });
+    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
+    await hideHarnessChrome(page);
+    const inside = (selector) => page.evaluate((sel) => {
+        const box = document.querySelector(sel).getBoundingClientRect();
+        return { left: Math.round(box.left), right: Math.round(window.innerWidth - box.right), width: Math.round(box.width), viewport: window.innerWidth };
+    }, selector);
+    for (const width of [320, 531]) {
+        await page.setViewportSize({ width, height: 640 });
+        await page.evaluate(() => window.CodeXRVoiceRuntime.run('help'));
+        await page.waitForSelector('[data-codexr-voice="help"][data-shown="true"]');
+        const card = await inside('[data-codexr-voice="help"] .cxv-card');
+        assert.ok(card.left >= 15 && card.right >= 15, `${width} px: the help card keeps its margin inside the scene ${JSON.stringify(card)}`);
+        if (width === 320) { await shot(page, '07-narrow-help'); }
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => window.CodeXRVoiceRuntime.openCommandBox());
+        await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
+        const box = await inside('[data-codexr-voice="command-box"]');
+        assert.ok(box.left >= 15 && box.right >= 15, `${width} px: the command box keeps its margin inside the scene ${JSON.stringify(box)}`);
+        await page.keyboard.press('Escape');
+    }
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
 async function runUnsupportedScenario(browser, server) {
     // No recognizer and no microphone API either (#687: with a microphone the local engine would take over).
     const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
@@ -562,6 +595,7 @@ async function main() {
         await runModeScenario(browser, server);
         await runAgentFlowScenario(browser, server);
         await runUnsupportedScenario(browser, server);
+        await runNarrowPaneScenario(browser, server);
         await runFreeLanguageScenario(browser, server);
         await runLocalSpeechScenario(browser, server);
     } finally {
