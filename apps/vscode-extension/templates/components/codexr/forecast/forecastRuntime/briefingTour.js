@@ -119,7 +119,9 @@
     home: null,
     hud: null,
     listening: false,
-    drag: null
+    drag: null,
+    // The HUD's top edge last published for the voice answers (syncTourHudTop).
+    hudTop: 0
   };
 
   // ---- The briefing --------------------------------------------------------------
@@ -860,6 +862,7 @@
   /** One frame (from the city's tick): the dwell clock, the progress bar and the hand-back. */
   function tickTour(timeMs) {
     if (!tour.active || !view) { return; }
+    syncTourHudTop();
     if (root.CodeXRCommonRuntime?.isImmersiveScene?.(sceneEl())) { stopTour('immersive'); return; }
     if (tour.phase !== 'dwell') { return; }
     if (poseMoved(tour.pose, readTourPose())) { stopTour('manual'); return; }
@@ -1020,6 +1023,14 @@
     '@media (max-width:960px){.cxt-hud{bottom:84px;min-width:0;max-width:calc(100vw - 32px)}}',
     '@media (max-width:600px){.cxt-hud{width:calc(100vw - 32px)}.cxt-row{flex-wrap:wrap;row-gap:8px}.cxt-title{flex-basis:calc(100% - 220px)}}',
     'body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:108px}',
+    // Narrow, the open box sits above the microphone row (hud.js): the HUD goes above it.
+    '@media (max-width:600px){body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:162px}}',
+    // The voice answers (toasts, captions, the AI card) stack up from the
+    // microphone row, 68 px from the bottom: while the HUD is up they start
+    // above it (--codexr-tour-hud-top, its top edge from the bottom, kept by
+    // syncTourHudTop) instead of covering its buttons (#924). A window too short for
+    // both keeps the answers on screen (room for about two of them).
+    'body:has(.cxt-hud[data-shown="true"]) [data-codexr-voice="hud"] .cxv-row{margin-top:max(0px,min(calc(var(--codexr-tour-hud-top,0px) - 68px),calc(100vh - 216px)))}',
     '.cxt-row{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px}',
     '.cxt-tag{font:600 11px/1 ui-monospace,monospace;letter-spacing:.14em;color:#94a3b8;white-space:nowrap}',
     '.cxt-tag b{color:#f8fafc;margin-left:6px;letter-spacing:.04em}',
@@ -1082,10 +1093,27 @@
     return tour.hud;
   }
 
+  /**
+   * Publishes the HUD's top edge (px from the bottom of the window) as
+   * --codexr-tour-hud-top, for the voice answers to stack above it. The HUD
+   * moves on its own when the command box opens or the window narrows (CSS),
+   * so it is re-read on every tour tick, not only on a render.
+   */
+  function syncTourHudTop() {
+    var style = doc()?.documentElement?.style;
+    if (!style) { return; }
+    var el = tour.active ? tour.hud?.el : null;
+    var top = el && root.innerHeight ? Math.round(root.innerHeight - el.getBoundingClientRect().top) : 0;
+    if (top === tour.hudTop) { return; }
+    tour.hudTop = top;
+    if (top > 0) { style.setProperty('--codexr-tour-hud-top', top + 'px'); } else { style.removeProperty('--codexr-tour-hud-top'); }
+  }
+
   function renderTourHud() {
     var hud = tour.active ? ensureTourHud() : tour.hud;
-    if (!hud) { return; }
+    if (!hud) { syncTourHudTop(); return; }
     hud.el.setAttribute('data-shown', tour.active ? 'true' : 'false');
+    syncTourHudTop();
     if (!tour.active) { return; }
     var model = view?.tourCard?.model;
     hud.dot.style.background = model ? model.accent : ACCENT;
@@ -1104,6 +1132,7 @@
   function removeTourHud() {
     tour.hud?.el?.parentNode?.removeChild?.(tour.hud.el);
     tour.hud = null;
+    syncTourHudTop();
   }
 
   // ---- The panel button --------------------------------------------------------------------
