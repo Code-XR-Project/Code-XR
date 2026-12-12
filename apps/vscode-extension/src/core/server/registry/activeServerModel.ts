@@ -77,6 +77,8 @@ export interface ActiveServerRuntime {
      * #646: `'dependency-graph'` and `'evolution'` switch to those analyses first, and `tour: true`
      * with `'forecast'` starts the Briefing tour instead of focusing the file.
      */
+    /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
+    sendScenePreferences?(payload: object): boolean;
     revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution'; readonly fly?: boolean; readonly tour?: true }): boolean;
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
     highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;

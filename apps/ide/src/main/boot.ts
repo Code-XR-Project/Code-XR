@@ -175,7 +175,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);
-    // #714: the Voice settings, written into every scene the core generates.
+    // #714: the Voice settings (#934: and Reduce motion), written into every scene the core serves.
     applyScenePreferences(userSettings);
     // CI13 (#405): the display language, before the menu and the first window are built.
     const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
