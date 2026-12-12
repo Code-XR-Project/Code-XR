@@ -461,6 +461,7 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         catalog,
         store,
         decisions: new JsonKeyValueStore(path.join(base, name, 'decisions.json')),
+        snoozes: new JsonKeyValueStore(path.join(base, name, 'snoozes.json')),
         rootOf: () => root,
         isTrusted: () => options.trusted ?? true,
         readText: (file) => fs.promises.readFile(file, 'utf8'),
@@ -551,6 +552,40 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(projects[0]?.sessions[0]?.id, created.id);
         await service.remove(window, created.id);
         await assert.rejects(service.get(window, created.id), /no longer exists/);
+        await service.stopAll();
+    });
+
+    it('snoozes a chat beside the chat store, never in the session, until its state changes (#942)', async () => {
+        const { service, window, ref } = await setup('snooze');
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'first', []);
+        await service.markRead(window, created.id);
+        await assert.rejects(service.snooze(window, created.id, 'forever'), /Unknown snooze/);
+        await service.snooze(window, created.id, 'change');
+        const listed = (await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id);
+        assert.equal(listed?.snooze?.kind, 'change');
+        assert.equal(listed?.snooze?.until, null);
+        // Kept in snoozes.json, never in the chat's own state or file.
+        const file = path.join(base, 'snooze', 'snoozes.json');
+        assert.ok(created.id in JSON.parse(fs.readFileSync(file, 'utf8')));
+        assert.equal('snooze' in (await service.get(window, created.id)), false);
+        // It survives a restart: a new store reads the same file.
+        const reread = new JsonKeyValueStore(file);
+        assert.equal((reread.get(created.id) as { kind?: string } | undefined)?.kind, 'change');
+        // A finished turn needs the person: the snooze ends and is forgotten.
+        await service.prompt(window, created.id, 'second', []);
+        const after = (await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id);
+        assert.equal(after?.unread, true);
+        assert.equal(after?.snooze, undefined);
+        await waitFor(() => !(created.id in JSON.parse(fs.readFileSync(file, 'utf8'))), 'the ended snooze to be forgotten');
+        // Unsnooze and delete forget it too.
+        await service.snooze(window, created.id, 'hour');
+        assert.equal((await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id)?.snooze?.kind, 'hour');
+        await service.unsnooze(window, created.id);
+        assert.equal((await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id)?.snooze, undefined);
+        await service.snooze(window, created.id, 'tomorrow');
+        await service.remove(window, created.id);
+        assert.equal(created.id in JSON.parse(fs.readFileSync(file, 'utf8')), false);
         await service.stopAll();
     });
 

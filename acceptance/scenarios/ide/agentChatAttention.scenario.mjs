@@ -293,7 +293,8 @@ export default {
         }, { issues: [508] });
         await evidence.check('The command and its default keybinding are registered', () => {
             const bindings = fs.readFileSync(path.join(REPO_ROOT, 'apps/ide/src/shared/defaultKeybindings.ts'), 'utf8');
-            assert.match(bindings, /'chat\.nextNeedingAttention': \{ keys: \['CmdOrCtrl\+K CmdOrCtrl\+N'\] \}/);
+            // #942 put Ctrl/Cmd+Shift+J first; #508's chord stays as the second key.
+            assert.match(bindings, /'chat\.nextNeedingAttention': \{ keys: \['CmdOrCtrl\+Shift\+J', 'CmdOrCtrl\+K CmdOrCtrl\+N'\] \}/);
         }, { issues: [508] });
 
         // ---- #509: roving tabindex ---------------------------------------------------------

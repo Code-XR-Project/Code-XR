@@ -142,6 +142,9 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             rename: (sessionId: string, title: string) => ipc.invoke(AGENT_SESSION_CHANNELS.rename, sessionId, title),
             remove: (sessionId: string, options?: { readonly removeWorktree?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.remove, sessionId, { removeWorktree: options?.removeWorktree === true }),
             markRead: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.markRead, sessionId),
+            // #942: the kind is checked in main, which computes the time itself.
+            snooze: (sessionId: string, kind: string) => ipc.invoke(AGENT_SESSION_CHANNELS.snooze, sessionId, kind),
+            unsnooze: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.unsnooze, sessionId),
             listPrompts: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.listPrompts, sessionId),
             // #538: the search runs in main over the stored chats; the export's path comes from main's save dialog.
             searchChats: (query: string) => ipc.invoke(AGENT_SESSION_CHANNELS.searchChats, query),

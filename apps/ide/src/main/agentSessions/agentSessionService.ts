@@ -102,6 +102,7 @@ import {
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
+import { createSnooze, parseSnooze, snoozeEnded, SNOOZE_KINDS, type SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
@@ -153,6 +154,11 @@ export interface AgentSessionServiceOptions {
     /** AF2: installs presets' adapters on request; absent in the smoke run (no download may happen). */
     readonly installer?: AgentInstaller;
     readonly store: SessionStore;
+    /**
+     * #942 (M1): the snoozed chats (`SessionSnooze` by chat id), kept beside
+     * the chat store, never in the agent's session. Absent, snoozing refuses.
+     */
+    readonly snoozes?: KeyValueStore;
     /** Where `allow_always` / `reject_always` answers are kept. */
     readonly decisions: KeyValueStore;
     /** #770: the `agents.rememberDecisions` setting; false, a new "always" answer applies once and is not stored. Absent: on. */
@@ -1122,10 +1128,53 @@ export class AgentSessionService {
 
     async listProjects(window: WindowPort): Promise<readonly ProjectSessions[]> {
         this.remember(window);
+        const now = new Date();
         return this.options.store.listProjects(this.options.rootOf(window), (summary) => {
             const live = this.live.get(summary.id);
-            return live ? summarize(live.state) : summary;
+            return this.withSnooze(live ? summarize(live.state) : summary, now);
         });
+    }
+
+    /** #942: the chat with its snooze, while it lasts; an ended snooze is forgotten here. */
+    private withSnooze(summary: SessionSummary, now: Date): SessionSummary {
+        const snoozes = this.options.snoozes;
+        const stored = snoozes ? parseSnooze(snoozes.get<unknown>(summary.id)) : null;
+        if (!snoozes || !stored) {
+            return summary;
+        }
+        if (snoozeEnded(stored, summary, now)) {
+            void snoozes.update(summary.id, undefined).catch(() => undefined);
+            return summary;
+        }
+        return { ...summary, snooze: stored };
+    }
+
+    /** #942 (M1): snoozes a chat (`hour`, `tomorrow` or `change`); the time is computed here, never taken from the page. */
+    async snooze(window: WindowPort, sessionId: unknown, kind: unknown): Promise<void> {
+        this.remember(window);
+        const snoozes = this.options.snoozes;
+        if (!snoozes) {
+            throw new Error('Chats cannot be snoozed in this mode.');
+        }
+        if (!SNOOZE_KINDS.includes(kind as SnoozeKind)) {
+            throw new Error('Unknown snooze.');
+        }
+        const live = await this.open(window, sessionId);
+        await snoozes.update(live.state.id, createSnooze(live.state, kind as SnoozeKind, new Date()));
+        this.sessionsChanged();
+    }
+
+    /** #942 (M1): brings a snoozed chat back now. */
+    async unsnooze(window: WindowPort, sessionId: unknown): Promise<void> {
+        this.remember(window);
+        if (!isSessionId(sessionId)) {
+            throw new Error('Unknown chat.');
+        }
+        if (this.options.snoozes?.get<unknown>(sessionId) === undefined) {
+            return;
+        }
+        await this.options.snoozes.update(sessionId, undefined);
+        this.sessionsChanged();
     }
 
     async get(window: WindowPort, sessionId: unknown): Promise<AgentSessionState> {
@@ -1527,6 +1576,9 @@ export class AgentSessionService {
         this.live.delete(live.state.id);
         this.options.agentFlow?.forget(live.state.id, live.state.agentSessionId);
         await this.options.store.remove(live.root, live.state.id);
+        if (this.options.snoozes?.get<unknown>(live.state.id) !== undefined) {
+            await this.options.snoozes.update(live.state.id, undefined);
+        }
         await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
         this.sessionsChanged();
     }
