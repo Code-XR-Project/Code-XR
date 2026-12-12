@@ -102,7 +102,18 @@ node acceptance/gallery/ideGallery.mjs --out output/gallery --theme both
 - Caps tracking reads `--tracking-caps`; debug line decorations and PDF selection derive from tokens through `color-mix()`.
 - `--overlay-active` is the highlight on a floating layer (in the dark theme `--hover` equals `--overlay`, so a plain hover fill would be invisible there).
 
-## 8. Manual test
+## 8. Second round (R7-R10, #850-#852, #859)
+
+A pixel-level review of the R1-R6 screenshots against the reference products found these, now fixed:
+
+- **R7 details (#850)**: the Search include / exclude fields were squeezed to 16 px; panel tabs could hide under the panel toolbar (they scroll now, the active one stays in sight, a fade marks the overflow); a permanent scrollbar sat under the editor tabs (hover only now); tab close buttons also show on keyboard focus.
+- **R8 Code-XR view and scene chrome (#851)**: one primary *Analyse project in XR* action with the other analyses as quiet rows, a scene card with the full project name, icon rows for the scene actions; the scene column header is two rows (36 + 32 px) whose labels fold to icons as the column narrows (it was five rows at 1024 x 700); the no-WebXR note lives behind an info button.
+- **R9 accessibility and window sizes (#852)**: the `designTokens` test checks every text token on `--overlay` and `--inset` too and every accent preset in both themes (AA); the editor column keeps at least 440 px and the scene gives way on small windows; checked at 1024 x 700, 1440 x 900, 2560 x 1440 and at device scale 2 (`GDK_SCALE=2`).
+- **R10 board and transcript (#859)**: the folded *Idle* lane of the board has its disclosure chevron back; the per-turn health rail is quiet until hovered.
+
+Not done, on purpose: a custom title bar (the native one already follows the theme on every OS, and a frameless window needs per-OS window controls); a pre-paint window background colour (a Rust change in `host.rs`, left for a session that can rebuild and test the binary on Windows and macOS).
+
+## 9. Manual test
 
 1. Start the IDE with the system in dark mode: the window is graphite, text is Inter, nothing is pure black or neon.
 2. Switch the system (or *Settings > Theme*) to light: every view follows, including the editor and the terminal.
@@ -112,3 +123,9 @@ node acceptance/gallery/ideGallery.mjs --out output/gallery --theme both
 6. Press F1 and right-click a file: palette and menu are floating cards with key chips.
 7. Trigger a notification while a chat is open: it never covers the composer.
 8. Open an empty Search, a clean Source Control and Extensions with nothing installed: each shows a centred empty state.
+9. Make the window small (about 1024 x 700) with a scene open: the code keeps its width, the scene header stays on two rows with icon buttons.
+10. In Search, the *Files to include / exclude* fields are full height.
+11. Open the bottom panel in a narrow window: every tab can be reached and the active one is visible.
+12. In the Code-XR view: one blue *Analyse project in XR* button, the other analyses as quiet rows, the scene card with the full project name.
+13. On the agent board, the *Idle* lane has a chevron and opens on click.
+14. Try every accent colour in light and dark: links, focus rings and buttons stay readable.
