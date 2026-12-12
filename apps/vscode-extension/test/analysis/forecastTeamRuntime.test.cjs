@@ -166,3 +166,15 @@ test('TG4: the AI-narrated twin of the same history is recognised, so only its t
     assert.equal(t.sameHistory(script, shorter), false, 'a new history rebinds the replay');
     assert.equal(t.sameHistory(null, narrated), false);
 });
+
+test('ghost labels standing close together stack instead of overlapping', () => {
+    const t = loadRuntime().__testing;
+    const stack = (entries) => JSON.parse(JSON.stringify(t.stackGhostLabels(entries)));
+    assert.deepEqual(stack([]), []);
+    const far = stack([{ x: 0, z: 0, y: 1 }, { x: 2, z: 0, y: 1 }]);
+    assert.deepEqual(far, [0, 0], 'far apart: both at their own height');
+    const near = stack([{ x: 0, z: 0, y: 1 }, { x: 0.1, z: 0.05, y: 1 }, { x: 0.05, z: 0, y: 1.01 }]);
+    assert.equal(near[0], 0);
+    assert.ok(near[1] > 0.05, 'the second label goes above the first');
+    assert.ok(1.01 + near[2] > 1 + near[1] + 0.05, 'the third goes above both');
+});
