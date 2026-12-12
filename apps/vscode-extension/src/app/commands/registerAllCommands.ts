@@ -18,6 +18,7 @@ import { getBriefingCommandRegistrations } from '../../features/ai-agents/comman
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
 import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
+import { getSceneRefactorCommandRegistrations } from '../../features/ai-agents/commands/sceneRefactorCommands';
 import { getLocalPreviewCommandRegistrations } from '../../features/ai-agents/commands/localPreviewCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
@@ -84,6 +85,7 @@ export function registerAllCommands(
         ...getDictatePromptCommandRegistrations(context),
         // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
         ...getSceneNotesCommandRegistrations(context),
+        ...getSceneRefactorCommandRegistrations(context),
         // #946: the per-file metric delta of the branch against a base.
         ...getCompareBranchCommandRegistrations(context),
         ...getLocalPreviewCommandRegistrations(context),

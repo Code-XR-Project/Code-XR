@@ -448,6 +448,14 @@
         "title": "Code-XR: Copy Scene Notes as Prompt"
       },
       {
+        "command": "codeXR.agents.copyRefactorProposalsPrompt",
+        "title": "Code-XR: Copy Refactor Proposals as Prompt"
+      },
+      {
+        "command": "codeXR.agents.discardRefactorProposals",
+        "title": "Code-XR: Discard Refactor Proposals"
+      },
+      {
         "command": "codeXR.metrics.showUnsavedImpact",
         "title": "Code-XR: Show Metric Impact of Unsaved Changes"
       },
