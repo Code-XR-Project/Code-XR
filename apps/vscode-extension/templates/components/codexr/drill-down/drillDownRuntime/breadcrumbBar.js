@@ -6,6 +6,20 @@
   var CRUMB_GAP = 0.16;
   var CRUMB_SEPARATOR = 0.12;
 
+  /** Where the crumbs start, in bar coordinates. */
+  function crumbsStartX() {
+    return -BAR.width / 2 + BAR.padding + BAR.crumbsOffset;
+  }
+
+  /**
+   * The room the crumbs have: from their start to the padded right edge. It
+   * was a separate constant (3.4) that drifted 0.18 m short of the bar, so
+   * crumbs that fitted collapsed into '...' with the space left empty.
+   */
+  function crumbsMaxWidth() {
+    return BAR.width / 2 - BAR.padding - crumbsStartX();
+  }
+
   function ensureBar() {
     var scene = sceneEl();
     if (!scene) { return null; }
@@ -24,7 +38,7 @@
       position: '0 ' + (BAR.height / 2 - 0.01) + ' 0.004', width: BAR.width, height: 0.02,
       material: 'color: ' + ACCENT + '; shader: flat'
     }));
-    var left = -BAR.width / 2 + 0.1;
+    var left = -BAR.width / 2 + BAR.padding;
     var back = button('<', (left + 0.2).toFixed(3) + ' 0.12 0.012', 0.4, function () { send('drilldown-back'); }, COLORS.button);
     var forward = button('>', (left + 0.65).toFixed(3) + ' 0.12 0.012', 0.4, function () { send('drilldown-forward'); }, COLORS.button);
     var home = button('Home', (left + 1.2).toFixed(3) + ' 0.12 0.012', 0.6, function () { send('drilldown-home'); }, COLORS.home);
@@ -34,7 +48,7 @@
     el.appendChild(back.el);
     el.appendChild(forward.el);
     el.appendChild(home.el);
-    var crumbs = entity('a-entity', { position: (left + 1.62).toFixed(3) + ' 0.12 0.012', 'data-codexr-role': 'drill-down crumbs' });
+    var crumbs = entity('a-entity', { position: crumbsStartX().toFixed(3) + ' 0.12 0.012', 'data-codexr-role': 'drill-down crumbs' });
     el.appendChild(crumbs);
     var status = text('', left.toFixed(3) + ' -0.2 0.012', 5.1, COLORS.muted, 'left', 80);
     el.appendChild(status);
@@ -54,7 +68,7 @@
     if (bar.crumbsKey === key) { return; }
     bar.crumbsKey = key;
     while (bar.crumbs.firstChild) { bar.crumbs.removeChild(bar.crumbs.firstChild); }
-    var laid = layoutCrumbs(crumbs, BAR.maxCrumbsWidth, CRUMB_GAP);
+    var laid = layoutCrumbs(crumbs, crumbsMaxWidth(), CRUMB_GAP);
     var x = 0;
     laid.forEach(function (crumb, index) {
       var width = crumbWidth(crumb.ellipsis ? '...' : crumb.label);
