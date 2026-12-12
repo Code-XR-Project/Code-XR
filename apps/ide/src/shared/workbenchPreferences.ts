@@ -190,14 +190,15 @@ export interface ComposerKey {
  * What a key in the chat composer does. `enter` mode: Enter sends,
  * Shift+Enter is a new line. `ctrlEnter` mode: Ctrl+Enter (Cmd+Enter on
  * macOS) sends, Enter is a new line. Text being composed by an input method
- * never sends.
+ * never sends. #943: Alt+Enter (Option+Enter on macOS) is "Send now" in both
+ * modes: while the agent works it interrupts (or steers) instead of queueing.
  */
-export function composerKeyAction(event: ComposerKey, mode: ChatSendKey): 'send' | 'newline' | null {
+export function composerKeyAction(event: ComposerKey, mode: ChatSendKey): 'send' | 'sendNow' | 'newline' | null {
     if (event.key !== 'Enter' || event.isComposing) {
         return null;
     }
     if (event.altKey) {
-        return null;
+        return event.shiftKey || event.ctrlKey || event.metaKey ? null : 'sendNow';
     }
     if (event.shiftKey) {
         return 'newline';

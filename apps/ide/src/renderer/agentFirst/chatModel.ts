@@ -1,5 +1,5 @@
 import { sceneNoteLabel } from '@codexr/core/agent-prompts/sceneNotes';
-import type { AgentSessionState, PromptAttachment, PromptCommandView, SlashCommandView, TranscriptItem } from '../../shared/agentSession.ts';
+import { startsTurn, type AgentSessionState, type PromptAttachment, type PromptCommandView, type SlashCommandView, type TranscriptItem } from '../../shared/agentSession.ts';
 import type { ChatAttachment } from '../../shared/agents.ts';
 import { CONTEXT_BUDGET_CHARS, contextMentionLabel, findContextMentions, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGES, PROMPT_IMAGE_TYPES } from '@codexr/core/agent-prompts/contextMentions';
 import { matchPromptCommand, type PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
@@ -162,7 +162,7 @@ export function turnChanges(items: readonly TranscriptItem[], fromIndex: number)
 /** Index of the last user message (the start of the current turn), or -1. */
 export function lastUserIndex(items: readonly TranscriptItem[]): number {
     for (let index = items.length - 1; index >= 0; index -= 1) {
-        if (items[index]?.kind === 'user') {
+        if (startsTurn(items[index])) {
             return index;
         }
     }

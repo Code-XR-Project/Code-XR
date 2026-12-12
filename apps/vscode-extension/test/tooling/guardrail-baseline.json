@@ -67,7 +67,9 @@
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
+      "src/core/agent-prompts/messageQueue.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-prompts/sideQuestion.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
@@ -86,10 +88,10 @@
     }
   },
   "informational": {
-    "src.files": 464,
-    "src.lines": 80086,
-    "src.functions": 6415,
-    "src.unreachableLines": 2492,
+    "src.files": 466,
+    "src.lines": 80268,
+    "src.functions": 6444,
+    "src.unreachableLines": 2674,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -440,6 +442,13 @@
       "from": 12,
       "to": 13,
       "reason": "turnSummary.ts is shared core used by the IDE's chat and the Markdown export (#952), like transcriptMarkdown.ts",
+      "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 13,
+      "to": 15,
+      "reason": "M8 permission impact + turn summary shared core; merge of night-11dic-ide",
       "date": "2026-12-12"
     }
   ]

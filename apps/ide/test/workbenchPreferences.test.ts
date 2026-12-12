@@ -121,7 +121,10 @@ describe('chat and agents (#713)', () => {
         assert.equal(composerKeyAction(key({ ctrlKey: true }), 'ctrlEnter'), 'send');
         assert.equal(composerKeyAction(key({ metaKey: true }), 'ctrlEnter'), 'send');
         assert.equal(composerKeyAction(key({ isComposing: true }), 'enter'), null, 'an input method composing text never sends');
-        assert.equal(composerKeyAction(key({ altKey: true }), 'enter'), null);
+        assert.equal(composerKeyAction(key({ altKey: true }), 'enter'), 'sendNow');
+        assert.equal(composerKeyAction(key({ altKey: true }), 'ctrlEnter'), 'sendNow');
+        assert.equal(composerKeyAction(key({ altKey: true, shiftKey: true }), 'enter'), null);
+        assert.equal(composerKeyAction(key({ altKey: true, ctrlKey: true }), 'enter'), null);
         assert.equal(composerKeyAction(key({ key: 'a' }), 'enter'), null);
     });
 
