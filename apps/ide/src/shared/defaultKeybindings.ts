@@ -196,6 +196,8 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     // Ctrl/Cmd+Shift+Space (Trigger Parameter Hints) while it has the focus.
     'chat.dictate': { keys: ['CmdOrCtrl+Shift+Space'], when: '!editorTextFocus' },
     'layout.toggleLiveAnalysis': { keys: ['CmdOrCtrl+Alt+B'] },
+    // #950: a chord free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+A unbound too).
+    'chat.openAutomations': { keys: ['CmdOrCtrl+K CmdOrCtrl+A'] },
     ...Object.fromEntries(EDITOR_ACTIONS.map((action) => [action.id, {
         keys: action.keys,
         ...(action.mac ? { mac: action.mac } : {}),

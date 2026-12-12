@@ -12,6 +12,7 @@ Every `*.test.cjs` below `test/` is collected by `npm run test:unit`, except und
 - `test/agent_review`: the host-neutral hunk review and review-comment prompt of the core (`core/agent-review`), shared with the Code-XR IDE (#521).
 - `test/agent_transcript`: the host-neutral chat search (accent- and case-insensitive matching, snippets, highlight parts) and the chat-to-Markdown export of the core (`core/agent-transcript`), shared with the Code-XR IDE (#538).
 - `test/analysis`: the largest group: browser runtimes (tables, charts, mapping UI, modes, dependency graph, historical comparison, project evolution, collaboration), parsers, export, Git services, watchers.
+- `test/automations`: the host-neutral automations of the core (`core/automations`): triggers, schedule maths, HEAD-move rules, metric thresholds, prompt templates and the engine on a fake clock, shared with the Code-XR IDE (#950).
 - `test/baseline`: the feature baseline of the cleanup epic (#26): a snapshot of everything a user can see, invoke or rely on, and the register of the only removals the maintainer authorized. `node test/baseline/featureSurface.cjs --write` regenerates it and refuses to drop an unauthorized entry.
 - `test/collaboration`: collaborative XR sessions.
 - `test/commands`: command registration contract tests (the real `registerAllCommands` under the fake vscode, tied to package.json).

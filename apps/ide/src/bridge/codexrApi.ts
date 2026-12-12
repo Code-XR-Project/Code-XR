@@ -7,6 +7,7 @@ import type { FunctionMetricsSnapshot } from '../shared/problems.ts';
 import type { SceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AnalysisKind, type AutoStartMode, type BenchReport, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneLoadEvent, type SceneUpdatedEvent, type SceneOpenInEditorEvent, type SceneNoteEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS } from '../shared/git.ts';
+import { AUTOMATION_IPC_CHANNELS, AUTOMATION_IPC_EVENTS, type AutomationInput, type AutomationsSnapshot } from '../shared/automations.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent, type AgentProfileInput, type ApprovalDecision, type EditReviewResult, type ChatAttachment, type McpServerInput, type ModelPrice, type BudgetSettings, type ProviderInput } from '../shared/agents.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AcpAgentDefinition, type AgentSessionMessage, type ImportableSession, type LocalModelInput, type PromptAttachment, type SystemNoticeRequest } from '../shared/agentSession.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TaskFinished } from '../shared/tasks.ts';
@@ -213,6 +214,15 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             stashDrop: (index: number) => ipc.invoke(GIT_IPC_CHANNELS.gitStashDrop, index),
             deleteBranch: (name: string, force: boolean) => ipc.invoke(GIT_IPC_CHANNELS.gitDeleteBranch, name, force),
             onDidChange: (listener: () => void) => ipc.on(GIT_IPC_EVENTS.gitChanged, () => listener()),
+        }),
+        // #950: an automation by id; main validates every field with the shared core.
+        automations: Object.freeze({
+            list: () => ipc.invoke(AUTOMATION_IPC_CHANNELS.automationsList),
+            save: (id: string | null, input: AutomationInput) => ipc.invoke(AUTOMATION_IPC_CHANNELS.automationsSave, id, input),
+            remove: (id: string) => ipc.invoke(AUTOMATION_IPC_CHANNELS.automationsRemove, id),
+            setPaused: (id: string, paused: boolean) => ipc.invoke(AUTOMATION_IPC_CHANNELS.automationsSetPaused, id, paused),
+            runNow: (id: string) => ipc.invoke(AUTOMATION_IPC_CHANNELS.automationsRunNow, id),
+            onDidChange: (listener: (snapshot: AutomationsSnapshot) => void) => ipc.on(AUTOMATION_IPC_EVENTS.automationsChanged, listener),
         }),
         // #176: a task by the id main listed, a file by its workspace path; never a command line.
         tasks: Object.freeze({

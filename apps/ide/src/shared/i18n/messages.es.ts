@@ -1,6 +1,7 @@
 import type { MessageKey } from './messages.en.ts';
 import { mcpEs } from './mcp.es.ts';
 import { dictationEs } from './dictation.es.ts';
+import { automationsEs } from './automations.es.ts';
 
 /**
  * CI13 (#405): the IDE's own messages in Spanish (Spain), with the words
@@ -14,6 +15,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     ...mcpEs,
     // #951: el dictado en el chat (dictation.es.ts).
     ...dictationEs,
+    ...automationsEs,
     // Menú de la aplicación (proceso principal).
     'menu.file': 'Archivo',
     'menu.openFolder': 'Abrir carpeta...',

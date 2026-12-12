@@ -1,5 +1,5 @@
 {
-  "//": "Renderer: DOM types only. No Node types, so a Node API used here fails the type check. Of the core it may use only the pure core/metrics (#173/#178), core/xr (#19) and core/analysis/languages (#398) core/agent-prompts (#514), core/agent-review (#521) core/agent-board (#530) core/agent-transcript (#538) core/collaboration/avatarGallery (#548, that module only) and core/voice/dictationSession, dictationCapture and dictationText (#951, those three only).",
+  "//": "Renderer: DOM types only. No Node types, so a Node API used here fails the type check. Of the core it may use only the pure core/metrics (#173/#178), core/xr (#19) and core/analysis/languages (#398) core/agent-prompts (#514), core/agent-review (#521) core/agent-board (#530) core/agent-transcript (#538), core/automations (#950), core/collaboration/avatarGallery (#548, that module only) and core/voice/dictationSession, dictationCapture and dictationText (#951, those three only).",
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
@@ -15,6 +15,7 @@
       "@codexr/core/agent-review/*": ["./.core-types/core/agent-review/*"],
       "@codexr/core/agent-board/*": ["./.core-types/core/agent-board/*"],
       "@codexr/core/agent-transcript/*": ["./.core-types/core/agent-transcript/*"],
+      "@codexr/core/automations/*": ["./.core-types/core/automations/*"],
       "@codexr/core/collaboration/avatarGallery": ["./.core-types/core/collaboration/avatarGallery"],
       "@codexr/core/voice/dictationSession": ["./.core-types/core/voice/dictationSession"],
       "@codexr/core/voice/dictationCapture": ["./.core-types/core/voice/dictationCapture"],
