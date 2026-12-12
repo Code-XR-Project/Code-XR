@@ -15,6 +15,8 @@ import type { MetricImpactResult } from '@codexr/core/agent-review/metricImpact'
 import type { TerminalCreated } from './api.ts';
 import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
 import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
+import type { BranchCompareMode, BranchMetricsReport } from '@codexr/core/metrics/branchMetricsDelta';
+import type { CompareBases } from '@codexr/core/metrics/branchMetricsCompare';
 
 /** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
 export interface SessionCost {
@@ -327,6 +329,18 @@ export interface PendingEditView {
  * (the text it replaces is not in the file any more).
  */
 export type PendingEditImpactView = MetricImpactResult | { readonly status: 'none' } | { readonly status: 'stale' };
+
+/** #946: what the Changes view can compare against: the branches of the chat's folder, the current one and the default base. */
+export type CompareBasesView = CompareBases;
+
+/** #946: the files changed since a base, with their metric delta (core/metrics/branchMetricsDelta). */
+export type BranchCompareView = BranchMetricsReport;
+
+/** #946: what to compare against: the last commit, or the merge base with a branch. */
+export interface BranchCompareRequestView {
+    readonly mode: BranchCompareMode;
+    readonly ref?: string | null;
+}
 
 /** One metric of a file or of the project, before and after a turn. */
 export interface MetricChangeView {
@@ -1117,6 +1131,9 @@ export const AGENT_SESSION_CHANNELS = {
     pendingEdit: 'codexr:agent-sessions:pending-edit',
     pendingEditImpact: 'codexr:agent-sessions:pending-edit-impact',
     restoreCheckpoint: 'codexr:agent-sessions:restore-checkpoint',
+    compareBases: 'codexr:agent-sessions:compare-bases',
+    compareChanges: 'codexr:agent-sessions:compare-changes',
+    compareDiff: 'codexr:agent-sessions:compare-diff',
     fork: 'codexr:agent-sessions:fork',
     worktreeAvailability: 'codexr:agent-sessions:worktree-availability',
     worktreeStatus: 'codexr:agent-sessions:worktree-status',
@@ -1233,6 +1250,12 @@ export interface AgentSessionsApi {
     previewRestore(sessionId: string, checkpointId: string): Promise<readonly string[]>;
     /** AF6: puts every file back as it was before the message with this checkpoint; returns the paths written. */
     restoreCheckpoint(sessionId: string, checkpointId: string): Promise<readonly string[]>;
+    /** #946: the branches the Changes view can compare the chat's folder against. */
+    compareBases(sessionId: string): Promise<CompareBasesView>;
+    /** #946: every file changed in the chat's folder since the last commit or the merge base with a branch, with its metric delta. */
+    compareChanges(sessionId: string, request: BranchCompareRequestView): Promise<BranchCompareView>;
+    /** #946: one file as it was at `commit` (a base `compareChanges` returned) and as it is on disk. */
+    compareDiff(sessionId: string, commit: string, path: string, oldPath: string | null): Promise<ChangeDiffView>;
     /**
      * #531: a new chat of the same project that continues this one from the end of
      * `messageId`'s turn, titled "<title> (fork)". With `worktree`, in a worktree of

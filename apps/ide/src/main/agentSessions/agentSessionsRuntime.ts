@@ -104,7 +104,7 @@ export interface AgentSessionsRuntimeOptions {
     /** AF9: the window's live analysis, measured before and after each turn. */
     readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'> & Partial<Pick<AnalysisService, 'onSceneState'>>;
     /** #520: the window's per-function metrics, snapshotted before each turn and re-measured after it; O22 (#524): also written beside the MCP state file for get_functions. */
-    readonly functionMetrics?: Pick<FunctionMetricsService, 'measured' | 'remeasure' | 'setTurnDeltas' | 'turnReviewed'> & {
+    readonly functionMetrics?: Pick<FunctionMetricsService, 'measured' | 'remeasure' | 'setTurnDeltas' | 'turnReviewed'> & Partial<Pick<FunctionMetricsService, 'measureFiles'>> & {
         onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsInput | null) => void): () => void;
     };
     /** #523: the usage ledger (Agents > Usage and budget), where ACP chats' reported costs are recorded. */
@@ -122,8 +122,6 @@ export interface AgentSessionsRuntimeOptions {
      * the names already used in the chat (the IDE's own server).
      */
     readonly personMcpServers?: (agentRef: string, agentCapabilities: unknown, taken: readonly string[]) => Promise<readonly McpServer[]>;
-    /** #948: runs the backend's functions mode on a folder (`--type directory`), for the impact of a pending edit. */
-    readonly measureFolder?: (folder: string, signal?: AbortSignal) => Promise<unknown>;
 }
 
 /** #948: how long the impact of a pending edit may take; the permission card never waits for it. */
@@ -405,6 +403,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             const owner = windowOf(root);
             return owner ? (options.analysisOutput?.(owner) ?? null) : null;
         }, runGit),
+        // #946: the Changes view's "Compare against": git in the chat's folder, both versions measured in one backend run.
+        ...(options.functionMetrics?.measureFiles ? { branchCompare: { git: runGit, measure: options.functionMetrics.measureFiles.bind(options.functionMetrics) } } : {}),
         // AF12: chats started in a worktree get it here, outside every project.
         worktreeStorageDir: path.join(userData, 'worktrees'),
         spawnAllowed: !options.isSmoke,
@@ -451,12 +451,12 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             if (edit.after === null) {
                 return { status: 'stale' };
             }
-            const measureFolder = options.measureFolder;
-            if (!measureFolder) {
+            const metrics = options.functionMetrics;
+            if (!metrics?.measureFiles) {
                 return { status: 'unavailable', reason: 'error' };
             }
-            // A child process (the backend), so neither the window nor this process waits on it.
-            return measureTextImpact({ path: edit.relativePath, before: edit.before, after: edit.after, timeoutMs: EDIT_IMPACT_TIMEOUT_MS, run: (folder, _files, signal) => measureFolder(folder, signal) });
+            // #946's two-versions run: a child process (the backend), so neither the window nor this process waits on it.
+            return measureTextImpact({ path: edit.relativePath, before: edit.before, after: edit.after, timeoutMs: EDIT_IMPACT_TIMEOUT_MS, run: metrics.measureFiles.bind(metrics) });
         },
         async exportMarkdown(contents, sessionId) {
             // The text is rendered here from the stored chat, never taken from the page; the page only names the chat.

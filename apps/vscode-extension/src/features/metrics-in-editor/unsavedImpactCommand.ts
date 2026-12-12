@@ -3,7 +3,8 @@ import * as vscode from 'vscode';
 import { ExecutePython } from '../../core/analysis/python/executePython';
 import { crossedHotspots, formatSigned, metricImpactSummary, type MetricImpactResult } from '../../core/agent-review/metricImpact';
 import { measureTextImpact } from '../../core/agent-review/metricImpactRunner';
-import { complexityChange } from '../../core/metrics/functionMetricsDelta';
+import type { FileVersionDelta } from '../../core/metrics/fileVersionMetrics';
+import { complexityChange, type FunctionDelta } from '../../core/metrics/functionMetricsDelta';
 import { ExtensionCommandRegistration } from '../../platform/commands/commandRegistry';
 import { currentFunctionMetrics } from './metricsInEditor';
 
@@ -61,32 +62,41 @@ async function showUnsavedImpact(context: vscode.ExtensionContext): Promise<void
             path: document.isUntitled ? `untitled.${document.languageId}` : relative,
             before,
             after: document.getText(),
-            // The temporary folder holds just the two versions: a scan of it measures exactly them.
-            run: (target) => executor.executeFunctionMetrics(target, 'directory', target),
+            // #946's runner: exactly the two versions in the temporary folder.
+            run: (target, files) => executor.executeFunctionMetricsForFiles(target, files),
         }),
     );
     if (result.status !== 'ready') {
         showNotMeasured(result, relative);
         return;
     }
+    await showImpact(editor, relative, result.impact);
+}
+
+/** One function in the QuickPick: "new · CCN 14", "CCN 9 to 12 (+3)". */
+function describeDelta(delta: FunctionDelta): string {
+    const before = delta.before?.complexity ?? 0;
+    const after = delta.after?.complexity ?? 0;
+    if (delta.status === 'added') {
+        return `new · CCN ${after}`;
+    }
+    return delta.status === 'removed' ? `removed · CCN ${before}` : `CCN ${before} to ${after} (${formatSigned(complexityChange(delta))})`;
+}
+
+async function showImpact(editor: vscode.TextEditor, relative: string, impact: FileVersionDelta): Promise<void> {
     const threshold = currentFunctionMetrics().thresholds.complexity;
-    const [headline, hotspots] = metricImpactSummary(result.impact, threshold);
+    const [headline, hotspots] = metricImpactSummary(impact, threshold);
     const message = `${relative}: ${headline ?? ''}${hotspots ? `. ${hotspots}` : ''}`;
-    const functions = result.impact.functions;
-    const action = functions.length > 0
-        ? await (crossedHotspots(functions, threshold).length > 0 ? vscode.window.showWarningMessage : vscode.window.showInformationMessage)(message, 'Show functions')
-        : await vscode.window.showInformationMessage(message);
+    const functions = impact.functions;
+    const show = crossedHotspots(functions, threshold).length > 0 ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+    const action = functions.length > 0 ? await show(message, 'Show functions') : await show(message);
     if (action !== 'Show functions') {
         return;
     }
-    const picked = await vscode.window.showQuickPick(functions.map((delta) => ({
-        label: delta.name,
-        description: delta.status === 'added' ? `new · CCN ${delta.after?.complexity ?? 0}`
-            : delta.status === 'removed' ? `removed · CCN ${delta.before?.complexity ?? 0}`
-                : `CCN ${delta.before?.complexity ?? 0} → ${delta.after?.complexity ?? 0} (${formatSigned(complexityChange(delta))})`,
-        detail: `Line ${delta.lineStart}`,
-        delta,
-    })), { title: `Functions the unsaved changes move in ${relative}` });
+    const picked = await vscode.window.showQuickPick(
+        functions.map((delta) => ({ label: delta.name, description: describeDelta(delta), detail: `Line ${delta.lineStart}`, delta })),
+        { title: `Functions the unsaved changes move in ${relative}` },
+    );
     if (picked && picked.delta.status !== 'removed') {
         const position = new vscode.Position(Math.max(0, picked.delta.lineStart - 1), 0);
         editor.selection = new vscode.Selection(position, position);

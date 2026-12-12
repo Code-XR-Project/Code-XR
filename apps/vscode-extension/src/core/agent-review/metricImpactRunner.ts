@@ -54,6 +54,19 @@ function refusal(input: MeasureTextImpactInput): MetricImpactResult | null {
     return (input.before?.length ?? 0) > maxChars || input.after.length > maxChars ? { status: 'unavailable', reason: 'too-large' } : null;
 }
 
+/** A runner that ignores the signal is still given up on time: its answer is raced against it. */
+function racing(run: FileSetMetricsRunner, deadline: AbortSignal): FileSetMetricsRunner {
+    return (target, files, signal) => new Promise((resolve, reject) => {
+        const stop = (): void => reject(new Error('timed out'));
+        if (deadline.aborted) {
+            stop();
+            return;
+        }
+        deadline.addEventListener('abort', stop, { once: true });
+        run(target, files, signal).then(resolve, reject).finally(() => deadline.removeEventListener('abort', stop));
+    });
+}
+
 export async function measureTextImpact(input: MeasureTextImpactInput): Promise<MetricImpactResult> {
     const refused = refusal(input);
     if (refused) {
@@ -64,17 +77,7 @@ export async function measureTextImpact(input: MeasureTextImpactInput): Promise<
     const forward = (): void => controller.abort();
     input.signal?.addEventListener('abort', forward, { once: true });
     try {
-        // A runner that ignores the signal is still given up on time: its answer is raced against it.
-        const run: FileSetMetricsRunner = (target, files, signal) => new Promise((resolve, reject) => {
-            const stop = (): void => reject(new Error('timed out'));
-            if (controller.signal.aborted) {
-                stop();
-                return;
-            }
-            controller.signal.addEventListener('abort', stop, { once: true });
-            input.run(target, files, signal).then(resolve, reject).finally(() => controller.signal.removeEventListener('abort', stop));
-        });
-        const impact = await measureTwoVersions(safePath(input.path), input.before, input.after, run, { signal: controller.signal, ...(input.tempRoot ? { tempRoot: input.tempRoot } : {}) });
+        const impact = await measureTwoVersions(safePath(input.path), input.before, input.after, racing(input.run, controller.signal), { signal: controller.signal, ...(input.tempRoot ? { tempRoot: input.tempRoot } : {}) });
         if (controller.signal.aborted) {
             return { status: 'unavailable', reason: 'timeout' };
         }

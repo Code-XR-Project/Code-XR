@@ -67,20 +67,22 @@ export function parseSideMetrics(payload: unknown, prefix: string): Map<string, 
     const sides = new Map<string, FileSideMetrics>();
     const lead = `${prefix}/`;
     for (const entry of Array.isArray(payload) ? payload : []) {
-        if (!entry || typeof entry !== 'object') {
-            continue;
-        }
-        const record = entry as Record<string, unknown>;
+        const record = entry && typeof entry === 'object' ? entry as Record<string, unknown> : {};
         const relative = typeof record['relativePath'] === 'string' ? record['relativePath'].replace(/\\/g, '/') : '';
-        if (!relative.startsWith(lead) || (record['status'] !== undefined && record['status'] !== 'success')) {
-            continue;
+        const readable = record['status'] === undefined || record['status'] === 'success';
+        if (readable && relative.startsWith(lead)) {
+            sides.set(relative.slice(lead.length), sideOf(record));
         }
-        const functions = Array.isArray(record['functions']) ? record['functions'].filter((fn): fn is Record<string, unknown> => !!fn && typeof fn === 'object') : [];
-        const complexity = functions.reduce((sum, fn) => sum + count(fn['complexity']), 0);
-        const codeLines = typeof record['nloc'] === 'number' ? count(record['nloc']) : functions.reduce((sum, fn) => sum + count(fn['lineCount']), 0);
-        sides.set(relative.slice(lead.length), { complexity, codeLines, functions: functions.length });
     }
     return sides;
+}
+
+/** One file entry's totals: complexity summed over its functions, NLOC (the functions' when the file's is missing). */
+function sideOf(record: Record<string, unknown>): FileSideMetrics {
+    const functions = Array.isArray(record['functions']) ? record['functions'].filter((fn): fn is Record<string, unknown> => !!fn && typeof fn === 'object') : [];
+    const complexity = functions.reduce((sum, fn) => sum + count(fn['complexity']), 0);
+    const codeLines = typeof record['nloc'] === 'number' ? count(record['nloc']) : functions.reduce((sum, fn) => sum + count(fn['lineCount']), 0);
+    return { complexity, codeLines, functions: functions.length };
 }
 
 /** The per-function metrics of one side, paths below `prefix`. */

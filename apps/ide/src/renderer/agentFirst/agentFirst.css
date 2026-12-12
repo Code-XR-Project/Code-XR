@@ -616,6 +616,23 @@
 .af-changes-diff-note { margin: 0; padding: 8px 12px; font-size: var(--fs-sm); }
 .af-changes-diff-note[hidden] { display: none; }
 .af-changes-diff-host { flex: 1; min-height: 0; }
+/* #946: Compare against the last commit or a branch, with the per-file metric delta (the turn rail's tones). */
+.af-compare { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.af-compare-label { white-space: nowrap; }
+.af-compare-select { height: var(--control-h-sm); max-width: 220px; padding: 0 var(--space-2); font-size: var(--fs-sm); }
+.af-changes-header .secondary-button[hidden] { display: none; }
+.af-changes-row.is-compare { flex-direction: column; align-items: stretch; justify-content: center; gap: 2px; min-height: calc(var(--row-h) + 18px); padding-top: 4px; padding-bottom: 4px; }
+.af-changes-line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.af-changes-status[data-status='renamed'] { background: var(--accent-soft); color: var(--accent); }
+.af-compare-metrics { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-left: 24px; font-family: var(--font-mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--muted); }
+.af-compare-chip[data-tone='worse'] { color: var(--crit); }
+.af-compare-chip[data-tone='better'] { color: var(--ok); }
+.af-compare-chip[data-tone='neutral'] { color: var(--muted); }
+.af-compare-none { font-family: var(--font-ui); font-style: italic; color: var(--fg-subtle); }
+.af-compare-total { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin: 0 6px 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
+.af-compare-total-label { font-weight: var(--fw-semibold); color: var(--fg); }
+.af-compare-total .af-compare-metrics { padding-left: 0; }
+.af-compare-total .af-compare-chip { font-weight: var(--fw-semibold); }
 
 /* ---- Hunks and line comments (#521) --------------------------------------- */
 .af-hunk-list { flex: none; max-height: 30%; margin: 0; padding: 4px 0; list-style: none; overflow: auto; border-bottom: 1px solid var(--line); background: var(--panel); }
