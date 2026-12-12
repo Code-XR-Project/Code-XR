@@ -38,6 +38,9 @@ be measured against.
 - **The Knowledge layer** (#640): the same city coloured by who knows each
   file, with orphaned files as grey ghosts and the truck factor; see
   [Knowledge layer](#knowledge-layer-640).
+- **The Climate layer** (#988): one sky per district, fused from predicted
+  failures (storm), knowledge held by one person (fog) and test evidence
+  (sun); see [City climate](climate.md).
 
 Reduced motion (`prefers-reduced-motion`) draws the same clouds standing still,
 the rain frozen and a steady, dim bolt instead of flashes. Draw calls stay flat whatever the city size: one
