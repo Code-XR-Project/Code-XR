@@ -17,7 +17,6 @@
     // The bounding sphere of a flat city overstates it: under 1 still keeps the table in the picture.
     wide: { elevation: 0.7, margin: 0.8, minDistance: 2.4 }
   };
-  var TOUR_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
   var LEVEL_COLOR = { HIGH: '#f97316', MEDIUM: '#f59e0b', LOW: '#38bdf8' };
   var HEALTH_COLOR = { act: '#f97316', watch: '#f59e0b', calm: '#34d399' };
   var SOURCE_COLOR = { forecast: '#60a5fa', knowledge: '#c084fc', smells: '#f472b6', history: '#fbbf24', metrics: '#94a3b8' };
@@ -35,7 +34,7 @@
       health: { act: 'ACT TODAY', watch: 'KEEP AN EYE', calm: 'CALM' },
       stop: function (n, total) { return 'Stop ' + n + ' of ' + total; },
       planWord: function (kind, count) { return count + ' ' + { file: 'file', cycle: 'cycle', author: 'knowledge risk', event: 'history event' }[kind] + (count === 1 ? '' : 's'); },
-      plan: function (stops, plan) { return stops + ' stops: ' + plan + '. Say "next" or "stop tour".'; },
+      plan: function (stops, plan) { return stops + ' stops: this overview, then ' + plan + '. Say "next" or "stop tour".'; },
       lit: function (count) { return count + (count === 1 ? ' file' : ' files') + ' lit in the city'; },
       briefing: 'Project briefing',
       subtitle: function (name) { return 'Project briefing' + (name ? ' of ' + name : ''); },
@@ -67,7 +66,7 @@
           event: one ? 'evento del historial' : 'eventos del historial'
         }[kind];
       },
-      plan: function (stops, plan) { return stops + ' paradas: ' + plan + '. Di "siguiente" o "termina el recorrido".'; },
+      plan: function (stops, plan) { return stops + ' paradas: esta vista general y luego ' + plan + '. Di "siguiente" o "termina el recorrido".'; },
       lit: function (count) { return count + (count === 1 ? ' archivo iluminado' : ' archivos iluminados') + ' en la ciudad'; },
       briefing: 'Informe del proyecto',
       subtitle: function (name) { return 'Informe del proyecto' + (name ? ' ' + name : ''); },
@@ -119,7 +118,9 @@
     home: null,
     hud: null,
     listening: false,
-    drag: null
+    watcher: null,
+    // The HUD's top edge last published for the voice answers (syncTourHudTop).
+    hudTop: 0
   };
 
   // ---- The briefing --------------------------------------------------------------
@@ -207,7 +208,15 @@
       }
       stops.push({ kind: item.kind, item: item, framing: 'wide', indices: [], highlight: related });
     });
-    return stops.length > 1 ? stops : [];
+    if (stops.length < 2) { return []; }
+    // What the opening card announces: the stops the tour will make (a file
+    // the city does not draw has none), not every item of the briefing.
+    stops[0].plan = {};
+    stops.slice(1).forEach(function (stop) {
+      var kind = stop.item.kind;
+      stops[0].plan[kind] = (stops[0].plan[kind] || 0) + 1;
+    });
+    return stops;
   }
 
   /** "apps/x/src/core/riskReports.ts (storm)" -> "riskReports.ts (storm)": names a card can carry. */
@@ -241,7 +250,7 @@
     var chars = TOUR_CARD.valueChars;
     var words = TOUR_TEXT[tourLang(briefing)];
     var footer = words.stop(position + 1, total) + '  -  ' + words.framing[stop.framing];
-    if (stop.kind === 'intro') { return introCardModel(briefing, total, words, footer); }
+    if (stop.kind === 'intro') { return introCardModel(briefing, total, words, footer, stop.plan); }
     var item = stop.item;
     var accent = LEVEL_COLOR[item.level];
     var rows = item.reasons.slice(0, 3).map(function (reason) {
@@ -266,23 +275,27 @@
     };
   }
 
-  /** The opening card (pure): the headline, #654's health trend when there is one, and the plan. */
-  function introCardModel(briefing, total, words, footer) {
+  /**
+   * The opening card (pure): the headline, #654's health trend when there is
+   * one, and the plan. Its stop count is the HUD's and the footer's (the
+   * opening included), and `plan` counts the stops that follow it (#911).
+   */
+  function introCardModel(briefing, total, words, footer, plan) {
     var chars = TOUR_CARD.valueChars;
     var headline = briefing.headline;
-    var counts = {};
-    briefing.items.forEach(function (item) { counts[item.kind] = (counts[item.kind] || 0) + 1; });
-    var plan = ['file', 'cycle', 'author', 'event'].filter(function (kind) { return counts[kind]; }).map(function (kind) {
+    var counts = plan || {};
+    if (!plan) { briefing.items.forEach(function (item) { counts[item.kind] = (counts[item.kind] || 0) + 1; }); }
+    var planText = ['file', 'cycle', 'author', 'event'].filter(function (kind) { return counts[kind]; }).map(function (kind) {
       return words.planWord(kind, counts[kind]);
     }).join(', ');
     var rows = [{ label: words.today, color: HEALTH_COLOR[headline.health], lines: wrapText(shortenPaths(headline.summary), chars, 3) }];
     if (headline.trend) {
       rows.push({ label: words.trend, color: TREND_COLOR[headline.trendDirection] || TREND_COLOR.same, lines: wrapText(headline.trend, chars, 2) });
     }
-    rows.push({ label: words.tour, color: ACCENT, lines: wrapText(words.plan(total - 1, plan), chars, 3) });
+    rows.push({ label: words.tour, color: ACCENT, lines: wrapText(words.plan(total, planText), chars, 3) });
     return {
       accent: HEALTH_COLOR[headline.health],
-      badge: String(total - 1),
+      badge: String(total),
       title: compact(headline.title || words.briefing, TOUR_CARD.titleChars),
       subtitle: compact(words.subtitle(briefing.projectName) + (briefing.head ? '  @ ' + briefing.head : ''), TOUR_CARD.subtitleChars),
       chips: [{ text: words.health[headline.health], color: HEALTH_COLOR[headline.health] }],
@@ -605,48 +618,22 @@
     return false;
   }
 
-  function tourEditable(target) { return common().isEditableTarget(target); }
-
-  function onTourKey(event) {
-    if (!tour.active || event.ctrlKey || event.metaKey || event.altKey || tourEditable(event.target)) { return; }
-    if (TOUR_MOVE_KEYS[String(event.key || '').toLowerCase()]) { stopTour('manual'); }
-  }
-  function onTourWheel() { if (tour.active) { stopTour('manual'); } }
-  function onTourPointerDown(event) { tour.drag = tour.active ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null; }
-  function onTourPointerMove(event) {
-    if (!tour.drag || !tour.active) { return; }
-    if (Math.abs((Number(event.clientX) || 0) - tour.drag.x) + Math.abs((Number(event.clientY) || 0) - tour.drag.y) > 4) { stopTour('manual'); }
-  }
-  function onTourPointerUp() { tour.drag = null; }
-  function onTourEnterImmersive() { if (tour.active) { stopTour('immersive'); } }
-
+  /** The viewer's own input (a movement key, the wheel, a drag, enter-vr) ends the tour: the shared detector. */
   function bindTourInput() {
     var scene = sceneEl();
-    if (tour.listening || !doc()?.addEventListener || !scene?.addEventListener) { return; }
-    tour.listening = true;
-    doc().addEventListener('keydown', onTourKey);
-    scene.addEventListener('enter-vr', onTourEnterImmersive);
-    scene.addEventListener('wheel', onTourWheel, { passive: true });
-    scene.addEventListener('touchmove', onTourWheel, { passive: true });
-    scene.addEventListener('pointerdown', onTourPointerDown);
-    root.addEventListener?.('pointermove', onTourPointerMove);
-    root.addEventListener?.('pointerup', onTourPointerUp);
-    tour.boundScene = scene;
+    if (tour.listening) { return; }
+    tour.watcher = common()?.watchViewerTakeover?.(scene, {
+      active: function () { return tour.active; },
+      onTakeover: function (reason) { stopTour(reason); }
+    }) || null;
+    tour.listening = !!tour.watcher;
   }
 
   function unbindTourInput() {
     if (!tour.listening) { return; }
     tour.listening = false;
-    tour.drag = null;
-    var scene = tour.boundScene;
-    doc()?.removeEventListener?.('keydown', onTourKey);
-    scene?.removeEventListener?.('enter-vr', onTourEnterImmersive);
-    scene?.removeEventListener?.('wheel', onTourWheel);
-    scene?.removeEventListener?.('touchmove', onTourWheel);
-    scene?.removeEventListener?.('pointerdown', onTourPointerDown);
-    root.removeEventListener?.('pointermove', onTourPointerMove);
-    root.removeEventListener?.('pointerup', onTourPointerUp);
-    tour.boundScene = null;
+    tour.watcher?.unbind();
+    tour.watcher = null;
   }
 
   function setTourHighlight(v, indices) {
@@ -848,6 +835,7 @@
   /** One frame (from the city's tick): the dwell clock, the progress bar and the hand-back. */
   function tickTour(timeMs) {
     if (!tour.active || !view) { return; }
+    syncTourHudTop();
     if (root.CodeXRCommonRuntime?.isImmersiveScene?.(sceneEl())) { stopTour('immersive'); return; }
     if (tour.phase !== 'dwell') { return; }
     if (poseMoved(tour.pose, readTourPose())) { stopTour('manual'); return; }
@@ -1012,6 +1000,16 @@
     // outranks the base `.cxt-title{flex:1}` declared after this query.
     '@media (max-width:720px){.cxt-hud{width:calc(100vw - 32px)}.cxt-row{flex-wrap:wrap;row-gap:8px}.cxt-row .cxt-title{order:1;flex-basis:100%}}',
     'body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:108px}',
+    // Narrow, the open box sits above the microphone row (hud.js): the HUD goes above it.
+    '@media (max-width:600px){body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:162px}}',
+    // At the IDE's 320-400 px minimum the box's text wraps and it grows ~16 px taller.
+    '@media (max-width:400px){body:has([data-codexr-voice="command-box"][data-shown="true"]) .cxt-hud{bottom:178px}}',
+    // The voice answers (toasts, captions, the AI card) stack up from the
+    // microphone row, 68 px from the bottom: while the HUD is up they start
+    // above it (--codexr-tour-hud-top, its top edge from the bottom, kept by
+    // syncTourHudTop) instead of covering its buttons (#924). A window too short for
+    // both keeps the answers on screen (room for about two of them).
+    'body:has(.cxt-hud[data-shown="true"]) [data-codexr-voice="hud"] .cxv-row{margin-top:max(0px,min(calc(var(--codexr-tour-hud-top,0px) - 68px),calc(100vh - 216px)))}',
     '.cxt-row{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px}',
     '.cxt-tag{font:600 11px/1 ui-monospace,monospace;letter-spacing:.14em;color:#94a3b8;white-space:nowrap}',
     '.cxt-tag b{color:#f8fafc;margin-left:6px;letter-spacing:.04em}',
@@ -1074,10 +1072,27 @@
     return tour.hud;
   }
 
+  /**
+   * Publishes the HUD's top edge (px from the bottom of the window) as
+   * --codexr-tour-hud-top, for the voice answers to stack above it. The HUD
+   * moves on its own when the command box opens or the window narrows (CSS),
+   * so it is re-read on every tour tick, not only on a render.
+   */
+  function syncTourHudTop() {
+    var style = doc()?.documentElement?.style;
+    if (!style) { return; }
+    var el = tour.active ? tour.hud?.el : null;
+    var top = el && root.innerHeight ? Math.round(root.innerHeight - el.getBoundingClientRect().top) : 0;
+    if (top === tour.hudTop) { return; }
+    tour.hudTop = top;
+    if (top > 0) { style.setProperty('--codexr-tour-hud-top', top + 'px'); } else { style.removeProperty('--codexr-tour-hud-top'); }
+  }
+
   function renderTourHud() {
     var hud = tour.active ? ensureTourHud() : tour.hud;
-    if (!hud) { return; }
+    if (!hud) { syncTourHudTop(); return; }
     hud.el.setAttribute('data-shown', tour.active ? 'true' : 'false');
+    syncTourHudTop();
     if (!tour.active) { return; }
     var model = view?.tourCard?.model;
     hud.dot.style.background = model ? model.accent : ACCENT;
@@ -1096,6 +1111,7 @@
   function removeTourHud() {
     tour.hud?.el?.parentNode?.removeChild?.(tour.hud.el);
     tour.hud = null;
+    syncTourHudTop();
   }
 
   // ---- The panel button --------------------------------------------------------------------
