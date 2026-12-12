@@ -1157,6 +1157,35 @@ describe('One Claude Code session everywhere (#431)', () => {
         await service.stopAll();
     });
 
+    it('#944: the context inspector lists the instruction files of the chat\'s folder and the MCP servers its session got (names only)', async () => {
+        const { service, window, ref, root } = await setup('context-files', {
+            mcpServers: () => Promise.resolve([
+                { name: 'code-xr', command: '/node', args: ['index.cjs'], env: [] },
+                { type: 'http' as const, name: 'linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer t' }] },
+            ]),
+        });
+        fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+        fs.mkdirSync(path.join(root, '.claude', 'rules'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'x'.repeat(400));
+        fs.writeFileSync(path.join(root, 'AGENTS.md'), 'y'.repeat(24_000));
+        fs.writeFileSync(path.join(root, '.claude', 'rules', 'style.md'), 'z'.repeat(40));
+        const chat = await service.create(window, ref);
+        const before = await service.contextFiles(window, chat.id);
+        assert.deepEqual(before.files.map((file) => [file.display, file.workspacePath, file.tokens, file.oversize, file.readBy.join(', ')]), [
+            ['CLAUDE.md', 'CLAUDE.md', 100, false, 'Claude Code'],
+            ['AGENTS.md', 'AGENTS.md', 6000, true, 'Codex, Gemini CLI'],
+            ['.claude/rules/style.md', '.claude/rules/style.md', 10, false, 'Claude Code'],
+        ]);
+        assert.equal(before.threshold, 5000);
+        assert.equal(before.totalTokens, 6110);
+        await service.prompt(window, chat.id, 'hello', []);
+        const after = await service.contextFiles(window, chat.id);
+        assert.deepEqual(after.mcpServers, [{ name: 'code-xr', transport: 'stdio' }, { name: 'linear', transport: 'http' }]);
+        assert.ok(!JSON.stringify(after).includes('Bearer'), 'no header or command reaches the page');
+        await assert.rejects(service.contextFiles(window, '../x'), /Invalid chat/);
+        await service.stopAll();
+    });
+
     it('#456: never starts on claude.ai for "never", nor for an agent that is not Claude Code', async () => {
         const never = { mode: () => Promise.resolve('never' as const), ask: () => Promise.reject(new Error('never asks')), remember: () => Promise.reject(new Error('never stores')) };
         const a = await setup('remote-never', { claude: true, claudeRemoteControl: never });

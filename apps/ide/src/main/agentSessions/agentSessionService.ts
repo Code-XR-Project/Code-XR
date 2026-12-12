@@ -28,7 +28,7 @@ import {
     type ChangeDiffView,
     type ChatChanges,
     type ChatSearchHitView,
-    type ChatSearchResult,
+    type ChatSearchResult, type ContextInspectionView, type ContextMcpServerView,
     MAX_CHAT_SEARCH_HITS,
     MAX_SUBAGENTS,
     type ImportableSession,
@@ -105,6 +105,8 @@ import {
     type ListedToolSession,
 } from '@codexr/core/chat-sync/chatSync';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
+import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
+import { readInstructionFiles } from '@codexr/core/agent-context/instructionFilesFs';
 import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
 import { createSnooze, parseSnooze, snoozeEnded, SNOOZE_KINDS, type SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
@@ -369,6 +371,14 @@ interface Live {
     readonly subagentSessions: Set<string>;
     /** #953: until when (ms) the tool's updated time of this session may move because of this IDE (a turn, a reload, its agent exiting). */
     ownWriteUntil: number;
+    /** #944: the MCP servers passed when the agent's session last started (null until then). */
+    mcpServers: readonly ContextMcpServerView[] | null;
+}
+
+/** #944: an MCP server as the context inspector names it (never its command, arguments or headers). */
+function mcpServerView(server: McpServer): ContextMcpServerView {
+    const type = (server as { readonly type?: unknown }).type;
+    return { name: server.name, transport: type === 'http' || type === 'sse' ? type : 'stdio' };
 }
 
 /** #531: `session/fork` (unstable) and a way to reopen the fork in its own process (`session/load`). */
@@ -1908,6 +1918,30 @@ export class AgentSessionService {
     }
 
     /**
+     * #944: the instruction files the chat's agent loads from the folder it
+     * works in (its worktree, or the project) and the folders above it up to
+     * the repository root, read now so an edited file shows at once, and the
+     * MCP servers its session got. Sizes are estimates (core/agent-context).
+     */
+    async contextFiles(window: WindowPort, sessionId: unknown): Promise<ContextInspectionView> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const report = await readInstructionFiles(this.workRoot(live));
+        const root = this.options.rootOf(window);
+        return {
+            folder: report.folder,
+            repoRoot: report.repoRoot,
+            threshold: report.threshold,
+            totalTokens: report.totalTokens,
+            files: report.files.map((file) => {
+                const relative = root ? relativeTo(root, file.path) : null;
+                return { ...file, readBy: file.readBy.map((reader) => READER_NAMES[reader]), workspacePath: relative || null };
+            }),
+            mcpServers: live.mcpServers,
+        };
+    }
+
+    /**
      * #538: the chats whose title or transcript holds `query`, over the same
      * projects as `listProjects`, read one stored chat at a time (an open chat
      * from memory). A newer search from the same window makes this one stop
@@ -2272,6 +2306,7 @@ export class AgentSessionService {
             foreignSessions: new Set(),
             subagentSessions: new Set(),
             ownWriteUntil: 0,
+            mcpServers: null,
         };
         this.live.set(state.id, live);
         return live;
@@ -2488,6 +2523,7 @@ export class AgentSessionService {
             catalog.setState(agentRef, { availability: catalog.state(agentRef)?.availability ?? 'available', authMethods });
             // AF12: the analysis follows the project, not a chat's worktree, so the MCP server gets the project.
             const mcpServers = [...((await this.hook('mcpServers', () => this.options.mcpServers?.(live.root, { agentRef, agentCapabilities: init.agentCapabilities }))) ?? [])];
+            live.mcpServers = mcpServers.map(mcpServerView);
             const previous = live.state.agentSessionId;
             let sessionId: string | null = null;
             if (previous && init.agentCapabilities?.loadSession) {
