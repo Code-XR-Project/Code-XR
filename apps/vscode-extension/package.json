@@ -415,6 +415,10 @@
         "title": "Code-XR: Dictate Prompt"
       },
       {
+        "command": "codeXR.agents.copySceneNotesPrompt",
+        "title": "Code-XR: Copy Scene Notes as Prompt"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
