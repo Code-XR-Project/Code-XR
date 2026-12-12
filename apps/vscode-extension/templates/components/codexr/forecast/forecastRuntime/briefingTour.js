@@ -94,8 +94,25 @@
     return briefing && TOUR_TEXT[briefing.locale] ? briefing.locale : pageLanguage();
   }
 
+  /** The running (or next) tour's language, whichever source it reads. */
+  function activeTourLang() {
+    return tour.source === 'team' ? teamTourLang() : tourLang(state.briefing);
+  }
+
+  /** The HUD's words for the running source. */
+  function tourHudWords(lang) {
+    return (tour.source === 'team' ? TEAM_TOUR_TEXT : TOUR_TEXT)[lang].hud;
+  }
+
+  /** Whether a source has what its tour needs (the briefing, or the team history's script). */
+  function tourSourceReady(source) {
+    return source === 'team' ? !!(team.data && team.data.tour && team.data.tour.stops.length) : !!state.briefing;
+  }
+
   var tour = {
     active: false,
+    // Which tour runs on this engine: the Project briefing, or the newcomer tour of the team history (#1011, teamTour.js).
+    source: 'briefing',
     paused: false,
     stops: [],
     index: -1,
@@ -518,7 +535,7 @@
     }
     // Above every cloud: a puff between the camera (higher up, looking down) and the card would
     // otherwise cover its footer. The stem grows to match. (The Knowledge layer shows no weather.)
-    if (state.layer !== 'knowledge') { roof = Math.max(roof, cloudTop(v) + TOUR.cloudClearance); }
+    if (state.layer === 'weather') { roof = Math.max(roof, cloudTop(v) + TOUR.cloudClearance); }
     var half = (TOUR_CARD.width * scale) / 2;
     x = Math.max(-CITY.width / 2 + half, Math.min(CITY.width / 2 - half, x));
     var y = roof + (card.height * scale) / 2;
@@ -644,8 +661,13 @@
     paintCity(v);
   }
 
-  /** Starts the tour; switches to the Code forecast first when another mode is on the table. */
-  function startTour() {
+  /**
+   * Starts the tour; switches to the Code forecast first when another mode is
+   * on the table. `options.source` 'team' runs the newcomer tour (#1011)
+   * instead of the Project briefing.
+   */
+  function startTour(options) {
+    var source = options?.source === 'team' ? 'team' : 'briefing';
     var common = root.CodeXRCommonRuntime;
     if (common?.isImmersiveScene?.(sceneEl())) {
       // Refused, never deferred: a tour asked for in a headset must not start by itself after exit.
@@ -654,28 +676,31 @@
     }
     if (!state.active) {
       if (state.availability !== 'enabled') { return { started: false, reason: 'unavailable' }; }
-      state.tourPending = true;
+      state.tourPending = source;
       selectMode();
       return { started: false, reason: 'opening', pending: true };
     }
-    if (!view || !state.briefing) {
+    if (!view || !tourSourceReady(source)) {
       // The city or its briefing is still on its way: the tour starts when both are here.
-      state.tourPending = true;
-      return { started: false, reason: state.briefing ? 'loading' : 'no-briefing', pending: true };
+      state.tourPending = source;
+      var missing = source === 'team' ? 'no-team' : 'no-briefing';
+      return { started: false, reason: tourSourceReady(source) ? 'loading' : missing, pending: true };
     }
     if (typeof common?.flyCameraTo !== 'function') { return { started: false, reason: 'no-camera' }; }
-    var stops = tourStops(state.briefing, view.files);
+    var stops = source === 'team' ? teamTourStops(team.data, view.files) : tourStops(state.briefing, view.files);
     if (!stops.length) { return { started: false, reason: 'empty' }; }
     state.tourPending = false;
     // A restart keeps the pose from before the first tour, not a stop's shot.
     var home = tour.active ? tour.home : (common.readRigPose?.() || null);
     if (tour.active) { stopTour('restarted'); }
     tour.home = home;
+    tour.source = source;
     tour.active = true;
     tour.paused = false;
     tour.stops = stops;
     tour.endReason = '';
     state.touring = true;
+    if (source === 'team') { teamTourStarted(); }
     applyLayer(view);
     tourCard(view);
     bindTourInput();
@@ -684,7 +709,8 @@
   }
 
   function maybeStartPendingTour() {
-    if (state.tourPending && state.active && view && state.briefing) { startTour(); }
+    var source = state.tourPending === 'team' ? 'team' : 'briefing';
+    if (state.tourPending && state.active && view && tourSourceReady(source)) { startTour({ source: source }); }
   }
 
   function goToStop(index) {
@@ -697,7 +723,9 @@
     var stop = tour.stops[tour.index];
     var card = tourCard(view);
     setTourHighlight(view, stop.highlight);
-    fillTourCard(card, tourCardModel(stop, tour.index, tour.stops.length, state.briefing));
+    fillTourCard(card, tour.source === 'team'
+      ? teamTourCardModel(stop, tour.index, tour.stops.length)
+      : tourCardModel(stop, tour.index, tour.stops.length, state.briefing));
     var cardBounds = placeTourCard(view, stop, card);
     // The card waits for the camera: hidden in flight, faded in on landing.
     stopNarration();
@@ -732,6 +760,7 @@
 
   function landTourStop() {
     if (!tour.active) { return; }
+    var stop = tour.stops[tour.index];
     tour.phase = 'dwell';
     tour.dwell = 0;
     tour.lastTime = 0;
@@ -746,6 +775,7 @@
     faceTourCard(view);
     tour.pose = readTourPose();
     narrateStop();
+    if (tour.source === 'team') { teamTourLanded(stop); }
     renderTourHud();
   }
 
@@ -798,6 +828,7 @@
       if (view.placer?.has?.('tour')) { view.placer.remove('tour'); }
       applyLayer(view);
     }
+    if (tour.source === 'team') { teamTourEnded(); }
     renderTourHud();
     renderPanel();
     return true;
@@ -870,6 +901,7 @@
       kind: stop ? stop.kind : null,
       framing: stop ? stop.framing : null,
       itemId: stop?.item ? stop.item.id : null,
+      source: tour.source,
       title: stop && view?.tourCard?.model ? view.tourCard.model.hudTitle : '',
       highlighted: stop ? stop.highlight.length : 0,
       indices: stop ? stop.indices.slice() : [],
@@ -884,7 +916,8 @@
       endReason: tour.endReason,
       pending: !!state.tourPending,
       briefingItems: state.briefing ? state.briefing.items.length : 0,
-      locale: state.briefing ? tourLang(state.briefing) : null
+      locale: tour.source === 'team' ? (team.data ? teamTourLang() : null) : (state.briefing ? tourLang(state.briefing) : null),
+      guide: stop?.team ? stop.team.guide : null
     };
   }
 
@@ -951,11 +984,12 @@
     var stop = tour.stops[tour.index];
     if (!synth || !stop || !narrationEnabled()) { return; }
     // The language the briefing was written in: a Spanish voice for the Spanish file.
-    var lang = tourLang(state.briefing);
+    var lang = activeTourLang();
     var voice = pickNarrationVoice(localVoices(), lang);
     if (!voice) { return; }
     stopNarration();
-    var utterance = new root.SpeechSynthesisUtterance(narrationText(stop, tour.index, tour.stops.length, state.briefing, lang));
+    var spoken = tour.source === 'team' ? teamNarrationText(stop, tour.index, tour.stops.length) : narrationText(stop, tour.index, tour.stops.length, state.briefing, lang);
+    var utterance = new root.SpeechSynthesisUtterance(spoken);
     utterance.voice = voice;
     utterance.lang = voice.lang;
     var done = function () {
@@ -1023,6 +1057,8 @@
   ].join('');
 
   function ensureTourHud() {
+    // One HUD per source: the newcomer tour's has its own title and language.
+    if (tour.hud && tour.hud.source !== tour.source) { removeTourHud(); }
     if (tour.hud || !doc()?.body) { return tour.hud; }
     var d = doc();
     if (!d.getElementById('codexr-tour-style')) {
@@ -1035,9 +1071,11 @@
     hud.className = 'cxt-hud';
     hud.setAttribute('data-codexr-tour', 'hud');
     hud.setAttribute('role', 'region');
-    var words = TOUR_TEXT[tourLang(state.briefing)].hud;
+    var hudLang = activeTourLang();
+    var words = tourHudWords(hudLang);
     hud.setAttribute('aria-label', words.region);
-    hud.setAttribute('lang', tourLang(state.briefing));
+    hud.setAttribute('lang', hudLang);
+    hud.setAttribute('data-tour-source', tour.source);
     // Every string is a TOUR_TEXT constant: nothing from the briefing goes through innerHTML.
     hud.innerHTML = '<div class="cxt-row"><span class="cxt-dot"></span><span class="cxt-tag">' + words.tag + '<b></b></span>'
       + '<span class="cxt-title"></span>'
@@ -1067,7 +1105,8 @@
       pause: hud.querySelector('[data-tour-action="pause"]'),
       narrate: hud.querySelector('[data-tour-action="narrate"]'),
       bar: hud.querySelector('.cxt-bar'),
-      lang: tourLang(state.briefing)
+      lang: hudLang,
+      source: tour.source
     };
     return tour.hud;
   }
@@ -1099,7 +1138,7 @@
     hud.bar.style.background = model ? model.accent : ACCENT;
     hud.count.textContent = (tour.index + 1) + ' / ' + tour.stops.length;
     hud.title.textContent = model ? model.hudTitle : '';
-    var words = TOUR_TEXT[hud.lang].hud;
+    var words = tourHudWords(hud.lang);
     hud.pause.textContent = tour.paused ? words.resume : words.pause;
     var narrate = narrationEnabled();
     hud.narrate.style.display = localVoices().length ? '' : 'none';
@@ -1121,6 +1160,8 @@
   function buildTourControls(panel) {
     refs.tourButton = panelButton('Briefing tour', 2.42, PANEL.layerY, 1.05, function () {
       if (tour.active) { stopTour('stopped'); return; }
+      // In the Team layer the same slot starts the newcomer tour (#1011).
+      if (state.layer === 'team') { toggleNewcomerTour(); return; }
       // Refused in a headset: say so on the panel (the voice command's own words), never silently.
       if (startTour().reason === 'immersive') { setStatus(TOUR_IMMERSIVE_STATUS, false); }
     });
@@ -1130,9 +1171,10 @@
 
   function renderTourControls() {
     if (!refs.tourButton) { return; }
-    setButtonShown(refs.tourButton, !!state.briefing);
-    refs.tourButton.el.setAttribute('material', 'color', tour.active ? BUTTON_ACTIVE : '#7c2d12');
-    setText(refs.tourButton.label, tour.active ? 'Stop tour' : 'Briefing tour');
+    var teamSlot = state.layer === 'team';
+    setButtonShown(refs.tourButton, teamSlot ? tourSourceReady('team') : !!state.briefing);
+    refs.tourButton.el.setAttribute('material', 'color', tour.active ? BUTTON_ACTIVE : (teamSlot ? '#3730a3' : '#7c2d12'));
+    setText(refs.tourButton.label, tour.active ? 'Stop tour' : (teamSlot ? 'Newcomer tour' : 'Briefing tour'));
   }
 
   // ---- Loading the briefing ------------------------------------------------------------------

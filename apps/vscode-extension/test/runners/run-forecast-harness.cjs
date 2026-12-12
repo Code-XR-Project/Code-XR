@@ -15,6 +15,7 @@
  *   node test/runners/run-forecast-harness.cjs            run the scenario
  *   node test/runners/run-forecast-harness.cjs --serve    only serve the page
  *   node test/runners/run-forecast-harness.cjs --tour     only the Briefing tour
+ *   node test/runners/run-forecast-harness.cjs --team     only the Team ghosts and the newcomer tour
  *   node test/runners/run-forecast-harness.cjs --lifecycle  only leaving / re-entering the mode
  *   node test/runners/run-forecast-harness.cjs --video    also record a short webm of the storm
  *
@@ -476,7 +477,7 @@ function readTour(page) {
             const half = (view.tourCard.height * cardEl.scale.y) / 2;
             cardBottom = cardEl.parent.localToWorld(cardEl.position.clone().setY(cardEl.position.y - half)).y;
         }
-        if (view && view.clouds && view.clouds.count) {
+        if (view && view.clouds && view.clouds.count && view.clouds.visible) {
             const m = new THREE.Matrix4();
             const p = new THREE.Vector3();
             const q = new THREE.Quaternion();
@@ -1388,6 +1389,174 @@ async function runOverlayScenario(browser, port) {
  * camera after exit-vr. test/helpers/headsetEmulation.cjs holds the window's
  * frames for the session and answers them on exit, as a headset does.
  */
+/**
+ * Team ghosts (#1010, #1011): the Team layer replays who touched what over the
+ * sample city (sample-team.json, the history the server writes as
+ * team-<rev>.json), the ghosts move, buildings rise as files are born, the
+ * timeline seeks and plays, one ghost can be followed, and the newcomer tour
+ * runs on the Briefing tour engine with the guide ghost presenting each stop.
+ */
+function readTeam(page) {
+    return page.evaluate(() => {
+        const runtime = window.CodeXRForecastRuntime;
+        const team = runtime.getTeamState();
+        const hud = document.querySelector('.cxg-hud');
+        const play = document.querySelector('[data-codexr-team="play"]');
+        return {
+            ...team,
+            hudText: hud ? hud.textContent : '',
+            playButton: play ? { visible: play.object3D.visible, label: play.querySelector('a-text')?.getAttribute('value') } : null,
+        };
+    });
+}
+
+async function runTeamScenario(browser, port) {
+    const sampleTeam = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-team.json'), 'utf8'));
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTeamState().available);
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    let team = await readTeam(page);
+    assert.equal(team.layer, false, 'the city opens on the Weather layer');
+    assert.equal(team.events > 0, true, 'the team history reached the scene');
+
+    // Today's city: the Team layer opens at the end of the history.
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('team'));
+    await sleep(800);
+    team = await readTeam(page);
+    assert.equal(team.layer, true);
+    assert.equal(team.clock, team.end, 'entering the layer shows today');
+    assert.equal(team.unborn, 0, 'every building stands today');
+    assert.equal(team.applied, team.events, 'the whole history is applied');
+    const visible = team.ghosts.filter((ghost) => ghost.visible);
+    assert.equal(visible.length, sampleTeam.authors.length, 'one ghost per person (the sample has two)');
+    assert.ok(visible.every((ghost) => /^[A-Z]/.test(ghost.label)), `ghosts carry initials (${visible.map((g) => g.label).join(', ')})`);
+    assert.equal(team.hud, true, 'the desktop timeline is shown');
+    assert.match(team.hudText, /Newcomer tour/);
+    assert.equal(team.playButton.visible, true, 'the panel offers Play in the Team layer');
+    const colours = await page.evaluate(() => {
+        const t = window.CodeXRForecastRuntime.__testing;
+        const view = t.getView();
+        return view.files.map((_, index) => t.teamColor(index));
+    });
+    assert.ok(new Set(colours).size >= 2, 'buildings take the colour of whoever touched them last');
+    await shot(page, '40-team-today');
+
+    // Halfway through the history: files born later are not up yet.
+    await page.evaluate(() => window.CodeXRForecastRuntime.seekTeam(0.5, true));
+    await sleep(900);
+    const half = await readTeam(page);
+    assert.ok(half.clock > half.start && half.clock < half.end);
+    assert.ok(half.applied < half.events, 'only the commits before the cursor are applied');
+    assert.ok(half.unborn > 0, 'files born after the cursor are not standing yet');
+    await shot(page, '41-team-halfway');
+
+    // Play from the start at 4x: commits land, buildings flash in the ghost's colour.
+    await page.evaluate(() => { window.CodeXRForecastRuntime.seekTeam(0, true); window.CodeXRForecastRuntime.setTeamSpeed(4); window.CodeXRForecastRuntime.playTeam(); });
+    await waitFor(page, () => {
+        const state = window.CodeXRForecastRuntime.getTeamState();
+        return state.playing && state.applied > 5 && state.flashing > 0;
+    }, null, 30000);
+    const playing = await readTeam(page);
+    assert.equal(playing.speed, 4);
+    assert.match(playing.playButton.label, /Pause/);
+    await shot(page, '42-team-replay');
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTeam());
+    const paused = await readTeam(page);
+    await sleep(600);
+    assert.equal((await readTeam(page)).applied, paused.applied, 'paused: the cursor holds');
+
+    // Follow one ghost: the others and the buildings it never touched step back.
+    await page.evaluate(() => window.CodeXRForecastRuntime.seekTeam(1, true));
+    const followed = await page.evaluate((initials) => window.CodeXRForecastRuntime.followGhost(initials), sampleTeam.authors[1].initials);
+    assert.equal(followed, true, 'a ghost is followed by its initials');
+    await sleep(700);
+    team = await readTeam(page);
+    assert.equal(team.follow, 1);
+    const dimmed = team.ghosts.filter((ghost) => ghost.visible && ghost.index !== 1);
+    assert.ok(dimmed.every((ghost) => ghost.opacity < team.ghosts[1].opacity), 'the other ghosts fade');
+    await shot(page, '43-team-follow');
+    await page.evaluate(() => window.CodeXRForecastRuntime.followGhost(null));
+
+    // The newcomer tour: the briefing tour's engine over the team script.
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startNewcomerTour());
+    assert.equal(started.started, true, JSON.stringify(started));
+    assert.equal(started.stops, sampleTeam.tour.stops.length);
+    let tour = await waitForStop(page, 0);
+    assert.equal(tour.source, 'team');
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 5000);
+    tour = await readTour(page);
+    assert.match(tour.hud.text, new RegExp(`NEWCOMER TOUR\\s*1 / ${sampleTeam.tour.stops.length}`));
+    const intro = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.equal(intro.title, sampleTeam.tour.stops[0].title);
+    assert.ok(intro.footer.startsWith(`Stop 1 of ${sampleTeam.tour.stops.length}`));
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(400);
+    await shot(page, '44-team-tour-intro');
+    const area = sampleTeam.tour.stops.findIndex((stop) => stop.kind === 'area');
+    for (let i = 0; i < area; i += 1) { await page.evaluate(() => window.CodeXRForecastRuntime.nextStop()); }
+    tour = await waitForStop(page, area);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 5000);
+    tour = await readTour(page);
+    assertStopInView(tour, 'team area stop');
+    assert.equal(tour.guide, sampleTeam.tour.stops[area].guide, 'the stop names its guide');
+    team = await readTeam(page);
+    assert.equal(team.follow, tour.guide, 'the guide ghost presents the stop');
+    const card = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.doesNotMatch(JSON.stringify(card), /\{@\d+\}/, 'people are filled in on the card');
+    await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(700);
+    await shot(page, '45-team-tour-area');
+    const hotspot = sampleTeam.tour.stops.findIndex((stop) => stop.kind === 'hotspot');
+    if (hotspot > area) {
+        for (let i = area; i < hotspot; i += 1) { await page.evaluate(() => window.CodeXRForecastRuntime.nextStop()); }
+        tour = await waitForStop(page, hotspot);
+        await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 5000);
+        assertStopInView(await readTour(page), 'team hotspot stop');
+        await page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+        await sleep(700);
+        await shot(page, '46-team-tour-hotspot');
+    }
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await waitFor(page, () => !window.CodeXRForecastRuntime.getTourState().active, null, 15000);
+    team = await readTeam(page);
+    assert.equal(team.layer, true, 'the tour leaves the city in the Team layer');
+    assert.equal(team.follow, null, 'and follows nobody');
+    await context.close();
+
+    // A Spanish page reads the Spanish twin (team-<rev>.es.json).
+    const es = await openPage(browser, port, '', { locale: 'es-ES' });
+    await waitFor(es.page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTeamState().available);
+    await es.page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    assert.equal((await readTeam(es.page)).locale, 'es');
+    assert.equal((await es.page.evaluate(() => window.CodeXRForecastRuntime.startNewcomerTour())).started, true);
+    await waitForStop(es.page, 0);
+    await waitFor(es.page, () => window.CodeXRForecastRuntime.getTourState().cardAlpha >= 1, null, 5000);
+    const esTour = await readTour(es.page);
+    assert.match(esTour.hud.text, /VISITA GUIADA/);
+    const esCard = await es.page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().tourCard.model);
+    assert.ok(esCard.footer.startsWith('Parada 1 de'), esCard.footer);
+    await es.page.evaluate(() => window.CodeXRForecastRuntime.pauseTour());
+    await sleep(400);
+    await shot(es.page, '47-team-tour-es');
+    await es.context.close();
+
+    // No team history: no Team layer, and the tour waits for one instead of starting empty.
+    const bare = await openPage(browser, port, '&team=none');
+    await waitFor(bare.page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await sleep(300);
+    assert.equal((await readTeam(bare.page)).available, false);
+    const refused = await bare.page.evaluate(() => window.CodeXRForecastRuntime.startNewcomerTour());
+    assert.equal(refused.started, false);
+    assert.equal(refused.reason, 'no-team');
+    const layerShown = await bare.page.evaluate(() => {
+        const button = window.CodeXRForecastRuntime.__testing.getView() && document.querySelector('[data-codexr-forecast-layer="team"]');
+        return button ? button.object3D.visible : null;
+    });
+    assert.notEqual(layerShown, true, 'no Team button without a team history');
+    await bare.context.close();
+    console.log('[forecast-harness] OK: team ghosts, replay and newcomer tour');
+}
+
 async function runHeadsetScenario(browser, port) {
     const { page, context } = await openPage(browser, port);
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
@@ -1471,6 +1640,8 @@ async function main() {
                 await runTourImmersiveScenario(browser, port);
             } else if (process.argv.includes('--tour')) {
                 await runTourScenario(browser, port);
+            } else if (process.argv.includes('--team')) {
+                await runTeamScenario(browser, port);
             } else if (process.argv.includes('--lifecycle')) {
                 await runLifecycleScenario(browser, port);
             } else {
@@ -1480,6 +1651,7 @@ async function main() {
                 await runHealthScenario(browser, port);
                 await runOverlayScenario(browser, port);
                 await runTourScenario(browser, port);
+                await runTeamScenario(browser, port);
                 await runErrorScenario(browser, port);
                 await runHeadsetScenario(browser, port);
             }
