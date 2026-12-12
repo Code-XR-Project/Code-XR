@@ -236,7 +236,7 @@ export default {
             });
             try {
                 await setWindowSize(ide, 1500, 950).catch(() => undefined);
-                await ide.trustFolder();
+                await ide.trustFolder(lang === 'es' ? 'Confiar en la carpeta' : 'Trust Folder');
                 const agentRef = await addLocalModel(ide, mock, { name: 'Mock coder' });
                 await newChat(ide, agentRef);
                 await closeToasts(ide).catch(() => undefined);
