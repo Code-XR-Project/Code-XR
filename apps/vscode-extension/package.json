@@ -391,6 +391,22 @@
         "title": "Code-XR: Continue a Claude Code Chat in the Terminal"
       },
       {
+        "command": "codeXR.agentChats.toggleSync",
+        "title": "Code-XR: Sync Chats with an Agent's Own Tool (On/Off)"
+      },
+      {
+        "command": "codeXR.agentChats.continueInTool",
+        "title": "Code-XR: Continue a Synced Chat in Its Tool"
+      },
+      {
+        "command": "codeXR.agentChats.openInIde",
+        "title": "Code-XR: Open the Folder in Code-XR IDE"
+      },
+      {
+        "command": "codeXR.agentChats.showInAgentFlow",
+        "title": "Code-XR: Show a Synced Chat in Agent Flow"
+      },
+      {
         "command": "codeXR.agents.askAboutFunction",
         "title": "Code-XR: Ask Agent About This Function"
       },
@@ -553,6 +569,21 @@
     "configuration": {
       "title": "Code-XR",
       "properties": {
+        "codeXR.agents.chatSync.claude": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "List the chats of the workspace that you start in Claude Code under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.claude`). Claude Code stays the source of truth: Code-XR reads its session list and never writes into its files."
+        },
+        "codeXR.agents.chatSync.codex": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "List the chats of the workspace that you start in Codex under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.codex`). Codex stays the source of truth: Code-XR reads its session list and never writes into its files."
+        },
+        "codeXR.ide.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The Code-XR IDE program that **Open in Code-XR IDE** starts. Empty looks for `code-xr-ide` on PATH (on macOS, the Code-XR IDE app)."
+        },
         "codeXR.debug.verboseLogs": {
           "type": "boolean",
           "default": false,
@@ -838,6 +869,21 @@
           "command": "codeXR.claudeSessions.continueInTerminal",
           "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
           "group": "claudeSession@2"
+        },
+        {
+          "command": "codeXR.agentChats.continueInTool",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentChat && !codeXR.pythonEnv.uiLocked",
+          "group": "agentChat@1"
+        },
+        {
+          "command": "codeXR.agentChats.openInIde",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentChat && !codeXR.pythonEnv.uiLocked",
+          "group": "agentChat@2"
+        },
+        {
+          "command": "codeXR.agentChats.showInAgentFlow",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentChat && !codeXR.pythonEnv.uiLocked",
+          "group": "agentChat@3"
         }
       ],
       "codeXR.analysis.contextMenu": [
