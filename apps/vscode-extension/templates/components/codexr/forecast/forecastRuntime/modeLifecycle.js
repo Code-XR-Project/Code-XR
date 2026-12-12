@@ -341,9 +341,19 @@
     });
   }
 
+  /** How soon a re-activation must follow a deactivate to count as the same visit. */
+  var BOUNCE_MS = 4000;
+
   function activate(activation) {
     if (activation?.token?.isCurrent && !activation.token.isCurrent()) { return false; }
     state.active = true;
+    // A bounce (see deactivate): the request made just before still stands.
+    if (state.bounce && Date.now() - state.bounce.at < BOUNCE_MS) {
+      team.pendingLayer = state.bounce.layer;
+      team.pendingReplay = state.bounce.replay;
+      state.tourPending = state.bounce.tour;
+    }
+    state.bounce = null;
     parkOriginal();
     if (!ensureRoot()) { return false; }
     bindRenderBudget();
@@ -352,7 +362,17 @@
     return syncEntity({ signal: activation?.signal, rethrow: true });
   }
 
-  function deactivate() {
+  function deactivate(info) {
+    // What the host asked for on the way in (the Team layer, its replay, a
+    // tour), kept for a re-activation that follows at once (#1067): with two
+    // local views (the IDE's pane and a browser tab) a late echo of the room
+    // can bounce the mode forecast -> single -> forecast while it settles,
+    // and that bounce is not the person leaving. A leave of this view's own
+    // (the selector, a command) still cancels them.
+    var echo = info?.reason === 'authoritative-analysis-view';
+    state.bounce = echo && (team.pendingLayer || state.tourPending)
+      ? { at: Date.now(), layer: team.pendingLayer, replay: team.pendingReplay, tour: state.tourPending }
+      : null;
     state.active = false;
     state.loadGeneration += 1;
     // A tour or a flight asked for while the city was still loading belongs

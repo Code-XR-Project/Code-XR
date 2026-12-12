@@ -539,7 +539,9 @@
         from: previousMode,
         to: mode,
         generation: generation,
-        token: activationToken
+        token: activationToken,
+        // Why the mode is left: a lifecycle can tell the room's echo from the person (#1067).
+        reason: context?.reason || ''
       });
       if (state.activeLifecycleMode === previousMode) {
         state.activeLifecycleMode = null;

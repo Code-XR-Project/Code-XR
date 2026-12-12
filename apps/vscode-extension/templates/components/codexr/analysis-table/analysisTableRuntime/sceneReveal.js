@@ -247,7 +247,7 @@
     if (payload.mode === 'forecast' && ['show', 'replay', 'tour'].indexOf(payload.team) >= 0 && root.CodeXRForecastRuntime?.showTeam) {
       var forecast = root.CodeXRForecastRuntime;
       var answer = payload.team === 'tour' ? forecast.startNewcomerTour() : forecast.showTeam({ replay: payload.team === 'replay' });
-      revealState.last = { path: '', mode: 'forecast', fly: false, shown: !!(answer?.started || answer?.shown), flown: null, team: payload.team };
+      revealState.last = { path: '', mode: 'forecast', fly: false, shown: !!(answer?.started || answer?.shown), flown: null, team: payload.team, reason: answer?.reason || null };
       return;
     }
     // #646: the Project Briefing's "Tour in XR" starts the Briefing tour (it opens the forecast itself).
