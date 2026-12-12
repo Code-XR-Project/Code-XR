@@ -300,6 +300,14 @@ interface FakeAgentLog {
 function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: boolean } = {}) {
     let client: AgentContext | null = null;
     const update = (sessionId: string, value: unknown): Promise<void> => (client as AgentContext).notify(methods.client.session.update, { sessionId, update: value as never });
+    // #870: an update sent on a timer, after the request was answered, can land after the
+    // IDE stopped the agent. Closing the client side cancels the in-memory stream with
+    // "ACP connection closed", so this write rejects; a real agent writing to a pipe the
+    // IDE closed gets EPIPE and drops it too. Unhandled, that rejection failed whichever
+    // test was running (seen on CI under load, Linux and Windows).
+    const later = (send: () => Promise<void>): void => {
+        send().catch(() => undefined);
+    };
     return agent({ name: 'fake' })
         .onConnect((connection) => {
             client = connection.client;
@@ -319,7 +327,7 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
             const settings = (params._meta as { claudeCode?: { options?: { settings?: Record<string, unknown> } } } | undefined)?.claudeCode?.options?.settings;
             if (settings?.['remoteControlAtStartup'] === true) {
                 setTimeout(() => {
-                    void update('agent-1', { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected', description: 'Continue this session from claude.ai/code or the Claude mobile app: https://claude.ai/code/session_01AutoFake42\nRun /remote-control off to disconnect.' });
+                    later(() => update('agent-1', { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected', description: 'Continue this session from claude.ai/code or the Claude mobile app: https://claude.ai/code/session_01AutoFake42\nRun /remote-control off to disconnect.' }));
                 }, 5);
             }
             return {
@@ -407,9 +415,9 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
             }
             if (command === 'fromweb') {
                 setTimeout(() => {
-                    void update(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'typed on ' } })
+                    later(() => update(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'typed on ' } })
                         .then(() => update(sid, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'the phone' } }))
-                        .then(() => update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Answered remotely' } }));
+                        .then(() => update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Answered remotely' } })));
                 }, 5);
                 return { stopReason: 'end_turn' };
             }

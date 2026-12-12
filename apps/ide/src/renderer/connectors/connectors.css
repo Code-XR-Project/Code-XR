@@ -38,19 +38,47 @@
   line-height: 1.2;
 }
 .cn-lead { margin: var(--space-1) 0 0; max-width: 64ch; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; text-wrap: pretty; }
-.cn-header-tools { display: flex; gap: var(--space-2); flex: none; }
 .cn-header-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+/* #855: the filter and Refresh share one row under the title; they wrap under the summary when narrow. */
+.cn-header-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
 .cn-chips { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.cn-summary { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--fg); font-variant-numeric: tabular-nums; }
+.cn-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cn-summary-part { display: inline-flex; align-items: center; gap: var(--space-2); }
+.cn-summary-sep { color: var(--muted); }
+.cn-summary-link {
+  min-height: var(--control-h-sm);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--warn);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.cn-summary-link:hover { background: var(--warn-soft); }
+.cn-summary-link[aria-pressed='true'] { background: var(--warn-soft); }
 
 /* ---- Body: nav column + sections ------------------------------------------ */
 .cn-body { display: grid; grid-template-columns: 1fr; gap: var(--space-5); padding-top: var(--space-5); }
 .cn-nav {
+  /* #855: below the column layout the entries wrap onto a second line rather than scroll out of
+     sight (a hidden scrollbar cut the last one mid-word in a 440-480 px editor column). */
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: var(--space-1);
+  padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--line);
 }
 .cn-nav-item {
@@ -72,6 +100,7 @@
 }
 .cn-nav-item:hover { background: var(--hover); color: var(--fg); }
 .cn-nav-item[aria-current='true'] { background: var(--active); color: var(--fg); font-weight: var(--fw-medium); }
+.cn-nav-count:empty { display: none; }
 .cn-nav-count { min-width: 1.5em; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
 .cn-nav-count[data-attention='true'] { color: var(--warn); font-weight: var(--fw-semibold); }
 
@@ -83,7 +112,7 @@
     top: var(--space-5);
     align-self: start;
     flex-direction: column;
-    overflow: visible;
+    flex-wrap: nowrap;
     padding: 0;
     border: 0;
   }
@@ -145,13 +174,18 @@
 .cn-card[data-health='connected'] .cn-tile { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 .cn-card-title { display: grid; min-width: 0; }
 .cn-card-name {
+  /* #855: a long name wraps to a second line before it is cut. */
+  display: -webkit-box;
   margin: 0;
   overflow: hidden;
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
   letter-spacing: var(--tracking-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .cn-card-kind { overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
 .cn-status {
@@ -235,7 +269,18 @@
 .cn-form-panel .agents-form, .cn-form-panel form { margin: 0; padding: 0; border: 0; background: none; }
 .cn-form-title { margin: 0 0 var(--space-3); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .cn-providers { display: grid; gap: var(--space-3); }
-.cn-providers .agents-store-note { margin: 0; padding: var(--space-2) var(--space-3); border-left: 2px solid var(--warn); background: var(--warn-soft); color: var(--fg); }
+.cn-providers .agents-store-note {
+  /* #855: the same left-rule note as Permissions, not a box outlined on four sides. */
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-left: 2px solid var(--warn);
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
 
 /* ---- Empty and filter states ---------------------------------------------- */
 .cn-empty { padding: var(--space-6) var(--space-5); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); }
@@ -257,16 +302,7 @@
   list-style: none;
 }
 .cn-usage-summary::-webkit-details-marker { display: none; }
-.cn-usage-summary::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  transform: rotate(-45deg);
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-.cn-usage[open] > .cn-usage-summary::before { transform: rotate(45deg); }
+.cn-usage[open] > .cn-usage-summary .cn-chevron { transform: rotate(90deg); }
 .cn-usage-body { padding: 0 var(--space-4) var(--space-4); }
 /* The section brings its own title; the summary already says it. */
 .cn-usage-body > .agents-section > h3:first-child { display: none; }
@@ -354,6 +390,8 @@
   align-items: center;
   gap: var(--space-2);
   min-height: var(--control-h-sm);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
   border-radius: var(--radius);
   color: var(--fg);
   font-size: var(--fs-sm);
@@ -363,10 +401,20 @@
 }
 .cn-card-more-summary::-webkit-details-marker { display: none; }
 .cn-card-more-summary:hover { color: var(--accent); }
-.cn-card-more .cn-chevron { color: var(--muted); transition: transform var(--dur-fast) var(--ease-out); }
 .cn-card-more[open] .cn-chevron { transform: rotate(90deg); }
+/* #855: one stroked chevron for both disclosures (the agent's MCP servers, Usage). */
+.cn-chevron {
+  flex: none;
+  color: var(--muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+:root[data-reduce-motion] .cn-chevron { transition: none; }
 .cn-more-count { margin-left: auto; color: var(--muted); font-weight: var(--fw-regular); }
 .cn-card-more-body { padding-top: var(--space-2); }
 /* The summary already names it; the picker's own heading stays for its aria-labelledby only. */
 .cn-card-more .agent-mcp-title { display: none; }
-:root[data-reduce-motion] .cn-card-more .cn-chevron { transition: none; }

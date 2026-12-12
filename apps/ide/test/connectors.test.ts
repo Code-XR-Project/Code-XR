@@ -75,6 +75,21 @@ describe('connectors model (#708)', () => {
         assert.equal(fine.description, 'Signed in as you');
     });
 
+    it('describes a preset in the person\'s language, without the main process\'s npm sentence (#855)', () => {
+        const missing = agentCard(agent({ preset: 'gemini', name: 'Gemini CLI', availability: 'missing', detail: 'Gemini CLI is not installed. Press Install, or install it yourself with: npm install -g @google/gemini-cli' }));
+        assert.equal(missing.statusWord, 'Not installed');
+        assert.equal(missing.description, 'Google\'s coding agent. Signs in with Google or an API key.');
+        assert.equal(missing.problem, undefined);
+        const signedIn = agentCard(agent({ preset: 'claude', name: 'Claude Code', availability: 'ready', detail: 'Signed in as you' }));
+        assert.equal(signedIn.description, 'Signed in as you');
+        setLocale('es');
+        try {
+            assert.equal(agentCard(agent({ preset: 'codex', name: 'Codex', availability: 'missing', detail: 'Codex is not installed.' })).description, 'El agente de programación de OpenAI. Inicia sesión con ChatGPT o con una clave de API.');
+        } finally {
+            setLocale('en');
+        }
+    });
+
     it('tells providers apart by key and by their last test', () => {
         assert.equal(providerCard(provider({})).statusWord, 'Key stored');
         assert.equal(providerCard(provider({})).health, 'connected');

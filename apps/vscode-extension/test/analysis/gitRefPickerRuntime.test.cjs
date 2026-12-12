@@ -343,3 +343,30 @@ test('the browser sampler is a faithful port of the extension sampler', () => {
         assert.deepEqual(fromBrowser, fromExtension);
     }
 });
+
+test('the source nameplate lies on the table margin, clear of the chart zone', () => {
+    const { api } = loadPicker();
+    // The full-table zone (project evolution) and one comparison side.
+    for (const zone of [
+        { anchorX: 0, anchorZ: -18, width: 5.614, depth: 3.218 },
+        { anchorX: -1.4, anchorZ: -18, width: 2.717, depth: 3.218 },
+    ]) {
+        const pose = api.sourceNameplatePose(zone);
+        const tilt = Math.abs(pose.tilt) * Math.PI / 180;
+        const halfDepth = 0.15 * Math.sin(tilt);
+        const halfRise = 0.15 * Math.cos(tilt);
+        const zoneFront = zone.anchorZ + zone.depth / 2;
+        const tableFront = -18 + 4.118 / 2;
+        // Upright at the zone's edge, the plate rose to 1.27 and covered the
+        // chart's front row (the evolution's front lot).
+        assert.ok(pose.z - halfDepth > zoneFront, 'back edge in front of the chart zone');
+        assert.ok(pose.z + halfDepth < tableFront, 'front edge still on the table');
+        assert.ok(pose.y - halfRise >= 0.92, 'lower edge on or above the table top');
+        assert.ok(pose.y + halfRise < 1.15, 'top edge low over the table');
+        assert.equal(pose.x, zone.anchorX);
+    }
+    const plate = api.createSourceNameplate({ kind: 'gitRef', label: 'a0', date: '2024-01-01' }, { anchorX: 0, anchorZ: -18, depth: 3.218 }, '#f59e0b');
+    const pose = api.sourceNameplatePose({ anchorX: 0, anchorZ: -18, depth: 3.218 });
+    assert.equal(plate.attributes.position, pose.x + ' ' + pose.y + ' ' + pose.z);
+    assert.equal(plate.attributes.rotation, pose.tilt + ' 0 0');
+});
