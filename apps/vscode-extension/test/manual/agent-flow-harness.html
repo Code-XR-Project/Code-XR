@@ -65,6 +65,10 @@
       <a-entity id="head" camera="fov: 55" look-controls="enabled: false" wasd-controls="enabled: false"></a-entity>
     </a-entity>
     <a-entity id="mouseCursor" cursor="rayOrigin: mouse" raycaster="objects: .babiaxraycasterclass; far: 100"></a-entity>
+    <!-- As in xr-visualization.html (#1019): inert on a desktop, the acceptance
+         scenarios emit their pinch events to drive the hand path. -->
+    <a-entity id="leftHand" hand-tracking-controls="hand: left; modelColor: #cbd5e1"></a-entity>
+    <a-entity id="rightHand" hand-tracking-controls="hand: right; modelColor: #cbd5e1"></a-entity>
   </a-scene>
 
   <script>

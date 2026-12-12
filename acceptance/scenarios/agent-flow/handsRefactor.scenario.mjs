@@ -3,74 +3,10 @@
 // preview (callers, line counts, warnings) and only "Send to agent" hands it
 // on. The gesture never changes code: the room message is a proposal.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { REPO_ROOT } from '../../lib/project.mjs';
 import { demoSession } from './demoSession.mjs';
+import { carryOver, framing, hostPreview, onScreen, pickPair, screenOfFloor, sent, sleep, snapshot } from './handsRefactorDriver.mjs';
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ISSUES = [1017, 1018, 1022];
-
-/** Two buildings with floors, same language, close to each other: the one with most floors first. */
-async function pickPair(scene) {
-    return scene.page.evaluate(() => {
-        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
-        const withFloors = view.files.map((file, i) => ({ i, path: file.path, rects: view.city.getFloorRects(i) }))
-            .filter((entry) => entry.rects.length >= 2 && /\.py$/.test(entry.path));
-        withFloors.sort((a, b) => b.rects.length - a.rects.length);
-        const source = withFloors[0];
-        const at = (i) => view.city.getBuildingBase(i);
-        const s = at(source.i);
-        const others = withFloors.slice(1).map((entry) => ({ ...entry, d: Math.hypot(at(entry.i).x - s.x, at(entry.i).z - s.z) })).sort((a, b) => a.d - b.d);
-        const target = others[0];
-        return { source: source.i, sourcePath: source.path, target: target.i, targetPath: target.path };
-    });
-}
-
-/** Screen point on the camera-facing (+z) side of floor `floor` of building `file`. */
-async function screenOfFloor(scene, file, floor) {
-    const local = await scene.page.evaluate(({ file, floor }) => {
-        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
-        const rect = view.city.getFloorRects(file).find((r) => r.floor === floor);
-        const base = view.city.getBuildingBase(file);
-        const foot = view.city.getFootprint(file);
-        return { x: base.x, y: (rect.y0 + rect.y1) / 2, z: base.z + foot.d / 2 - 0.001 };
-    }, { file, floor });
-    return scene.screenOfLocal(local);
-}
-
-/** A camera offset that keeps both buildings in frame (city units grow with the distance between them). */
-function framing(s, t, top) {
-    const d = Math.hypot(s.x - t.x, s.z - t.z) + top.y;
-    return { x: 0.2 + d * 0.3, y: 0.3 + d * 0.7, z: 0.6 + d * 1.3 };
-}
-
-/** Fails with the point when it is off the canvas (a bad framing, not a bad gesture). */
-function onScreen(point, label) {
-    assert.ok(point && point.x > 0 && point.x < 1440 && point.y > 0 && point.y < 900, `${label} off screen: ${JSON.stringify(point)}`);
-    return point;
-}
-
-/**
- * What the host answers to a preview request: the real core module
- * (checkSceneRefactor) run on the demo project. It reaches the server's
- * registry and logging, which Node cannot load from the TypeScript sources,
- * so it comes from the extension's compiled out/ (built here when missing).
- */
-async function hostPreview(proposal, root) {
-    const ext = path.join(REPO_ROOT, 'apps', 'vscode-extension');
-    const compiled = path.join(ext, 'out', 'core', 'server', 'analysis', 'handsRefactor.js');
-    if (!fs.existsSync(compiled)) {
-        execFileSync(process.execPath, [path.join(REPO_ROOT, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', '.', '--outDir', 'out'], { cwd: ext, stdio: 'ignore' });
-    }
-    const { checkSceneRefactor } = createRequire(import.meta.url)(compiled);
-    return checkSceneRefactor(true, proposal, root, [root]);
-}
-
-const snapshot = (page) => page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot());
-const sent = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.CodeXRAgentFlowHarnessStubs.sent)));
 
 export default {
     id: 'agent-flow-hands-refactor',
@@ -139,29 +75,7 @@ export default {
             assert.equal(picked.carrying.floor, floor);
             return picked.carrying;
         }, issues);
-        // Carry it over the target: try a few points on its visible faces until the ray lands on it.
-        const candidates = await page.evaluate((i) => {
-            const view = window.CodeXRAgentFlowRuntime.__testing.getView();
-            const base = view.city.getBuildingBase(i);
-            const top = view.city.getBuildingTop(i);
-            const foot = view.city.getFootprint(i);
-            const out = [];
-            [0.5, 0.75, 0.25, 0.9].forEach((f) => {
-                const y = base.y + (top.y - base.y) * f;
-                out.push({ x: base.x, y, z: base.z + foot.d / 2 - 0.001 }, { x: base.x + foot.w / 2 - 0.001, y, z: base.z });
-            });
-            out.push({ x: base.x, y: top.y - 0.001, z: base.z });
-            return out;
-        }, pair.target);
-        let over = -1;
-        for (const local of candidates) {
-            const to = await scene.screenOfLocal(local);
-            if (!to || to.x <= 0 || to.y <= 0 || to.x >= 1440 || to.y >= 900) { continue; }
-            await page.mouse.move(to.x, to.y, { steps: 8 });
-            await sleep(500);
-            over = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().carrying?.target ?? -1);
-            if (over === pair.target) { break; }
-        }
+        const { over } = await carryOver(scene, pair.target);
         assert.equal(over, pair.target, 'no visible point of the target building under the mouse');
         const carrying = await snapshot(page);
         await evidence.check('Over the target the ghost, the target outline and the yellow insertion bar show where it lands', () => {
@@ -233,6 +147,21 @@ export default {
             assert.equal(proposeMessage.payload.proposal.source.name, fnName);
             return { clickedWithMouse: clicked };
         }, issues);
+        await evidence.check('Until the host takes it the card says it is sending and offers no second Send', async () => {
+            const sending = await snapshot(page);
+            assert.equal(sending.card.status, 'sending');
+            return { status: sending.card.status };
+        }, issues);
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.handleRefactorAdded({ payload: {} }));
+        await sleep(300);
+        const sentCard = await snapshot(page);
+        await evidence.check('When the host takes it the card says Sent and that the agent asks before editing', () => {
+            assert.equal(sentCard.card.status, 'sent');
+            assert.match(sentCard.card.model.note, /asks before/);
+            return { rows: sentCard.card.model.rows, note: sentCard.card.model.note };
+        }, issues);
+        await evidence.shot(page, 'sent', `${fnName}() sent: the card confirms and closes by itself`, issues);
+        await page.waitForFunction(() => window.CodeXRAgentFlowRuntime.__testing.refactorSnapshot().card === null, undefined, { timeout: 10000, polling: 100 });
         await page.evaluate(({ items }) => {
             const t = window.CodeXRAgentFlowRuntime.__testing;
             t.handleRefactorMarkers({ payload: { items } });
