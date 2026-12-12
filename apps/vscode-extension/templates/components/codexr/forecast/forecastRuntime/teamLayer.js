@@ -91,7 +91,8 @@
     lastPaint: 0,
     dirty: false,
     hud: null,
-    pendingLayer: false
+    pendingLayer: false,
+    pendingReplay: false
   };
 
   // ---- Data --------------------------------------------------------------------
@@ -973,10 +974,52 @@
     if (view?.team) { view.team.birthOrder = null; }
     if (previous && !team.data && tour.active && tour.source === 'team') { stopTour('team'); }
     if (!team.data && state.layer === 'team') { state.layer = 'weather'; }
-    if (team.data && team.pendingLayer) { team.pendingLayer = false; state.layer = 'team'; }
     if (view) { applyLayer(view); }
     renderPanel();
+    maybeShowPendingTeam();
     maybeStartPendingTour();
+  }
+
+  /** The Team layer asked for before the city or its history was here (a host command, a voice command). */
+  function maybeShowPendingTeam() {
+    if (!team.pendingLayer || !team.data || !view) { return; }
+    team.pendingLayer = false;
+    state.layer = 'team';
+    state.focusAuthor = null;
+    applyLayer(view);
+    if (team.pendingReplay) {
+      team.pendingReplay = false;
+      seekReplay(view, team.data.start);
+      playTeam();
+    }
+    renderPanel();
+  }
+
+  /**
+   * Shows the Team layer, opening the Code forecast first when another
+   * analysis is on show; `replay` also plays the history from its first
+   * commit. What is not here yet (the city, the team history) is waited for.
+   */
+  function showTeam(options) {
+    var replay = options?.replay === true;
+    if (!state.active) {
+      if (state.availability !== 'enabled') { return { shown: false, reason: 'unavailable' }; }
+      team.pendingLayer = true;
+      team.pendingReplay = replay;
+      selectMode();
+      return { shown: false, pending: true, reason: 'opening' };
+    }
+    if (!team.data || !view) {
+      team.pendingLayer = true;
+      team.pendingReplay = replay;
+      return { shown: false, pending: true, reason: team.data ? 'loading' : 'no-team' };
+    }
+    setLayer('team');
+    if (replay) {
+      seekReplay(view, team.data.start);
+      playTeam();
+    }
+    return { shown: true, replaying: replay };
   }
 
   /** A new view (new dataset) gets the team history re-bound to its files. */

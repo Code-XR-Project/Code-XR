@@ -71,3 +71,26 @@ test('#637 the risk lens asks for the forecast mode; menu arguments carry no opt
         registry.getServersByStatus = original;
     }
 });
+
+test('#1013 the team commands ask every running scene, with no file, for the forecast\'s Team layer, replay or newcomer tour', () => {
+    const { revealOptionsOf, revealPayloadOptions, showTeamInScenes } = require('../../out/core/server/analysis/sceneReveal.js');
+    assert.deepEqual(revealOptionsOf({ mode: 'forecast', team: 'replay' }), { mode: 'forecast', team: 'replay' });
+    assert.deepEqual(revealOptionsOf({ team: 'tour' }), {}, 'the team lives in the forecast');
+    assert.deepEqual(revealOptionsOf({ mode: 'forecast', team: 'dance' }), { mode: 'forecast' });
+    assert.deepEqual(revealPayloadOptions({ mode: 'forecast', team: 'tour', fly: true }), { mode: 'forecast', fly: true, team: 'tour' });
+    assert.deepEqual(revealPayloadOptions({ mode: 'evolution', team: 'tour', tour: true }), { mode: 'evolution' });
+    const registry = getActiveServerRegistry();
+    const original = registry.getServersByStatus;
+    const asked = [];
+    registry.getServersByStatus = (status) => (status === 'running'
+        ? [{ id: 'a', serverInstance: { revealInScene: (file, options) => { asked.push(['a', file, options]); return true; } } },
+            { id: 'b', serverInstance: { revealInScene: (file, options) => { asked.push(['b', file, options]); return true; } } }]
+        : []);
+    try {
+        assert.equal(showTeamInScenes('tour'), 2);
+        assert.deepEqual(asked, [['a', '', { mode: 'forecast', team: 'tour' }], ['b', '', { mode: 'forecast', team: 'tour' }]]);
+        assert.equal(showTeamInScenes('show', ['b']), 1, 'the IDE asks its own window\'s scene');
+    } finally {
+        registry.getServersByStatus = original;
+    }
+});

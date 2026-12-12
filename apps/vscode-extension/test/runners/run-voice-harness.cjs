@@ -211,7 +211,7 @@ async function runModeScenario(browser, server) {
     // Playback outside a timeline answers instead of failing silently.
     const play = await speak(page, 'play');
     assert.equal(play.result.ok, false);
-    assert.equal(play.result.message, 'Playback works in project evolution and agent flow');
+    assert.equal(play.result.message, 'Playback works in project evolution, agent flow and the Team layer of the Code forecast');
 
     // Help overlay.
     await speak(page, 'what can I say');
