@@ -10,6 +10,14 @@ import { ForecastService } from '../../forecast/forecastService';
 import type { ForecastEntity } from '../../forecast/forecastModels';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { writeForecastBriefing } from './forecastBriefing';
+import { getScenePreferences } from '../../charts/scenePreferences';
+import { teamAuthorNamesOf } from '../../forecast/forecastTeamModels';
+
+/** #1013: the `team.authorNames` preference the host handed the core (packages/user-preferences), default initials. */
+export function currentAuthorNames(): ReturnType<typeof teamAuthorNamesOf> {
+    const team = (getScenePreferences() as { team?: { authorNames?: unknown } }).team;
+    return teamAuthorNamesOf(team?.authorNames);
+}
 
 export interface ForecastSlot {
     readonly service: ForecastService | null;
@@ -43,7 +51,7 @@ export function wireForecast(input: ForecastWiringInput): ForecastSlot {
     if (input.target.targetType === 'file') {
         return { service: null, reason: FORECAST_FILE_REASON };
     }
-    const service = new ForecastService({ root: input.target.targetPath, staticRoot: input.staticRoot });
+    const service = new ForecastService({ root: input.target.targetPath, staticRoot: input.staticRoot, authorNames: currentAuthorNames });
     const writeBriefing = input.writeBriefing ?? writeForecastBriefing;
     // The revision whose briefing was asked for: once per forecast, never a loop
     // (attaching it publishes the entity again).

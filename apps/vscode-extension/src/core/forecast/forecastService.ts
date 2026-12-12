@@ -10,6 +10,8 @@ import { streamGitLines } from '../history/gitLineStream';
 import { ForecastLogParser, forecastGitArgs } from './forecastGitLog';
 import { buildForecastDataset, isForecastCodePath, type ForecastFileMetrics } from './forecastBuilder';
 import { FORECAST_FOLDER, type ForecastCommit, type ForecastDataset, type ForecastEntity } from './forecastModels';
+import { anonymiseTeam, buildTeamHistory } from './forecastTeam';
+import { teamFileName, type TeamAuthorNames, type TeamHistory } from './forecastTeamModels';
 
 /** The newest commits read; older history adds little and costs a full log pass. */
 export const FORECAST_MAX_COMMITS = 5000;
@@ -39,6 +41,20 @@ export interface ForecastServiceOptions {
     staticRoot: string;
     git?: ForecastGit;
     now?: () => number;
+    /**
+     * How authors may appear in what is written (#1009): `anonymous`
+     * pseudonymises the Knowledge block and the team history before they
+     * reach the disk (and so any collaboration guest). Read at every run, so
+     * a changed preference applies to the next forecast. Default `initials`.
+     */
+    authorNames?: () => TeamAuthorNames;
+}
+
+/** The dataset and the history it was learned from (the team history, #1009, reads both). */
+export interface ForecastBuild {
+    dataset: ForecastDataset;
+    commits: ForecastCommit[];
+    scopePrefix: string;
 }
 
 function readMetrics(staticRoot: string, root: string): Map<string, ForecastFileMetrics> {
@@ -166,12 +182,16 @@ export class ForecastService {
         const signal = this.abort.signal;
         this.setEntity({ status: 'loading', message: 'Reading the Git history...' });
         try {
-            const dataset = await this.buildDataset(signal);
+            const build = await this.buildWithHistory(signal);
+            const dataset = build.dataset;
             if (this.disposed) { return this.getEntity(); }
             this.revision += 1;
             dataset.revision = this.revision;
             const folder = path.join(this.options.staticRoot, FORECAST_FOLDER);
             await fs.promises.mkdir(folder, { recursive: true });
+            // Team ghosts (#1009): built before anything is written, so an anonymous
+            // run pseudonymises the dataset's Knowledge block first.
+            const teamUrl = await this.writeTeamHistory(build, folder);
             const name = `forecast-${this.revision}.json`;
             await fs.promises.writeFile(path.join(folder, name), JSON.stringify(dataset));
             // A stable name too, for agents and exports reading the folder.
@@ -182,13 +202,33 @@ export class ForecastService {
                 revision: this.revision,
                 datasetUrl: `/${FORECAST_FOLDER}/${name}`,
                 briefingUrl: null,
+                teamUrl,
                 message: dataset.status === 'ready' ? undefined : dataset.message,
             });
         } catch (error) {
-            return this.setEntity({ status: 'error', datasetUrl: null, briefingUrl: null, message: error instanceof Error ? error.message : String(error) });
+            return this.setEntity({ status: 'error', datasetUrl: null, briefingUrl: null, teamUrl: null, message: error instanceof Error ? error.message : String(error) });
         } finally {
             this.abort = null;
         }
+    }
+
+    /**
+     * Writes `team-<rev>.json` and its Spanish twin (#1009) next to the dataset
+     * and returns the English one's URL, or null when the forecast has no city.
+     * With `anonymous` the dataset is pseudonymised here too, before it is written.
+     */
+    private async writeTeamHistory(build: ForecastBuild, folder: string): Promise<string | null> {
+        const authorNames = this.options.authorNames?.() ?? 'initials';
+        const histories: Array<[TeamHistory, string]> = [];
+        for (const locale of ['en', 'es'] as const) {
+            const team = buildTeamHistory({ commits: build.commits, dataset: build.dataset, scopePrefix: build.scopePrefix, locale, authorNames, now: (this.options.now ?? Date.now)() });
+            if (team) { histories.push([team, teamFileName(this.revision, locale)]); }
+        }
+        if (authorNames === 'anonymous') { anonymiseTeam(build.dataset, null); }
+        for (const [team, name] of histories) {
+            await fs.promises.writeFile(path.join(folder, name), JSON.stringify(team));
+        }
+        return histories.length ? `/${FORECAST_FOLDER}/${teamFileName(this.revision)}` : null;
     }
 
     private async gitLines(cwd: string, args: string[], signal: AbortSignal): Promise<string[]> {
@@ -207,6 +247,11 @@ export class ForecastService {
 
     /** Reads the history and the working tree, then builds the dataset. */
     public async buildDataset(signal?: AbortSignal): Promise<ForecastDataset> {
+        return (await this.buildWithHistory(signal)).dataset;
+    }
+
+    /** The dataset with the commits it learned from (#1009). */
+    public async buildWithHistory(signal?: AbortSignal): Promise<ForecastBuild> {
         const root = path.resolve(this.options.root);
         const git = this.options.git ?? SYSTEM_GIT;
         const abortSignal = signal ?? new AbortController().signal;
@@ -219,7 +264,7 @@ export class ForecastService {
         const tracked = new Set(await this.gitLines(repositoryRoot, ['-c', 'core.quotePath=false', 'ls-files'], abortSignal));
         const metrics = readMetrics(this.options.staticRoot, root);
         const lineCounts = lineCountsFor(tracked, scopePrefix ? `${scopePrefix}/` : '', metrics, repositoryRoot);
-        return buildForecastDataset({
+        const dataset = buildForecastDataset({
             commits,
             rootName: path.basename(root),
             scopePrefix,
@@ -229,5 +274,6 @@ export class ForecastService {
             head,
             now: (this.options.now ?? Date.now)(),
         });
+        return { dataset, commits, scopePrefix };
     }
 }

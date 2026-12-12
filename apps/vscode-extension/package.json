@@ -708,6 +708,21 @@
           ],
           "default": "ask",
           "markdownDescription": "When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent."
+        },
+        "codeXR.team.authorNames": {
+          "type": "string",
+          "enum": [
+            "initials",
+            "names",
+            "anonymous"
+          ],
+          "enumItemLabels": [
+            "Initials (names on request)",
+            "Names",
+            "Anonymous (pseudonyms, nothing personal is written)"
+          ],
+          "default": "initials",
+          "markdownDescription": "How the people of a project appear in the Code forecast city (the Knowledge layer, the team ghosts replaying the Git history and the newcomer tour). Initials shows initials and lets the scene reveal names on request; Names shows names; Anonymous writes pseudonyms (Dev 1, Dev 2...) and no commit messages into the analysis folder, so no name reaches the scene or a collaboration guest. Emails are never shown. Applies from the next forecast."
         }
       }
     },
