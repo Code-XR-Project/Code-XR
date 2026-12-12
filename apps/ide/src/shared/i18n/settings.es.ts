@@ -127,6 +127,14 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Inicia cada chat de Claude Code con Remote Control, para seguirlo desde claude.ai/code o la app móvil de Claude sin pulsar nada. Preguntar (lo predeterminado) pregunta una vez, en el primer chat de Claude Code. El código sigue ejecutándose en este equipo; los mensajes pasan por los servidores de Anthropic. Necesita iniciar sesión con claude.ai. Dejar de compartir en un chat lo termina para ese chat.',
         optionLabels: ['Preguntar una vez', 'Siempre', 'Nunca'],
     },
+    'agents.chatSync.claude': {
+        title: 'Sincronizar los chats con Claude Code',
+        description: 'Los chats de la carpeta abierta que empiezas en Claude Code (terminal, Claude Desktop) aparecen solos en la lista de chats, y los que empiezas aquí aparecen en claude --resume. Claude Code sigue siendo la fuente de verdad: Code-XR vigila las marcas de tiempo de ~/.claude/projects y pide las conversaciones al propio Claude Code. Quitar un chat de la lista nunca lo borra en Claude Code.',
+    },
+    'agents.chatSync.codex': {
+        title: 'Sincronizar los chats con Codex',
+        description: 'Los chats de la carpeta abierta que empiezas en Codex (CLI, extensión del IDE) aparecen solos en la lista de chats, y los que empiezas aquí aparecen en codex resume. Codex sigue siendo la fuente de verdad: Code-XR vigila las marcas de tiempo de ~/.codex y pide las conversaciones al propio Codex. Quitar un chat de la lista nunca lo borra en Codex.',
+    },
     'agents.rememberDecisions': {
         title: 'Recordar las respuestas "Siempre"',
         description: 'Cuando respondes a una petición de un agente con Permitir siempre o Rechazar siempre, se recuerda para ese agente y ese tipo de herramienta (editar, ejecutar un comando, descargar...) y no se vuelve a preguntar. Desactivado, esa respuesta vale solo para esa petición, y las recordadas antes se pueden revocar en Conectores > Permisos.',

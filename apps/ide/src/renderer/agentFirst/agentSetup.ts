@@ -1,5 +1,5 @@
 import { t } from '../../shared/i18n/i18n.ts';
-import type { AgentSessionsApi, AgentView, ImportableSession, InstallDescription } from '../../shared/agentSession.ts';
+import type { AgentSessionsApi, AgentView, ChatSyncAgentView, ImportableSession, InstallDescription } from '../../shared/agentSession.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el } from '../dom.ts';
 import { describeRows, importedWhen, isUpToDate, setupActions } from './agentSetupModel.ts';
@@ -178,7 +178,46 @@ export function agentActions(agent: AgentView, deps: AgentSetupDeps): HTMLElemen
             }, ' is-danger');
         }
     }
-    return el('div', { className: 'af-agent-setup' }, [buttons, panel]);
+    return el('div', { className: 'af-agent-setup' }, [buttons, ...(agent.chatSync && agent.availability !== 'missing' ? [chatSyncRow(agent, agent.chatSync, deps)] : []), panel]);
+}
+
+/**
+ * #953: "Sync chats with <tool>", off by default. Turning it on asks in a
+ * native dialog of the main process (which folder, and that the tool stays
+ * the source of truth); a tool that cannot list its chats says why instead.
+ */
+function chatSyncRow(agent: AgentView, sync: ChatSyncAgentView, deps: AgentSetupDeps): HTMLElement {
+    if (sync.verdict !== 'two-way') {
+        return el('p', { className: 'muted af-sync-note', text: t('chatSync.oneWay', { tool: sync.tool }), attrs: { 'data-testid': 'af-chat-sync-note' } });
+    }
+    const label = t('chatSync.toggle', { tool: sync.tool });
+    const input = el('input', { className: 'ui-switch', attrs: { type: 'checkbox', role: 'switch', 'aria-label': label, title: t('chatSync.toggleTitle', { tool: sync.tool }), 'data-testid': 'af-chat-sync' } });
+    input.checked = sync.enabled;
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('change', () => {
+        const on = input.checked;
+        input.disabled = true;
+        deps.api.setChatSync(agent.ref, on)
+            .then((view) => {
+                if (view === false) {
+                    input.checked = !on;
+                    return;
+                }
+                deps.onStatus(t(on ? 'chatSync.turnedOn' : 'chatSync.turnedOff', { tool: sync.tool }));
+                deps.replace(view);
+            })
+            .catch((error: unknown) => {
+                input.checked = !on;
+                deps.onStatus(errorText(error));
+            })
+            .finally(() => {
+                input.disabled = false;
+            });
+    });
+    return el('div', { className: 'af-sync' }, [
+        el('label', { className: 'af-sync-toggle', attrs: { title: t('chatSync.toggleTitle', { tool: sync.tool }) } }, [input, el('span', { text: label })]),
+        ...(sync.enabled ? [el('p', { className: 'muted af-sync-note', text: t('chatSync.onNote', { tool: sync.tool, folder: sync.folder }), attrs: { 'data-testid': 'af-chat-sync-note' } })] : []),
+    ]);
 }
 
 /** #297: an API-key login method: one password field, kept by the main process in the OS secret store. */

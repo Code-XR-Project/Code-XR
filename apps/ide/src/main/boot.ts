@@ -1,4 +1,5 @@
 import { app, type BrowserWindow } from './host/desktop.ts';
+import { chatSyncSettingKey, type ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
 import path from 'node:path';
 import { registerIpcHandlers } from './ipc.ts';
 import { ExtensionHostManager } from './extensions/extensionHostManager.ts';
@@ -138,6 +139,13 @@ export async function startServices(options: BootOptions): Promise<BootedService
         rememberDecisions: async () => (await settings.snapshot(null)).effective[REMEMBER_DECISIONS_SETTING] !== false,
         // #456: Claude Code chats on claude.ai, from the user's settings (the smoke run never asks).
         ...(isSmoke ? {} : {
+            // #953: sync with the agents' own tools, from the user's settings (off by default).
+            chatSyncSetting: {
+                get: async (tool: ChatSyncToolId) => (await settings.snapshot(null)).effective[chatSyncSettingKey(tool)],
+                set: async (tool: ChatSyncToolId, on: boolean) => {
+                    await settings.update(null, 'user', chatSyncSettingKey(tool), on);
+                },
+            },
             claudeRemoteControlSetting: {
                 get: async () => (await settings.snapshot(null)).effective[CLAUDE_REMOTE_CONTROL_SETTING],
                 set: async (mode: 'always' | 'never') => {

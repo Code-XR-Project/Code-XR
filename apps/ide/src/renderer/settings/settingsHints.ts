@@ -44,6 +44,8 @@ const HINTS: Readonly<Record<string, SettingHint>> = {
     'update.checkOnStartup': { keywords: ['updates', 'version', 'release', 'network'] },
     'agents.systemNotifications': { keywords: ['notify', 'alert', 'background'] },
     'agents.claude.remoteControl': { keywords: ['claude code', 'remote control', 'mobile'] },
+    'agents.chatSync.claude': { keywords: ['claude code', 'sync', 'resume', 'history', 'sincronizar'] },
+    'agents.chatSync.codex': { keywords: ['codex', 'sync', 'resume', 'history', 'sincronizar'] },
     'git.blame.inline': { keywords: ['blame', 'author', 'annotate'] },
     'extensions.gallery.serviceUrl': { keywords: ['open vsx', 'marketplace', 'registry', 'gallery'] },
     'terminal.integrated.fontSize': { unit: 'px', keywords: ['text size'] },

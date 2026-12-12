@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { storedForkable } from '../../shared/sessionFork.ts';
-import { summarize, type AgentSessionState, type ProjectSessions, type SessionSummary, type SessionWorktree } from '../../shared/agentSession.ts';
+import { summarize, type AgentSessionState, type ProjectSessions, type SessionSummary, type SessionWorktree, type ChatSyncState } from '../../shared/agentSession.ts';
 
 /**
  * AF1/AF7: the chats, on disk. One JSON file per chat under
@@ -75,12 +75,31 @@ function worktreeOf(value: unknown): SessionWorktree | undefined {
     return { branch, path: top, cwd, baseCommit, repoRoot, ...(record.removed === true ? { removed: true } : {}) };
 }
 
+/** #953: a stored sync record (the tool's name and the time accounted for), or undefined when malformed. */
+function syncOf(value: unknown): ChatSyncState | undefined {
+    if (!value || typeof value !== 'object') {
+        return undefined;
+    }
+    const record = value as Partial<Record<keyof ChatSyncState, unknown>>;
+    if (typeof record.tool !== 'string' || !(record.baseline === null || typeof record.baseline === 'string')) {
+        return undefined;
+    }
+    return {
+        tool: record.tool,
+        baseline: record.baseline,
+        ...(record.updatedElsewhere === true ? { updatedElsewhere: true } : {}),
+        ...(record.conflict === true ? { conflict: true } : {}),
+        ...(record.fromTool === true ? { fromTool: true } : {}),
+    };
+}
+
 /** Fills fields an older file may lack, so the reducer never meets `undefined`. */
 function normalize(state: AgentSessionState): AgentSessionState {
     // #587: subagents end with the agent's process, so a stored list is dropped.
     // #586: suggested prompts are never history (an older build may have stored some).
-    const { worktree: storedWorktree, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, promptSuggestions: _suggestions, ...rest } = state;
+    const { worktree: storedWorktree, sync: storedSync, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, promptSuggestions: _suggestions, ...rest } = state;
     const worktree = worktreeOf(storedWorktree);
+    const sync = syncOf(storedSync);
     // #531: cursors die with the agent, so only the latest message stays forkable.
     const forkable = Array.isArray(rest.items) ? storedForkable(rest.items, Array.isArray(storedForkableIds) ? storedForkableIds.filter((id): id is string => typeof id === 'string') : undefined) : undefined;
     const forkedFrom = storedForkedFrom && typeof storedForkedFrom === 'object' && isSessionId(storedForkedFrom.sessionId) && typeof storedForkedFrom.title === 'string'
@@ -89,6 +108,7 @@ function normalize(state: AgentSessionState): AgentSessionState {
     return settled({
         ...rest,
         ...(worktree ? { worktree } : {}),
+        ...(sync ? { sync } : {}),
         ...(forkable ? { forkable } : {}),
         ...(forkedFrom ? { forkedFrom } : {}),
         agentName: typeof state.agentName === 'string' ? state.agentName : state.agentRef,

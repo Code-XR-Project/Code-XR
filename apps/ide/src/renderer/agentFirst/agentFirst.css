@@ -155,6 +155,12 @@
 .af-badge[data-availability='needs-login'] { border-color: transparent; background: var(--warn-soft); color: var(--warn); }
 .af-badge[data-availability='error'] { border-color: transparent; background: var(--crit-soft); color: var(--crit); }
 .af-pending { border-color: transparent; background: var(--warn-soft); color: var(--warn); }
+/* #953: a chat synced with its agent's own tool, and one the tool changed since. */
+.af-sync-mark { display: inline-flex; flex: none; align-self: center; color: var(--muted); }
+.af-sync-mark svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.af-badge.af-sync-updated { border-color: transparent; background: var(--accent-soft); color: var(--accent); max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.af-confirm.has-sync { flex-wrap: wrap; }
+.af-confirm .af-confirm-note { flex-basis: 100%; font-size: var(--fs-xs); color: var(--muted); white-space: normal; }
 /* #719: one row per agent; what it is and its other actions fold under it. */
 .af-agent-list { list-style: none; margin: 0; padding: 0; }
 .af-agent { margin: 0 6px; }
@@ -466,7 +472,11 @@
 
 /* ---- Installing agents (AF2) ---- */
 .af-agent-setup { display: grid; gap: 6px; }
-.af-agent-setup:has(.af-agent-actions:empty):has(.af-install[hidden]) { display: none; }
+.af-agent-setup:has(.af-agent-actions:empty):has(.af-install[hidden]):not(:has(.af-sync, .af-sync-note)) { display: none; }
+/* #953: "Sync chats with <tool>" in the agent's setup. */
+.af-sync { display: grid; gap: 2px; }
+.af-sync-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); cursor: pointer; min-height: 24px; }
+.af-sync-note { margin: 0; font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .af-install { display: grid; gap: var(--space-2); padding: 10px var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); font-size: var(--fs-sm); }
 .af-install[hidden] { display: none; }
 .af-key-form { display: grid; gap: 6px; }
@@ -547,6 +557,9 @@
 .af-fork-worktree input { margin: 0; }
 .af-fork-note { margin: 0 0 8px; font-size: var(--fs-sm); }
 .af-fork-note[hidden] { display: none; }
+/* #953: the tool changed the conversation outside Code-XR. */
+.af-sync-banner { margin: 0 0 8px; padding: 6px 10px; border-left: 2px solid var(--accent); background: var(--accent-soft); border-radius: var(--radius-sm); font-size: var(--fs-sm); line-height: 1.5; }
+.af-sync-banner[hidden] { display: none; }
 .af-metric-delta summary { cursor: pointer; color: var(--muted); }
 .af-metric-delta-label { font-weight: 600; color: var(--fg); }
 .af-metric-delta p { margin: 4px 0; }
