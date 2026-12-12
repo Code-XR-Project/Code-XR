@@ -408,11 +408,8 @@
 
   // ---- Keyboard ---------------------------------------------------------------
 
-  function isEditable(target) {
-    if (!target) { return false; }
-    var tag = String(target.tagName || '').toLowerCase();
-    return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable === true;
-  }
+  // Shared with every page shortcut (codexrCommonRuntime.js loads before this runtime).
+  function isEditable(target) { return root.CodeXRCommonRuntime.isEditableTarget(target); }
 
   function onKeyDown(event) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isEditable(event.target)) { return; }

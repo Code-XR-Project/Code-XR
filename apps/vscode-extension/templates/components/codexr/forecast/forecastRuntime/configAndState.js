@@ -96,11 +96,14 @@
   function client() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }
   function sceneEl() { return doc()?.querySelector?.('a-scene') || null; }
 
-  function entity(tag, attributes) {
-    var el = doc().createElement(tag);
-    Object.keys(attributes || {}).forEach(function (key) { el.setAttribute(key, attributes[key]); });
-    return el;
-  }
+  // Scene helpers shared by every analysis runtime: codexrCommonRuntime.js is
+  // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
+  function common() { return root.CodeXRCommonRuntime; }
+  function entity(tag, attributes) { return common().createEntity(tag, attributes); }
+  /** Text for the 3D labels, folded to what the scene font prints (#664). */
+  function sceneText(value) { return common().sceneText(value); }
+  function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
+  function compact(value, max) { return common().truncateText(value, max); }
 
   function text(value, position, width, color, align, wrapCount) {
     return entity('a-text', {
@@ -110,37 +113,10 @@
     });
   }
 
-  function setNodeVisible(node, visible) {
-    if (!node) { return; }
-    if (node.object3D) { node.object3D.visible = !!visible; }
-    node.setAttribute?.('visible', visible ? 'true' : 'false');
-  }
-
-  /**
-   * Text for the 3D labels (#664): the scene's text font (CodeXRTextFont,
-   * codexr/text-font) prints Latin-1 and Latin Extended-A, so accented names
-   * and Spanish stay as written and only characters outside it are folded or
-   * replaced. Without that runtime (an older scene, a bare harness) the
-   * A-Frame default is ASCII only: fold accents and typographic marks.
-   */
-  function sceneText(value) {
-    var font = root.CodeXRTextFont;
-    if (font && typeof font.displayText === 'function' && (!font.isInstalled || font.isInstalled())) { return font.displayText(value); }
-    var text = String(value == null ? '' : value);
-    if (text.normalize) { text = text.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-    return text.replace(/[\u00bf\u00a1]/g, '').replace(/[\u00ab\u00bb\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'")
-      .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x09\x0a\x20-\x7e]/g, '?');
-  }
-
   function setText(node, value, color) {
     if (!node) { return; }
     node.setAttribute('value', value == null ? '' : String(value));
     if (color) { node.setAttribute('color', color); }
-  }
-
-  function compact(value, max) {
-    var textValue = String(value == null ? '' : value);
-    return textValue.length > max ? textValue.slice(0, Math.max(0, max - 3)) + '...' : textValue;
   }
 
   /** A file name that fits: the base name, with its folder when there is room. */
@@ -221,6 +197,4 @@
     }
   }
 
-  function prefersReducedMotion() {
-    try { return root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch (error) { return false; }
-  }
+  function prefersReducedMotion() { return common().prefersReducedMotion(); }

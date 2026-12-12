@@ -2,13 +2,13 @@
  * collectConfiguredIds and uniqueElements exist three times: once in each of the
  * analysis-mode, dependency-graph and historical-comparison XR runtimes.
  *
- * They cannot move into templates/components/common yet. An exported scene gets
- * its runtime copies re-assembled from templates/components/codexr only
- * (refreshRuntimeCopies never touches common/), so a shared provider could be
- * left stale next to a refreshed consumer that calls into it. Until that is
- * solved the three copies stay, and this suite is what stops three copies from
- * turning into three behaviours: it compares their text AND runs each of them
- * against the same inputs.
+ * They were kept apart because an exported scene used to get its runtime
+ * copies re-assembled from templates/components/codexr only, leaving a shared
+ * provider in common/ stale next to a refreshed consumer. refreshRuntimeCopies
+ * now refreshes common/ too (#844), so they could move; until they do, the
+ * three copies stay, and this suite is what stops three copies from turning
+ * into three behaviours: it compares their text AND runs each of them against
+ * the same inputs.
  *
  * When it goes red, port the edit to all three runtimes. When the helpers do
  * move to a single provider, retarget this suite at it: the input tables below

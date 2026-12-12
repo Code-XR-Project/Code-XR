@@ -136,11 +136,11 @@
     try { return JSON.parse(script.textContent || '{}'); } catch { return {}; }
   }
 
-  function entity(tag, attrs) {
-    var element = doc().createElement(tag);
-    Object.keys(attrs || {}).forEach(function (key) { element.setAttribute(key, attrs[key]); });
-    return element;
-  }
+  // Scene helpers shared by every analysis runtime: codexrCommonRuntime.js is
+  // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
+  function common() { return root.CodeXRCommonRuntime; }
+  function entity(tag, attrs) { return common().createEntity(tag, attrs); }
+  function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
 
   function text(value, position, width, color, align) {
     return entity('a-text', {
