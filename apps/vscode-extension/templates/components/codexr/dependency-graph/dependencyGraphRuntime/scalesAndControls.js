@@ -38,7 +38,10 @@
     }).concat([0]));
   }
 
-  function computeNiceScale(maximum, targetTicks) {
+  // `integerOnly`: the metric only takes whole values (fan-in, fan-out,
+  // degree, lines), so a tick never lands between two of them: its axis
+  // read 0, 0.5, 1, 1.5 for counts that cannot be 1.5.
+  function computeNiceScale(maximum, targetTicks, integerOnly) {
     var safeMaximum = Math.max(0, Number(maximum) || 0);
     if (safeMaximum === 0) {
       return { maximum: 1, step: 1, ticks: [0, 1] };
@@ -48,6 +51,7 @@
     var normalized = roughStep / magnitude;
     var niceFactor = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
     var step = niceFactor * magnitude;
+    if (integerOnly && step < 1) { step = 1; }
     var scaleMaximum = Math.ceil(safeMaximum / step) * step;
     var ticks = [];
     for (var value = 0; value <= scaleMaximum + step * .001; value += step) {
@@ -74,12 +78,23 @@
     return !!node && SCALE_NEUTRAL_KINDS[node.syntheticKind] === true;
   }
 
+  /** True when every node's value of `metric` is a whole number. */
+  function isIntegerMetric(nodes, metric) {
+    return (nodes || []).every(function (node) {
+      var value = Number(node.metrics?.[metric] || 0);
+      return !Number.isFinite(value) || Number.isInteger(value);
+    });
+  }
+
   function buildMetricScales(nodes, mapping) {
     nodes = (nodes || []).filter(function (node) { return !isScaleNeutralNode(node); });
+    function scaleFor(metric, ticks) {
+      return computeNiceScale(getMetricMaximum(nodes, metric), ticks, isIntegerMetric(nodes, metric));
+    }
     return {
-      x: computeNiceScale(getMetricMaximum(nodes, mapping?.x || 'fanOut'), AXIS_TICK_COUNT),
-      z: computeNiceScale(getMetricMaximum(nodes, mapping?.z || 'fanIn'), AXIS_TICK_COUNT),
-      y: computeNiceScale(getMetricMaximum(nodes, mapping?.height || 'fanIn'), 5)
+      x: scaleFor(mapping?.x || 'fanOut', AXIS_TICK_COUNT),
+      z: scaleFor(mapping?.z || 'fanIn', AXIS_TICK_COUNT),
+      y: scaleFor(mapping?.height || 'fanIn', 5)
     };
   }
 

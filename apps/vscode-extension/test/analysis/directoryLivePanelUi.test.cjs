@@ -650,6 +650,14 @@ test('The shared DataTable component and its styles exist and are self-contained
     assert.match(css, /\.data-table-badge/);
 });
 
+test('numeric (right-aligned) table cells never wrap: Size read "3.4 / KB" on two lines at 1280 px (night 11-dic)', () => {
+    const css = readSharedComponent('dataTable.css');
+    assert.match(css, /\.data-table tbody td\.align-right\s*\{[^}]*white-space:\s*nowrap/);
+    // Every right-aligned column of the directory panel is a number with a unit.
+    const main = readTemplate('directoryAnalysismain.js');
+    assert.match(main, /numericColumn\('fileSizeBytes', 'Size', \{ align: 'right'/);
+});
+
 test('The dependency summary loads a static artifact, has no manual refresh, and reacts to live updates', () => {
     const js = readTemplate('directoryAnalysismain.js');
     const panel = readSharedComponent('dependencySummaryPanel.js');
