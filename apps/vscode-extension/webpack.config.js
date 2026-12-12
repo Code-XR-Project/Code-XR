@@ -118,7 +118,11 @@ const webviewConfig = {
   dependencies: ['extension'],
   target: 'web',
   mode: 'none',
-  entry: { dictation: './src/core/voice/dictationBrowser.ts' },
+  entry: {
+    dictation: './src/core/voice/dictationBrowser.ts',
+    // #1028: experiment mode's participant screens, shared with the Code-XR IDE.
+    experiment: { import: '../../packages/experiment-mode/src/view.js', library: { name: 'CodeXRExperiment', type: 'var' } }
+  },
   output: {
     path: path.resolve(__dirname, 'dist', 'webview'),
     filename: '[name].js',
