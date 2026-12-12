@@ -206,13 +206,25 @@ async function runScenario(browser, port) {
     assert.ok(focused, 'the row pins its file');
     const landed = await waitForFlightEnd(page, flights, FLIGHT_TIMEOUT_MS);
     assertFramed(landed, 'forecast top-10 row');
-    const expected = await page.evaluate((file) => {
-        const index = window.CodeXRForecastRuntime.__testing.getView().files.findIndex((f) => f.path === file);
-        const b = window.CodeXRForecastRuntime.__testing.buildingWorldBounds(index);
-        return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, z: (b.minZ + b.maxZ) / 2 };
-    }, focused);
-    assert.ok(Math.hypot(landed.target.x - expected.x, landed.target.y - expected.y, landed.target.z - expected.z) < 1e-6, 'the target is the pinned building');
+    // The pinned building and its whole card are in the frame (#923: framing
+    // the building alone left the card cut off at the top of the screen).
     await sleep(400);
+    const framed = await page.evaluate((file) => {
+        const T = window.AFRAME.THREE;
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        const index = view.files.findIndex((f) => f.path === file);
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const b = window.CodeXRForecastRuntime.__testing.buildingWorldBounds(index);
+        const points = [new T.Vector3((b.minX + b.maxX) / 2, b.maxY, (b.minZ + b.maxZ) / 2)];
+        const back = view.card.el.querySelector('a-plane').getObject3D('mesh');
+        back.updateMatrixWorld(true);
+        const { width, height } = back.geometry.parameters;
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, y]) => points.push(new T.Vector3(x * width / 2, y * height / 2, 0).applyMatrix4(back.matrixWorld)));
+        const ndc = points.map((point) => point.project(camera));
+        return { pinned: view.cardIndex === index, inside: ndc.every((p) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1), ndc: ndc.map((p) => [p.x.toFixed(2), p.y.toFixed(2)]) };
+    }, focused);
+    assert.ok(framed.pinned && framed.inside, `the fly-to frames the pinned building and its whole card: ${JSON.stringify(framed)}`);
     await shot(page, '08-fly-after');
     await assertHandBack(page, () => clickRow(1), 'forecast row');
     // Unpinning a row (a second click on the row just pinned) does not fly anywhere.
@@ -790,6 +802,18 @@ async function runTourCommandBoxScenario(browser, port) {
     let r = await rects();
     assert.equal(r.box.shown, true, 'the command box is still open');
     assert.ok(r.hud.bottom <= r.box.top, `the tour HUD clears the open command box (HUD bottom ${r.hud.bottom}, box top ${r.box.top})`);
+    // The voice answers to the command ("Briefing tour: 9 stops", the typed line)
+    // stack above the HUD instead of covering its buttons for their 4 s (#924).
+    const answersOverHud = () => page.evaluate(() => {
+        const hud = document.querySelector('[data-codexr-tour="hud"]').getBoundingClientRect();
+        return [...document.querySelectorAll('[data-codexr-voice="hud"] > :not(.cxv-row)')]
+            .map((el) => ({ cls: el.className, rect: el.getBoundingClientRect(), shown: getComputedStyle(el).display !== 'none' }))
+            .filter((answer) => answer.shown && answer.rect.height > 0)
+            .map((answer) => ({ cls: answer.cls, covers: answer.rect.right > hud.left && answer.rect.left < hud.right && answer.rect.bottom > hud.top && answer.rect.top < hud.bottom, top: answer.rect.top }));
+    });
+    let answers = await answersOverHud();
+    assert.ok(answers.length >= 1, `the command was answered: ${JSON.stringify(answers)}`);
+    assert.deepEqual(answers.filter((answer) => answer.covers), [], `no voice answer covers the tour HUD: ${JSON.stringify(answers)}`);
     // Its buttons answer a real click (nothing on top of them).
     await page.click('[data-codexr-tour="hud"] [data-tour-action="pause"]');
     assert.equal((await page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).paused, true, 'Pause is clickable over the open box');
@@ -820,6 +844,26 @@ async function runTourCommandBoxScenario(browser, port) {
         assert.ok(clearOfCorners, `${width} px: the tour HUD clears the corner buttons ${JSON.stringify(fit)}`);
         assert.ok(fit.buttonsInside, `${width} px: every HUD button inside the HUD`);
         if (width === 800) { await shot(page, '31-tour-hud-800'); }
+        // The open command box clears the microphone row too (#924: at 800 px it covered the language chip).
+        await page.keyboard.press('/');
+        await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
+        await page.keyboard.type(width === 800 ? 'next' : 'pause');
+        await page.keyboard.press('Enter');
+        await sleep(300);
+        const open = await page.evaluate(() => {
+            const rect = (el) => el.getBoundingClientRect();
+            const box = rect(document.querySelector('[data-codexr-voice="command-box"]'));
+            const mic = rect(document.querySelector('[data-codexr-voice="hud"] .cxv-row'));
+            const hud = rect(document.querySelector('[data-codexr-tour="hud"]'));
+            return { box: { left: box.left, top: box.top, bottom: box.bottom }, micRight: mic.right, micTop: mic.top, hudBottom: hud.bottom };
+        });
+        assert.ok(open.box.left >= open.micRight + 8 || open.box.bottom <= open.micTop - 8, `${width} px: the open command box clears the microphone row ${JSON.stringify(open)}`);
+        assert.ok(open.hudBottom <= open.box.top, `${width} px: the tour HUD stays above the open command box ${JSON.stringify(open)}`);
+        answers = await answersOverHud();
+        assert.deepEqual(answers.filter((answer) => answer.covers), [], `${width} px: no voice answer covers the tour HUD ${JSON.stringify(answers)}`);
+        assert.ok(answers.every((answer) => answer.top >= 0), `${width} px: the answers stay on screen ${JSON.stringify(answers)}`);
+        if (width === 800) { await shot(page, '31b-tour-hud-800-box-open'); }
+        await page.keyboard.press('Escape');
     }
     await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
     await context.close();
