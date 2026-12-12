@@ -101,6 +101,8 @@ export function mountExperimentView(root, host) {
     const doc = root.ownerDocument;
     /** @type {string | null} */
     let renderedKey = null;
+    /** @type {string | null} */
+    let renderedPlace = null;
     /** @type {ReturnType<typeof setInterval> | null} */
     let timer = null;
     root.classList.add('xm-root');
@@ -452,10 +454,17 @@ export function mountExperimentView(root, host) {
                 return;
             }
             renderedKey = model.key;
+            // #1050: pausing and resuming rebuild the screen; what was filled in at this place survives it.
+            const kept = model.place !== null && model.place === renderedPlace ? snapshotForm(root) : null;
+            renderedPlace = model.place;
             stopTimer();
             root.replaceChildren(...(model.mode === 'setup' ? [setupScreen(model)] : [recordingBar(model), sessionScreen(model)]));
+            if (kept) {
+                restoreForm(root, kept);
+            }
+            const again = kept?.focused ? /** @type {HTMLElement | null} */ (root.querySelector(`[data-testid="${kept.focused}"]`)) : null;
             // Keyboard and screen-reader users land on the new screen's first control, else on its heading.
-            const first = /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="experiment-answer"], [data-testid="experiment-answer-0"], [data-testid="experiment-continue"], [data-testid="experiment-consent-0"], .xm-item input, [data-testid="experiment-close"]'));
+            const first = again ?? /** @type {HTMLElement | null} */ (root.querySelector('[data-testid="experiment-answer"], [data-testid="experiment-answer-0"], [data-testid="experiment-continue"], [data-testid="experiment-consent-0"], .xm-item input, [data-testid="experiment-close"]'));
             if (first) {
                 first.focus();
             } else if (model.mode !== 'setup') {
@@ -469,6 +478,60 @@ export function mountExperimentView(root, host) {
             root.replaceChildren();
         },
     };
+}
+
+/**
+ * @typedef {{ fields: Map<string, { value: string; checked: boolean; touched: boolean }>; focused: string | null }} FormSnapshot
+ */
+
+/** @param {Element} node */
+const fieldKey = (node) => {
+    const input = /** @type {HTMLInputElement} */ (node);
+    const choice = input.type === 'radio' || input.type === 'checkbox';
+    return `${input.getAttribute('data-testid') ?? ''}|${input.id}|${input.name}|${choice ? input.value : ''}`;
+};
+
+/**
+ * What is filled in on the screen, by field.
+ * @param {HTMLElement} root
+ * @returns {FormSnapshot}
+ */
+function snapshotForm(root) {
+    /** @type {FormSnapshot['fields']} */
+    const fields = new Map();
+    for (const node of root.querySelectorAll('input, textarea, select')) {
+        const input = /** @type {HTMLInputElement} */ (node);
+        fields.set(fieldKey(input), { value: input.value, checked: input.checked, touched: !input.hasAttribute('data-untouched') });
+    }
+    const active = root.ownerDocument.activeElement;
+    return { fields, focused: active && root.contains(active) ? active.getAttribute('data-testid') : null };
+}
+
+/**
+ * Puts the snapshot back, firing the events the screen listens to so its own state follows.
+ * @param {HTMLElement} root
+ * @param {FormSnapshot} snapshot
+ */
+function restoreForm(root, snapshot) {
+    const EventCtor = root.ownerDocument.defaultView?.Event ?? Event;
+    for (const node of root.querySelectorAll('input, textarea, select')) {
+        const input = /** @type {HTMLInputElement} */ (node);
+        const saved = snapshot.fields.get(fieldKey(input));
+        if (!saved) {
+            continue;
+        }
+        const choice = input.type === 'radio' || input.type === 'checkbox';
+        if (choice ? !saved.checked : (input.type === 'range' ? !saved.touched : saved.value === input.value)) {
+            continue;
+        }
+        if (choice) {
+            input.checked = true;
+        } else {
+            input.value = saved.value;
+        }
+        input.dispatchEvent(new EventCtor('input', { bubbles: true }));
+        input.dispatchEvent(new EventCtor('change', { bubbles: true }));
+    }
 }
 
 const ID_PROBLEM_TEXT = /** @type {const} */ ({ empty: 'idEmpty', format: 'idFormat', needsDigit: 'idNeedsDigit', taken: 'idTaken' });
