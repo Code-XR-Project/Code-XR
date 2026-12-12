@@ -366,7 +366,8 @@ describe('FuturesService (#1004): real git, fake agent', () => {
         assert.equal(rows[1]?.filesAdded, 1);
         assert.equal(rows[2]?.testFilesChanged, 1);
         assert.ok(state.session?.comparison.suggestion);
-        assert.doesNotMatch(JSON.stringify(state), ABSOLUTE);
+        // The test command is what the person typed (here node's own path, absolute on Windows): no path the IDE added.
+        assert.doesNotMatch(JSON.stringify({ ...state, session: { ...state.session, testCommand: null } }), ABSOLUTE);
         assert.ok(sent.length > 0, 'the board was told of the changes');
         await assert.rejects(service.start(window, START), /Adopt one future/);
         const adopted = await service.adopt(window, 'B');
