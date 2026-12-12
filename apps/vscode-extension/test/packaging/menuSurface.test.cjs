@@ -51,7 +51,7 @@ const MENU_SURFACE = {
         'codeXR.analysis.activeAnalyses.close',
         'codeXR.activeServers.removeParticipant',
         // #953: a chat row of AI AGENTS > Agent chats.
-        'codeXR.agentChats.continueInTool',
+        'codeXR.agentChats.openIn',
         'codeXR.agentChats.openInIde',
         'codeXR.agentChats.showInAgentFlow',
         // #431: a Claude Code session row of AI AGENTS.
