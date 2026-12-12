@@ -75,6 +75,7 @@
       "src/core/agent-transcript/transcriptMarkdown.ts",
       "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/agent-transcript/turnNavigator.ts",
+      "src/core/agent-transcript/turnSummary.ts",
       "src/core/analysis/session/activeAnalyses.ts",
       "src/core/chat-sync/chatSync.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
@@ -88,10 +89,10 @@
     }
   },
   "informational": {
-    "src.files": 463,
-    "src.lines": 80143,
-    "src.functions": 6433,
-    "src.unreachableLines": 2885,
+    "src.files": 467,
+    "src.lines": 80671,
+    "src.functions": 6473,
+    "src.unreachableLines": 3077,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -440,14 +441,21 @@
     {
       "metric": "reachability.unreachable",
       "from": 12,
-      "to": 14,
-      "reason": "#943/#592: messageQueue and sideQuestion are shared core used by the IDE; the extension has no agent chat yet (#216)",
+      "to": 13,
+      "reason": "turnSummary.ts is shared core used by the IDE's chat and the Markdown export (#952), like transcriptMarkdown.ts",
       "date": "2026-12-12"
     },
     {
       "metric": "reachability.unreachable",
-      "from": 14,
+      "from": 13,
       "to": 15,
+      "reason": "M8 permission impact + turn summary shared core; merge of night-11dic-ide",
+      "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 15,
+      "to": 16,
       "reason": "core/chat-sync is shared core the IDE consumes (#953); the extension's Agent chats view that reaches it is in the extension PR (#967)",
       "date": "2026-12-12"
     }

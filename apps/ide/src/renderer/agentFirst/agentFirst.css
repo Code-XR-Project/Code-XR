@@ -348,6 +348,13 @@
 .af-chat .chat-code-head { height: 30px; padding: 0 4px 0 var(--space-3); border-bottom: 1px solid var(--line); font-size: var(--fs-xs); color: var(--muted); }
 .af-chat .chat-code-action { height: 22px; padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .af-chat .chat-code pre { padding: 10px var(--space-3); font-size: var(--fs-sm); line-height: 1.6; }
+/* #952 (M12): the "Worked for" header of a finished turn; its folded steps are hidden, not removed. */
+.is-turn-folded { display: none !important; }
+.af-turn-header { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 2px var(--space-2); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.af-turn-header:hover { color: var(--fg); background: var(--hover); }
+.af-turn-header-chevron { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur) var(--ease-out); }
+.af-turn-header[aria-expanded="true"] .af-turn-header-chevron { transform: rotate(90deg); }
+.af-turn-header-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .af-thought { padding-left: var(--space-3); border-left: 2px solid var(--line); color: var(--muted); font-size: var(--fs-sm); }
 .af-thought summary { cursor: pointer; width: fit-content; }
 .af-thought summary:hover { color: var(--fg); }
@@ -397,6 +404,20 @@
 .af-permission.is-resolved .af-permission-title::before { background: var(--fg-subtle); }
 .af-permission.is-resolved > p:not(.af-permission-title) { margin: 0 0 0 14px; font-size: var(--fs-xs); }
 .af-permission-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* #948 (M8): the pending edit's diff and metric impact on its permission card. */
+.af-permission-preview { display: grid; }
+.af-permission-preview .af-diff-head { justify-content: flex-start; }
+.af-permission-preview .af-diff-counts { margin-left: auto; }
+.af-permission-preview .ui-badge { flex: none; }
+.af-permission-open-diff { flex: none; font-size: var(--fs-xs); }
+.af-permission-diff { max-height: 240px; }
+.af-permission-more { text-align: left; font-size: var(--fs-xs); }
+.af-permission-impact { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-3); padding: 6px 10px; border-top: 1px solid var(--line); background: var(--panel); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.af-permission-impact-label { font-weight: var(--fw-medium); color: var(--fg); }
+.af-permission-figure { color: var(--muted); }
+.af-permission-figure[data-tone="worse"] { color: var(--crit); }
+.af-permission-figure[data-tone="better"] { color: var(--ok); }
+.af-permission-hotspots { flex-basis: 100%; margin: 0; color: var(--crit); }
 /* Notices as soft status fills, no stripes. */
 .af-notice { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .af-notice.is-warning { border-color: transparent; background: var(--warn-soft); }

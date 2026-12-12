@@ -2,7 +2,8 @@ import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebC
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription, type InstructionsDraftView } from '../../shared/agentSession.ts';
+import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription, type PendingEditImpactView, type InstructionsDraftView } from '../../shared/agentSession.ts';
+import { measureTextImpact } from '@codexr/core/agent-review/metricImpactRunner';
 import { instructionsDraft } from './instructionsDraft.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { exportOptions, exportTarget } from './chatExport.ts';
@@ -65,6 +66,8 @@ export interface AgentSessionsRuntime {
     systemNotify(contents: WebContents, sessionId: unknown, notice: unknown): Promise<boolean>;
     /** #538: writes the chat as Markdown where the person chooses in the system's save dialog; null when cancelled. */
     exportMarkdown(contents: WebContents, sessionId: unknown): Promise<ChatExportResult | null>;
+    /** #948: the metric impact of the edit a tool call asks permission for (never rejects for a measuring failure). */
+    pendingEditImpact(contents: WebContents, sessionId: unknown, toolCallId: unknown): Promise<PendingEditImpactView>;
     /** #945: the drafting message for AGENTS.md / CLAUDE.md, from this window's folder and open analysis. */
     instructionsDraft(contents: WebContents, file: unknown): Promise<InstructionsDraftView>;
 }
@@ -133,6 +136,8 @@ export interface AgentSessionsRuntimeOptions {
     readonly personMcpServers?: (agentRef: string, agentCapabilities: unknown, taken: readonly string[]) => Promise<readonly McpServer[]>;
 }
 
+/** #948: how long the impact of a pending edit may take; the permission card never waits for it. */
+const EDIT_IMPACT_TIMEOUT_MS = 15_000;
 /** How long the metric delta waits for the scene to catch up with a turn's edits. */
 const METRIC_DELTA_TIMEOUT_MS = 30_000;
 /** #520: how long re-measuring a turn's files may take before its function delta is given up. */
@@ -475,6 +480,21 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 log.warn(`[agent] Could not show a system notification: ${String(error)}`);
                 return false;
             }
+        },
+        async pendingEditImpact(contents, sessionId, toolCallId) {
+            const edit = await service.pendingEdit(portOf(contents), sessionId, toolCallId);
+            if (!edit) {
+                return { status: 'none' };
+            }
+            if (edit.after === null) {
+                return { status: 'stale' };
+            }
+            const metrics = options.functionMetrics;
+            if (!metrics?.measureFiles) {
+                return { status: 'unavailable', reason: 'error' };
+            }
+            // #946's two-versions run: a child process (the backend), so neither the window nor this process waits on it.
+            return measureTextImpact({ path: edit.relativePath, before: edit.before, after: edit.after, timeoutMs: EDIT_IMPACT_TIMEOUT_MS, run: metrics.measureFiles.bind(metrics) });
         },
         async instructionsDraft(contents, file) {
             const root = currentWorkspaceInfo(contents)?.root;
