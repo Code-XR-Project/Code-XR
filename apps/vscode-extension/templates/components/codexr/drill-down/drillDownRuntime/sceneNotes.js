@@ -240,8 +240,8 @@
     var group = entity('a-entity', { id: NOTE_MARKER_ROOT_ID, 'data-codexr-role': 'scene-note markers' });
     targets.forEach(function (point) {
       var marker = entity('a-entity', { 'data-codexr-role': 'scene-note marker', position: point.x.toFixed(3) + ' ' + point.y.toFixed(3) + ' ' + point.z.toFixed(3) });
-      marker.appendChild(entity('a-entity', { line: 'start: 0 0 0; end: 0 0.22 0; color: ' + NOTE_COLORS.stem }));
-      var tag = entity('a-plane', { position: '0 0.29 0', width: 0.14, height: 0.14, material: 'color: ' + NOTE_COLORS.marker + '; shader: flat; side: double' });
+      marker.appendChild(entity('a-entity', { line: 'start: 0 0 0; end: 0 0.42 0; color: ' + NOTE_COLORS.stem }));
+      var tag = entity('a-plane', { position: '0 0.55 0', width: 0.26, height: 0.26, material: 'color: ' + NOTE_COLORS.marker + '; shader: flat; side: double' });
       if (ensureFaceViewerComponent()) { tag.setAttribute(FACE_VIEWER, ''); }
       marker.appendChild(tag);
       group.appendChild(marker);
