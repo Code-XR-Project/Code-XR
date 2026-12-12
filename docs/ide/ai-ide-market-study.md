@@ -194,3 +194,35 @@ Following the project rule that every feature works in the IDE and the extension
 2. **The protocol caught up with what we built by hand.** Subagents, suggestions, compaction and plans are now ACP updates, so the IDE consumes them instead of guessing from Claude Code's `_meta` (#585 to #588).
 3. **Our differentiator gets stronger, not weaker.** Nobody ties the conversation to the project's structure: the turn rail coloured by metric change (#589), metric-based prompt suggestions (#586) and the proposals #591 and #593 all build on the live analysis.
 4. **Next candidates**, in order: notes on scene nodes (#591), Code-XR as an MCP App (#593), side questions (#592), inbox hold and snooze, quota block.
+
+---
+
+## 9. Update, 12 December 2026 (round 3)
+
+*Re-checked against the changelogs from 15 November to 12 December 2026, on top of the night 11-Dec redesign (epics #704 to #707). Labels as in section 8: **[V]** vendor page, **[S]** secondary source. Work items: epic #941.*
+
+### 9.1 What shipped
+
+| Product | Features that matter for an agent IDE |
+|---|---|
+| Google Antigravity (App 2.33 to 2.39) | Sidebar grouped by status with a Pinned section and a sort and filter menu; fork a finished turn into the folder or a new worktree; context and quota indicator in the message box; oversized files attached as path mentions; queued-message card that says what it waits on; switch models mid-turn; voice dictation; Pull Requests section in the overview. [S] https://www.gradually.ai/en/changelogs/antigravity/ |
+| Zed (1.29 to 1.32) | Markdown plans and subagents for ACP agents; per-thread model and effort; native OS notifications for agent threads; Git Panel branch mode (every file changed since a base branch); thread switcher keyboard navigation. [V] https://zed.dev/releases/stable |
+| Grok Build, formerly Cursor (CLI 1.0.89 to 2.0.13, Desktop 3.31 to 3.34) | `/context` lists the rules files loaded; `.cursor/rules/*.mdc` by frontmatter; Ctrl+[ / Ctrl+] between sessions; agents steer or queue each other; chat search over content; Up arrow edits the last message; sessions and drafts sync across computers. [V] https://grok.com/product/build/changelog |
+| Claude Code (2.1.335 to 2.1.346) and Claude Desktop (4 Dec) | "Compare against" in the Changes pane; Interrupt hook; permission prompts wait while a message is unsent; Desktop: steer agents mid-run, Ctrl/Cmd+Shift+J to the next session needing input, in-app CLAUDE.md drafting and editing, image diffs. [V] https://code.claude.com/docs/en/changelog, [S] https://alphasignal.ai/news/anthropic-s-claude-code-desktop-now-lets-developers-steer-ai-agents-mid-run |
+| Kiro (IDE 1.6 to 1.7.2, CLI 3.6 to 3.10) | `/context show` flags oversized steering files; Kiro reviewer lists findings for a branch; reorder and rename sessions; long commands as background jobs; memory sync across devices (opt-in). [V] https://kiro.dev/changelog/ |
+
+### 9.2 Chosen for the Code-XR IDE (epic #941)
+
+The IDE already had content search over chats, a context and cost meter, forks, the subagents strip, a message queue, checkpoints and the turn rail, so those were not repeated. The choice follows one question: *what saves the most time when several agents work on a project, and where can Code-XR's analysis add something nobody else has?*
+
+| Story | Pattern | Why it was chosen |
+|---|---|---|
+| M1 #942 Session inbox: snooze, filter and sort, next chat that needs you, cycle chats | Antigravity, Claude Desktop, Grok | With parallel agents the costly part is finding the one that waits |
+| M2 #943 Interrupt and send now; edit or remove queued messages | Claude Desktop, Antigravity | A queued message could only wait for a turn that may be going the wrong way |
+| M3 #944 Context inspector behind the meter | Grok `/context`, Kiro | Explains what fills the context and which rules file to trim |
+| M4 #945 Draft AGENTS.md / CLAUDE.md from the analysis | Claude Desktop | Same pattern, grounded in Code-XR's metrics (hotspots, central modules, tests) |
+| D7 #591 Notes on scene nodes for the agent | JetBrains Air diff notes | Annotating the code city for the agent is unique to Code-XR |
+| M6 #946 Compare the branch against a base with a per-file metric delta | Claude Code, Zed, Kiro reviewer | Adds the metric impact to a review pattern every product shipped |
+| D8 #592 Read-only side questions | Antigravity | Ask without derailing the main turn; rests on a fork of the agent's own session |
+
+Left for later: cross-device session sync and memory sync (Claude Code already keeps the session; a second store would break the "Claude Code session is the source of truth" rule), PR status panel (needs a GitHub sign-in flow in the IDE), background jobs for long commands (belongs to the agent, not the host).
