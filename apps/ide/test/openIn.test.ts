@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { openTargets, usableOpenTargets, type OpenTargetEnvironment } from '@codexr/core/chat-sync/openTargets';
 import { openInEntries, type OpenInContext } from '../src/renderer/agentFirst/openInModel.ts';
-import { detectLinkApps } from '../src/main/agentSessions/openInEnvironment.ts';
+import { detectLinkApps } from '@codexr/core/chat-sync/openInEnvironment';
 import { setLocale, t } from '../src/shared/i18n/i18n.ts';
 import type { OpenInTargetView } from '../src/shared/agentSession.ts';
 

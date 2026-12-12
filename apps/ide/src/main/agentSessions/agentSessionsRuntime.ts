@@ -16,7 +16,7 @@ import { terminalEnvironment } from '../terminal/terminalService.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { AgentCatalog } from './agentCatalog.ts';
-import { cachedLinkApps } from './openInEnvironment.ts';
+import { cachedLinkApps } from '@codexr/core/chat-sync/openInEnvironment';
 import { OPEN_ON_CLAUDE_AI_DETAIL, OPEN_ON_CLAUDE_AI_QUESTION, TELEPORT_HINT, isAutoRemoteControlMode } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { KeyVault } from '../agents/keyVault.ts';
 import { safeStorageCipher } from '../agents/safeStorageCipher.ts';

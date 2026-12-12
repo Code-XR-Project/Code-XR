@@ -1,12 +1,13 @@
-import { execFile } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
-import { codexAppPaths, isClaudeCodeExtensionFolder, VSCODE_EXTENSION_FOLDERS, type LinkAppId } from '@codexr/core/chat-sync/openTargets';
+import { execFile } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { codexAppPaths, isClaudeCodeExtensionFolder, VSCODE_EXTENSION_FOLDERS, type LinkAppId } from './openTargets';
 
 /**
  * #984: which apps an "Open in" link can reach on this computer, so the menu
  * lists only the ones that work. The rules (folder names, app paths) are the
- * shared core's; this module only looks at the disk and the OS.
+ * same module's neighbours'; this one looks at the disk and the OS,
+ * for both hosts (the IDE and the VS Code extension).
  *
  * - Claude Code for VS Code: a `anthropic.claude-code-*` folder under the
  *   extensions folder of VS Code or a fork (`~/.vscode/extensions`, the same

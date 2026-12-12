@@ -77,3 +77,22 @@ test('Open in: how hosts find Claude Code for VS Code and the Codex app (#984)',
     assert.equal(isClaudeCodeExtensionFolder('openai.chatgpt-0.4.0'), false);
     assert.deepEqual(codexAppPaths('/Users/ada/'), ['/Applications/Codex.app', '/Users/ada/Applications/Codex.app']);
 });
+
+test('Open in: the apps found on this computer (#984)', async () => {
+    const { detectLinkApps } = require(path.join(projectRoot, 'out', 'core', 'chat-sync', 'openInEnvironment.js'));
+    const home = '/home/ada';
+    const none = () => Promise.resolve([]);
+    const cursor = (dir) => Promise.resolve(dir.includes('.cursor') ? ['anthropic.claude-code-2.1.30-linux-x64', 'ms-python.python-1'] : []);
+    assert.deepEqual(await detectLinkApps({ home, platform: 'linux', list: cursor, run: () => Promise.resolve('') }), { 'claude-vscode': true, 'codex-app': false });
+    assert.deepEqual(await detectLinkApps({ home, platform: 'linux', list: none, run: () => Promise.resolve('codex.desktop\n') }), { 'claude-vscode': false, 'codex-app': true });
+    assert.equal((await detectLinkApps({ home, platform: 'darwin', list: none, exists: (file) => Promise.resolve(file === '/Applications/Codex.app') }))['codex-app'], true);
+    assert.equal((await detectLinkApps({ home, platform: 'darwin', list: none, exists: () => Promise.resolve(false) }))['codex-app'], false);
+    const asked = [];
+    const win = await detectLinkApps({ home, platform: 'win32', list: none, run: (_command, args) => {
+        asked.push(args[1]);
+        return Promise.resolve(args[1] === 'HKCR\\codex' ? 'URL Protocol REG_SZ' : null);
+    } });
+    assert.equal(win['codex-app'], true);
+    assert.deepEqual(asked, ['HKCU\\Software\\Classes\\codex', 'HKCR\\codex']);
+    assert.equal((await detectLinkApps({ home, platform: 'win32', list: none, run: () => Promise.resolve(null) }))['codex-app'], false);
+});

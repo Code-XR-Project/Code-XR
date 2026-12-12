@@ -112,12 +112,6 @@ export function commandLine(args: readonly string[], bin = 'claude'): string {
     return [bin, ...args].join(' ');
 }
 
-/** What every host says before it shares a chat: the only network-facing step of a chat. */
-export const REMOTE_CONTROL_CONSENT =
-    'Remote Control makes this Claude Code session reachable from claude.ai/code and the Claude mobile app, signed in with the same Claude account. '
-    + 'The code keeps running on this computer; messages and tool results travel through Anthropic\'s servers. It needs a claude.ai sign-in (Pro, Max, Team or Enterprise), not an API key. '
-    + 'Turn it off at any time.';
-
 /** What a host says when it brings a claude.ai session in. */
 export const TELEPORT_HINT =
     'Claude Code copies the claude.ai/code session into this folder (its conversation and its branch). It needs the same repository, a clean git tree and the branch pushed. '
