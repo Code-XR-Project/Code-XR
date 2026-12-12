@@ -358,7 +358,6 @@ async function runScenario(browser, port) {
     assert.ok(cranesBefore.cranes >= 1 && cranesBefore.cables === 1, `one shared crane cable (${JSON.stringify(cranesBefore)})`);
     await page.evaluate(() => {
         const runtime = window.CodeXRAgentFlowRuntime;
-        // Seeks only: settleView's fake clock would hold the hover poll off for the checks below.
         [14, 15, 16, 17, 18, 14, 15, 16, 17, 18].forEach((index) => { runtime.seek(index); });
     });
     const cranesAfter = await cityResources();
@@ -740,6 +739,15 @@ async function runScenario(browser, port) {
     assert.deepEqual([field.workers[1].shown, field.airfield.bays], [false, ['idle', 'out']], 'the first sub-agent is back in its bay');
     field = await airfieldAt(11);
     assert.deepEqual([field.workers[2].shown, field.airfield.doors], [false, 0], 'all back: the doors close');
+    // settleView runs frames ahead of the scene's clock: the real frames that
+    // follow must still poll the pointer (#905).
+    const hoverPoll = await page.evaluate(async () => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const settled = view.lastHoverPoll;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return { settled, later: view.lastHoverPoll };
+    });
+    assert.ok(hoverPoll.later > hoverPoll.settled, `the hover poll keeps running after settleView: ${JSON.stringify(hoverPoll)}`);
     // Legends: the pointer picks the stations through their hit boxes; cards pin like a building's.
     const legends = await page.evaluate(() => {
         const runtime = window.CodeXRAgentFlowRuntime;
@@ -997,6 +1005,35 @@ async function runScenario(browser, port) {
     assert.deepEqual(warmup.calls, ['tick'], `the warm-up runs once, from the next tick: ${JSON.stringify(warmup)}`);
     assert.ok(warmup.cleared, 'and is disarmed after it ran');
 
+    // A-Frame's `line` component never disposes its geometry or material:
+    // a view rebuild must free every leader line it drew (#902).
+    const leaders = await page.evaluate(async () => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const frame = () => new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        const view = runtime.__testing.getView();
+        runtime.__testing.togglePin(view, 0, -1);
+        await frame();
+        const watched = [];
+        view.rootEl.querySelectorAll('[line]').forEach((el) => {
+            const line = el.getObject3D('line');
+            if (!line) { return; }
+            [line.geometry, line.material].forEach((resource) => {
+                const entry = { disposed: false };
+                const dispose = resource.dispose.bind(resource);
+                resource.dispose = () => { entry.disposed = true; dispose(); };
+                watched.push(entry);
+            });
+        });
+        const dataset = view.dataset;
+        runtime.applyDataset(Object.assign({}, dataset, { session: Object.assign({}, dataset.session, { id: `${dataset.session.id}-rebuilt` }) }));
+        const rebuilt = runtime.__testing.getView() !== view;
+        runtime.applyDataset(dataset);
+        await frame();
+        return { rebuilt, watched: watched.length, leaked: watched.filter((entry) => !entry.disposed).length };
+    });
+    assert.ok(leaders.rebuilt && leaders.watched >= 4, `the pinned card and the step label draw leader lines: ${JSON.stringify(leaders)}`);
+    assert.equal(leaders.leaked, 0, `a view rebuild disposes every leader line: ${JSON.stringify(leaders)}`);
+
     const errors = logs.filter((line) => line.startsWith('pageerror') || (line.startsWith('error') && /AgentFlow|agentFlow/.test(line)));
     assert.deepEqual(errors, [], 'no page errors');
     console.log(`[agent-flow-harness] OK: ${state.buildings} buildings, ${state.steps} steps, screenshots in ${screenshotRoot}`);
@@ -1148,6 +1185,54 @@ async function runMcpScenario(browser, port) {
         assert.deepEqual(crowded, [], `step ${index} from the overview: no UFO tag or step label overlaps another label`);
     }
     await shot(page, '28-overview-ufo-tag-clear');
+
+    // Twelve servers with long names (#904): a plate wider than the
+    // gap to the next planet used to slip behind that planet's sphere, a
+    // cover too thin for the placer's inset samples. No plate edge may be
+    // hidden by a planet.
+    await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const dataset = runtime.__testing.getView().dataset;
+        const servers = dataset.mcpServers.slice();
+        for (let k = servers.length; k < 12; k += 1) {
+            servers.push({ index: k, name: `server-with-a-long-name-${k}`, label: `server-with-a-long-name-${k}`, since: 0, calls: 0, tools: [] });
+        }
+        runtime.applyDataset(Object.assign({}, dataset, { revision: dataset.revision + 1, mcpServers: servers }));
+        runtime.seek(runtime.getState().steps - 1);
+        runtime.__testing.settleView();
+        window.CodeXRAgentFlowHarness.camera('overview');
+    });
+    await sleep(1200);
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().placer.settle());
+    await sleep(900);
+    const hiddenPlates = await page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const raycaster = new T.Raycaster();
+        const bodies = view.mcpSky.planets.filter((planet) => planet.model.group.visible).map((planet) => planet.model.group);
+        const hidden = [];
+        view.mcpSky.planets.forEach((planet, index) => {
+            const mesh = planet.label.querySelector('a-plane')?.getObject3D('mesh');
+            if (!planet.label.object3D.visible || !mesh) { return; }
+            mesh.updateMatrixWorld(true);
+            const w = mesh.geometry.parameters.width / 2 * 0.97;
+            const h = mesh.geometry.parameters.height / 2 * 0.9;
+            [[-w, 0], [w, 0], [-w, h], [w, h], [-w, -h], [w, -h]].forEach(([x, y]) => {
+                const point = new T.Vector3(x, y, 0).applyMatrix4(mesh.matrixWorld);
+                const distance = eye.distanceTo(point);
+                raycaster.set(eye, point.clone().sub(eye).normalize());
+                raycaster.far = distance - 1e-3;
+                if (raycaster.intersectObjects(bodies, true).some((hit) => hit.object.isMesh && hit.object.visible)) { hidden.push(`${index}@${x > 0 ? 'right' : 'left'}`); }
+            });
+        });
+        return { plates: view.mcpSky.planets.length, hidden };
+    });
+    assert.equal(hiddenPlates.plates, 12, 'twelve planets');
+    assert.deepEqual(hiddenPlates.hidden, [], `no name plate slips behind a planet: ${JSON.stringify(hiddenPlates)}`);
+    await shot(page, '28b-mcp-twelve-plates');
     assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
     await page.close();
 }
