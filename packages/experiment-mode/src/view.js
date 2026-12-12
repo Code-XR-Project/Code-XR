@@ -26,7 +26,7 @@ export const EXPERIMENT_CSS = `
 .xm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--xm-border, #8884); border-radius: 6px; margin-bottom: 16px; }
 .xm-rec { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .xm-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--xm-danger, #d33); flex: none; }
-.xm-rec[data-paused="true"] .xm-rec-dot { background: var(--xm-muted, #888); }
+.xm-rec[data-paused="true"] .xm-rec-dot, .xm-rec[data-recording="false"] .xm-rec-dot { background: var(--xm-muted, #888); }
 .xm-bar-spacer { flex: 1; }
 .xm-muted { color: var(--xm-muted, #888); }
 .xm-scroll { overflow-x: auto; }
@@ -41,7 +41,7 @@ export const EXPERIMENT_CSS = `
 .xm-btn[data-primary="true"] { background: var(--xm-accent, #38f); color: var(--xm-on-accent, #fff); border-color: var(--xm-accent, #38f); }
 .xm-btn[data-danger="true"] { color: var(--xm-danger, #d33); }
 .xm-btn:disabled { opacity: .5; cursor: default; }
-.xm-field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
+.xm-root .xm-field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
 .xm-input { font: inherit; padding: 6px 8px; border-radius: 4px; border: 1px solid var(--xm-border, #8884); background: var(--xm-input-bg, transparent); color: inherit; width: 100%; }
 textarea.xm-input { min-height: 96px; resize: vertical; }
 .xm-check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
@@ -49,12 +49,17 @@ textarea.xm-input { min-height: 96px; resize: vertical; }
 .xm-scale { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .xm-scale > :nth-child(2) { flex: 1 1 160px; min-width: 0; }
 .xm-scale input[type=range] { width: 100%; }
-.xm-likert { display: flex; gap: 4px; flex-wrap: wrap; }
-.xm-likert label { display: inline-flex; flex-direction: column; align-items: center; min-width: 36px; }
-.xm-item { padding: 10px 0; border-top: 1px solid var(--xm-border, #8884); }
-.xm-item:first-child { border-top: none; }
+.xm-likert { display: flex; gap: 4px; flex-wrap: nowrap; }
+.xm-likert label { display: inline-flex; flex-direction: column; align-items: center; min-width: 32px; }
+/* Fieldsets carry the host's default groove border (WebKitGTK draws it black): one line between items only,
+   and a floated legend so it sits under that line instead of cutting through it. */
+.xm-root fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.xm-root legend { float: left; width: 100%; padding: 0; margin-bottom: 6px; }
+.xm-root legend + * { clear: both; }
+.xm-root .xm-item { padding: 10px 0; border-top: 1px solid var(--xm-border, #8884); }
+.xm-root .xm-item:first-child { border-top: none; }
 .xm-scale input[type=range][data-untouched] { opacity: .45; }
-.xm-item[data-missing] { border-left: 3px solid var(--xm-danger, #d33); padding-left: 10px; }
+.xm-root .xm-item[data-missing] { border-left: 3px solid var(--xm-danger, #d33); padding-left: 10px; }
 .xm-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .xm-table { width: 100%; border-collapse: collapse; }
 .xm-table td, .xm-table th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--xm-border, #8884); }
@@ -150,7 +155,7 @@ export function mountExperimentView(root, host) {
     /** @param {ParticipantViewModel} m */
     const recordingBar = (m) => {
         const lang = m.language;
-        const rec = h(doc, 'span', { className: 'xm-rec', attrs: { 'data-testid': 'experiment-recording', 'data-paused': String(m.paused), role: 'status' } }, [
+        const rec = h(doc, 'span', { className: 'xm-rec', attrs: { 'data-testid': 'experiment-recording', 'data-paused': String(m.paused), 'data-recording': String(m.recording), role: 'status' } }, [
             h(doc, 'span', { className: 'xm-rec-dot', attrs: { 'aria-hidden': 'true' } }),
             h(doc, 'span', { text: m.recording ? `${tx(lang, m.paused ? 'paused' : 'recording')} · ${m.participantId}` : tx(lang, 'notRecording') }),
         ]);
