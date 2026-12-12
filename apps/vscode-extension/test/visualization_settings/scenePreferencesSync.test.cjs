@@ -1,5 +1,5 @@
 /**
- * #714: the extension's `codeXR.voice.*` settings come from the definitions
+ * #714: the extension's `codeXR.voice.*` (and #1013 `codeXR.team.*`) settings come from the definitions
  * in packages/user-preferences (shared with the Code-XR IDE), and reach the
  * core's scene payload on activation and on every change.
  */
@@ -18,7 +18,7 @@ test('package.json contributes every shared scene preference exactly as the pack
     const expected = shared.extensionConfigurationProperties();
     assert.equal(Object.keys(expected).length, shared.SCENE_PREFERENCES.length);
     for (const [key, schema] of Object.entries(expected)) {
-        assert.ok(key.startsWith('codeXR.voice.'), key);
+        assert.match(key, /^codeXR\.(voice|team)\./, key);
         assert.deepEqual(contributed[key], schema, `${key} drifted from packages/user-preferences`);
     }
 });
