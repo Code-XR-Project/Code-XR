@@ -12,6 +12,7 @@ import { ProjectEvolutionBridge } from './projectEvolutionBridge';
 import { AgentFlowBridge } from './agentFlowBridge';
 import { DrillDownBridge } from './drillDownBridge';
 import { ForecastBridge } from './forecastBridge';
+import { FuturesBridge } from './futuresBridge';
 import { ANALYSIS_TYPES, AnalysisSnapshotProbe } from '../../analysis/launch/analysisTypes';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -44,7 +45,7 @@ const SNAPSHOT_PROBE_BY_MODE: Readonly<Record<string, AnalysisSnapshotProbe>> = 
  * to be attached to this server.
  */
 /** Modes that open with no data yet: their own picker fills them (a comparison, a movie, an agent session). */
-const EMPTY_SHELL_MODES: ReadonlySet<string> = new Set(['historical-compare', 'project-evolution', 'agent-flow', 'forecast']);
+const EMPTY_SHELL_MODES: ReadonlySet<string> = new Set(['historical-compare', 'project-evolution', 'agent-flow', 'forecast', 'futures']);
 
 /**
  * Messages that destroy or stop something everyone shares: deleting the
@@ -69,11 +70,13 @@ export class AnalysisMessageRouter {
         this.agentFlow = new AgentFlowBridge(host);
         this.drillDown = new DrillDownBridge(() => host.drillDown.service);
         this.forecast = new ForecastBridge(() => host.forecast.service, () => host.forecast.reason);
+        this.futures = new FuturesBridge(() => host.futures.service, () => host.futures.reason);
     }
 
     private readonly agentFlow: AgentFlowBridge;
     private readonly drillDown: DrillDownBridge;
     private readonly forecast: ForecastBridge;
+    private readonly futures: FuturesBridge;
 
     private get historicalComparisonService() {
         return this.host.historicalComparisonService;
@@ -94,7 +97,7 @@ export class AnalysisMessageRouter {
             });
             return true;
         }
-        // Agent Flow, the drill-down and the forecast own their whole message namespaces.
+        // Agent Flow, the drill-down, the forecast and the futures own their whole message namespaces.
         if (message.type.startsWith('agent-flow-')) {
             return this.agentFlow.handleMessage(messageContext, message);
         }
@@ -103,6 +106,9 @@ export class AnalysisMessageRouter {
         }
         if (message.type.startsWith('forecast-')) {
             return this.forecast.handleMessage(messageContext, message);
+        }
+        if (message.type.startsWith('futures-')) {
+            return this.futures.handleMessage(messageContext, message);
         }
         return this.handleModeMessage(messageContext, message);
     }

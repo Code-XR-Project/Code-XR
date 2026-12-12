@@ -214,18 +214,26 @@ export function storeSignature(tool: ChatSyncToolId, root: string, options: Stor
     let newest = 0;
     let count = 0;
     for (const dir of sessionStoreDirs(tool, root, options)) {
-        let names: string[];
+        let entries: fs.Dirent[];
         try {
-            names = fs.readdirSync(dir);
+            // The entry types come with the listing: folders (Claude's projects folder holds one per
+            // project) are skipped without a stat each. This runs every few seconds, and since #985
+            // for everyone, so it reads as little as it can.
+            entries = fs.readdirSync(dir, { withFileTypes: true });
         } catch {
             continue;
         }
-        for (const name of names) {
+        for (const entry of entries) {
+            if (entry.isDirectory()) {
+                continue;
+            }
+            const name = entry.name;
             // Codex's own home: only its session index counts, not its logs.
             if (tool === 'codex' && dir === codexHomeDir(options) && !/^state_\d+\.sqlite/.test(name)) {
                 continue;
             }
             try {
+                // A symbolic link is followed, as before: a linked session file still counts.
                 const stat = fs.statSync(path.join(dir, name));
                 if (stat.isFile()) {
                     count += 1;
@@ -396,11 +404,4 @@ export function listToolChats(root: string, tools: readonly ChatSyncToolId[], op
 /** The folder where the tool keeps its sessions, as the consent names it. */
 export function chatSyncStoreFolder(tool: ChatSyncToolId, options: StoreLocationOptions = {}): string {
     return tool === 'claude' ? claudeProjectsDir(options) : tool === 'codex' ? path.join(codexHomeDir(options), 'sessions') : path.join(homeOf(options), '.gemini', 'tmp');
-}
-
-/** What every host says when sync is turned on for a tool (English; the IDE words it from its own catalogue). */
-export function chatSyncConsent(tool: ChatSyncToolId, options: StoreLocationOptions = {}): string {
-    const where = chatSyncStoreFolder(tool, options);
-    const name = CHAT_SYNC_TOOLS[tool].name;
-    return `Chats of this folder that you start in ${name} appear in the chats list on their own, and chats you start here appear in ${name}. ${name} stays the source of truth: its sessions stay in ${where}, Code-XR only watches that folder's timestamps and asks ${name} itself for the conversations. Removing a chat from Code-XR's list never deletes it in ${name}.`;
 }

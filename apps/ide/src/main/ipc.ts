@@ -10,6 +10,7 @@ import { registerAgentHandlers } from './agents/agentsIpc.ts';
 import { registerAgentSessionHandlers } from './agentSessions/agentSessionsIpc.ts';
 import type { AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
 import { registerAutomationHandlers } from './automations/automationsIpc.ts';
+import { registerFuturesHandlers } from './futures/futuresIpc.ts';
 import { registerGitHandlers } from './git/gitIpc.ts';
 import { PREVIEW_IPC_CHANNELS } from '../shared/preview.ts';
 import { closePreview, navigatePreview, openPreview, openPreviewExternally, previewAction, setPreviewBounds, setPreviewPicking } from './preview/previewService.ts';
@@ -510,6 +511,8 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         : handler), agentSessions);
     // #950: automations join each window's project as its folder opens; runs go through the agent chats.
     registerAutomationHandlers(handle, agentSessions, () => core.python, isSmoke);
+    // #1004: alternative futures: one Claude Code chat per future, each in its own worktree; the folder is the calling window's.
+    registerFuturesHandlers(handle, agentSessions, isSmoke);
     // #17: Source Control (git/gitIpc.ts).
     registerGitHandlers(handle);
     // #949: the local preview acts on the calling window's previews only, named by their tab's id.

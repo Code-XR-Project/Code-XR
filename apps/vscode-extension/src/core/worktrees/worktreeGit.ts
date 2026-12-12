@@ -1,24 +1,67 @@
-import { execFile } from 'node:child_process';
-import { BASE_ARGS, DEFAULT_GIT_TIMEOUT_MS, GitCommandError, GitNotFoundError, gitEnvironment } from '../git/gitRunner.ts';
+import { execFile } from 'child_process';
 
 /**
- * The git runner of the agent worktrees (AF12, #277).
+ * The git runner of the agent worktrees (AF12, #277; shared core since #999).
  *
- * It reuses the Source Control runner's conventions (src/main/git/gitRunner.ts):
- * `execFile`, never a shell; the same hardening options (`BASE_ARGS`: no
- * fsmonitor, literal pathspecs, no pager); the same error classes; and the same
- * environment (`gitEnvironment`: no prompt, no NODE_OPTIONS). On top of
- * that it drops every inherited `GIT_*` variable before `gitEnvironment` adds
- * its own: an inherited `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` (set
- * when the IDE itself is launched from a git hook, for example) would point
- * every call at the wrong repository, and a worktree is precisely a second
- * work tree of one repository.
+ * `execFile`, never a shell; hardening options on every call (`BASE_ARGS`:
+ * no fsmonitor, literal pathspecs, no pager); an environment where no prompt
+ * can block git (`gitEnvironment`). On top of that it drops every inherited
+ * `GIT_*` variable: an inherited `GIT_DIR`, `GIT_WORK_TREE` or
+ * `GIT_INDEX_FILE` (set when a host is launched from a git hook, for
+ * example) would point every call at the wrong repository, and a worktree is
+ * precisely a second work tree of one repository.
  *
- * It is a separate runner rather than `runGit` because the worktree code needs
- * per-call `-c` options (the empty hooks directory, the fallback identity)
- * placed before the subcommand, and that inherited-env stripping, which the
- * Source Control view does not do today.
+ * Per-call `-c` options (the empty hooks directory, the fallback identity) go
+ * before the subcommand. The Code-XR IDE's Source Control runner reuses
+ * `BASE_ARGS`, `gitEnvironment` and the error classes from here, so both hosts
+ * share one definition of them.
  */
+
+/** Thrown when no `git` executable is on PATH. */
+export class GitNotFoundError extends Error {
+    constructor() {
+        super('Git was not found on PATH.');
+        this.name = 'GitNotFoundError';
+    }
+}
+
+/** Thrown when git exits with a failure; `message` is git's own explanation. */
+export class GitCommandError extends Error {
+    readonly exitCode: number;
+    readonly stderr: string;
+    constructor(args: readonly string[], exitCode: number, stderr: string) {
+        super(stderr.trim() || `git ${args[0] ?? ''} failed (exit code ${exitCode}).`);
+        this.name = 'GitCommandError';
+        this.exitCode = exitCode;
+        this.stderr = stderr;
+    }
+}
+
+export const DEFAULT_GIT_TIMEOUT_MS = 30_000;
+
+/**
+ * Options every call carries. They keep a repository from running commands
+ * of its own choosing through what Code-XR runs on its own: `core.fsmonitor`
+ * and `diff.external`/textconv drivers are commands named in the repository's
+ * config.
+ */
+export const BASE_ARGS: readonly string[] = [
+    '-c', 'core.quotepath=false',
+    '-c', 'core.fsmonitor=false',
+    '-c', 'color.ui=false',
+    '--literal-pathspecs',
+    '--no-pager',
+];
+
+/** The environment git runs with: no prompt can block it, and status takes no optional locks. */
+export function gitEnvironment(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...base };
+    // A host's Node options must not reach a child process.
+    delete env['NODE_OPTIONS'];
+    env['GIT_TERMINAL_PROMPT'] = '0';
+    env['GIT_OPTIONAL_LOCKS'] = '0';
+    return env;
+}
 
 export interface WorktreeGitResult {
     readonly stdout: string;

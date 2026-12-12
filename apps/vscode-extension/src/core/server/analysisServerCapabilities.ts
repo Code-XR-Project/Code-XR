@@ -36,6 +36,8 @@ export interface AnalysisServerCapabilities {
     drillDown: boolean;
     /** Code forecast: change and bug-fix risk learned from Git history (XR only). */
     forecast: boolean;
+    /** Alternative futures: an agent's alternatives of one change as cities (XR only). */
+    futures: boolean;
 }
 
 /**
@@ -58,5 +60,6 @@ export function resolveAnalysisServerCapabilities(
         agentFlow: features.has('agentFlow'),
         drillDown: features.has('drillDown'),
         forecast: features.has('forecast'),
+        futures: features.has('futures'),
     };
 }

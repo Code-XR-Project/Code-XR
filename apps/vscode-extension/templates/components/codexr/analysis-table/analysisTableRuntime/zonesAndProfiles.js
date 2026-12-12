@@ -96,6 +96,12 @@
       trim: 'color: #7dd3fc; metalness: 0.3; roughness: 0.4',
       base: 'color: #1e3a5f; metalness: 0.26; roughness: 0.64'
     },
+    // Alternative futures: a dark plum top so the change colours (Okabe-Ito) carry the cities; fuchsia trim.
+    futures: {
+      top: 'color: #1d1a2b; metalness: 0.12; roughness: 0.78',
+      trim: 'color: #e879f9; metalness: 0.3; roughness: 0.4',
+      base: 'color: #3b1f4a; metalness: 0.26; roughness: 0.64'
+    },
     'project-evolution': {
       top: 'color: #f59e0b; metalness: 0.14; roughness: 0.72',
       trim: 'color: #fde68a; metalness: 0.28; roughness: 0.42',
@@ -234,7 +240,7 @@
     }
 
     var profileId = String(profileOrMode || 'default');
-    if (profileId === 'single' || profileId === 'dependency-graph' || profileId === 'project-evolution' || profileId === 'agent-flow' || profileId === 'drill-down' || profileId === 'forecast') {
+    if (profileId === 'single' || profileId === 'dependency-graph' || profileId === 'project-evolution' || profileId === 'agent-flow' || profileId === 'drill-down' || profileId === 'forecast' || profileId === 'futures') {
       return createContainmentProfile(profileId, FULL_TABLE_ZONE);
     }
 

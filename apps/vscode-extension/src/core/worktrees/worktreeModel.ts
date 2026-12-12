@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'crypto';
 
 /**
  * Pure helpers of the agent worktrees (AF12, #277): branch and folder naming,
@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
  * is unit-tested without git.
  */
 
-/** Every branch the IDE creates for an agent starts with this; nothing else is ever listed, merged or deleted. */
+/** Every branch Code-XR creates for an agent starts with this; nothing else is ever listed, merged or deleted. */
 export const AGENT_BRANCH_PREFIX = 'codexr/agent/';
 
 const MAX_SLUG_LENGTH = 32;
@@ -66,9 +66,22 @@ export interface WorktreeListEntry {
     readonly prunable: boolean;
 }
 
+type MutableEntry = { -readonly [K in keyof WorktreeListEntry]: WorktreeListEntry[K] };
+
+/** One `key value` field of a worktree record. */
+function applyWorktreeField(entry: MutableEntry, key: string, value: string): void {
+    if (key === 'HEAD') {
+        entry.head = value;
+    } else if (key === 'branch') {
+        entry.branch = value.startsWith('refs/heads/') ? value.slice('refs/heads/'.length) : value;
+    } else if (key === 'bare' || key === 'locked' || key === 'prunable') {
+        entry[key] = true;
+    }
+}
+
 export function parseWorktreeList(stdout: string): WorktreeListEntry[] {
     const entries: WorktreeListEntry[] = [];
-    let current: { path: string; head: string | null; branch: string | null; bare: boolean; locked: boolean; prunable: boolean } | null = null;
+    let current: MutableEntry | null = null;
     for (const field of stdout.split('\0')) {
         if (field === '') {
             if (current) {
@@ -87,19 +100,8 @@ export function parseWorktreeList(stdout: string): WorktreeListEntry[] {
             current = { path: value, head: null, branch: null, bare: false, locked: false, prunable: false };
             continue;
         }
-        if (!current) {
-            continue;
-        }
-        if (key === 'HEAD') {
-            current.head = value;
-        } else if (key === 'branch') {
-            current.branch = value.startsWith('refs/heads/') ? value.slice('refs/heads/'.length) : value;
-        } else if (key === 'bare') {
-            current.bare = true;
-        } else if (key === 'locked') {
-            current.locked = true;
-        } else if (key === 'prunable') {
-            current.prunable = true;
+        if (current) {
+            applyWorktreeField(current, key, value);
         }
     }
     if (current) {

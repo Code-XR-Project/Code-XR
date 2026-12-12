@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -57,4 +58,19 @@ export async function resolve(specifier, context, nextResolve) {
         }
     }
     return nextResolve(specifier, context);
+}
+
+/**
+ * #1004: core sources are written for the extension's compiler, which allows
+ * syntax Node's strip-only mode refuses (constructor parameter properties, as
+ * in core/futures/futuresOrchestrator.ts). Core files are therefore loaded
+ * through Node's own TypeScript transform; the IDE's sources and tests stay
+ * strip-only (erasable syntax, enforced by the IDE's tsconfig).
+ */
+export async function load(url, context, nextLoad) {
+    if (url.startsWith(pathToFileURL(EXTENSION_SRC).href) && url.endsWith('.ts')) {
+        const source = fs.readFileSync(fileURLToPath(url), 'utf8');
+        return { format: 'module', source: stripTypeScriptTypes(source, { mode: 'transform', sourceUrl: url }), shortCircuit: true };
+    }
+    return nextLoad(url, context);
 }

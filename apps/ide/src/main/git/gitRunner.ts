@@ -1,4 +1,14 @@
 import { execFile } from 'node:child_process';
+import { BASE_ARGS, DEFAULT_GIT_TIMEOUT_MS, GitCommandError, GitNotFoundError, gitEnvironment } from '@codexr/core/worktrees/worktreeGit';
+
+/**
+ * #999: the hardening options (`BASE_ARGS`: no fsmonitor, literal pathspecs,
+ * no pager), the environment (`gitEnvironment`: no prompt, no optional locks,
+ * no NODE_OPTIONS) and the error classes are the shared core's, the same ones
+ * the agent worktrees use, so an `instanceof GitCommandError` sees one class
+ * whichever runner threw it.
+ */
+export { BASE_ARGS, DEFAULT_GIT_TIMEOUT_MS, GitCommandError, GitNotFoundError, gitEnvironment };
 
 /**
  * Runs the `git` CLI (#17): `execFile`, never a shell, so no argument is ever
@@ -34,26 +44,6 @@ export interface GitRunOptions {
     readonly literalPathspecs?: false | undefined;
 }
 
-/** Thrown when no `git` executable is on PATH. */
-export class GitNotFoundError extends Error {
-    constructor() {
-        super('Git was not found on PATH.');
-        this.name = 'GitNotFoundError';
-    }
-}
-
-/** Thrown when git exits with a failure; `message` is git's own explanation. */
-export class GitCommandError extends Error {
-    readonly exitCode: number;
-    readonly stderr: string;
-    constructor(args: readonly string[], exitCode: number, stderr: string) {
-        super(stderr.trim() || `git ${args[0] ?? ''} failed (exit code ${exitCode}).`);
-        this.name = 'GitCommandError';
-        this.exitCode = exitCode;
-        this.stderr = stderr;
-    }
-}
-
 /** #284: thrown when a run was cancelled through its `signal`. */
 export class GitCancelledError extends Error {
     constructor(args: readonly string[]) {
@@ -62,33 +52,7 @@ export class GitCancelledError extends Error {
     }
 }
 
-export const DEFAULT_GIT_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
-
-/**
- * Options every call carries. They keep a repository from running commands
- * of its own choosing through what the IDE runs on its own (status runs on
- * every focus): `core.fsmonitor` and `diff.external`/textconv drivers are
- * commands named in the repository's config. Hooks still run on commit, as
- * they do from VS Code and the command line.
- */
-export const BASE_ARGS: readonly string[] = [
-    '-c', 'core.quotepath=false',
-    '-c', 'core.fsmonitor=false',
-    '-c', 'color.ui=false',
-    '--literal-pathspecs',
-    '--no-pager',
-];
-
-/** The environment git runs with: no prompt can block it, and status takes no optional locks. */
-export function gitEnvironment(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = { ...base };
-    // The sidecar's Node options must not reach a child process.
-    delete env['NODE_OPTIONS'];
-    env['GIT_TERMINAL_PROMPT'] = '0';
-    env['GIT_OPTIONAL_LOCKS'] = '0';
-    return env;
-}
 
 /**
  * #284: what push, pull and fetch add. Credentials come from git's own

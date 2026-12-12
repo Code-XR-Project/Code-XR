@@ -4,6 +4,40 @@ Adrián's direction (12 December 2026): you either run your AI inside Code-XR wh
 
 The rule that decides everything: **each tool's own session store is the source of truth.** Code-XR never keeps a second copy of a synced conversation to reconcile and never writes into another tool's files. It may watch a tool's session folder for timestamps; the contents are always read by the agent itself, over ACP (`session/list` to list, `session/load` to read a conversation). This extends manual import (#298) and Claude Code continuity (#431, #456, see `claude-session-continuity.md`).
 
+## Simple by default (#984-#987, night of 12 December 2026)
+
+Adrián tested the flow on 12 December and found connecting a Code-XR chat with Claude Code or another tool confusing and unreliable. Walking it as a first-time user showed, for one Claude Code chat: a native question about claude.ai before the first chat even started, a second native question when pressing Share, sync off by default behind a third native question, an Import chats button that duplicated sync, two header buttons for the same thing (Share on claude.ai and Open in), and an Open in menu where a third of the entries were apps that can never open a chat. Now:
+
+| Before | Now |
+|---|---|
+| Sync with Claude Code and Codex off by default; turning it on asked in a native dialog | **On by default**, no dialog (#985). It only reads the tool's own local session list; nothing leaves the computer. A missing or signed-out Codex makes the pass do nothing. The switch stays in Settings > Agents and the agent card |
+| Import chats always shown | Hidden while sync is on (sync lists the folder's chats by itself) |
+| Native question "Continue your Claude Code chats on claude.ai automatically?" on the first Claude Code chat | **Nothing asked when a chat starts** (#986). The first **Open in > claude.ai** asks once: This chat / Every chat / Cancel. "Every chat" stores `always`, so later chats start shared without a click (the automatic behaviour of #456) |
+| Share on claude.ai header button + Open in menu | **One entry point**: Open in. Once shared, the **On claude.ai** badge opens a menu: Open on claude.ai, Copy link, Stop sharing |
+| Open in listed Claude Desktop, Codex for VS Code and Antigravity as "Not possible" | They are gone (#984). Each host lists only what works on this computer: terminals whose CLI is there, Claude Code for VS Code only when its extension folder exists, the Codex app only where it is installed (`Codex.app`, the `codex:` link handler), claude.ai only when the agent offers Remote Control and the setting is not Never. A Remote Control failure that names an API key or a missing sign-in turns claude.ai into one disabled line telling to sign in with a claude.ai account |
+| Open in > claude.ai on a reopened chat with `always` failed with "Invalid request: Remote Control is already being changed" and left the chat in error, with `/remote-control` shown as a message | Fixed (#987, below) |
+
+In the VS Code extension the same rules apply through the same core: AI AGENTS > Agent chats syncs by default (no modal), Open in lists only `usableOpenTargets` (the CLI on PATH, Claude Code for VS Code when that extension is installed, the Codex app where found, claude.ai only when the `claude` CLI is there), and the first Open in > claude.ai asks This chat / Every chat, where Every chat writes Claude Code's own `remoteControlAtStartup` (as the AI Agents switch does). The app detection is shared too (`core/chat-sync/openInEnvironment.ts`).
+
+### The "already being changed" bug (#987)
+
+Not a random race. Claude Code's ACP adapter (0.117.1, `connectAtStartup` in `dist/v1/remote-control.js`) connects Remote Control by itself right after `session/load` when asked to (`remoteControlAtStartup`, or a rollout: `remote_control_auto_enable` in its initialize result) and holds the session's prompts until its notice is sent; a `/remote-control` arriving meanwhile is refused with `inFlightMessage` (`dist/adapter-command.js`). The IDE's Share / Open in > claude.ai on a chat whose agent was stopped started the agent with Remote Control and immediately sent `/remote-control` as an ordinary prompt, so it was refused every time, and the refusal became a failed turn.
+
+Now the IDE sends `/remote-control` outside the transcript (`changeRemoteControl` in `agentSessionService.ts`: the adapter's answer is read from its agent text, which never reaches the chat), waits for the adapter's own `Remote Control connected` notice when it started the agent with Remote Control, and treats an in-flight refusal (`isRemoteControlInFlight` in the shared core) as "wait for that change, then retry once". A second click joins the first change. Tests reproduce the adapter's hold (`agentSessions.test.ts`, `#987`). The VS Code extension never had the bug: it runs `claude --resume <id> --remote-control` in a terminal.
+
+### Polish and cost (same night, second round)
+
+- **Opening the link with no browser.** On a machine where no browser takes the link (the launcher fails, as in the cloud container), the status line used to print the launcher's raw error (`Error invoking remote method 'codexr:workspace:open-external-link': Error: Launcher "gio" ... failed with ...`). The chat view now gets the promise back (`openLink` returns it) and says *No browser opened the link. Click the On claude.ai badge and choose Copy link to paste it yourself.*; "Opened in claude.ai" is only said once the link really opened. The acceptance scenario checks the wording.
+- **What sync on by default costs.** The watcher computes `storeSignature` every 3 s per open folder and tool (names and timestamps only). Measured in the container (Node 24, Linux, a Claude projects folder with 300 other projects): 200 sessions of this folder 1.7 ms per pass, 1,000 sessions 3.2 ms, 3,000 sessions 8.7 ms, all synchronous. The listing now carries the entry types (`withFileTypes`), so the other projects' folders cost no `stat` each: 1.2 / 3.0 / 7.3 ms. The rest is one `stat` per session file, which an append to a session needs to be seen; a file watcher could replace the polling, but it would change the behaviour on three OSes and was left out. Windows `stat` is slower; not measured.
+- **Open in detection.** `findOnPath` costs about 2 ms (17 PATH folders) and the app detection about 4 ms, cached 30 s: nothing to do.
+
+### What stays unverified
+
+- Codex and Gemini CLI have never been run with a real account here: Codex two-way sync, the Codex app link and `gemini --resume` come from their documentation and capabilities, not from a signed-in run.
+- The text of Claude Code's Remote Control failure with an API key was not observed; `needsClaudeAiSignIn` matches the usual wording (API key, sign in / log in, subscription, unauthorized).
+- Codex app detection on Windows relies on the app registering the `codex:` link handler, which it must do for the link to work at all.
+
+
 ## What was measured
 
 Run in the container on 12 December 2026 with a throwaway `HOME` per agent, an ACP client written for the purpose (`initialize`, `session/list`, `session/new`, `session/list`, and for Claude Code `session/load`), no account signed in. "Measured" means it was run; "docs" means read in the vendor's documentation and not run here.
@@ -43,7 +77,7 @@ Two details that shaped the code:
 
 ### IDE
 
-- **Settings > Agents > Sync chats with Claude Code / Sync chats with Codex** (`agents.chatSync.claude`, `agents.chatSync.codex`), off by default. The same switch is in the agent's setup card (Chats view > Agents). Turning it on asks in a native dialog naming the folder (`~/.claude/projects`, `~/.codex/sessions`) and saying the tool stays the source of truth and removing a chat never deletes it there. Gemini CLI's card says why it cannot sync.
+- **Settings > Agents > Sync chats with Claude Code / Sync chats with Codex** (`agents.chatSync.claude`, `agents.chatSync.codex`), off by default until #985 (on by default since, with no dialog). The same switch is in the agent's setup card (Chats view > Agents). Turning it on asks in a native dialog naming the folder (`~/.claude/projects`, `~/.codex/sessions`) and saying the tool stays the source of truth and removing a chat never deletes it there. Gemini CLI's card says why it cannot sync.
 - With sync on, the IDE looks every 3 seconds at the **timestamps** of the tool's folder for each open, trusted folder (`storeSignature`: names and modification times, never contents). When they move, at most every 8 seconds, it starts the agent once, asks `session/list`, and:
   - adds the folder's sessions it does not have as chats, marked with the sync mark (the tool's chats), which read their history from the agent (`session/load`) when opened;
   - marks a chat the tool changed since the IDE last read it as **Updated in Claude Code**: its transcript is dropped and read again from the agent, at once if the chat is open in a window (the agent then lets go), otherwise when it is opened;
@@ -64,7 +98,7 @@ AI AGENTS > **Agent chats**: one switch per tool (`codeXR.agents.chatSync.claude
 
 ## Open in an official app (12 December 2026)
 
-Adrián asked for an option on each chat to open it in one of the official apps of its agent. **Open in** (chat header in the IDE; right-click a chat under AI AGENTS > Agent chats in VS Code) lists every official app of the chat's agent, including the ones that cannot open it, which say why instead of being left out. The list, the links and the reasons are `openTargets` in the shared core, so both hosts show the same.
+Adrián asked for an option on each chat to open it in one of the official apps of its agent. **Open in** (chat header in the IDE; right-click a chat under AI AGENTS > Agent chats in VS Code) lists every official app of the chat's agent, including the ones that cannot open it, which say why instead of being left out (until #984: since then only the apps that work on this computer are listed, see above). The list, the links and the reasons are `openTargets` in the shared core, so both hosts show the same.
 
 | Agent | App | How | Status |
 |---|---|---|---|

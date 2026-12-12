@@ -19,7 +19,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..', '..', '..');
+const { execFileSync } = require('node:child_process');
 const { ForecastService } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'forecastService.js'));
+const { ForecastLogParser, forecastGitArgs } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'forecastGitLog.js'));
+const { attachCityClimate } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'forecastClimate.js'));
+const { findCoverageReport } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'coverageFinder.js'));
+const { readTestReferences } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'testReferences.js'));
+
+/** The sample's own city with a fresh climate (#988): the city stays, the climate is recomputed. */
+function climateOnly(repository, target) {
+    const git = (args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
+    const parser = new ForecastLogParser();
+    git(forecastGitArgs(5000)).split('\n').forEach((line) => parser.push(line));
+    const commits = parser.finish();
+    const tracked = new Set(git(['-c', 'core.quotePath=false', 'ls-files']).split('\n').filter(Boolean));
+    const current = JSON.parse(fs.readFileSync(target, 'utf8'));
+    current.files.forEach((file) => { delete file.climate; });
+    const coverage = findCoverageReport([repository]);
+    attachCityClimate(current, { commits, trackedFiles: tracked, coverage, coverageLabel: coverage ? path.relative(repository, coverage.report.file) : undefined, testReferences: readTestReferences(repository, tracked), externalRiskText: null });
+    fs.writeFileSync(target, `${JSON.stringify(current)}\n`);
+    const counts = {};
+    current.climate.folders.forEach((folder) => { counts[folder.condition] = (counts[folder.condition] || 0) + 1; });
+    console.log(`[forecast-sample] climate of ${current.files.length} files from ${commits.length} commits (tests: ${current.climate.tests.source}) -> ${target}`);
+    console.log(JSON.stringify({ project: current.climate.project, folders: counts }, null, 1));
+}
 
 const KEEP_RISKY = 140;
 const KEEP_CALM = 220;
@@ -49,7 +72,13 @@ async function main() {
     const fullOut = fullIndex >= 0 ? args.splice(fullIndex, 2)[1] : null;
     const healthIndex = args.indexOf('--health-only');
     const healthOnly = healthIndex >= 0 && args.splice(healthIndex, 1).length > 0;
+    const climateIndex = args.indexOf('--climate-only');
+    const climateOnlyMode = climateIndex >= 0 && args.splice(climateIndex, 1).length > 0;
     const repository = path.resolve(args[0] || projectRoot);
+    if (climateOnlyMode) {
+        climateOnly(repository, path.join(__dirname, 'sample-dataset.json'));
+        return;
+    }
     const service = new ForecastService({ root: repository, staticRoot: path.join(repository, '.no-analysis') });
     const dataset = await service.buildDataset();
     dataset.rootName = 'Code-XR';
