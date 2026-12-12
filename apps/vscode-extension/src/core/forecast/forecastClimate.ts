@@ -27,12 +27,12 @@ const FORMAT_LABEL: Record<string, string> = {
 };
 
 /** Where the sunshine came from, as the panel and the agents tell it. */
-function testsInfoOf(source: 'coverage' | 'history' | 'none', input: ClimateHostInput, lastCommitAt: number | null | undefined): ClimateTestsInfo {
+function testsInfoOf(source: 'coverage' | 'history' | 'none', input: ClimateHostInput, lastCommitAt: number | null | undefined, mixed = false): ClimateTestsInfo {
     const report = input.coverage?.report;
     if (source === 'coverage' && report) {
         return {
             source: 'coverage',
-            label: `${FORMAT_LABEL[report.format] ?? report.format} coverage report`,
+            label: `${FORMAT_LABEL[report.format] ?? report.format} coverage report${mixed ? ' (the Git history for the languages it does not cover)' : ''}`,
             report: input.coverageLabel ?? report.file,
             format: report.format,
             reportAt: report.modifiedAt,
@@ -61,7 +61,7 @@ export function attachCityClimate(dataset: ForecastDataset, input: ClimateHostIn
         coverage: input.coverage ?? null,
         testReferences: input.testReferences,
     });
-    const testsInfo = testsInfoOf(evidence.source, input, dataset.history.lastCommitAt);
+    const testsInfo = testsInfoOf(evidence.source, input, dataset.history.lastCommitAt, evidence.mixed);
     const knowledge = dataset.knowledge;
     const { files, climate } = buildCityClimate({
         files: dataset.files.map((file) => ({ path: file.path, loc: file.loc, knowledge: knowledgeOf(file) })),
