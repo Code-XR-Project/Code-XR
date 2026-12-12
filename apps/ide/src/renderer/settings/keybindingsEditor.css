@@ -144,6 +144,7 @@
 .kb-drop:hover { background: var(--hover); color: var(--fg); }
 .kb-row:hover .kb-drop, .kb-row:focus-within .kb-drop, .kb-drop:focus-visible { opacity: 1; }
 .kb-none { color: var(--muted); }
+.keybindings-editor .se-scope-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .kb-when-clause { display: block; overflow: hidden; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .kb-default { color: var(--muted); font-size: var(--fs-sm); }
@@ -177,30 +178,65 @@
 }
 
 /* A narrow tab: the header wraps and each row becomes a block (command, keys, when, actions). */
+/*
+ * A narrow tab (the editor column beside the scene is 440-480 px): one compact row per
+ * command, as VS Code and Zed draw it. The command (title, then its ID) on the left; its keys
+ * on the right of the first line; the actions on the right of the second line, where the ID
+ * leaves room, shown on hover and focus; the context, when there is one, on a third line.
+ */
 @container kb-editor (max-width: 719px) {
   .kb-frame { padding-inline: var(--space-4); }
+  .kb-body { padding-top: var(--space-3); }
   .keybindings-editor .se-header { padding-top: var(--space-4); }
   .keybindings-editor .se-heading { font-size: var(--fs-xl); }
   .keybindings-editor .se-searchbar { flex-wrap: wrap; margin-top: var(--space-3); }
   .keybindings-editor .se-search { flex: 1 1 100%; }
   .kb-record-label { display: none; }
-  .kb-search-input { padding-right: calc(var(--space-8) + var(--space-3)); }
-  .kb-table, .kb-table tbody { display: block; }
-  .kb-table thead { display: block; }
-  .kb-table thead tr { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
-  .kb-table th { position: static; height: auto; padding: 0; border: 0; }
+  .kb-search-input { padding-right: calc(var(--space-7) + var(--space-2)); }
+  .kb-table, .kb-table tbody, .kb-table thead { display: block; }
+  .kb-table { font-size: var(--fs-sm); }
+  .kb-table thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); }
+  .kb-table th { position: static; width: auto; height: auto; padding: 0; border: 0; white-space: nowrap; }
   .kb-col-when, .kb-col-actions { display: none; }
-  .kb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--line); }
+  .kb-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-3);
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--line);
+  }
   .kb-table tbody tr:last-child { border-bottom: 0; }
   .kb-table td { padding: 0; border: 0; }
-  .kb-row .kb-command { grid-column: 1; }
-  .kb-row .kb-source { grid-column: 2; grid-row: 1; }
-  .kb-row .kb-keys, .kb-row .kb-when { grid-column: 1 / -1; }
-  .kb-row .kb-when:has(.kb-none) { display: none; }
-  .kb-row .kb-actions { grid-column: 1 / -1; text-align: left; }
-  .kb-action, .kb-drop { opacity: 1; }
+  .kb-row .kb-command { grid-column: 1; grid-row: 1 / span 2; }
+  .kb-title { font-size: var(--fs-md); }
+  .kb-row .kb-keys { grid-column: 2; grid-row: 1; justify-self: end; max-width: 60cqi; text-align: right; }
+  .kb-binding { margin: 1px 0 1px var(--space-2); }
+  .kb-row .kb-actions { grid-column: 2; grid-row: 2; justify-self: end; }
+  .kb-action { width: var(--control-h-sm); height: var(--control-h-sm); }
+  .kb-row .kb-source { display: none; }
+  .kb-row .kb-when { grid-column: 1 / -1; grid-row: 3; padding-top: var(--space-1); }
+  .kb-row .kb-when.is-empty { display: none; }
+  /* The x of a key shows with the row's other actions. */
+  .kb-drop { display: none; }
+  .kb-row:hover .kb-drop, .kb-row:focus-within .kb-drop, .kb-row.is-active .kb-drop { display: inline-grid; opacity: 1; }
   .kb-row.is-modified { box-shadow: inset 2px 0 0 var(--accent); }
   .kb-row.is-modified td:first-child { box-shadow: none; }
-  .kb-detail { display: block; padding: 0 var(--space-3) var(--space-3); }
-  .kb-detail td { display: block; }
+  /* Recording: the field takes the whole second line; the hint and the conflict stay in the same block. */
+  .kb-row.is-recording { border-bottom: 0; }
+  .kb-row.is-recording .kb-keys { grid-column: 1 / -1; grid-row: 3; justify-self: stretch; max-width: none; padding-top: var(--space-2); text-align: left; }
+  .kb-row.is-recording .kb-actions { display: none; }
+  .kb-detail { display: block; background: var(--active); border-bottom: 1px solid var(--line); }
+  .kb-detail td { display: block; padding: 0 var(--space-3) var(--space-3); background: none; }
 }
+
+/* Narrower still: the header's links keep their icon alone. */
+@container kb-editor (max-width: 560px) {
+  .keybindings-editor .se-link-label { display: none; }
+  .keybindings-editor .se-link { padding-inline: var(--space-2); }
+}
+
+/* #854: the rules keybindings.json has that the IDE cannot read, with the button that opens it. */
+.kb-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.kb-error-text { flex: 1 1 200px; min-width: 0; }
+.kb-error-text p { margin: 0; overflow-wrap: anywhere; }

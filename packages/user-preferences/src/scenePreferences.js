@@ -23,7 +23,7 @@ export const SCENE_PREFERENCES = Object.freeze([
     {
         key: 'voice.enabled',
         category: 'Voice',
-        title: 'Voice Commands',
+        title: 'Voice commands',
         description: 'Show the microphone button and the typed command box in XR scenes, so you can say or type commands such as "show the dependency graph". Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V.',
         type: 'boolean',
         default: true,
@@ -31,7 +31,7 @@ export const SCENE_PREFERENCES = Object.freeze([
     {
         key: 'voice.language',
         category: 'Voice',
-        title: 'Voice Language',
+        title: 'Voice language',
         description: 'The language voice commands are recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser\'s language. The scene\'s own EN/ES switch still changes it until the page reloads.',
         type: 'enum',
         options: ['auto', 'en', 'es'],
@@ -41,7 +41,7 @@ export const SCENE_PREFERENCES = Object.freeze([
     {
         key: 'voice.engine',
         category: 'Voice',
-        title: 'Speech Recognition',
+        title: 'Speech recognition',
         description: 'What turns speech into text. Auto uses the browser\'s speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser\'s service, which may send audio to its vendor.',
         type: 'enum',
         options: ['auto', 'browser', 'local'],
@@ -51,7 +51,7 @@ export const SCENE_PREFERENCES = Object.freeze([
     {
         key: 'voice.aiInterpretation',
         category: 'Voice',
-        title: 'AI Interpretation Of Voice Commands',
+        title: 'AI interpretation of voice commands',
         description: 'When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent.',
         type: 'enum',
         options: ['ask', 'off'],

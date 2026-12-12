@@ -669,7 +669,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
 
     // Confianza del área de trabajo.
     'keybindings.title': 'Métodos abreviados de teclado',
-    'keybindings.search': 'Buscar por nombre, id. de comando o tecla',
+    'keybindings.search': 'Buscar por nombre, id. o tecla',
     'keybindings.searchLabel': 'Buscar enlaces de teclado',
     'keybindings.recordKeysTitle': 'Grabar teclas: buscar pulsando una tecla',
     'keybindings.recordKeys': 'Grabar teclas',
@@ -693,8 +693,8 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'keybindings.removeKeyFrom': 'Quitar {key} de {name}',
     'keybindings.user': 'Usuario',
     'keybindings.default': 'Predeterminado',
-    'keybindings.fileNote': 'Tuyos, en todas las carpetas. Se guardan en keybindings.json, con el formato de VS Code.',
-    'keybindings.fileNoteMemory': 'Tuyos, en todas las carpetas.',
+    'keybindings.fileNote': 'Se guardan en keybindings.json, con el formato de VS Code.',
+    'keybindings.fileNoteMemory': 'Se guardan en memoria durante esta sesión.',
     'keybindings.countAll': '{total} comandos',
     'keybindings.countSome': '{shown} de {total} comandos',
     'keybindings.noMatch': 'Ningún comando coincide.',
@@ -1123,6 +1123,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     // #711: the Settings editor tab.
     'settings.defaultAgent.auto': 'Automático (el último agente que usaste)',
     'settings.defaultAgent.unavailable': '{agent} (no instalado)',
+    'settings.defaultAgent.loading': 'Cargando agentes',
     'settings.manageConnectors': 'Gestionar conectores',
     'settings.manageConnectorsTitle': 'Agentes: Abrir conectores (servidores MCP e integraciones)',
     'settings.wholeNumber': 'Un número entero entre {min} y {max}.',

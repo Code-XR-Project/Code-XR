@@ -119,7 +119,8 @@ export function createKeybindingsEditor(deps: KeybindingsEditorDeps): Keybinding
 
         // The header.
         const link = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-            const button = el('button', { className: 'ui-button is-ghost is-sm se-link', attrs: { type: 'button', 'data-testid': testId } }, [icon(path), el('span', { text: label })]);
+            // The label hides in a narrow tab (CSS): it stays as the tooltip and the accessible name.
+            const button = el('button', { className: 'ui-button is-ghost is-sm se-link', attrs: { type: 'button', 'data-testid': testId, title: label, 'aria-label': label } }, [icon(path), el('span', { className: 'se-link-label', text: label })]);
             button.addEventListener('click', run);
             return button;
         };
@@ -373,7 +374,8 @@ export function createKeybindingsEditor(deps: KeybindingsEditorDeps): Keybinding
             if (recordingHere) {
                 keysCell.append(recorderCell(row, recordingHere.mode, detail));
             } else if (row.keys.length === 0) {
-                keysCell.append(el('span', { className: 'kb-none', text: t('keybindings.noKey') }));
+                // Most commands have no key: an empty cell, as VS Code draws it; screen readers still hear it.
+                keysCell.append(el('span', { className: 'kb-sr', text: t('keybindings.noKey') }));
             } else {
                 row.keys.forEach((key, index) => {
                     const label = row.labels[index] ?? key;
@@ -398,11 +400,11 @@ export function createKeybindingsEditor(deps: KeybindingsEditorDeps): Keybinding
                 });
             }
             const whens = row.whens.filter((when): when is string => when !== null);
-            const whenCell = el('td', { className: 'kb-when' }, whens.length === 0
-                ? [el('span', { className: 'kb-none', text: '—', attrs: { title: t('keybindings.whenAlways'), 'aria-label': t('keybindings.whenAlways') } })]
-                : whens.map((when) => el('code', { className: 'kb-when-clause', text: when })));
+            const whenCell = el('td', { className: whens.length === 0 ? 'kb-when is-empty' : 'kb-when' }, whens.length === 0
+                ? [el('span', { className: 'kb-sr', text: t('keybindings.whenAlways') })]
+                : whens.map((when) => el('code', { className: 'kb-when-clause', text: when, attrs: { title: when } })));
             const sourceCell = el('td', { className: 'kb-source' }, [row.keys.length === 0 && !row.modified
-                ? el('span', { className: 'kb-none', text: '—' })
+                ? el('span', { className: 'kb-sr', text: t('keybindings.noKey') })
                 : row.modified
                     ? el('span', { className: 'ui-badge is-accent', text: t('keybindings.user') })
                     : el('span', { className: 'kb-default', text: t('keybindings.default') })]);
@@ -490,9 +492,18 @@ export function createKeybindingsEditor(deps: KeybindingsEditorDeps): Keybinding
             if (!searching && modifiedOnly) { return t('keybindings.noModified'); }
             return typeof filter === 'string' ? t('keybindings.noMatch') : t('keybindings.noKeyMatch');
         }
+        /** #854: the rules keybindings.json has that the IDE cannot read, with the way to fix them. */
+        function errorBanner(messages: readonly string[]): HTMLElement {
+            const open = el('button', { className: 'ui-button is-sm', text: t('keybindings.openJson'), attrs: { type: 'button', 'data-testid': 'keybindings-error-open-json' } });
+            open.addEventListener('click', () => deps.openJson());
+            return el('div', { className: 'se-error kb-error', attrs: { 'data-testid': 'keybindings-errors' } }, [
+                el('div', { className: 'kb-error-text' }, messages.map((message) => el('p', { text: message }))),
+                open,
+            ]);
+        }
         function renderEmpty(): void {
             const searching = typeof filter !== 'string' || filter.trim() !== '';
-            const clear = el('button', { className: 'ui-button is-primary', text: searching ? t('settings.clearSearch') : t('keybindings.showAll'), attrs: { type: 'button', 'data-testid': 'keybindings-clear-search' } });
+            const clear = el('button', { className: 'ui-button', text: searching ? t('settings.clearSearch') : t('keybindings.showAll'), attrs: { type: 'button', 'data-testid': 'keybindings-clear-search' } });
             clear.addEventListener('click', () => {
                 if (searchingKeys) { setSearchingKeys(false); }
                 search.value = '';
@@ -513,7 +524,7 @@ export function createKeybindingsEditor(deps: KeybindingsEditorDeps): Keybinding
         function render(): void {
             fileNote.textContent = report.file ? t('keybindings.fileNote') : t('keybindings.fileNoteMemory');
             fileNote.title = report.file ?? '';
-            errors.replaceChildren(...report.errors.map((message) => el('p', { className: 'se-error', text: message })));
+            errors.replaceChildren(...(report.errors.length === 0 ? [] : [errorBanner(report.errors)]));
             const os = platform();
             const all = keybindingRows(deps.source, '', deps.formatKey, os, { entries: report.entries });
             const counts = keybindingCounts(all);
@@ -590,7 +601,7 @@ export function createKeybindingsEditor(deps: KeybindingsEditorDeps): Keybinding
     }
 
     return {
-        input: { id: KEYBINDINGS_TAB_ID, title: t('keybindings.title'), iconName: 'keybindings.json', create: () => createView() },
+        input: { id: KEYBINDINGS_TAB_ID, title: t('keybindings.title'), iconPath: KEYBOARD, create: () => createView() },
         show,
         refresh: () => { for (const view of views) { view.redraw(); } },
         focusSearch: () => lastShown?.focusSearch(),
