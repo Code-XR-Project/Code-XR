@@ -134,6 +134,14 @@ export function placeRefactor(analysisRoot: string, workspaceFolders: readonly s
     const source = placeSceneNote(analysisRoot, workspaceFolders, 'file', input.source.path);
     const target = placeSceneNote(analysisRoot, workspaceFolders, 'file', input.target.path);
     if (!source || !target) {
+        // Outside the analysed folder first: a path out there is never even looked up.
+        const inside = (requested: string): boolean => {
+            const relative = path.relative(path.resolve(analysisRoot), path.resolve(analysisRoot, requested));
+            return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+        };
+        if (!inside(input.source.path) || !inside(input.target.path)) {
+            return 'outside-project';
+        }
         const exists = (requested: string): boolean => fs.existsSync(path.resolve(analysisRoot, requested));
         return !exists(input.source.path) || !exists(input.target.path) ? 'missing-file' : 'outside-project';
     }
