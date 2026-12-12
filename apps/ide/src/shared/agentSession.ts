@@ -12,6 +12,7 @@
 
 import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
+import type { MetricImpactResult } from '@codexr/core/agent-review/metricImpact';
 import type { TerminalCreated } from './api.ts';
 import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
 import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
@@ -312,6 +313,28 @@ export interface ChangeDiffView {
     readonly oldText: string | null;
     readonly newText: string | null;
 }
+
+/**
+ * #948 (M8): the edit an agent asks permission for, resolved in main against
+ * the file on disk (inside the chat's project only), for the permission card.
+ */
+export interface PendingEditView {
+    /** Absolute, as the agent named it. */
+    readonly path: string;
+    /** Relative to the chat's project, forward slashes. */
+    readonly relativePath: string;
+    /** The file now; null when it does not exist yet (a new file). */
+    readonly before: string | null;
+    /** The file once the edit is applied; null when the edit cannot be placed in the file as it is now. */
+    readonly after: string | null;
+}
+
+/**
+ * #948: the metric impact of a pending edit (core/agent-review/metricImpact),
+ * or why there is none: `none` (the request carries no file edit), `stale`
+ * (the text it replaces is not in the file any more).
+ */
+export type PendingEditImpactView = MetricImpactResult | { readonly status: 'none' } | { readonly status: 'stale' };
 
 /** #946: what the Changes view can compare against: the branches of the chat's folder, the current one and the default base. */
 export type CompareBasesView = CompareBases;
@@ -1196,6 +1219,8 @@ export const AGENT_SESSION_CHANNELS = {
     keepHunks: 'codexr:agent-sessions:keep-hunks',
     undoHunks: 'codexr:agent-sessions:undo-hunks',
     previewRestore: 'codexr:agent-sessions:preview-restore',
+    pendingEdit: 'codexr:agent-sessions:pending-edit',
+    pendingEditImpact: 'codexr:agent-sessions:pending-edit-impact',
     restoreCheckpoint: 'codexr:agent-sessions:restore-checkpoint',
     compareBases: 'codexr:agent-sessions:compare-bases',
     compareChanges: 'codexr:agent-sessions:compare-changes',
@@ -1330,6 +1355,10 @@ export interface AgentSessionsApi {
     keepHunks(sessionId: string, path: string, hunkIds: readonly string[]): Promise<ChatChanges>;
     /** #521: puts these hunks of one file back as they were at its review base, on disk; the other hunks stay. */
     undoHunks(sessionId: string, path: string, hunkIds: readonly string[]): Promise<ChatChanges>;
+    /** #948: the file edit a tool call asks permission for, as the file is now and would be after it (null: the call edits no file). */
+    pendingEdit(sessionId: string, toolCallId: string): Promise<PendingEditView | null>;
+    /** #948: the Code-XR metric impact of that edit, measured off the interface thread with a timeout. */
+    pendingEditImpact(sessionId: string, toolCallId: string): Promise<PendingEditImpactView>;
     /** AF6: the files `restoreCheckpoint` would write, without writing anything. */
     previewRestore(sessionId: string, checkpointId: string): Promise<readonly string[]>;
     /** AF6: puts every file back as it was before the message with this checkpoint; returns the paths written. */

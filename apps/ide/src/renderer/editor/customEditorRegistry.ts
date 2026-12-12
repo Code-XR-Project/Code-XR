@@ -51,6 +51,8 @@ export type CompareTarget =
     | { readonly kind: 'files'; readonly left: string; readonly right: string };
 
 const COMPARE_SAVED_PREFIX = 'compare-saved:';
+/** #948: a comparison of two texts held in memory (`compare-texts:<n>`). */
+export const COMPARE_TEXTS_PREFIX = 'compare-texts:';
 const COMPARE_FILES_PREFIX = 'compare:';
 
 /** The id of "Compare with Saved" on `path`. */

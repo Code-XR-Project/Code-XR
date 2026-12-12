@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { findMatches, makeSnippet, normalizeQuery, searchChat, highlightParts, textMatches } = require('../../out/core/agent-transcript/transcriptSearch.js');
-const { renderTranscriptMarkdown, editedFiles, displayPath, markdownFileName, toolSummaryLine } = require('../../out/core/agent-transcript/transcriptMarkdown.js');
+const { renderTranscriptMarkdown, markdownFileName, toolSummaryLine } = require('../../out/core/agent-transcript/transcriptMarkdown.js');
+const { editedFiles, displayPath } = require('../../out/core/agent-transcript/turnSummary.js');
 
 // #538: chat search and Markdown export live in the core so this extension's agents view can reuse them (the IDE tests them in depth).
 test('the core matches chats without case, accents or whitespace differences (#538)', () => {

@@ -38,6 +38,8 @@ export const CHAT_TOOL_CALLS_SETTING = 'chat.toolCalls';
 /** `auto`: edits, commands and failures open, the rest folded (the behaviour before the setting). */
 export const CHAT_TOOL_CALLS = ['auto', 'collapsed', 'expanded'] as const;
 export type ChatToolCalls = (typeof CHAT_TOOL_CALLS)[number];
+/** #952: whether a finished agent turn shows only its "Worked for" header and final message. */
+export const CHAT_COLLAPSE_TURNS_SETTING = 'chat.collapseFinishedTurns';
 
 /** #951: the language dictation in the chat is transcribed in (shared/dictation.ts names the key). */
 export const DICTATION_LANGUAGE_SETTING = 'chat.dictationLanguage';
@@ -127,6 +129,8 @@ export interface ChatPreferences {
     readonly fontSize: number;
     readonly sendKey: ChatSendKey;
     readonly toolCalls: ChatToolCalls;
+    /** #952: finished turns start collapsed under their header. */
+    readonly collapseFinishedTurns: boolean;
     /** An agent ref (`acp:<id>`), id or name; '' for the last used, else the first ready. */
     readonly defaultAgent: string;
     readonly sound: boolean;
@@ -139,6 +143,7 @@ export const DEFAULT_CHAT_PREFERENCES: ChatPreferences = {
     fontSize: CHAT_FONT_SIZE_DEFAULT,
     sendKey: 'enter',
     toolCalls: 'auto',
+    collapseFinishedTurns: true,
     defaultAgent: '',
     sound: false,
     soundOnlyWhenUnfocused: true,
@@ -151,6 +156,7 @@ export function chatPreferences(read: (key: string) => unknown): ChatPreferences
         fontSize: typeof size === 'number' && Number.isInteger(size) && size >= CHAT_FONT_SIZE_MIN && size <= CHAT_FONT_SIZE_MAX ? size : CHAT_FONT_SIZE_DEFAULT,
         sendKey: oneOf(CHAT_SEND_KEYS, read(CHAT_SEND_KEY_SETTING), 'enter'),
         toolCalls: oneOf(CHAT_TOOL_CALLS, read(CHAT_TOOL_CALLS_SETTING), 'auto'),
+        collapseFinishedTurns: read(CHAT_COLLAPSE_TURNS_SETTING) !== false,
         defaultAgent: typeof read(DEFAULT_AGENT_SETTING) === 'string' ? (read(DEFAULT_AGENT_SETTING) as string).trim() : '',
         sound: read(AGENT_SOUND_SETTING) === true,
         soundOnlyWhenUnfocused: read(SOUND_ONLY_UNFOCUSED_SETTING) !== false,

@@ -201,6 +201,10 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Si las tarjetas de las herramientas que usó un agente (lecturas, ediciones, comandos) empiezan abiertas. Automático abre las ediciones, los comandos y los fallos, que son lo que revisas, y pliega el resto. Se aplica a las tarjetas que se dibujen después del cambio.',
         optionLabels: ['Automático (ediciones, comandos y fallos abiertos)', 'Plegadas', 'Abiertas'],
     },
+    'chat.collapseFinishedTurns': {
+        title: 'Plegar los turnos terminados',
+        description: 'Si cada turno terminado de un agente pliega sus pasos (llamadas a herramientas, razonamiento, mensajes intermedios) bajo su cabecera «Ha trabajado», dejando a la vista el mensaje final del agente. Haz clic en la cabecera para abrir o plegar un turno. El turno en curso siempre está abierto.',
+    },
     'agents.defaultAgent': {
         title: 'Agente predeterminado',
         description: 'El agente con el que empieza Nuevo chat, por nombre (Claude Code) o id (acp:claude-code). Vacío usa el último que usaste, o si no el primero instalado. Un agente que no está instalado se omite.',

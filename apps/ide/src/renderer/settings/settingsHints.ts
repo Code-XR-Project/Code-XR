@@ -59,6 +59,7 @@ const HINTS: Readonly<Record<string, SettingHint>> = {
     'chat.sendKey': { keywords: ['enter', 'submit', 'keyboard', 'new line', 'shortcut'] },
     'chat.dictationLanguage': { keywords: ['voice', 'microphone', 'speech', 'whisper', 'dictate'] },
     'chat.toolCalls': { keywords: ['tools', 'cards', 'collapse', 'expand', 'fold'] },
+    'chat.collapseFinishedTurns': { keywords: ['turn', 'worked for', 'steps', 'collapse', 'fold', 'transcript'] },
     'agents.defaultAgent': { keywords: ['claude', 'codex', 'gemini', 'new chat', 'model'] },
     'notifications.agentSound': { keywords: ['sound', 'chime', 'audio', 'beep'] },
     'notifications.onlyWhenUnfocused': { keywords: ['sound', 'focus', 'background'] },

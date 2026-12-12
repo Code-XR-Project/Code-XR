@@ -238,6 +238,8 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
                 await openChat(fork.id);
             },
             runInTerminal: options.runInTerminal,
+            // #948: the full diff of a pending edit, in the editor's diff view.
+            openDiff: (path, original, modified, title) => void options.editorGroup().then((group) => group.compareTexts(path, original, modified, title)),
             exportMarkdown: (state) => exportChat(state.id),
             ...(options.metricThresholds ? { metricThresholds: options.metricThresholds } : {}),
             ...(options.sceneHighlight ? { sceneHighlight: options.sceneHighlight } : {}),
