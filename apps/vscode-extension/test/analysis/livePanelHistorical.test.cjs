@@ -32,6 +32,7 @@ test('the capability table grants LivePanel historical comparison while project 
         agentFlow: false,
         drillDown: false,
         forecast: false,
+        futures: false,
     });
 });
 
