@@ -467,6 +467,14 @@
         "title": "Code-XR: Copy Scene Notes as Prompt"
       },
       {
+        "command": "codeXR.agents.copyRefactorProposalsPrompt",
+        "title": "Code-XR: Copy Refactor Proposals as Prompt"
+      },
+      {
+        "command": "codeXR.agents.discardRefactorProposals",
+        "title": "Code-XR: Discard Refactor Proposals"
+      },
+      {
         "command": "codeXR.metrics.showUnsavedImpact",
         "title": "Code-XR: Show Metric Impact of Unsaved Changes"
       },
@@ -491,8 +499,16 @@
         "title": "Code-XR: Compare Branch Metrics Against..."
       },
       {
+        "command": "codeXR.futures.explore",
+        "title": "Code-XR: Explore Alternative Futures..."
+      },
+      {
         "command": "codeXR.editor.riskLens.show",
         "title": "Code-XR: Show the Risk of This File"
+      },
+      {
+        "command": "codeXR.editor.askFile",
+        "title": "Code-XR: Ask This File..."
       },
       {
         "command": "codeXR.editor.riskLens.showInXR",
@@ -674,6 +690,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "After an analysis, show each function's complexity, lines of code and parameters above it (CodeLens), and mark the functions the scene draws as high or critical complexity beside the code."
+        },
+        "codeXR.editor.askFile.useAi": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Let *Code-XR: Ask This File...* and the **Ask** button of the XR scenes refine the answer with your own AI (Claude Code, else a VS Code chat model). Off, files answer only from the analysis and their Git history, on this machine. On, the question and the file's facts (metrics, commit subjects, author names) are sent to that AI; answers that cite no fact are discarded. The scenes ask their own consent the first time."
         },
         "codeXR.editor.riskLens.enabled": {
           "type": "boolean",
@@ -900,6 +921,11 @@
           "group": "codexr@96"
         },
         {
+          "command": "codeXR.editor.askFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@95"
+        },
+        {
           "command": "codeXR.analysis.analyzeInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@97"
@@ -915,6 +941,11 @@
           "command": "codeXR.analysis.revealInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@1"
+        },
+        {
+          "command": "codeXR.editor.askFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@2"
         }
       ],
       "view/item/context": [
@@ -1116,7 +1147,8 @@
     "test:xr-immersive-harness": "node test/runners/run-xr-immersive-harness.cjs",
     "test:project-evolution-harness": "node test/runners/run-project-evolution-harness.cjs",
     "test:xr-panel-placement-harness": "node test/runners/run-xr-panel-placement-harness.cjs",
-    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:xr-panel-placement-harness",
+    "test:futures-harness": "node test/runners/run-futures-harness.cjs",
+    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:futures-harness && npm run test:xr-panel-placement-harness",
     "bench:xr": "node test/runners/run-xr-perf-benchmark.cjs",
     "report:manual-metrics": "node ../../backend/scripts/run-analysis-tests.cjs --report-only",
     "guardrails:measure": "node test/tooling/measureGuardrails.cjs",

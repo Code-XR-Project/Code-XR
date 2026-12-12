@@ -368,7 +368,13 @@
     if (voice.hud?.consentKind?.() === 'ai') { voice.hud.hideConsent(); }
     var executor = currentExecutor();
     var plan = interpreter.interpretLocal(command, list, { lang: voice.lang, files: viewFiles(executor) });
-    if (plan.source === 'none') { return interpretWithAi(command, typed); }
+    if (plan.source === 'none') {
+      // #1002: a building waiting for a question (Ask pressed) takes any sentence that is not a command.
+      if (root.CodeXRDrillDownRuntime?.talk?.isArmed?.()) {
+        return runPlan({ source: 'grammar', lang: command.lang || voice.lang, actions: [{ intent: 'ask', lang: command.lang || voice.lang, heard: command.heard, text: command.text, query: null, question: command.heard }] }, command.heard, typed);
+      }
+      return interpretWithAi(command, typed);
+    }
     return runPlan(plan, command.heard, typed);
   }
 

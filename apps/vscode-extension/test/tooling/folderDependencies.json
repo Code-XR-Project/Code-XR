@@ -44,6 +44,7 @@
       "features/collaboration",
       "features/examples",
       "features/experiment",
+      "features/futures",
       "features/learn-more",
       "features/mcp-catalog",
       "features/metrics-in-editor",
@@ -58,7 +59,9 @@
       "core/briefing",
       "core/dependencies",
       "core/forecast",
-      "core/history"
+      "core/history",
+      "core/host",
+      "core/metrics"
     ],
     "core/agent-flow": [],
     "core/agent-prompts": [
@@ -106,6 +109,7 @@
     ],
     "core/drilldown": [],
     "core/experiment": [
+      "core/agent-flow",
       "platform"
     ],
     "core/export": [
@@ -117,6 +121,11 @@
     ],
     "core/forecast": [
       "core/history"
+    ],
+    "core/futures": [
+      "core/metrics",
+      "core/voice",
+      "core/worktrees"
     ],
     "core/history": [
       "core/analysis",
@@ -145,6 +154,7 @@
       "core/dependencies",
       "core/drilldown",
       "core/forecast",
+      "core/futures",
       "core/history",
       "core/host",
       "core/metrics",
@@ -156,6 +166,7 @@
     "core/voice": [
       "core/host"
     ],
+    "core/worktrees": [],
     "core/xr": [],
     "features/active-servers": [
       "core/collaboration",
@@ -174,6 +185,7 @@
       "core/briefing",
       "core/chat-sync",
       "core/claude-sessions",
+      "core/host",
       "core/metrics",
       "core/server",
       "core/voice",
@@ -203,6 +215,14 @@
     ],
     "features/experiment": [
       "core/experiment",
+      "platform"
+    ],
+    "features/futures": [
+      "core/analysis",
+      "core/futures",
+      "core/metrics",
+      "core/server",
+      "core/voice",
       "platform"
     ],
     "features/learn-more": [

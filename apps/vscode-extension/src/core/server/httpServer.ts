@@ -10,12 +10,15 @@ import { ConnectedParticipantSummary } from '../collaboration/connectedParticipa
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
+import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage, pythonFunctionsMeasure } from './analysis/buildingTalkBridge';
 import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
 import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
 import { REVEAL_IN_SCENE_MESSAGE, revealPayloadOptions, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
 import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
+import { handleRefactorPreviewMessage, handleRefactorProposeMessage, refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
+import { REFACTOR_MARKERS_MESSAGE, REFACTOR_PREVIEW_MESSAGE, REFACTOR_PROPOSE_MESSAGE } from '../agent-prompts/handsRefactor';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
@@ -395,14 +398,25 @@ export class HttpServer {
      * False without a room.
      */
     public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
+        return this.broadcastWithRoot(SCENE_NOTE_MARKERS_MESSAGE, (root) => sceneNoteMarkersPayload(root, absolutePaths));
+    }
+
+    /**
+     * #1015 (HR3): tells the room which refactor proposals from its scene are
+     * still waiting (`scene-refactor-markers`); an empty list clears them.
+     * False without a room.
+     */
+    public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
+        return this.broadcastWithRoot(REFACTOR_MARKERS_MESSAGE, (root) => refactorMarkersPayload(root, entries));
+    }
+
+    /** Broadcasts a message whose payload needs the session's analysed folder; false without a room or a folder. */
+    private broadcastWithRoot(type: string, payloadOf: (root: string) => unknown): boolean {
         const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
         if (!this.collaborationRoomServer || root === null) {
             return false;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: SCENE_NOTE_MARKERS_MESSAGE,
-            payload: sceneNoteMarkersPayload(root, absolutePaths),
-        });
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload: payloadOf(root) });
         return true;
     }
 
@@ -631,7 +645,7 @@ export class HttpServer {
         return `${protocol}://${req.headers.host || `localhost:${this.config.port}`}`;
     }
 
-    /** Room messages for the analysis; #16 "Open in editor" and #682 "voice-interpret" are answered for every analysis and every host. */
+    /** Room messages for the analysis; #16 "Open in editor", #682 "voice-interpret" and #1000 "building-ask" are answered for every analysis and every host. */
     private handleRoomMessage(
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
@@ -644,8 +658,18 @@ export class HttpServer {
             const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleSceneNoteMessage(messageContext, message.payload, root);
         }
+        if (message.type === REFACTOR_PREVIEW_MESSAGE || message.type === REFACTOR_PROPOSE_MESSAGE) {
+            const handle = message.type === REFACTOR_PREVIEW_MESSAGE ? handleRefactorPreviewMessage : handleRefactorProposeMessage;
+            return handle(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
+        }
         if (message.type === VOICE_INTERPRET_MESSAGE) {
             return handleVoiceInterpretMessage(messageContext, message.payload);
+        }
+        if (message.type === BUILDING_ASK_MESSAGE) {
+            const folder = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            return handleBuildingAskMessage(messageContext, message.payload, {
+                analysisRoot: this.config.staticRoot ?? null, folder, measureFunctions: pythonFunctionsMeasure(this.config.extensionContext),
+            });
         }
         if (message.type === VOICE_SPEECH_MESSAGE) {
             return handleVoiceSpeechMessage(messageContext, message.payload);

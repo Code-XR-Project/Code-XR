@@ -71,14 +71,16 @@ export interface ActiveServerRuntime {
     /**
      * #178: asks the scene to reveal a file of its analysed folder; false when the file is not in it.
      * #637: `mode: 'forecast'` switches the scene to the Code Forecast first and focuses the file there;
-     * #646: `'dependency-graph'` and `'evolution'` switch to those analyses first, and `tour: true`
+     * #646: `'dependency-graph'` and `'evolution'` (and `'futures'`, #1006) switch to those analyses first, and `tour: true`
      * with `'forecast'` starts the Briefing tour instead of focusing the file.
      */
     /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
     sendScenePreferences?(payload: object): boolean;
-    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour' }): boolean;
+    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour' }): boolean;
     /** #591: marks the files of its analysed folder that carry a scene note not sent yet (absolute paths; empty clears). */
     showSceneNoteMarkers?(absolutePaths: readonly string[]): boolean;
+    /** #1015: the waiting refactor proposals (core/server/analysis/handsRefactor.ts). */
+    showRefactorMarkers?(entries: readonly { readonly source: string; readonly name: string; readonly target: string }[]): boolean;
     /** #339: drills the scene's table into a file or folder; false when this server cannot reach it. */
     drillDownInScene?(absolutePath: string, kind: 'file' | 'directory'): boolean;
 }

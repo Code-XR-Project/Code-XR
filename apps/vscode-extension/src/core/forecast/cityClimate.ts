@@ -193,13 +193,21 @@ function fogReason(known: ReadonlyArray<Scored>, context: { solo: boolean; autho
 
 function sunReason(tested: ReadonlyArray<Scored>, meanScore: number, tests: ClimateTestsInfo): string {
     const label = meanScore >= 0.6 ? 'Sun' : 'Little sun';
-    if (tests.source === 'coverage') {
+    // A report covers only the languages it lists: a district of those files
+    // speaks in line coverage, any other (or a mixed one) in history terms.
+    if (tests.source === 'coverage' && tested.every((entry) => entry.climate.tests?.source === 'coverage')) {
         return `${label}: ${percentText(meanScore)} line coverage${tests.stale ? ' (stale report)' : ''}`;
     }
-    const covered = tested.filter((entry) => entry.climate.tests?.pairedTest || entry.climate.tests?.referencedByTest).length;
+    const covered = tested.filter((entry) => hasTest(entry.climate.tests)).length;
+    const mixed = tested.some((entry) => entry.climate.tests?.source === 'coverage');
     const withCo = tested.filter((entry) => entry.climate.tests?.testCoChange !== undefined);
     const co = withCo.length ? withCo.reduce((sum, entry) => sum + (entry.climate.tests!.testCoChange ?? 0), 0) / withCo.length : null;
-    return `${label}: ${covered} of ${tested.length} files named by a test${co === null ? '' : `, ${percentText(co)} co-changed`}`;
+    return `${label}: ${covered} of ${tested.length} files ${mixed ? 'tested' : 'named by a test'}${co === null ? '' : `, ${percentText(co)} co-changed`}`;
+}
+
+/** Whether a test runs (coverage) or names (history) the file. */
+function hasTest(tests: Scored['climate']['tests']): boolean {
+    return Boolean(tests?.pairedTest || tests?.referencedByTest || (tests?.coverage ?? 0) > 0);
 }
 
 function mainOwner(entries: ReadonlyArray<Scored>, authors: CityClimateInput['authors']): string | null {

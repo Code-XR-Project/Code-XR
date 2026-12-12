@@ -40,6 +40,9 @@
       focusedFolder: 'Folder {path}: showing {file}',
       flyingFolder: 'Folder {path}: flying to {file}',
       focusHidden: 'Found {path}, but it is not drawn in this view',
+      askMode: 'You can talk to the buildings in the classic analysis and in a drilled folder',
+      askUnavailable: 'Talking to the buildings is not available in this scene',
+      askNoData: 'There are no buildings on the table yet',
       resetView: 'View reset',
       legendsHidden: 'Labels hidden',
       legendsHint: 'Point at an element to see its label',
@@ -114,6 +117,9 @@
       focusedFolder: 'Carpeta {path}: se muestra {file}',
       flyingFolder: 'Carpeta {path}: volando a {file}',
       focusHidden: 'Encontrado {path}, pero no se dibuja en esta vista',
+      askMode: 'Puedes hablar con los edificios en el análisis clásico y en una carpeta explorada',
+      askUnavailable: 'Hablar con los edificios no está disponible en esta escena',
+      askNoData: 'Aún no hay edificios en la mesa',
       resetView: 'Vista restablecida',
       legendsHidden: 'Etiquetas ocultas',
       legendsHint: 'Apunta a un elemento para ver su etiqueta',
@@ -166,7 +172,8 @@
     'historical-compare': { en: 'Historical comparison', es: 'la comparación histórica' },
     'project-evolution': { en: 'Project evolution', es: 'la evolución del proyecto' },
     'agent-flow': { en: 'Agent flow', es: 'el flujo de agentes' },
-    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' }
+    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' },
+    'futures': { en: 'Alternative futures', es: 'los futuros alternativos' }
   };
   var OVERLAY_LABELS = {
     trail: { en: 'Trail', es: 'Estela' },
@@ -410,6 +417,30 @@
       return done('focus', true, message, { path: match.path, kind: match.kind, revealed: file, flown: outcome.flown });
     }
 
+    // #1002: a question to a building (drill-down runtime, buildingTalk.js).
+    // A name is matched against the buildings on show like a focus; without
+    // one the building pinned or asked last answers.
+    var ASK_MODES = ['single', 'drill-down'];
+
+    function runAsk(command) {
+      var lang = command.lang;
+      var drill = root.CodeXRDrillDownRuntime;
+      if (typeof drill?.askBuilding !== 'function') { return done('ask', false, say(lang, 'askUnavailable')); }
+      if (ASK_MODES.indexOf(activeMode()) === -1) { return done('ask', false, say(lang, 'askMode')); }
+      var target = null;
+      if (command.query) {
+        var files = drill.talk?.files?.() || [];
+        if (!files.length) { return done('ask', false, say(lang, 'askNoData')); }
+        var match = grammar.matchName(command.query, grammar.buildNameCandidates(files), { kind: 'file' }).best;
+        if (!match || match.kind !== 'file') { return done('ask', false, say(lang, 'focusNotFound', { query: command.query })); }
+        target = match.path;
+      }
+      // Without a name the question is the whole sentence: keep it as said (accents, question marks).
+      var question = command.query ? command.question : (command.heard || command.question);
+      var result = drill.askBuilding({ path: target, question: question, lang: lang, source: 'voice' }) || {};
+      return done('ask', result.ok === true, result.message || '', { path: result.path || target });
+    }
+
     // ---- View ---------------------------------------------------------------
     function resetLook() {
       var look = doc()?.getElementById?.('head')?.components?.['look-controls'];
@@ -589,6 +620,7 @@
       'seek': runPlayback,
       'step': runPlayback,
       'focus': runFocus,
+      'ask': runAsk,
       'reset-view': runResetView,
       'overlay': runOverlay,
       'help': runHelp,

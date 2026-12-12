@@ -16,6 +16,8 @@
 
   var CLIMATE = {
     maxCells: 64,
+    // Characters of a value row of the hover card that still fit its width (proportional font).
+    cardChars: 44,
     cellShare: 0.03,
     threshold: 0.45,
     maxBolts: 4,
@@ -183,7 +185,7 @@
     if (tests.source === 'coverage') { return percent(tests.coverage ?? tests.score) + ' line coverage'; }
     var parts = [];
     if (tests.pairedTest) { parts.push('has a test file'); } else if (tests.referencedByTest) { parts.push('a test names it'); } else { parts.push('no test names it'); }
-    if (tests.testCoChange !== null && tests.testCoChange !== undefined) { parts.push(percent(tests.testCoChange) + ' of its commits changed tests'); }
+    if (tests.testCoChange !== null && tests.testCoChange !== undefined) { parts.push(percent(tests.testCoChange) + ' co-changed with tests'); }
     return parts.join(', ');
   }
 
@@ -194,6 +196,15 @@
   }
 
   /** The hover card of a file in the Climate layer: its district's sky and why, then the file's own signals (pure). */
+  /** A reason as card lines: whole when it fits, else broken after its last comma that fits. */
+  function cardLines(reason) {
+    var text = String(reason || '');
+    if (text.length <= CLIMATE.cardChars) { return [text]; }
+    var cut = text.lastIndexOf(', ', CLIMATE.cardChars - 1);
+    if (cut < 12) { return [compact(text, CLIMATE.cardChars)]; }
+    return [text.slice(0, cut + 1), '   ' + compact(text.slice(cut + 2), CLIMATE.cardChars - 3)];
+  }
+
   function climateTooltipModel(file, cell, climate) {
     if (!file) { return null; }
     var c = file.climate;
@@ -203,10 +214,14 @@
     var rows = [];
     if (cell?.climate) {
       rows.push({ label: 'District', value: compact(cell.district.path.split('/').slice(-3).join('/'), 34) + '   ' + climateName(cell.climate.condition) });
-      cell.climate.reasons.slice(0, 3).forEach(function (reason, i) { rows.push({ label: i === 0 ? 'Why' : '', value: reason }); });
+      // A long reason breaks at its comma rather than running off the card; the
+      // file's four rows always fit under the reasons (CARD.maxRows is 10).
+      var lines = [];
+      cell.climate.reasons.slice(0, 3).forEach(function (reason) { lines = lines.concat(cardLines(reason)); });
+      lines.slice(0, 5).forEach(function (line, i) { rows.push({ label: i === 0 ? 'Why' : '', value: line }); });
     }
     rows.push({ label: 'This file', value: climateName(c.condition) + (c.isTest ? '  (a test file)' : '') });
-    rows.push({ label: 'Failure risk', value: percent(c.risk) + '   #' + c.riskRank + ', ' + climate.risk.label });
+    rows.push({ label: 'Failure risk', value: compact(percent(c.risk) + '   #' + c.riskRank + ', ' + climate.risk.label, CLIMATE.cardChars) });
     rows.push({ label: 'Knowledge', value: ownersPhrase(c) });
     rows.push({ label: 'Tests', value: c.isTest ? '-' : testsPhrase(c.tests) });
     return {
@@ -383,6 +398,9 @@
       cell.bolt = mesh;
       v.group.add(mesh);
     });
+    // Built once: the lightning tick allocates nothing per frame.
+    v.climate.boltCells = storms.filter(function (cell) { return cell.bolt; });
+    v.climate.boltWeight = v.climate.boltCells.reduce(function (sum, cell) { return sum + cell.climate.storm; }, 0);
     v.climateLight = new T.PointLight('#c7d2fe', 0, 2.4, 2);
     v.group.add(v.climateLight);
 
@@ -487,19 +505,23 @@
    */
   function tickClimateLightning(v, timeMs) {
     var c = v.climate;
-    var withBolts = c.storms.filter(function (cell) { return cell.bolt; });
+    var withBolts = c.boltCells;
     if (!withBolts.length) { return; }
+    var b;
     if (!state.motion) {
-      withBolts.forEach(function (cell) { cell.bolt.visible = true; cell.bolt.material.opacity = 0.5; });
+      for (b = 0; b < withBolts.length; b += 1) { withBolts[b].bolt.visible = true; withBolts[b].bolt.material.opacity = 0.5; }
       if (c.flashCell) { c.flashCell = null; paintDecks(v, 0); }
       v.climateLight.intensity = 0;
       return;
     }
     if (!c.flashCell && timeMs >= c.nextFlash) {
       // Stormier districts flash more often: pick by weight, deterministically from the time.
-      var total = withBolts.reduce(function (sum, cell) { return sum + cell.climate.storm; }, 0);
-      var pick = ((Math.sin(timeMs * 12.9898) + 1) / 2) * total;
-      c.flashCell = withBolts.find(function (cell) { pick -= cell.climate.storm; return pick <= 0; }) || withBolts[0];
+      var pick = ((Math.sin(timeMs * 12.9898) + 1) / 2) * c.boltWeight;
+      c.flashCell = withBolts[0];
+      for (b = 0; b < withBolts.length; b += 1) {
+        pick -= withBolts[b].climate.storm;
+        if (pick <= 0) { c.flashCell = withBolts[b]; break; }
+      }
       c.flashStart = timeMs;
       c.flashes += 1;
       c.nextFlash = timeMs + climateFlashGap(c.flashes, withBolts.length);
@@ -540,6 +562,22 @@
       placeFog(v, timeMs);
     }
     tickClimateLightning(v, timeMs);
+  }
+
+  /** The script cost of the layer per frame, measured over `frames` frames 16 ms apart; the layer's state is restored after. */
+  function profileClimate(v, frames) {
+    if (!v?.climate) { return null; }
+    var n = Math.max(1, Number(frames) || 600);
+    var saved = { flashes: v.climate.flashes, nextFlash: v.climate.nextFlash, flashCell: v.climate.flashCell, flashStart: v.climate.flashStart };
+    var start = performance.now();
+    for (var i = 0; i < n; i += 1) { tickClimate(v, 100000 + i * 16); }
+    var perFrame = (performance.now() - start) / n;
+    var flashes = v.climate.flashes - saved.flashes;
+    if (v.climate.flashCell) { v.climate.flashCell.bolt.visible = false; }
+    Object.assign(v.climate, saved, { flashFrames: 0 });
+    paintDecks(v, 0);
+    settleClimate(v);
+    return { frames: n, msPerFrame: perFrame, flashes: flashes };
   }
 
   function settleClimate(v) {
@@ -610,7 +648,8 @@
     var placed = [];
     v.labels.forEach(function (label, i) {
       var cell = notable[i];
-      setNodeVisible(label.el, !!cell);
+      label.climateShown = !!cell;
+      setNodeVisible(label.el, !!cell && !(v.cardIndex >= 0));
       if (!cell) { return; }
       var value = sceneText(compact(cell.district.path.split('/').slice(-2).join('/'), 30) + '  -  ' + climateName(cell.condition));
       var width = Math.max(0.3, value.length * 0.0335 + 0.07);
@@ -623,6 +662,16 @@
     setText(v.captionSub, climate
       ? 'Storms: ' + climate.risk.label + '. Fog: code only one active person (or nobody) knows. Sun: ' + climate.tests.label + '.'
       : 'This forecast predates the city climate: recompute it to see storms, fog and sunshine per district.');
+  }
+
+  /**
+   * The district plates step back while a file card is up: the card names the
+   * district itself, and close up a plate in front of it hid its rows.
+   */
+  function yieldClimateLabels(v) {
+    if (!v?.labels || state.layer !== 'climate') { return; }
+    var carded = v.cardIndex >= 0;
+    v.labels.forEach(function (label) { setNodeVisible(label.el, !!label.climateShown && !carded); });
   }
 
   function climateSnapshot(v) {
@@ -642,7 +691,8 @@
       visible: !!v.climateDeck?.visible,
       risk: v.dataset.climate?.risk?.label || '',
       tests: v.dataset.climate?.tests?.source || 'none',
-      focusDistrict: state.focusDistrict
+      focusDistrict: state.focusDistrict,
+      labelsShown: (v.labels || []).filter(function (label) { return label.el?.object3D?.visible; }).length
     };
   }
 

@@ -638,6 +638,8 @@
       climateFlashGap: climateFlashGap,
       notableCells: notableCells,
       CLIMATE: CLIMATE,
+      /** Milliseconds of script per climate frame, over `frames` simulated frames of 16 ms (flashes included). */
+      profileClimate: function (frames) { return profileClimate(view, frames); },
       truckFactorText: truckFactorText,
       ownerColor: ownerColor,
       OWNER_PALETTE: OWNER_PALETTE,
