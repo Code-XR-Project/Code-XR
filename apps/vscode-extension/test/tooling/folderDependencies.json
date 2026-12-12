@@ -157,6 +157,7 @@
       "core/briefing",
       "core/claude-sessions",
       "core/metrics",
+      "core/server",
       "platform"
     ],
     "features/analysis": [
