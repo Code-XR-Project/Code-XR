@@ -158,7 +158,8 @@
 /* #953: a chat synced with its agent's own tool, and one the tool changed since. */
 .af-sync-mark { display: inline-flex; flex: none; align-self: center; color: var(--muted); }
 .af-sync-mark svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.af-badge.af-sync-updated { border-color: transparent; background: var(--accent-soft); color: var(--accent); max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+.af-session-sync-line { display: flex; min-width: 0; margin-top: 2px; }
+.af-badge.af-sync-updated { border-color: transparent; background: var(--accent-soft); color: var(--accent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-confirm.has-sync { flex-wrap: wrap; }
 .af-confirm .af-confirm-note { flex-basis: 100%; font-size: var(--fs-xs); color: var(--muted); white-space: normal; }
 /* #719: one row per agent; what it is and its other actions fold under it. */

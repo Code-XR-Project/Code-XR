@@ -910,7 +910,8 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return touch({ agentSessionId: event.agentSessionId });
         case 'history': {
             const { historyPending: _dropped, ...rest } = state;
-            return event.pending ? { ...state, historyPending: true } : rest;
+            // #298, #953: the replayed messages are history, not a turn: the chat is idle once they are read.
+            return event.pending ? { ...state, historyPending: true } : { ...rest, status: rest.status === 'running' ? 'idle' : rest.status };
         }
         case 'sync': {
             const { sync: _previous, ...rest } = state;

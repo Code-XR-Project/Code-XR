@@ -601,6 +601,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                     ...(when ? [el('span', { className: 'af-session-time', text: when })] : []),
                 ]),
                 el('span', { className: 'af-session-sub muted', text: sub.filter(Boolean).join(' · ') }),
+                ...syncUpdatedLine(session),
                 // #538: where the transcript matched, as one line.
                 ...(match?.snippet ? [highlighted('af-session-snippet', match.snippet.text, [match.snippet.match])] : []),
             ]),
@@ -642,14 +643,22 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         return row;
     }
 
-    /** #953: the tool a synced chat lives in (its mark), and "Updated in <tool>" when the tool changed it since. */
+    /** #953: "Updated in <tool>", on a line of its own under the row's subtitle, when the tool changed the chat since. */
+    function syncUpdatedLine(session: SessionSummary): HTMLElement[] {
+        const sync = session.sync;
+        if (!sync?.updatedElsewhere) {
+            return [];
+        }
+        return [el('span', { className: 'af-session-sync-line' }, [
+            el('span', { className: 'af-badge af-sync-updated', text: t('chats.sync.updated', { tool: sync.tool }), attrs: { title: t(sync.conflict ? 'chats.sync.conflictTitle' : 'chats.sync.updatedTitle', { tool: sync.tool }), 'data-testid': 'af-session-sync-updated' } }),
+        ])];
+    }
+
+    /** #953: the mark of the tool a synced chat lives in. */
     function syncBadges(session: SessionSummary): HTMLElement[] {
         const sync = session.sync;
         if (!sync) {
             return [];
-        }
-        if (sync.updatedElsewhere) {
-            return [el('span', { className: 'af-badge af-sync-updated', text: t('chats.sync.updated', { tool: sync.tool }), attrs: { title: t(sync.conflict ? 'chats.sync.conflictTitle' : 'chats.sync.updatedTitle', { tool: sync.tool }), 'data-testid': 'af-session-sync-updated' } })];
         }
         const title = t(sync.fromTool ? 'chats.sync.fromToolTitle' : 'chats.sync.badgeTitle', { tool: sync.tool });
         return [el('span', { className: 'af-sync-mark', attrs: { title, role: 'img', 'aria-label': title, 'data-testid': 'af-session-sync', 'data-tool': sync.tool } }, [icon(ICONS.sync)])];

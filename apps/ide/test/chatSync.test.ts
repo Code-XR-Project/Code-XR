@@ -154,6 +154,8 @@ describe('chat sync with the agent\'s own tool (#953)', () => {
         await service.get(window, summary?.id);
         await waitFor(async () => (await service.get(window, summary?.id)).historyPending !== true, 'the replay');
         assert.deepEqual(log.loads, ['term-1']);
+        // The replayed messages are history, not a turn: the chat is ready for the next message.
+        assert.equal((await service.get(window, summary?.id)).status, 'idle');
         // A second pass adds nothing.
         assert.deepEqual(await service.syncChats(window, REF), { added: 0, updated: 0 });
     });
