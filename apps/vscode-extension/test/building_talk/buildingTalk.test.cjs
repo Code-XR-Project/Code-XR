@@ -337,3 +337,116 @@ test('#1000 building-ask: local peers only, answers that peer, local stage befor
     await first;
     assert.ok(busy.sent.some((m) => m.payload.requestId === 'b' && m.payload.reason === 'busy'));
 });
+
+// ------------------------------------------------------------------ performance and edge cases
+
+const inputs = out('agent-context', 'building-talk', 'analysisInputs.js');
+
+test('analysis inputs: parsed once per version of the artefacts, re-read when one changes', async () => {
+    inputs.clearAnalysisInputsCache();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-talk-inputs-'));
+    const write = (records) => fs.writeFileSync(path.join(root, 'data.json'), JSON.stringify(records));
+    write([{ relativePath: 'a.ts', filePath: '/p/a.ts', codeLines: 10 }]);
+    const first = await inputs.readAnalysisInputs(root);
+    assert.equal(first.records.length, 1);
+    assert.equal(await inputs.readAnalysisInputs(root), first, 'unchanged artefacts are not parsed again');
+    // A re-analysis (another size) is read again.
+    write([{ relativePath: 'a.ts', filePath: '/p/a.ts', codeLines: 10 }, { relativePath: 'b.ts', filePath: '/p/b.ts', codeLines: 5 }]);
+    const second = await inputs.readAnalysisInputs(root);
+    assert.notEqual(second, first);
+    assert.equal(second.records.length, 2);
+    // So is a forecast written later, and a new evolution movie.
+    fs.mkdirSync(path.join(root, 'forecast'));
+    fs.writeFileSync(path.join(root, 'forecast', 'forecast.json'), JSON.stringify({ schemaVersion: 1, files: [] }));
+    const third = await inputs.readAnalysisInputs(root);
+    assert.notEqual(third, second);
+    assert.ok(third.forecast);
+    fs.mkdirSync(path.join(root, 'evolution', 'revision-2'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'evolution', 'revision-2', 'manifest.json'), JSON.stringify({ frames: [{ label: 'x' }], anomalies: [] }));
+    const fourth = await inputs.readAnalysisInputs(root);
+    assert.equal(fourth.movie.revision, 2);
+    assert.equal(await inputs.readAnalysisInputs(root), fourth);
+});
+
+test('analysis inputs: a folder without an analysis is refused and not remembered', async () => {
+    inputs.clearAnalysisInputsCache();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-talk-noanalysis-'));
+    await assert.rejects(inputs.readAnalysisInputs(root), /No Code-XR analysis/);
+    fs.writeFileSync(path.join(root, 'data.json'), JSON.stringify([{ relativePath: 'a.ts' }]));
+    assert.equal((await inputs.readAnalysisInputs(root)).records.length, 1);
+});
+
+test('analysis inputs: only the last few analysis folders stay parsed', async () => {
+    inputs.clearAnalysisInputsCache();
+    const roots = Array.from({ length: inputs.ANALYSIS_INPUTS_KEPT + 1 }, () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-talk-many-'));
+        fs.writeFileSync(path.join(root, 'data.json'), JSON.stringify([{ relativePath: 'a.ts' }]));
+        return root;
+    });
+    const firstRead = await inputs.readAnalysisInputs(roots[0]);
+    for (const root of roots.slice(1)) {
+        await inputs.readAnalysisInputs(root);
+    }
+    assert.notEqual(await inputs.readAnalysisInputs(roots[0]), firstRead, 'the oldest folder was dropped and read again');
+});
+
+test('file history: paths with spaces and accents, binary files and an analysed sub-folder of the repository', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-talk-edge-'));
+    const folder = path.join(dir, 'sub dir', 'ñandú');
+    fs.mkdirSync(folder, { recursive: true });
+    git(dir, ['init', '-q', '-b', 'main']);
+    fs.writeFileSync(path.join(folder, 'café módulo.ts'), 'a\n');
+    fs.writeFileSync(path.join(folder, 'logo.bin'), Buffer.from([0, 1, 2, 3, 0, 255]));
+    git(dir, ['add', '-A'], ANA, NOW - 20 * DAY);
+    git(dir, ['commit', '-q', '-m', 'Add the module'], ANA, NOW - 20 * DAY);
+    fs.appendFileSync(path.join(folder, 'café módulo.ts'), 'b\nc\n');
+    fs.writeFileSync(path.join(folder, 'logo.bin'), Buffer.from([0, 9, 9, 9, 0, 255, 7]));
+    git(dir, ['commit', '-q', '-am', 'fix: the module'], BEN, NOW - 2 * DAY);
+
+    const accented = await history.readFileHistory(dir, 'sub dir/ñandú/café módulo.ts', { now: NOW });
+    assert.equal(accented.status, 'ok');
+    assert.deepEqual(accented.commits.map((commit) => [commit.subject, commit.added, commit.fix]), [['fix: the module', 2, true], ['Add the module', 1, false]]);
+    assert.equal(accented.recent.fixes, 1);
+    // The analysed folder is a sub-folder of the repository: Git runs there with a path relative to it.
+    const nested = await history.readFileHistory(folder, 'café módulo.ts', { now: NOW });
+    assert.equal(nested.commits.length, 2);
+    // Git reports no line counts for a binary file: zero lines, never NaN.
+    const binary = await history.readFileHistory(dir, 'sub dir/ñandú/logo.bin', { now: NOW });
+    assert.equal(binary.commits.length, 2);
+    for (const commit of binary.commits) {
+        assert.ok(Number.isFinite(commit.added) && Number.isFinite(commit.deleted));
+    }
+});
+
+test('function names: measured on demand beside Git when the host has no snapshot of the file', async () => {
+    const calls = [];
+    const measure = async (absolutePath, folder) => {
+        calls.push([absolutePath, folder]);
+        return [{ relativePath: 'core/parser.ts', functions: [
+            { functionName: 'parseExpression', lineStart: 10, lineEnd: 80, lineCount: 70, complexity: 21, parameters: 2 },
+            { functionName: 'peek', lineStart: 2, lineEnd: 4, lineCount: 3, complexity: 1, parameters: 0 },
+        ] }];
+    };
+    const dossier = await dossiers.readFileDossier(analysis, 'core/parser.ts', { now: NOW, measureFunctions: measure });
+    assert.deepEqual(calls, [[path.join(repo, 'core', 'parser.ts'), repo]]);
+    assert.match(dossiers.dossierText(dossier), /\[functions\] Most complex functions: parseExpression \(CCN 21, 70 lines, lines 10-80\); peek/);
+    const answer = local.answerLocally(dossier, 'why are you so complex?', 'en');
+    assert.match(answer.text, /parseExpression/);
+
+    // A snapshot that already covers the file is used as is: nothing is measured.
+    calls.length = 0;
+    const snapshot = { files: [{ path: 'core/parser.ts', functions: [{ name: 'fromSnapshot', lineStart: 1, lineEnd: 9, lineCount: 9, complexity: 5, parameters: 1 }] }] };
+    const covered = await dossiers.readFileDossier(analysis, 'core/parser.ts', { now: NOW, functions: async () => snapshot, measureFunctions: measure });
+    assert.equal(calls.length, 0);
+    assert.match(dossiers.dossierText(covered), /fromSnapshot/);
+});
+
+test('function names: a failing or slow measurement only leaves the names out', async () => {
+    const failing = await dossiers.readFileDossier(analysis, 'core/parser.ts', { now: NOW, measureFunctions: async () => { throw new Error('no python'); } });
+    assert.ok(!failing.facts.some((fact) => fact.topic === 'functions'));
+    assert.ok(failing.facts.some((fact) => fact.topic === 'history'), 'the rest of the dossier is still there');
+    const slow = await dossiers.measureFileFunctions(() => new Promise(() => {}), repo, 'core/parser.ts', 30);
+    assert.equal(slow, null);
+    const garbage = await dossiers.measureFileFunctions(async () => ({ success: false }), repo, 'core/parser.ts');
+    assert.equal(garbage, null);
+});

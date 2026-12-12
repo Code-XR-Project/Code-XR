@@ -14,12 +14,14 @@
  * Pure apart from `readFileDossier`. Shared by both hosts.
  */
 import * as path from 'path';
-import { analysedFolderOf, normalize, readDependencyGraph, readEvolutionManifest, readForecast, readMetrics, type FileMetrics } from '../analysisFiles';
+import { analysedFolderOf, normalize, type FileMetrics } from '../analysisFiles';
+import { readAnalysisInputs } from './analysisInputs';
 import type { FunctionRecord, FunctionsSnapshot } from '../analysisState';
 import { numeric } from '../metricReports';
 import { assessFileRisk, type FileRiskAssessment, type FileRiskInputs } from '../riskReports';
 import { percent } from '../queryArgs';
 import type { ForecastDataset, ForecastFile } from '../../forecast/forecastModels';
+import { parseFunctionMetrics } from '../../metrics/functionMetrics';
 import { emptyFileHistory, readFileHistory, type FileHistory, type FileHistoryGit } from './fileHistory';
 
 export type DossierTopic =
@@ -306,6 +308,36 @@ export interface ReadDossierOptions {
     readonly withHistory?: boolean;
     /** The analysed folder, when the caller knows it; data.json's records are used otherwise. */
     readonly folder?: string | null;
+    /**
+     * Measures one file's functions (the backend's functions mode on that file,
+     * reported relative to `folder`), for a host whose snapshot does not cover
+     * it. Runs beside Git; a failure or a slow run only leaves the names out.
+     */
+    readonly measureFunctions?: (absolutePath: string, folder: string) => Promise<unknown>;
+}
+
+/** How long a building waits for its functions to be measured before answering without their names. */
+export const MEASURE_FUNCTIONS_TIMEOUT_MS = 8_000;
+
+function covers(snapshot: FunctionsSnapshot | null, relative: string): boolean {
+    return !!snapshot?.files.some((file) => normalize(file.path) === relative);
+}
+
+/** The functions of `relative` measured on demand, as a one-file snapshot; null on failure or timeout. */
+export async function measureFileFunctions(measure: (absolutePath: string, folder: string) => Promise<unknown>, folder: string, relative: string, timeoutMs = MEASURE_FUNCTIONS_TIMEOUT_MS): Promise<FunctionsSnapshot | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    try {
+        const payload = await Promise.race([measure(path.join(folder, relative), folder).catch(() => null), late]);
+        const files = parseFunctionMetrics(payload);
+        // A run on one file reports that file alone, whatever root it was measured against.
+        const file = files.find((entry) => normalize(entry.path) === relative) ?? (files.length === 1 ? files[0] : undefined);
+        return file ? { files: [{ path: relative, functions: file.functions }] } : null;
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /**
@@ -314,8 +346,9 @@ export interface ReadDossierOptions {
  * readable Error when there is no analysis or the file is not in it.
  */
 export async function readFileDossier(analysisRoot: string, file: string, options: ReadDossierOptions = {}): Promise<FileDossier> {
-    const [records, forecast, graph, movie, functions] = await Promise.all([
-        readMetrics(analysisRoot), readForecast(analysisRoot), readDependencyGraph(analysisRoot), readEvolutionManifest(analysisRoot),
+    // Parsed once per version of the artefacts, not once per question (analysisInputs.ts).
+    const [{ records, forecast, graph, movie }, functions] = await Promise.all([
+        readAnalysisInputs(analysisRoot),
         options.functions ? options.functions().catch(() => null) : Promise.resolve(null),
     ]);
     const folder = analysedFolderOf(records) ?? options.folder ?? null;
@@ -324,13 +357,20 @@ export async function readFileDossier(analysisRoot: string, file: string, option
         throw new Error(`"${relative}" is not in this analysis. Ask about a file of the analysed folder.`);
     }
     const now = options.now ?? Date.now();
-    let history: FileHistory | null = null;
-    if (options.withHistory !== false) {
-        history = folder
-            ? await readFileHistory(folder, relative, { git: options.git, now })
+    const readHistory = async (): Promise<FileHistory | null> => {
+        if (options.withHistory === false) {
+            return null;
+        }
+        return folder
+            ? readFileHistory(folder, relative, { git: options.git, now })
             : emptyFileHistory('no-git', 'The analysed folder is not recorded in this analysis.');
-    }
-    return buildFileDossier({ path: relative, records, forecast, graph, movie, functions, history }, now);
+    };
+    // Function names: the host's snapshot when it covers the file, else one measuring run beside Git.
+    const measured = !covers(functions, relative) && options.measureFunctions && folder
+        ? measureFileFunctions(options.measureFunctions, folder, relative)
+        : Promise.resolve(null);
+    const [history, oneFile] = await Promise.all([readHistory(), measured]);
+    return buildFileDossier({ path: relative, records, forecast, graph, movie, functions: oneFile ?? functions, history }, now);
 }
 
 /** A path as a person or a scene spells it (relative, anchored, absolute) made relative to the analysed folder. */
