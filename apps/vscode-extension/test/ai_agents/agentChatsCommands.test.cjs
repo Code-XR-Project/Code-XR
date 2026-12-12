@@ -86,3 +86,89 @@ test('#984: without the Claude Code CLI, Open in says what to install instead of
     assert.equal(fake.messages.length, 1);
     assert.match(fake.messages[0].message, /install Claude Code's command line/);
 });
+
+test('#986: Open in > claude.ai asks once; Every chat turns on Claude Code\'s own setting, and the next chat goes without a question', async () => {
+    const config = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-chats-claude-'));
+    fs.writeFileSync(path.join(config, 'settings.json'), '{\n  "theme": "dark"\n}\n');
+    const sent = [];
+    const fake = createFakeVscode({
+        overrides: {
+            workspace: workspace(),
+            window: { createTerminal: (options) => ({ show() {}, sendText: (text) => sent.push({ name: options.name, text }), dispose() {} }) },
+        },
+    });
+    const saved = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = config;
+    try {
+        await withFakeVscode(fake, async ({ requireOut }) => {
+            const share = requireOut('features/ai-agents/commands/claudeSessionCommands.js');
+            fake.queueAnswer('Every chat');
+            await share.continueOnClaudeAi(SESSION);
+            await share.continueOnClaudeAi(SESSION);
+        });
+    } finally {
+        if (saved === undefined) {
+            delete process.env.CLAUDE_CONFIG_DIR;
+        } else {
+            process.env.CLAUDE_CONFIG_DIR = saved;
+        }
+    }
+    const questions = fake.messages.filter((message) => message.message === 'Continue this chat on claude.ai?');
+    assert.equal(questions.length, 1, 'asked the first time only');
+    assert.deepEqual(questions[0].items, ['This chat', 'Every chat']);
+    const settings = JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8'));
+    assert.equal(settings.theme, 'dark', 'other settings kept');
+    assert.equal(settings.remoteControlAtStartup, true);
+    assert.equal(sent.length, 2);
+    for (const entry of sent) {
+        assert.match(entry.text, new RegExp(`--resume ${SESSION}`));
+        assert.match(entry.text, /--remote-control/);
+    }
+});
+
+test('#986: Cancel on the claude.ai question runs nothing and changes nothing', async () => {
+    const config = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-chats-claude-'));
+    const sent = [];
+    const fake = createFakeVscode({
+        overrides: {
+            workspace: workspace(),
+            window: { createTerminal: () => ({ show() {}, sendText: (text) => sent.push(text), dispose() {} }) },
+        },
+    });
+    const saved = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = config;
+    try {
+        await withFakeVscode(fake, async ({ requireOut }) => {
+            const share = requireOut('features/ai-agents/commands/claudeSessionCommands.js');
+            await share.continueOnClaudeAi(SESSION); // no answer queued: the dialog was dismissed
+        });
+    } finally {
+        if (saved === undefined) {
+            delete process.env.CLAUDE_CONFIG_DIR;
+        } else {
+            process.env.CLAUDE_CONFIG_DIR = saved;
+        }
+    }
+    assert.deepEqual(sent, []);
+    assert.equal(fs.existsSync(path.join(config, 'settings.json')), false);
+});
+
+test('#1053: an app link nobody opens is said in words, not dropped silently', async () => {
+    const fake = createFakeVscode({
+        overrides: {
+            workspace: workspace(),
+            extensions: { getExtension: (id) => (id === 'anthropic.claude-code' ? { id } : undefined) },
+            env: { openExternal: () => Promise.resolve(false) },
+        },
+    });
+    await withPath(true, () => withFakeVscode(fake, async ({ requireOut }) => {
+        const { openTargets } = requireOut('core/chat-sync/openTargets.js');
+        const target = openTargets('claude', SESSION, { uriScheme: 'vscode' }).find((entry) => entry.id === 'claude-vscode');
+        fake.queueAnswer({ label: target.label, target }); // the quick pick answers with that entry
+        const commands = requireOut('features/ai-agents/commands/agentChatsCommands.js');
+        await commands.openIn(chat());
+    }));
+    assert.equal(fake.messages.length, 1, JSON.stringify(fake.messages));
+    assert.equal(fake.messages[0].kind, 'warning');
+    assert.match(fake.messages[0].message, /^Claude Code for VS Code did not open the chat/);
+});
