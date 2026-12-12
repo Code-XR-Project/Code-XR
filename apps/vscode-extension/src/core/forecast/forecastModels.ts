@@ -321,6 +321,12 @@ export interface ForecastEntity {
      * Briefing tour; absent until the host attached one (forecastBriefing.ts).
      */
     briefingUrl?: string | null;
+    /**
+     * Team ghosts (#1009): the team history of this revision
+     * (`team-<rev>.json`, Spanish twin `team-<rev>.es.json`), for the Team
+     * layer and the newcomer tour; null when the forecast has no city.
+     */
+    teamUrl?: string | null;
     message?: string;
 }
 

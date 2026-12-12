@@ -30,7 +30,7 @@ test('the payload is read from codeXR.* on activation and follows a configuratio
         const { registerScenePreferences } = requireOut('features/visualization-settings/scenePreferencesSync.js');
         const context = fakeExtensionContext();
         registerScenePreferences(context);
-        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', engine: 'auto', aiInterpretation: 'ask' } });
+        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', engine: 'auto', aiInterpretation: 'ask' }, team: { authorNames: 'initials' } });
         fake.setConfig('codeXR.voice.enabled', false);
         fake.setConfig('codeXR.voice.aiInterpretation', 'off');
         fake.fireConfigChange('codeXR.voice.enabled');
