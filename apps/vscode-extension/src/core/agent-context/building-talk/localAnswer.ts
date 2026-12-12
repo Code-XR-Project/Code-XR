@@ -168,7 +168,7 @@ function sayComplexity(c: Composer): void {
     }
     const fixes = c.fact('fixes');
     if (fixes && num(fixes.data, 'count') >= 2 && num(fixes.data, 'share') >= 0.2) {
-        c.say(c.t(`It shows: ${pct(num(fixes.data, 'share'))} of my commits were bug fixes.`, `Se nota: el ${pct(num(fixes.data, 'share'))} de mis commits fueron arreglos de fallos.`), fixes);
+        c.say(c.t(`That has a cost: ${pct(num(fixes.data, 'share'))} of my commits were bug fixes.`, `Y eso tiene un precio: el ${pct(num(fixes.data, 'share'))} de mis commits fueron arreglos de fallos.`), fixes);
     }
 }
 
