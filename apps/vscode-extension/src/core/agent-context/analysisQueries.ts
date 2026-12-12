@@ -10,6 +10,7 @@ import { clip, limitArg, stringArg } from './queryArgs';
 import { buildProjectBriefing } from '../briefing/projectBriefing';
 import { briefingText } from '../briefing/briefingText';
 import { briefingLocaleOf } from '../briefing/briefingLocale';
+import { dossierText, readFileDossier } from './building-talk/fileDossier';
 
 /**
  * Code-XR's analysis queries for AI agents (#632): one definition per query
@@ -18,8 +19,9 @@ import { briefingLocaleOf } from '../briefing/briefingLocale';
  * (core/agent-context/mcpServer.ts), and the IDE's built-in agent and MCP
  * server (apps/ide, branch `ide`), which import this module as
  * `@codexr/core/agent-context/analysisQueries`. Each query only reads what an
- * analysis already wrote into its static folder; none starts an analysis,
- * runs Git or opens a socket.
+ * analysis already wrote into its static folder; none starts an analysis or
+ * opens a socket. One, get_file_story (#995), also reads one file's Git log
+ * (read-only, bounded, offline).
  *
  * Paths in arguments are relative to the analysed folder; the MCP server
  * maps project-relative and absolute paths onto it before `run`.
@@ -104,6 +106,17 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root), functionsOf(sources),
             ]);
             return clip(fileRiskReport({ path: file, records, forecast, graph, movie, functions }));
+        },
+    },
+    {
+        name: 'get_file_story',
+        title: 'Tell me the story of one file',
+        description: 'The story of one file as numbered facts (F1, F2...): its size and complexity, its Git history (created when and by whom, commits, last change, renames), its authors and their share, its bug-fix commits with subjects, its activity in the last 90 days, who knows it, its Code Forecast and dependencies, and its overall risk. The same evidence the XR scene uses when a person asks a building a question ("Talk to the buildings"). Use it to explain WHY a file is the way it is; cite the fact ids.',
+        parameters: { type: 'object', properties: { path: pathProperty('The file, relative to the project root (or absolute).') }, required: ['path'] },
+        summary: (args) => `story of ${pathOf(args)}`,
+        async run(args, root, sources) {
+            const file = stringArg(args, 'path', true) ?? '';
+            return clip(dossierText(await readFileDossier(root, file, { functions: sources?.functions })));
         },
     },
     {

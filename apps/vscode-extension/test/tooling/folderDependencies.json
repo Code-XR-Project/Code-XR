@@ -55,7 +55,8 @@
       "core/briefing",
       "core/dependencies",
       "core/forecast",
-      "core/history"
+      "core/history",
+      "core/host"
     ],
     "core/agent-flow": [],
     "core/agent-prompts": [
@@ -167,6 +168,7 @@
       "core/agent-review",
       "core/analysis",
       "core/briefing",
+      "core/host",
       "core/metrics",
       "core/server",
       "platform"
