@@ -35,6 +35,13 @@ test('the next chat needing input: approvals, then failures, then unread, newest
     assert.equal(nextNeedingInput(sessions, 'done-old').id, 'approval');
     assert.equal(nextNeedingInput([chat('only', 'awaiting', false, 1)], 'only'), null);
     assert.equal(nextNeedingInput([chat('x', 'idle', false, 1)], null), null);
+    // Opening a failed chat reads it: the walk goes on after it, not from the top.
+    const read = sessions.map((session) => (session.id === 'failed' ? { ...session, unread: false } : session));
+    const before = needingInput(sessions).map((session) => session.id);
+    assert.equal(nextNeedingInput(read, 'failed').id, 'approval', 'without the previous order it starts over');
+    assert.equal(nextNeedingInput(read, 'failed', before).id, 'done-new');
+    const allRead = sessions.map((session) => (session.id === 'done-old' ? { ...session, unread: false } : session));
+    assert.equal(nextNeedingInput(allRead, 'done-old', before).id, 'approval', 'it wraps round');
 });
 
 test('the filter and sort of a chats list, stored per user (#942)', () => {
