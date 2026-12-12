@@ -1,0 +1,226 @@
+{
+  "scenario": {
+    "id": "ide-city-climate",
+    "title": "IDE: the Code Forecast's Climate layer, storms from an external predictor, sun from a coverage report, fog from single owners, with the hover card, panel, focus and reduced motion",
+    "issues": [
+      988,
+      989,
+      990,
+      991,
+      992,
+      1051,
+      1060
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/ideCityClimate.scenario.mjs"
+  },
+  "startedAt": "2026-12-12T22:27:36.418Z",
+  "durationMs": 71362,
+  "error": null,
+  "verdicts": {
+    "988": "needs-human",
+    "989": "needs-human",
+    "990": "needs-human",
+    "991": "needs-human",
+    "992": "needs-human",
+    "1051": "needs-human",
+    "1060": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "The IDE analyses the folder and serves its scene on a local address",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "status": "pass",
+      "data": "http://localhost:3000"
+    },
+    {
+      "name": "The IDE's server computes the forecast with its climate: storms from the predictions file, sun from coverage.xml, fog from the Knowledge layer",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "status": "pass",
+      "data": {
+        "risk": "demo predictor",
+        "tests": "cobertura coverage.xml",
+        "folders": {
+          "storm": 5,
+          "fair": 1,
+          "fog": 4,
+          "sun": 1
+        },
+        "project": "storm"
+      }
+    },
+    {
+      "name": "The Climate layer draws the city's sky: districts, storm decks with at most four bolts, fog under the skylines, sun shafts and the district plates",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "status": "pass",
+      "data": {
+        "available": true,
+        "cells": 9,
+        "conditions": {
+          "storm-fog": 0,
+          "storm": 3,
+          "fog": 4,
+          "sun": 1,
+          "fair": 1
+        },
+        "deckPuffs": 42,
+        "fogPuffs": 91,
+        "shafts": 1,
+        "drops": 192,
+        "bolts": 3,
+        "flashes": 1,
+        "visible": true,
+        "risk": "demo predictor",
+        "tests": "coverage",
+        "focusDistrict": null,
+        "labelsShown": 6
+      }
+    },
+    {
+      "name": "Hovering the predictor's file shows its district's sky and why, its failure risk from the predictor, its owners and its tests; the district plates step back",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "status": "pass",
+      "data": {
+        "card": [],
+        "labelsShown": 0
+      }
+    },
+    {
+      "name": "Focusing a stormy district dims the rest of the city",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "status": "pass",
+      "data": {
+        "focusDistrict": "web/src"
+      }
+    },
+    {
+      "name": "With reduced motion the sky freezes: no flash is drawn, the bolts stay steady and dim",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "status": "pass",
+      "data": {
+        "flashes": 0
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The storm (rain, one lightning stroke at a time) and the fog are comfortable on a headset and the plates readable at arm's length",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "why": "comfort and legibility in VR are judged by a person; the run checks the flash rate, the fog height and the card rows through the runtime"
+    },
+    {
+      "name": "The layer in the VS Code extension's scene",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ],
+      "why": "the same runtime and core; the run drives the IDE, the extension runs the same code through its forecast harness in CI"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "climate-overview",
+      "file": "01-climate-overview.png",
+      "caption": "The Climate layer of the Code Forecast in the IDE's scene (opened in a browser): storm decks, fog, sun and the district plates, with the caption naming the predictor and coverage.xml",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ]
+    },
+    {
+      "name": "climate-hover",
+      "file": "02-climate-hover.png",
+      "caption": "Hover card of web/src/board.ts in the Climate layer: the district's sky and reasons, then the file's failure risk (demo predictor), knowledge and tests",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ]
+    },
+    {
+      "name": "climate-focus",
+      "file": "03-climate-focus.png",
+      "caption": "web/src focused in the Climate layer: the rest of the city dimmed",
+      "issues": [
+        988,
+        989,
+        990,
+        991,
+        992,
+        1051,
+        1060
+      ]
+    }
+  ],
+  "notes": []
+}
