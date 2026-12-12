@@ -19,6 +19,7 @@
     "sceneOverlays.js",
     "seeThrough.js",
     "floorAccordion.js",
+    "handsRefactor.js",
     "tableTimeline.js",
     "textBatch.js",
     "shaderWarmup.js",

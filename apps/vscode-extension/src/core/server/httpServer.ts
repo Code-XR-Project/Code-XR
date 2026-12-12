@@ -18,6 +18,8 @@ import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SC
 import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
 import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
+import { handleRefactorPreviewMessage, handleRefactorProposeMessage, refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
+import { REFACTOR_MARKERS_MESSAGE, REFACTOR_PREVIEW_MESSAGE, REFACTOR_PROPOSE_MESSAGE } from '../agent-prompts/handsRefactor';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
@@ -438,6 +440,23 @@ export class HttpServer {
     }
 
     /**
+     * #1015 (HR3): tells the room which refactor proposals from its scene are
+     * still waiting (`scene-refactor-markers`); an empty list clears them.
+     * False without a room.
+     */
+    public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
+        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+        if (!this.collaborationRoomServer || root === null) {
+            return false;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: REFACTOR_MARKERS_MESSAGE,
+            payload: refactorMarkersPayload(root, entries),
+        });
+        return true;
+    }
+
+    /**
      * #339: drills the table into a file or folder the host named, when it is
      * inside this server's drill-down boundary. The jump runs in the
      * background; its progress and errors reach the scene through the entity.
@@ -722,6 +741,14 @@ export class HttpServer {
         if (message.type === SCENE_NOTE_MESSAGE) {
             const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleSceneNoteMessage(messageContext, message.payload, root);
+        }
+        if (message.type === REFACTOR_PREVIEW_MESSAGE) {
+            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            return handleRefactorPreviewMessage(messageContext, message.payload, root);
+        }
+        if (message.type === REFACTOR_PROPOSE_MESSAGE) {
+            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            return handleRefactorProposeMessage(messageContext, message.payload, root);
         }
         if (message.type === VOICE_INTERPRET_MESSAGE) {
             return handleVoiceInterpretMessage(messageContext, message.payload);

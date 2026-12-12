@@ -925,6 +925,8 @@
   function bindLegendClicks(v) {
     if (!v.buildingsEl?.addEventListener) { return; }
     var handler = function (event) {
+      // A floor just picked up or dropped (handsRefactor.js): the cursor's click is part of that gesture.
+      if (refactorSwallowsClick(v)) { event?.stopPropagation?.(); return; }
       var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor, station: v.hoverStation };
       if (pick.file < 0 && !pick.station) { return; }
       event.stopPropagation?.();

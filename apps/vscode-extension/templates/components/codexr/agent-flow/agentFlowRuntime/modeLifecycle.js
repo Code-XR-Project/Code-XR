@@ -201,6 +201,7 @@
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
+    registerRefactorMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -352,6 +353,16 @@
       airfieldSnapshot: function () { return airfieldSnapshot(view); },
       stationCardModel: stationCardModel,
       pickFromIntersection: pickFromIntersection,
+      REFACTOR: REFACTOR,
+      refactorSlotAt: refactorSlotAt,
+      buildRefactorProposal: buildRefactorProposal,
+      refactorCardModel: refactorCardModel,
+      createRefactorGesture: createRefactorGesture,
+      refactorSink: refactorSink,
+      refactorSnapshot: function () { return refactorSnapshot(view); },
+      floorNearLocal: function (point, reach) { return view ? floorNearLocal(view, point, reach) : null; },
+      handleRefactorMarkers: handleRefactorMarkers,
+      handleRefactorPreviewResult: handleRefactorPreviewResult,
       HANGAR: HANGAR,
       skinFor: skinFor,
       setWorkerSkin: setWorkerSkin,
