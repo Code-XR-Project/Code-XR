@@ -200,7 +200,8 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         }
         const target = status.branch ?? 'HEAD';
         message.placeholder = `Message (${navigator.userAgent.includes('Macintosh') ? 'Cmd' : 'Ctrl'}+Enter to commit on "${target}")`;
-        commitButton.disabled = busy;
+        // #705 R11: nothing to commit, so the primary button rests (Ctrl+Enter still explains why).
+        commitButton.disabled = busy || (ok && changeCount(status) === 0);
         keyboard.render(() => {
             list.replaceChildren(...(ok ? scmGroups(status).map(renderGroup) : []));
             if (ok && changeCount(status) === 0) {

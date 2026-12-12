@@ -212,11 +212,11 @@ async function run(theme) {
             }
         }
         if (wanted('toast')) {
-            // A real error toast: Commit with an empty message.
+            // A real error toast: Ctrl+Enter in the commit box with an empty message (the button rests on a clean tree).
             await closeToasts(ide);
             await ide.exec(() => { document.querySelector('button[data-view="scm"]')?.click(); return true; });
             await sleep(600);
-            await ide.exec(() => { document.querySelector('[data-testid="scm-commit"]')?.click(); return true; });
+            await ide.exec(() => { document.querySelector('[data-testid="scm-message"]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })); return true; });
             await sleep(400);
             await shot(ide, theme, '11-error-toast');
             await closeToasts(ide);
@@ -262,8 +262,8 @@ async function run(theme) {
             await shot(ide, theme, '15-search-empty');
         }
         if (wanted('views')) {
-            for (const view of ['scm', 'codexr', 'extensions', 'agents']) {
-                const ok = await ide.exec((v) => { const b = document.querySelector(`button[data-view="${v}"]`); b?.click(); return !!b; }, view);
+            for (const view of ['scm', 'debug', 'codexr', 'extensions', 'agents']) {
+                const ok = await ide.exec((v) => { const b = document.querySelector(`button[data-view="${v}"]`); if (b && b.getAttribute('aria-pressed') !== 'true') { b.click(); } return !!b; }, view);
                 if (!ok) { continue; }
                 await sleep(1000);
                 await shot(ide, theme, `09-view-${view}`);
