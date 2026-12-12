@@ -66,6 +66,8 @@ test('mode switches, English and Spanish, with and without a trigger', () => {
         ['show the code forecast', 'forecast', 'en'],
         ['open the risk map', 'forecast', 'en'],
         ['muestra el pronóstico', 'forecast', 'es'],
+        ['show the alternative futures', 'futures', 'en'],
+        ['muestra los futuros alternativos', 'futures', 'es'],
     ];
     for (const [text, mode, lang] of cases) {
         assert.deepEqual(parse(text), { intent: 'mode', lang, mode }, text);
@@ -697,4 +699,11 @@ test('free language: Whisper spellings of "agent flow" and "hazme un resumen" ar
         assert.deepEqual(intentOf(text, /open/i.test(text) ? 'en' : 'es'), ['mode:agent-flow'], text);
     }
     assert.deepEqual(intentOf('Hazme un resumen del proyecto.', 'es'), ['tour:start']);
+});
+
+test('#1006: the alternative futures by free language, the forecast keeps "the future"', () => {
+    const mode = (text) => local(text).actions.find((action) => action.intent === 'mode')?.mode ?? null;
+    assert.equal(mode('I want to compare the alternative futures of this change'), 'futures');
+    assert.equal(mode('enséñame las implementaciones alternativas del cambio'), 'futures');
+    assert.equal(mode('what will break in the future'), 'forecast');
 });
