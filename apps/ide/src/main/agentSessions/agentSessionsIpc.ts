@@ -53,6 +53,9 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.undoChanges, (event, id, paths) => service.undoChanges(portOf(event.sender), id, paths));
     handle(C.keepHunks, (event, id, filePath, hunkIds) => service.keepHunks(portOf(event.sender), id, filePath, hunkIds));
     handle(C.undoHunks, (event, id, filePath, hunkIds) => service.undoHunks(portOf(event.sender), id, filePath, hunkIds));
+    // #948: the edit and its file are looked up from the tool call id in main.
+    handle(C.pendingEdit, (event, id, toolCallId) => service.pendingEdit(portOf(event.sender), id, toolCallId));
+    handle(C.pendingEditImpact, (event, id, toolCallId) => runtime.pendingEditImpact(event.sender, id, toolCallId));
     handle(C.previewRestore, (event, id, checkpointId) => service.previewRestore(portOf(event.sender), id, checkpointId));
     handle(C.restoreCheckpoint, (event, id, checkpointId) => service.restoreCheckpoint(portOf(event.sender), id, checkpointId));
     // #531: the message, the worktree choice and the restore consent are checked in main.

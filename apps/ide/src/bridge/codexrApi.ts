@@ -154,6 +154,9 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             undoChanges: (sessionId: string, paths: readonly string[] | 'all') => ipc.invoke(AGENT_SESSION_CHANNELS.undoChanges, sessionId, paths),
             keepHunks: (sessionId: string, path: string, hunkIds: readonly string[]) => ipc.invoke(AGENT_SESSION_CHANNELS.keepHunks, sessionId, path, hunkIds),
             undoHunks: (sessionId: string, path: string, hunkIds: readonly string[]) => ipc.invoke(AGENT_SESSION_CHANNELS.undoHunks, sessionId, path, hunkIds),
+            // #948: the page names the tool call only; main finds its file inside the chat's project.
+            pendingEdit: (sessionId: string, toolCallId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.pendingEdit, sessionId, toolCallId),
+            pendingEditImpact: (sessionId: string, toolCallId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.pendingEditImpact, sessionId, toolCallId),
             previewRestore: (sessionId: string, checkpointId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.previewRestore, sessionId, checkpointId),
             restoreCheckpoint: (sessionId: string, checkpointId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.restoreCheckpoint, sessionId, checkpointId),
             fork: (sessionId: string, messageId: string, options?: { readonly worktree?: boolean; readonly restore?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.fork, sessionId, messageId, options),

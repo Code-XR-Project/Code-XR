@@ -52,7 +52,9 @@ import {
     type DetectedLocalServer,
     type LocalModelList,
     type RememberedDecision,
+    type PendingEditView,
 } from '../../shared/agentSession.ts';
+import { applyDiffs, pendingDiffs } from './pendingEdit.ts';
 import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor, type StoredCursor } from '../../shared/sessionFork.ts';
 import { normalizeProjectPath } from '../checkpoints/checkpointStore.ts';
 import { isSameOrInside } from '../trust/trustModel.ts';
@@ -1646,6 +1648,32 @@ export class AgentSessionService {
         }
         await review.undoHunks(live.state.id, this.workRoot(live), relative, chosen);
         return this.refreshChanges(live, review);
+    }
+
+    /**
+     * #948 (M8): the file edit a tool call asks permission for, against the
+     * file as it is now. Only a file inside the chat's project is read; any
+     * other path, or a call without a file edit, is null.
+     */
+    async pendingEdit(window: WindowPort, sessionId: unknown, toolCallId: unknown): Promise<PendingEditView | null> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const diffs = pendingDiffs(live.state.items, requireString(toolCallId, 'tool call id', 500));
+        const first = diffs[0];
+        if (!first) {
+            return null;
+        }
+        const file = await this.insideRoot(live, first.path).catch(() => null);
+        if (!file) {
+            return null;
+        }
+        const stat = await fs.promises.stat(file).catch(() => null);
+        if (stat && (!stat.isFile() || stat.size > MAX_READ_FILE)) {
+            return null;
+        }
+        const current = stat ? await this.options.readText(file) : null;
+        const relativePath = path.relative(this.workRoot(live), file).split(path.sep).join('/');
+        return { path: first.path, relativePath, before: current, after: applyDiffs(current, diffs) };
     }
 
     async previewRestore(window: WindowPort, sessionId: unknown, checkpointId: unknown): Promise<readonly string[]> {
