@@ -581,6 +581,17 @@ export interface ContextInspectionView {
     readonly mcpServers: readonly ContextMcpServerView[] | null;
 }
 
+/** #945: the first message of a chat that drafts (or improves) the project's AGENTS.md / CLAUDE.md. */
+export interface InstructionsDraftView {
+    readonly file: 'AGENTS.md' | 'CLAUDE.md';
+    /** The file exists: the message asks to improve it. */
+    readonly exists: boolean;
+    /** A Code-XR analysis was open, so the brief has measurements. */
+    readonly analysed: boolean;
+    /** The whole message, Code-XR brief included (English: it is addressed to the agent). */
+    readonly text: string;
+}
+
 /** #538: the most chats one search returns. */
 export const MAX_CHAT_SEARCH_HITS = 200;
 
@@ -1147,6 +1158,7 @@ export const AGENT_SESSION_CHANNELS = {
     searchChats: 'codexr:agent-sessions:search-chats',
     exportMarkdown: 'codexr:agent-sessions:export-markdown',
     contextFiles: 'codexr:agent-sessions:context-files',
+    instructionsDraft: 'codexr:agent-sessions:instructions-draft',
 } as const;
 
 export const AGENT_SESSION_EVENTS = {
@@ -1307,6 +1319,8 @@ export interface AgentSessionsApi {
     listPrompts(sessionId: string): Promise<readonly PromptCommandView[]>;
     /** #944: the instruction files the chat's agent loads from its folder (read now) and the MCP servers its session got. */
     contextFiles(sessionId: string): Promise<ContextInspectionView>;
+    /** #945: the message that asks an agent to write or improve AGENTS.md / CLAUDE.md, with the Code-XR brief of this window's folder. */
+    instructionsDraft(file: 'AGENTS.md' | 'CLAUDE.md'): Promise<InstructionsDraftView>;
     /**
      * #538: the chats of the listed projects whose title or transcript holds
      * `query` (case- and accent-insensitive, `core/agent-transcript`), read in

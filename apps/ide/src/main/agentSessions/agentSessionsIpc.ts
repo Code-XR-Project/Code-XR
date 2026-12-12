@@ -45,6 +45,8 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.listPrompts, (event, id) => service.listPrompts(portOf(event.sender), id));
     // #944: the files are found from the chat's own folder in main; no path comes from the page.
     handle(C.contextFiles, (event, id) => service.contextFiles(portOf(event.sender), id));
+    // #945: the folder and the analysis are the window's own; the page only names the file (checked in main).
+    handle(C.instructionsDraft, (event, file) => runtime.instructionsDraft(event.sender, file));
     // #538: the query is bounded and the chats read in main; the export's text and path never come from the page.
     handle(C.searchChats, (event, query) => service.searchChats(portOf(event.sender), query));
     handle(C.exportMarkdown, (event, id) => runtime.exportMarkdown(event.sender, id));

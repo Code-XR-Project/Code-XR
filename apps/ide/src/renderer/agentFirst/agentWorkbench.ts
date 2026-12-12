@@ -72,7 +72,7 @@ export interface AgentWorkbenchOptions {
     /** Asks for a folder to open in this window (File > Open Folder). */
     openFolder(): void;
     /** The workspace calls the project instructions section needs (AF11). */
-    readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus'>;
+    readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus' | 'listAgents' | 'instructionsDraft' | 'draftInNewChat'>;
     /** #525: a chat tab came on screen / closed (the explorer's footprint follows the chat last shown). */
     onChatShown?(sessionId: string): void;
     onChatClosed?(sessionId: string): void;
@@ -440,11 +440,16 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             viewOf(target)?.insert(text);
             return true;
         }
+        return draftInNewChat(undefined, text);
+    }
+
+    /** #514/#945: a new chat (with `agentRef`, else the default agent) whose composer holds `text`, unsent. */
+    async function draftInNewChat(agentRef: string | undefined, text: string): Promise<boolean> {
         // The sessions view opens the chat it creates synchronously before
         // newChat resolves (openChat below takes the draft), or reports why not.
         pendingDraft = text;
         try {
-            await sessions.newChat();
+            await sessions.newChat(agentRef);
             return pendingDraft === null;
         } finally {
             pendingDraft = null;
@@ -452,7 +457,16 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     }
 
     // ---- Chats view (AF7) and project instructions (AF11) ------------------
-    const instructions = createInstructionsView({ ...options.instructions, openFile: (path) => options.openFile(path), hasFolder: options.hasFolder, onStatus: options.onStatus });
+    const instructions = createInstructionsView({
+        ...options.instructions,
+        openFile: (path) => options.openFile(path),
+        hasFolder: options.hasFolder,
+        onStatus: options.onStatus,
+        // #945: "Draft / Improve with agent": the message (with the Code-XR brief) waits in a new chat's composer.
+        listAgents: () => api.listAgents(),
+        instructionsDraft: (file) => api.instructionsDraft(file),
+        draftInNewChat: (agentRef, text) => draftInNewChat(agentRef, text),
+    });
     const sessions = createSessionsView(workbench.chatsView, {
         api,
         openChat: (id) => {
