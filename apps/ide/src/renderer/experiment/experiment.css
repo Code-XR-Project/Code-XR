@@ -1,0 +1,40 @@
+/* #1027: experiment mode. The study screens are the shared package's (EXPERIMENT_CSS reads --xm-*); this maps those onto the IDE's tokens and places the floating study panel. */
+.xp-panel {
+  --xm-fg: var(--fg);
+  --xm-bg: var(--panel);
+  --xm-card: var(--raised);
+  --xm-border: var(--line-strong);
+  --xm-muted: var(--muted);
+  --xm-accent: var(--button-bg);
+  --xm-on-accent: var(--on-accent);
+  --xm-danger: var(--crit);
+  --xm-input-bg: var(--inset);
+  --xm-button-bg: var(--raised);
+  --xm-button-fg: var(--fg);
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: var(--shadow-md);
+  font-size: var(--fs-md);
+}
+.xp-panel[hidden] { display: none; }
+/* Setup, consent and questionnaires: a large sheet over the workbench. */
+.xp-panel[data-size='large'] { top: 48px; left: 50%; transform: translateX(-50%); width: min(880px, calc(100vw - 32px)); max-height: calc(100vh - 96px); }
+/* A task: a card docked at the bottom right, so the participant keeps working in the IDE. */
+.xp-panel[data-size='compact'] { right: 16px; bottom: 36px; width: min(420px, calc(100vw - 32px)); max-height: min(70vh, 640px); }
+.xp-panel[data-collapsed='true'] .xp-body { display: none; }
+.xp-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); }
+.xp-head-title { flex: 1; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.xp-body { overflow: auto; }
+.xp-body .xm-root { padding: var(--space-3); }
+.xp-panel[data-size='compact'] .xm-title { font-size: var(--fs-lg); }
+.xp-panel[data-size='compact'] .xm-prompt { font-size: var(--fs-md); }
+.status-item.status-experiment { color: var(--on-accent); background: var(--crit); font-weight: var(--fw-semibold); }
+.status-item.status-experiment[data-paused='true'] { background: var(--warn); color: var(--on-warn); }
+.status-item.status-experiment[hidden] { display: none; }
