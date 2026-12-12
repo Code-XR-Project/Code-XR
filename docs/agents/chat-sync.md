@@ -1,0 +1,73 @@
+# Chat sync with the agents' own tools (#953)
+
+Adrián's direction (12 December 2026): you either run your AI inside Code-XR while you watch the visualizations, or keep working in Claude Code, Codex, Antigravity or any other tool, and the chats are the same in both places, in both directions, only if you allow it.
+
+The rule that decides everything: **each tool's own session store is the source of truth.** Code-XR never keeps a second copy of a synced conversation to reconcile and never writes into another tool's files. It may watch a tool's session folder for timestamps; the contents are always read by the agent itself, over ACP (`session/list` to list, `session/load` to read a conversation). This extends manual import (#298) and Claude Code continuity (#431, #456, see `claude-session-continuity.md`).
+
+## What was measured
+
+Run in the container on 12 December 2026 with a throwaway `HOME` per agent, an ACP client written for the purpose (`initialize`, `session/list`, `session/new`, `session/list`, and for Claude Code `session/load`), no account signed in. "Measured" means it was run; "docs" means read in the vendor's documentation and not run here.
+
+| Tool | ACP entry point (version) | Where it keeps sessions | Lists over ACP (`session/list`) | Reopens (`session/load`) | Chats started over ACP appear in the tool | Tool's chats appear over ACP |
+|---|---|---|---|---|---|---|
+| Claude Code | `@agentclientprotocol/claude-agent-acp` 0.117.1 | `~/.claude/projects/<folder with every non-alphanumeric as ->/<id>.jsonl` (or `$CLAUDE_CONFIG_DIR`) | Yes, without sign-in. Returns `sessionId`, `cwd`, `title` (first prompt), `updatedAt` (the file's modification time). Measured | Yes, replays user and agent messages. Measured | Yes: the adapter writes the same transcript the CLI writes (`claude --resume`, Claude Desktop). Measured for the file; the CLI picker reads that folder (docs) | Yes: a transcript written outside (as the terminal would) was listed and replayed. Measured |
+| Codex | `@agentclientprotocol/codex-acp` 2.14.0 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, indexed in `~/.codex/state_5.sqlite` (or `$CODEX_HOME`) | Yes once signed in (`Authentication required` before; with an API key it answers). Measured | Advertised (`loadSession: true`). Measured (capability) | Yes for sessions with at least one turn (a session with no message is not written). Rollouts are the CLI's own (`codex resume`). Docs + measured | Only sessions in Codex's own index: a hand-written rollout was not listed. Real Codex sessions need a ChatGPT or OpenAI account; not run here |
+| Gemini CLI | `@google/gemini-cli` 0.73.0 `--acp` | `~/.gemini/tmp/<project>/chats/session-*.jsonl` | **No** (`Method not found: session/list`). Measured | Advertised (`loadSession: true`). Measured (capability) | Yes, saved where Gemini CLI's `/resume` and `--resume` look. Measured (file written on `session/new`) | No: ACP cannot list them |
+| Antigravity | `agy acp` (proprietary binary, not on npm) | `~/.gemini/antigravity-acp/conversations` for ACP sessions; the app keeps its own | Reported as listing ACP-created sessions only (forum, Oct-Nov 2026) | Advertised, but Google's own reply (5 Nov 2026) says `session/resume` restores without history, and users report `session/load` replays nothing | Not documented | No: app chats do not reach ACP clients, and Google gives no date. Docs |
+| OpenCode | `opencode-ai` 1.19.6 `acp` | SQLite at `~/.local/share/opencode/opencode.db` | Yes, without sign-in; a session made over ACP was listed at once. Measured | Advertised. Measured (capability) | Yes, same database (`opencode -s <id>` continues it). Measured (listing) + docs | Yes, same database. Measured (listing) |
+| GitHub Copilot CLI | `@github/copilot` 1.0.125 `--acp` | `~/.copilot` | Yes, answers without sign-in (empty). Measured | Advertised. Measured (capability) | Needs a GitHub sign-in to create one; `copilot --resume` exists. Docs | Likely through `session/list`; not run with an account |
+| Qwen Code | `@qwen-code/qwen-code` 0.29.10 `--acp` | `~/.qwen` (chat recording) | Yes, without sign-in. Measured | Advertised (`loadSession`, `resume`). Measured (capability) | Needs a model to create one; `qwen --resume` exists. Docs | Likely through `session/list`; not run with a model |
+| Cursor / Grok Build | `cursor-agent acp` / `grok agent stdio` (binaries) | Their own stores | Not run (binaries need an account) | Not run | Not run | Not run |
+| Devin / Windsurf | `devin acp` | Its own store | Not run | Not run | Not run | Not run |
+| Kiro, VS Code Copilot Chat | No ACP agent for their IDE chats | Inside their IDE | No | No | No | No |
+
+Two details that shaped the code:
+
+- **Claude Code's `updatedAt` is the transcript's modification time, and the adapter itself writes to the transcript when it reopens a session and when it exits** (metadata lines, then the session's costs). So "the time moved" does not mean "someone else wrote". Code-XR keeps, per chat, the last time it accounted for and a window of its own writes (a turn, a reload, its agent exiting, plus 15 seconds); only a change newer than both is the tool's.
+- **Codex has writer locks** (`~/.codex/thread-writer-locks`), Claude Code has none: two processes that resume the same Claude Code session interleave one transcript.
+
+## Verdict per tool
+
+| Tool | Verdict | Why |
+|---|---|---|
+| Claude Code | **Two-way** | Its adapter lists and reopens every local session of the folder, and the sessions it creates are the CLI's own. Built and tested. |
+| Codex | **Two-way** (once signed in) | Same ACP surface, Codex's own index. Built; verified against Codex's capabilities and a scripted agent, not with a real account. |
+| OpenCode | **Two-way, possible** | Lists and reopens over ACP, one database for the TUI and ACP. Code-XR has no OpenCode preset yet: it works as a custom agent once the IDE offers sync for custom agents (next step, not built). |
+| Copilot CLI, Qwen Code | **Two-way, likely** | They advertise `session/list` and `loadSession`; not verified with an account. Same next step as OpenCode. |
+| Gemini CLI | **One-way** (Code-XR to Gemini CLI) | Chats started in Code-XR are saved where Gemini CLI's `/resume` finds them, but its ACP mode cannot list its own chats, so chats started in Gemini CLI cannot appear in Code-XR without reading its files. |
+| Antigravity | **Not possible today** | `agy acp` keeps ACP sessions apart from the app's, reopens them without history, and Google has no date for syncing app chats to ACP clients. |
+| Cursor / Grok Build, Devin / Windsurf | **Unknown** | They have ACP agents, but could not be run here. If they advertise `session/list` and `loadSession` they fit the same design. |
+| Kiro, VS Code Copilot Chat | **Not possible** | Their chats live inside their IDE with no protocol to list or reopen them. |
+
+## What Code-XR does
+
+### IDE
+
+- **Settings > Agents > Sync chats with Claude Code / Sync chats with Codex** (`agents.chatSync.claude`, `agents.chatSync.codex`), off by default. The same switch is in the agent's setup card (Chats view > Agents). Turning it on asks in a native dialog naming the folder (`~/.claude/projects`, `~/.codex/sessions`) and saying the tool stays the source of truth and removing a chat never deletes it there. Gemini CLI's card says why it cannot sync.
+- With sync on, the IDE looks every 3 seconds at the **timestamps** of the tool's folder for each open, trusted folder (`storeSignature`: names and modification times, never contents). When they move, at most every 8 seconds, it starts the agent once, asks `session/list`, and:
+  - adds the folder's sessions it does not have as chats, marked with the sync mark (the tool's chats), which read their history from the agent (`session/load`) when opened;
+  - marks a chat the tool changed since the IDE last read it as **Updated in Claude Code**: its transcript is dropped and read again from the agent, at once if the chat is open in a window (the agent then lets go), otherwise when it is opened;
+  - adopts the time of its own writes without marking anything.
+- **New chats are the tool's own sessions from the start** (they already were: the IDE's chat is the adapter's session), so they appear in `claude --resume`, Claude Desktop or `codex resume`.
+- **Continue in Claude Code / Continue in Codex** in the chat header opens the tool's own CLI in a terminal of the IDE (`claude --resume <id>`, `codex resume <id>`); the chat's More menu copies the command. The IDE lets go of the session first.
+- **One writer at a time**: if the tool writes to a session while the IDE holds it open (its agent is running), the chat says so, the IDE stops its own agent instead of writing over the tool's turn, and reads the conversation again. During a turn running in the IDE nothing can be told apart, so nothing is decided.
+- **Removing a chat from the list never deletes it in the tool** (the confirmation says so), and sync remembers it so it does not come back (`chat-sync.json` in the IDE's data folder: session ids only).
+- Turning sync off keeps the chats, without the marks.
+
+### VS Code extension
+
+AI AGENTS > **Agent chats**: one switch per tool (`codeXR.agents.chatSync.claude`, `codeXR.agents.chatSync.codex`, the IDE's setting names; Gemini CLI shows why not), the workspace's chats of the synced tools (read with the Agent Flow readers: first prompt, cwd, timestamps), and per chat **Continue in Claude Code / Codex** (integrated terminal), **Open in Code-XR IDE** (starts the IDE on the folder; `codeXR.ide.path` or `code-xr-ide` on PATH) and **Show in Agent Flow** (the click). The extension hosts no agent, so it never writes anything.
+
+### Shared core
+
+`apps/vscode-extension/src/core/chat-sync/chatSync.ts` (tests in `test/ai_agents/chatSync.test.cjs`): the tools and their verdicts, the setting names, the continue commands with argument-safe session ids, the store folders and their timestamp signature, `planChatSync` (which listed sessions are new, which changes are the host's own, which are the tool's, and which are conflicts), and the extension's list over the Agent Flow readers.
+
+## Limits
+
+- The tool must be installed where the IDE finds it (the IDE's own package or PATH) and signed in where listing needs it (Codex). A failing pass is logged once and retried when the folder changes.
+- Each pass starts the agent once (about a second for Claude Code's adapter). The 8-second floor keeps a running IDE turn from starting one per write.
+- Sync is per folder and per tool, for the IDE's presets. Custom agents (OpenCode, Copilot CLI, Qwen Code...) are the next step: the same rules apply to any agent that advertises `session/list` and `loadSession`.
+
+## Sources
+
+Measured with the agents named above (npm, 12 December 2026). Antigravity: antigravity.google/docs/cli/conversations; discuss.ai.google.dev threads "agy acp server 1.2.1: persisted sessions can be listed but session/load replays zero history" and "ACP sync with other Agents (Zed, Air plugins in JetBrains IDEs)". Claude Code: code.claude.com/docs/en/sessions. ACP: agentclientprotocol.com/protocol/v1/session-list.
