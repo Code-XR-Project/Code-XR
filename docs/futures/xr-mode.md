@@ -150,6 +150,14 @@ right after the forecast runtime. Global `window.CodeXRFuturesRuntime`
   reduced motion), a running session and no session. Set `HARNESS_CHROMIUM`
   to a Chromium binary when the installed Playwright expects another build.
 
+- Acceptance (`acceptance/scenarios/ide/ideAlternativeFuturesXr.scenario.mjs`,
+  `ide-alternative-futures-xr`): a real session made by the IDE's
+  FuturesController (a scripted agent standing in for Claude Code), the IDE's
+  own analysis server opened in Chromium and switched to `futures` by the
+  board's Open in XR; cities and plaques checked against the session file and
+  git, then Adopt pressed twice on the scene's controller view: the merge, the
+  clean-up and the IDE board picking the adoption up.
+
 Not covered yet: a real headset (the buildings and buttons carry the
 raycaster class and hover is polled from every `[raycaster]`, as in the
 forecast, but it has not been tried on a Quest).
