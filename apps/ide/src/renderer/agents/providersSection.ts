@@ -1,5 +1,5 @@
 import { PROVIDER_DESCRIPTORS, PROVIDER_KINDS, type AgentsApi, type KeyStorage, type ProviderKind, type ProviderView, type SecretStoreStatus } from '../../shared/agents.ts';
-import { el } from '../dom.ts';
+import { el, icon } from '../dom.ts';
 import { askConfirm } from '../confirmDialog.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import { providerCard, type ProviderTest } from '../connectors/connectorsModel.ts';
@@ -52,6 +52,9 @@ export interface ProvidersSectionOptions {
     readonly layout?: 'list' | 'cards';
 }
 
+/** A key, for the empty state's tile. */
+const KEY_ICON = 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4';
+
 export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(message: string): void; onChanged(): void }, options: ProvidersSectionOptions = {}): ProvidersSection {
     const cards = options.layout === 'cards';
     // #708: two instances can be in the document at once, so every id carries the instance's number.
@@ -66,6 +69,8 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
     emptyAdd.addEventListener('click', () => openForm(null));
     const empty = cards
         ? el('div', { className: 'ui-empty cn-empty', attrs: { 'data-testid': 'cn-providers-empty' } }, [
+            // #855: the same glyph tile as every other empty state of the page (a key).
+            el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(KEY_ICON)]),
             el('p', { className: 'ui-empty-title', text: t('connectors.empty.providersTitle') }),
             el('p', { className: 'ui-empty-text', text: emptyText }),
             el('div', { className: 'ui-empty-actions' }, [emptyAdd]),
@@ -93,7 +98,11 @@ export function createProvidersSection(api: AgentsApi, callbacks: { onStatus(mes
         const [status, providers] = await Promise.all([api.secretStore(), api.listProviders()]);
         store = status;
         storeNote.hidden = status.available;
-        storeNote.textContent = t('connectors.provider.noKeychain', { backend: status.backend });
+        // #855: on the Connectors page the note is one short line; the backend's id is for the tooltip, not for reading.
+        storeNote.textContent = cards ? t('connectors.provider.noKeychainShort') : t('connectors.provider.noKeychain', { backend: status.backend });
+        if (cards) {
+            storeNote.title = t('connectors.provider.noKeychain', { backend: status.backend });
+        }
         // The focused control of the list, by its provider and action, so the redraw does not drop it on <body>.
         const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
         const focus = pendingFocus ?? (active?.dataset['action'] ? { id: active.closest<HTMLElement>('[data-provider-id]')?.dataset['providerId'] ?? '', action: active.dataset['action'] } : null);

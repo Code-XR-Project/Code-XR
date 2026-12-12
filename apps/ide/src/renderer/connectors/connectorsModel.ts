@@ -91,6 +91,13 @@ function worded(status: ConnectorStatus): WordedStatus {
  */
 export const monogram: (name: string) => string = shared.monogram;
 
+/** #855: each preset's one-line description, localized (the main process's own is English). */
+const PRESET_TEXTS: Readonly<Record<NonNullable<AgentView['preset']>, MessageKey>> = {
+    claude: 'connectors.preset.claude',
+    codex: 'connectors.preset.codex',
+    gemini: 'connectors.preset.gemini',
+};
+
 function localServerLabel(server: string): string {
     return isLocalServerId(server) ? LOCAL_SERVER_PRESETS[server].label : server;
 }
@@ -126,6 +133,13 @@ export function agentCard(agent: AgentView, checking = false): ConnectorCard {
         }
     }
     const problem = status.health === 'attention' && agent.detail ? agent.detail : undefined;
+    // #855: a preset says what it is in the person's language. When it is missing, the status word says
+    // "Not installed" and the Install flow shows the package before anything is downloaded, so the main
+    // process's English "install it yourself with npm" sentence is not repeated on the card.
+    const presetText = agent.preset ? t(PRESET_TEXTS[agent.preset]) : null;
+    const description = presetText && (problem || agent.availability === 'missing' || !agent.detail)
+        ? presetText
+        : problem ? agent.description : agent.detail ?? agent.description;
     return {
         key: `agent:${agent.ref}`,
         kind: 'agent',
@@ -136,7 +150,7 @@ export function agentCard(agent: AgentView, checking = false): ConnectorCard {
         statusWord: status.word,
         health: status.health,
         // The detail is the description's replacement when it says something the problem strip does not already say.
-        description: problem ? agent.description : agent.detail ?? agent.description,
+        description,
         ...(problem ? { problem } : {}),
         facts,
     };
