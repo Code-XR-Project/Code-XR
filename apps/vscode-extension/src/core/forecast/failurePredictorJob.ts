@@ -234,12 +234,15 @@ export function parseTrainerLine(line: string, steps: number): FailurePredictorP
     let event: { event?: string; phase?: string; step?: number; steps?: number; message?: string };
     try { event = JSON.parse(line); } catch { return null; }
     if (event.event !== 'progress' || !event.phase) { return null; }
-    const total = event.steps ?? steps;
-    const inner = /step (\d+)\/(\d+)/.exec(event.message ?? '');
+    const text = event.message ?? '';
+    const inner = /step (\d+)\/(\d+)/.exec(text);
     const within = inner ? Number(inner[1]) / Math.max(1, Number(inner[2])) : 0;
-    const fraction = Math.min(1, ((event.step ?? 1) - 1 + within) / Math.max(1, total));
-    const message = inner ? `${event.phase === 'backtest' ? 'Back-test' : 'Fine-tuning'}: step ${inner[1]} of ${inner[2]}` : (event.message ?? '');
-    return { phase: event.phase, message, fraction };
+    const fraction = Math.min(1, ((event.step ?? 1) - 1 + within) / Math.max(1, event.steps ?? steps));
+    return { phase: event.phase, message: inner ? trainerStepMessage(event.phase, inner[1], inner[2]) : text, fraction };
+}
+
+function trainerStepMessage(phase: string, step: string, total: string): string {
+    return `${phase === 'backtest' ? 'Back-test' : 'Fine-tuning'}: step ${step} of ${total}`;
 }
 
 /**
