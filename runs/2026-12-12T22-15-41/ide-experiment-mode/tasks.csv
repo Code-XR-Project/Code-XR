@@ -1,0 +1,6 @@
+study_id,protocol_version,session_id,participant_id,group,host,date,completed,block,condition,task_set,task_order,task_id,status,correct,score,duration_ms,active_ms,paused_ms,confidence,answer,agent_prompts,agent_prompt_chars,agent_turns,scene_opens,scene_visible_ms,xr_entries,file_opens,test_runs,violations
+codexr-demo-lab-comprehension,0.1-example,codexr-demo-lab-comprehension-P01-08s2m0x,P01,3,ide,2026-12-12,0,1,baseline,A,1,A1,answered,1,1,2219,657,1562,4,backend/services/reports.py,0,0,0,0,0,0,0,0,1
+codexr-demo-lab-comprehension,0.1-example,codexr-demo-lab-comprehension-P01-08s2m0x,P01,3,ide,2026-12-12,0,1,baseline,A,2,A2,answered,1,1,424,424,0,4,"backend/services/loans.py
+backend/services/reports.py",0,0,0,0,0,0,0,0,0
+codexr-demo-lab-comprehension,0.1-example,codexr-demo-lab-comprehension-P01-08s2m0x,P01,3,ide,2026-12-12,0,1,baseline,A,3,A3,answered,1,1,334,334,0,4,backend/utils/validation.py,0,0,0,0,0,0,0,0,0
+codexr-demo-lab-comprehension,0.1-example,codexr-demo-lab-comprehension-P01-08s2m0x,P01,3,ide,2026-12-12,0,1,baseline,A,4,A4,answered,0,0,76,76,0,4,3,0,0,0,0,0,0,0,0,0

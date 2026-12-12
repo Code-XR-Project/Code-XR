@@ -1,0 +1,201 @@
+{
+  "scenario": {
+    "id": "ide-experiment-mode",
+    "title": "IDE: experiment mode runs a consented study session, gates the scene per condition and keeps the data local",
+    "issues": [
+      1027,
+      1026,
+      1029
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/ideExperimentMode.scenario.mjs"
+  },
+  "startedAt": "2026-12-12T22:15:41.916Z",
+  "durationMs": 10025,
+  "error": null,
+  "verdicts": {
+    "1026": "needs-human",
+    "1027": "needs-human",
+    "1029": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "\"Open Experiment Mode\" in the command palette opens the researcher's setup screen",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "A name is refused as a participant id",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": "A participant code must contain a digit, so a name is never used."
+    },
+    {
+      "name": "Consent: \"I agree\" stays disabled until every statement is ticked, and nothing records before it",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": true
+    },
+    {
+      "name": "After consent, a red REC with the participant id shows in the status bar",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": "● REC P01"
+    },
+    {
+      "name": "In the block without the scene, the task says so and a Code-XR analysis is refused",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": "Error invoking remote method 'codexr:analysis:analyse': Error: Code-XR views are switched off in this part of the study."
+    },
+    {
+      "name": "Pause stops the clock and blocks answers; resume continues",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": "● REC P01 (paused)"
+    },
+    {
+      "name": "The session file is in the IDE profile, with the four tasks scored and the refused analysis as a violation",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": {
+        "file": "codexr-demo-lab-comprehension-P01-08s2m0x.session.json",
+        "questionnaires": [
+          "nasa-tlx",
+          "sus"
+        ]
+      }
+    },
+    {
+      "name": "The same export the researcher gets: tasks.csv has the four rows of the block",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": "4 rows"
+    },
+    {
+      "name": "End session: REC disappears and the done screen shows",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "status": "pass",
+      "data": true
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "Agent prompts are counted (number and length, never the text) while a participant asks a real agent",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "why": "needs a signed-in agent; covered by the IDE unit test on the wiring"
+    },
+    {
+      "name": "Export data: the folder picker and the written files",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "why": "a native dialog that WebDriver cannot drive; the scenario builds the same export from the session file"
+    },
+    {
+      "name": "The panel on Windows (WebView2) and macOS",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ],
+      "why": "the run covers Linux WebKitGTK only"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "setup",
+      "file": "01-setup.png",
+      "caption": "The setup screen: the example study loaded, participant P01 in group G3 (baseline first)",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ]
+    },
+    {
+      "name": "consent",
+      "file": "02-consent.png",
+      "caption": "The consent screen, before any statement is ticked",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ]
+    },
+    {
+      "name": "task-scene-off",
+      "file": "03-task-scene-off.png",
+      "caption": "A task in the baseline block: the study panel docked bottom right, the notice, the REC item in the status bar",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ]
+    },
+    {
+      "name": "questionnaire",
+      "file": "04-questionnaire.png",
+      "caption": "The second questionnaire after the first block",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ]
+    },
+    {
+      "name": "done",
+      "file": "05-done.png",
+      "caption": "The session ended early: done screen, no REC",
+      "issues": [
+        1027,
+        1026,
+        1029
+      ]
+    }
+  ],
+  "notes": []
+}
