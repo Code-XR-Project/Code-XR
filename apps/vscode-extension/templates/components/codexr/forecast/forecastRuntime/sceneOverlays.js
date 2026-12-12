@@ -95,8 +95,9 @@
   /** Name plates and caption for the selected target. */
   function renderOverlays(v) {
     if (!v?.labels) { return; }
-    if (state.layer === 'knowledge') { renderKnowledgeOverlays(v); return; }
+    if (state.layer === 'knowledge') { releaseClimatePlates(v); renderKnowledgeOverlays(v); return; }
     if (state.layer === 'climate') { renderClimateOverlays(v); return; }
+    releaseClimatePlates(v);
     var key = state.target === 'change' ? 'rankChange' : 'rankFix';
     var ranked = v.files.map(function (file, index) { return { file: file, index: index }; })
       .sort(function (a, b) { return a.file[key] - b.file[key]; })
@@ -203,7 +204,7 @@
   // the overlays are kept apart (the card already floats over the skyline).
   // The Briefing tour's caption card (#646) sits between them: it yields to
   // the banner, and a hovered or pinned file card yields to it.
-  var OVERLAY_PRIORITY = { banner: 0, tour: 5, card: 10 };
+  var OVERLAY_PRIORITY = { banner: 0, tour: 5, card: 10, plate: 20 };
 
   /** The view's overlay placer (null without the common runtime: overlays stay at home). */
   function overlayPlacer(v) {

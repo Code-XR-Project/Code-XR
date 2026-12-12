@@ -641,6 +641,31 @@
     return spot;
   }
 
+  /** The placer id of the i-th district plate. */
+  function climatePlateId(i) { return 'climate-plate-' + i; }
+
+  /**
+   * A district plate through the overlay placer: it yields to the banner,
+   * the tour card and the file card, and a weaker district's plate to a
+   * stronger one's. Without a placer it simply sits at home.
+   */
+  function placeClimatePlate(v, i, label, width, home) {
+    placeOverlay(v, climatePlateId(i), label.el, {
+      width: width + 0.02, height: 0.11, priority: OVERLAY_PRIORITY.plate + i, facing: 'fixed'
+    }, home);
+  }
+
+  /** Hands a plate back to the layers that place it themselves. */
+  function releaseClimatePlate(v, i) {
+    var placer = v?.placer;
+    if (placer?.has(climatePlateId(i))) { placer.remove(climatePlateId(i)); }
+  }
+
+  /** Called by every other layer before it positions the plates. */
+  function releaseClimatePlates(v) {
+    (v?.labels || []).forEach(function (label, i) { releaseClimatePlate(v, i); });
+  }
+
   /** Plates and caption of the Climate layer. */
   function renderClimateOverlays(v) {
     var climate = v.dataset.climate;
@@ -650,12 +675,15 @@
       var cell = notable[i];
       label.climateShown = !!cell;
       setNodeVisible(label.el, !!cell && !(v.cardIndex >= 0));
-      if (!cell) { return; }
+      if (!cell) { releaseClimatePlate(v, i); return; }
       var value = sceneText(compact(cell.district.path.split('/').slice(-2).join('/'), 30) + '  -  ' + climateName(cell.condition));
       var width = Math.max(0.3, value.length * 0.0335 + 0.07);
       var anchor = stackLabel(placed, climateLabelAnchor(cell), width);
-      label.el.setAttribute('position', anchor.x + ' ' + anchor.y + ' ' + (anchor.z + CITY.z));
       label.back.setAttribute('width', width);
+      // The stack keeps plates of neighbouring districts apart on the table;
+      // the shared placer (#611) then parts what still meets as the viewer
+      // sees it (plates of districts far apart in depth, from a low angle).
+      placeClimatePlate(v, i, label, width, { x: anchor.x, y: anchor.y, z: anchor.z + CITY.z });
       setText(label.text, value, cell.condition === 'sun' ? '#fde68a' : (cell.condition === 'fog' ? '#e2e8f0' : '#ddd6fe'));
     });
     setText(v.captionTitle, 'CODE FORECAST  -  City climate');
