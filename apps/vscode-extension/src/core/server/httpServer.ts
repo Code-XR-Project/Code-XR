@@ -59,18 +59,30 @@ export interface HttpServerConfig {
     analysisSessionId?: string;
 }
 
+type RoomHandler<A extends unknown[]> = (context: CollaborationApplicationMessageContext, payload: unknown, ...rest: A) => Promise<boolean> | boolean;
+
+/** Room messages answered with the session's analysed folder: #16 "Open in editor", #591 scene notes, #1015 refactor proposals. */
+// Maps, not object literals: a message type such as "constructor" must find nothing.
+const ROOM_HANDLERS_WITH_ROOT: ReadonlyMap<string, RoomHandler<[root: string | null]>> = new Map<string, RoomHandler<[root: string | null]>>([
+    ['open-in-editor', handleOpenInEditorMessage],
+    [SCENE_NOTE_MESSAGE, handleSceneNoteMessage],
+    [REFACTOR_PREVIEW_MESSAGE, handleRefactorPreviewMessage],
+    [REFACTOR_PROPOSE_MESSAGE, handleRefactorProposeMessage],
+]);
+
+/** #682 voice: answered for every analysis and every host, from the payload alone. */
+const VOICE_ROOM_HANDLERS: ReadonlyMap<string, RoomHandler<[]>> = new Map<string, RoomHandler<[]>>([
+    [VOICE_INTERPRET_MESSAGE, handleVoiceInterpretMessage],
+    [VOICE_SPEECH_MESSAGE, handleVoiceSpeechMessage],
+    [VOICE_TRANSCRIBE_MESSAGE, handleVoiceTranscribeMessage],
+    [VOICE_TRANSCRIBE_PARTIAL_MESSAGE, handleVoicePartialMessage],
+]);
+
+
 /**
  * HTTP Server instance
  * Provides basic HTTP server functionality for CodeXR
  */
-
-/** Room messages a voice runtime sends, each answered from its payload alone. */
-const VOICE_ROOM_HANDLERS: ReadonlyMap<string, (context: CollaborationApplicationMessageContext, payload: unknown) => Promise<boolean> | boolean> = new Map([
-    [VOICE_INTERPRET_MESSAGE, (context, payload) => handleVoiceInterpretMessage(context, payload)],
-    [VOICE_SPEECH_MESSAGE, (context, payload) => handleVoiceSpeechMessage(context, payload)],
-    [VOICE_TRANSCRIBE_MESSAGE, (context, payload) => handleVoiceTranscribeMessage(context, payload)],
-    [VOICE_TRANSCRIBE_PARTIAL_MESSAGE, (context, payload) => handleVoicePartialMessage(context, payload)],
-]);
 export class HttpServer {
     private server: http.Server | null = null;
     private readonly staticAssets: StaticAssetServer;
@@ -661,21 +673,13 @@ export class HttpServer {
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
     ): Promise<boolean> | boolean {
-        if (message.type === 'open-in-editor') {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleOpenInEditorMessage(messageContext, message.payload, root);
+        const withRoot = ROOM_HANDLERS_WITH_ROOT.get(message.type);
+        if (withRoot) {
+            return withRoot(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
         }
-        if (message.type === SCENE_NOTE_MESSAGE) {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleSceneNoteMessage(messageContext, message.payload, root);
-        }
-        if (message.type === REFACTOR_PREVIEW_MESSAGE || message.type === REFACTOR_PROPOSE_MESSAGE) {
-            const handle = message.type === REFACTOR_PREVIEW_MESSAGE ? handleRefactorPreviewMessage : handleRefactorProposeMessage;
-            return handle(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
-        }
-        const voiceHandler = VOICE_ROOM_HANDLERS.get(message.type);
-        if (voiceHandler) {
-            return voiceHandler(messageContext, message.payload);
+        const voice = VOICE_ROOM_HANDLERS.get(message.type);
+        if (voice) {
+            return voice(messageContext, message.payload);
         }
         if (message.type === BUILDING_ASK_MESSAGE) {
             const folder = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
