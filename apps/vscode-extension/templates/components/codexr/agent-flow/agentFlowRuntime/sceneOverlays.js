@@ -359,7 +359,23 @@
     });
     v.rootEl.appendChild(line);
     v.rootEl.appendChild(marker);
-    return { line: line, marker: marker, key: '' };
+    return { line: line, marker: marker, key: '', owner: v, tracked: false };
+  }
+
+  /**
+   * A-Frame's `line` component builds its geometry and material on first use
+   * and never disposes them on remove: the view tracks them, so destroyView
+   * (disposeTracked) frees them instead of leaving one pair per rebuild.
+   * destroyView also calls it once more for every leader (trackLeaderLines),
+   * for a line whose component initialised after its last draw.
+   */
+  function trackLeaderLine(leader) {
+    if (leader.tracked || !leader.owner?.disposables) { return; }
+    var object = leader.line.getObject3D?.('line');
+    if (!object) { return; }
+    track(leader.owner, object.geometry);
+    track(leader.owner, object.material);
+    leader.tracked = true;
   }
 
   /** Draws (or hides, with from = null) a leader from a card's bottom edge to its target. */
@@ -382,6 +398,8 @@
     }
     setNodeVisible(leader.line, true);
     setNodeVisible(leader.marker, true);
+    // The component may only initialise once the entity has loaded: retried on every draw.
+    trackLeaderLine(leader);
   }
 
   function ensureLegend(v, role) {
@@ -878,14 +896,21 @@
     });
   }
 
+  function legendLeaders(v) {
+    return [v.label?.leader].concat(['risk', 'pinned', 'hover'].map(function (role) { return v.legends?.[role]?.leader; }))
+      .filter(Boolean);
+  }
+
+  /** Tracks every leader line the view drew, so disposeTracked frees them (see trackLeaderLine). */
+  function trackLeaderLines(v) { legendLeaders(v).forEach(trackLeaderLine); }
+
   function legendNodes(v) {
     var nodes = [];
-    [v.label?.leader].concat(['risk', 'pinned', 'hover'].map(function (role) { return v.legends?.[role]; })).forEach(function (item) {
-      if (!item) { return; }
-      if (item.wrap) { nodes.push(item.wrap); }
-      var leader = item.leader || item;
-      nodes.push(leader.line, leader.marker);
+    ['risk', 'pinned', 'hover'].forEach(function (role) {
+      var wrap = v.legends?.[role]?.wrap;
+      if (wrap) { nodes.push(wrap); }
     });
+    legendLeaders(v).forEach(function (leader) { nodes.push(leader.line, leader.marker); });
     return nodes;
   }
 
