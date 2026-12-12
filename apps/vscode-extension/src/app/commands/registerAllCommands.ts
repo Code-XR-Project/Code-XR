@@ -9,6 +9,7 @@ import { getVisualizationSettingsCommandRegistrations } from '../../features/vis
 import { getLearnMoreCommandRegistrations } from '../../features/learn-more/commands/learnMoreCommandRegistrations';
 import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/commands/agentFlowCommands';
 import { getClaudeSessionCommandRegistrations } from '../../features/ai-agents/commands/claudeSessionCommands';
+import { getAgentChatsCommandRegistrations } from '../../features/ai-agents/commands/agentChatsCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
@@ -59,6 +60,7 @@ export function registerAllCommands(
         ...getLearnMoreCommandRegistrations(context),
         ...getAgentFlowCommandRegistrations(),
         ...getClaudeSessionCommandRegistrations(),
+        ...getAgentChatsCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
