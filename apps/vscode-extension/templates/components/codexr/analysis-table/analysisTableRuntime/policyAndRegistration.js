@@ -427,6 +427,7 @@
     installBabiaAxisLineCompat: installBabiaAxisLineCompat,
     installBabiaQueryJsonCompat: installBabiaQueryJsonCompat,
     installBabiaLegendCompat: installBabiaLegendCompat,
+    installBabiaTreeBuilderCompat: installBabiaTreeBuilderCompat,
     guardBabiaLegendRemoval: guardBabiaLegendRemoval,
     buildFilteredBounds: buildFilteredBounds,
     notifyContainmentOfAxisResize: notifyContainmentOfAxisResize,
