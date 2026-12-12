@@ -15,7 +15,7 @@ import { DEFAULT_KEYBINDING_IDS } from '../src/shared/defaultKeybindings.ts';
 import { defaultPrompt, formValuesOf, inputOf, isDefaultPrompt, triggerText } from '../src/renderer/automations/automationsModel.ts';
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-automations-')));
-after(() => fs.rmSync(base, { recursive: true, force: true }));
+after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
 function git(cwd: string, ...args: string[]): string {
     return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' } }).trim();
