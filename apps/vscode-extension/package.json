@@ -395,6 +395,10 @@
         "title": "Code-XR: Suggest Next Prompts"
       },
       {
+        "command": "codeXR.metrics.showUnsavedImpact",
+        "title": "Code-XR: Show Metric Impact of Unsaved Changes"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },

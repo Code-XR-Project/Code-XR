@@ -10,6 +10,7 @@ import { getLearnMoreCommandRegistrations } from '../../features/learn-more/comm
 import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/commands/agentFlowCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
 import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agents/commands/reviewGuidelinesCommand';
+import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-editor/unsavedImpactCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
@@ -62,6 +63,8 @@ export function registerAllCommands(
         ...getReviewGuidelinesCommandRegistrations(),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
+        // #948: the metric impact of the active editor's unsaved changes (shared with the IDE's permission card).
+        ...getUnsavedImpactCommandRegistrations(context),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
     ];
