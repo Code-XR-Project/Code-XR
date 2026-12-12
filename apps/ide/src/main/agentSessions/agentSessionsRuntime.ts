@@ -16,7 +16,8 @@ import { terminalEnvironment } from '../terminal/terminalService.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { AgentCatalog } from './agentCatalog.ts';
-import { AUTO_REMOTE_CONTROL_CONSENT, AUTO_REMOTE_CONTROL_QUESTION, REMOTE_CONTROL_CONSENT, TELEPORT_HINT, isAutoRemoteControlMode } from '@codexr/core/claude-sessions/claudeSessionContinuity';
+import { cachedLinkApps } from '@codexr/core/chat-sync/openInEnvironment';
+import { OPEN_ON_CLAUDE_AI_DETAIL, OPEN_ON_CLAUDE_AI_QUESTION, TELEPORT_HINT, isAutoRemoteControlMode } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { KeyVault } from '../agents/keyVault.ts';
 import { safeStorageCipher } from '../agents/safeStorageCipher.ts';
 import { AgentInstaller, consentDetail } from './agentInstaller.ts';
@@ -57,11 +58,10 @@ export interface AgentSessionsRuntime {
     /** AF2: the confirmation to remove an adapter the IDE installed. */
     confirmUninstall(contents: WebContents, packageName: string, version: string): Promise<boolean>;
     /** #431: the consent to make a chat reachable from claude.ai (Remote Control). */
-    confirmRemoteControl(contents: WebContents): Promise<boolean>;
+    confirmRemoteControl(contents: WebContents): Promise<'once' | 'always' | false>;
     /** #431: the confirmation to run `claude --teleport` for a claude.ai session. */
     confirmImportFromWeb(contents: WebContents, commandLine: string): Promise<boolean>;
     /** #953: the consent to sync the folder's chats with an agent's own tool. */
-    confirmChatSync(contents: WebContents, tool: string, folder: string): Promise<boolean>;
     /** #523: a system notification for a chat of this window, only while the window is not focused. */
     systemNotify(contents: WebContents, sessionId: unknown, notice: unknown): Promise<boolean>;
     /** #538: writes the chat as Markdown where the person chooses in the system's save dialog; null when cancelled. */
@@ -324,34 +324,20 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         ...(options.rememberDecisions ? { rememberDecisions: options.rememberDecisions } : {}),
         ...(options.chatSyncSetting ? {
             chatSync: {
-                enabled: async (tool: ChatSyncToolId) => (await options.chatSyncSetting?.get(tool)) === true,
+                // #985: on unless the person turned it off.
+                enabled: async (tool: ChatSyncToolId) => (await options.chatSyncSetting?.get(tool)) !== false,
                 set: (tool: ChatSyncToolId, on: boolean) => options.chatSyncSetting?.set(tool, on) ?? Promise.resolve(),
                 changed: () => chatSyncWatcher?.poke(),
                 dismissed: new JsonKeyValueStore(path.join(dir, 'chat-sync.json')),
             },
         } : {}),
+        // #984: Open in lists Claude Code for VS Code and the Codex app only where they are installed.
+        openInApps: cachedLinkApps({ home: os.homedir(), platform: process.platform }),
         ...(options.claudeRemoteControlSetting ? {
             claudeRemoteControl: {
                 mode: async () => {
                     const value = await options.claudeRemoteControlSetting?.get();
                     return isAutoRemoteControlMode(value) ? value : 'ask';
-                },
-                // #456: one native question, on the first Claude Code chat; the answer becomes the setting.
-                ask: async (port: WindowPort) => {
-                    const contents = contentsOf(port);
-                    if (!contents) {
-                        return false;
-                    }
-                    const response = await ask(contents, {
-                        type: 'question',
-                        title: 'Claude Code on claude.ai',
-                        message: AUTO_REMOTE_CONTROL_QUESTION,
-                        detail: `${AUTO_REMOTE_CONTROL_CONSENT}\n\nSettings > Agents > Continue Claude Code Chats On claude.ai.`,
-                        buttons: ['Yes, every chat', 'No'],
-                        defaultId: 0,
-                        cancelId: 1,
-                    });
-                    return response === 0;
                 },
                 remember: (mode: 'always' | 'never') => options.claudeRemoteControlSetting?.set(mode) ?? Promise.resolve(),
             },
@@ -545,28 +531,17 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             return response === 0;
         },
         async confirmRemoteControl(contents) {
-            const response = await ask(contents, {
-                type: 'warning',
-                title: 'Share on claude.ai',
-                message: 'Share this chat with claude.ai and the Claude mobile app?',
-                detail: REMOTE_CONTROL_CONSENT,
-                buttons: ['Share', 'Cancel'],
-                defaultId: 1,
-                cancelId: 1,
-            });
-            return response === 0;
-        },
-        async confirmChatSync(contents, tool, folder) {
+            // #986: asked only while agents.claude.remoteControl is "ask"; "Every chat" stores "always".
             const response = await ask(contents, {
                 type: 'question',
-                title: t('chatSync.confirmTitle', { tool }),
-                message: t('chatSync.confirmMessage', { tool }),
-                detail: t('chatSync.consent', { tool, folder }),
-                buttons: [t('chatSync.confirmOn'), t('chatSync.confirmCancel')],
-                defaultId: 1,
-                cancelId: 1,
+                title: 'Open on claude.ai',
+                message: OPEN_ON_CLAUDE_AI_QUESTION,
+                detail: OPEN_ON_CLAUDE_AI_DETAIL,
+                buttons: ['This chat', 'Every chat', 'Cancel'],
+                defaultId: 0,
+                cancelId: 2,
             });
-            return response === 0;
+            return response === 0 ? 'once' : response === 1 ? 'always' : false;
         },
         async confirmImportFromWeb(contents, commandLine) {
             const response = await ask(contents, {

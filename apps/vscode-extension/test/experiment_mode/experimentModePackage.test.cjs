@@ -1,0 +1,368 @@
+// Experiment mode (packages/experiment-mode): the shared study logic both
+// hosts run. Plain JavaScript with ES module syntax and hand-written
+// declarations, like packages/mcp-config: Node loads it with require(), tsc
+// reads the .d.ts and the bundlers take the .js.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const SRC = path.resolve(__dirname, '..', '..', '..', '..', 'packages', 'experiment-mode', 'src');
+const load = (name) => require(path.join(SRC, `${name}.js`));
+const { validateProtocol, parseProtocol, conditionAllows } = load('protocol');
+const { balancedLatinSquare, studyGroups, groupForOrdinal, nextGroup, seededShuffle, participantIdProblem, suggestParticipantId } = load('counterbalance');
+const { susScore, rawTlxScore, questionnaireDefinition, questionnaireComplete } = load('questionnaires');
+const { scoreAnswer, listItems } = load('scoring');
+const S = load('session');
+const { exportBundle, csvCell, TASK_COLUMNS } = load('export');
+const { exampleProtocol } = load('exampleProtocol');
+const { createExperimentController } = load('controller');
+const { createFileStorage } = load('fileStorage');
+const { participantViewModel } = load('viewModel');
+const { STRINGS } = load('strings');
+
+const SUS_ALL_3 = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`sus${i + 1}`, 3]));
+const TLX = { tlx_mental: 60, tlx_physical: 10, tlx_temporal: 40, tlx_performance: 20, tlx_effort: 50, tlx_frustration: 30 };
+
+test('the package imports nothing outside itself (no vscode, no Node, no DOM globals at load)', () => {
+    for (const file of fs.readdirSync(SRC).filter((f) => f.endsWith('.js'))) {
+        const source = fs.readFileSync(path.join(SRC, file), 'utf8');
+        const specifiers = [...source.matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+        assert.ok(specifiers.every((s) => s.startsWith('./')), `${file}: ${specifiers.join(', ')}`);
+        assert.ok(fs.existsSync(path.join(SRC, file.replace(/\.js$/, '.d.ts'))), `${file} has its declarations`);
+    }
+});
+
+test('the example protocol is valid in both languages and its two task sets are the same size', () => {
+    for (const language of ['en', 'es']) {
+        const result = validateProtocol(exampleProtocol(language));
+        assert.equal(result.ok, true, JSON.stringify(result.errors));
+        const p = exampleProtocol(language);
+        assert.equal(p.tasks.filter((t) => t.set === 'A').length, p.tasks.filter((t) => t.set === 'B').length);
+        assert.ok(p.tasks.every((t) => t.groundTruthSource));
+    }
+    assert.equal(conditionAllows(exampleProtocol(), 'baseline', 'scene'), false);
+    assert.equal(conditionAllows(exampleProtocol(), 'xr', 'scene'), true);
+});
+
+test('validation lists every problem at once', () => {
+    const broken = { ...exampleProtocol(), schemaVersion: 2, design: 'mixed', consent: undefined, taskSets: [{ id: 'A', title: 'A' }] };
+    const result = validateProtocol(broken);
+    assert.equal(result.ok, false);
+    const text = result.errors.join('\n');
+    for (const fragment of ['schemaVersion', 'design', 'consent', 'tasks[4].set']) {
+        assert.ok(text.includes(fragment), `${fragment} in\n${text}`);
+    }
+    assert.equal(parseProtocol('{ nope').ok, false);
+    const badAnswer = { ...exampleProtocol(), tasks: [{ ...exampleProtocol().tasks[0], answer: { type: 'choice', options: ['a', 'b'], correct: 'c' } }, ...exampleProtocol().tasks.slice(1)] };
+    assert.match(validateProtocol(badAnswer).errors.join(), /correct must be one of its options/);
+});
+
+test('balanced Latin squares: each item first once per row set and each ordered pair once (Williams)', () => {
+    for (const n of [2, 3, 4, 5]) {
+        const rows = balancedLatinSquare(n);
+        assert.equal(rows.length, n % 2 === 0 ? n : 2 * n);
+        for (const row of rows) {
+            assert.deepEqual([...row].sort(), Array.from({ length: n }, (_, i) => i));
+        }
+        const pairs = new Map();
+        for (const row of rows) {
+            for (let i = 0; i + 1 < row.length; i += 1) {
+                const key = `${row[i]}>${row[i + 1]}`;
+                pairs.set(key, (pairs.get(key) ?? 0) + 1);
+            }
+        }
+        const counts = new Set(pairs.values());
+        assert.equal(counts.size, 1, `n=${n}: every ordered pair equally often`);
+        assert.equal(pairs.size, n * (n - 1));
+    }
+});
+
+test('the example design has four groups crossing condition order with task-set order', () => {
+    const p = exampleProtocol();
+    const groups = studyGroups(p);
+    assert.equal(groups.length, 4);
+    const sequences = groups.map((g) => g.blocks.map((b) => `${b.conditionId}/${b.taskSetIds.join('')}`).join(' '));
+    assert.deepEqual(new Set(sequences).size, 4);
+    // Each condition meets each task set in two groups, and comes first in two.
+    for (const condition of ['xr', 'baseline']) {
+        for (const set of ['A', 'B']) {
+            assert.equal(groups.filter((g) => g.blocks.some((b) => b.conditionId === condition && b.taskSetIds[0] === set)).length, 2);
+        }
+        assert.equal(groups.filter((g) => g.blocks[0].conditionId === condition).length, 2);
+    }
+    assert.equal(groupForOrdinal(p, 5).index, 1);
+    assert.equal(nextGroup(p, [0, 1, 1, 3]).index, 2);
+    const between = studyGroups({ ...p, design: 'between' });
+    assert.equal(between.length, 2);
+    assert.deepEqual(between[0].blocks[0].taskSetIds, ['A', 'B']);
+});
+
+test('participant ids are pseudonyms: a digit is required, names and e-mails are refused', () => {
+    assert.equal(participantIdProblem('P07'), null);
+    assert.equal(participantIdProblem('Adrian'), 'needsDigit');
+    assert.equal(participantIdProblem('ana@upm.es'), 'format');
+    assert.equal(participantIdProblem('Ana Lopez 1'), 'format');
+    assert.equal(participantIdProblem(' '), 'empty');
+    assert.equal(participantIdProblem('p07', ['P07']), 'taken');
+    assert.equal(suggestParticipantId(['P01', 'p02', 'P04']), 'P03');
+    assert.deepEqual(seededShuffle([1, 2, 3, 4, 5], 'P01'), seededShuffle([1, 2, 3, 4, 5], 'P01'));
+});
+
+test('SUS and raw NASA-TLX scores', () => {
+    assert.equal(susScore(SUS_ALL_3), 50);
+    const best = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`sus${i + 1}`, i % 2 === 0 ? 5 : 1]));
+    assert.equal(susScore(best), 100);
+    assert.equal(susScore({ ...SUS_ALL_3, sus4: undefined }), null);
+    assert.equal(rawTlxScore(TLX), 35);
+    assert.equal(rawTlxScore({ ...TLX, tlx_effort: 120 }), null);
+    const p = exampleProtocol('es');
+    assert.equal(questionnaireDefinition('sus', p).items.length, 10);
+    assert.equal(questionnaireDefinition('nasa-tlx', p).items.length, 6);
+    const preference = questionnaireDefinition('preference', p);
+    assert.equal(questionnaireComplete(preference, { preferred: p.conditions[1].title }), true);
+    assert.equal(questionnaireComplete(preference, { preferred: 'something else' }), false);
+});
+
+test('answers are scored against the ground truth', () => {
+    assert.deepEqual(scoreAnswer({ type: 'choice', options: ['a', 'b'], correct: 'b' }, 'b'), { correct: true, score: 1 });
+    assert.deepEqual(scoreAnswer({ type: 'number', correct: 9, tolerance: 0 }, ' 9 '), { correct: true, score: 1 });
+    assert.deepEqual(scoreAnswer({ type: 'number', correct: 2.5, tolerance: 0.1 }, '2,45'), { correct: true, score: 1 });
+    assert.deepEqual(scoreAnswer({ type: 'number', correct: 0 }, ''), { correct: false, score: 0 });
+    assert.deepEqual(scoreAnswer({ type: 'text', correct: ['backend/utils/validation.py'] }, '.\\Backend\\utils\\validation.py'), { correct: true, score: 1 });
+    assert.deepEqual(listItems('a.py\n a.py ,b.py;\n'), ['a.py', 'b.py']);
+    assert.deepEqual(scoreAnswer({ type: 'list', correct: ['a', 'b'] }, 'a\nb'), { correct: true, score: 1 });
+    assert.deepEqual(scoreAnswer({ type: 'list', correct: ['a', 'b'] }, 'a\nc'), { correct: false, score: 0.5 });
+    assert.deepEqual(scoreAnswer({ type: 'open' }, 'anything'), { correct: null, score: null });
+});
+
+/** Runs a whole session of the example protocol with a fake clock. */
+function runSession(options = {}) {
+    const p = exampleProtocol('en');
+    let now = 1_700_000_000_000;
+    let s = S.createSession({ id: 'study-P01-x', protocol: p, participantId: 'P01', group: groupForOrdinal(p, options.ordinal ?? 0), host: 'test', now });
+    const act = (action, dt = 1000) => {
+        now += dt;
+        s = S.reduceSession(s, action, now);
+        return s;
+    };
+    return { p, get state() { return s; }, act, get now() { return now; } };
+}
+
+test('nothing is recorded before consent, and a declined session never persists', () => {
+    const run = runSession();
+    assert.equal(S.isRecording(run.state), false);
+    run.act({ type: 'env', kind: 'agent.prompt', data: { chars: 10 } });
+    assert.equal(run.state.events.length, 0);
+    run.act({ type: 'consent', accepted: true, statementsAccepted: 2 });
+    assert.equal(run.state.phase, 'declined', 'every statement must be ticked');
+    assert.equal(S.shouldPersist(run.state), false);
+    assert.equal(run.act({ type: 'continue' }).phase, 'declined');
+});
+
+test('a whole session: timings exclude pauses, counters follow the task on screen, prompt text is never kept', () => {
+    const run = runSession({ ordinal: 0 });
+    run.act({ type: 'consent', accepted: true, statementsAccepted: 3 });
+    assert.equal(run.state.phase, 'intro');
+    assert.equal(run.state.events[0].t, 0, 'times count from consent');
+    run.act({ type: 'continue' });
+    assert.equal(run.state.phase, 'block-intro');
+    run.act({ type: 'continue' });
+    assert.equal(run.state.phase, 'task');
+    assert.equal(S.currentConditionId(run.state), 'xr');
+    run.act({ type: 'env', kind: 'scene.opened', data: { analysis: 'xr' } });
+    run.act({ type: 'env', kind: 'scene.shown' });
+    run.act({ type: 'env', kind: 'agent.prompt', data: { chars: 57, text: 'which file is the hub?' } });
+    run.act({ type: 'pause' }, 2000);
+    assert.equal(run.act({ type: 'answer', value: 'x' }).phase, 'task', 'no answer while paused');
+    run.act({ type: 'resume' }, 10_000);
+    run.act({ type: 'answer', value: 'backend/services/reports.py', confidence: 4 }, 3000);
+    const first = run.state.tasks.A1;
+    assert.equal(first.status, 'answered');
+    assert.equal(first.correct, true);
+    assert.equal(first.durationMs, 19_000);
+    assert.equal(first.pausedMs, 11_000);
+    assert.equal(first.activeMs, 8000);
+    assert.equal(first.counters.agentPrompts, 1);
+    assert.equal(first.counters.agentPromptChars, 57);
+    assert.equal(first.counters.sceneOpens, 1);
+    assert.equal(first.counters.sceneVisibleMs, 17_000);
+    assert.equal(first.counters.violations, 0);
+    assert.ok(!JSON.stringify(run.state).includes('which file is the hub'));
+    // The scene stays visible into the next task: only its own share counts.
+    run.act({ type: 'env', kind: 'scene.hidden' }, 4000);
+    assert.equal(run.state.tasks.A2.counters.sceneVisibleMs, 4000);
+    run.act({ type: 'skip' });
+    assert.equal(run.state.tasks.A2.correct, false);
+    assert.equal(run.state.tasks.A2.score, 0);
+    run.act({ type: 'answer', value: 'utils/validation.py' });
+    run.act({ type: 'timeout' });
+    assert.equal(run.state.tasks.A4.status, 'active', 'a timeout before the limit is ignored');
+    run.act({ type: 'timeout' }, 300_000);
+    assert.equal(run.state.tasks.A4.status, 'timeout');
+    assert.equal(run.state.phase, 'questionnaire');
+    assert.equal(S.currentQuestionnaire(run.state), 'nasa-tlx');
+    run.act({ type: 'questionnaire', id: 'sus', responses: SUS_ALL_3 });
+    assert.equal(S.currentQuestionnaire(run.state), 'nasa-tlx', 'out of order is refused');
+    run.act({ type: 'questionnaire', id: 'nasa-tlx', responses: { ...TLX, tlx_mental: undefined } });
+    assert.equal(S.currentQuestionnaire(run.state), 'nasa-tlx', 'incomplete is refused');
+    run.act({ type: 'questionnaire', id: 'nasa-tlx', responses: TLX });
+    run.act({ type: 'questionnaire', id: 'sus', responses: SUS_ALL_3 });
+    assert.equal(run.state.phase, 'block-intro');
+    assert.equal(S.featureAllowed(run.state, 'scene'), false, 'the baseline block turns the scene off');
+    run.act({ type: 'continue' });
+    run.act({ type: 'env', kind: 'scene.opened' });
+    assert.equal(run.state.tasks.B1.counters.violations, 1);
+    assert.ok(run.state.events.some((e) => e.kind === 'condition.violation' && e.data.feature === 'scene'));
+    for (const value of ['backend/services/loans.py', '9', 'backend/models/book.py', '3']) {
+        run.act({ type: 'answer', value });
+    }
+    run.act({ type: 'questionnaire', id: 'nasa-tlx', responses: TLX });
+    run.act({ type: 'questionnaire', id: 'sus', responses: SUS_ALL_3 });
+    assert.equal(run.state.phase, 'final-questionnaire');
+    run.act({ type: 'questionnaire', id: 'preference', responses: { preferred: run.p.conditions[0].title, comment: 'ok' } });
+    assert.equal(run.state.phase, 'done');
+    assert.equal(S.isRecording(run.state), false);
+    assert.equal(run.state.blocks[0].questionnaires.sus.score, 50);
+    assert.equal(run.state.blocks[1].questionnaires['nasa-tlx'].score, 35);
+    // The view model hides the ground truth.
+    assert.equal(JSON.stringify(participantViewModel(run.state, run.now)).includes('"correct"'), false);
+    return run.state;
+});
+
+test('the view model never carries the ground truth and its key ignores counters', () => {
+    const run = runSession();
+    run.act({ type: 'consent', accepted: true, statementsAccepted: 3 });
+    run.act({ type: 'continue' });
+    run.act({ type: 'continue' });
+    const before = participantViewModel(run.state, run.now);
+    assert.equal(before.task.answer.type, 'choice');
+    assert.equal('correct' in before.task.answer, false);
+    assert.ok(before.task.remainingMs > 0);
+    run.act({ type: 'env', kind: 'file.opened', data: { path: 'backend/app.py' } });
+    assert.equal(participantViewModel(run.state, run.now).key, before.key);
+    run.act({ type: 'pause' });
+    assert.notEqual(participantViewModel(run.state, run.now).key, before.key);
+});
+
+test('environment data keeps only allowed fields', () => {
+    const run = runSession();
+    run.act({ type: 'consent', accepted: true, statementsAccepted: 3 });
+    run.act({ type: 'env', kind: 'file.opened', data: { path: 'web/src/board.ts', content: 'secret', user: 'adrian' } });
+    run.act({ type: 'env', kind: 'not.a.kind', data: {} });
+    const event = run.state.events.at(-1);
+    assert.deepEqual(event.data, { path: 'web/src/board.ts' });
+});
+
+test('withdrawing ends the session as withdrawn; aborting keeps it as incomplete', () => {
+    const run = runSession();
+    run.act({ type: 'consent', accepted: true, statementsAccepted: 3 });
+    assert.equal(run.act({ type: 'withdraw' }).phase, 'withdrawn');
+    assert.equal(S.shouldPersist(run.state), false);
+    const other = runSession();
+    other.act({ type: 'consent', accepted: true, statementsAccepted: 3 });
+    other.act({ type: 'abort' });
+    assert.equal(other.state.phase, 'done');
+    assert.equal(other.state.aborted, true);
+    assert.equal(S.shouldPersist(other.state), true);
+});
+
+test('the export: columns, CSV escaping, formula guard and only consented sessions', () => {
+    assert.equal(csvCell('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
+    assert.equal(csvCell('a,b'), '"a,b"');
+    assert.equal(csvCell(-3), '-3');
+    assert.equal(csvCell(true), '1');
+    const run = runSession();
+    run.act({ type: 'consent', accepted: true, statementsAccepted: 3 });
+    run.act({ type: 'continue' });
+    run.act({ type: 'continue' });
+    run.act({ type: 'answer', value: '+cmd' });
+    const declined = runSession();
+    declined.act({ type: 'consent', accepted: false, statementsAccepted: 0 });
+    const bundle = exportBundle([run.state, declined.state]);
+    assert.deepEqual(Object.keys(bundle).sort(), ['blocks.csv', 'codebook.md', 'events.csv', 'questionnaires.csv', 'sessions.json', 'summary.md', 'tasks.csv']);
+    const lines = bundle['tasks.csv'].trim().split('\n');
+    assert.equal(lines[0], TASK_COLUMNS.join(','));
+    assert.equal(lines.length, 2, 'one answered task of one consented session');
+    assert.ok(lines[1].includes("'+cmd"));
+    assert.equal(JSON.parse(bundle['sessions.json']).sessions.length, 1);
+    for (const column of TASK_COLUMNS.filter((c) => !['study_id', 'protocol_version'].includes(c))) {
+        assert.ok(bundle['codebook.md'].includes(column), `codebook defines ${column}`);
+    }
+    assert.match(bundle['summary.md'], /Sessions exported: 1/);
+});
+
+test('both languages define every string', () => {
+    assert.deepEqual(Object.keys(STRINGS.es).sort(), Object.keys(STRINGS.en).sort());
+});
+
+test('the controller: consent gates storage, every change is saved, withdrawal deletes the file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-experiment-'));
+    try {
+        const storage = createFileStorage({ dir, fs: fs.promises, join: path.join });
+        const models = [];
+        const statuses = [];
+        let clock = 1_700_000_000_000;
+        const controller = createExperimentController({
+            host: 'test',
+            language: 'en',
+            storage,
+            pickers: { openProtocol: async () => ({ text: JSON.stringify(exampleProtocol('es')), source: 'file.json' }), saveProtocol: async () => {}, saveExport: async () => 'out' },
+            onModel: (m) => models.push(m),
+            onStatus: (s) => statuses.push(s),
+            now: () => (clock += 1000),
+            random: () => 0.5,
+        });
+        await controller.init();
+        assert.equal(controller.model().mode, 'setup');
+        await controller.handle({ type: 'loadProtocol' });
+        assert.equal(controller.model().protocol.language, 'es');
+        await controller.handle({ type: 'start', participantId: 'Adrian', groupIndex: null });
+        assert.equal(controller.model().mode, 'setup', 'a name is refused as an id');
+        await controller.handle({ type: 'start', participantId: 'P01', groupIndex: null });
+        assert.equal(controller.model().phase, 'consent');
+        await controller.flush();
+        assert.equal(fs.readdirSync(dir).length, 0, 'nothing on disk before consent');
+        await controller.handle({ type: 'action', action: { type: 'consent', accepted: true, statementsAccepted: 3 } });
+        await controller.flush();
+        assert.equal(fs.readdirSync(dir).length, 1);
+        assert.equal(controller.status().recording, true);
+        assert.equal(statuses.at(-1).recording, true);
+        await controller.handle({ type: 'action', action: { type: 'continue' } });
+        await controller.handle({ type: 'action', action: { type: 'continue' } });
+        await controller.record('agent.prompt', { chars: 12 });
+        await controller.flush();
+        const saved = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8'));
+        assert.equal(Object.values(saved.tasks)[0].counters.agentPrompts, 1);
+        await controller.handle({ type: 'action', action: { type: 'withdraw' } });
+        await controller.flush();
+        assert.deepEqual(fs.readdirSync(dir), [], 'withdrawal deletes the session file');
+        assert.equal(controller.status().recording, false);
+        await controller.handle({ type: 'close' });
+        assert.equal(controller.model().mode, 'setup');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+});
+
+test('the controller resumes a session left mid-way, paused', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-experiment-'));
+    try {
+        const storage = createFileStorage({ dir, fs: fs.promises, join: path.join });
+        const run = runSession();
+        run.act({ type: 'consent', accepted: true, statementsAccepted: 3 });
+        run.act({ type: 'continue' });
+        run.act({ type: 'continue' });
+        await storage.save(run.state);
+        const controller = createExperimentController({ host: 'test', language: 'en', storage, pickers: { openProtocol: async () => null, saveProtocol: async () => {}, saveExport: async () => null }, onModel: () => {}, onStatus: () => {}, now: () => run.now + 5000 });
+        await controller.init();
+        const model = controller.model();
+        assert.equal(model.mode, 'session');
+        assert.equal(model.phase, 'task');
+        assert.equal(model.paused, true);
+        assert.equal(controller.status().recording, true);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    }
+});
