@@ -13,6 +13,7 @@ import { getAskAgentCommandRegistrations } from '../../features/ai-agents/comman
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
+import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
 import { getGeneralCommandRegistrations } from './generalCommands';
@@ -69,6 +70,8 @@ export function registerAllCommands(
         ...getConnectorsCommandRegistrations(),
         // #709: well-known MCP servers into the user's mcp.json, for review before saving.
         ...getMcpCatalogCommandRegistrations(),
+        // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
+        ...getSceneNotesCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);
