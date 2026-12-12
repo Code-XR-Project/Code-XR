@@ -83,11 +83,13 @@ export function needsYou(projects: readonly ProjectSessions[]): NeedsYouEntry[] 
 /**
  * #508/#942: the chat "Next Chat Needing Input" opens: the one after
  * `activeId` in the "Needs you" order, wrapping round; the most urgent one
- * when the active chat is not in the group. Null when no other chat needs the person.
+ * when the active chat is not in the group (or, with `previousOrder`, the one
+ * after it in the order seen last time: opening a chat reads it and it leaves
+ * the group). Null when no other chat needs the person.
  */
-export function nextAttention(projects: readonly ProjectSessions[], activeId: string | null): NeedsYouEntry | null {
+export function nextAttention(projects: readonly ProjectSessions[], activeId: string | null, previousOrder: readonly string[] = []): NeedsYouEntry | null {
     const entries = needsYou(projects);
-    const next = nextNeedingInput(entries.map((entry) => entry.session), activeId);
+    const next = nextNeedingInput(entries.map((entry) => entry.session), activeId, previousOrder);
     return entries.find((entry) => entry.session === next) ?? null;
 }
 

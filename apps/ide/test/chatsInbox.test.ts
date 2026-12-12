@@ -100,3 +100,13 @@ describe('the session inbox (#942)', () => {
         assert.deepEqual(defaultKeybindings('chat.nextChat', 'darwin'), ['Ctrl+]']);
     });
 });
+
+describe('walking the chats that need you (#942)', () => {
+    it('goes on after a chat that opening it read, instead of starting over', () => {
+        const order = needsYou(projects).map((entry) => entry.session.id);
+        assert.deepEqual(order, ['approve', 'a-done']);
+        const read: ProjectSessions[] = projects.map((project) => ({ ...project, sessions: project.sessions.map((session) => (session.id === 'a-done' ? { ...session, unread: false } : session)) }));
+        assert.equal(nextAttention(read, 'a-done', order)?.session.id, 'approve');
+        assert.equal(nextAttention(read, 'approve', order), null, 'the approval alone: no other chat');
+    });
+});

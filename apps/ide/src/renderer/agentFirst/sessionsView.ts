@@ -132,6 +132,8 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     let snoozedOpen = readStored(SNOOZED_OPEN_KEY, (raw) => raw === '1');
     /** #942: wakes the list when the first timed snooze ends. */
     let wakeTimer = 0;
+    /** #942: the "Needs you" order the last walk saw (see `nextAttention`). */
+    let walkOrder: readonly string[] = [];
     let refreshTimer = 0;
     /** #509: a rename field or a delete confirmation is open: drawing the list again would destroy it. */
     let editing = false;
@@ -972,7 +974,9 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             return document.activeElement instanceof Node && container.contains(document.activeElement);
         },
         openNeedingAttention(which): boolean {
-            const entry = which === 'next' ? nextAttention(projects, active ?? deps.activeChat()) : needsYou(projects)[0] ?? null;
+            const entry = which === 'next' ? nextAttention(projects, active ?? deps.activeChat(), walkOrder) : needsYou(projects)[0] ?? null;
+            // #942: the order this walk saw, so the next step goes on after a chat that opening it read.
+            walkOrder = needsYou(projects).map((candidate) => candidate.session.id);
             if (!entry) {
                 return false;
             }
