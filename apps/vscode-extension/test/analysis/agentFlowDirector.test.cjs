@@ -13,13 +13,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const sample = require(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'sample-dataset.json'));
 const mcpSample = require(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'mcp-dataset.json'));
 
 function runtime() {
     const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(readAssembledRuntime('agent-flow', 'agentFlowRuntime.js'), sandbox, { filename: 'agentFlowRuntime.js' });
     return sandbox.CodeXRAgentFlowRuntime.__testing;
 }

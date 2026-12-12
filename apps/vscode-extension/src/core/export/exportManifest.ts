@@ -632,6 +632,11 @@ function projectEvolutionReason(
  * this, a session generated before the offline mode existed would export
  * runtime copies that cannot read the manifest, and the whole feature would
  * silently no-op.
+ *
+ * The shared runtimes under `components/common/` (codexrCommonRuntime.js, the
+ * git ref picker) are refreshed too: the analysis runtimes call into them, so
+ * a refreshed consumer next to a stale provider could call a helper the old
+ * copy does not have.
  */
 export async function refreshRuntimeCopies(
     destinationPath: string,
@@ -672,6 +677,11 @@ export async function refreshRuntimeCopies(
                 refreshed.push(fileName);
                 break;
             }
+        }
+        const sharedFilePath = resolveTemplatePath(extensionPath, 'components', 'common', fileName);
+        if (!refreshed.includes(fileName) && fs.existsSync(sharedFilePath)) {
+            await fs.promises.copyFile(sharedFilePath, path.join(destinationPath, fileName));
+            refreshed.push(fileName);
         }
     }
 

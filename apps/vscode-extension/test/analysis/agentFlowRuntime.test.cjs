@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const runtimeSource = readAssembledRuntime('agent-flow', 'agentFlowRuntime.js');
 const sample = require(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'sample-dataset.json'));
 
@@ -14,6 +14,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 function loadPure() {
     const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
     return sandbox.CodeXRAgentFlowRuntime;
 }
@@ -60,6 +61,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {})
         },
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
     return { runtime: sandbox.CodeXRAgentFlowRuntime, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
 }
@@ -847,6 +849,7 @@ test('3D labels go through the scene text font, so names outside its glyphs are 
     const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
     sandbox.CodeXRTextFont = { isInstalled: () => true, displayText: (value) => `[${value}]` };
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
     assert.equal(sandbox.CodeXRAgentFlowRuntime.__testing.sceneText('数据.ts'), '[数据.ts]');
     // Every label path uses it: new texts, updated texts and the accordion's floor names.

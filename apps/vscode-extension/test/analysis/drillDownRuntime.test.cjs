@@ -10,7 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const source = readAssembledRuntime('drill-down', 'drillDownRuntime.js');
 
 /** The runtime without a document: nothing mounts, the pure parts and the API are there. */
@@ -24,6 +24,7 @@ function loadRuntime({ mode = 'single', client, mappingUi, timers, document } = 
         CodeXRMappingUiRuntime: mappingUi,
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(source, sandbox, { filename: 'drillDownRuntime.js' });
     // Given after loading, so nothing auto-mounts: the cards only need a scene to append to.
     if (document) { sandbox.document = document; }

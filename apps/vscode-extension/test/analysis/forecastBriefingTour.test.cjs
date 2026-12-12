@@ -16,7 +16,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const sample = require(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-dataset.json'));
 const { buildSampleBriefing, sampleBriefingPath, SAMPLE_LOCALES } = require(path.join(projectRoot, 'test', 'manual', 'forecast', 'buildSampleBriefing.cjs'));
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', ...parts));
@@ -29,6 +29,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 function loadTesting() {
     const sandbox = { console, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(readAssembledRuntime('forecast', 'forecastRuntime.js'), sandbox, { filename: 'forecastRuntime.js' });
     return sandbox.CodeXRForecastRuntime;
 }

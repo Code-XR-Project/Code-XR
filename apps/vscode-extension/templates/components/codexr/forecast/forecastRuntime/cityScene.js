@@ -6,10 +6,8 @@
   var PLATE_STEP = 0.007;
   var PLATE_HEIGHT = 0.008;
 
-  function trackResource(owner, resource) {
-    if (resource) { owner.disposables.push(resource); }
-    return resource;
-  }
+  // Resource tracking is shared (codexrCommonRuntime.js).
+  function trackResource(owner, resource) { return common().trackResource(owner, resource); }
 
   /** Building heights: complexity when the classic analysis gave it to most files, lines otherwise. */
   function heightModel(files) {
@@ -148,9 +146,4 @@
     return Number.isInteger(intersection.instanceId) ? intersection.instanceId : -1;
   }
 
-  function disposeTracked(owner) {
-    (owner?.disposables || []).forEach(function (resource) {
-      try { resource.dispose?.(); } catch { /* already gone */ }
-    });
-    if (owner) { owner.disposables = []; }
-  }
+  function disposeTracked(owner) { common().disposeTracked(owner); }

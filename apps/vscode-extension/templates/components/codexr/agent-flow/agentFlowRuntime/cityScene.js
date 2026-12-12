@@ -35,10 +35,8 @@
     return false;
   }
 
-  function track(owner, resource) {
-    if (resource) { owner.disposables.push(resource); }
-    return resource;
-  }
+  // Resource tracking is shared (codexrCommonRuntime.js); releaseObject is Agent Flow's own.
+  function track(owner, resource) { return common().trackResource(owner, resource); }
 
   /**
    * Disposes what an object owns (geometries and materials not marked shared)
@@ -59,12 +57,7 @@
     if (owner?.disposables) { owner.disposables = owner.disposables.filter(function (resource) { return !gone.has(resource); }); }
   }
 
-  function disposeTracked(owner) {
-    (owner?.disposables || []).forEach(function (resource) {
-      try { resource.dispose?.(); } catch { /* already gone */ }
-    });
-    if (owner) { owner.disposables = []; }
-  }
+  function disposeTracked(owner) { common().disposeTracked(owner); }
 
   function containingDepth(file, districts) {
     var depth = 0;
