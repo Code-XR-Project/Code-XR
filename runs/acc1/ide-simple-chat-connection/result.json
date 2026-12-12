@@ -1,0 +1,247 @@
+{
+  "scenario": {
+    "id": "ide-simple-chat-connection",
+    "title": "IDE: connecting a chat with Claude Code is simple: synced by default, Open in shows only what works, one question for claude.ai, and no \"already being changed\" error",
+    "issues": [
+      984,
+      985,
+      986,
+      987
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/simpleChatConnection.scenario.mjs"
+  },
+  "startedAt": "2026-12-12T21:22:42.221Z",
+  "durationMs": 20238,
+  "error": null,
+  "verdicts": {
+    "984": "needs-human",
+    "985": "needs-human",
+    "986": "needs-human",
+    "987": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "#985: with no setting written, the chat started in the terminal is listed on its own, sync is on, nothing was asked, and there is no Import chats button",
+      "issues": [
+        985
+      ],
+      "status": "pass",
+      "data": {
+        "added": "Explain the loan service (asked in the terminal) 10 min Claude Code · Done",
+        "card": {
+          "buttons": [
+            "Claude Code\n0.117.1",
+            "Check",
+            "Update",
+            "Remove"
+          ],
+          "note": "Chats of this folder in Claude Code appear in the list, and chats started here appear in Claude Code. Claude Code keeps them in /tmp/codexr-simple-claude-Z4gqU8/projects.",
+          "on": true
+        }
+      }
+    },
+    {
+      "name": "#986: the first Claude Code chat starts and answers with no dialog about claude.ai",
+      "issues": [
+        986
+      ],
+      "status": "pass",
+      "data": {
+        "status": "idle",
+        "notices": [
+          "Retry"
+        ],
+        "badge": null,
+        "shareButton": false
+      }
+    },
+    {
+      "name": "#984: Open in lists Claude Code (terminal) and claude.ai only: no Claude Desktop, no Claude Code for VS Code (not installed here), no \"Not possible\" entry, and no separate Share button",
+      "issues": [
+        984
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "label": "Claude Code (terminal)",
+          "enabled": true,
+          "id": "claude-cli"
+        },
+        {
+          "label": "claude.ai and the Claude app",
+          "enabled": true,
+          "id": "claude-web"
+        }
+      ]
+    },
+    {
+      "name": "#986: the first Open in > claude.ai asks once, in one dialog",
+      "issues": [
+        986
+      ],
+      "status": "pass",
+      "data": "Open on claude.ai"
+    },
+    {
+      "name": "#984, #987: the chat is on claude.ai, the command is not a message of the chat, and the chat is not in error",
+      "issues": [
+        984,
+        987
+      ],
+      "status": "pass",
+      "data": {
+        "afterShare": {
+          "status": "idle",
+          "notices": [
+            "Retry"
+          ],
+          "badge": "On claude.ai",
+          "shareButton": false
+        },
+        "items": 2
+      }
+    },
+    {
+      "name": "#984: the On claude.ai badge opens, copies or stops",
+      "issues": [
+        984
+      ],
+      "status": "pass",
+      "data": [
+        "Open on claude.ai",
+        "Copy link",
+        "Stop sharing"
+      ]
+    },
+    {
+      "name": "#987: with Always, Open in > claude.ai on a reopened (stopped) chat waits for Claude Code's own connection: shared, no \"already being changed\", no error, no question",
+      "issues": [
+        987
+      ],
+      "status": "pass",
+      "data": {
+        "badgeTitle": "Shared with claude.ai: https://claude.ai/code/session_01Scriptedc9e088171e7d",
+        "status": "idle"
+      }
+    },
+    {
+      "name": "Unit tests of the IDE side pass (Open in, chat sync, Remote Control)",
+      "issues": [
+        984,
+        985,
+        986,
+        987
+      ],
+      "status": "pass",
+      "data": {
+        "tests": 67,
+        "files": [
+          "apps/ide/test/openIn.test.ts",
+          "apps/ide/test/chatSync.test.ts",
+          "apps/ide/test/agentSessions.test.ts"
+        ]
+      }
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "With the real Claude Code signed in with a claude.ai account: Open in > claude.ai opens the chat on claude.ai/code and on the phone",
+      "issues": [
+        984,
+        986,
+        987
+      ],
+      "why": "no Claude account in the container; the scripted adapter answers as claude-agent-acp 0.117.1 does"
+    },
+    {
+      "name": "Reopening a chat on Adrián's PC with \"Always\": Open in > claude.ai works the first time (the bug of 12-Dec)",
+      "issues": [
+        987
+      ],
+      "why": "real Remote Control bridge and Windows"
+    },
+    {
+      "name": "Signed in with an API key: claude.ai shows the \"sign in with a claude.ai account\" line after the first attempt",
+      "issues": [
+        984
+      ],
+      "why": "the real failure text of Remote Control with an API key was not observed"
+    },
+    {
+      "name": "Windows/macOS with VS Code + the Claude Code extension and the Codex app installed: both appear in Open in, and open the chat",
+      "issues": [
+        984
+      ],
+      "why": "detection is unit-tested; the apps are not installable here"
+    },
+    {
+      "name": "VS Code extension: AI AGENTS > Agent chats syncs by default, Open in lists the same apps, the first claude.ai asks once",
+      "issues": [
+        984,
+        985,
+        986
+      ],
+      "why": "the extension side is unit-tested, not driven in a VS Code window"
+    },
+    {
+      "name": "Codex and Gemini CLI with real accounts",
+      "issues": [
+        984,
+        985
+      ],
+      "why": "never run with a real account here"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "synced-by-default-dark",
+      "file": "01-synced-by-default-dark.png",
+      "caption": "Fresh profile, no setting touched: the terminal chat is in the list with the sync mark, and the Claude Code card shows sync on with no Import chats",
+      "issues": [
+        985
+      ]
+    },
+    {
+      "name": "open-in-menu-dark",
+      "file": "02-open-in-menu-dark.png",
+      "caption": "Open in on a Claude Code chat: Claude Code (terminal) and claude.ai and the Claude app, nothing that cannot work; no Share button in the header",
+      "issues": [
+        984
+      ]
+    },
+    {
+      "name": "claude-ai-question-dark",
+      "file": "03-claude-ai-question-dark.png",
+      "caption": "The one question: continue this chat on claude.ai (This chat / Every chat / Cancel)",
+      "issues": [
+        986
+      ]
+    },
+    {
+      "name": "badge-menu-dark",
+      "file": "04-badge-menu-dark.png",
+      "caption": "Shared: the On claude.ai badge, and its menu (Open on claude.ai, Copy link, Stop sharing)",
+      "issues": [
+        984
+      ]
+    },
+    {
+      "name": "reopened-shared-dark",
+      "file": "05-reopened-shared-dark.png",
+      "caption": "The chat from the terminal, reopened with Always and opened on claude.ai at once: shared, no error",
+      "issues": [
+        987
+      ]
+    },
+    {
+      "name": "reopened-shared-light",
+      "file": "06-reopened-shared-light.png",
+      "caption": "The same in the light theme",
+      "issues": [
+        987
+      ]
+    }
+  ],
+  "notes": []
+}
