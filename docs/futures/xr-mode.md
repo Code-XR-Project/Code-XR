@@ -152,5 +152,9 @@ right after the forecast runtime. Global `window.CodeXRFuturesRuntime`
 
 Not covered yet: a real headset (the buildings and buttons carry the
 raycaster class and hover is polled from every `[raycaster]`, as in the
-forecast, but it has not been tried on a Quest), and voice commands (the
-voice runtime does not know the mode).
+forecast, but it has not been tried on a Quest).
+
+Voice: "show the alternative futures" / "muestra los futuros alternativos"
+(also "the alternatives", "las alternativas") switches to this mode. In free
+language "alternative futures" outweighs the forecast's "future", so "what
+will break in the future" still opens the Code forecast.

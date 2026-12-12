@@ -138,7 +138,8 @@
     'historical-compare': { en: 'Historical comparison', es: 'la comparación histórica' },
     'project-evolution': { en: 'Project evolution', es: 'la evolución del proyecto' },
     'agent-flow': { en: 'Agent flow', es: 'el flujo de agentes' },
-    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' }
+    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' },
+    'futures': { en: 'Alternative futures', es: 'los futuros alternativos' }
   };
   var OVERLAY_LABELS = {
     trail: { en: 'Trail', es: 'Estela' },
