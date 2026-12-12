@@ -32,6 +32,8 @@ export interface FailurePredictionsFile {
     head: string | null;
     /** Repository-relative prefix of the analysed folder when the job ran ('' at the root). */
     scopePrefix?: string;
+    /** Commits per window of the job (the horizon the probabilities are for). */
+    windowSize?: number | null;
     backtest: { folds: number[]; model: { fix: RawScores; change: RawScores }; naive: { fix: RawScores; change: RawScores } } | null;
     files: Array<{ path: string; pFix: number; pChange: number }>;
 }
@@ -136,6 +138,7 @@ export function mergeFailurePredictions(
     const learned: ForecastLearned = {
         model: { ...predictions.model },
         head: predictions.head ?? null,
+        windowSize: typeof predictions.windowSize === 'number' && predictions.windowSize > 0 ? predictions.windowSize : null,
         commitsSince: options.commitsSince ?? null,
         backtest: backtest ? {
             folds: backtest.folds,

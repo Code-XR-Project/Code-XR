@@ -119,7 +119,7 @@ def fine_tune(
                 log(f'[lm] step {step}/{total_steps} loss {running:.4f} {elapsed / step:.2f}s/step eta {(total_steps - step) * elapsed / step / 60:.1f} min')
     stats = {'trainable_params': trainable, 'total_params': total, 'steps': total_steps, 'train_seconds': time.time() - started,
              'examples': len(texts), 'epochs': epochs, 'batch_size': batch_size, 'lr': lr, 'rank': rank, 'max_length': max_length,
-             'pos_weight': pos_weight.tolist(), 'final_loss': running}
+             'pos_weight': pos_weight.tolist(), 'final_loss': running, 'seed': seed}
     model.eval()
     return model, tokenizer, stats
 

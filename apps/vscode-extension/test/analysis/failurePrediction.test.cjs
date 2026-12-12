@@ -107,6 +107,7 @@ function predictionsFile() {
         model: { id: 'lm-lora', label: 'SmolLM2 + LoRA', base: 'smollm2', adapter: 'abc', examples: 900, epochs: 1, seconds: 60, trainedAt: 1 },
         head: 'c390',
         scopePrefix: '',
+        windowSize: 100,
         backtest: { folds: [6, 7, 8], model: { fix: { p10: 0.5, r10: 0.2, auc: 0.8, ap: 0.4 }, change: { p10: 0.9, r10: 0.1, auc: 0.7, ap: 0.6 } }, naive: { fix: { p10: 0.4, r10: 0.1, auc: 0.7, ap: 0.3 }, change: { p10: 0.8, r10: 0.1, auc: 0.6, ap: 0.5 } } },
         files: [
             { path: 'src/a.ts', pFix: 0.9, pChange: 0.2 },
@@ -215,8 +216,9 @@ test('the panel lists the fine-tuned model with its own back-test, and a forecas
     const learned = learnedPanelModel(view, 'fix');
     assert.deepEqual(learned.rows.map((row) => row.path), ['a.ts', 'b.ts']);
     assert.equal(learned.metrics[1].value, '0.80  (naive 0.70)');
-    assert.match(learned.modelLine, /SmolLM2 \+ LoRA/);
+    assert.equal(learned.modelLine, 'Model: smollm2 + LoRA');
     assert.match(learned.trained, /at the current commit/);
+    assert.match(learned.subtitle, /next ~100 commits \(fine-tuned\)$/, 'the horizon is the job\'s window, not the forecast\'s');
     const plain = normalizeDataset(JSON.parse(JSON.stringify(dataset())));
     assert.equal(plain.learned, null);
     assert.deepEqual(learnedPanelModel(plain, 'fix'), panelModel(plain, 'fix'), 'no learned model: the usual panel');
