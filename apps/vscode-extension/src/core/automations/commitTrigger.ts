@@ -44,11 +44,11 @@ export function classifyHeadChange(move: HeadMove): HeadChange {
     if (currentParents.length > 1 && currentParents.includes(previous)) {
         return 'merge';
     }
-    const before = move.previousParents ?? [];
-    if (before.length > 0 && before.length === currentParents.length && before.every((parent, index) => parent === currentParents[index])) {
-        return 'amend';
-    }
-    return 'switch';
+    return sameParents(move.previousParents ?? [], currentParents) ? 'amend' : 'switch';
+}
+
+function sameParents(before: readonly string[], after: readonly string[]): boolean {
+    return before.length > 0 && before.length === after.length && before.every((parent, index) => parent === after[index]);
 }
 
 /** Whether a HEAD change fires commit and metric automations. */

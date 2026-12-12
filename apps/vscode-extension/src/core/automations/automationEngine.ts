@@ -196,21 +196,8 @@ export class AutomationEngine {
             }
             return;
         }
-        let metrics: CommitMetrics;
-        try {
-            if (!this.host.measure) {
-                throw new Error('This host cannot measure commits.');
-            }
-            metrics = await this.host.measure(commit, metric.map((entry) => entry.trigger));
-        } catch (error) {
-            const detail = `Could not measure the commit: ${error instanceof Error ? error.message : String(error)}`;
-            for (const automation of metric) {
-                this.log(automation.id, { id: this.host.newId(), automationId: automation.id, startedAt: this.iso(), reason, outcome: 'skipped', detail });
-            }
-            this.commit();
-            return;
-        }
-        if (this.disposed) {
+        const metrics = await this.measureOrSkip(metric, commit, reason);
+        if (!metrics || this.disposed) {
             return;
         }
         for (const automation of metric) {
@@ -220,6 +207,23 @@ export class AutomationEngine {
             if (current && finding) {
                 this.fire(current, `${reason}: ${finding.description}`, { commit: commit.label, finding });
             }
+        }
+    }
+
+    /** Measures the commit; on failure logs a skip for each automation and returns null. */
+    private async measureOrSkip(metric: readonly Automation[], commit: CommitInfo, reason: string): Promise<CommitMetrics | null> {
+        try {
+            if (!this.host.measure) {
+                throw new Error('This host cannot measure commits.');
+            }
+            return await this.host.measure(commit, metric.map((entry) => entry.trigger));
+        } catch (error) {
+            const detail = `Could not measure the commit: ${error instanceof Error ? error.message : String(error)}`;
+            for (const automation of metric) {
+                this.log(automation.id, { id: this.host.newId(), automationId: automation.id, startedAt: this.iso(), reason, outcome: 'skipped', detail });
+            }
+            this.commit();
+            return null;
         }
     }
 

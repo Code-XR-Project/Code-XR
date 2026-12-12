@@ -126,14 +126,8 @@ export function parseTrigger(value: unknown): AutomationTrigger {
         fail('The automation needs a trigger.');
     }
     switch (value.kind) {
-        case 'interval': {
-            const unit: IntervalUnit = value.unit === 'hours' ? 'hours' : value.unit === 'minutes' ? 'minutes' : fail('An interval is in minutes or hours.');
-            const every = wholeNumber(value.every, 'interval', 1, unit === 'hours' ? MAX_INTERVAL_MINUTES / 60 : MAX_INTERVAL_MINUTES);
-            if (intervalMinutes({ every, unit }) < MIN_INTERVAL_MINUTES) {
-                fail(`An interval must be at least ${MIN_INTERVAL_MINUTES} minutes.`);
-            }
-            return { kind: 'interval', every, unit };
-        }
+        case 'interval':
+            return parseInterval(value);
         case 'daily':
             if (!isDailyTime(value.time)) {
                 fail('A daily time is written HH:MM (24-hour).');
@@ -149,6 +143,15 @@ export function parseTrigger(value: unknown): AutomationTrigger {
         default:
             return fail('Unknown trigger.');
     }
+}
+
+function parseInterval(value: Record<string, unknown>): AutomationTrigger {
+    const unit: IntervalUnit = value.unit === 'hours' ? 'hours' : value.unit === 'minutes' ? 'minutes' : fail('An interval is in minutes or hours.');
+    const every = wholeNumber(value.every, 'interval', 1, unit === 'hours' ? MAX_INTERVAL_MINUTES / 60 : MAX_INTERVAL_MINUTES);
+    if (intervalMinutes({ every, unit }) < MIN_INTERVAL_MINUTES) {
+        fail(`An interval must be at least ${MIN_INTERVAL_MINUTES} minutes.`);
+    }
+    return { kind: 'interval', every, unit };
 }
 
 export function parseTarget(value: unknown): AutomationTarget {
@@ -197,7 +200,7 @@ const OUTCOMES: readonly RunOutcome[] = ['running', 'done', 'failed', 'cancelled
  * the app that ended: it is read back as failed ("the app closed").
  */
 export function readStoredRun(value: unknown): AutomationRun | null {
-    if (!isRecord(value) || typeof value.id !== 'string' || typeof value.automationId !== 'string' || typeof value.startedAt !== 'string' || typeof value.reason !== 'string') {
+    if (!isRecord(value) || !hasRunKeys(value)) {
         return null;
     }
     const outcome = OUTCOMES.find((candidate) => candidate === value.outcome);
@@ -212,10 +215,21 @@ export function readStoredRun(value: unknown): AutomationRun | null {
         reason: value.reason.slice(0, 200),
         outcome: interrupted ? 'failed' : outcome,
         ...(typeof value.endedAt === 'string' ? { endedAt: value.endedAt } : {}),
-        ...(interrupted ? { detail: 'The app closed before the run ended.' } : typeof value.detail === 'string' ? { detail: value.detail.slice(0, 500) } : {}),
+        ...runDetail(value, interrupted),
         ...(typeof value.chatId === 'string' ? { chatId: value.chatId } : {}),
         ...(typeof value.repeats === 'number' && value.repeats > 1 ? { repeats: Math.floor(value.repeats) } : {}),
     };
+}
+
+function hasRunKeys(value: Record<string, unknown>): value is Record<string, unknown> & { id: string; automationId: string; startedAt: string; reason: string } {
+    return typeof value.id === 'string' && typeof value.automationId === 'string' && typeof value.startedAt === 'string' && typeof value.reason === 'string';
+}
+
+function runDetail(value: Record<string, unknown>, interrupted: boolean): { detail?: string } {
+    if (interrupted) {
+        return { detail: 'The app closed before the run ended.' };
+    }
+    return typeof value.detail === 'string' ? { detail: value.detail.slice(0, 500) } : {};
 }
 
 /**
