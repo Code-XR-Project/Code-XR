@@ -69,6 +69,9 @@ const ICONS = {
     plus: 'M12 5v14M5 12h14',
     arrow: 'M5 12h14M13 6l6 6-6 6',
     chevron: 'M9 6l6 6-6 6',
+    plug: 'M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4',
+    alert: 'M12 8v5M12 16.5h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+    filter: 'M4 5h16l-6 7.5V19l-4-2v-4.5z',
 } as const;
 
 /** The tab's glyph: a plug. */
@@ -132,11 +135,14 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
                 el('h1', { className: 'cn-title', text: t('connectors.title'), attrs: { id: idOf('title') } }),
                 el('p', { className: 'cn-lead', text: t('connectors.description') }),
             ]),
-            el('div', { className: 'cn-header-tools' }, [refreshAll]),
         ]),
+        // #855: one tool row under the title: what stands (summary), what to show (filter) and Refresh beside it.
         el('div', { className: 'cn-header-bar' }, [
             summary,
-            el('div', { className: 'ui-segmented cn-chips', attrs: { role: 'group', 'aria-label': t('connectors.filterLabel'), 'data-testid': 'cn-filters' } }, filterButtons),
+            el('div', { className: 'cn-header-tools' }, [
+                el('div', { className: 'ui-segmented cn-chips', attrs: { role: 'group', 'aria-label': t('connectors.filterLabel'), 'data-testid': 'cn-filters' } }, filterButtons),
+                refreshAll,
+            ]),
         ]),
     ]);
 
@@ -182,7 +188,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     addProvider.addEventListener('click', () => providers.addProvider());
     const usage = createUsageSection(deps.agents, { onStatus: deps.onStatus });
     const usageDetails = el('details', { className: 'cn-usage', attrs: { 'data-testid': 'cn-usage' } }, [
-        el('summary', { className: 'cn-usage-summary', text: t('connectors.usage') }),
+        el('summary', { className: 'cn-usage-summary' }, [icon(ICONS.chevron, 'cn-icon cn-chevron'), el('span', { text: t('connectors.usage') })]),
         el('div', { className: 'cn-usage-body' }, [usage.element]),
     ]);
     usageDetails.addEventListener('toggle', () => {
@@ -425,7 +431,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         if (agentsError !== null) {
             const retry = button(t('connectors.error.retry'), { className: 'ui-button is-primary is-sm cn-action' });
             retry.addEventListener('click', () => void loadAgents(false));
-            agentNotice.replaceChildren(emptyState(t('connectors.error.title'), agentsError, [retry], 'crit'));
+            agentNotice.replaceChildren(emptyState(t('connectors.error.title'), agentsError, [retry], 'crit', ICONS.alert));
             agentGrid.replaceChildren();
             updateCounts();
             return;
@@ -437,7 +443,9 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             }
         }
         const builtins = agents.filter((agent) => agent.kind === 'builtin');
-        const cards = sortCards(acp.map((agent) => agentCard(agent, checking.has(agent.ref))));
+        // #855: the order is the one before a check, so a card does not jump to the end while it is being checked.
+        const order = new Map(sortCards(acp.map((agent) => agentCard(agent))).map((card, index) => [card.key, index]));
+        const cards = acp.map((agent) => agentCard(agent, checking.has(agent.ref))).sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
         const byKey = new Map(acp.map((agent) => [`agent:${agent.ref}`, agent]));
         const shown = cards.filter((card) => matchesFilter(card.health, filter));
         const nodes = shown.map((card) => {
@@ -446,8 +454,11 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             const node = connectorCardElement(card, actions ? [actions] : []);
             if (agent) {
                 node.dataset['ref'] = agent.ref;
-                // #824: the MCP servers this coding agent gets in its chats.
-                node.append(agentMcpDetails(agent));
+                // #824: the MCP servers this coding agent gets in its chats; #855: once it is installed (a choice for
+                // an agent that cannot start yet only makes its card taller).
+                if (agent.availability !== 'missing') {
+                    node.append(agentMcpDetails(agent));
+                }
                 const label = rememberedLabel(remembered.get(agent.ref) ?? 0);
                 if (label) {
                     // #770: how many "always" answers this agent has, and the way to them.
@@ -475,7 +486,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         if (acp.length === 0) {
             const add = button(t('connectors.addLocal'), { className: 'ui-button is-primary is-sm cn-action', icon: ICONS.plus });
             add.addEventListener('click', () => openLocalForm(null));
-            agentNotice.replaceChildren(emptyState(t('connectors.empty.agentsTitle'), t('connectors.empty.agentsText'), [add]));
+            agentNotice.replaceChildren(emptyState(t('connectors.empty.agentsTitle'), t('connectors.empty.agentsText'), [add], 'normal', ICONS.plug));
         } else if (shown.length === 0) {
             agentNotice.replaceChildren(filterEmpty());
         } else {
@@ -508,6 +519,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             checking.add(agent.ref);
         }
         checkAll.disabled = targets.length > 0;
+        setCheckAllLabel(targets.length > 0);
         renderAgents();
         await Promise.all(targets.map((agent) => deps.agentSessions.probeAgent(agent.ref).then((view) => {
             agents = agents.map((other) => (other.ref === view.ref ? view : other));
@@ -518,7 +530,17 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             }
         })));
         checkAll.disabled = false;
+        setCheckAllLabel(false);
         void deps.refreshChatsAgents(false).catch(() => undefined);
+    }
+
+    /** #855: the button says the probes are running, not only greys out. */
+    function setCheckAllLabel(busy: boolean): void {
+        const label = checkAll.querySelector('span');
+        if (label) {
+            label.textContent = busy ? t('connectors.checking') : t('connectors.checkAll');
+        }
+        checkAll.toggleAttribute('aria-busy', busy);
     }
 
     // ---- MCP and providers: counts and filter over their own markup ----------
@@ -565,7 +587,47 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     function filterEmpty(): HTMLElement {
         const all = button(t('connectors.empty.showAll'));
         all.addEventListener('click', () => setFilter('all'));
-        return emptyState(t('connectors.empty.filterTitle'), filter === 'connected' ? t('connectors.empty.filterConnected') : t('connectors.empty.filterAttention'), [all], 'quiet');
+        return emptyState(t('connectors.empty.filterTitle'), filter === 'connected' ? t('connectors.empty.filterConnected') : t('connectors.empty.filterAttention'), [all], 'quiet', ICONS.filter);
+    }
+
+    /**
+     * #855: the summary as a dot and a word per part (never colour alone), the
+     * text unchanged ("3 connected · 1 needs attention"). The attention part is
+     * a button: it shows only what needs the person.
+     */
+    let summaryKey = '';
+    function renderSummary(all: ReturnType<typeof summarize>): void {
+        summary.dataset['attention'] = String(all.attention);
+        // Drawn again only when it says something else: a live region that is rewritten is read out again.
+        const key = `${all.connected}/${all.attention}/${filter}`;
+        if (key === summaryKey) {
+            return;
+        }
+        summaryKey = key;
+        const part = (tone: 'ok' | 'warn' | 'idle', text: string): HTMLElement => el('span', { className: 'cn-summary-part', attrs: { 'data-tone': tone } }, [
+            el('span', { className: `ui-dot is-${tone}`, attrs: { 'aria-hidden': 'true' } }),
+            el('span', { text }),
+        ]);
+        if (all.connected === 0 && all.attention === 0) {
+            summary.replaceChildren(part('idle', summaryText(all)));
+            return;
+        }
+        const connected = all.connected === 1 ? t('connectors.summaryConnectedOne') : t('connectors.summaryConnected', { count: all.connected });
+        const nodes: HTMLElement[] = [part(all.connected > 0 ? 'ok' : 'idle', connected)];
+        if (all.attention > 0) {
+            const text = all.attention === 1 ? t('connectors.summaryAttentionOne') : t('connectors.summaryAttentionMany', { count: all.attention });
+            const show = el('button', {
+                className: 'cn-summary-part cn-summary-link',
+                attrs: { type: 'button', 'data-tone': 'warn', title: t('connectors.summaryShowAttention'), 'data-testid': 'cn-summary-attention', 'aria-pressed': String(filter === 'attention') },
+            }, [el('span', { className: 'ui-dot is-warn', attrs: { 'aria-hidden': 'true' } }), el('span', { text })]);
+            show.addEventListener('click', () => {
+                setFilter(filter === 'attention' ? 'all' : 'attention');
+                // The summary is drawn again: focus stays on its button (or the chip of the filter now on).
+                (summary.querySelector<HTMLElement>('[data-testid="cn-summary-attention"]') ?? filterButtons.find((chip) => chip.dataset['filter'] === filter))?.focus();
+            });
+            nodes.push(el('span', { className: 'cn-summary-sep', text: ' · ', attrs: { 'aria-hidden': 'true' } }), show);
+        }
+        summary.replaceChildren(...nodes);
     }
 
     function updateCounts(): void {
@@ -573,8 +635,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         const providerHealths = [...providers.element.querySelectorAll<HTMLElement>('.cn-card[data-health]')].map((card) => card.dataset['health'] as ConnectorHealth);
         const mcpHealths = mcpServers.map((server) => mcpHealth([server]).get(server.id) ?? 'idle');
         const all = summarize([...agentHealths, ...providerHealths, ...mcpHealths]);
-        summary.textContent = summaryText(all);
-        summary.dataset['attention'] = String(all.attention);
+        renderSummary(all);
         const counts: Record<SectionId, ConnectorHealth[]> = { agents: agentHealths, providers: providerHealths, mcp: mcpHealths, permissions: [], extensions: [] };
         for (const id of ['agents', 'providers', 'mcp'] as const) {
             const list = counts[id];
@@ -677,8 +738,10 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
 }
 
 /** An empty or error state: what happened, what to do, and the button that does it. */
-function emptyState(title: string, text: string, actions: readonly HTMLElement[], tone: 'normal' | 'crit' | 'quiet' = 'normal'): HTMLElement {
+function emptyState(title: string, text: string, actions: readonly HTMLElement[], tone: 'normal' | 'crit' | 'quiet' = 'normal', glyph?: string): HTMLElement {
     return el('div', { className: `ui-empty cn-empty${tone === 'crit' ? ' is-error' : ''}`, attrs: { 'data-tone': tone, ...(tone === 'crit' ? { role: 'alert' } : {}) } }, [
+        // #855: every empty and error state of the page carries the same glyph tile.
+        ...(glyph ? [el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(glyph)])] : []),
         el('p', { className: 'ui-empty-title', text: title }),
         el('p', { className: 'ui-empty-text', text }),
         ...(actions.length > 0 ? [el('div', { className: 'ui-empty-actions' }, [...actions])] : []),
