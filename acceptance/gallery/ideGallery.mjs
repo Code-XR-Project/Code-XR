@@ -238,6 +238,16 @@ async function run(theme) {
                 await sleep(300);
             }
         }
+        if (wanted('settings')) {
+            // Settings, Connectors and Keyboard Shortcuts (the settings work of the same night).
+            await closeToasts(ide);
+            for (const [title, name] of [['Open Settings', '16-settings'], ['Open Connectors', '17-connectors'], ['Open Keyboard Shortcuts', '18-keybindings']]) {
+                if (await runCommand(ide, title)) {
+                    await sleep(1200);
+                    await shot(ide, theme, name);
+                }
+            }
+        }
         if (wanted('nosearch')) {
             // Search with no results: the empty state of a side-bar view.
             await ide.exec(() => {
