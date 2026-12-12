@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { build } from 'vite';
-import { IDE_ROOT, OUT_DIR, bridgeConfig, nodeTargetConfig, rendererConfig, sceneBridgeConfig } from './viteConfigs.mjs';
+import { IDE_ROOT, OUT_DIR, bridgeConfig, nodeTargetConfig, previewPickerConfig, rendererConfig, sceneBridgeConfig } from './viteConfigs.mjs';
 
 /**
  * The sidecar must hold one copy of the Tauri host: two (the seam and a direct
@@ -31,6 +31,7 @@ export async function buildBundles() {
     await build(nodeTargetConfig('localAgent'));
     await build(bridgeConfig());
     await build(sceneBridgeConfig());
+    await build(previewPickerConfig());
     await build(rendererConfig());
 }
 

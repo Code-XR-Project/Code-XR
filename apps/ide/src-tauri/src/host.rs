@@ -22,6 +22,7 @@ use crate::assets;
 use crate::message_box::{self, MessageBox};
 use crate::migration::{self, Migration};
 use crate::native::Native;
+use crate::preview::{self, Previews};
 use crate::scene::{self, Scenes};
 use crate::sidecar::Sidecar;
 use crate::webviews;
@@ -36,6 +37,8 @@ pub struct Shell {
     scene_bridge: String,
     /// The scene views open now (scene.rs).
     pub scenes: Scenes,
+    /// The local previews open now (preview.rs, #949).
+    pub previews: Previews,
     /// The IDE's policy, handed over by the sidecar as it starts; None until then.
     csp: Mutex<Option<String>>,
     csp_ready: Condvar,
@@ -61,6 +64,7 @@ impl Shell {
             bridge,
             scene_bridge,
             scenes: Scenes::default(),
+            previews: Previews::default(),
             csp: Mutex::new(None),
             csp_ready: Condvar::new(),
             main_url: Mutex::new(None),
@@ -70,6 +74,14 @@ impl Shell {
 
     pub fn scene_bridge(&self) -> String {
         self.scene_bridge.clone()
+    }
+
+    /// #949: the local preview's element picker (src/previewPicker), read for each new preview; empty when it was not built.
+    pub fn preview_picker(&self) -> String {
+        std::fs::read_to_string(self.out.join("previewPicker").join("index.js")).unwrap_or_else(|error| {
+            eprintln!("[codexr-ide] The preview picker is missing: {error}");
+            String::new()
+        })
     }
 
     pub fn renderer_dir(&self) -> PathBuf {
@@ -150,6 +162,7 @@ pub fn runs_in_order(method: &str) -> bool {
     matches!(
         method,
         "host.scene.setBounds"
+            | "host.preview.setBounds"
             | "host.workspace.set"
             | "host.ipc.open"
             | "host.terminal.input"
@@ -292,6 +305,7 @@ pub fn handle(app: &AppHandle, sidecar: &Arc<Sidecar>, op: &str, params: &Value)
             Ok(Value::Null)
         }
         op if op.starts_with("scene.") => scene::handle(app, &shell, sidecar, op, params),
+        op if op.starts_with("preview.") => preview::handle(app, &shell, sidecar, op, params),
         "workspace.set" => app.state::<Arc<Native>>().set_workspace(required(params, "window")?, str_param(params, "root")),
         "ipc.open" => {
             app.state::<Arc<Native>>().open_ipc();

@@ -38,6 +38,7 @@ mod notifications;
 #[cfg(test)]
 mod parity;
 mod permissions;
+mod preview;
 mod profiles;
 mod recent;
 mod scene;
@@ -171,6 +172,20 @@ fn codexr_scene(webview: tauri::Webview, shell: State<'_, Arc<host::Shell>>, sid
     Ok(())
 }
 
+/// #949: the local preview's element picker (src/previewPicker) reports a pick or a cancel: only from a
+/// preview (`preview-*`, capabilities/preview.json) showing a page on this computer. The sidecar takes a
+/// pick only while the person armed the picker for that preview.
+#[tauri::command]
+fn codexr_preview(webview: tauri::Webview, shell: State<'_, Arc<host::Shell>>, sidecar: State<'_, Arc<Sidecar>>, message: Value) -> Result<(), String> {
+    let url = webview.url().map_err(|error| error.to_string())?;
+    if !shell.previews.contains(webview.label()) || !preview::is_local_page(&url) {
+        eprintln!("[codexr-ide] Refused a preview message from {} ({url})", webview.label());
+        return Err("Refused.".into());
+    }
+    sidecar.notify("preview.message", json!({ "webview": webview.label(), "url": url.as_str(), "message": message }));
+    Ok(())
+}
+
 /// Set by `software_rendering_defaults` (and so taken out of the sidecar's environment).
 const DMABUF_SWITCH: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
@@ -278,7 +293,7 @@ fn main() {
                 std::thread::spawn(move || responder.respond(assets::serve(&shell, &request)));
             }
         })
-        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events, codexr_log, codexr_scene])
+        .invoke_handler(tauri::generate_handler![codexr_ipc, codexr_events, codexr_log, codexr_scene, codexr_preview])
         .on_window_event({
             let sidecar = sidecar.clone();
             let shell = shell.clone();

@@ -49,6 +49,8 @@ export interface TerminalPanel {
     preload(): Promise<void>;
     /** #522: the active terminal's last `maxLines` lines, '' without one (for `@terminal`). */
     recentOutput(maxLines?: number): string;
+    /** #949: every open terminal's last `maxLines` lines, newest terminal last (the preview's dev-server suggestions). */
+    allRecentOutput(maxLines?: number): string;
 }
 
 export interface TerminalPanelHooks {
@@ -489,6 +491,9 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         recentOutput(maxLines = 200): string {
             const active = activeId === null ? undefined : tabs.get(activeId);
             return active ? active.view.recentText(maxLines) : '';
+        },
+        allRecentOutput(maxLines = 200): string {
+            return [...tabs.values()].map((entry) => entry.view.recentText(maxLines)).join('\n');
         },
         setScreenReaderMode(on: boolean): void {
             if (on === screenReaderMode) {

@@ -412,6 +412,10 @@
         "title": "Code-XR: Copy Scene Notes as Prompt"
       },
       {
+        "command": "codeXR.agents.openLocalPreview",
+        "title": "Code-XR: Open Local Preview with Element Picker"
+      },
+      {
         "command": "codeXR.agents.suggestNextPrompts",
         "title": "Code-XR: Suggest Next Prompts"
       },

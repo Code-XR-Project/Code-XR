@@ -1,5 +1,6 @@
 import type { MessageKey } from './messages.en.ts';
 import { mcpEs } from './mcp.es.ts';
+import { previewEs } from './preview.es.ts';
 import { dictationEs } from './dictation.es.ts';
 import { automationsEs } from './automations.es.ts';
 
@@ -13,6 +14,8 @@ import { automationsEs } from './automations.es.ts';
 export const es: Readonly<Record<MessageKey, string>> = {
     // #709/#710: el panel MCP (mcp.es.ts).
     ...mcpEs,
+    // #949: la vista previa local (preview.es.ts).
+    ...previewEs,
     // #951: el dictado en el chat (dictation.es.ts).
     ...dictationEs,
     ...automationsEs,

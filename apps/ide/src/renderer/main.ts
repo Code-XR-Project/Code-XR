@@ -21,6 +21,7 @@ import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
 import { createSceneHighlightStore } from './sceneHighlightStore.ts';
 import { createSceneNotesStore } from './sceneNotesStore.ts';
+import { createPreviewWiring } from './preview/previewWiring.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createServersSection } from './codexr/serversSection.ts';
@@ -185,6 +186,14 @@ function editorModules(): ReturnType<typeof loadEditorModules> {
     editorModulesLoading ??= loadEditorModules();
     return editorModulesLoading;
 }
+// #949 (M9): the local preview tabs and their element picker; a picked element becomes a chip in the active chat.
+const previewWiring = createPreviewWiring({
+    api,
+    terminalOutput: () => terminal.allRecentOutput(),
+    attach: (item) => agentWorkbench.attachInChat(item, { reveal: false }),
+    editorGroup: () => editorGroup(),
+    activeTabId: () => editors?.activeTabId() ?? null,
+});
 /** O30 (#533): the start-up editor warm-up while it runs (editor/editorWarmUp.ts). */
 let editorWarmUp: { cancel(): void } | null = null;
 function editorGroup(): Promise<EditorGroup> {
@@ -271,6 +280,8 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor((id) => (id === SETTINGS_TAB_ID ? settingsEditor.input : null));
         // #765: a restored Keyboard Shortcuts tab.
         editors.registerCustomEditor((id) => (id === KEYBINDINGS_TAB_ID ? keybindingsEditor.input : null));
+        // #949: a restored preview tab.
+        editors.registerCustomEditor(previewWiring.resolver);
         // CI14 (#406): keybindings.json as text, and Monaco's own actions following the user's keys.
         const jsonInput = keybindingsJson.keybindingsJsonInput({
             api: api.keybindings,
@@ -1577,6 +1588,9 @@ const askAgent = createAskAgent({
     onStatus: (message) => workbench.setStatus(message),
 });
 for (const command of askAgentCommands(askAgent)) {
+    registry.register(command);
+}
+for (const command of previewWiring.commands) {
     registry.register(command);
 }
 function agentFolderChanged(root: string | null): void {

@@ -1,6 +1,7 @@
 import type { ChatAttachment } from '../../shared/agents.ts';
 import { contextMentionSuggestions, metricsFileQuery, type ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
 import { sceneNoteLabel } from '@codexr/core/agent-prompts/sceneNotes';
+import { pageElementLabel, pageElementPage } from '@codexr/core/agent-prompts/pageElements';
 import { t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
 
@@ -59,11 +60,18 @@ export function labelOf(item: ChatAttachment): string {
             return item.name;
         case 'scene-note':
             return sceneNoteLabel(item.note);
+        case 'page-element':
+            return pageElementLabel(item.element);
     }
 }
 
 /** #591: the chip's tooltip: the label, then the note (or that it has none). */
 function chipTitle(item: ChatAttachment): string {
+    if (item.kind === 'page-element') {
+        // #949: the page, the selector and the text the agent will get.
+        const { element } = item;
+        return [labelOf(item), pageElementPage(element.url), element.selector, element.text ? `"${element.text}"` : ''].filter(Boolean).join('\n');
+    }
     if (item.kind !== 'scene-note') {
         return labelOf(item);
     }
@@ -115,11 +123,14 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
                 releaseNotes([item]);
                 input.focus();
             });
-            const thumbnail = item.kind === 'image' ? [el('img', { className: 'chat-chip-thumb', attrs: { src: item.thumbnail, alt: t('chat.image.alt', { name: item.name }) } })] : [];
+            const thumbnail = item.kind === 'image' ? [el('img', { className: 'chat-chip-thumb', attrs: { src: item.thumbnail, alt: t('chat.image.alt', { name: item.name }) } })]
+                // #949: a picked element shows its screenshot when the webview took one.
+                : item.kind === 'page-element' && item.screenshot ? [el('img', { className: 'chat-chip-thumb', attrs: { src: item.screenshot.thumbnail, alt: t('preview.chip.screenshotAlt') } })] : [];
             // #591: a scene note shows its words after the node, cut by CSS; the tooltip has them whole.
             const noteText = item.kind === 'scene-note' && item.note.text ? [el('span', { className: 'chat-chip-note', text: item.note.text })] : [];
-            const className = item.kind === 'image' ? 'chat-chip is-image' : item.kind === 'scene-note' ? 'chat-chip is-scene-note' : 'chat-chip';
-            return el('span', { className, attrs: { title: chipTitle(item), ...(item.kind === 'scene-note' ? { 'data-testid': 'agents-scene-note-chip' } : {}) } }, [...thumbnail, el('span', { className: 'chat-chip-label', text: labelOf(item) }), ...noteText, remove]);
+            const className = item.kind === 'image' || (item.kind === 'page-element' && item.screenshot) ? 'chat-chip is-image' : item.kind === 'scene-note' ? 'chat-chip is-scene-note' : 'chat-chip';
+            const testId = item.kind === 'scene-note' ? { 'data-testid': 'agents-scene-note-chip' } : item.kind === 'page-element' ? { 'data-testid': 'agents-page-element-chip' } : {};
+            return el('span', { className, attrs: { title: chipTitle(item), ...testId } }, [...thumbnail, el('span', { className: 'chat-chip-label', text: labelOf(item) }), ...noteText, remove]);
         }));
     };
     const releaseNotes = (gone: readonly ChatAttachment[]): void => {
