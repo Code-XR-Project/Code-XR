@@ -188,8 +188,7 @@ command the registry knows runs from a key.
 | Analyze Active File in XR Scene (`codexr.analyzeInScene`), Close the XR Scene, Set Up the Python Environment | n/a | none | none (bindable) |
 | Agents: New Chat (`agents.newChat`) | VS Code's chat: W/L `Ctrl+Alt+I`; mac `Ctrl+Cmd+I` | `Ctrl+Alt+I` / `Option+Cmd+I` | W/L same; mac **`Ctrl+Cmd+I`** |
 | Chat: New Chat (`chat.new`, agent layout) | none | `Ctrl+Shift+L` / `Shift+Cmd+L` | same, but while an editor has the focus the key stays Monaco's Select All Occurrences (VS Code's) |
-| Toggle Agent / Classic Layout (`layout.toggleAgentMode`) | n/a | `Ctrl+Alt+M` / `Option+Cmd+M` | same |
-| Toggle Live Analysis Column (`layout.toggleLiveAnalysis`, agent layout) | Toggle Secondary Side Bar: `Ctrl+Alt+B` / `Option+Cmd+B` | none | **`Ctrl+Alt+B` / `Option+Cmd+B`** (#532) |
+| Toggle Live Analysis Column (`layout.toggleLiveAnalysis`) | Toggle Secondary Side Bar: `Ctrl+Alt+B` / `Option+Cmd+B` | none | **`Ctrl+Alt+B` / `Option+Cmd+B`** (#532) |
 | Chat: Next Chat Needing Input (`chat.nextNeedingAttention`) | Claude Desktop: `Ctrl+Shift+J` / `Cmd+Shift+J`; VS Code gives the key only to the search view's details | none | **`Ctrl+Shift+J` / `Cmd+Shift+J`** (#942), and `Ctrl+K Ctrl+N` / `Cmd+K Cmd+N` (#508); off while the terminal has the focus |
 | Chat: Previous Chat / Next Chat (`chat.previousChat`, `chat.nextChat`) | Grok Build: `Ctrl+[` / `Ctrl+]` | none | **`Ctrl+[` / `Ctrl+]`** on every OS (#942): the previous or next chat of this project's list as filtered and sorted, wrapping; while an editor has the focus the keys stay Monaco's Outdent / Indent Line (Windows, Linux), and the terminal keeps them |
 | Chat: Open Agent Board (`chat.openBoard`) | n/a | none | none (bindable); also the Board button of the Chats view |

@@ -99,7 +99,7 @@ export function showContextMenu(items: readonly ContextMenuItem[], x: number, y:
                 el('span', { className: 'context-menu-label', text: item.label }),
                 hasSubmenu
                     ? el('span', { className: 'context-menu-key context-menu-chevron', attrs: { 'aria-hidden': 'true' } }, [icon(CHEVRON)])
-                    : el('span', { className: 'context-menu-key', text: item.keybinding ?? '' }),
+                    : el('span', { className: item.hint && !item.keybinding ? 'context-menu-key context-menu-hint' : 'context-menu-key', text: item.keybinding ?? item.hint ?? '' }),
             ]);
             button.disabled = item.enabled === false;
             if (hasSubmenu) {

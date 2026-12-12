@@ -114,6 +114,7 @@ import {
     type ChatSyncToolId,
     type ListedToolSession,
 } from '@codexr/core/chat-sync/chatSync';
+import { isOpenTargetId, openTarget, openTargets } from '@codexr/core/chat-sync/openTargets';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { readOnlyModeId, refusalOption, sideQuestionPrompt, validSideQuestion } from '@codexr/core/agent-prompts/sideQuestion';
 import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
@@ -271,6 +272,8 @@ export interface AgentSessionServiceOptions {
     /** An empty folder of the IDE's own where agents are probed and logged in. */
     readonly probeDir: string;
     readonly homeDir: string;
+    /** "Open in": opens an agent app's deep link (vscode://anthropic.claude-code/..., codex://threads/...) with the OS. Absent, no app link opens. */
+    readonly openExternal?: (url: string) => Promise<void>;
     /** The environment of the commands agents run in terminals. */
     readonly terminalEnv: Readonly<Record<string, string>>;
     /** O22 (#524): where the commands agents run are reported, so the Rust core kills them if this process dies. */
@@ -1033,6 +1036,13 @@ export class AgentSessionService {
                 enabled: await this.syncEnabled(tool),
                 folder: chatSyncStoreFolder(tool, { home: this.options.homeDir, env: process.env }),
                 continueCommand: command ? command.line.replace('SESSION', '{id}') : null,
+                // "Open in": the agent's official apps; links need the OS opener.
+                openIn: openTargets(tool, 'SESSION').map((target) => ({
+                    id: target.id,
+                    label: target.label,
+                    kind: target.kind === 'link' && !this.options.openExternal ? 'unavailable' : target.kind,
+                    why: target.kind === 'link' && !this.options.openExternal ? 'This IDE cannot open other apps\' links in this mode.' : target.why,
+                })),
             },
         };
     }
@@ -1280,11 +1290,13 @@ export class AgentSessionService {
         if (live.turnActive) {
             throw new Error('The agent is still answering; wait for it or stop it first.');
         }
-        // #953: Codex continues in its own CLI (`codex resume <id>`), found on PATH.
-        if (this.syncToolOf(live.state.agentRef) === 'codex') {
-            const opened = await this.openToolCli(window, live, 'codex', agentSessionId, cols, rows);
+        // #953: Codex and Gemini CLI continue in their own CLI (`codex resume <id>`, `gemini --resume <id>`), found on PATH.
+        const tool = this.syncToolOf(live.state.agentRef);
+        if (tool && tool !== 'claude') {
+            const name = CHAT_SYNC_TOOLS[tool].name;
+            const opened = await this.openToolCli(window, live, tool, agentSessionId, cols, rows);
             this.stopAgent(live);
-            this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: 'Continued in Codex in a terminal. The next message here picks up what was done there; close that Codex session first.' });
+            this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `Continued in ${name} in a terminal. The next message here picks up what was done there; close that ${name} session first.` });
             return opened;
         }
         const args = resumeArgs(agentSessionId);
@@ -1292,6 +1304,44 @@ export class AgentSessionService {
         this.stopAgent(live);
         this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: 'Continued in a terminal. The next message here picks up what was done there; close that terminal session first.' });
         return opened;
+    }
+
+    /**
+     * "Open in" (12-dic): opens the chat in an official app of its agent
+     * through that app's deep link (Claude Code for VS Code, the Codex app).
+     * The link is built here from the chat's own session id, never taken from
+     * the page. Like Continue in terminal, the IDE lets go of the session
+     * first, so only one process writes it.
+     */
+    async openInApp(window: WindowPort, sessionId: unknown, targetId: unknown): Promise<string> {
+        this.remember(window);
+        if (!isOpenTargetId(targetId)) {
+            throw new Error('Unknown app.');
+        }
+        const live = await this.open(window, sessionId);
+        this.assertContinuable(live, window);
+        const tool = this.syncToolOf(live.state.agentRef);
+        const agentSessionId = live.state.agentSessionId;
+        if (!tool || !agentSessionId) {
+            throw new Error('This chat has not reached its agent yet: send a first message.');
+        }
+        const target = openTarget(tool, targetId, agentSessionId);
+        if (!target) {
+            throw new Error(`${live.state.agentName} chats do not open in that app.`);
+        }
+        if (target.kind !== 'link' || !target.link) {
+            throw new Error(`${target.label}: ${target.why}`);
+        }
+        if (!this.options.openExternal) {
+            throw new Error('This IDE cannot open other apps\' links in this mode.');
+        }
+        if (live.turnActive) {
+            throw new Error('The agent is still answering; wait for it or stop it first.');
+        }
+        await this.options.openExternal(target.link);
+        this.stopAgent(live);
+        this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `Opened in ${target.label}. The next message here picks up what was done there; close the chat there first.` });
+        return target.label;
     }
 
     /** #953: a tool's own CLI (found on PATH) continuing `agentSessionId`, in a new terminal of the window. */

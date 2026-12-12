@@ -35,6 +35,7 @@ import { createSubagentStrip } from './subagentsView.ts';
 import { renderCompaction } from './compactionView.ts';
 import { contextWarning } from './contextModel.ts';
 import { createContextInspector } from './contextInspector.ts';
+import { openInEntries } from './openInModel.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
 import { composerKeyAction, toolCardOpen } from '../../shared/workbenchPreferences.ts';
 import type { DictationApi } from '../../shared/dictation.ts';
@@ -80,6 +81,8 @@ export interface ChatViewDeps {
     metricThresholds?(): MetricThresholds | null;
     /** #431: runs a program in a terminal of its own in the panel (`TerminalPanel.runTask`), for Continue in terminal. */
     runInTerminal?(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
+    /** "Open in" claude.ai: opens the chat's Remote Control link in the browser (no claude.ai entry without it). */
+    openLink?(url: string): void;
     /** #538: "Export chat as Markdown" in the header's More actions menu (no menu without it). */
     exportMarkdown?(state: AgentSessionState): void;
     /** #948: opens two texts of a file (an agent's pending edit) in the editor's diff view. */
@@ -125,6 +128,7 @@ const ICONS = {
     clear: 'M6 6l12 12M18 6L6 18',
     remote: 'M4 6h16v10H4zM9 20h6M12 16v4',
     terminal: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
+    openIn: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
     down: 'M12 5v14M6 13l6 6 6-6',
     more: 'M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z',
     spark: 'M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12h5',
@@ -252,25 +256,85 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 remoteButton.disabled = false;
             });
     });
-    // #431, #953: "Continue in <tool>" (claude --resume, codex resume) for the agents whose own CLI resumes a session.
+    // #431, #953: the agent's own CLI resumes a session (claude --resume, codex resume, gemini --resume): an "Open in" entry.
     let agentSync: ChatSyncAgentView | null = null;
     let agentSyncRef: string | null = null;
     const continueLine = (current: AgentSessionState | null): string | null => {
         const template = agentSync?.continueCommand;
         return template && current?.agentSessionId ? template.replace('{id}', current.agentSessionId) : null;
     };
-    const terminalButton = headerButton(ICONS.terminal, t('chat.terminal'), t('chat.terminalTitle'), { hidden: '', 'data-testid': 'af-chat-terminal' });
-    terminalButton.addEventListener('click', () => {
+    const continueInTerminal = (): void => {
         const run = deps.runInTerminal;
         if (!run) {
             return;
         }
-        terminalButton.disabled = true;
         run(agentSync ? `${agentSync.tool}: ${state?.title ?? t('chat.title')}` : t('chat.terminalLabel', { title: state?.title ?? t('chat.title') }), (cols, rows) => deps.api.continueInTerminal(sessionId, cols, rows).then((opened) => ({ ...opened.terminal, command: opened.command })))
-            .catch((error: unknown) => deps.onStatus(errorText(error)))
-            .finally(() => {
-                terminalButton.disabled = false;
-            });
+            .catch((error: unknown) => deps.onStatus(errorText(error)));
+    };
+    // Adrian, 12-dic: "Open in" lists the official apps of the chat's agent (shared core `openTargets`).
+    // The apps that cannot open a chat stay in the list and say why, instead of being left out.
+    const shareAndOpen = (): void => {
+        const open = (url: string | null | undefined): void => {
+            if (url) {
+                deps.openLink?.(url);
+                deps.onStatus(t('chat.openIn.opened', { app: 'claude.ai' }));
+            }
+        };
+        if (state?.remoteControl?.active) {
+            open(state.remoteControl.url);
+            return;
+        }
+        deps.api.setRemoteControl(sessionId, true)
+            .then((remote) => {
+                if (remote === false) {
+                    return;
+                }
+                if (remote.error) {
+                    deps.onStatus(t('chat.shareFailed', { error: remote.error }));
+                } else if (remote.url) {
+                    open(remote.url);
+                } else {
+                    deps.onStatus(t('chat.shared'));
+                }
+            })
+            .catch((error: unknown) => deps.onStatus(errorText(error)));
+    };
+    const openInButton = headerButton(ICONS.openIn, t('chat.openIn'), t('chat.openInTitle'), { hidden: '', 'aria-haspopup': 'menu', 'data-testid': 'af-chat-open-in' });
+    openInButton.addEventListener('click', () => {
+        const current = state;
+        if (!current || !agentSync) {
+            return;
+        }
+        const entries = openInEntries(agentSync.openIn, {
+            hasSession: !!current.agentSessionId,
+            busy: current.status === 'running' || current.status === 'awaiting',
+            canRunTerminal: !!deps.runInTerminal,
+            canShare: !!current.remoteControl?.available && !!deps.openLink,
+        }, (key) => t(key));
+        const rect = openInButton.getBoundingClientRect();
+        showContextMenu(entries.map((entry) => ({
+            label: entry.label,
+            enabled: entry.enabled,
+            testId: `af-open-in-${entry.id}`,
+            ...(entry.action === 'explain' ? { hint: t('chat.openIn.notAvailable') } : {}),
+            run: () => {
+                switch (entry.action) {
+                    case 'terminal':
+                        continueInTerminal();
+                        break;
+                    case 'link':
+                        deps.api.openInApp(sessionId, entry.id)
+                            .then(() => deps.onStatus(t('chat.openIn.opened', { app: entry.label })))
+                            .catch((error: unknown) => deps.onStatus(errorText(error)));
+                        break;
+                    case 'share':
+                        shareAndOpen();
+                        break;
+                    default:
+                        deps.onStatus(`${entry.label}: ${entry.why}`);
+                }
+            },
+        })), rect.left, rect.bottom + 2, { label: t('chat.openIn') });
     });
     // #538: the chat's less frequent actions, in a menu (Export as Markdown).
     const moreButton = headerButton(ICONS.more, t('chat.more'), t('chat.more'), { 'aria-haspopup': 'menu', 'data-testid': 'af-chat-more' });
@@ -295,7 +359,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         usageMeter,
         worktreeButton,
         remoteButton,
-        terminalButton,
+        openInButton,
         watchButton,
         ...(deps.exportMarkdown ? [moreButton] : []),
         changesButton,
@@ -593,7 +657,6 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     /** #431: the Share button and the "on claude.ai" badge follow the chat's Remote Control state. */
     function renderRemote(current: AgentSessionState): void {
         const remote = current.remoteControl;
-        const claude = current.agentRef === 'acp:claude';
         remoteButton.hidden = !remote?.available;
         if (remote?.active) {
             setHeaderLabel(remoteButton, t('chat.stopSharing'), t('chat.stopSharingTitle'));
@@ -612,11 +675,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 }
             }, () => undefined);
         }
-        const line = continueLine(current);
-        terminalButton.hidden = !(claude || line) || !current.agentSessionId || !deps.runInTerminal || !!current.worktree?.removed;
-        if (agentSync && line) {
-            setHeaderLabel(terminalButton, t('chat.continueIn', { tool: agentSync.tool }), t('chat.continueInTitle', { tool: agentSync.tool, command: line }));
-        }
+        openInButton.hidden = !agentSync || agentSync.openIn.length === 0 || !!current.worktree?.removed;
     }
 
     function renderItem(item: TranscriptItem, index: number, current: AgentSessionState): HTMLElement {

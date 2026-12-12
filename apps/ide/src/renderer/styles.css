@@ -1681,6 +1681,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .context-menu-item:disabled { color: var(--fg-subtle); cursor: default; }
 .context-menu-key { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; letter-spacing: var(--tracking-tight); white-space: nowrap; }
 .context-menu-key:empty { display: none; }
+/* A note in place of a keybinding ("Not possible" in a chat's Open in menu): plain text, no key cap. */
+.context-menu-hint { font-style: italic; }
 .context-menu-separator { height: 1px; margin: var(--space-1) 0; background: var(--line); }
 /* #398: an item that opens a submenu, and the item whose submenu is open. */
 .context-menu-chevron { display: inline-flex; }

@@ -13,7 +13,7 @@ import { closeIcon, el, icon } from '../dom.ts';
 import { createChatView, type ChatView, type ChatViewDeps } from './chatView.ts';
 import { createSessionsView, type SessionsView } from './sessionsView.ts';
 import { createInstructionsView, type InstructionsViewDeps } from './instructionsView.ts';
-import { chatIdOf, chatTabId, DOCK_HIDDEN_KEY, dockReopenTitle, formatDockHidden, parseDockHidden, parseLayoutMode, type LayoutMode } from './agentWorkbenchModel.ts';
+import { chatIdOf, chatTabId, DOCK_HIDDEN_KEY, dockReopenTitle, formatDockHidden, parseDockHidden } from './agentWorkbenchModel.ts';
 import { createChangesView, type ChangesView } from './changesView.ts';
 import { changesIdOf, changesTabId } from './changesModel.ts';
 import { createGettingStartedView, type GettingStartedView } from './gettingStartedView.ts';
@@ -39,10 +39,10 @@ import './agentFirst.css';
 /**
  * The agent-first workbench (epic #265), installed by main.ts on top of the
  * classic one:
- * - AF4 (#269): the Agent / Classic layout modes. Agent keeps the Chats view
- *   on the left and the live analysis column on the right (the scene, or a
- *   placeholder until one opens); Classic is the workbench as it was. The
- *   choice is remembered; Ctrl/Cmd+Alt+M switches.
+ * - AF4 (#269), one layout since 12-dic: the Chats view on the left and the
+ *   live analysis column on the right (the scene, or a placeholder until one
+ *   opens; the column can be hidden). The Agent / Classic switch was removed:
+ *   the two layouts differed only in that placeholder column.
  * - AF7 (#272): the Chats view (sessionsView.ts) and notifications when a
  *   chat that is not on screen finishes or needs an approval.
  * - AF3 (#268): every chat is an editor tab (`chat:<sessionId>`) through the
@@ -66,6 +66,8 @@ export interface AgentWorkbenchOptions {
     openFile(path: string, line?: number): void;
     copy(text: string): void;
     onStatus(message: string): void;
+    /** Opens an https link in the browser (a chat's claude.ai link). */
+    openLink?(url: string): void;
     /** Opens a recent folder in this window (resolves once it is open). */
     openProject(root: string): Promise<void>;
     /** #297: runs a sign-in program in a terminal of its own (`TerminalPanel.runTask`). */
@@ -115,8 +117,6 @@ export interface AgentWorkbench {
     draftInChat(text: string): Promise<boolean>;
     /** #591: like `draftInChat`, for a chip (a scene note): the active chat's composer, or a new chat's. */
     attachInChat(item: ChatAttachment, options?: { readonly reveal?: boolean }): Promise<boolean>;
-    setMode(mode: LayoutMode): void;
-    readonly mode: LayoutMode;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
     resolveCustomEditor(id: string): CustomEditorInput | null;
     /** The folder of the window changed: chats of the old folder close, the list reloads. */
@@ -130,7 +130,6 @@ export interface AgentWorkbench {
     analysisProgress(progress: { readonly title: string; readonly message?: string | undefined; readonly percent?: number | undefined } | null): void;
 }
 
-const MODE_KEY = 'codexr.layout.mode';
 /** #523: the text of a system notification, by what happened. */
 const SYSTEM_NOTICE_KEYS = { approval: 'agents.notify.approval', finished: 'agents.notify.finished', failed: 'agents.notify.failed' } as const satisfies Record<AgentNoticeKind, MessageKey>;
 const GUIDE_TAB_ID = 'guide:getting-started';
@@ -146,7 +145,6 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     let lastChatId: string | null = null;
     /** #514: a draft waiting for the chat that `sessions.newChat` is about to open. */
     let pendingDraft: string | null = null;
-    let mode: LayoutMode = readMode();
 
     // ---- Dock placeholder (AF8) --------------------------------------------
     const analyse = el('button', { className: 'ui-button is-primary', text: 'Analyse this project', attrs: { type: 'button', 'data-testid': 'af-dock-analyse' } });
@@ -219,6 +217,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             openFile: options.openFile,
             copy: options.copy,
             onStatus: options.onStatus,
+            ...(options.openLink ? { openLink: options.openLink } : {}),
             onDidChange: (state) => {
                 for (const view of views) {
                     if (view.sessionId === state.id) {
@@ -580,8 +579,6 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         activeChat: () => activeChatId,
         onStatus: options.onStatus,
         ...(options.platform ? { platform: options.platform } : {}),
-        mode: () => mode,
-        setMode,
         runInTerminal: options.runInTerminal,
         extraSections: [instructions.element],
         openBuiltinAgents: () => workbench.showView('agents'),
@@ -840,26 +837,6 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }).catch(() => show(t(SYSTEM_NOTICE_KEYS[kind], { agent: t('agents.notify.someAgent') })));
     }
 
-    // ---- Layout mode (AF4) --------------------------------------------------
-    function setMode(next: LayoutMode): void {
-        mode = next;
-        try {
-            localStorage.setItem(MODE_KEY, next);
-        } catch {
-            // Remembering the mode is a convenience.
-        }
-        workbench.setLayoutMode(next);
-        // #532: the live analysis column keeps the state the person left it in (its reopen tab is always there).
-        if (next === 'agent') {
-            workbench.showView('chats');
-        }
-        sessions.setActive(activeChatId);
-        renderDock();
-    }
-
-    options.registry.register({ id: 'layout.toggleAgentMode', category: 'View', title: t('command.layout.toggleAgentMode'), run: () => setMode(mode === 'agent' ? 'classic' : 'agent') });
-    options.registry.register({ id: 'layout.agentMode', category: 'View', title: t('command.layout.agentMode'), run: () => setMode('agent') });
-    options.registry.register({ id: 'layout.classicMode', category: 'View', title: t('command.layout.classicMode'), run: () => setMode('classic') });
     options.registry.register({ id: 'chat.new', category: 'Chat', title: t('command.chat.new'), run: () => void sessions.newChat() });
     options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: t('command.chat.showGettingStarted'), run: () => {
         showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
@@ -958,7 +935,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     } });
 
     setDockHidden(readDockHidden(), false);
-    setMode(mode);
+    // #269: the window opens on the Chats view, with the live analysis column on the right.
+    workbench.showView('chats');
+    renderDock();
     instructions.refresh().catch(() => undefined);
 
     return {
@@ -967,11 +946,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         newChat: (agentRef?: string) => sessions.newChat(agentRef),
         draftInChat,
         attachInChat,
-        setMode,
         resolveCustomEditor,
-        get mode() {
-            return mode;
-        },
         findInChats(): boolean {
             if (!sessions.hasFocus()) {
                 return false;
@@ -986,9 +961,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         folderChanged(): void {
             renderDock();
             renderGuides();
-            if (mode === 'agent') {
-                workbench.showView('chats');
-            }
+            workbench.showView('chats');
             sessions.refresh().catch(() => undefined);
             for (const view of automationViews) {
                 void view.refresh();
@@ -999,14 +972,6 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             instructions.refresh().catch(() => undefined);
         },
     };
-}
-
-function readMode(): LayoutMode {
-    try {
-        return parseLayoutMode(localStorage.getItem(MODE_KEY));
-    } catch {
-        return parseLayoutMode(null);
-    }
 }
 
 function readDockHidden(): boolean {

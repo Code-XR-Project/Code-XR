@@ -1,16 +1,9 @@
 /**
- * Pure helpers of the agent-first workbench (AF3, AF4): the layout modes and
- * the ids of chat tabs. No DOM.
+ * Pure helpers of the agent-first workbench (AF3, AF8): the ids of chat tabs
+ * and the remembered state of the live analysis column. No DOM.
  */
 
 import { t } from '../../shared/i18n/i18n.ts';
-
-export type LayoutMode = 'agent' | 'classic';
-
-/** The remembered layout mode; a new install starts in the Agent layout. */
-export function parseLayoutMode(value: string | null | undefined): LayoutMode {
-    return value === 'classic' ? 'classic' : 'agent';
-}
 
 /** Chat tabs live in the editor group under ids with this scheme. */
 export const CHAT_ID_PREFIX = 'chat:';

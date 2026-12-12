@@ -38,8 +38,6 @@ export interface SessionsViewDeps {
     activeChat(): string | null;
     onStatus(message: string): void;
     /** AF4: the current layout mode and how to change it. */
-    mode(): 'agent' | 'classic';
-    setMode(mode: 'agent' | 'classic'): void;
     /** Called when the attention counts change (for the status bar). */
     onAttention?(counts: AttentionCounts): void;
     /** #297: runs an agent's terminal sign-in in a terminal of its own. */
@@ -176,25 +174,6 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             // Storage is a convenience only.
         }
     };
-
-    // ---- Mode switch (AF4) -------------------------------------------------
-    const agentModeButton = el('button', { className: 'af-mode-button', text: 'Agent', attrs: { type: 'button', 'data-mode': 'agent', title: 'Agent layout: chats, work area and live analysis (Ctrl+Alt+M)' } });
-    const classicModeButton = el('button', { className: 'af-mode-button', text: 'Classic', attrs: { type: 'button', 'data-mode': 'classic', title: 'Classic layout: the VS Code-like workbench (Ctrl+Alt+M)' } });
-    const modeSwitch = el('div', { className: 'ui-segmented af-mode-switch', attrs: { role: 'group', 'aria-label': 'Layout', 'data-testid': 'af-mode-switch' } }, [agentModeButton, classicModeButton]);
-    for (const button of [agentModeButton, classicModeButton]) {
-        button.addEventListener('click', () => {
-            deps.setMode(button.dataset['mode'] as 'agent' | 'classic');
-            renderMode();
-        });
-    }
-    function renderMode(): void {
-        const mode = deps.mode();
-        for (const button of [agentModeButton, classicModeButton]) {
-            const on = button.dataset['mode'] === mode;
-            button.classList.toggle('is-active', on);
-            button.setAttribute('aria-pressed', String(on));
-        }
-    }
 
     // ---- New chat ----------------------------------------------------------
     const agentSelect = el('select', { className: 'af-select af-new-agent', attrs: { 'aria-label': 'Agent for a new chat', 'data-testid': 'af-new-agent' } });
@@ -371,7 +350,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     const automationsButton = el('button', { className: 'ui-button is-ghost is-icon af-automations-button', attrs: { type: 'button', title: t('automations.openTitle'), 'aria-label': t('automations.openButton'), 'data-testid': 'af-open-automations' } }, [icon(ICONS.automations)]);
     automationsButton.addEventListener('click', () => deps.openAutomations?.());
     container.replaceChildren(el('div', { className: 'af-sessions' }, [
-        deps.openBoard ? el('div', { className: 'af-head-row' }, [modeSwitch, boardButton, ...(deps.openAutomations ? [automationsButton] : [])]) : modeSwitch,
+        ...(deps.openBoard ? [el('div', { className: 'af-head-row' }, [boardButton, ...(deps.openAutomations ? [automationsButton] : [])])] : []),
         el('div', { className: 'af-new-row' }, [newChatButton, el('span', { className: 'af-select-wrap' }, [agentSelect])]),
         worktreeOption,
         searchField,
@@ -380,7 +359,6 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         agentsSection,
         ...(deps.extraSections ?? []),
     ]));
-    renderMode();
 
     const agentListeners: ((list: readonly AgentView[]) => void)[] = [];
     const setupDeps: AgentSetupDeps = {
@@ -995,7 +973,6 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             for (const row of lists.querySelectorAll<HTMLElement>('.af-session')) {
                 row.classList.toggle('is-active', row.dataset['session'] === sessionId);
             }
-            renderMode();
         },
         agents: () => agents,
         refreshAgents,

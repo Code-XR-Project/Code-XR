@@ -86,6 +86,8 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.setRemoteControl, (event, id, on) => service.setRemoteControl(portOf(event.sender), id, on, () => runtime.confirmRemoteControl(event.sender)));
     handle(C.importFromWeb, (event, ref, link, cols, rows) => service.importFromWeb(portOf(event.sender), ref, link, cols, rows, (line) => runtime.confirmImportFromWeb(event.sender, line)));
     handle(C.continueInTerminal, (event, id, cols, rows) => service.continueInTerminal(portOf(event.sender), id, cols, rows));
+    // "Open in": only a target id crosses; main builds the app link from the chat's own session id.
+    handle(C.openInApp, (event, id, target) => service.openInApp(portOf(event.sender), id, target));
     // #953: turning sync on asks natively first (which folder, the tool stays the source of truth).
     handle(C.setChatSync, (event, ref, on) => service.setChatSync(portOf(event.sender), ref, on, (tool, folder) => runtime.confirmChatSync(event.sender, tool, folder)));
     // AF2: the registry is read only on request; installing and removing ask natively first.
