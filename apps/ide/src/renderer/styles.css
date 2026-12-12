@@ -795,8 +795,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .codexr-section:first-of-type { border-top: 0; }
 .codexr-section-body { padding: 2px 0 12px; }
 .codexr-section-body[hidden] { display: none; }
-/* A narrow side bar wraps a long button label instead of scrolling the view sideways. */
-.codexr-section-body .primary-button, .codexr-section-body .secondary-button { max-width: 100%; white-space: normal; padding-top: 3px; padding-bottom: 3px; }
 .codexr-section .outline-toggle { padding-left: 4px; }
 .codexr-section-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codexr-badge {
@@ -948,16 +946,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   .codexr-avatar-card { transition: none; }
 }
 /* #399: the Scene and Active analyses sections. */
-.codexr-scene[hidden], .codexr-field[hidden], .codexr-headset[hidden], .codexr-scene .codexr-address[hidden], .codexr-scene .secondary-button[hidden], .codexr-scene .codexr-field-help[hidden] { display: none; }
-.codexr-scene-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.codexr-scene-head .codexr-row-name { min-width: 0; font-weight: 600; }
-.codexr-scene-head .codexr-row-detail { flex: none; }
-.codexr-scene .codexr-address-label { width: auto; }
-.codexr-scene .env-actions { gap: 6px; }
-.codexr-scene .env-actions .secondary-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); }
-.codexr-headset { display: grid; justify-items: start; gap: 6px; min-width: 0; }
-.codexr-headset p { margin: 0; }
-.codexr-headset .codexr-address-value { max-width: 100%; }
 .codexr-row-static { padding: 2px 0 2px 22px; }
 .codexr-row-error { color: var(--crit); }
 .env-body { display: grid; gap: 8px; margin: 0 12px; }
@@ -1037,53 +1025,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   border-left: 1px solid var(--line);
 }
 .scene-area[hidden] { display: none; }
-/* The scene's header (#155): what ran and on what, where it is served, and
-   the Cloudflare tunnel. Every row shrinks with ellipsis, never overflows. */
-.scene-header {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px 6px 12px;
-  font-size: var(--fs-sm);
-  border-bottom: 1px solid var(--line);
-}
-.scene-header-row { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 24px; }
-.scene-header-row[hidden], .scene-share-error[hidden], .scene-share[hidden] { display: none; }
-.scene-kind {
-  flex: none;
-  padding: 1px 6px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  color: var(--accent);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.scene-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.scene-files { flex: none; color: var(--muted); white-space: nowrap; }
-.scene-files[hidden] { display: none; }
-.scene-address-label { flex: none; width: 64px; color: var(--muted); }
-.scene-address {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  user-select: text;
-}
-.scene-copy { flex: none; }
-.scene-copy.is-copied { color: var(--accent); }
-.scene-share { flex: none; margin-left: auto; padding: 2px 8px; font-size: var(--fs-sm); white-space: nowrap; }
-.scene-share-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--crit); }
 .scene-slot { flex: 1; min-height: 0; }
 /* O10 (#512): the scene's freshness chip, and the slot's placeholder while the page loads or after it failed
    (the native view is hidden then, so this is what the slot shows). */
-.scene-status { flex: none; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; border-radius: var(--radius-sm); padding: 0 4px; }
-.scene-status[hidden], .scene-follow[hidden] { display: none; }
-.scene-status[data-state='updating'] { color: var(--accent); }
-.scene-status[data-state='paused'], .scene-status[data-state='not-following'] { color: var(--warn); }
-.scene-follow { flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   .scene-status.is-updated { animation: scene-status-updated 1.2s ease-out; }
   @keyframes scene-status-updated { from { background: var(--active); color: var(--fg); } }
@@ -1943,16 +1887,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .chat-child-answer { font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .chat-child-answer > :last-child { margin-bottom: 0; }
 
-/* #19: the scene header's XR row and the standalone-headset panel. */
-.scene-header-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.scene-xr-button { flex: none; padding: 2px 8px; font-size: var(--fs-sm); white-space: nowrap; }
-.scene-xr-button[hidden], .scene-xr-note[hidden], .scene-headset[hidden] { display: none; }
-.scene-xr-note { padding-left: 70px; color: var(--muted); white-space: normal; }
-.scene-headset { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0 2px 70px; }
-.scene-qr { flex: none; width: 132px; height: 132px; border-radius: var(--radius-sm); }
-.scene-headset-text { min-width: 0; margin: 0; color: var(--muted); white-space: normal; }
-.scene-headset-text p { margin: 0 0 4px; }
-.scene-headset-text .scene-address { display: block; color: var(--fg); }
 
 /* A12: MCP servers */
 .agents-mcp-target { font-family: var(--font-mono); overflow-wrap: anywhere; }
@@ -1990,22 +1924,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .icon-button .close-icon, .notification-close .close-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .notification-close { display: grid; place-items: center; }
 
-/* V5: the scene header. Its first row lines up with the editor tabs (35px);
-   the address and XR rows wrap instead of clipping in a narrow column. */
-.scene-header { gap: 2px; padding: 0 6px 6px 12px; background: var(--panel); }
-.scene-header > .scene-header-row:first-child { min-height: var(--header-h); }
-.scene-header-row { flex-wrap: wrap; row-gap: 4px; }
-.scene-kind { padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: var(--accent-soft); line-height: 18px; font-weight: var(--fw-medium); }
-.scene-address-label { width: auto; font-size: var(--fs-xs); }
-.scene-address { color: var(--muted); font-size: var(--fs-xs); }
-.scene-header .secondary-button, .scene-xr-button { min-height: var(--control-h-sm); padding: 0 8px; font-size: var(--fs-sm); border-color: transparent; background: transparent; color: var(--muted); box-shadow: none; }
-.scene-header .secondary-button:hover:not(:disabled), .scene-xr-button:hover:not(:disabled) { border-color: transparent; background: var(--hover); color: var(--fg); }
-.scene-share { margin-left: auto; }
-.scene-xr-note { padding-left: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); cursor: help; }
-/* CI1: address, XR buttons and sharing share one row; it wraps in a narrow column. */
-.scene-xr-group { display: inline-flex; flex-wrap: wrap; gap: 4px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--line); }
-.scene-header-spacer { flex: 1; }
-.scene-actions-row .scene-share { margin-left: 0; }
 
 /* V6: the welcome view. The build table is folded into "About this build" (#720: at the foot). */
 .welcome-build { margin-top: var(--space-6); color: var(--muted); }
@@ -2026,17 +1944,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .env-actions .secondary-button { min-height: var(--control-h); }
 .status-item { height: 20px; display: inline-flex; align-items: center; }
 
-/* CI1: the Code-XR view's button groups line up on a grid instead of flowing
-   in ragged rows: one column for the analyses (the primary one first), two for
-   the scene's controls. */
-.codexr-section-body .env-body > .env-actions { display: grid; grid-template-columns: 1fr; gap: 4px; }
-/* #705: the analyses read as a list under their primary action: quiet rows, label at the left. */
-.codexr-section-body .env-body > .env-actions > .secondary-button { justify-content: flex-start; min-height: var(--control-h-sm); border-color: transparent; background: transparent; color: var(--fg); font-weight: var(--fw-regular); box-shadow: none; }
-.codexr-section-body .env-body > .env-actions > .secondary-button:hover:not(:disabled) { border-color: transparent; background: var(--hover); }
-.codexr-section-body .env-body > .env-actions > .primary-button,
-.codexr-section-body .env-body > .env-actions > .secondary-button { width: 100%; margin: 0; }
-.codexr-section-body .codexr-scene .env-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.codexr-section-body .codexr-scene .env-actions > button { flex: 1 1 calc(50% - 3px); min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* #646: the Project Briefing tab: the shared page in a sandboxed frame, or why there is none. */
 .briefing-view { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--editor); }
