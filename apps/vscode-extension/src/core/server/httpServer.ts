@@ -428,15 +428,7 @@ export class HttpServer {
      * False without a room.
      */
     public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
-        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-        if (!this.collaborationRoomServer || root === null) {
-            return false;
-        }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: SCENE_NOTE_MARKERS_MESSAGE,
-            payload: sceneNoteMarkersPayload(root, absolutePaths),
-        });
-        return true;
+        return this.broadcastWithRoot(SCENE_NOTE_MARKERS_MESSAGE, (root) => sceneNoteMarkersPayload(root, absolutePaths));
     }
 
     /**
@@ -445,14 +437,16 @@ export class HttpServer {
      * False without a room.
      */
     public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
+        return this.broadcastWithRoot(REFACTOR_MARKERS_MESSAGE, (root) => refactorMarkersPayload(root, entries));
+    }
+
+    /** Broadcasts a message whose payload needs the session's analysed folder; false without a room or a folder. */
+    private broadcastWithRoot(type: string, payloadOf: (root: string) => unknown): boolean {
         const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
         if (!this.collaborationRoomServer || root === null) {
             return false;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: REFACTOR_MARKERS_MESSAGE,
-            payload: refactorMarkersPayload(root, entries),
-        });
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload: payloadOf(root) });
         return true;
     }
 
@@ -742,13 +736,9 @@ export class HttpServer {
             const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
             return handleSceneNoteMessage(messageContext, message.payload, root);
         }
-        if (message.type === REFACTOR_PREVIEW_MESSAGE) {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleRefactorPreviewMessage(messageContext, message.payload, root);
-        }
-        if (message.type === REFACTOR_PROPOSE_MESSAGE) {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleRefactorProposeMessage(messageContext, message.payload, root);
+        if (message.type === REFACTOR_PREVIEW_MESSAGE || message.type === REFACTOR_PROPOSE_MESSAGE) {
+            const handle = message.type === REFACTOR_PREVIEW_MESSAGE ? handleRefactorPreviewMessage : handleRefactorProposeMessage;
+            return handle(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
         }
         if (message.type === VOICE_INTERPRET_MESSAGE) {
             return handleVoiceInterpretMessage(messageContext, message.payload);

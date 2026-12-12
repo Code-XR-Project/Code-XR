@@ -356,15 +356,19 @@
     if (head?.components?.['look-controls']) { head.setAttribute('look-controls', 'enabled', !!enabled); }
   }
 
-  /** The carried floor's ghost, the target frame and the insertion bar for where the pointer is now. */
-  function updateCarry(v, local) {
+  /**
+   * The carried floor's ghost, the target frame and the insertion bar for where
+   * the pointer is now. `hitFile` is the building the ray hit, when it hit one:
+   * it wins over the footprint test, which cannot tell two touching lots apart.
+   */
+  function updateCarry(v, local, hitFile) {
     var visuals = ensureRefactorVisuals(v);
     var r = v.refactor;
     if (!visuals || !r?.carry) { return; }
     var carry = r.carry;
     var foot = v.city.getFootprint(carry.file);
     var height = carry.height;
-    var target = local ? buildingAtLocal(v, local) : -1;
+    var target = hitFile >= 0 ? hitFile : (local ? buildingAtLocal(v, local) : -1);
     if (target === carry.file) { target = -1; }
     if (target >= 0 && !buildRefactorProposal(v.files, carry.file, carry.floor, target, null)) { target = -1; }
     carry.target = target;
@@ -734,13 +738,15 @@
     }
     if (gesture.state !== 'carrying' || !r.carry) { return; }
     var local = null;
+    var hitFile = -1;
     if (r.carry.pointer?.kind === 'hand') {
       local = r.carry.local;
     } else {
       var hit = pickUnder(v, r.carry.pointer?.el);
       local = hit ? toLocal(v, hit.point) : rayOnTable(v, r.carry.pointer?.el, v.city.getBuildingBase(r.carry.file).y);
+      hitFile = hit ? hit.file : -1;
     }
-    updateCarry(v, local);
+    updateCarry(v, local, hitFile);
   }
 
   function faceRefactorCard(v, camera) {
