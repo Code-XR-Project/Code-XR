@@ -198,7 +198,7 @@ test('#996 local answers: first person, cite only existing facts, both languages
         }
     }
     const why = local.answerLocally(dossier, 'Why are you so complex?');
-    assert.equal(why.text, 'I am complex because my most complex function reaches a cyclomatic complexity of 31, and 4 of my functions are above the high-complexity threshold. My maintainability index is 42 of 100. It shows: 33% of my commits were bug fixes.');
+    assert.equal(why.text, 'I am complex because my most complex function reaches a cyclomatic complexity of 31, and 4 of my functions are above the high-complexity threshold. My maintainability index is 42 of 100. That has a cost: 33% of my commits were bug fixes.');
     assert.deepEqual(why.cites, ['F2', 'F3', 'F6']);
     const quien = local.answerLocally(dossier, '¿Quién te conoce?', 'es');
     assert.match(quien.text, /^Ana López es quien más me ha escrito: 4 commits, el 67% de mi historia\. También me han trabajado Ben Ito \(2\); 2 personas en total\.$/);
