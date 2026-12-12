@@ -57,7 +57,11 @@
     '.cxv-btn{font:600 13px/1 inherit;border-radius:8px;padding:9px 12px;cursor:pointer;border:1px solid rgba(148,163,184,.35);background:transparent;color:#e2e8f0;min-height:36px}',
     '.cxv-btn.cxv-primary{background:' + ACCENT + ';border-color:' + ACCENT + ';color:#04121f}',
     '.cxv-btn:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
-    '.cxv-box{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9999;width:min(560px,calc(100vw - 32px));padding:10px 12px;display:none;pointer-events:auto;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#e2e8f0}',
+    // Centred between the bottom corners (the microphone row on the left, about
+    // 120 px, and the enter-VR button on the right): never over the language
+    // chip. Too narrow for that, it sits above the microphone row instead (#924).
+    '.cxv-box{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9999;width:min(560px,calc(100vw - 300px));padding:10px 12px;display:none;pointer-events:auto;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#e2e8f0}',
+    '@media (max-width:600px){.cxv-box{bottom:84px;width:calc(100vw - 58px)}}',
     '.cxv-box[data-shown="true"]{display:block}',
     '.cxv-box form{display:flex;align-items:center;gap:10px;margin:0}',
     '.cxv-box .cxv-slash{font:700 15px/1 ui-monospace,monospace;color:' + ACCENT + '}',

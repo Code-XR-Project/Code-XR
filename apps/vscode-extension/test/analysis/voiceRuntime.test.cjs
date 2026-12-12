@@ -454,7 +454,7 @@ test('the tour commands drive the forecast runtime; next / pause / play follow t
     assert.equal(run(executor, 'next stop').message, 'No briefing tour is running. Say "start the briefing"');
     const started = run(executor, 'start the briefing');
     assert.equal(started.ok, true);
-    assert.equal(started.message, 'Briefing tour: 3 stops');
+    assert.equal(started.message, 'Briefing tour: 4 stops', 'the count the HUD shows ("1 / 4"), the opening included (#911)');
     assert.equal(tour.active, true);
     const next = run(executor, 'next');
     assert.equal(next.intent, 'step');
@@ -659,6 +659,13 @@ test('AI interpretation: revoked consent, no AI in the host, an empty answer and
     entry = await settle(scene);
     assert.equal(entry.result.ok, false);
     assert.match(entry.result.message, /did not find an action/);
+
+    // Typed punctuation only (#912): the same answer as any sentence with no command, and no AI request.
+    scene = aiScene({ consent: 'granted', answer: { ok: true, actions: [] } });
+    result = scene.runtime.run('???');
+    assert.equal(scene.requests.length, 0, 'nothing to interpret: the AI is not asked');
+    assert.equal(result?.message, 'No command in "???". Say "help" for examples');
+    assert.equal(scene.runtime.getState().history.at(-1).heard, '???', 'and it is in the history like any other typed line');
 
     // "turn off AI interpretation" revokes it.
     scene = aiScene({ consent: 'granted', answer: { ok: true, actions: [] } });

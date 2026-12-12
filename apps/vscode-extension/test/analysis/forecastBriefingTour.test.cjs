@@ -161,6 +161,11 @@ test('stops: a file the city does not draw is skipped, a cycle outside it is a w
     });
     const stops = plain(t.tourStops(odd, files));
     assert.deepEqual(stops.map((stop) => [stop.kind, stop.framing]), [['intro', 'wide'], ['cycle', 'wide'], ['file', 'building']]);
+    // The opening card announces the stops the tour makes, in the HUD's count (#911).
+    const intro = plain(t.tourCardModel(stops[0], 0, stops.length, odd));
+    assert.equal(intro.badge, '3');
+    assert.match(intro.rows.at(-1).lines.join(' '), /^3 stops: this overview, then 1 file, 1 cycle\./);
+    assert.equal(intro.footer, 'Stop 1 of 3  -  the whole city');
     assert.match(files[stops[2].indices[0]].path, /agent-context\/riskReports\.ts$/);
     assert.deepEqual(plain(t.tourStops(t.normalizeBriefing({ items: [] }), files)), []);
     assert.deepEqual(plain(t.tourStops(null, files)), []);
@@ -170,12 +175,12 @@ test('caption cards: rank badge, level and sources, reasons with short names, th
     const stops = t.tourStops(briefing, files);
     const intro = plain(t.tourCardModel(stops[0], 0, stops.length, briefing));
     assert.equal(intro.title, briefing.headline.title);
-    assert.equal(intro.badge, '8');
+    assert.equal(intro.badge, '9', 'the opening counts the stops the HUD counts (#911)');
     assert.equal(intro.footer, 'Stop 1 of 9  -  the whole city');
     assert.deepEqual(intro.rows.map((row) => row.label), ['Today', 'Trend', 'Tour'], 'N29: #654\'s health trend on the opening card');
     assert.equal(intro.rows[1].lines.join(' '), briefing.headline.trend);
     assert.equal(intro.rows[1].color, '#f97316', 'a worsening trend in the warning colour');
-    assert.match(intro.rows[2].lines.join(' '), /^8 stops: 5 files, 1 cycle, 1 knowledge risk, 1 history event/);
+    assert.match(intro.rows[2].lines.join(' '), /^9 stops: this overview, then 5 files, 1 cycle, 1 knowledge risk, 1 history event/);
     const file = plain(t.tourCardModel(stops[2], 2, stops.length, briefing));
     assert.equal(file.badge, '#2');
     assert.equal(file.title, 'agent-context/riskReports.ts');
@@ -288,7 +293,7 @@ test('N29 Spanish caption cards: the frame, the chips and the rows in Spanish, f
     assert.deepEqual(intro.rows.map((row) => row.label), ['Hoy', 'Tendencia', 'Recorrido']);
     assert.equal(intro.rows[1].lines.join(' '), es.headline.trend);
     assert.match(intro.rows[1].lines.join(' '), /^Archivos huérfanos: de 0 a 10 en las últimas 6 ventanas \(peor\)$/);
-    assert.match(intro.rows[2].lines.join(' '), /^8 paradas: 5 archivos, 1 ciclo, 1 riesgo de conocimiento, 1 evento del historial\. Di "siguiente"/);
+    assert.match(intro.rows[2].lines.join(' '), /^9 paradas: esta vista general y luego 5 archivos, 1 ciclo, 1 riesgo de conocimiento, 1 evento del historial\. Di "siguiente"/);
     assert.equal(intro.chips[0].text, 'ACTÚA HOY');
     assert.match(intro.subtitle, /^Informe del proyecto Code-XR/);
     const file = plain(t.tourCardModel(stops[2], 2, stops.length, es));
