@@ -1,3 +1,4 @@
+import { SCENE_NOTE_MAX_NOTES, sceneNoteLabel, sceneNotesPrompt, toSceneNoteInput, type SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -291,6 +292,8 @@ interface ParsedAttachments {
     readonly images: { readonly mimeType: string; readonly data: string }[];
     readonly imageViews: MessageImageView[];
     readonly snapshots: { -readonly [K in keyof PlaceholderSnapshots]: PlaceholderSnapshots[K] };
+    /** #591: notes pinned on scene nodes, checked; they become one text block. */
+    readonly sceneNotes: SceneNoteInput[];
 }
 
 /** #522/#528: what `prompt` sends and records. */
@@ -2444,18 +2447,20 @@ export class AgentSessionService {
             const expanded = await expandLibraryCommand(text, prompts, live.state.commands.map((command) => command.name), roots, this.options.contextSources, parsed.snapshots);
             outgoing = expanded.text;
         }
-        return { text: outgoing, resolved: parsed.resolved, labels, contexts: fitContextBlocks(entries), images: parsed.images, imageViews: parsed.imageViews };
+        // #591: the scene notes follow the context mentions, as one block (the shared core's text, as the extension copies it).
+        const notes = parsed.sceneNotes.length ? [{ label: 'scene notes', text: sceneNotesPrompt(parsed.sceneNotes) }] : [];
+        return { text: outgoing, resolved: parsed.resolved, labels, contexts: [...fitContextBlocks(entries), ...notes], images: parsed.images, imageViews: parsed.imageViews };
     }
 
     private async resolveAttachments(root: string, input: unknown): Promise<ParsedAttachments> {
-        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {} };
+        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {}, sceneNotes: [] };
         if (input === undefined || input === null) {
             return parsed;
         }
         if (!Array.isArray(input) || input.length > MAX_ATTACHMENTS) {
             throw new Error(`At most ${MAX_ATTACHMENTS} attachments.`);
         }
-        const { resolved, labels, contexts, images, imageViews, snapshots } = parsed;
+        const { resolved, labels, contexts, images, imageViews, snapshots, sceneNotes } = parsed;
         for (const raw of input as unknown[]) {
             const attachment = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
             if (attachment?.['kind'] === 'image') {
@@ -2471,6 +2476,17 @@ export class AgentSessionService {
                 const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim().slice(0, 200) : `image ${images.length}`;
                 const thumbnail = attachment['thumbnail'];
                 imageViews.push({ name, ...(isImageThumbnail(thumbnail) ? { thumbnail } : {}) });
+                continue;
+            }
+            if (attachment?.['kind'] === 'scene-note') {
+                // #591: the node's path is workspace-relative, checked again here like a file's.
+                const note = toSceneNoteInput(attachment['note']);
+                const api = this.platform === 'win32' ? path.win32 : path.posix;
+                if (!note || api.isAbsolute(note.path) || !isSameOrInside(root, api.resolve(root, note.path), this.platform) || sceneNotes.length >= SCENE_NOTE_MAX_NOTES) {
+                    throw new Error('Invalid scene note.');
+                }
+                sceneNotes.push(note);
+                labels.push(sceneNoteLabel(note));
                 continue;
             }
             if (attachment?.['kind'] === 'context') {

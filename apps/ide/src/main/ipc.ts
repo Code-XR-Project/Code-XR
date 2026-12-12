@@ -19,7 +19,8 @@ import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
-import { SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
@@ -294,6 +295,19 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             win.webContents.focus();
         }
     });
+    // #591: a note on a scene node, placed inside the open folder, for the window's active chat.
+    ipcMain.on(SCENE_NOTE_CHANNEL, (event, value) => {
+        const win = windowOfScene(event.sender);
+        const input = toSceneNoteInput(value);
+        if (!win || win.isDestroyed() || !input || event.senderFrame !== event.sender.mainFrame) {
+            return;
+        }
+        const note = core.analysis.placeSceneNote(win, currentWorkspaceInfo(win.webContents)?.root, input);
+        if (note) {
+            win.webContents.send(IPC_EVENTS.analysisSceneNote, note);
+        }
+    });
+    handle(IPC_CHANNELS.analysisSetSceneNoteMarkers, (event, paths) => core.analysis.setSceneNoteMarkers(ownerOf(event), currentWorkspaceInfo(event.sender)?.root, paths));
     handle(IPC_CHANNELS.analysisSetSceneBounds, (event, bounds) => setSceneBounds(ownerOf(event), sanitizeBounds(bounds)));
     handle(IPC_CHANNELS.analysisCloseScene, (event) => core.analysis.closeScene(ownerOf(event)));
     // #155: sharing acts on the calling window's scene only; no server id or URL comes from the page.
