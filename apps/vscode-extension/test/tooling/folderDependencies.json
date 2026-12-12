@@ -196,6 +196,9 @@
       "core/charts",
       "core/experiment",
       "core/export",
+      "core/forecast",
+      "core/host",
+      "core/python-env",
       "core/server",
       "platform"
     ],

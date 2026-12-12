@@ -75,27 +75,44 @@ export function exportFailureSamples(
         const end = windowEnd(mining, t);
         const present = t >= mining.windows - 1;
         for (const row of rows) {
-            const history: FailureSampleTouch[] = [];
-            const touches = row.state.touchIndex;
-            for (let i = touches.length - 1; i >= 0 && history.length < maxHistory; i -= 1) {
-                const index = touches[i];
-                if (index > end) { continue; }
-                const subject = (commits[index]?.subject ?? '').trim();
-                history.push({ age: end - index, subject: subject.length > maxSubject ? `${subject.slice(0, maxSubject - 1)}…` : subject, fix: isFix(subject) });
-            }
             records.push({
                 t,
                 end,
                 path: row.path,
                 x: row.xV2.map(round6),
                 raw: row.rawV2.map(round6),
-                yChange: present ? null : (row.state.changedIn.has(t + 1) ? 1 : 0),
-                yFix: present ? null : (row.state.fixedIn.has(t + 1) ? 1 : 0),
-                history,
+                yChange: present ? null : flag(row.state.changedIn.has(t + 1)),
+                yFix: present ? null : flag(row.state.fixedIn.has(t + 1)),
+                history: touchHistory(row.state.touchIndex, commits, end, { maxHistory, maxSubject, isFix }),
             });
         }
     });
     return records;
+}
+
+/** The file's last touches up to `end`, newest first (no look-ahead). */
+function touchHistory(
+    touches: ReadonlyArray<number>,
+    commits: ReadonlyArray<ForecastCommit>,
+    end: number,
+    limits: { maxHistory: number; maxSubject: number; isFix: (subject: string) => boolean },
+): FailureSampleTouch[] {
+    const history: FailureSampleTouch[] = [];
+    for (let i = touches.length - 1; i >= 0 && history.length < limits.maxHistory; i -= 1) {
+        const index = touches[i];
+        if (index > end) { continue; }
+        const subject = (commits[index]?.subject ?? '').trim();
+        history.push({ age: end - index, subject: clip(subject, limits.maxSubject), fix: limits.isFix(subject) });
+    }
+    return history;
+}
+
+function clip(text: string, max: number): string {
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function flag(value: boolean): 0 | 1 {
+    return value ? 1 : 0;
 }
 
 function round6(value: number): number {
