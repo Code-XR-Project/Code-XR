@@ -1509,6 +1509,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'chat.openIn.claudeWebShared': 'claude.ai (compartido)',
     'chat.openIn.claudeWebSignIn': 'claude.ai: inicia sesión con una cuenta de claude.ai',
     'chat.openIn.why.claudeWebSignIn': 'claude.ai necesita Claude Code con la sesión iniciada con una cuenta de claude.ai (Pro, Max, Team o Enterprise), no con una clave de API. Inicia sesión desde la configuración del agente (Chats > Agentes) y vuelve a intentarlo.',
+    'chat.openIn.noBrowser': 'Ningún navegador abrió el enlace. Pulsa la etiqueta En claude.ai y elige Copiar el enlace para pegarlo tú.',
     'chat.openIn.waiting': 'Abriendo en claude.ai...',
     'chat.remoteMenu.open': 'Abrir en claude.ai',
     'chat.remoteMenu.copy': 'Copiar el enlace',

@@ -67,7 +67,7 @@ export interface AgentWorkbenchOptions {
     copy(text: string): void;
     onStatus(message: string): void;
     /** Opens an https link in the browser (a chat's claude.ai link). */
-    openLink?(url: string): void;
+    openLink?(url: string): Promise<void> | void;
     /** Opens a recent folder in this window (resolves once it is open). */
     openProject(root: string): Promise<void>;
     /** #297: runs a sign-in program in a terminal of its own (`TerminalPanel.runTask`). */

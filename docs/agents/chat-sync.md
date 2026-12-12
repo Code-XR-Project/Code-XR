@@ -25,6 +25,12 @@ Not a random race. Claude Code's ACP adapter (0.117.1, `connectAtStartup` in `di
 
 Now the IDE sends `/remote-control` outside the transcript (`changeRemoteControl` in `agentSessionService.ts`: the adapter's answer is read from its agent text, which never reaches the chat), waits for the adapter's own `Remote Control connected` notice when it started the agent with Remote Control, and treats an in-flight refusal (`isRemoteControlInFlight` in the shared core) as "wait for that change, then retry once". A second click joins the first change. Tests reproduce the adapter's hold (`agentSessions.test.ts`, `#987`). The VS Code extension never had the bug: it runs `claude --resume <id> --remote-control` in a terminal.
 
+### Polish and cost (same night, second round)
+
+- **Opening the link with no browser.** On a machine where no browser takes the link (the launcher fails, as in the cloud container), the status line used to print the launcher's raw error (`Error invoking remote method 'codexr:workspace:open-external-link': Error: Launcher "gio" ... failed with ...`). The chat view now gets the promise back (`openLink` returns it) and says *No browser opened the link. Click the On claude.ai badge and choose Copy link to paste it yourself.*; "Opened in claude.ai" is only said once the link really opened. The acceptance scenario checks the wording.
+- **What sync on by default costs.** The watcher computes `storeSignature` every 3 s per open folder and tool (names and timestamps only). Measured in the container (Node 24, Linux, a Claude projects folder with 300 other projects): 200 sessions of this folder 1.7 ms per pass, 1,000 sessions 3.2 ms, 3,000 sessions 8.7 ms, all synchronous. The listing now carries the entry types (`withFileTypes`), so the other projects' folders cost no `stat` each: 1.2 / 3.0 / 7.3 ms. The rest is one `stat` per session file, which an append to a session needs to be seen; a file watcher could replace the polling, but it would change the behaviour on three OSes and was left out. Windows `stat` is slower; not measured.
+- **Open in detection.** `findOnPath` costs about 2 ms (17 PATH folders) and the app detection about 4 ms, cached 30 s: nothing to do.
+
 ### What stays unverified
 
 - Codex and Gemini CLI have never been run with a real account here: Codex two-way sync, the Codex app link and `gemini --resume` come from their documentation and capabilities, not from a signed-in run.
