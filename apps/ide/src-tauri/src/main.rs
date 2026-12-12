@@ -262,7 +262,8 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         // #523: agent notifications while the window is in the background (notifications.rs).
-        .plugin(tauri_plugin_notification::init())
+        // #935: without the plugin's page script, which called a command no capability grants.
+        .plugin(notifications::WithoutPageScript(tauri_plugin_notification::init()))
         .manage(sidecar.clone())
         .manage(call_order.clone())
         .manage(shell.clone())

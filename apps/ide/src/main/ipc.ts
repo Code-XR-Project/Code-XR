@@ -184,7 +184,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         }
         if (isScenePreference(key)) {
             // #714: user-only settings, so the user's snapshot is the one in force in every window.
-            applyScenePreferences((await settings.snapshot(null)).effective);
+            applyScenePreferences((await settings.snapshot(null)).effective, { live: true });
         }
         for (const win of BrowserWindow.getAllWindows()) {
             const contents = win.webContents;

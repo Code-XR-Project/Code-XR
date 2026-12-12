@@ -18,6 +18,8 @@ import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SC
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
+import { withCurrentScenePreferences } from '../charts/scenePreferences';
+import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
 import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
@@ -379,6 +381,18 @@ export class HttpServer {
         return true;
     }
 
+    /** #934: sends `scene-preferences` (the host's payload) to the room, so an open scene follows a change; false without a room. */
+    public sendScenePreferences(payload: object): boolean {
+        if (!this.collaborationRoomServer) {
+            return false;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: SCENE_PREFERENCES_MESSAGE,
+            payload: { ...payload },
+        });
+        return true;
+    }
+
     /**
      * #541: sends `highlight-in-scene` to the room: the files of `inputs`
      * under the analysed folder (relative paths), or a clear for null. False
@@ -532,7 +546,8 @@ export class HttpServer {
         // A host that serves the scene libraries itself (the Code-XR IDE):
         // pages sent to this machine load them from here, not from the CDNs.
         const localLibraries = localSceneLibrariesEnabled() && !this.policy.isRemoteRequest(req);
-        const rewriteHtml = localLibraries ? rewriteSceneLibraryUrls : undefined;
+        // #934: every page gets the scene preferences in force now, so a scene reloaded after a change follows it.
+        const rewriteHtml = (html: string): string => withCurrentScenePreferences(localLibraries ? rewriteSceneLibraryUrls(html) : html);
         if (localLibraries && url.startsWith('/__codexr/')) {
             await this.serveLocalLibrary(res, url);
             return;

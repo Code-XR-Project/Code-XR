@@ -27,3 +27,18 @@ export function getScenePreferences(): object {
 export function scenePreferencesJson(payload: object = current): string {
     return JSON.stringify(payload).replace(/</g, '\\u003c');
 }
+
+const SCENE_PREFERENCES_ELEMENT = /(<script id="codexr-scene-preferences" type="application\/json">)[^<]*(<\/script>)/;
+
+/**
+ * #934: a scene page with the preferences in force now, as the server serves
+ * it: a scene reloaded or reopened after a change gets the new values, not the
+ * ones it was generated with. Nothing changes until a host has set them, nor
+ * in a page without the element.
+ */
+export function withCurrentScenePreferences(html: string, payload: object = current): string {
+    if (Object.keys(payload).length === 0) {
+        return html;
+    }
+    return html.replace(SCENE_PREFERENCES_ELEMENT, (_match, open: string, close: string) => `${open}${scenePreferencesJson(payload)}${close}`);
+}

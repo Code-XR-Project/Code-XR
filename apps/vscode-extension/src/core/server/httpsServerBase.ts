@@ -147,6 +147,11 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         return this.httpHandler.revealInScene(absolutePath, options);
     }
 
+    /** #934: same room as #178. */
+    public sendScenePreferences(payload: object): boolean {
+        return this.httpHandler.sendScenePreferences(payload);
+    }
+
     /** #541: same room as #178. */
     public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
         return this.httpHandler.highlightInScene(inputs);
