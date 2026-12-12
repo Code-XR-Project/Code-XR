@@ -7,6 +7,8 @@
 import { isEvalId, replyingEvalScript } from './webviewEval.ts';
 
 export const SCENE_OPEN_IN_EDITOR_CHANNEL = 'codexr:scene:open-in-editor';
+/** #591: a note on a scene node (`CodeXRHostBridge.addSceneNote`); the main process checks it with the core's `toSceneNoteInput`. */
+export const SCENE_NOTE_CHANNEL = 'codexr:scene:note';
 
 export interface SceneEditorTarget {
     /** Relative to the analysed folder, or absolute (a LivePanel row carries the absolute path). */
@@ -39,10 +41,13 @@ export function toSceneEditorTarget(value: unknown): SceneEditorTarget | null {
  * - `open-in-editor`: delivered to the listeners of
  *   `SCENE_OPEN_IN_EDITOR_CHANNEL`;
  * - `eval-result`: the answer of a script the IDE ran in the scene
- *   (`sceneEvalScript`), since a Tauri webview's `eval` returns nothing.
+ *   (`sceneEvalScript`), since a Tauri webview's `eval` returns nothing;
+ * - `scene-note` (#591): a note on a building or district, delivered to the
+ *   listeners of `SCENE_NOTE_CHANNEL` (an object here, checked there).
  */
 export type SceneBridgeMessage =
     | { readonly type: 'open-in-editor'; readonly target: SceneEditorTarget }
+    | { readonly type: 'scene-note'; readonly note: Readonly<Record<string, unknown>> }
     | { readonly type: 'eval-result'; readonly id: string; readonly ok: boolean; readonly value: unknown };
 
 /** The function the scene bridge defines for `sceneEvalScript`'s answers. */
@@ -59,6 +64,10 @@ export function toSceneBridgeMessage(value: unknown): SceneBridgeMessage | null 
     if (record['type'] === 'open-in-editor') {
         const target = toSceneEditorTarget(record['target']);
         return target ? { type: 'open-in-editor', target } : null;
+    }
+    if (record['type'] === 'scene-note') {
+        const note = record['note'];
+        return typeof note === 'object' && note !== null && !Array.isArray(note) ? { type: 'scene-note', note: note as Record<string, unknown> } : null;
     }
     if (record['type'] === 'eval-result' && isEvalId(record['id']) && typeof record['ok'] === 'boolean') {
         return { type: 'eval-result', id: record['id'], ok: record['ok'], value: record['value'] ?? null };
