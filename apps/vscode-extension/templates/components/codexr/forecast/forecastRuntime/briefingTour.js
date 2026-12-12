@@ -17,7 +17,6 @@
     // The bounding sphere of a flat city overstates it: under 1 still keeps the table in the picture.
     wide: { elevation: 0.7, margin: 0.8, minDistance: 2.4 }
   };
-  var TOUR_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
   var LEVEL_COLOR = { HIGH: '#f97316', MEDIUM: '#f59e0b', LOW: '#38bdf8' };
   var HEALTH_COLOR = { act: '#f97316', watch: '#f59e0b', calm: '#34d399' };
   var SOURCE_COLOR = { forecast: '#60a5fa', knowledge: '#c084fc', smells: '#f472b6', history: '#fbbf24', metrics: '#94a3b8' };
@@ -119,7 +118,7 @@
     home: null,
     hud: null,
     listening: false,
-    drag: null,
+    watcher: null,
     // The HUD's top edge last published for the voice answers (syncTourHudTop).
     hudTop: 0
   };
@@ -619,48 +618,22 @@
     return false;
   }
 
-  function tourEditable(target) { return common().isEditableTarget(target); }
-
-  function onTourKey(event) {
-    if (!tour.active || event.ctrlKey || event.metaKey || event.altKey || tourEditable(event.target)) { return; }
-    if (TOUR_MOVE_KEYS[String(event.key || '').toLowerCase()]) { stopTour('manual'); }
-  }
-  function onTourWheel() { if (tour.active) { stopTour('manual'); } }
-  function onTourPointerDown(event) { tour.drag = tour.active ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null; }
-  function onTourPointerMove(event) {
-    if (!tour.drag || !tour.active) { return; }
-    if (Math.abs((Number(event.clientX) || 0) - tour.drag.x) + Math.abs((Number(event.clientY) || 0) - tour.drag.y) > 4) { stopTour('manual'); }
-  }
-  function onTourPointerUp() { tour.drag = null; }
-  function onTourEnterImmersive() { if (tour.active) { stopTour('immersive'); } }
-
+  /** The viewer's own input (a movement key, the wheel, a drag, enter-vr) ends the tour: the shared detector. */
   function bindTourInput() {
     var scene = sceneEl();
-    if (tour.listening || !doc()?.addEventListener || !scene?.addEventListener) { return; }
-    tour.listening = true;
-    doc().addEventListener('keydown', onTourKey);
-    scene.addEventListener('enter-vr', onTourEnterImmersive);
-    scene.addEventListener('wheel', onTourWheel, { passive: true });
-    scene.addEventListener('touchmove', onTourWheel, { passive: true });
-    scene.addEventListener('pointerdown', onTourPointerDown);
-    root.addEventListener?.('pointermove', onTourPointerMove);
-    root.addEventListener?.('pointerup', onTourPointerUp);
-    tour.boundScene = scene;
+    if (tour.listening) { return; }
+    tour.watcher = common()?.watchViewerTakeover?.(scene, {
+      active: function () { return tour.active; },
+      onTakeover: function (reason) { stopTour(reason); }
+    }) || null;
+    tour.listening = !!tour.watcher;
   }
 
   function unbindTourInput() {
     if (!tour.listening) { return; }
     tour.listening = false;
-    tour.drag = null;
-    var scene = tour.boundScene;
-    doc()?.removeEventListener?.('keydown', onTourKey);
-    scene?.removeEventListener?.('enter-vr', onTourEnterImmersive);
-    scene?.removeEventListener?.('wheel', onTourWheel);
-    scene?.removeEventListener?.('touchmove', onTourWheel);
-    scene?.removeEventListener?.('pointerdown', onTourPointerDown);
-    root.removeEventListener?.('pointermove', onTourPointerMove);
-    root.removeEventListener?.('pointerup', onTourPointerUp);
-    tour.boundScene = null;
+    tour.watcher?.unbind();
+    tour.watcher = null;
   }
 
   function setTourHighlight(v, indices) {
