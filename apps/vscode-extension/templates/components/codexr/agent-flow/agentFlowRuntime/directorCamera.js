@@ -227,10 +227,7 @@
     director.drag = null;
   }
 
-  function editableTarget(target) {
-    var tag = String(target?.tagName || '').toLowerCase();
-    return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable;
-  }
+  function editableTarget(target) { return common().isEditableTarget(target); }
 
   function onDirectorKey(event) {
     if (!state.active || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || editableTarget(event.target)) { return; }

@@ -65,9 +65,7 @@
     refs.hint = null;
   }
 
-  function prefersReducedMotion() {
-    try { return root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch (error) { return false; }
-  }
+  function prefersReducedMotion() { return common().prefersReducedMotion(); }
 
   function bindRenderBudget() {
     if (state.unsubscribeBudget) { return; }

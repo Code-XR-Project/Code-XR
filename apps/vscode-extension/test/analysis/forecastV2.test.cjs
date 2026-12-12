@@ -20,7 +20,7 @@ const { fitStumps, predictStumps, stumpContributions, stumpBaseLogit, candidateT
 const { sigmoid } = out('forecastModel.js');
 const { buildForecastDataset, blendV2Learner, logisticV1Learner, selectModel, backtestLearner, SELECTION_MARGIN, FORECAST_DEFAULT_MODEL } = out('forecastBuilder.js');
 const { FORECAST_FEATURES, FORECAST_FEATURES_V2 } = out('forecastModels.js');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 
 const V2 = Object.fromEntries(FORECAST_FEATURES_V2.map((feature, index) => [feature.id, index]));
 
@@ -200,6 +200,7 @@ test('the dataset names its model, the candidates and the labels, and keeps the 
 test('the panel says which model the forecast uses and the other one\'s back-test', () => {
     const sandbox = { console, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(readAssembledRuntime('forecast', 'forecastRuntime.js'), sandbox, { filename: 'forecastRuntime.js' });
     const { panelModel, normalizeDataset } = sandbox.CodeXRForecastRuntime.__testing;
     const dataset = buildForecastDataset({ commits: busyHistory(), rootName: 'demo', now: 5 });

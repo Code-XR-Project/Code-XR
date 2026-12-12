@@ -15,7 +15,7 @@ const vm = require('node:vm');
 const zlib = require('node:zlib');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const source = readAssembledRuntime('text-font', 'codexrTextFontRuntime.js');
 const FOLDER = path.join(projectRoot, 'templates', 'components', 'codexr', 'text-font');
 
@@ -187,6 +187,7 @@ test('the forecast runtime prints accents with the font, folds them without it',
     const run = (extra) => {
         const sandbox = { console, setTimeout() { return 1; }, clearTimeout() {}, ...extra };
         sandbox.window = sandbox;
+        installCommonRuntime(sandbox);
         vm.runInNewContext(forecast, sandbox, { filename: 'forecastRuntime.js' });
         return sandbox.CodeXRForecastRuntime.__testing.sceneText;
     };

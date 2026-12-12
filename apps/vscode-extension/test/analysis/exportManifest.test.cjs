@@ -254,6 +254,23 @@ test('refreshRuntimeCopies overwrites existing runtime files only, from the real
     assert.equal(fs.existsSync(path.join(folder, 'virtualScreenRuntime.js')), false);
 });
 
+test('refreshRuntimeCopies refreshes the shared common runtimes the analysis runtimes call into', async () => {
+    const folder = makeTempFolder();
+    fs.writeFileSync(path.join(folder, 'codexrCommonRuntime.js'), '// stale common', 'utf8');
+    fs.writeFileSync(path.join(folder, 'codexrGitRefPickerRuntime.js'), '// stale picker', 'utf8');
+    fs.writeFileSync(path.join(folder, 'agentFlowRuntime.js'), '// stale agent flow', 'utf8');
+
+    const refreshed = await refreshRuntimeCopies(folder, projectRoot);
+
+    assert.ok(refreshed.includes('codexrCommonRuntime.js'));
+    assert.ok(refreshed.includes('codexrGitRefPickerRuntime.js'));
+    assert.ok(refreshed.includes('agentFlowRuntime.js'));
+    // A refreshed consumer must find the shared helpers it calls (sceneText, #844).
+    const common = fs.readFileSync(path.join(folder, 'codexrCommonRuntime.js'), 'utf8');
+    assert.match(common, /sceneText: sceneText/);
+    assert.match(fs.readFileSync(path.join(folder, 'agentFlowRuntime.js'), 'utf8'), /common\(\)\.sceneText/);
+});
+
 test('refreshRuntimeCopies never touches main.js outside an XR scene folder', async () => {
     const folder = makeTempFolder();
     // No xrChartMappingUiRuntime.js marker: this shape is a LivePanel folder,
