@@ -1772,9 +1772,10 @@
   // instead of a flight under reduced motion. Nothing allocates per frame.
 
   const FLIGHT_EPSILON = 1e-4;
-  const FLIGHT_DRAG_PX = 4;
   const FLIGHT_FOLLOW_MS = 420;
-  const FLIGHT_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
+  // What counts as the viewer taking the camera (watchViewerTakeover).
+  const VIEWER_DRAG_PX = 4;
+  const VIEWER_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
 
   function flightThree() { return root.AFRAME?.THREE || root.THREE || null; }
   function flightNow() { return root.performance?.now ? root.performance.now() : Date.now(); }
@@ -2247,7 +2248,7 @@
     handBacks: 0,
     target: { x: 0, y: 0, z: 0 },
     listening: false,
-    drag: null,
+    watcher: null,
     onEnd: null
   };
 
@@ -2295,37 +2296,79 @@
     return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable;
   }
 
-  function onFlightKey(event) {
-    if (!fly.active || event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) { return; }
-    if (FLIGHT_MOVE_KEYS[String(event.key || '').toLowerCase()]) { endCameraFlight('manual'); }
+  /**
+   * watchViewerTakeover(scene, { active(), onTakeover(reason), acceptKey(event) }) (#925)
+   *   -> { unbind(), resetDrag() }
+   * The one "the viewer took the camera" detector of every automatic camera
+   * (this flight, the forecast briefing tour, the Agent Flow Director).
+   * While active() is true it calls onTakeover('manual') on a movement key
+   * (WASD/QE, arrows, Page Up/Down; no Ctrl/Meta/Alt, not typed in a text
+   * field, and acceptKey(event) when given), the wheel, a touch move or a
+   * drag of more than VIEWER_DRAG_PX, and onTakeover('immersive') on
+   * enter-vr. Listens on the scene element (the canvas is its child, so its
+   * events bubble there), the document (keys) and the window (pointer moves
+   * and releases outside the canvas).
+   */
+  function watchViewerTakeover(scene, options) {
+    const o = options || {};
+    if (!doc()?.addEventListener || !scene?.addEventListener) { return null; }
+    const active = function () { return typeof o.active === 'function' && !!o.active(); };
+    let drag = null;
+    const takeover = function (reason) {
+      drag = null;
+      if (typeof o.onTakeover === 'function') { o.onTakeover(reason); }
+    };
+    const onKey = function (event) {
+      if (!active() || event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) { return; }
+      if (typeof o.acceptKey === 'function' && !o.acceptKey(event)) { return; }
+      if (VIEWER_MOVE_KEYS[String(event.key || '').toLowerCase()]) { takeover('manual'); }
+    };
+    const onWheel = function () { if (active()) { takeover('manual'); } };
+    const onPointerDown = function (event) {
+      drag = active() ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null;
+    };
+    const onPointerMove = function (event) {
+      if (!drag || !active()) { return; }
+      if (Math.abs((Number(event.clientX) || 0) - drag.x) + Math.abs((Number(event.clientY) || 0) - drag.y) > VIEWER_DRAG_PX) {
+        takeover('manual');
+      }
+    };
+    const onPointerUp = function () { drag = null; };
+    const onEnterImmersive = function () { if (active()) { takeover('immersive'); } };
+    const target = doc();
+    target.addEventListener('keydown', onKey);
+    scene.addEventListener('enter-vr', onEnterImmersive);
+    scene.addEventListener('wheel', onWheel, { passive: true });
+    scene.addEventListener('pointerdown', onPointerDown);
+    scene.addEventListener('touchmove', onWheel, { passive: true });
+    root.addEventListener?.('pointermove', onPointerMove);
+    root.addEventListener?.('pointerup', onPointerUp);
+    return {
+      unbind: function () {
+        drag = null;
+        target.removeEventListener?.('keydown', onKey);
+        scene.removeEventListener?.('enter-vr', onEnterImmersive);
+        scene.removeEventListener?.('wheel', onWheel);
+        scene.removeEventListener?.('pointerdown', onPointerDown);
+        scene.removeEventListener?.('touchmove', onWheel);
+        root.removeEventListener?.('pointermove', onPointerMove);
+        root.removeEventListener?.('pointerup', onPointerUp);
+      },
+      resetDrag: function () { drag = null; },
+    };
   }
-  function onFlightWheel() { if (fly.active) { endCameraFlight('manual'); } }
-  function onFlightPointerDown(event) {
-    fly.drag = fly.active ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null;
-  }
-  function onFlightPointerMove(event) {
-    const drag = fly.drag;
-    if (!drag || !fly.active) { return; }
-    if (Math.abs((Number(event.clientX) || 0) - drag.x) + Math.abs((Number(event.clientY) || 0) - drag.y) > FLIGHT_DRAG_PX) {
-      endCameraFlight('manual');
-    }
-  }
-  function onFlightPointerUp() { fly.drag = null; }
-  function onFlightEnterImmersive() { if (fly.active) { endCameraFlight('immersive'); } }
+
   // #352: another local view handed this one its camera (collaboration runtime, selfView.js).
   function onFlightFollowed() { if (fly.active) { endCameraFlight('followed'); } }
 
   function bindFlightInput(scene) {
-    if (fly.listening || !doc()?.addEventListener || !scene?.addEventListener) { return; }
+    if (fly.listening) { return; }
+    fly.watcher = watchViewerTakeover(scene, {
+      active: function () { return fly.active; },
+      onTakeover: function (reason) { endCameraFlight(reason); },
+    });
+    if (!fly.watcher) { return; }
     fly.listening = true;
-    doc().addEventListener('keydown', onFlightKey);
-    // On the scene element: the canvas is its child, so its events bubble here.
-    scene.addEventListener('enter-vr', onFlightEnterImmersive);
-    scene.addEventListener('wheel', onFlightWheel, { passive: true });
-    scene.addEventListener('pointerdown', onFlightPointerDown);
-    scene.addEventListener('touchmove', onFlightWheel, { passive: true });
-    root.addEventListener?.('pointermove', onFlightPointerMove);
-    root.addEventListener?.('pointerup', onFlightPointerUp);
     root.addEventListener?.('codexr-self-view-applied', onFlightFollowed);
   }
 
@@ -2335,7 +2378,7 @@
     fly.active = false;
     if (fly.raf) { root.cancelAnimationFrame?.(fly.raf); }
     fly.raf = 0;
-    fly.drag = null;
+    fly.watcher?.resetDrag();
     fly.reason = reason || 'cancelled';
     if (fly.reason === 'manual') { fly.handBacks += 1; }
     // The camera stays where the flight left it; the viewer has it now.
@@ -2803,6 +2846,7 @@
     prefersReducedMotion: prefersReducedMotion,
     onReducedMotionChange: onReducedMotionChange,
     setHostReducedMotion: setHostReducedMotion,
+    watchViewerTakeover: watchViewerTakeover,
     rerootBoatsTree: rerootBoatsTree,
     // Camera flight (#635): the shared desktop mover and the one-shot "fly to".
     cameraFlightEase: cameraFlightEase,
