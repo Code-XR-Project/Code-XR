@@ -10,7 +10,7 @@ const plan = require('../../out/core/futures/futuresPlan.js');
 const { compareFutures, futuresMarkdown, isTestPath } = require('../../out/core/futures/futuresCompare.js');
 const store = require('../../out/core/futures/futuresStore.js');
 const { FuturesController, worktreeWorkspaces, branchMetricsMeasure, shellTestRunner } = require('../../out/core/futures/futuresOrchestrator.js');
-const { claudeCodeFutureAgent, parseStreamLine, describeToolUse, claudeFutureArgs } = require('../../out/core/futures/claudeCodeFutureAgent.js');
+const { claudeCodeFutureAgent, parseStreamLine, describeToolUse, claudeFutureArgs, testCommandRule } = require('../../out/core/futures/claudeCodeFutureAgent.js');
 const { listWorktrees } = require('../../out/core/worktrees/worktreeManager.js');
 const { sourcePathCheck } = require('../../out/core/metrics/branchMetricsCompare.js');
 const { isSupportedExtension } = require('../../out/core/analysis/languages/supportedLanguages.js');
@@ -118,6 +118,8 @@ test('the plan: three default strategies, letters, safe ids, prompts that keep e
     assert.match(prompt, /Alternative future A: Minimal change/);
     assert.match(prompt, /"Clean structure", "Defensive and tested"/);
     assert.match(prompt, /Do not commit/);
+    assert.doesNotMatch(prompt, /run the project's tests/);
+    assert.match(plan.futurePrompt('Add a discount', plan.DEFAULT_FUTURE_STRATEGIES[0], plan.DEFAULT_FUTURE_STRATEGIES, 'A', 'npm test'), /You may run the project's tests with exactly `npm test`/);
     assert.deepEqual(plan.validateTask('   '), { error: 'Describe the change the futures should implement.' });
 });
 
@@ -284,6 +286,11 @@ test('the Claude Code stream is read for progress, the session id and the result
     assert.equal(parseStreamLine('not json'), null);
     assert.equal(describeToolUse('Bash', { command: 'npm test' }), 'Running npm test');
     assert.deepEqual(claudeFutureArgs('u1').slice(-4), ['--session-id', 'u1', '--permission-mode', 'acceptEdits']);
+    // The person's test command, and only it, without asking (headless agents cannot answer a prompt).
+    assert.deepEqual(claudeFutureArgs('u1', 'sonnet', 'node --test').slice(-4), ['--allowedTools', 'Bash(node --test)', '--model', 'sonnet']);
+    assert.equal(testCommandRule('npm test\nrm -rf /'), null);
+    assert.equal(testCommandRule('npm run test (all)'), null);
+    assert.equal(testCommandRule('  '), null);
 });
 
 function fakeSpawn(lines, record, { code = 0, stderr = '' } = {}) {

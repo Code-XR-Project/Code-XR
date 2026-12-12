@@ -21,9 +21,26 @@ export const FUTURE_AGENT_TIMEOUT_MS = 30 * 60_000;
 const MAX_SUMMARY = 4000;
 
 /** The CLI arguments of one future; `model` only when the person picked one (else their Claude Code default). */
-export function claudeFutureArgs(sessionId: string, model?: string | null): string[] {
+export function claudeFutureArgs(sessionId: string, model?: string | null, testCommand?: string | null): string[] {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--session-id', sessionId, '--permission-mode', 'acceptEdits'];
-    return model && /^[A-Za-z0-9._-]{1,64}$/.test(model) ? [...args, '--model', model] : args;
+    const rule = testCommandRule(testCommand);
+    return [
+        ...args,
+        ...(rule ? ['--allowedTools', rule] : []),
+        ...(model && /^[A-Za-z0-9._-]{1,64}$/.test(model) ? ['--model', model] : []),
+    ];
+}
+
+/**
+ * The permission rule that lets a headless future run the person's own test
+ * command, and nothing else (the real run of 12-dic: every agent asked to run
+ * the tests, nobody could answer, and they finished unverified). Exactly the
+ * command typed, so no prefix wildcard; refused when it could not be one
+ * rule (a line break or a parenthesis would end the rule early).
+ */
+export function testCommandRule(testCommand?: string | null): string | null {
+    const command = testCommand?.trim() ?? '';
+    return command && command.length <= 300 && !/[\r\n()]/.test(command) ? `Bash(${command})` : null;
 }
 
 function basename(value: unknown): string {
@@ -207,7 +224,7 @@ export function claudeCodeFutureAgent(options: ClaudeFutureAgentOptions): Future
         const reader = new StreamReader((activity) => run.report({ activity }));
         let child: ChildProcess;
         try {
-            child = spawnImpl(options.launch.command, [...(options.launch.prefixArgs ?? []), ...claudeFutureArgs(sessionId, options.model)], {
+            child = spawnImpl(options.launch.command, [...(options.launch.prefixArgs ?? []), ...claudeFutureArgs(sessionId, options.model, run.testCommand)], {
                 cwd: run.cwd, env: cleanEnv(options.env ?? process.env), shell: options.launch.shell === true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
             });
         } catch (error) {
