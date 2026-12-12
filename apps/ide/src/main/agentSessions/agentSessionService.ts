@@ -1,3 +1,4 @@
+import { SCENE_NOTE_MAX_NOTES, sceneNoteLabel, sceneNotesPrompt, toSceneNoteInput, type SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -105,6 +106,7 @@ import {
 } from '@codexr/core/chat-sync/chatSync';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
+import { createSnooze, parseSnooze, snoozeEnded, SNOOZE_KINDS, type SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
@@ -156,6 +158,11 @@ export interface AgentSessionServiceOptions {
     /** AF2: installs presets' adapters on request; absent in the smoke run (no download may happen). */
     readonly installer?: AgentInstaller;
     readonly store: SessionStore;
+    /**
+     * #942 (M1): the snoozed chats (`SessionSnooze` by chat id), kept beside
+     * the chat store, never in the agent's session. Absent, snoozing refuses.
+     */
+    readonly snoozes?: KeyValueStore;
     /** Where `allow_always` / `reject_always` answers are kept. */
     readonly decisions: KeyValueStore;
     /** #770: the `agents.rememberDecisions` setting; false, a new "always" answer applies once and is not stored. Absent: on. */
@@ -315,6 +322,8 @@ interface ParsedAttachments {
     readonly images: { readonly mimeType: string; readonly data: string }[];
     readonly imageViews: MessageImageView[];
     readonly snapshots: { -readonly [K in keyof PlaceholderSnapshots]: PlaceholderSnapshots[K] };
+    /** #591: notes pinned on scene nodes, checked; they become one text block. */
+    readonly sceneNotes: SceneNoteInput[];
 }
 
 /** #522/#528: what `prompt` sends and records. */
@@ -1401,10 +1410,53 @@ export class AgentSessionService {
 
     async listProjects(window: WindowPort): Promise<readonly ProjectSessions[]> {
         this.remember(window);
+        const now = new Date();
         return this.options.store.listProjects(this.options.rootOf(window), (summary) => {
             const live = this.live.get(summary.id);
-            return live ? summarize(live.state) : summary;
+            return this.withSnooze(live ? summarize(live.state) : summary, now);
         });
+    }
+
+    /** #942: the chat with its snooze, while it lasts; an ended snooze is forgotten here. */
+    private withSnooze(summary: SessionSummary, now: Date): SessionSummary {
+        const snoozes = this.options.snoozes;
+        const stored = snoozes ? parseSnooze(snoozes.get<unknown>(summary.id)) : null;
+        if (!snoozes || !stored) {
+            return summary;
+        }
+        if (snoozeEnded(stored, summary, now)) {
+            void snoozes.update(summary.id, undefined).catch(() => undefined);
+            return summary;
+        }
+        return { ...summary, snooze: stored };
+    }
+
+    /** #942 (M1): snoozes a chat (`hour`, `tomorrow` or `change`); the time is computed here, never taken from the page. */
+    async snooze(window: WindowPort, sessionId: unknown, kind: unknown): Promise<void> {
+        this.remember(window);
+        const snoozes = this.options.snoozes;
+        if (!snoozes) {
+            throw new Error('Chats cannot be snoozed in this mode.');
+        }
+        if (!SNOOZE_KINDS.includes(kind as SnoozeKind)) {
+            throw new Error('Unknown snooze.');
+        }
+        const live = await this.open(window, sessionId);
+        await snoozes.update(live.state.id, createSnooze(live.state, kind as SnoozeKind, new Date()));
+        this.sessionsChanged();
+    }
+
+    /** #942 (M1): brings a snoozed chat back now. */
+    async unsnooze(window: WindowPort, sessionId: unknown): Promise<void> {
+        this.remember(window);
+        if (!isSessionId(sessionId)) {
+            throw new Error('Unknown chat.');
+        }
+        if (this.options.snoozes?.get<unknown>(sessionId) === undefined) {
+            return;
+        }
+        await this.options.snoozes.update(sessionId, undefined);
+        this.sessionsChanged();
     }
 
     async get(window: WindowPort, sessionId: unknown): Promise<AgentSessionState> {
@@ -1821,6 +1873,9 @@ export class AgentSessionService {
         }
         this.options.agentFlow?.forget(live.state.id, live.state.agentSessionId);
         await this.options.store.remove(live.root, live.state.id);
+        if (this.options.snoozes?.get<unknown>(live.state.id) !== undefined) {
+            await this.options.snoozes.update(live.state.id, undefined);
+        }
         await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
         this.sessionsChanged();
     }
@@ -2759,18 +2814,20 @@ export class AgentSessionService {
             const expanded = await expandLibraryCommand(text, prompts, live.state.commands.map((command) => command.name), roots, this.options.contextSources, parsed.snapshots);
             outgoing = expanded.text;
         }
-        return { text: outgoing, resolved: parsed.resolved, labels, contexts: fitContextBlocks(entries), images: parsed.images, imageViews: parsed.imageViews };
+        // #591: the scene notes follow the context mentions, as one block (the shared core's text, as the extension copies it).
+        const notes = parsed.sceneNotes.length ? [{ label: 'scene notes', text: sceneNotesPrompt(parsed.sceneNotes) }] : [];
+        return { text: outgoing, resolved: parsed.resolved, labels, contexts: [...fitContextBlocks(entries), ...notes], images: parsed.images, imageViews: parsed.imageViews };
     }
 
     private async resolveAttachments(root: string, input: unknown): Promise<ParsedAttachments> {
-        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {} };
+        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {}, sceneNotes: [] };
         if (input === undefined || input === null) {
             return parsed;
         }
         if (!Array.isArray(input) || input.length > MAX_ATTACHMENTS) {
             throw new Error(`At most ${MAX_ATTACHMENTS} attachments.`);
         }
-        const { resolved, labels, contexts, images, imageViews, snapshots } = parsed;
+        const { resolved, labels, contexts, images, imageViews, snapshots, sceneNotes } = parsed;
         for (const raw of input as unknown[]) {
             const attachment = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
             if (attachment?.['kind'] === 'image') {
@@ -2786,6 +2843,17 @@ export class AgentSessionService {
                 const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim().slice(0, 200) : `image ${images.length}`;
                 const thumbnail = attachment['thumbnail'];
                 imageViews.push({ name, ...(isImageThumbnail(thumbnail) ? { thumbnail } : {}) });
+                continue;
+            }
+            if (attachment?.['kind'] === 'scene-note') {
+                // #591: the node's path is workspace-relative, checked again here like a file's.
+                const note = toSceneNoteInput(attachment['note']);
+                const api = this.platform === 'win32' ? path.win32 : path.posix;
+                if (!note || api.isAbsolute(note.path) || !isSameOrInside(root, api.resolve(root, note.path), this.platform) || sceneNotes.length >= SCENE_NOTE_MAX_NOTES) {
+                    throw new Error('Invalid scene note.');
+                }
+                sceneNotes.push(note);
+                labels.push(sceneNoteLabel(note));
                 continue;
             }
             if (attachment?.['kind'] === 'context') {

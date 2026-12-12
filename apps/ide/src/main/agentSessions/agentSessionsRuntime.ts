@@ -310,6 +310,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         // The smoke run may not download anything: no installer, so every install call is refused.
         ...(options.isSmoke ? {} : { installer: new AgentInstaller({ packagesDir, fetchJson: fetchRegistryJson, env: process.env, platform: process.platform, arch: process.arch }) }),
         store: new SessionStore(dir),
+        // #942 (M1): the snoozed chats, beside the chat store.
+        snoozes: new JsonKeyValueStore(path.join(dir, 'snoozes.json')),
         decisions: new JsonKeyValueStore(path.join(dir, 'permissions.json')),
         ...(options.rememberDecisions ? { rememberDecisions: options.rememberDecisions } : {}),
         ...(options.chatSyncSetting ? {

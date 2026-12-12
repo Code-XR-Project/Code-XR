@@ -12,6 +12,7 @@ import { getAskAgentCommandRegistrations } from '../../features/ai-agents/comman
 import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agents/commands/reviewGuidelinesCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
+import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
@@ -55,7 +56,7 @@ export function registerAllCommands(
         ...getVisualizationSettingsCommandRegistrations(context),
         ...getCollaborationCommandRegistrations(context, treeDataProvider),
         ...getLearnMoreCommandRegistrations(context),
-        ...getAgentFlowCommandRegistrations(),
+        ...getAgentFlowCommandRegistrations(context),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #590: the REVIEW.md files that apply to the Git working tree changes.
@@ -64,6 +65,8 @@ export function registerAllCommands(
         ...getRiskLensCommandRegistrations(),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
+        // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
+        ...getSceneNotesCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

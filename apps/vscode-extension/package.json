@@ -375,6 +375,11 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.agentSessions.nextNeedingInput",
+        "title": "Code-XR: Go to Next Agent Session Needing Input",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codeXR.agents.askAboutFunction",
         "title": "Code-XR: Ask Agent About This Function"
       },
@@ -389,6 +394,10 @@
       {
         "command": "codeXR.agents.openReviewGuidelines",
         "title": "Code-XR: Open Review Guidelines for Changed Files"
+      },
+      {
+        "command": "codeXR.agents.copySceneNotesPrompt",
+        "title": "Code-XR: Copy Scene Notes as Prompt"
       },
       {
         "command": "codeXR.agents.suggestNextPrompts",

@@ -449,6 +449,7 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         catalog,
         store,
         decisions: new JsonKeyValueStore(path.join(base, name, 'decisions.json')),
+        snoozes: new JsonKeyValueStore(path.join(base, name, 'snoozes.json')),
         rootOf: () => root,
         isTrusted: () => options.trusted ?? true,
         readText: (file) => fs.promises.readFile(file, 'utf8'),
@@ -538,6 +539,40 @@ describe('AgentSessionService with a fake ACP agent', () => {
         assert.equal(projects[0]?.sessions[0]?.id, created.id);
         await service.remove(window, created.id);
         await assert.rejects(service.get(window, created.id), /no longer exists/);
+        await service.stopAll();
+    });
+
+    it('snoozes a chat beside the chat store, never in the session, until its state changes (#942)', async () => {
+        const { service, window, ref } = await setup('snooze');
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'first', []);
+        await service.markRead(window, created.id);
+        await assert.rejects(service.snooze(window, created.id, 'forever'), /Unknown snooze/);
+        await service.snooze(window, created.id, 'change');
+        const listed = (await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id);
+        assert.equal(listed?.snooze?.kind, 'change');
+        assert.equal(listed?.snooze?.until, null);
+        // Kept in snoozes.json, never in the chat's own state or file.
+        const file = path.join(base, 'snooze', 'snoozes.json');
+        assert.ok(created.id in JSON.parse(fs.readFileSync(file, 'utf8')));
+        assert.equal('snooze' in (await service.get(window, created.id)), false);
+        // It survives a restart: a new store reads the same file.
+        const reread = new JsonKeyValueStore(file);
+        assert.equal((reread.get(created.id) as { kind?: string } | undefined)?.kind, 'change');
+        // A finished turn needs the person: the snooze ends and is forgotten.
+        await service.prompt(window, created.id, 'second', []);
+        const after = (await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id);
+        assert.equal(after?.unread, true);
+        assert.equal(after?.snooze, undefined);
+        await waitFor(() => !(created.id in JSON.parse(fs.readFileSync(file, 'utf8'))), 'the ended snooze to be forgotten');
+        // Unsnooze and delete forget it too.
+        await service.snooze(window, created.id, 'hour');
+        assert.equal((await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id)?.snooze?.kind, 'hour');
+        await service.unsnooze(window, created.id);
+        assert.equal((await service.listProjects(window))[0]?.sessions.find((session) => session.id === created.id)?.snooze, undefined);
+        await service.snooze(window, created.id, 'tomorrow');
+        await service.remove(window, created.id);
+        assert.equal(created.id in JSON.parse(fs.readFileSync(file, 'utf8')), false);
         await service.stopAll();
     });
 
@@ -887,6 +922,27 @@ describe('Context mentions, images and the prompt library in a chat (#522, #528)
         assert.deepEqual(user.attachments, ['@hotspots', '@metrics:src/a.ts', '@terminal', '@diff']);
         await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'context', context: 'metrics', path: '../out.ts' }]), /Invalid context attachment/);
         await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'context', context: 'nope' }]), /Invalid context attachment/);
+        await service.stopAll();
+    });
+
+    it('#591: sends scene notes as one block after the message, labels them, and refuses a note outside the folder', async () => {
+        const { service, window, ref, log } = await setup('scene-notes');
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'Please look at these', [
+            { kind: 'scene-note', note: { kind: 'file', path: 'src/a.ts', metrics: ['totalLines (height): 500'], text: 'Split this file.' } },
+            { kind: 'scene-note', note: { kind: 'folder', path: 'src', metrics: ['files: 3'], text: '' } },
+        ]);
+        const blocks = log.prompts[0] as { type: string; text?: string }[];
+        assert.equal(blocks.length, 2);
+        assert.equal(blocks[0]?.text, 'Please look at these');
+        assert.match(blocks[1]?.text ?? '', /^Notes pinned on the Code-XR scene of this project \(2;/);
+        assert.match(blocks[1]?.text ?? '', /1\. File `src\/a\.ts`\n {3}Metrics: totalLines \(height\): 500\n {3}Note: Split this file\./);
+        assert.match(blocks[1]?.text ?? '', /2\. Folder `src`\n {3}Metrics: files: 3\n {3}Note: \(no text; the person pointed at this node\)/);
+        const user = (await service.get(window, created.id)).items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.deepEqual(user.attachments, ['Note: src/a.ts', 'Note: src']);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'scene-note', note: { kind: 'file', path: '../out.ts', metrics: [], text: '' } }]), /Invalid scene note/);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'scene-note', note: { kind: 'function', path: 'a.ts', metrics: [], text: '' } } as never]), /Invalid scene note/);
         await service.stopAll();
     });
 

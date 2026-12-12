@@ -86,9 +86,9 @@
     }
   },
   "informational": {
-    "src.files": 447,
-    "src.lines": 77283,
-    "src.functions": 6116,
+    "src.files": 451,
+    "src.lines": 78215,
+    "src.functions": 6216,
     "src.unreachableLines": 2703,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -275,12 +275,12 @@
         "lines": 803
       },
       {
-        "file": "src/core/export/exportManifest.ts",
-        "lines": 766
+        "file": "src/core/server/httpServer.ts",
+        "lines": 783
       },
       {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 760
+        "file": "src/core/export/exportManifest.ts",
+        "lines": 766
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -439,7 +439,7 @@
       "metric": "reachability.unreachable",
       "from": 12,
       "to": 13,
-      "reason": "core/chat-sync is shared core the IDE consumes (#953); the extension's Agent chats view that reaches it lands in the extension PR",
+      "reason": "core/chat-sync is shared core the IDE consumes (#953); the extension's Agent chats view that reaches it is in the extension PR (#967)",
       "date": "2026-12-12"
     }
   ]

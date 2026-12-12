@@ -2,6 +2,7 @@ import type { AgentSessionMessage, AgentSessionsApi, AgentSessionState, InstallP
 import type { MetricThresholds } from '../../shared/problems.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import type { AttachmentSources } from '../agents/chatAttachments.ts';
+import type { ChatAttachment } from '../../shared/agents.ts';
 import type { CommandRegistry } from '../commands/commandRegistry.ts';
 import type { CustomEditorInput } from '../editor/customEditor.ts';
 import type { EditorGroup } from '../editor/editorGroup.ts';
@@ -106,6 +107,8 @@ export interface AgentWorkbench {
      * is none, and focuses it. Never sends it. False when no chat could be opened.
      */
     draftInChat(text: string): Promise<boolean>;
+    /** #591: like `draftInChat`, for a chip (a scene note): the active chat's composer, or a new chat's. */
+    attachInChat(item: ChatAttachment): Promise<boolean>;
     setMode(mode: LayoutMode): void;
     readonly mode: LayoutMode;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
@@ -433,6 +436,25 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         return view !== undefined;
     }
 
+    /** #591: a chip waiting for the chat that `sessions.newChat` is about to open. */
+    let pendingAttachment: ChatAttachment | null = null;
+
+    async function attachInChat(item: ChatAttachment): Promise<boolean> {
+        const target = activeChatId ?? lastChatId;
+        if (target && viewOf(target)) {
+            await openChat(target);
+            viewOf(target)?.attach(item);
+            return true;
+        }
+        pendingAttachment = item;
+        try {
+            await sessions.newChat();
+            return pendingAttachment === null;
+        } finally {
+            pendingAttachment = null;
+        }
+    }
+
     async function draftInChat(text: string): Promise<boolean> {
         const target = activeChatId ?? lastChatId;
         if (target && viewOf(target)) {
@@ -457,10 +479,15 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         api,
         openChat: (id) => {
             const draft = pendingDraft;
+            const attachment = pendingAttachment;
             pendingDraft = null;
+            pendingAttachment = null;
             void openChat(id).then(() => {
                 if (draft !== null) {
                     viewOf(id)?.insert(draft);
+                }
+                if (attachment !== null) {
+                    viewOf(id)?.attach(attachment);
                 }
             });
         },
@@ -756,12 +783,22 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
     } });
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
-    // #508: walks the "Needs you" group, from the chat on screen.
-    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
+    // #942: these keys (Ctrl/Cmd+Shift+J, Ctrl+[ and Ctrl+]) mean something to a shell, so the terminal keeps them.
+    const outsideTerminal = (): boolean => !(document.activeElement instanceof Element && document.activeElement.closest('.xterm') !== null);
+    // #508/#942: walks the "Needs you" group, from the chat on screen (approvals, then failures, then unread).
+    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), enabled: outsideTerminal, run: () => {
         if (!sessions.openNeedingAttention('next')) {
             options.onStatus(t('chats.nothingNeedsYou'));
         }
     } });
+    // #942: the previous / next chat of this project's list, as it is filtered and sorted.
+    for (const [id, title, step] of [['chat.previousChat', t('chats.previousChat'), -1], ['chat.nextChat', t('chats.nextChat'), 1]] as const) {
+        options.registry.register({ id, category: 'Chat', title, enabled: outsideTerminal, run: () => {
+            if (!sessions.cycle(step)) {
+                options.onStatus(t('chats.noOtherChat'));
+            }
+        } });
+    }
     options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: t('chats.searchCommand'), run: () => {
         workbench.showView('chats');
         sessions.focusSearch();
@@ -818,6 +855,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         openChat,
         newChat: (agentRef?: string) => sessions.newChat(agentRef),
         draftInChat,
+        attachInChat,
         setMode,
         resolveCustomEditor,
         get mode() {

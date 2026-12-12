@@ -5,7 +5,7 @@ import type { UserKeybinding } from '../shared/keybindings.ts';
 import type { OutputChannelId } from '../shared/output.ts';
 import type { FunctionMetricsSnapshot } from '../shared/problems.ts';
 import type { SceneHighlightRequest } from '../shared/sceneHighlight.ts';
-import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AnalysisKind, type AutoStartMode, type BenchReport, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneLoadEvent, type SceneUpdatedEvent, type SceneOpenInEditorEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
+import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AnalysisKind, type AutoStartMode, type BenchReport, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneLoadEvent, type SceneUpdatedEvent, type SceneOpenInEditorEvent, type SceneNoteEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS } from '../shared/git.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent, type AgentProfileInput, type ApprovalDecision, type EditReviewResult, type ChatAttachment, type McpServerInput, type ModelPrice, type BudgetSettings, type ProviderInput } from '../shared/agents.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AcpAgentDefinition, type AgentSessionMessage, type ImportableSession, type LocalModelInput, type PromptAttachment, type SystemNoticeRequest } from '../shared/agentSession.ts';
@@ -142,6 +142,9 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             rename: (sessionId: string, title: string) => ipc.invoke(AGENT_SESSION_CHANNELS.rename, sessionId, title),
             remove: (sessionId: string, options?: { readonly removeWorktree?: boolean }) => ipc.invoke(AGENT_SESSION_CHANNELS.remove, sessionId, { removeWorktree: options?.removeWorktree === true }),
             markRead: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.markRead, sessionId),
+            // #942: the kind is checked in main, which computes the time itself.
+            snooze: (sessionId: string, kind: string) => ipc.invoke(AGENT_SESSION_CHANNELS.snooze, sessionId, kind),
+            unsnooze: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.unsnooze, sessionId),
             listPrompts: (sessionId: string) => ipc.invoke(AGENT_SESSION_CHANNELS.listPrompts, sessionId),
             // #538: the search runs in main over the stored chats; the export's path comes from main's save dialog.
             searchChats: (query: string) => ipc.invoke(AGENT_SESSION_CHANNELS.searchChats, query),
@@ -310,6 +313,9 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             rerunScene: () => ipc.invoke(IPC_CHANNELS.analysisRerunScene),
             setFollowsChanges: (enabled: boolean) => ipc.invoke(IPC_CHANNELS.analysisSetFollowsChanges, enabled === true),
             onDidRequestOpenInEditor: (listener: (event: SceneOpenInEditorEvent) => void) => ipc.on(IPC_EVENTS.analysisOpenInEditor, listener),
+            // #591: a scene note placed by main; the markers name workspace paths of this window's scene.
+            onDidAddSceneNote: (listener: (event: SceneNoteEvent) => void) => ipc.on(IPC_EVENTS.analysisSceneNote, listener),
+            setSceneNoteMarkers: (paths: readonly string[]) => ipc.invoke(IPC_CHANNELS.analysisSetSceneNoteMarkers, [...paths]),
             // #155: no server id crosses the bridge; main acts on the calling window's scene.
             shareScene: () => ipc.invoke(IPC_CHANNELS.analysisShareScene),
             stopSharingScene: () => ipc.invoke(IPC_CHANNELS.analysisStopSharingScene),

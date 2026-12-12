@@ -11,6 +11,8 @@
  *
  * - `CodeXRHostBridge.openInEditor(target)`: a file of the
  *   analysed project in the editor (checked here, in the core, and in ipc.ts).
+ * - `CodeXRHostBridge.addSceneNote(note)` (#591): a note on a building or
+ *   district for the active agent chat (checked in the sidecar).
  * - `__codexrSceneReply(id, ok, value)`: the answer of a script the IDE ran
  *   (`sceneEvalScript` in shared/sceneBridge.ts).
  * - `__codexrScene.offerEnterXr()`: Enter XR in the header. An immersive
@@ -105,6 +107,12 @@ function install(): void {
             const checked = toSceneEditorTarget(target);
             if (checked) {
                 send({ type: 'open-in-editor', target: checked });
+            }
+        },
+        addSceneNote(note: unknown): void {
+            const safe = jsonSafe(note);
+            if (typeof safe === 'object' && safe !== null && !Array.isArray(safe)) {
+                send({ type: 'scene-note', note: safe as Record<string, unknown> });
             }
         },
     }));

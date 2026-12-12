@@ -10,10 +10,12 @@
  * extension (1.3.0) can reuse it as is.
  */
 
+import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import type { TerminalCreated } from './api.ts';
 import type { ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
 import type { PromptPlaceholder } from '@codexr/core/agent-prompts/promptLibrary';
+import type { SessionSnooze, SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 
 /** #523: an ACP session's cumulative cost, as `usage_update.cost` reports it (core `AgentCost`). */
 export interface SessionCost {
@@ -441,6 +443,12 @@ export interface SessionSummary {
     readonly worktree?: SessionWorktree;
     /** #953: the chat is synced with its agent's own tool (and whether the tool changed it since). */
     readonly sync?: ChatSyncState;
+    /**
+     * #942 (M1): the chat is snoozed: out of the list and of "needs you" until
+     * the time passes or its state changes. Kept by the IDE beside its chat
+     * store (`snoozes.json`), never in the agent's session; set by main.
+     */
+    readonly snooze?: SessionSnooze;
 }
 
 /**
@@ -1076,7 +1084,9 @@ export type PromptAttachment =
      */
     | { readonly kind: 'context'; readonly context: ContextMentionKind; readonly path?: string; readonly text?: string; readonly inline?: boolean }
     /** #522: a pasted or dropped image (base64), sent only to agents that accept images; `thumbnail` is a small data URL kept on the message. */
-    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name?: string; readonly thumbnail?: string };
+    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name?: string; readonly thumbnail?: string }
+    /** #591: a note pinned on a scene node; the main process checks it and turns the message's notes into one text block (`sceneNotesPrompt`). */
+    | { readonly kind: 'scene-note'; readonly note: SceneNoteInput };
 
 /** #528: a prompt of the library, offered as a slash command beside the agent's own. */
 export interface PromptCommandView {
@@ -1136,6 +1146,8 @@ export const AGENT_SESSION_CHANNELS = {
     rename: 'codexr:agent-sessions:rename',
     remove: 'codexr:agent-sessions:remove',
     markRead: 'codexr:agent-sessions:mark-read',
+    snooze: 'codexr:agent-sessions:snooze',
+    unsnooze: 'codexr:agent-sessions:unsnooze',
     watchInXr: 'codexr:agent-sessions:watch-in-xr',
     changes: 'codexr:agent-sessions:changes',
     changeDiff: 'codexr:agent-sessions:change-diff',
@@ -1240,6 +1252,10 @@ export interface AgentSessionsApi {
     /** Deletes a chat; with `removeWorktree`, also its worktree and branch (AF12), else they are kept. */
     remove(sessionId: string, options?: { readonly removeWorktree?: boolean }): Promise<void>;
     markRead(sessionId: string): Promise<void>;
+    /** #942 (M1): snoozes a chat for an hour, until tomorrow morning, or until its state changes. */
+    snooze(sessionId: string, kind: SnoozeKind): Promise<void>;
+    /** #942 (M1): brings a snoozed chat back now. */
+    unsnooze(sessionId: string): Promise<void>;
     /** Agent Flow (#319): opens the chat on the table of the project's XR scenes; how many it reached (0: none open). */
     watchInXr(sessionId: string): Promise<{ readonly scenes: number }>;
     /** AF5: the files the chat changed that still await review. */
