@@ -88,12 +88,14 @@ export class RiskLensProvider implements vscode.CodeLensProvider, vscode.Disposa
         })];
     }
 
+    /** The live analysis that covers a file (#1005 asks the file through it), or null. */
+    analysisOf(uri: vscode.Uri): FileAnalysis | null {
+        return uri.scheme === 'file' ? pickAnalysisForFile(uri.fsPath, this.host.sessions(), this.host.hasData ?? hasDataJson) : null;
+    }
+
     /** The file's risk, or null when no live analysis covers it (or does not know the file). */
     async riskOf(uri: vscode.Uri): Promise<FileRisk | null> {
-        if (uri.scheme !== 'file') {
-            return null;
-        }
-        const analysis = pickAnalysisForFile(uri.fsPath, this.host.sessions(), this.host.hasData ?? hasDataJson);
+        const analysis = this.analysisOf(uri);
         if (!analysis) {
             return null;
         }
