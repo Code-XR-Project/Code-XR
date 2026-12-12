@@ -569,6 +569,11 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             branchBadge.title = branchTitle(worktree);
             worktreeBar.update(state);
         }
+        // #1063: say it before the person types, not after Send drops the message.
+        const readOnly = !!worktree?.removed;
+        input.readOnly = readOnly;
+        input.placeholder = readOnly ? t('chat.readOnlyPlaceholder') : t('chat.placeholder');
+        input.setAttribute('aria-readonly', String(readOnly));
         if (escapeArmedAt !== null && state.status !== 'running' && state.status !== 'awaiting') {
             disarmEscape();
         }

@@ -854,6 +854,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'chat.starter.tests': 'Añade pruebas para el archivo que tengo abierto',
     'chat.starter.review': 'Revisa mis cambios sin confirmar',
     'chat.placeholder': 'Pide al agente que construya, corrija o explique algo. @ para adjuntar, / para comandos.',
+    'chat.readOnlyPlaceholder': 'Este chat es de solo lectura: su worktree se descartó o se adoptó. Empieza un chat nuevo para seguir.',
     'chat.message': 'Mensaje',
     'chat.commands': 'Comandos',
     'chat.mention.hotspots': '@hotspots: los puntos críticos de complejidad del proyecto',
