@@ -18,6 +18,8 @@ const SEEN_KEY = 'codeXR.agentSessions.seen';
 let workspaceState: vscode.Memento | undefined;
 /** The session shown last, where "next" starts from. */
 let lastShownId: string | null = null;
+/** The order the last walk saw: a session it opened is then seen and leaves the order (`nextNeedingInput`). */
+let lastWalkOrder: string[] = [];
 
 function seenSessions(): SeenSessions {
     const now = Date.now();
@@ -135,7 +137,9 @@ export async function goToNextAgentSession(): Promise<void> {
         void vscode.window.showWarningMessage('Open a folder first: Code-XR looks at the agent sessions of the workspace folder.');
         return;
     }
-    const next = nextNeedingInput(workspaceInbox(), lastShownId);
+    const inbox = workspaceInbox();
+    const next = nextNeedingInput(inbox, lastShownId, lastWalkOrder);
+    lastWalkOrder = needingInput(inbox).map((session) => session.id);
     if (!next) {
         void vscode.window.showInformationMessage('No other agent session needs your input.');
         return;

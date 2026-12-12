@@ -70,14 +70,34 @@ export function needingInput<T extends InboxSession>(sessions: readonly T[]): T[
  * The chat "Go to the next chat needing input" opens: the one after
  * `activeId` in the "needs you" order, wrapping round; the most urgent one
  * when the active chat does not need the person. Null when no other chat does.
+ *
+ * Opening a failed or finished chat reads it, so it leaves the order. With
+ * `previousOrder` (the order the walk saw last time), a walk that started on
+ * such a chat goes on after it instead of starting over from the top.
  */
-export function nextNeedingInput<T extends InboxSession>(sessions: readonly T[], activeId: string | null): T | null {
+export function nextNeedingInput<T extends InboxSession>(sessions: readonly T[], activeId: string | null, previousOrder: readonly string[] = []): T | null {
     const entries = needingInput(sessions);
     const at = activeId === null ? -1 : entries.findIndex((entry) => entry.id === activeId);
-    if (at === -1) {
-        return entries[0] ?? null;
+    if (at !== -1) {
+        return entries.length < 2 ? null : entries[(at + 1) % entries.length] ?? null;
     }
-    return entries.length < 2 ? null : entries[(at + 1) % entries.length] ?? null;
+    return afterInPreviousOrder(entries, activeId, previousOrder) ?? entries[0] ?? null;
+}
+
+/** The first of `entries` that came after `activeId` in `previousOrder`, wrapping round; null when `activeId` was not in it. */
+function afterInPreviousOrder<T extends InboxSession>(entries: readonly T[], activeId: string | null, previousOrder: readonly string[]): T | null {
+    const was = activeId === null ? -1 : previousOrder.indexOf(activeId);
+    if (was === -1) {
+        return null;
+    }
+    const rotated = [...previousOrder.slice(was + 1), ...previousOrder.slice(0, was)];
+    for (const id of rotated) {
+        const found = entries.find((entry) => entry.id === id);
+        if (found) {
+            return found;
+        }
+    }
+    return null;
 }
 
 // ---- Filter and sort ----------------------------------------------------------
