@@ -220,43 +220,79 @@ export interface TestEvidenceInput {
     testReferences?: ReadonlySet<string>;
 }
 
-/** Fills `byFile` from the coverage report; false when there is none or it matches no city file. */
-function coverageEvidence(input: TestEvidenceInput, sourceFiles: readonly string[], byFile: Map<string, ClimateFileTests | null>): boolean {
+/** The file's extension, lower case ('' when it has none). */
+function extensionOf(file: string): string {
+    const name = normalise(file).split('/').pop() ?? '';
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(dot).toLowerCase() : '';
+}
+
+/**
+ * Fills `byFile` from the coverage report for the files of the languages it
+ * covers, and returns those files. A report covers a language when it lists
+ * at least one city file with that extension: a file of such a language the
+ * report does not list was loaded by no test (0%), while a file of another
+ * language (a coverage.py report in a project with TypeScript too) says
+ * nothing about it and is left to the history.
+ */
+function coverageEvidence(input: TestEvidenceInput, sourceFiles: readonly string[], byFile: Map<string, ClimateFileTests | null>): Set<string> {
+    const done = new Set<string>();
     const coverage = input.coverage?.report;
-    if (!coverage?.entries.length) { return false; }
+    if (!coverage?.entries.length) { return done; }
     const matched = matchCoverage(coverage.entries, sourceFiles, input.coverage?.roots ?? []);
-    if (!matched.size) { return false; }
+    const languages = new Set(Array.from(matched.keys(), extensionOf));
     for (const file of sourceFiles) {
+        if (!languages.has(extensionOf(file))) { continue; }
         const entry = matched.get(file);
-        // A file the report does not list was not loaded by any test: no coverage.
         const ratio = entry && entry.total > 0 ? entry.covered / entry.total : 0;
         byFile.set(file, { score: round(ratio), source: 'coverage', coverage: round(ratio) });
+        done.add(file);
     }
-    return true;
+    return done;
+}
+
+export interface TestEvidenceResult {
+    byFile: Map<string, ClimateFileTests | null>;
+    /** Where most of the evidence comes from: the report when there is one that matched. */
+    source: 'coverage' | 'history' | 'none';
+    /** The report covers some languages and the history the rest. */
+    mixed: boolean;
 }
 
 /** Test evidence per city file (null for test files and for files nothing is known about). */
-export function testEvidence(input: TestEvidenceInput): { byFile: Map<string, ClimateFileTests | null>; source: 'coverage' | 'history' | 'none' } {
+export function testEvidence(input: TestEvidenceInput): TestEvidenceResult {
     const prefix = normalise(input.scopePrefix ?? '').replace(/\/+$/, '');
     const repoPath = (file: string) => (prefix ? `${prefix}/${normalise(file)}` : normalise(file));
     const byFile = new Map<string, ClimateFileTests | null>();
     const sourceFiles = input.files.filter((file) => !isTestPath(repoPath(file)));
     input.files.forEach((file) => { byFile.set(file, null); });
-    if (coverageEvidence(input, sourceFiles, byFile)) {
-        return { byFile, source: 'coverage' };
+    const covered = coverageEvidence(input, sourceFiles, byFile);
+    const rest = sourceFiles.filter((file) => !covered.has(file));
+    const fromReport = covered.size > 0;
+    if (!rest.length) {
+        return { byFile, source: fromReport ? 'coverage' : 'none', mixed: false };
     }
+    if (!historyEvidence(input, rest, repoPath, byFile)) {
+        return { byFile, source: fromReport ? 'coverage' : 'none', mixed: false };
+    }
+    return { byFile, source: fromReport ? 'coverage' : 'history', mixed: fromReport };
+}
+
+/** Fills `byFile` from the Git history for `files`; false when there is no history to read. */
+function historyEvidence(input: TestEvidenceInput, files: readonly string[], repoPath: (file: string) => string, byFile: Map<string, ClimateFileTests | null>): boolean {
     const tracked = input.trackedFiles ? Array.from(input.trackedFiles) : input.files.map(repoPath);
     const stems = testStemsOf(tracked);
-    if (!stems.size && !input.commits.length) { return { byFile, source: 'none' }; }
+    if (!stems.size && !input.commits.length) { return false; }
     const coChange = testCoChange(input.commits);
     const projectShare = projectTestShare(input.commits);
-    for (const file of sourceFiles) {
+    const references = input.testReferences;
+    for (const file of files) {
         const own = sourceStems(file);
         const paired = own.some((stem) => stems.has(stem));
-        const referenced = input.testReferences ? own.slice(0, 1).some((stem) => input.testReferences!.has(stem)) : undefined;
+        const referenced = references ? own.slice(0, 1).some((stem) => references.has(stem)) : undefined;
         byFile.set(file, historyTestScore(paired, coChange.get(repoPath(file)), { referenced, projectShare }));
     }
-    return { byFile, source: 'history' };
+    return true;
 }
 
 function round(value: number): number {
