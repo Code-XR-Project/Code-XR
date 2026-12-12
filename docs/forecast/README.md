@@ -38,6 +38,9 @@ be measured against.
 - **The Knowledge layer** (#640): the same city coloured by who knows each
   file, with orphaned files as grey ghosts and the truck factor; see
   [Knowledge layer](#knowledge-layer-640).
+- **The Team layer** (#1008): the people of the project replay its Git
+  history as ghosts over the city, with a timeline and a newcomer tour; see
+  [docs/team-ghosts/README.md](../team-ghosts/README.md).
 
 Reduced motion (`prefers-reduced-motion`) draws the same clouds standing still,
 the rain frozen and a steady, dim bolt instead of flashes. Draw calls stay flat whatever the city size: one
