@@ -5,6 +5,23 @@
   var OVERLAY_PREFERRED_POSITION = { x: 0, y: 3.35, z: -18 };
   // 1.0 tall before the health strip (#654): the strip adds 0.8 under the frame lines.
   var OVERLAY_SIZE = { x: 6.2, y: 1.8, z: 0.05 };
+  // Without a forecast the strip is hidden and only its one-line hint stays:
+  // the panel ends under that line instead of keeping 0.6 of empty space.
+  // Its top edge never moves, so the frame lines stay where they were.
+  var OVERLAY_COMPACT_HEIGHT = 1.2;
+
+  /** The overlay's background plane for a HUD with or without the health strip (pure: tests read it). */
+  function overlayBackgroundLayout(withHealth) {
+    var height = withHealth ? OVERLAY_SIZE.y : OVERLAY_COMPACT_HEIGHT;
+    return { height: height, y: Number(((OVERLAY_SIZE.y - height) / 2).toFixed(3)) };
+  }
+
+  function fitOverlayToHealth(withHealth) {
+    if (!refs.overlayBackground) { return; }
+    var layout = overlayBackgroundLayout(!!withHealth);
+    refs.overlayBackground.setAttribute('height', layout.height);
+    refs.overlayBackground.setAttribute('position', '0 ' + layout.y + ' 0');
+  }
 
   function ensurePlaybackOverlay() {
     if (refs.playbackOverlay && refs.playbackOverlay?.isConnected !== false) {
@@ -18,11 +35,12 @@
       // Registered with the screens' placement registry while shown (PANELS-9).
       'data-codexr-panel-obstacle': 'project-evolution-overlay'
     });
-    overlay.appendChild(entity('a-plane', {
+    refs.overlayBackground = entity('a-plane', {
       width: OVERLAY_SIZE.x,
       height: OVERLAY_SIZE.y,
       material: 'color: #111827; shader: flat'
-    }));
+    });
+    overlay.appendChild(refs.overlayBackground);
     refs.overlayTitle = text('', '0 0.72 0.02', 5.8, '#fde68a');
     refs.overlayDetail = smallText('', '-2.7 0.46 0.02', 5.4, '#e0f2fe', 'left', 52);
     // The frame's strongest anomaly, in its kind's colour (#622).
