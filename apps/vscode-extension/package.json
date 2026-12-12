@@ -427,6 +427,10 @@
         "title": "Code-XR: Check AI Agent Connectors Again"
       },
       {
+        "command": "codeXR.agents.copySceneNotesPrompt",
+        "title": "Code-XR: Copy Scene Notes as Prompt"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
