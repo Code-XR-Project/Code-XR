@@ -238,7 +238,7 @@
       setEntityInteractionEnabled(companion.content, isActive && state.visible);
     });
     if (refs.panelTitle) {
-      refs.panelTitle.setAttribute('value', getMappingPanelTitle());
+      setPanelTitleText(getMappingPanelTitle());
     }
     // A bottom companion grows the panel height; a side companion keeps the
     // height and widens it (handled inside applyPanelHeight).
@@ -320,6 +320,61 @@
       );
       headerCursor -= width + HEADER_BUTTON_GAP;
     });
+    // The title is centred on the panel and shares the header line with the
+    // buttons: it may use the width up to the leftmost one, on both sides.
+    state.titleRoom = Math.max(TITLE_BACKDROP_MIN_WIDTH, 2 * headerCursor);
+    fitPanelTitle();
+  }
+
+  /**
+   * Width of `value` in the panel title at the base text width: from the
+   * loaded font's glyph advances when there is one, estimated per character
+   * before that.
+   */
+  function measureTitleText(value) {
+    var text = String(value == null ? '' : value);
+    var font = refs.panelTitle?.components?.text?.currentFont;
+    if (font && Array.isArray(font.chars) && Number(font.widthFactor) > 0) {
+      var advances = {};
+      font.chars.forEach(function (glyph) { advances[glyph.id] = glyph.xadvance; });
+      var fallback = advances[32] || font.widthFactor;
+      var units = 0;
+      for (var index = 0; index < text.length; index += 1) {
+        var advance = advances[text.charCodeAt(index)];
+        units += advance == null ? fallback : advance;
+      }
+      // A-Frame's text scale: width / ((0.5 + wrapCount) * widthFactor).
+      return units * TITLE_TEXT_WIDTH / ((0.5 + TITLE_WRAP_COUNT) * font.widthFactor);
+    }
+    return text.length * TITLE_GLYPH_ESTIMATE;
+  }
+
+  /**
+   * Sizes the title backdrop to the title: it used to be a fixed 2.7 m while
+   * the titles measure 3.1 m ("Code-XR Field Mapping") to 4.8 m ("Field
+   * Mapping - History comparison"), so their ends hung off the plate. A
+   * title wider than the room before the header buttons is scaled down.
+   */
+  function fitPanelTitle() {
+    if (!refs.panelTitle || !refs.panelTitleBackdrop) {
+      return null;
+    }
+    var room = Number(state.titleRoom) > 0 ? state.titleRoom : BASE_PANEL_WIDTH;
+    var textWidth = measureTitleText(refs.panelTitle.getAttribute('value'));
+    var scale = Math.min(1, (room - TITLE_BACKDROP_PADDING) / Math.max(textWidth, 0.01));
+    var backdropWidth = Math.min(room, Math.max(TITLE_BACKDROP_MIN_WIDTH, textWidth * scale + TITLE_BACKDROP_PADDING));
+    refs.panelTitle.setAttribute('width', Number((TITLE_TEXT_WIDTH * scale).toFixed(3)));
+    refs.panelTitleBackdrop.setAttribute('width', Number(backdropWidth.toFixed(3)));
+    return { textWidth: textWidth * scale, backdropWidth: backdropWidth };
+  }
+
+  /** Every title change goes through here, so the backdrop always follows. */
+  function setPanelTitleText(value) {
+    if (!refs.panelTitle) {
+      return;
+    }
+    refs.panelTitle.setAttribute('value', value);
+    fitPanelTitle();
   }
 
   function syncPanelViewButtons() {
@@ -389,7 +444,7 @@
       if (refs.panelTitle) {
         // Resolved once: writing the generic title here and letting
         // syncMappingCompanion overwrite it made the header flicker.
-        refs.panelTitle.setAttribute('value', getMappingPanelTitle());
+        setPanelTitleText(getMappingPanelTitle());
       }
       Object.keys(state.panelViews).forEach(function (registeredViewId) {
         state.panelViews[registeredViewId].content.setAttribute('visible', false);
@@ -405,7 +460,7 @@
       });
       targetView.content.setAttribute('visible', true);
       if (refs.panelTitle) {
-        refs.panelTitle.setAttribute('value', targetView.title);
+        setPanelTitleText(targetView.title);
       }
       applyPanelHeight(targetView.panelHeight);
       targetView.onShow?.();

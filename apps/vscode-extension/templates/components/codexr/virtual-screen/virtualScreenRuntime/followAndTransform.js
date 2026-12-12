@@ -200,13 +200,23 @@
     // three in VR. Same rule as CodeXRCommonRuntime.requestSceneFrame, kept
     // locally because the DOM scene does not load common/ (COMPONENTS.md):
     // session frame, window frame and a 50 ms timer race, first one wins.
+    // The fallback timer goes through the scene window's clock, like every
+    // other timer of this runtime: a bare setTimeout bound to the host
+    // global kept the face-camera loop alive after its screen was gone.
+    function setFallback(callback, delay) {
+      return (win.setTimeout || global.setTimeout).call(win, callback, delay);
+    }
+    function clearFallback(handle) {
+      (win.clearTimeout || global.clearTimeout).call(win, handle);
+    }
+
     function scheduleAnimationFrame(callback) {
       let done = false;
       let timer = null;
       const run = function (time) {
         if (done) { return; }
         done = true;
-        if (timer !== null) { clearTimeout(timer); }
+        if (timer !== null) { clearFallback(timer); }
         callback(time);
       };
       const session = getScene()?.xrSession;
@@ -217,8 +227,8 @@
       if (typeof windowFrame === 'function') {
         windowFrame.call(win, run);
       }
-      timer = setTimeout(run, 50);
-      return function () { done = true; if (timer !== null) { clearTimeout(timer); } };
+      timer = setFallback(run, 50);
+      return function () { done = true; if (timer !== null) { clearFallback(timer); } };
     }
 
     function enableFollow() {
