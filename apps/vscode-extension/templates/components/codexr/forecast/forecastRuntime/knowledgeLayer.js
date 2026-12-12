@@ -9,7 +9,7 @@
   // the dataset is local). One draw call more than the weather city.
   // The data comes from src/core/forecast/forecastKnowledge.ts.
 
-  var LAYERS = ['weather', 'knowledge'];
+  var LAYERS = ['weather', 'knowledge', 'climate'];
   // Okabe & Ito, the order chosen so the first two owners never pair red with green.
   var OWNER_PALETTE = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#CC79A7', '#0072B2', '#D55E00'];
   var OWNER_OTHER = '#7d8796';
@@ -268,15 +268,20 @@
     if (v.flashLight && !visible) { v.flashLight.intensity = 0; }
   }
 
-  /** Shows the selected layer: weather or knowledge objects, labels, caption, banner. */
+  /** Shows the selected layer: weather, knowledge or climate (#988) objects, labels, caption, banner. */
   function applyLayer(v) {
     if (!v) { return; }
     var knowledge = state.layer === 'knowledge';
-    setWeatherVisible(v, !knowledge);
-    if (!knowledge && !state.motion) { settleWeather(v); }
+    var climate = state.layer === 'climate';
+    var weather = !knowledge && !climate;
+    setWeatherVisible(v, weather);
+    if (weather && !state.motion) { settleWeather(v); }
+    setClimateVisible(v, climate);
+    if (climate && !state.motion) { settleClimate(v); }
     if (v.ghosts) { v.ghosts.visible = knowledge; }
-    setNodeVisible(v.weatherLegend, !knowledge);
+    setNodeVisible(v.weatherLegend, weather);
     setNodeVisible(v.knowledgeLegend, knowledge);
+    setNodeVisible(v.climateLegend, climate);
     // During a Briefing tour the banner stands down: the tour frames each stop
     // with its own caption card, which the banner would sit behind, and the
     // truck factor is one of the tour's stops anyway (#646 x #651).
@@ -333,6 +338,7 @@
     if (LAYERS.indexOf(layer) < 0 || layer === state.layer) { return; }
     state.layer = layer;
     state.focusAuthor = null;
+    state.focusDistrict = null;
     applyLayer(view);
     renderPanel();
   }
@@ -356,10 +362,12 @@
 
   function buildLayerControls(panel) {
     panel.appendChild(text('Layer', PANEL.left + ' ' + PANEL.layerY + ' 0.02', 1.6, '#94a3b8', 'left', 16));
-    refs.layerWeather = panelButton('Weather', -0.55, PANEL.layerY, 1.5, function () { setLayer('weather'); });
-    refs.layerKnowledge = panelButton('Knowledge', 1.0, PANEL.layerY, 1.5, function () { setLayer('knowledge'); });
+    // Three layers left of the Briefing tour button (#646, x 1.9..2.95).
+    refs.layerWeather = panelButton('Weather', -1.33, PANEL.layerY, 1.1, function () { setLayer('weather'); });
+    refs.layerKnowledge = panelButton('Knowledge', -0.08, PANEL.layerY, 1.3, function () { setLayer('knowledge'); });
+    refs.layerClimate = panelButton('Climate', 1.2, PANEL.layerY, 1.16, function () { setLayer('climate'); });
     refs.names = panelButton('Show names', 0.2, PANEL.headerY, 1.9, function () { setShowNames(!state.showNames); });
-    [refs.layerWeather, refs.layerKnowledge, refs.names].forEach(function (button) { panel.appendChild(button.el); });
+    [refs.layerWeather, refs.layerKnowledge, refs.layerClimate, refs.names].forEach(function (button) { panel.appendChild(button.el); });
   }
 
   /** A hidden button must not catch the pointer either. */
@@ -371,10 +379,12 @@
   function renderLayerControls() {
     if (!refs.layerWeather) { return; }
     var knowledge = state.layer === 'knowledge';
-    refs.layerWeather.el.setAttribute('material', 'color', knowledge ? BUTTON_IDLE : BUTTON_ACTIVE);
+    var weather = state.layer === 'weather';
+    refs.layerWeather.el.setAttribute('material', 'color', weather ? BUTTON_ACTIVE : BUTTON_IDLE);
     refs.layerKnowledge.el.setAttribute('material', 'color', knowledge ? BUTTON_ACTIVE : BUTTON_IDLE);
-    setButtonShown(refs.tabFix, !knowledge);
-    setButtonShown(refs.tabChange, !knowledge);
+    refs.layerClimate.el.setAttribute('material', 'color', state.layer === 'climate' ? BUTTON_ACTIVE : BUTTON_IDLE);
+    setButtonShown(refs.tabFix, weather);
+    setButtonShown(refs.tabChange, weather);
     setButtonShown(refs.names, knowledge);
     setText(refs.names.label, state.showNames ? 'Show initials' : 'Show names');
   }

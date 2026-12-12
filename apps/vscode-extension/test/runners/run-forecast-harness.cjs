@@ -16,6 +16,7 @@
  *   node test/runners/run-forecast-harness.cjs --serve    only serve the page
  *   node test/runners/run-forecast-harness.cjs --tour     only the Briefing tour
  *   node test/runners/run-forecast-harness.cjs --lifecycle  only leaving / re-entering the mode
+ *   node test/runners/run-forecast-harness.cjs --climate    only the City climate layer (#988)
  *   node test/runners/run-forecast-harness.cjs --video    also record a short webm of the storm
  *
  * Screenshots go to $FORECAST_SHOT_DIR when set, else
@@ -398,6 +399,173 @@ async function runKnowledgeScenario(browser, port) {
     const after = await page.evaluate(() => Array.from(window.CodeXRForecastRuntime.__testing.getView().rainPositions.slice(0, 12)));
     assert.notDeepEqual(before, after, 'the rain falls again');
     await context.close();
+}
+
+// ---- City climate (#988) ---------------------------------------------------------
+
+/** Rows of the file card as [label, value] pairs. */
+async function cardRows(page) {
+    return page.evaluate(() => {
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        return view.card.rows.filter((row) => String(row.value.getAttribute('visible')) !== 'false').map((row) => [row.label.getAttribute('value'), row.value.getAttribute('value')]);
+    });
+}
+
+/** Points the camera at a district of the Climate layer from the front of the table. */
+async function lookAtDistrict(page, districtPath, distance = 1.7) {
+    await page.evaluate(({ districtPath, distance }) => {
+        const testing = window.CodeXRForecastRuntime.__testing;
+        const cell = testing.getView().climateCells.find((entry) => entry.district.path === districtPath);
+        const d = cell.district;
+        const top = cell.deck ? cell.deck.y : (cell.tops ? cell.tops.max : 0.3);
+        const target = { x: d.x, y: 0.935 + top * 0.6, z: -18 + testing.CITY.z + d.z };
+        window.CodeXRForecastHarness.lookAt({ x: target.x + 0.35, y: target.y + distance * 0.45, z: target.z + distance }, target);
+    }, { districtPath, distance });
+}
+
+async function runClimateScenario(browser, port) {
+    const sample = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+    assert.ok(sample.climate && sample.climate.folders.length > 0, 'the sample carries the city climate');
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('climate'));
+    await sleep(800);
+    let state = await snapshot(page);
+    assert.equal(state.layer, 'climate');
+    assert.equal(state.climate.available, true);
+    assert.equal(state.climate.visible, true, 'the climate sky is shown');
+    assert.equal(state.knowledge.weatherVisible, false, 'the forecast weather is hidden');
+    assert.equal(state.knowledge.ghostsVisible, false);
+    assert.ok(state.climate.cells >= 5 && state.climate.cells <= 64, `a readable number of districts (${state.climate.cells})`);
+    const counts = state.climate.conditions;
+    const stormy = counts.storm + counts['storm-fog'];
+    assert.ok(stormy + counts.fog + counts.sun > 0, 'the sample has weather to show');
+    assert.equal(state.climate.bolts, Math.min(4, stormy), 'one bolt per storm district, at most four');
+    assert.ok(state.climate.fogPuffs > 0 === (counts.fog + counts['storm-fog'] > 0), 'fog banks only over foggy districts');
+    assert.equal(state.climate.shafts, counts.sun, 'one light shaft per sunny district');
+    assert.ok(state.labels.length > 0 && state.labels.every((label) => /\s-\s+(Storm in fog|Storm|Fog|Sun)$/.test(label)), `district plates name the sky: ${state.labels.join(' | ')}`);
+    assert.equal(state.hint, '');
+
+    // The fog never rises above the district's own skyline (comfort in a headset).
+    const fogCheck = await page.evaluate(() => {
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        return view.climate.fogPuffs.every((puff) => puff.y <= puff.cell.tops.max + 1e-6);
+    });
+    assert.equal(fogCheck, true, 'fog stays under the skyline');
+    if (stormy) {
+        // Polled every frame: a soft stroke lasts 260 ms, a few frames in a software renderer.
+        await page.waitForFunction(() => {
+            const view = window.CodeXRForecastRuntime.__testing.getView();
+            return !!view.climate.flashCell && view.climate.flashCell.bolt.material.opacity > 0.5;
+        }, null, { timeout: 20000, polling: 'raf' });
+    }
+    await shot(page, '50-climate-overview');
+
+    // Lightning stays far under three flashes a second for the whole sky (WCAG 2.3.1).
+    if (stormy) {
+        const before = (await snapshot(page)).climate.flashes;
+        await sleep(6000);
+        const after = (await snapshot(page)).climate.flashes;
+        assert.ok(after - before <= Math.ceil(6000 / 1400) + 1, `at most one flash every 1.4 s (${after - before} in 6 s)`);
+        console.log(`[forecast-harness] climate flashes in 6 s: ${after - before}`);
+    }
+
+    // A close look and the hover card of a district of each kind.
+    const picks = await page.evaluate(() => {
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        const sourceFile = (cell) => view.files.find((entry) => entry.path.startsWith(cell.district.path + '/') && entry.climate && !entry.climate.isTest);
+        const pick = (kinds) => {
+            const cell = view.climateCells.filter((entry) => entry.climate && kinds.includes(entry.condition) && sourceFile(entry))
+                .sort((a, b) => b.district.w * b.district.d - a.district.w * a.district.d)[0];
+            return cell ? { district: cell.district.path, file: sourceFile(cell).path, condition: cell.condition } : null;
+        };
+        return { storm: pick(['storm', 'storm-fog']), fog: pick(['fog']), sun: pick(['sun']) };
+    });
+    let n = 51;
+    for (const kind of ['storm', 'fog', 'sun']) {
+        const pick = picks[kind];
+        if (!pick) { continue; }
+        await page.evaluate((file) => window.CodeXRForecastRuntime.hoverFile(file), pick.file);
+        await lookAtDistrict(page, pick.district);
+        await sleep(700);
+        const card = await cardRows(page);
+        assert.equal(card[0][0], 'District');
+        assert.ok(card[0][1].endsWith({ storm: 'Storm', 'storm-fog': 'Storm in fog', fog: 'Fog', sun: 'Sun' }[pick.condition]), card[0][1]);
+        assert.equal(card[1][0], 'Why');
+        assert.ok(card.some(([label]) => label === 'Failure risk') && card.some(([label]) => label === 'Knowledge') && card.some(([label]) => label === 'Tests'));
+        await shot(page, `${n}-climate-${kind}`);
+        n += 1;
+        await page.evaluate(() => window.CodeXRForecastRuntime.hoverFile(null));
+    }
+
+    // The panel: districts by urgency, sources named.
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('panel'));
+    await sleep(600);
+    const panelText = await page.evaluate(() => Array.from(document.querySelectorAll('#harnessControllerPanel a-text')).map((node) => node.getAttribute('value')).filter(Boolean));
+    assert.ok(panelText.some((line) => /^Project: (Storm in fog|Storm|Fog|Sun|Fair)/.test(line)), 'the project sky heads the panel');
+    assert.ok(panelText.some((line) => /^Storms: /.test(line)) && panelText.some((line) => /^Sun: /.test(line)), 'the panel names both sources');
+    assert.ok(panelText.includes('Storm districts') && panelText.includes('Fog districts') && panelText.includes('Sunny districts'));
+    await shot(page, '54-climate-panel');
+
+    // A district picked from the panel: the rest of the city dims.
+    const focus = picks.storm || picks.fog || picks.sun;
+    await page.evaluate((district) => window.CodeXRForecastRuntime.focusDistrict(district), focus.district);
+    await page.evaluate(() => window.CodeXRForecastHarness.camera('overview'));
+    await sleep(500);
+    state = await snapshot(page);
+    assert.equal(state.climate.focusDistrict, focus.district);
+    const dim = await page.evaluate((district) => {
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        const inside = view.files.findIndex((file) => file.path.startsWith(district + '/'));
+        const outside = view.files.findIndex((file) => !file.path.startsWith(district + '/'));
+        const color = (index) => { const c = new window.AFRAME.THREE.Color(); view.buildings.getColorAt(index, c); return c.r + c.g + c.b; };
+        return { inside: color(inside), outside: color(outside) };
+    }, focus.district);
+    assert.ok(dim.outside < dim.inside, 'the rest of the city is dimmed');
+    await shot(page, '55-climate-focus-district');
+    await page.evaluate(() => window.CodeXRForecastRuntime.focusDistrict(null));
+
+    // Reduced motion: the sky stands still, bolts steady and dim.
+    await page.evaluate(() => window.CodeXRForecastRuntime.__testing.setMotion(false));
+    const frozen = await page.evaluate(async () => {
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        const read = () => Array.from(view.climateRainPositions.slice(0, 12)).concat(Array.from(view.climateFog.instanceMatrix.array.slice(12, 15)));
+        const a = read();
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        const b = read();
+        return { same: a.every((value, i) => value === b[i]), bolts: view.climate.storms.filter((cell) => cell.bolt).map((cell) => [cell.bolt.visible, cell.bolt.material.opacity]) };
+    });
+    assert.equal(frozen.same, true, 'rain and fog stand still with reduced motion');
+    assert.ok(frozen.bolts.every(([visible, opacity]) => visible && opacity === 0.5), 'steady dim bolts');
+    await shot(page, '56-climate-reduced-motion');
+    await page.evaluate(() => window.CodeXRForecastRuntime.__testing.setMotion(true));
+
+    // A dataset from before the climate: the layer explains itself instead of failing.
+    await page.evaluate((raw) => {
+        const copy = JSON.parse(raw);
+        delete copy.climate;
+        copy.files.forEach((file) => { delete file.climate; });
+        copy.revision = 99;
+        window.CodeXRForecastRuntime.applyDataset(window.CodeXRForecastRuntime.__testing.normalizeDataset(copy));
+    }, JSON.stringify(sample));
+    await sleep(400);
+    state = await snapshot(page);
+    assert.equal(state.layer, 'climate');
+    assert.equal(state.climate.available, false);
+    assert.equal(state.climate.cells > 0, true, 'the districts are still cut');
+    const caption = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().captionSub.getAttribute('value'));
+    assert.match(caption, /predates the city climate/);
+
+    // Back to the weather: the climate goes.
+    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('weather'));
+    await sleep(300);
+    state = await snapshot(page);
+    assert.equal(state.climate.visible, false);
+    assert.equal(state.knowledge.weatherVisible, true);
+    await context.close();
+    console.log('[forecast-harness] climate layer ok');
 }
 
 // ---- Mode lifecycle (night 11-dic) ------------------------------------------------
@@ -1473,9 +1641,12 @@ async function main() {
                 await runTourScenario(browser, port);
             } else if (process.argv.includes('--lifecycle')) {
                 await runLifecycleScenario(browser, port);
+            } else if (process.argv.includes('--climate')) {
+                await runClimateScenario(browser, port);
             } else {
                 await runScenario(browser, port);
                 await runKnowledgeScenario(browser, port);
+                await runClimateScenario(browser, port);
                 await runLifecycleScenario(browser, port);
                 await runHealthScenario(browser, port);
                 await runOverlayScenario(browser, port);
