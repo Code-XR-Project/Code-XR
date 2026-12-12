@@ -12,11 +12,30 @@ import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefre
 import { writeForecastBriefing } from './forecastBriefing';
 import { getScenePreferences } from '../../charts/scenePreferences';
 import { teamAuthorNamesOf } from '../../forecast/forecastTeamModels';
+import { writeTeamNarration } from './forecastTeamNarration';
+import { getHost } from '../../host/hostRegistry';
+import type { TeamNarratorAsk } from '../../forecast/forecastTeamNarrator';
 
 /** #1013: the `team.authorNames` preference the host handed the core (packages/user-preferences), default initials. */
 export function currentAuthorNames(): ReturnType<typeof teamAuthorNamesOf> {
     const team = (getScenePreferences() as { team?: { authorNames?: unknown } }).team;
     return teamAuthorNamesOf(team?.authorNames);
+}
+
+/** #1012: the `team.aiNarrator` preference (off by default: it sends the tour's facts to the person's AI). */
+export function aiNarratorEnabled(): boolean {
+    const team = (getScenePreferences() as { team?: { aiNarrator?: unknown } }).team;
+    return team?.aiNarrator === true;
+}
+
+/** The host's AI as the narrator's `ask`, or null when the host has none. */
+function hostNarratorAsk(): TeamNarratorAsk | null {
+    try {
+        const host = getHost();
+        return host.interpretWithAi ? (request) => host.interpretWithAi!(request) : null;
+    } catch {
+        return null;
+    }
 }
 
 export interface ForecastSlot {
@@ -42,6 +61,15 @@ export interface ForecastWiringInput {
     readonly disposables: Array<() => void>;
     /** Builds and writes the briefing of a ready revision (tests replace it); returns its URL or null. */
     readonly writeBriefing?: typeof writeForecastBriefing;
+    /** Narrates the newcomer tour of a ready revision (tests replace it); returns its URL or null. */
+    readonly writeNarration?: (staticRoot: string, revision: number) => Promise<string | null>;
+    /** Whether the AI narrator is on (tests replace it; default the `team.aiNarrator` preference). */
+    readonly aiNarrator?: () => boolean;
+}
+
+function defaultNarration(staticRoot: string, revision: number): Promise<string | null> {
+    const ask = hostNarratorAsk();
+    return ask ? writeTeamNarration(staticRoot, revision, ask) : Promise.resolve(null);
 }
 
 export function wireForecast(input: ForecastWiringInput): ForecastSlot {
@@ -56,6 +84,9 @@ export function wireForecast(input: ForecastWiringInput): ForecastSlot {
     // The revision whose briefing was asked for: once per forecast, never a loop
     // (attaching it publishes the entity again).
     let briefed = 0;
+    let narrated = 0;
+    const writeNarration = input.writeNarration ?? defaultNarration;
+    const aiNarrator = input.aiNarrator ?? aiNarratorEnabled;
     input.disposables.push(
         service.onEntity((entity) => {
             analysisRefreshCoordinator.setSnapshotAvailable(input.sessionId, 'forecast', typeof entity.datasetUrl === 'string');
@@ -67,6 +98,15 @@ export function wireForecast(input: ForecastWiringInput): ForecastSlot {
                 const revision = entity.revision;
                 void writeBriefing(input.staticRoot, revision, service.getDataset()).then((url) => {
                     if (url) { service.attachBriefing(revision, url); }
+                });
+            }
+            if (entity.status === 'ready' && entity.teamUrl && entity.revision > narrated && aiNarrator()) {
+                // TG4: the newcomer tour in the person's AI's words, checked
+                // against each stop's facts; the script stays until it lands.
+                narrated = entity.revision;
+                const revision = entity.revision;
+                void writeNarration(input.staticRoot, revision).then((url) => {
+                    if (url) { service.attachTeamNarration(revision, url); }
                 });
             }
         }),

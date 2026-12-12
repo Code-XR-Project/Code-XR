@@ -189,6 +189,7 @@
     "codeXR.problems.metrics.maxFunctionLines | integer | 50",
     "codeXR.problems.metrics.maxParameters | integer | 5",
     "codeXR.problems.metrics.showInEditor | boolean | true",
+    "codeXR.team.aiNarrator | boolean | false",
     "codeXR.team.authorNames | string | \"initials\"",
     "codeXR.voice.aiInterpretation | string | \"ask\"",
     "codeXR.voice.enabled | boolean | true",

@@ -154,3 +154,15 @@ test('an anonymous history shows pseudonyms and no commit messages', () => {
     assert.ok(model.rows.every((row) => /^Dev \d+|^Others/.test(row.name)), JSON.stringify(plain(model.rows)));
     assert.equal(runtime.getTeamState().authorNames, 'anonymous');
 });
+
+test('TG4: the AI-narrated twin of the same history is recognised, so only its tour is swapped in', () => {
+    const t = loadRuntime().__testing;
+    const files = t.normalizeDataset(sample).files;
+    const script = t.normalizeTeam(sampleTeam, files);
+    const narrated = t.normalizeTeam({ ...sampleTeam, tour: { ...sampleTeam.tour, narrator: 'ai', model: 'fake' } }, files);
+    assert.equal(narrated.tour.narrator, 'ai');
+    assert.equal(t.sameHistory(script, narrated), true);
+    const shorter = t.normalizeTeam({ ...sampleTeam, events: sampleTeam.events.slice(0, 10) }, files);
+    assert.equal(t.sameHistory(script, shorter), false, 'a new history rebinds the replay');
+    assert.equal(t.sameHistory(null, narrated), false);
+});

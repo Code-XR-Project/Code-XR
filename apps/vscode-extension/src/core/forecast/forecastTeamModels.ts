@@ -173,6 +173,7 @@ export const TEAM_LIMITS = Object.freeze({
 });
 
 /** The file names next to the forecast dataset. */
-export function teamFileName(revision: number, locale: TeamLocale = 'en'): string {
-    return locale === 'en' ? `team-${revision}.json` : `team-${revision}.${locale}.json`;
+export function teamFileName(revision: number, locale: TeamLocale = 'en', narrated = false): string {
+    const base = narrated ? `team-${revision}.ai` : `team-${revision}`;
+    return locale === 'en' ? `${base}.json` : `${base}.${locale}.json`;
 }

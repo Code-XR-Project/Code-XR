@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * #714: the XR scene and voice defaults both hosts offer, defined once
- * (#1013 adds how the team's authors appear).
+ * (#1013 adds how the team's authors appear, #1012 the tour's AI narrator).
  *
  * The Code-XR IDE maps each entry into its settings schema (key as written
  * here, e.g. `voice.language`); the VS Code extension contributes each as
@@ -69,6 +69,14 @@ export const SCENE_PREFERENCES = Object.freeze([
         optionLabels: ['Initials (names on request)', 'Names', 'Anonymous (pseudonyms, nothing personal is written)'],
         default: 'initials',
     },
+    {
+        key: 'team.aiNarrator',
+        category: 'Team',
+        title: 'Team: AI Narrator For The Newcomer Tour',
+        description: 'Let your AI agent (Claude Code, or the editor\'s language model) reword the newcomer tour\'s narration after each forecast. It receives the tour\'s texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script\'s words. Off (the default) uses the script alone.',
+        type: 'boolean',
+        default: false,
+    },
 ]);
 
 /** @type {ReadonlyMap<string, import('./scenePreferences').ScenePreferenceDefinition>} */
@@ -131,6 +139,7 @@ export function scenePreferencesPayload(read) {
         },
         team: {
             authorNames: /** @type {'initials' | 'names' | 'anonymous'} */ (valueOf('team.authorNames', read)),
+            aiNarrator: /** @type {boolean} */ (valueOf('team.aiNarrator', read)),
         },
     };
 }
