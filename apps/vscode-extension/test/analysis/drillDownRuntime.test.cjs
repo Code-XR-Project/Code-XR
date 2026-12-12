@@ -103,6 +103,26 @@ test('the crumbs keep the root and the current target, collapsing the middle int
     assert.equal(laid[1].relativePath, hidden.at(-1).relativePath, 'the ellipsis jumps to the deepest hidden ancestor');
 });
 
+test('the crumbs use the whole bar: a trail that fits is not collapsed (night 11-dic)', () => {
+    const { __testing: t } = loadRuntime();
+    const barRight = t.BAR.width / 2 - t.BAR.padding;
+    assert.ok(Math.abs(t.crumbsStartX() + t.crumbsMaxWidth() - barRight) < 1e-9, 'the crumbs room ends at the padded right edge');
+    // proj > src > core > util > main.ts needs 3.51 m: it collapsed at the old 3.4 m limit with 0.18 m of the bar unused.
+    const crumbs = ['proj', 'src', 'core', 'util', 'main.ts'].map((label, index, all) => ({
+        label, relativePath: all.slice(1, index + 1).join('/'), kind: index === all.length - 1 ? 'file' : 'directory',
+    }));
+    const width = crumbs.reduce((sum, c) => sum + t.crumbWidth(c.label) + t.CRUMB_GAP, -t.CRUMB_GAP);
+    assert.ok(width > 3.4 && width <= t.crumbsMaxWidth(), `the trail (${width.toFixed(2)} m) fits the bar (${t.crumbsMaxWidth().toFixed(2)} m)`);
+    const laid = t.layoutCrumbs(crumbs, t.crumbsMaxWidth(), t.CRUMB_GAP);
+    assert.deepEqual(laid.map((c) => c.label), ['proj', 'src', 'core', 'util', 'main.ts'], 'every crumb shows');
+    // A longer trail still collapses and still ends inside the bar.
+    const long = crumbs.concat([{ label: 'aVeryLongFunctionName', relativePath: 'x', kind: 'file' }]);
+    const laidLong = t.layoutCrumbs(long, t.crumbsMaxWidth(), t.CRUMB_GAP);
+    assert.equal(laidLong[1].ellipsis, true);
+    const longWidth = laidLong.reduce((sum, c) => sum + t.crumbWidth(c.ellipsis ? '...' : c.label) + t.CRUMB_GAP, -t.CRUMB_GAP);
+    assert.ok(t.crumbsStartX() + longWidth <= barRight + 1e-9, 'the collapsed trail ends inside the bar');
+});
+
 test('the status line tells reuse from analysis', () => {
     const { __testing: t } = loadRuntime();
     assert.equal(t.describeReady({ rowCount: 12, analyzedCount: 2, reusedCount: 10, target: { kind: 'directory' } }), '12 files: 10 reused, 2 analysed.');
