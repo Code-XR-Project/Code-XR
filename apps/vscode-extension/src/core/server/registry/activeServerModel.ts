@@ -79,6 +79,8 @@ export interface ActiveServerRuntime {
     revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true }): boolean;
     /** #591: marks the files of its analysed folder that carry a scene note not sent yet (absolute paths; empty clears). */
     showSceneNoteMarkers?(absolutePaths: readonly string[]): boolean;
+    /** #1015: the waiting refactor proposals (core/server/analysis/handsRefactor.ts). */
+    showRefactorMarkers?(entries: readonly { readonly source: string; readonly name: string; readonly target: string }[]): boolean;
     /** #339: drills the scene's table into a file or folder; false when this server cannot reach it. */
     drillDownInScene?(absolutePath: string, kind: 'file' | 'directory'): boolean;
 }
