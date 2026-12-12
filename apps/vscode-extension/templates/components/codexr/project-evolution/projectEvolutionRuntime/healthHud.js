@@ -5,9 +5,12 @@
   // with the window that holds the current frame highlighted, so the playhead
   // and the project's health move together.
   //
-  // It reads the forecast the host already wrote (`/forecast/forecast.json`,
-  // the stable copy ForecastService keeps beside the revisioned one), once per
-  // showing of the HUD; no forecast yet (or an offline export) leaves a hint.
+  // It reads the forecast the host already wrote, once per showing of the HUD.
+  // The room's forecast entity says whether there is one and where: with no
+  // forecast computed yet nothing is fetched at all (fetching the stable
+  // `/forecast/forecast.json` blindly logged a 404 on every load) and the HUD
+  // leaves a hint; the stable copy ForecastService keeps beside the
+  // revisioned one is only read when no forecast runtime is loaded.
   // The numbers are the host's: nothing is computed here but the lookup of
   // the frame's window (CodeXRCommonRuntime.healthWindowAt).
 
@@ -33,10 +36,28 @@
     return health && Array.isArray(health.windows) && health.windows.length ? health : null;
   }
 
+  /**
+   * Where the forecast to read lives: the ready forecast entity's dataset,
+   * null while the room has none (quietly: nothing to fetch), or the stable
+   * file when no forecast runtime is loaded to say.
+   */
+  function healthDatasetUrl() {
+    var forecast = root.CodeXRForecastRuntime;
+    if (typeof forecast?.getState !== 'function') { return HEALTH_URL; }
+    var entity = forecast.getState()?.entity;
+    return entity && entity.status === 'ready' && entity.datasetUrl ? entity.datasetUrl : null;
+  }
+
   function requestHealth() {
     if (refs.healthRequested || typeof root.fetch !== 'function') { return; }
+    var url = healthDatasetUrl();
+    if (!url) {
+      // No forecast yet: the hint stays, and the next frame looks again.
+      if (state.health) { state.health = null; renderHealthHud(); }
+      return;
+    }
     refs.healthRequested = true;
-    root.fetch(HEALTH_URL, { cache: 'no-store' })
+    root.fetch(url, { cache: 'no-store' })
       .then(function (response) { return response.ok ? response.json() : null; })
       .catch(function () { return null; })
       .then(function (dataset) {
@@ -71,6 +92,7 @@
     if (!refs.healthLine) { return; }
     var frames = state.result?.frames || [];
     var model = healthHudModel(state.health || null, frames[state.frameIndex]);
+    fitOverlayToHealth(model.visible);
     refs.healthLine.setAttribute('value', model.line);
     refs.healthLine.setAttribute('data-codexr-health-window', String(model.window));
     if (refs.healthStrip) {

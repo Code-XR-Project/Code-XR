@@ -33,6 +33,9 @@
     return true;
   }
 
+  // The status lines only a running playback writes (framePlaybackEngine).
+  var PLAYBACK_PROGRESS_STATUS = /^(Next frame in \d+s\.\.\.|Waiting for chart animation to settle\.\.\.)$/;
+
   function stop() {
     state.playing = false;
     state.playbackGeneration += 1;
@@ -40,6 +43,9 @@
     state.timer = null;
     // Otherwise the last "Next frame in Ns" stays frozen on the companion.
     state.nextFrameSeconds = 0;
+    // ...and on the status line: it kept saying "Next frame in 1s..." after
+    // a pause or after leaving the mode, for a frame that would never come.
+    if (PLAYBACK_PROGRESS_STATUS.test(state.status || '')) { setStatus('', 'info'); }
     hidePlaybackOverlay();
     render();
   }
@@ -336,6 +342,13 @@
       healthOfDataset: healthOfDataset,
       frameTimeMs: frameTimeMs,
       getHealth: function () { return state.health || null; },
+      healthDatasetUrl: healthDatasetUrl,
+      requestHealth: requestHealth,
+      overlayBackgroundLayout: overlayBackgroundLayout,
+      timelineTickFrames: timelineTickFrames,
+      stop: stop,
+      setStatus: setStatus,
+      getStatus: function () { return state.status; },
       isHierarchicalBoatsChart: isHierarchicalBoatsChart,
       frameUrlWithCache: frameUrlWithCache,
       // Timeline strip click -> frame (null = ignore the click).

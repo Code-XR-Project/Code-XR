@@ -10,7 +10,7 @@
   var REVEAL_MARKER_ID = 'codexr-reveal-marker';
   var REVEAL_DURATION_MS = 8000;
   var REVEAL_COLOR = '#2fb0ff';
-  var revealState = { marker: null, target: null, timer: null, registered: false, bounds: null, poll: null, last: null };
+  var revealState = { marker: null, target: null, hoverHost: null, timer: null, registered: false, bounds: null, poll: null, last: null };
   // #646: the briefing's "Show in XR" names the analysis to switch to first.
   var REVEAL_MODE_IDS = { 'dependency-graph': 'dependency-graph', evolution: 'project-evolution' };
   var REVEAL_POLL_MS = 250;
@@ -59,14 +59,54 @@
     return graph?.components?.['codexr-dependency-graph']?.revealFile?.(relativePath) || null;
   }
 
+  // The element a pointer would hover to get the element's label: the bar or
+  // cylinder body (babia-bar / babia-cyl listen on their `box` child, not on
+  // the babia-name wrapper the reveal finds), the element itself otherwise.
+  function revealHoverHost(target) {
+    var components = target?.components || {};
+    return components['babia-bar']?.box || components['babia-cyl']?.box || target;
+  }
+
+  /** True when a real cursor (mouse or controller) is on `host` right now. */
+  function pointerRestsOn(host) {
+    var cursors = root.document?.querySelectorAll?.('[cursor]') || [];
+    for (var index = 0; index < cursors.length; index++) {
+      if (cursors[index]?.components?.cursor?.intersectedEl === host) { return true; }
+    }
+    return false;
+  }
+
+  // The hover a pointer would make, as A-Frame's cursor makes it: on the
+  // hovered body and bubbling. Without bubbles the reveal showed no label at
+  // all: on boats the classic analysis answers a hover with the drill-down
+  // preview card, listened for on the scene; on bars the label listens on
+  // the bar body. Babia's boats track hover per cursor (detail.cursorEl), so
+  // this detail-less hover is its own entry and never takes a real one.
+  function startRevealHover(target) {
+    var host = revealHoverHost(target);
+    revealState.hoverHost = host;
+    if (host?.dispatchEvent && root.CustomEvent) { host.dispatchEvent(new root.CustomEvent('mouseenter', { bubbles: true })); }
+  }
+
+  // Ends that hover, unless the real pointer has come to rest on the element
+  // meanwhile: then the label is the pointer's. A boats lot still gets the
+  // leave without bubbling, which only drops Babia's entry for this hover
+  // (its listener is a capture one) and leaves the scene's card alone.
+  function endRevealHover() {
+    var host = revealState.hoverHost;
+    revealState.hoverHost = null;
+    if (!host?.dispatchEvent || !root.CustomEvent) { return; }
+    var rests = pointerRestsOn(host);
+    if (rests && !host.babiaFigure) { return; }
+    host.dispatchEvent(new root.CustomEvent('mouseleave', { bubbles: !rests }));
+  }
+
   function clearRevealMarker() {
     if (revealState.timer) { root.clearTimeout?.(revealState.timer); }
     revealState.timer = null;
     if (revealState.marker?.parentNode) { revealState.marker.parentNode.removeChild(revealState.marker); }
     revealState.marker = null;
-    if (revealState.target?.dispatchEvent && root.CustomEvent) {
-      revealState.target.dispatchEvent(new root.CustomEvent('mouseleave'));
-    }
+    endRevealHover();
     revealState.target = null;
   }
 
@@ -106,8 +146,8 @@
     scene.appendChild(marker);
     revealState.marker = marker;
     revealState.target = target;
-    // Babia shows an element's legend on mouseenter: the same label a pointer would.
-    if (target.dispatchEvent && root.CustomEvent) { target.dispatchEvent(new root.CustomEvent('mouseenter')); }
+    // The same label (or drill-down card) a pointer resting on it would show.
+    startRevealHover(target);
     revealState.timer = root.setTimeout?.(clearRevealMarker, REVEAL_DURATION_MS) || null;
     return true;
   }
