@@ -391,6 +391,10 @@
         "title": "Code-XR: Open Review Guidelines for Changed Files"
       },
       {
+        "command": "codeXR.agents.showContextFiles",
+        "title": "Code-XR: Show Agent Context Files"
+      },
+      {
         "command": "codeXR.agents.suggestNextPrompts",
         "title": "Code-XR: Suggest Next Prompts"
       },
