@@ -391,6 +391,11 @@
         "title": "Code-XR: Continue a Claude Code Chat in the Terminal"
       },
       {
+        "command": "codeXR.agentSessions.nextNeedingInput",
+        "title": "Code-XR: Go to Next Agent Session Needing Input",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codeXR.agentChats.toggleSync",
         "title": "Code-XR: Sync Chats with an Agent's Own Tool (On/Off)"
       },

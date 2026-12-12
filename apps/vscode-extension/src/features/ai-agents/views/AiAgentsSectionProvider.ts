@@ -7,6 +7,7 @@ import {
     createComingSoonItem,
     createAutoRemoteControlItem,
     createImportFromWebItem,
+    createNextAgentSessionItem,
     createNoAgentSessionsItem,
     createAskTopHotspotItem,
     createPromptLibraryItem,
@@ -24,7 +25,8 @@ import {
 import { CHAT_SYNC_TOOL_IDS, CHAT_SYNC_TOOLS } from '../../../core/chat-sync/chatSync';
 import { chatSyncEnabled, syncedTools, workspaceToolChats } from '../commands/agentChatsCommands';
 import { detectConnectors, onDidChangeConnectors, type ConnectorsReport } from '../services/connectorsStatus';
-import { describeAge, listWorkspaceAgentSessions } from '../commands/agentFlowCommands';
+import { describeAge, listWorkspaceAgentSessions, workspaceInbox } from '../commands/agentFlowCommands';
+import { needingInput } from '../../../core/agent-board/sessionInbox';
 import { autoRemoteControlEnabled } from '../commands/claudeSessionCommands';
 
 /** Recent sessions listed under the entry point; the quick pick offers all of them. */
@@ -118,12 +120,18 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
             sessions = [];
         }
         const now = Date.now();
+        // #942 (M1): which sessions finished since the person last looked, in the IDE's next-chat order.
+        const inbox = workspaceInbox(sessions);
+        const unread = new Set(inbox.filter((session) => session.unread).map((session) => session.id));
         return [
             createWatchAgentFlowItem(),
             createConnectorsGroupItem(await this.connectorsSummary()),
             createAgentChatsGroupItem(syncedTools().map((tool) => CHAT_SYNC_TOOLS[tool].name).join(', ') || 'Sync off'),
             ...(sessions.length > 0
-                ? sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now)))
+                ? [
+                    createNextAgentSessionItem(needingInput(inbox).length),
+                    ...sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now), unread.has(session.id))),
+                ]
                 : [createNoAgentSessionsItem()]),
             createImportFromWebItem(),
             createAutoRemoteControlItem(autoRemoteControlEnabled()),

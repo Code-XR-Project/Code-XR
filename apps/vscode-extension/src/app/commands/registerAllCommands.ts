@@ -63,7 +63,7 @@ export function registerAllCommands(
         ...getVisualizationSettingsCommandRegistrations(context),
         ...getCollaborationCommandRegistrations(context, treeDataProvider),
         ...getLearnMoreCommandRegistrations(context),
-        ...getAgentFlowCommandRegistrations(),
+        ...getAgentFlowCommandRegistrations(context),
         ...getClaudeSessionCommandRegistrations(),
         ...getAgentChatsCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
