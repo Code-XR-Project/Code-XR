@@ -17,6 +17,8 @@ import { revealInScene, type RevealInSceneOptions } from '@codexr/core/server/an
 import { highlightInScene, sceneHighlightUnsupportedMode, type SceneHighlightInput } from '@codexr/core/server/analysis/sceneHighlight';
 import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
 import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
+import { placeSceneNote, showSceneNoteMarkers } from '@codexr/core/server/analysis/sceneNotes';
+import { SCENE_NOTE_MAX_NOTES, type SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
@@ -756,6 +758,43 @@ export class AnalysisService {
             return null;
         }
         return target.line === undefined ? { path: relative } : { path: relative, line: target.line };
+    }
+
+    /**
+     * #591: where a note the window's scene added belongs: the same check as the
+     * extension's (core sceneNotes.ts: an existing file or folder of the right
+     * kind inside the analysed folder and the open folder), with its path made
+     * workspace-relative. Null when the window shows no scene or the node is not one.
+     */
+    placeSceneNote(win: BrowserWindow, workspaceRoot: string | undefined, input: SceneNoteInput): SceneNoteInput | null {
+        const scene = this.scenes.get(win.webContents.id);
+        if (!scene || !workspaceRoot) {
+            return null;
+        }
+        const analysedFolder = isFileKind(scene.kind) ? path.dirname(scene.target) : scene.target;
+        const place = placeSceneNote(analysedFolder, [workspaceRoot], input.kind, input.path);
+        if (!place) {
+            log.warn(`Scene note refused: ${input.kind} ${input.path} is not in the folder.`);
+            return null;
+        }
+        return { ...input, path: place.workspacePath };
+    }
+
+    /** #591: marks the noted files (workspace paths) in the window's scene; an empty list clears them. */
+    setSceneNoteMarkers(win: BrowserWindow, workspaceRoot: string | undefined, paths: unknown): void {
+        const scene = this.scenes.get(win.webContents.id);
+        if (!scene || !workspaceRoot || !Array.isArray(paths)) {
+            return;
+        }
+        const files = paths
+            .filter((entry): entry is string => typeof entry === 'string' && entry !== '' && entry.length <= 4096 && !entry.includes('\0'))
+            .slice(0, SCENE_NOTE_MAX_NOTES)
+            .map((entry) => path.resolve(workspaceRoot, entry))
+            .filter((file) => {
+                const relative = path.relative(path.resolve(workspaceRoot), file);
+                return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+            });
+        showSceneNoteMarkers(files, [scene.serverId]);
     }
 
     /** The scene's close button: the view goes and so does any tunnel; the local server keeps running, as in the extension. */

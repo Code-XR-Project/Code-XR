@@ -473,6 +473,10 @@
 /* #522: images of a message: a thumbnail in the composer's chip and on the sent message. */
 .chat-chip.is-image { gap: 4px; padding-left: 2px; }
 .chat-chip-thumb { width: 20px; height: 20px; object-fit: cover; border-radius: var(--radius-sm); }
+/* #591: a scene note: the node in the mono label, then the note's words in the UI font, cut short (the tooltip has them whole). */
+.chat-chip.is-scene-note { gap: 6px; max-width: min(100%, 420px); border-left: 2px solid var(--accent); }
+.chat-chip.is-scene-note .chat-chip-label { flex-shrink: 0; max-width: 65%; }
+.chat-chip-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--font-ui); }
 .af-user-images { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .af-user-image { max-width: 96px; max-height: 96px; border: 1px solid var(--line); border-radius: var(--radius-sm); object-fit: contain; }
 

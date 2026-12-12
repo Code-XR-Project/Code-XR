@@ -123,6 +123,7 @@
     "core/server": [
       "core/agent-context",
       "core/agent-flow",
+      "core/agent-prompts",
       "core/analysis",
       "core/briefing",
       "core/charts",
@@ -158,6 +159,7 @@
       "core/analysis",
       "core/briefing",
       "core/metrics",
+      "core/server",
       "platform"
     ],
     "features/analysis": [

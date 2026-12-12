@@ -974,6 +974,27 @@ describe('Context mentions, images and the prompt library in a chat (#522, #528)
         await service.stopAll();
     });
 
+    it('#591: sends scene notes as one block after the message, labels them, and refuses a note outside the folder', async () => {
+        const { service, window, ref, log } = await setup('scene-notes');
+        const created = await service.create(window, ref);
+        await service.prompt(window, created.id, 'Please look at these', [
+            { kind: 'scene-note', note: { kind: 'file', path: 'src/a.ts', metrics: ['totalLines (height): 500'], text: 'Split this file.' } },
+            { kind: 'scene-note', note: { kind: 'folder', path: 'src', metrics: ['files: 3'], text: '' } },
+        ]);
+        const blocks = log.prompts[0] as { type: string; text?: string }[];
+        assert.equal(blocks.length, 2);
+        assert.equal(blocks[0]?.text, 'Please look at these');
+        assert.match(blocks[1]?.text ?? '', /^Notes pinned on the Code-XR scene of this project \(2;/);
+        assert.match(blocks[1]?.text ?? '', /1\. File `src\/a\.ts`\n {3}Metrics: totalLines \(height\): 500\n {3}Note: Split this file\./);
+        assert.match(blocks[1]?.text ?? '', /2\. Folder `src`\n {3}Metrics: files: 3\n {3}Note: \(no text; the person pointed at this node\)/);
+        const user = (await service.get(window, created.id)).items.find((item) => item.kind === 'user');
+        assert.ok(user?.kind === 'user');
+        assert.deepEqual(user.attachments, ['Note: src/a.ts', 'Note: src']);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'scene-note', note: { kind: 'file', path: '../out.ts', metrics: [], text: '' } }]), /Invalid scene note/);
+        await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'scene-note', note: { kind: 'function', path: 'a.ts', metrics: [], text: '' } } as never]), /Invalid scene note/);
+        await service.stopAll();
+    });
+
     it('refuses images when the agent does not advertise promptCapabilities.image', async () => {
         const { service, window, ref, log } = await setup('no-images');
         const created = await service.create(window, ref);
