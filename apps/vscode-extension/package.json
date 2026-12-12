@@ -440,6 +440,10 @@
         "title": "Code-XR: Show the Risk of This File"
       },
       {
+        "command": "codeXR.editor.askFile",
+        "title": "Code-XR: Ask This File..."
+      },
+      {
         "command": "codeXR.editor.riskLens.showInXR",
         "title": "Code-XR: Show This File in the XR Code Forecast",
         "enablement": "codeXR.analysis.sceneRunning"
@@ -605,6 +609,11 @@
           "default": true,
           "markdownDescription": "After an analysis, show each function's complexity, lines of code and parameters above it (CodeLens), and mark the functions the scene draws as high or critical complexity beside the code."
         },
+        "codeXR.editor.askFile.useAi": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Let *Code-XR: Ask This File...* and the **Ask** button of the XR scenes refine the answer with your own AI (Claude Code, else a VS Code chat model). Off, files answer only from the analysis and their Git history, on this machine. On, the question and the file's facts (metrics, commit subjects, author names) are sent to that AI; answers that cite no fact are discarded. The scenes ask their own consent the first time."
+        },
         "codeXR.editor.riskLens.enabled": {
           "type": "boolean",
           "default": true,
@@ -762,6 +771,11 @@
           "group": "codexr@96"
         },
         {
+          "command": "codeXR.editor.askFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@95"
+        },
+        {
           "command": "codeXR.analysis.analyzeInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@97"
@@ -777,6 +791,11 @@
           "command": "codeXR.analysis.revealInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@1"
+        },
+        {
+          "command": "codeXR.editor.askFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@2"
         }
       ],
       "view/item/context": [
