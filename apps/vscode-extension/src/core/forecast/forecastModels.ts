@@ -8,6 +8,8 @@
  * constants: vscode-free, shared by both hosts.
  */
 
+import type { ClimateFile, ForecastClimate } from './climateModels';
+
 /** One non-merge commit, as `git log --numstat --summary` reports it. */
 export interface ForecastCommit {
     hash: string;
@@ -160,6 +162,8 @@ export interface ForecastFile {
     reasons: { change: ForecastReason[]; fix: ForecastReason[] };
     /** Who knows the file (#640); absent in datasets written before the Knowledge layer. */
     knowledge?: ForecastFileKnowledge;
+    /** The file's city climate (#988); absent in datasets built before it. */
+    climate?: ClimateFile;
 }
 
 /**
@@ -307,6 +311,8 @@ export interface ForecastDataset {
     knowledge?: ForecastKnowledge;
     /** The project's health per window of history (#654); absent in older datasets. */
     health?: ForecastHealth;
+    /** One sky per district from failure risk, knowledge and tests (#988); absent in older datasets. */
+    climate?: ForecastClimate;
 }
 
 /** The room entity the runtime follows. */

@@ -459,6 +459,10 @@
         "title": "Code-XR: Dictate Prompt"
       },
       {
+        "command": "codeXR.experiment.open",
+        "title": "Code-XR: Open Experiment Mode"
+      },
+      {
         "command": "codeXR.agents.copySceneNotesPrompt",
         "title": "Code-XR: Copy Scene Notes as Prompt"
       },

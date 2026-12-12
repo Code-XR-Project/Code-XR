@@ -798,7 +798,7 @@
   }
 
   function buildTeamControls(panel) {
-    refs.layerTeam = panelButton('Team', 1.42, PANEL.layerY, 0.95, function () { setLayer('team'); });
+    refs.layerTeam = panelButton('Team', 1.5, PANEL.layerY, 0.72, function () { setLayer('team'); });
     refs.teamPlay = panelButton('Play', -1.45, PANEL.headerY, 0.8, function () { if (team.playing) { pauseTeam(); } else { playTeam(); } });
     refs.layerTeam.el.setAttribute('data-codexr-forecast-layer', 'team');
     refs.teamPlay.el.setAttribute('data-codexr-team', 'play');

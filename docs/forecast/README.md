@@ -38,6 +38,9 @@ be measured against.
 - **The Knowledge layer** (#640): the same city coloured by who knows each
   file, with orphaned files as grey ghosts and the truck factor; see
   [Knowledge layer](#knowledge-layer-640).
+- **The Climate layer** (#988): one sky per district, fused from predicted
+  failures (storm), knowledge held by one person (fog) and test evidence
+  (sun); see [City climate](climate.md).
 - **The Team layer** (#1008): the people of the project replay its Git
   history as ghosts over the city, with a timeline and a newcomer tour; see
   [docs/team-ghosts/README.md](../team-ghosts/README.md).
