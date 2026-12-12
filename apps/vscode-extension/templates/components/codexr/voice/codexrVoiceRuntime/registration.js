@@ -10,6 +10,8 @@
   var LANG_KEY = 'codexr:voice:lang';
   var HOLD_TO_TALK_MS = 400;
   var VR_CONSENT_WINDOW_MS = 10000;
+  var VR_HELP_MS = 12000;
+  var VR_AI_CONSENT_MS = 6000;
   var HISTORY_LIMIT = 20;
   // #682: AI interpretation. Consent: 'granted' | 'revoked' (absent: ask on first use).
   var AI_CONSENT_KEY = 'codexr:voice:ai-consent';
@@ -37,6 +39,8 @@
     consented: false,
     pendingStart: false,
     vrConsentArmedAt: 0,
+    vrNoticeToken: 0,
+    vrNoticeKey: '',
     keyHeld: false,
     hud: null,
     listener: null,
@@ -313,8 +317,7 @@
     var consent = aiConsent();
     if (consent === 'granted') { return askAi(command, typed); }
     if (consent === 'revoked') { return showUnknown('off', command, typed); }
-    var immersive = !!root.document?.querySelector?.('a-scene')?.is?.('vr-mode');
-    if (!voice.hud || immersive) { return showUnknown('declined', command, typed); }
+    if (!voice.hud || isImmersive()) { return showUnknown('declined', command, typed); }
     voice.hud.setHeard(command.heard, typed);
     voice.hud.showAiConsent(function (accepted) {
       if (!accepted) { showUnknown('declined', command, typed); return; }
@@ -333,6 +336,11 @@
     }
     if (aiConsent() === 'granted') { return 'granted'; }
     if (!voice.hud) { return 'asking'; }
+    // The consent card is DOM, invisible in a headset (#707 N10): say where to accept it, as for the speech model.
+    if (isImmersive()) {
+      showVrNotice('vrAiConsent', VR_AI_CONSENT_MS);
+      return 'asking';
+    }
     root.setTimeout(function () {
       voice.hud.showAiConsent(function (accepted) {
         if (accepted) {
@@ -348,6 +356,9 @@
     var list = Array.isArray(alternatives) ? alternatives : [alternatives];
     var command = pickCommand(list);
     if (!command) { return null; }
+    // A new command answers a still-open AI card for an earlier sentence: "not now".
+    // Left up, it sat over the scene and its "Use the AI" later sent the stale sentence.
+    if (voice.hud?.consentKind?.() === 'ai') { voice.hud.hideConsent(); }
     var typed = options?.typed === true;
     var executor = currentExecutor();
     var plan = interpreter.interpretLocal(command, list, { lang: voice.lang, files: viewFiles(executor) });
@@ -419,6 +430,8 @@
     }
     if (event.key === 'Escape') {
       if (voice.hud.isHelpOpen()) { voice.hud.hideHelp(); }
+      // The box stays open after a command; once a click took the focus out of it, Esc still closes it.
+      voice.hud.closeCommandBox();
       if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); voice.pendingStart = false; }
       voice.listener?.abort();
       return;
@@ -440,21 +453,68 @@
 
   // ---- Controllers (headset) ---------------------------------------------------
 
+  function isImmersive() {
+    var scene = root.document?.querySelector?.('a-scene');
+    return !!(scene?.is?.('vr-mode') || scene?.is?.('ar-mode'));
+  }
+
+  /**
+   * "help": the DOM help card, or in a headset, where that card is invisible
+   * (and would still be open on exit), a few example phrases on the VR notice (#707 N10).
+   */
+  function openHelp(lang) {
+    if (!voice.hud) { return; }
+    var shown = lang === 'es' || lang === 'en' ? lang : voice.lang;
+    if (isImmersive()) {
+      voice.hud.hideHelp();
+      showVrNotice('vrHelp', VR_HELP_MS, null, buildVrHelp(shown, grammar.HELP_SECTIONS, root.CodeXRTextFont || null));
+      return;
+    }
+    voice.hud.showHelp(shown);
+  }
+
+  function closeHelp() {
+    if (!voice.hud) { return; }
+    voice.hud.hideHelp();
+    if (voice.vrNoticeKey === 'vrHelp') { showVrNotice(''); }
+  }
+
+  /**
+   * Shows a VR notice (or clears it with ''), cleared after `ms` when given. Each
+   * call takes a new token, so a timer only ever clears its own notice, never a
+   * newer one that replaced it (#747). `onExpire` runs when its own timer clears it;
+   * `text`, when given, is shown instead of the key's copy.
+   */
+  function showVrNotice(key, ms, onExpire, text) {
+    var token = voice.vrNoticeToken = voice.vrNoticeToken + 1;
+    voice.vrNoticeKey = key || '';
+    voice.hud.setVrNotice(key, text);
+    if (key && ms) {
+      root.setTimeout(function () {
+        if (voice.vrNoticeToken !== token) { return; }
+        voice.vrNoticeToken += 1;
+        voice.vrNoticeKey = '';
+        voice.hud.setVrNotice('');
+        if (onExpire) { onExpire(); }
+      }, ms);
+    }
+  }
+
   function onControllerDown() {
     if (!voice.listener?.supported) {
-      voice.hud.setVrNotice('vrUnsupported');
-      root.setTimeout(function () { voice.hud.setVrNotice(''); }, 4000);
+      showVrNotice('vrUnsupported', 4000);
       return;
     }
     if (!voice.listener.local && !voice.consented) {
       // The consent card is DOM and invisible in a headset: a second press within the window is the consent.
       if (voice.vrConsentArmedAt && Date.now() - voice.vrConsentArmedAt < VR_CONSENT_WINDOW_MS) {
         voice.vrConsentArmedAt = 0;
-        voice.hud.setVrNotice('');
+        showVrNotice('');
         grantConsent();
       } else {
         voice.vrConsentArmedAt = Date.now();
-        voice.hud.setVrNotice('vrConsent');
+        // The window closes with the notice on it: no "press again" left once a press no longer consents.
+        showVrNotice('vrConsent', VR_CONSENT_WINDOW_MS, function () { voice.vrConsentArmedAt = 0; });
         return;
       }
     }
@@ -479,7 +539,11 @@
       });
     };
     if (scene.hasLoaded) { ready(); } else { scene.addEventListener('loaded', ready, { once: true }); }
-    scene.addEventListener('enter-vr', function () { voice.hud.setImmersive(true); });
+    scene.addEventListener('enter-vr', function () {
+      // An open help card would sit invisible behind the headset and still be there on exit (#707 N10).
+      voice.hud.hideHelp();
+      voice.hud.setImmersive(true);
+    });
     scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); });
   }
 
@@ -528,10 +592,8 @@
   /** The local engine's model is not ready: offer the download (once a session), or show its progress. */
   function onModelStatus(status) {
     if (status?.state === 'downloading') { voice.hud.setDownload(status); return; }
-    var immersive = !!root.document?.querySelector?.('a-scene')?.is?.('vr-mode');
-    if (immersive) {
-      voice.hud.setVrNotice('vrModel');
-      root.setTimeout(function () { voice.hud.setVrNotice(''); }, 5000);
+    if (isImmersive()) {
+      showVrNotice('vrModel', 5000);
       return;
     }
     if (voice.speechDeclined) {
@@ -594,8 +656,8 @@
       }
     });
     voice.executor = createVoiceExecutor(root, {
-      showHelp: function (lang) { voice.hud.showHelp(lang); },
-      hideHelp: function () { voice.hud.hideHelp(); },
+      showHelp: openHelp,
+      hideHelp: closeHelp,
       setAiInterpretation: setAiInterpretation
     });
     voice.browserListener = createSpeechListener(root, {
@@ -656,8 +718,8 @@
     startListening: startListening,
     stopListening: stopListening,
     openCommandBox: function () { voice.hud?.openCommandBox(); },
-    showHelp: function (lang) { voice.hud?.showHelp(lang); },
-    hideHelp: function () { voice.hud?.hideHelp(); },
+    showHelp: openHelp,
+    hideHelp: closeHelp,
     setLang: setLang,
     mount: mount,
     /** #714: the host's voice defaults as this page reads them. */
@@ -695,7 +757,18 @@
       aiFailure: aiFailure,
       showLive: showLive,
       /** Tests: a stand-in HUD for showLive without a document. */
-      setHudForTests: function (hud) { voice.hud = hud; }
+      setHudForTests: function (hud) { voice.hud = hud; },
+      /** Tests: a stand-in recognizer for the controller path (#707). */
+      setListenerForTests: function (listener) { voice.listener = listener; },
+      onControllerDown: onControllerDown,
+      showVrNotice: showVrNotice,
+      buildVrCaption: buildVrCaption,
+      buildVrHelp: buildVrHelp,
+      openHelp: openHelp,
+      onModelStatus: onModelStatus,
+      closeHelp: closeHelp,
+      VR_HELP_MS: VR_HELP_MS,
+      VR_CONSENT_WINDOW_MS: VR_CONSENT_WINDOW_MS
     }
   };
 

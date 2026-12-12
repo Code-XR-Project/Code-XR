@@ -27,6 +27,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
 const { readFlight, waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
+const { emulateHeadset, exitHeadset, headsetStats } = require('../helpers/headsetEmulation.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const samplePath = path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-dataset.json');
@@ -674,8 +675,87 @@ async function runTourScenario(browser, port) {
     await bare.context.close();
 
     await runTourBannerScenario(browser, port);
+    await runTourImmersiveScenario(browser, port);
+    await runTourCommandBoxScenario(browser, port);
     await runNarrationScenario(browser, port);
     await runSpanishTourScenario(browser, port);
+}
+
+/**
+ * #707: a headset session started mid-tour. The tour ends and the rig goes
+ * back to where the tour found it (a stop's shot hangs over the city, and the
+ * immersive rig keeps the pose a session starts from as the one to restore
+ * on exit), at floor height for a real session (sceneEl.xrSession set before
+ * enter-vr, as A-Frame does). In the session the panel's tour button says
+ * why it does nothing, and a refused tour is never left pending to start by
+ * itself after exit.
+ */
+async function runTourImmersiveScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => {
+        window.CodeXRForecastHarness.hideControls();
+        window.CodeXRForecastHarness.camera('overview');
+        window.CodeXRForecastRuntime.__testing.setMotion(false);
+        // The real scenes' order: the rig's enter-vr handler is bound before the runtime's.
+        document.getElementById('rig').setAttribute('codexr-immersive-rig', 'autoFly: false; verticalKeys: false');
+    });
+    await sleep(400);
+    const rigPose = () => page.evaluate(() => {
+        const rig = document.getElementById('rig');
+        const o = rig.object3D;
+        const saved = rig.components['codexr-immersive-rig'].savedPose;
+        return {
+            pose: { x: o.position.x, y: o.position.y, z: o.position.z, pitch: o.rotation.x, yaw: o.rotation.y },
+            saved: saved ? { x: saved.position.x, y: saved.position.y, z: saved.position.z, pitch: saved.rotation.x, yaw: saved.rotation.y } : null,
+        };
+    });
+    const same = (a, b) => !!a && !!b && ['x', 'y', 'z', 'pitch', 'yaw'].every((key) => Math.abs(a[key] - b[key]) < 1e-6);
+    const before = (await rigPose()).pose;
+    const started = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(started.started, true);
+    await page.evaluate(() => { window.CodeXRForecastRuntime.nextStop(); window.CodeXRForecastRuntime.nextStop(); });
+    let tour = await waitForStop(page, 2);
+    const shotPose = (await rigPose()).pose;
+    assert.ok(!same(shotPose, before), `the tour moved the camera (${JSON.stringify({ before, shotPose })})`);
+
+    await page.evaluate(() => {
+        const scene = document.querySelector('a-scene');
+        scene.xrSession = { addEventListener() {}, removeEventListener() {} };
+        scene.addState('vr-mode');
+        scene.emit('enter-vr');
+    });
+    await sleep(100);
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'entering VR ends the tour');
+    assert.equal(tour.endReason, 'immersive');
+    let rig = await rigPose();
+    assert.ok(Math.abs(rig.pose.x - before.x) < 1e-6 && Math.abs(rig.pose.z - before.z) < 1e-6 && Math.abs(rig.pose.yaw - before.yaw) < 1e-6,
+        `in VR the rig stands where the tour found it, not at the stop (${JSON.stringify({ before, inVr: rig.pose })})`);
+    assert.equal(rig.pose.y, 0, 'a real session keeps the rig on the floor');
+    assert.ok(same(rig.saved, before), `the pose restored on exit is the pre-tour one (${JSON.stringify({ before, saved: rig.saved })})`);
+
+    // The panel button in the headset: refused, and it says why.
+    await page.evaluate(() => document.querySelector('[data-codexr-tour="button"]').emit('click'));
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'the button cannot start a tour in VR');
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.getState().status),
+        'The briefing tour is a desktop view: leave the headset first.', 'the panel says why');
+    // A tour asked for before the session (still waiting for its city) is dropped, not deferred past exit.
+    await page.evaluate(() => { window.CodeXRForecastRuntime.__testing.state.tourPending = true; });
+    const refused = await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
+    assert.equal(refused.reason, 'immersive');
+    assert.equal((await readTour(page)).pending, false, 'a refused tour is not left pending');
+
+    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); delete scene.xrSession; });
+    rig = await rigPose();
+    assert.ok(same(rig.pose, before), `exiting VR returns to the pre-tour pose (${JSON.stringify({ before, after: rig.pose })})`);
+    await sleep(600);
+    tour = await readTour(page);
+    assert.equal(tour.active, false, 'no tour starts by itself after exit');
+    assert.equal(tour.pending, false);
+    console.log('[forecast-harness] OK: briefing tour meets a headset session');
+    await context.close();
 }
 
 /**
@@ -685,6 +765,67 @@ async function runTourScenario(browser, port) {
  * Spanish, accents included on the 3D card too (#664: the scene's text font
  * has Latin-1 and Latin Extended-A).
  */
+/**
+ * The voice command box ("/") and the tour HUD both sit at the bottom centre;
+ * the box stays open after "start the briefing", so the HUD must step up over
+ * it instead of hiding its buttons underneath (night 11-dic).
+ */
+async function runTourCommandBoxScenario(browser, port) {
+    const { page, context } = await openPage(browser, port, '', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
+    await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.addScriptTag({ url: '/test/manual/assembled/codexrVoiceRuntime.js' });
+    await waitFor(page, () => window.CodeXRVoiceRuntime?.getState().mounted === true);
+    await page.keyboard.press('/');
+    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
+    await page.keyboard.type('start the briefing');
+    await page.keyboard.press('Enter');
+    await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().active === true);
+    await page.waitForSelector('[data-codexr-tour="hud"][data-shown="true"]');
+    const rects = () => page.evaluate(() => {
+        const box = document.querySelector('[data-codexr-voice="command-box"]').getBoundingClientRect();
+        const hud = document.querySelector('[data-codexr-tour="hud"]').getBoundingClientRect();
+        return { box: { top: box.top, bottom: box.bottom, shown: box.height > 0 }, hud: { top: hud.top, bottom: hud.bottom } };
+    });
+    let r = await rects();
+    assert.equal(r.box.shown, true, 'the command box is still open');
+    assert.ok(r.hud.bottom <= r.box.top, `the tour HUD clears the open command box (HUD bottom ${r.hud.bottom}, box top ${r.box.top})`);
+    // Its buttons answer a real click (nothing on top of them).
+    await page.click('[data-codexr-tour="hud"] [data-tour-action="pause"]');
+    assert.equal((await page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).paused, true, 'Pause is clickable over the open box');
+    await shot(page, '30-tour-command-box');
+    await page.keyboard.press('Escape');
+    r = await rects();
+    assert.equal(r.box.shown, false);
+    assert.ok(720 - r.hud.bottom < 40, 'with the box closed the HUD is back at the bottom');
+    // Narrower scenes (the IDE's pane beside the editor): the HUD never covers the
+    // bottom corners, the microphone row on the left and the enter-VR button on the right.
+    for (const width of [1024, 800, 640]) {
+        await page.setViewportSize({ width, height: Math.round(width * 9 / 16) });
+        await sleep(300);
+        const fit = await page.evaluate(() => {
+            const rect = (el) => el.getBoundingClientRect();
+            const hud = rect(document.querySelector('[data-codexr-tour="hud"]'));
+            const mic = rect(document.querySelector('[data-codexr-voice="hud"] .cxv-row'));
+            const buttons = [...document.querySelectorAll('[data-codexr-tour="hud"] button')].filter((b) => b.offsetParent).map(rect);
+            return {
+                hud: { left: hud.left, right: hud.right, bottom: hud.bottom },
+                micRight: mic.right, micTop: mic.top,
+                width: window.innerWidth, height: window.innerHeight,
+                buttonsInside: buttons.every((b) => b.left >= hud.left - 0.5 && b.right <= hud.right + 0.5),
+            };
+        });
+        // A-Frame's enter-VR button: 20 px from the right and the bottom, about 60 px square.
+        const clearOfCorners = (fit.hud.left >= fit.micRight && fit.hud.right <= fit.width - 80) || fit.hud.bottom <= Math.min(fit.micTop, fit.height - 80);
+        assert.ok(clearOfCorners, `${width} px: the tour HUD clears the corner buttons ${JSON.stringify(fit)}`);
+        assert.ok(fit.buttonsInside, `${width} px: every HUD button inside the HUD`);
+        if (width === 800) { await shot(page, '31-tour-hud-800'); }
+    }
+    await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
+    await context.close();
+    console.log('[forecast-harness] tour HUD clears the open voice command box and the corner buttons');
+}
+
 async function runSpanishTourScenario(browser, port) {
     const spanish = JSON.parse(fs.readFileSync(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-briefing.es.json'), 'utf8'));
     const voices = [{ name: 'Local English', lang: 'en-US', localService: true }, { name: 'Local Spanish', lang: 'es-ES', localService: true }];
@@ -1173,6 +1314,39 @@ async function runOverlayScenario(browser, port) {
     await context.close();
 }
 
+/**
+ * #707 (VR review, frameloop): "Show in XR" with a fly asked for while the
+ * user is in a headset. The flight is desktop-only, so it is dropped (the
+ * file stays focused); it used to wait on window animation frames, which a
+ * headset does not fire during an immersive session, and then fly the
+ * camera after exit-vr. test/helpers/headsetEmulation.cjs holds the window's
+ * frames for the session and answers them on exit, as a headset does.
+ */
+async function runHeadsetScenario(browser, port) {
+    const { page, context } = await openPage(browser, port);
+    await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0);
+    const target = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().files[0].path);
+    await page.evaluate(() => window.CodeXRAnalysisModeRuntime.changeAnalysis('selection'));
+    await waitFor(page, () => window.CodeXRAnalysisModeRuntime.getState().mode === 'selection');
+    await emulateHeadset(page);
+    const flightsBefore = (await readFlight(page)).flights;
+    await page.evaluate((file) => window.CodeXRForecastRuntime.reveal(file, { fly: true }), target);
+    await waitFor(page, () => window.CodeXRForecastRuntime.getState().buildings > 0
+        && window.CodeXRAnalysisModeRuntime.getState().mode === 'forecast');
+    await sleep(1500);
+    assert.equal(await page.evaluate(() => window.CodeXRForecastRuntime.getState().focusPath), target, 'the file stays focused in the headset');
+    assert.equal((await readFlight(page)).flights, flightsBefore, 'no flight inside the headset');
+    assert.ok((await headsetStats(page)).sessionFrames > 0);
+    await exitHeadset(page);
+    // The old poll needed five more steady frames after exit before flying;
+    // a software-rendered page runs a few frames a second.
+    await sleep(6000);
+    const after = await readFlight(page);
+    assert.equal(after.flights, flightsBefore, `the dropped flight is not replayed after exit-vr: ${JSON.stringify({ flights: after.flights, label: after.label })}`);
+    await context.close();
+    console.log('[forecast-harness] headset: a fly asked for in VR is dropped, not replayed after exit.');
+}
+
 async function runErrorScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '&fail=' + encodeURIComponent('Code forecast learns from Git history, and this folder is not inside a Git repository.'));
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().hint === 'No forecast');
@@ -1227,7 +1401,9 @@ async function main() {
         }
         const browser = await launchHarnessChromium(chromium);
         try {
-            if (process.argv.includes('--tour')) {
+            if (process.argv.includes('--tour-vr')) {
+                await runTourImmersiveScenario(browser, port);
+            } else if (process.argv.includes('--tour')) {
                 await runTourScenario(browser, port);
             } else if (process.argv.includes('--lifecycle')) {
                 await runLifecycleScenario(browser, port);
@@ -1239,6 +1415,7 @@ async function main() {
                 await runOverlayScenario(browser, port);
                 await runTourScenario(browser, port);
                 await runErrorScenario(browser, port);
+                await runHeadsetScenario(browser, port);
             }
             if (process.argv.includes('--video')) { await recordVideo(browser, port); }
         } catch (error) {

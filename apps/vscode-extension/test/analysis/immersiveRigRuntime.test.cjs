@@ -520,6 +520,20 @@ function fillLightHarness() {
         emit(name) {
             (this.listeners[name] || []).slice().forEach((handler) => handler({}));
         },
+        // A-Frame's fog component in miniature: the attribute owns a
+        // THREE.Fog-like object on object3D, remove() nulls it (aframe 1.7.1).
+        // aframe-environment-component writes it here, on the SCENE.
+        attrs: { fog: { type: 'linear', color: '#eff9b7', near: 1, far: 84 } },
+        object3D: { fog: { name: 'linear', far: 84 } },
+        getAttribute(name) { return this.attrs[name] || null; },
+        setAttribute(name, value) {
+            this.attrs[name] = Object.assign({}, value);
+            if (name === 'fog') { this.object3D.fog = { name: value.type, far: value.far }; }
+        },
+        removeAttribute(name) {
+            delete this.attrs[name];
+            if (name === 'fog') { this.object3D.fog = null; }
+        },
     };
     const lightEl = {
         sceneEl,
@@ -556,6 +570,53 @@ test('VR never touches the fill light — the environment lights are visible the
     sceneEl.states.add('vr-mode');
     sceneEl.emit('enter-vr');
     assert.equal(lightEl.attrs.light.intensity, 0);
+});
+
+test('AR lifts the environment fog off the scene; exit puts the same fog back', () => {
+    const { sceneEl } = fillLightHarness();
+    const before = Object.assign({}, sceneEl.attrs.fog);
+
+    sceneEl.states.add('ar-mode');
+    sceneEl.emit('enter-vr');
+    assert.equal(sceneEl.getAttribute('fog'), null, 'AR: no fog attribute over passthrough');
+    assert.equal(sceneEl.object3D.fog, null, 'AR: no THREE fog on the scene');
+
+    sceneEl.states.delete('ar-mode');
+    sceneEl.emit('exit-vr');
+    assert.deepEqual(sceneEl.getAttribute('fog'), before, 'after AR: the environment fog is back');
+    assert.ok(sceneEl.object3D.fog && sceneEl.object3D.fog.far === 84, 'after AR: THREE fog rebuilt');
+});
+
+test('AR also clears a fog that lives on object3D alone, and restores that object', () => {
+    const { sceneEl } = fillLightHarness();
+    delete sceneEl.attrs.fog;
+    const raw = { name: 'exponential' };
+    sceneEl.object3D.fog = raw;
+    sceneEl.states.add('ar-mode');
+    sceneEl.emit('enter-vr');
+    assert.equal(sceneEl.object3D.fog, null);
+    sceneEl.states.delete('ar-mode');
+    sceneEl.emit('exit-vr');
+    assert.equal(sceneEl.object3D.fog, raw);
+});
+
+test('VR keeps the fog; an exit without an AR entry touches nothing', () => {
+    const { sceneEl } = fillLightHarness();
+    const fogObject = sceneEl.object3D.fog;
+    sceneEl.states.add('vr-mode');
+    sceneEl.emit('enter-vr');
+    assert.equal(sceneEl.object3D.fog, fogObject, 'VR: same fog object, untouched');
+    sceneEl.emit('exit-vr');
+    assert.equal(sceneEl.object3D.fog, fogObject, 'exit after VR: still the same fog object');
+});
+
+test('fill light removed mid-AR gives the fog back', () => {
+    const { sceneEl, component } = fillLightHarness();
+    sceneEl.states.add('ar-mode');
+    sceneEl.emit('enter-vr');
+    assert.equal(sceneEl.object3D.fog, null);
+    component.remove();
+    assert.ok(sceneEl.object3D.fog, 'remove() restores the suspended fog');
 });
 
 test('fill light: remove() detaches the scene listeners', () => {

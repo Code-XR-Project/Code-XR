@@ -14,6 +14,7 @@ import { getRiskLensCommandRegistrations } from '../../features/ai-agents/comman
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
+import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -66,6 +67,8 @@ export function registerAllCommands(
         ...getBriefingCommandRegistrations(context),
         // #782: the Connectors group of the AI AGENTS view.
         ...getConnectorsCommandRegistrations(),
+        // #709: well-known MCP servers into the user's mcp.json, for review before saving.
+        ...getMcpCatalogCommandRegistrations(),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

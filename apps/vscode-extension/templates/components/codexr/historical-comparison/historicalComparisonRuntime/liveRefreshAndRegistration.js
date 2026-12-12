@@ -1,8 +1,14 @@
 // == historicalComparisonRuntime.js | liveRefreshAndRegistration (assembled per manifest.json; see COMPONENTS.md) ==
+  // The scene's next frame. A headset stops firing window.requestAnimationFrame
+  // while an immersive session presents, so waiting on it left "Loading
+  // comparison datasets..." up forever in VR; the common helper uses the XR
+  // session's frame loop there (and never hangs).
   function nextFrame() {
-    return new Promise(function (resolve) {
-      (root.requestAnimationFrame || function (callback) { return setTimeout(callback, 16); })(resolve);
-    });
+    var common = root.CodeXRCommonRuntime;
+    if (typeof common?.nextSceneFrame === 'function') {
+      return common.nextSceneFrame(root.document?.querySelector?.('a-scene') || null);
+    }
+    return new Promise(function (resolve) { setTimeout(resolve, 16); });
   }
 
   function canRefreshLiveSide(result, previousResult) {

@@ -447,3 +447,36 @@ test('a shared entity keeps a well-formed controller schema and drops anything e
     assert.equal(t.normalizeEntity({ controllerSchema: { dimensions: 'x' } }).controllerSchema, null);
     assert.equal(t.normalizeEntity({}).controllerSchema, null);
 });
+
+test('a card cuts long names and paths in the middle, so the end that tells two files apart stays readable', () => {
+    const { __testing: t } = loadRuntime();
+    const context = { viewKind: 'directory', rootPath: ROOT };
+    const name = (i) => `a_really_really_long_file_name_that_goes_on_${i}.spec.ts`;
+    const first = t.targetFromRaw({ filePath: `${ROOT}/src/very_long_directory_name_for_the_feature_module/sub/${name(3)}`, fileName: name(3) }, context);
+    const second = t.targetFromRaw({ filePath: `${ROOT}/src/very_long_directory_name_for_the_feature_module/sub/${name(6)}`, fileName: name(6) }, context);
+    assert.notEqual(t.cardTitle(first), t.cardTitle(second), 'two long names stay distinct');
+    assert.match(t.cardTitle(first), /\.\.\..*_3\.spec\.ts$/);
+    assert.ok(t.cardTitle(first).length <= 'File: '.length + 30);
+    assert.match(t.cardSubtitle(first), /_3\.spec\.ts$/, 'the path line ends on the file name');
+    assert.ok(t.cardSubtitle(first).length <= 44);
+    assert.equal(t.compactMiddle('short.ts', 30), 'short.ts');
+});
+
+test('the bar waits for the scene to load: an entity that arrives earlier draws nothing until `loaded`', () => {
+    // A-Frame has no systems before the scene loads: a plane appended then
+    // throws in its material update, never loads, and the whole scene hangs.
+    const dom = fakeDocument();
+    dom.scene.hasLoaded = false;
+    const runtime = loadRuntime({ document: dom.document });
+    const t = runtime.__testing;
+    t.state.initialized = true;
+    runtime.applySharedState({ status: 'ready', revision: 1, atHome: true, crumbs: [{ label: 'proj', relativePath: '', kind: 'directory', home: true }], rootLabel: 'proj' });
+    assert.equal(dom.find('drill-down breadcrumb bar').length, 0, 'nothing appended to a scene that has not loaded');
+    assert.equal((dom.scene.listeners.loaded || []).length, 1, 'one wait for the scene');
+    runtime.applySharedState({ status: 'ready', revision: 2, atHome: true, crumbs: [], rootLabel: 'proj' });
+    assert.equal((dom.scene.listeners.loaded || []).length, 1, 'a second entity does not stack another wait');
+
+    dom.scene.hasLoaded = true;
+    dom.scene.listeners.loaded[0]();
+    assert.equal(dom.find('drill-down breadcrumb bar').length, 1, 'drawn once the scene has loaded');
+});

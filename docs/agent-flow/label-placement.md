@@ -52,7 +52,7 @@ Measurements: `docs/perf/label-placer-slicing.md`.
 
 ## Agent Flow adoption
 
-`labelPlacer(v)` / `placeLabel(v, id, el, spec, home)` in `sceneOverlays.js`; occluders = the whole mode root (city, UFOs, planets, airfield). Priorities (`LABEL_PRIORITY`): pinned legend 10, hover legend 11, step label 12, UFO name tags 20 (near candidates, may go below), planet plates 30. The existing layouts still give the homes (legend band and sideways packing, crowd tags alternating above and below, planet card over its plate); the placer only moves a label when it is actually covered. Leaders follow the card through `onPlace`.
+`labelPlacer(v)` / `placeLabel(v, id, el, spec, home)` in `sceneOverlays.js`; occluders = the whole mode root (city, UFOs, planets, airfield). Priorities (`LABEL_PRIORITY`): pinned legend 10, hover legend 11, step label 12, UFO name tags 20 (`UFO_TAG_CANDIDATES` in `constructionSite.js`: the near ring and the spots under the saucer, then a few spots further out under and beside it, because from the overview the step label's card, three tags wide, lines up with the saucer below it and no near spot clears it, #611), planet plates 30. The existing layouts still give the homes (legend band and sideways packing, crowd tags alternating above and below, planet card over its plate); the placer only moves a label when it is actually covered. Leaders follow the card through `onPlace`.
 
 ## Tests
 
