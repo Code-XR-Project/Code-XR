@@ -193,16 +193,33 @@
     });
   }
 
+  // The descendants the surface itself switched off. Hiding a root hides its
+  // whole tree, and showing it again only brings back what the hide switched
+  // off: a part the runtime hid on purpose (a hint, a hidden card, an unlit
+  // marker) stays hidden, and showing a root that is already shown (a runtime
+  // calling mountRoot on every render) changes nothing.
+  var surfaceHiddenObjects = typeof WeakSet === 'function' ? new WeakSet() : null;
+
   function setElementTreeVisible(element, visible) {
     if (!element) { return; }
     if (!visible) {
       setElementTreeInteractive(element, false);
     }
     element.setAttribute?.('visible', !!visible);
-    if (element.object3D) {
-      element.object3D.visible = !!visible;
-      element.object3D.traverse?.(function (object) {
-        object.visible = !!visible;
+    var rootObject = element.object3D;
+    if (rootObject) {
+      rootObject.visible = !!visible;
+      rootObject.traverse?.(function (object) {
+        if (object === rootObject) { return; }
+        if (!visible) {
+          if (object.visible !== false) { surfaceHiddenObjects?.add(object); }
+          object.visible = false;
+          return;
+        }
+        if (!surfaceHiddenObjects || surfaceHiddenObjects.has(object)) {
+          object.visible = true;
+          surfaceHiddenObjects?.delete(object);
+        }
       });
     }
     if (visible) {
