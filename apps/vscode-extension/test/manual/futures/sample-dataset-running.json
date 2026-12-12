@@ -1,5 +1,5 @@
 {
- "schemaVersion": 1,
+ "schemaVersion": 2,
  "status": "ready",
  "message": "",
  "rootName": "shop",
@@ -52,227 +52,227 @@
  ],
  "lots": [
   {
-   "x": 0.43653477295294224,
-   "z": 0.35842155643708873,
-   "w": 0.08234436327529243,
-   "d": 0.20732550970065733,
+   "x": 0.4365,
+   "z": 0.3584,
+   "w": 0.0823,
+   "d": 0.2073,
    "depth": 1
   },
   {
-   "x": 0.26965240695035364,
-   "z": -0.34836649415241827,
-   "w": 0.12706742232884932,
-   "d": 0.20421360935613078,
+   "x": 0.2697,
+   "z": -0.3484,
+   "w": 0.1271,
+   "d": 0.2042,
    "depth": 2
   },
   {
-   "x": 0.2654719971878311,
-   "z": -0.15013791640149018,
-   "w": 0.13375607794888533,
-   "d": 0.11295211504535413,
+   "x": 0.2655,
+   "z": -0.1501,
+   "w": 0.1338,
+   "d": 0.113,
    "depth": 2
   },
   {
-   "x": 0.07234989888318263,
-   "z": -0.34836649415241827,
-   "w": 0.18861659057862434,
-   "d": 0.20421360935613078,
+   "x": 0.0723,
+   "z": -0.3484,
+   "w": 0.1886,
+   "d": 0.2042,
    "depth": 2
   },
   {
-   "x": 0.0681694891206601,
-   "z": -0.15013791640149018,
-   "w": 0.18192793495858828,
-   "d": 0.11295211504535413,
+   "x": 0.0682,
+   "z": -0.1501,
+   "w": 0.1819,
+   "d": 0.113,
    "depth": 2
   },
   {
-   "x": 0.27013855130780406,
-   "z": 0.08820749380581411,
-   "w": 0.14548959135692868,
-   "d": 0.24920054128633273,
+   "x": 0.2701,
+   "z": 0.0882,
+   "w": 0.1455,
+   "d": 0.2492,
    "depth": 1
   },
   {
-   "x": 0.0815320000953966,
-   "z": 0.08820749380581411,
-   "w": 0.1562808905829233,
-   "d": 0.24920054128633273,
+   "x": 0.0815,
+   "z": 0.0882,
+   "w": 0.1563,
+   "d": 0.2492,
    "depth": 1
   },
   {
-   "x": 0.2767737367200594,
-   "z": 0.3659789160548861,
-   "w": 0.13487329469732015,
-   "d": 0.19523373431218238,
+   "x": 0.2768,
+   "z": 0.366,
+   "w": 0.1349,
+   "d": 0.1952,
    "depth": 1
   },
   {
-   "x": -0.3531699984954776,
-   "z": 0.15810387893412853,
-   "w": 0.1965280024072359,
-   "d": 0.11226286841872211,
+   "x": -0.3532,
+   "z": 0.1581,
+   "w": 0.1965,
+   "d": 0.1123,
    "depth": 2
   },
   {
-   "x": -0.3531699984954776,
-   "z": 0.01619837083714168,
-   "w": 0.1965280024072359,
-   "d": 0.11478594453645685,
+   "x": -0.3532,
+   "z": 0.0162,
+   "w": 0.1965,
+   "d": 0.1148,
    "depth": 2
   },
   {
-   "x": -0.1292417767549428,
-   "z": 0.017155705684401848,
-   "w": 0.16175715237761976,
-   "d": 0.11631768029207312,
+   "x": -0.1292,
+   "z": 0.0172,
+   "w": 0.1618,
+   "d": 0.1163,
    "depth": 2
   },
   {
-   "x": -0.12924177675494278,
-   "z": 0.1590612137813887,
-   "w": 0.16175715237761978,
-   "d": 0.11073113266310584,
+   "x": -0.1292,
+   "z": 0.1591,
+   "w": 0.1618,
+   "d": 0.1107,
    "depth": 2
   },
   {
-   "x": 0.08816718550765192,
-   "z": 0.365978916054886,
-   "w": 0.1668971872425318,
-   "d": 0.19523373431218236,
+   "x": 0.0882,
+   "z": 0.366,
+   "w": 0.1669,
+   "d": 0.1952,
    "depth": 1
   },
   {
-   "x": -0.3556970050899099,
-   "z": -0.17469841789271662,
-   "w": 0.1924847918561441,
-   "d": 0.1522489174313164,
+   "x": -0.3557,
+   "z": -0.1747,
+   "w": 0.1925,
+   "d": 0.1522,
    "depth": 2
   },
   {
-   "x": -0.3556970050899099,
-   "z": -0.3729269956436447,
-   "w": 0.1924847918561441,
-   "d": 0.1649168069701685,
+   "x": -0.3557,
+   "z": -0.3729,
+   "w": 0.1925,
+   "d": 0.1649,
    "depth": 2
   },
   {
-   "x": -0.1524647402041388,
-   "z": -0.1543052964170296,
-   "w": 0.13268683196108974,
-   "d": 0.11961992307021718,
+   "x": -0.1525,
+   "z": -0.1543,
+   "w": 0.1327,
+   "d": 0.1196,
    "depth": 2
   },
   {
-   "x": -0.15246474020413872,
-   "z": -0.3525338741679577,
-   "w": 0.13268683196108985,
-   "d": 0.19754580133126773,
+   "x": -0.1525,
+   "z": -0.3525,
+   "w": 0.1327,
+   "d": 0.1975,
    "depth": 2
   },
   {
-   "x": -0.12676176232586336,
-   "z": 0.31415553294991344,
-   "w": 0.15778912929109265,
-   "d": 0.09901977800653372,
+   "x": -0.1268,
+   "z": 0.3142,
+   "w": 0.1578,
+   "d": 0.099,
    "depth": 2
   },
   {
-   "x": -0.12676176232586336,
-   "z": 0.4260214471019985,
-   "w": 0.15778912929109265,
-   "d": 0.0799656846368024,
+   "x": -0.1268,
+   "z": 0.426,
+   "w": 0.1578,
+   "d": 0.08,
    "depth": 2
   },
   {
-   "x": -0.2833874539741562,
-   "z": 0.36413408584791496,
-   "w": 0.09281197734617597,
-   "d": 0.17898546264333612,
+   "x": -0.2834,
+   "z": 0.3641,
+   "w": 0.0928,
+   "d": 0.179,
    "depth": 2
   },
   {
-   "x": -0.4086974699077581,
-   "z": 0.36413408584791496,
-   "w": 0.10768404814758702,
-   "d": 0.17898546264333612,
+   "x": -0.4087,
+   "z": 0.3641,
+   "w": 0.1077,
+   "d": 0.179,
    "depth": 2
   },
   {
-   "x": 0.43653477295294224,
-   "z": -0.29595295497022567,
-   "w": 0.08234436327529243,
-   "d": 0.30727527204763894,
+   "x": 0.4365,
+   "z": -0.296,
+   "w": 0.0823,
+   "d": 0.3073,
    "depth": 1
   },
   {
-   "x": 0.43653477295294224,
-   "z": 0.0504686014668633,
-   "w": 0.08234436327529243,
-   "d": 0.24699921825170346,
+   "x": 0.4365,
+   "z": 0.0505,
+   "w": 0.0823,
+   "d": 0.247,
    "depth": 1
   }
  ],
  "districts": [
   {
-   "x": 0.43653477295294224,
-   "z": 0.35842155643708873,
-   "w": 0.12693045409411552,
-   "d": 0.28315688712582165,
+   "x": 0.4365,
+   "z": 0.3584,
+   "w": 0.1269,
+   "d": 0.2832,
    "depth": 0,
    "name": "scripts",
    "path": "scripts"
   },
   {
-   "x": -0.06346522704705776,
+   "x": -0.0635,
    "z": 0,
-   "w": 0.8730695459058845,
+   "w": 0.8731,
    "d": 1,
    "depth": 0,
    "name": "src",
    "path": "src"
   },
   {
-   "x": 0.15176703783871345,
-   "z": -0.2777714222490719,
-   "w": 0.41860501613434203,
-   "d": 0.42045715550185614,
+   "x": 0.1518,
+   "z": -0.2778,
+   "w": 0.4186,
+   "d": 0.4205,
    "depth": 1,
    "name": "api",
    "path": "src/api"
   },
   {
-   "x": -0.25207177825946525,
-   "z": 0.08636266359884301,
-   "w": 0.47185644348106953,
-   "d": 0.3078110161939737,
+   "x": -0.2521,
+   "z": 0.0864,
+   "w": 0.4719,
+   "d": 0.3078,
    "depth": 1,
    "name": "models",
    "path": "src/models"
   },
   {
-   "x": -0.2727677351142288,
-   "z": -0.2777714222490719,
-   "w": 0.4304645297715424,
-   "d": 0.42045715550185614,
+   "x": -0.2728,
+   "z": -0.2778,
+   "w": 0.4305,
+   "d": 0.4205,
    "depth": 1,
    "name": "ui",
    "path": "src/ui"
   },
   {
-   "x": -0.25207177825946525,
-   "z": 0.36413408584791496,
-   "w": 0.47185644348106953,
-   "d": 0.24773182830417012,
+   "x": -0.2521,
+   "z": 0.3641,
+   "w": 0.4719,
+   "d": 0.2477,
    "depth": 1,
    "name": "util",
    "path": "src/util"
   },
   {
-   "x": 0.43653477295294224,
-   "z": -0.14157844356291105,
-   "w": 0.12693045409411552,
-   "d": 0.7168431128741779,
+   "x": 0.4365,
+   "z": -0.1416,
+   "w": 0.1269,
+   "d": 0.7168,
    "depth": 0,
    "name": "test",
    "path": "test"
@@ -763,222 +763,18 @@
    "activity": null,
    "error": null,
    "buildings": [
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 66,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 66,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.6571,
-     "ghost": false,
-     "before": {
-      "loc": 118,
-      "complexity": 15
-     },
-     "after": {
-      "loc": 118,
-      "complexity": 15
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.3153,
-     "ghost": false,
-     "before": {
-      "loc": 40,
-      "complexity": 4
-     },
-     "after": {
-      "loc": 40,
-      "complexity": 4
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 1,
-     "ghost": false,
-     "before": {
-      "loc": 260,
-      "complexity": 43
-     },
-     "after": {
-      "loc": 260,
-      "complexity": 43
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.4074,
-     "ghost": false,
-     "before": {
-      "loc": 74,
-      "complexity": 6
-     },
-     "after": {
-      "loc": 74,
-      "complexity": 6
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.8298,
-     "ghost": false,
-     "before": {
-      "loc": 182,
-      "complexity": 26
-     },
-     "after": {
-      "loc": 182,
-      "complexity": 26
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.817,
-     "ghost": false,
-     "before": {
-      "loc": 210,
-      "complexity": 25
-     },
-     "after": {
-      "loc": 210,
-      "complexity": 25
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 96,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 96,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.4456,
-     "ghost": false,
-     "before": {
-      "loc": 88,
-      "complexity": 7
-     },
-     "after": {
-      "loc": 88,
-      "complexity": 7
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.5401,
-     "ghost": false,
-     "before": {
-      "loc": 92,
-      "complexity": 10
-     },
-     "after": {
-      "loc": 92,
-      "complexity": 10
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 64,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 64,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 58,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 58,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
     {
      "state": "modified",
      "tone": "worse",
@@ -997,186 +793,16 @@
      "deletions": 2,
      "oldPath": null
     },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.7127,
-     "ghost": false,
-     "before": {
-      "loc": 150,
-      "complexity": 18
-     },
-     "after": {
-      "loc": 150,
-      "complexity": 18
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.8422,
-     "ghost": false,
-     "before": {
-      "loc": 176,
-      "complexity": 27
-     },
-     "after": {
-      "loc": 176,
-      "complexity": 27
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.2578,
-     "ghost": false,
-     "before": {
-      "loc": 44,
-      "complexity": 3
-     },
-     "after": {
-      "loc": 44,
-      "complexity": 3
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 120,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 120,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.4074,
-     "ghost": false,
-     "before": {
-      "loc": 46,
-      "complexity": 6
-     },
-     "after": {
-      "loc": 46,
-      "complexity": 6
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.2578,
-     "ghost": false,
-     "before": {
-      "loc": 30,
-      "complexity": 3
-     },
-     "after": {
-      "loc": 30,
-      "complexity": 3
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.4456,
-     "ghost": false,
-     "before": {
-      "loc": 52,
-      "complexity": 7
-     },
-     "after": {
-      "loc": 52,
-      "complexity": 7
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 70,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 70,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 130,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 130,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "unchanged",
-     "tone": "unchanged",
-     "color": "#3e4a5c",
-     "height": 0.48,
-     "ghost": false,
-     "before": {
-      "loc": 84,
-      "complexity": 8
-     },
-     "after": {
-      "loc": 84,
-      "complexity": 8
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    }
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged",
+    "unchanged"
    ]
   },
   {
@@ -1219,420 +845,29 @@
    "activity": "Committing and measuring the result",
    "error": null,
    "buildings": [
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 66,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 66,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6571,
-     "ghost": false,
-     "before": {
-      "loc": 118,
-      "complexity": 15
-     },
-     "after": {
-      "loc": 118,
-      "complexity": 15
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3153,
-     "ghost": false,
-     "before": {
-      "loc": 40,
-      "complexity": 4
-     },
-     "after": {
-      "loc": 40,
-      "complexity": 4
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 1,
-     "ghost": false,
-     "before": {
-      "loc": 260,
-      "complexity": 43
-     },
-     "after": {
-      "loc": 260,
-      "complexity": 43
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4074,
-     "ghost": false,
-     "before": {
-      "loc": 74,
-      "complexity": 6
-     },
-     "after": {
-      "loc": 74,
-      "complexity": 6
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.8298,
-     "ghost": false,
-     "before": {
-      "loc": 182,
-      "complexity": 26
-     },
-     "after": {
-      "loc": 182,
-      "complexity": 26
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.817,
-     "ghost": false,
-     "before": {
-      "loc": 210,
-      "complexity": 25
-     },
-     "after": {
-      "loc": 210,
-      "complexity": 25
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 96,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 96,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4456,
-     "ghost": false,
-     "before": {
-      "loc": 88,
-      "complexity": 7
-     },
-     "after": {
-      "loc": 88,
-      "complexity": 7
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.5401,
-     "ghost": false,
-     "before": {
-      "loc": 92,
-      "complexity": 10
-     },
-     "after": {
-      "loc": 92,
-      "complexity": 10
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 64,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 64,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 58,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 58,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.7127,
-     "ghost": false,
-     "before": {
-      "loc": 140,
-      "complexity": 18
-     },
-     "after": {
-      "loc": 140,
-      "complexity": 18
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.7127,
-     "ghost": false,
-     "before": {
-      "loc": 150,
-      "complexity": 18
-     },
-     "after": {
-      "loc": 150,
-      "complexity": 18
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.8422,
-     "ghost": false,
-     "before": {
-      "loc": 176,
-      "complexity": 27
-     },
-     "after": {
-      "loc": 176,
-      "complexity": 27
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.2578,
-     "ghost": false,
-     "before": {
-      "loc": 44,
-      "complexity": 3
-     },
-     "after": {
-      "loc": 44,
-      "complexity": 3
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 120,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 120,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4074,
-     "ghost": false,
-     "before": {
-      "loc": 46,
-      "complexity": 6
-     },
-     "after": {
-      "loc": 46,
-      "complexity": 6
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.2578,
-     "ghost": false,
-     "before": {
-      "loc": 30,
-      "complexity": 3
-     },
-     "after": {
-      "loc": 30,
-      "complexity": 3
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4456,
-     "ghost": false,
-     "before": {
-      "loc": 52,
-      "complexity": 7
-     },
-     "after": {
-      "loc": 52,
-      "complexity": 7
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 70,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 70,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 130,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 130,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.48,
-     "ghost": false,
-     "before": {
-      "loc": 84,
-      "complexity": 8
-     },
-     "after": {
-      "loc": 84,
-      "complexity": 8
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    }
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending"
    ]
   },
   {
@@ -1675,420 +910,29 @@
    "activity": "Editing test/discount.test.ts",
    "error": null,
    "buildings": [
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 66,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 66,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6571,
-     "ghost": false,
-     "before": {
-      "loc": 118,
-      "complexity": 15
-     },
-     "after": {
-      "loc": 118,
-      "complexity": 15
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3153,
-     "ghost": false,
-     "before": {
-      "loc": 40,
-      "complexity": 4
-     },
-     "after": {
-      "loc": 40,
-      "complexity": 4
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 1,
-     "ghost": false,
-     "before": {
-      "loc": 260,
-      "complexity": 43
-     },
-     "after": {
-      "loc": 260,
-      "complexity": 43
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4074,
-     "ghost": false,
-     "before": {
-      "loc": 74,
-      "complexity": 6
-     },
-     "after": {
-      "loc": 74,
-      "complexity": 6
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.8298,
-     "ghost": false,
-     "before": {
-      "loc": 182,
-      "complexity": 26
-     },
-     "after": {
-      "loc": 182,
-      "complexity": 26
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.817,
-     "ghost": false,
-     "before": {
-      "loc": 210,
-      "complexity": 25
-     },
-     "after": {
-      "loc": 210,
-      "complexity": 25
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 96,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 96,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4456,
-     "ghost": false,
-     "before": {
-      "loc": 88,
-      "complexity": 7
-     },
-     "after": {
-      "loc": 88,
-      "complexity": 7
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.5401,
-     "ghost": false,
-     "before": {
-      "loc": 92,
-      "complexity": 10
-     },
-     "after": {
-      "loc": 92,
-      "complexity": 10
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 64,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 64,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.3645,
-     "ghost": false,
-     "before": {
-      "loc": 58,
-      "complexity": 5
-     },
-     "after": {
-      "loc": 58,
-      "complexity": 5
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.7127,
-     "ghost": false,
-     "before": {
-      "loc": 140,
-      "complexity": 18
-     },
-     "after": {
-      "loc": 140,
-      "complexity": 18
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.7127,
-     "ghost": false,
-     "before": {
-      "loc": 150,
-      "complexity": 18
-     },
-     "after": {
-      "loc": 150,
-      "complexity": 18
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.8422,
-     "ghost": false,
-     "before": {
-      "loc": 176,
-      "complexity": 27
-     },
-     "after": {
-      "loc": 176,
-      "complexity": 27
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.2578,
-     "ghost": false,
-     "before": {
-      "loc": 44,
-      "complexity": 3
-     },
-     "after": {
-      "loc": 44,
-      "complexity": 3
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 120,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 120,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4074,
-     "ghost": false,
-     "before": {
-      "loc": 46,
-      "complexity": 6
-     },
-     "after": {
-      "loc": 46,
-      "complexity": 6
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.2578,
-     "ghost": false,
-     "before": {
-      "loc": 30,
-      "complexity": 3
-     },
-     "after": {
-      "loc": 30,
-      "complexity": 3
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.4456,
-     "ghost": false,
-     "before": {
-      "loc": 52,
-      "complexity": 7
-     },
-     "after": {
-      "loc": 52,
-      "complexity": 7
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 70,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 70,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.6147,
-     "ghost": false,
-     "before": {
-      "loc": 130,
-      "complexity": 13
-     },
-     "after": {
-      "loc": 130,
-      "complexity": 13
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    },
-    {
-     "state": "pending",
-     "tone": "pending",
-     "color": "#2c3646",
-     "height": 0.48,
-     "ghost": false,
-     "before": {
-      "loc": 84,
-      "complexity": 8
-     },
-     "after": {
-      "loc": 84,
-      "complexity": 8
-     },
-     "additions": 0,
-     "deletions": 0,
-     "oldPath": null
-    }
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending",
+    "pending"
    ]
   }
  ],
@@ -2154,5 +998,9 @@
    "color": "#dbe4f0",
    "label": "Deleted (ghost)"
   }
- ]
+ ],
+ "shorthandColors": {
+  "unchanged": "#3e4a5c",
+  "pending": "#2c3646"
+ }
 }
