@@ -15,9 +15,7 @@
   // viewer's) is the shared one of CodeXRCommonRuntime.createCameraMover
   // (#635, docs/xr/fly-to.md), the same one every "fly to" uses.
 
-  var DIRECTOR_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
   var DIRECTOR_FOLLOW_MS = 420;
-  var DIRECTOR_DRAG_PX = 4;
   var DIRECTOR_NOTICE_MS = 2600;
 
   var director = {
@@ -37,7 +35,7 @@
     placed: false,
     written: { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, valid: false },
     mover: null,
-    drag: null,
+    watcher: null,
     badge: null,
     badgeLabel: null,
     badgeText: '',
@@ -224,41 +222,14 @@
   /** The director's own bookkeeping; where the camera goes next is returnDirectorHome's call. */
   function handBackLook() {
     director.written.valid = false;
-    director.drag = null;
+    director.watcher?.resetDrag();
   }
 
   function editableTarget(target) { return common().isEditableTarget(target); }
 
   function onDirectorKey(event) {
     if (!state.active || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || editableTarget(event.target)) { return; }
-    var key = String(event.key || '').toLowerCase();
-    if (key === 'c' && !event.repeat) {
-      toggleDirector();
-      return;
-    }
-    if (director.enabled && DIRECTOR_MOVE_KEYS[key]) { setDirector(false, 'manual'); }
-  }
-
-  function onDirectorWheel() {
-    if (director.enabled) { setDirector(false, 'manual'); }
-  }
-
-  function onDirectorPointerDown(event) {
-    director.drag = director.enabled ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null;
-  }
-
-  function onDirectorPointerMove(event) {
-    var drag = director.drag;
-    if (!drag || !director.enabled) { return; }
-    if (Math.abs((Number(event.clientX) || 0) - drag.x) + Math.abs((Number(event.clientY) || 0) - drag.y) > DIRECTOR_DRAG_PX) {
-      setDirector(false, 'manual');
-    }
-  }
-
-  function onDirectorPointerUp() { director.drag = null; }
-
-  function onDirectorEnterImmersive() {
-    if (director.enabled) { setDirector(false, 'immersive'); }
+    if (String(event.key || '').toLowerCase() === 'c' && !event.repeat) { toggleDirector(); }
   }
 
   /** Installed once, from autoInit. */
@@ -266,28 +237,20 @@
     if (director.listening || !doc()?.addEventListener) { return; }
     director.listening = true;
     doc().addEventListener('keydown', onDirectorKey);
-    // On the scene element: the canvas is its child, so its events bubble
-    // here whether or not the canvas exists yet.
+    // The viewer's own input (a movement key, the wheel, a drag, enter-vr)
+    // hands the camera back: the shared detector, bound once the scene exists.
     var bindScene = function () {
-      var scene = sceneEl();
-      if (!scene?.addEventListener) { return; }
-      scene.addEventListener('enter-vr', onDirectorEnterImmersive);
-      scene.addEventListener('wheel', onDirectorWheel, { passive: true });
-      scene.addEventListener('pointerdown', onDirectorPointerDown);
-      scene.addEventListener('touchmove', onDirectorWheel, { passive: true });
-      root.addEventListener?.('pointermove', onDirectorPointerMove);
-      root.addEventListener?.('pointerup', onDirectorPointerUp);
+      director.watcher = common()?.watchViewerTakeover?.(sceneEl(), {
+        active: function () { return director.enabled; },
+        acceptKey: function (event) { return state.active && !event.defaultPrevented; },
+        onTakeover: function (reason) { setDirector(false, reason); }
+      }) || null;
     };
     if (sceneEl()) { bindScene(); } else { doc().addEventListener('DOMContentLoaded', bindScene, { once: true }); }
     state.disposables.push(function () {
       doc()?.removeEventListener?.('keydown', onDirectorKey);
-      var scene = sceneEl();
-      scene?.removeEventListener?.('enter-vr', onDirectorEnterImmersive);
-      scene?.removeEventListener?.('wheel', onDirectorWheel);
-      scene?.removeEventListener?.('pointerdown', onDirectorPointerDown);
-      scene?.removeEventListener?.('touchmove', onDirectorWheel);
-      root.removeEventListener?.('pointermove', onDirectorPointerMove);
-      root.removeEventListener?.('pointerup', onDirectorPointerUp);
+      director.watcher?.unbind();
+      director.watcher = null;
       director.badge?.parentNode?.removeChild?.(director.badge);
       disposeDirectorHud();
       director.badge = null;
