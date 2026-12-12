@@ -22,6 +22,7 @@ const HARNESS_RUNTIMES = [
     ['guide-screen', 'guideScreenRuntime.js'],
     ['agent-flow', 'agentFlowRuntime.js'],
     ['forecast', 'forecastRuntime.js'],
+    ['futures', 'futuresRuntime.js'],
     ['drill-down', 'drillDownRuntime.js'],
     ['voice', 'codexrVoiceRuntime.js'],
     ['text-font', 'codexrTextFontRuntime.js'],

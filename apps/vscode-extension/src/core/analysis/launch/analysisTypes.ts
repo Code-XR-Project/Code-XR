@@ -2,7 +2,7 @@
  * The in-scene analyses, one descriptor each.
  *
  * An analysis type is WHAT the table shows (classic, dependency graph,
- * historical comparison, project evolution, agent flow, code forecast); a launch kind (launchKinds.ts)
+ * historical comparison, project evolution, agent flow, code forecast, alternative futures); a launch kind (launchKinds.ts)
  * is HOW a page is produced and served (XR, LivePanel, VisualizeDOM). Several
  * host tables used to restate these facts independently: which server
  * features each surface attaches (analysisServerCapabilities.ts), the view
@@ -20,7 +20,7 @@
 export type LaunchKindId = 'XR' | 'LivePanel' | 'VisualizeDOM';
 
 /** The server feature an analysis type needs attached (null: none). */
-export type AnalysisServerFeature = 'dependencyGraph' | 'historicalComparison' | 'projectEvolution' | 'agentFlow' | 'drillDown' | 'forecast';
+export type AnalysisServerFeature = 'dependencyGraph' | 'historicalComparison' | 'projectEvolution' | 'agentFlow' | 'drillDown' | 'forecast' | 'futures';
 
 export interface AnalysisSnapshotProbe {
     /** The room entity kind that carries this analysis's result. */
@@ -105,6 +105,18 @@ export const ANALYSIS_TYPES: ReadonlyArray<AnalysisTypeDescriptor> = Object.free
         surfaces: ['XR'],
         snapshotProbe: {
             entityKind: 'forecast',
+            isAvailable: (snapshot) => typeof snapshot?.datasetUrl === 'string',
+        },
+    },
+    {
+        // An agent's alternative implementations of one change, as cities beside the base (docs/futures/xr-mode.md).
+        id: 'futures',
+        label: 'Alternative futures',
+        controllerView: 'futures',
+        serverFeature: 'futures',
+        surfaces: ['XR'],
+        snapshotProbe: {
+            entityKind: 'futures',
             isAvailable: (snapshot) => typeof snapshot?.datasetUrl === 'string',
         },
     },
