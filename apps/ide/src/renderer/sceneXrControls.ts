@@ -1,5 +1,6 @@
 import type { CodeXRApi, SceneInfo } from '../shared/api.ts';
-import { el } from './dom.ts';
+import { closeIcon, el, icon } from './dom.ts';
+import { HEADSET_ICON, INFO_ICON, OPEN_EXTERNAL_ICON, XR_ICON } from './codexr/codexrIcons.ts';
 import { enterXrNote, enterXrState, ipcErrorMessage } from './sceneHeaderModel.ts';
 
 /**
@@ -25,25 +26,58 @@ export interface SceneXrControls {
 }
 
 export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { onError(message: string): void; relayout(): void }): SceneXrControls {
-    const enter = el('button', { className: 'secondary-button scene-xr-button', text: 'Enter XR', attrs: { type: 'button', 'data-testid': 'scene-enter-xr', title: 'Enter the scene on a headset connected to this computer' } });
-    const browser = el('button', { className: 'secondary-button scene-xr-button', text: 'Open in browser', attrs: { type: 'button', 'data-testid': 'scene-open-browser', title: 'Open the scene in your browser (its local address)' } });
-    const onHeadset = el('button', { className: 'secondary-button scene-xr-button', text: 'On a headset', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'scene-headset', 'data-testid': 'scene-on-headset' } });
-    const note = el('div', { className: 'scene-xr-note', attrs: { role: 'status', 'data-testid': 'scene-xr-note' } });
+    // #851 (R8): ghost buttons with an icon, as in the editor's tab bar; in a narrow column the
+    // labels fold away (styles.css container query) and the tooltip and accessible name carry them.
+    const tool = (path: string, text: string, testId: string, titleText: string): HTMLButtonElement =>
+        el('button', { className: 'scene-tool scene-xr-button', attrs: { type: 'button', title: titleText, 'aria-label': text, 'data-testid': testId } }, [
+            icon(path), el('span', { className: 'scene-tool-label', text }),
+        ]);
+    const enter = tool(XR_ICON, 'Enter XR', 'scene-enter-xr', 'Enter the scene on a headset connected to this computer');
+    const browser = tool(OPEN_EXTERNAL_ICON, 'Open in browser', 'scene-open-browser', 'Open the scene in your browser (its local address)');
+    const onHeadset = tool(HEADSET_ICON, 'On a headset', 'scene-on-headset', 'The address and QR code a standalone headset opens');
+    onHeadset.setAttribute('aria-expanded', 'false');
+    onHeadset.setAttribute('aria-controls', 'scene-headset');
+    // #851: why XR cannot start here is a notice under the toolbar, folded behind this info button
+    // until it matters (an Enter XR that failed opens it); the sentence is also the button's tooltip.
+    const info = el('button', { className: 'scene-tool scene-xr-info', attrs: { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'scene-xr-note', 'data-testid': 'scene-xr-info' } }, [icon(INFO_ICON)]);
+    const noteText = el('span', { className: 'scene-xr-note-text' });
+    const dismiss = el('button', { className: 'icon-button scene-xr-note-close', attrs: { type: 'button', title: 'Hide', 'aria-label': 'Hide this note' } }, [closeIcon()]);
+    const note = el('div', { className: 'scene-xr-note', attrs: { id: 'scene-xr-note', role: 'status', 'data-testid': 'scene-xr-note' } }, [icon(INFO_ICON), noteText, dismiss]);
     // CI1: the XR buttons sit on the address row of the header; their note goes under it.
-    const row = el('span', { className: 'scene-xr-group', attrs: { role: 'group', 'aria-label': 'XR' } }, [enter, browser, onHeadset]);
+    const row = el('span', { className: 'scene-xr-group', attrs: { role: 'group', 'aria-label': 'XR' } }, [enter, browser, onHeadset, info]);
     const headset = el('div', { className: 'scene-headset', attrs: { id: 'scene-headset', 'data-testid': 'scene-headset' } });
 
     let scene: SceneInfo | null = null;
     let headsetOpen = false;
     let generation = 0;
 
-    function say(message: string): void {
-        note.textContent = message;
-        // #705: one quiet line under the header; the whole sentence on hover.
-        note.title = message;
-        note.hidden = message === '';
+    let noteOpen = false;
+    function drawNote(): void {
+        const message = noteText.textContent ?? '';
+        info.hidden = message === '';
+        info.title = message;
+        info.setAttribute('aria-label', message === '' ? 'About entering XR' : `About entering XR: ${message}`);
+        info.setAttribute('aria-expanded', String(noteOpen));
+        note.hidden = message === '' || !noteOpen;
         callbacks.relayout();
     }
+
+    /** `open`: show the notice now (an answer to a click); otherwise it waits behind the info button. */
+    function say(message: string, open = false): void {
+        noteText.textContent = message;
+        note.title = message;
+        noteOpen = message !== '' && open;
+        drawNote();
+    }
+    info.addEventListener('click', () => {
+        noteOpen = !noteOpen;
+        drawNote();
+    });
+    dismiss.addEventListener('click', () => {
+        noteOpen = false;
+        drawNote();
+        info.focus();
+    });
 
     function drawHeadset(): void {
         headset.hidden = !headsetOpen;
@@ -76,8 +110,8 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
         say('');
         enter.disabled = true;
         api.enterXr().then((result) => {
-            say(enterXrNote(result));
-        }, (reason: unknown) => say(ipcErrorMessage(reason))).finally(() => {
+            say(enterXrNote(result), true);
+        }, (reason: unknown) => say(ipcErrorMessage(reason), true)).finally(() => {
             enter.disabled = false;
         });
     });
@@ -90,6 +124,7 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
     });
 
     note.hidden = true;
+    info.hidden = true;
     headset.hidden = true;
     return {
         row,
