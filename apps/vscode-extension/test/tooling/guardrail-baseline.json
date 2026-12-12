@@ -66,7 +66,9 @@
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
+      "src/core/agent-prompts/messageQueue.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
+      "src/core/agent-prompts/sideQuestion.ts",
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
@@ -81,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 444,
-    "src.lines": 76760,
-    "src.functions": 6071,
-    "src.unreachableLines": 1794,
+    "src.files": 449,
+    "src.lines": 77442,
+    "src.functions": 6160,
+    "src.unreachableLines": 1976,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -274,12 +276,12 @@
         "lines": 766
       },
       {
-        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 685
+        "file": "src/core/server/httpServer.ts",
+        "lines": 707
       },
       {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 684
+        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
+        "lines": 685
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
@@ -373,6 +375,13 @@
       "to": 8,
       "reason": "#502 batch 4 port to v1.3.0: Ask agent, agent board, transcript and review core modules",
       "date": "2026-12-05"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 8,
+      "to": 10,
+      "reason": "#943/#592: messageQueue and sideQuestion are shared core used by the Code-XR IDE; the extension has no agent chat yet (#216)",
+      "date": "2026-12-12"
     }
   ]
 }

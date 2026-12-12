@@ -122,6 +122,7 @@
     "core/server": [
       "core/agent-context",
       "core/agent-flow",
+      "core/agent-prompts",
       "core/analysis",
       "core/briefing",
       "core/charts",
@@ -158,6 +159,7 @@
       "core/briefing",
       "core/claude-sessions",
       "core/metrics",
+      "core/server",
       "platform"
     ],
     "features/analysis": [
