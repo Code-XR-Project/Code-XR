@@ -13,7 +13,7 @@ import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
 import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
 import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
-import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
+import { REVEAL_IN_SCENE_MESSAGE, revealPayloadOptions, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
 import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
 import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
@@ -367,18 +367,15 @@ export class HttpServer {
     /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
     public revealInScene(absolutePath: string, options: RevealInSceneOptions = {}): boolean {
         const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-        const scenePath = root === null ? null : scenePathOf(root, absolutePath);
+        // #1013: a team action names no file, so it reaches every scene of this server.
+        const teamAction = options.mode === 'forecast' && !!options.team;
+        const scenePath = teamAction ? '' : (root === null ? null : scenePathOf(root, absolutePath));
         if (scenePath === null || !this.collaborationRoomServer) {
             return false;
         }
         this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
             type: REVEAL_IN_SCENE_MESSAGE,
-            payload: {
-                path: scenePath,
-                ...(options.mode ? { mode: options.mode } : {}),
-                ...(options.fly ? { fly: true } : {}),
-                ...(options.mode === 'forecast' && options.tour ? { tour: true } : {}),
-            },
+            payload: { path: scenePath, ...revealPayloadOptions(options) },
         });
         return true;
     }

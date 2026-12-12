@@ -293,7 +293,7 @@ test('agent flow playback uses the playback machine; overlays use setToggle', ()
 });
 
 test('playback outside a timeline mode, or before data exists, explains itself', () => {
-    assert.equal(run(executorFor(fakeScene({ mode: 'single' })), 'play').message, 'Playback works in project evolution and agent flow');
+    assert.equal(run(executorFor(fakeScene({ mode: 'single' })), 'play').message, 'Playback works in project evolution, agent flow and the Team layer of the Code forecast');
     assert.equal(run(executorFor(fakeScene({ mode: 'project-evolution', evolution: { result: null } })), 'play').message, 'Generate a project evolution movie first');
     assert.equal(run(executorFor(fakeScene({ mode: 'agent-flow', agent: { steps: 0 } })), 'reproduce').message, 'Abre primero una sesión de agente');
     assert.equal(run(executorFor(fakeScene({ mode: 'agent-flow', agent: { steps: 3 } })), 'hide trail').ok, true);
@@ -470,7 +470,7 @@ test('the tour commands drive the forecast runtime; next / pause / play follow t
     assert.equal(stopped.message, 'Recorrido del informe detenido');
     assert.equal(tour.active, false);
     // With the tour over, "next" is playback again (nothing to play in the forecast).
-    assert.equal(run(executor, 'next').message, 'Playback works in project evolution and agent flow');
+    assert.equal(run(executor, 'next').message, 'Playback works in project evolution, agent flow and the Team layer of the Code forecast');
 });
 
 test('starting the tour from another mode opens the forecast; reset view ends a running tour', () => {
@@ -697,4 +697,104 @@ test('free language: Whisper spellings of "agent flow" and "hazme un resumen" ar
         assert.deepEqual(intentOf(text, /open/i.test(text) ? 'en' : 'es'), ['mode:agent-flow'], text);
     }
     assert.deepEqual(intentOf('Hazme un resumen del proyecto.', 'es'), ['tour:start']);
+});
+
+// ---- Team ghosts (#1013) -------------------------------------------------------
+
+test('team phrases, English and Spanish: show, replay, follow and the newcomer tour', () => {
+    const cases = [
+        ['show the team', { action: 'show' }, 'en'], ['team layer', { action: 'show' }, 'en'], ['who touched what', { action: 'show' }, 'en'],
+        ['muestra el equipo', { action: 'show' }, 'es'], ['enséñame los fantasmas del equipo', { action: 'show' }, 'es'],
+        ['replay the history', { action: 'replay' }, 'en'], ['replay the team history', { action: 'replay' }, 'en'],
+        ['reproduce la historia del equipo', { action: 'replay' }, 'es'],
+        ['follow A.M.', { action: 'follow', who: 'a.m' }, 'en'], ['sigue a Claude', { action: 'follow', who: 'claude' }, 'es'],
+        ['stop following', { action: 'follow', who: null }, 'en'], ['deja de seguir', { action: 'follow', who: null }, 'es'],
+        ['start the newcomer tour', { action: 'tour' }, 'en'], ['show me around', { action: 'tour' }, 'en'], ['onboard me', { action: 'tour' }, 'en'],
+        ['empieza la visita guiada', { action: 'tour' }, 'es'], ['visita guiada', { action: 'tour' }, 'es'],
+    ];
+    for (const [text, slots, lang] of cases) {
+        assert.deepEqual(parse(text), { intent: 'team', lang, ...slots }, text);
+    }
+    // The words they sit next to keep their meaning.
+    assert.equal(parse('start the briefing').intent, 'tour');
+    assert.equal(parse('muestra la historia').intent, 'mode', 'still the historical comparison');
+    assert.equal(parse('play').intent, 'play');
+    assert.equal(parse('sigue').intent, 'play');
+});
+
+function teamScene({ mode = 'forecast', available = true, layer = false } = {}) {
+    const scene = fakeScene({ mode, options: [{ id: 'forecast' }] });
+    const team = { available, layer, playing: false, speed: 1, follow: null };
+    const calls = scene.calls;
+    const tour = { active: false, source: null, index: -1, total: 0, title: '' };
+    scene.globals.CodeXRForecastRuntime = {
+        setLayer: (value) => { calls.push(['setLayer', value]); team.layer = value === 'team'; return true; },
+        playTeam: () => { calls.push(['playTeam']); team.playing = true; return true; },
+        pauseTeam: () => { calls.push(['pauseTeam']); team.playing = false; return true; },
+        seekTeam: (value, fraction) => { calls.push(['seekTeam', value, fraction]); return true; },
+        setTeamSpeed: (value) => { calls.push(['setTeamSpeed', value]); team.speed = value; return true; },
+        followGhost: (who) => { calls.push(['followGhost', who]); if (who === 'zz') { return false; } team.follow = who; return true; },
+        getTeamState: () => ({ ...team }),
+        showTeam: ({ replay }) => {
+            calls.push(['showTeam', replay]);
+            if (mode !== 'forecast') { calls.push(['selectModeOption', 'forecast']); return { shown: false, pending: true, reason: 'opening' }; }
+            if (!available) { return { shown: false, pending: true, reason: 'no-team' }; }
+            team.layer = true;
+            if (replay) { calls.push(['seekTeam', 0, true], ['playTeam']); team.playing = true; }
+            return { shown: true };
+        },
+        startNewcomerTour: () => {
+            calls.push(['startNewcomerTour']);
+            if (!available) { return { started: false, reason: 'no-team', pending: true }; }
+            Object.assign(tour, { active: true, source: 'team', index: 0, total: 9, title: 'Welcome to Code-XR' });
+            return { started: true, stops: 9 };
+        },
+        startTour: () => ({ started: false }),
+        stopTour: () => { calls.push(['stopTour']); tour.active = false; return true; },
+        pauseTour: () => { calls.push(['pauseTour']); return true; },
+        resumeTour: () => true,
+        nextStop: () => { tour.index += 1; return true; },
+        previousStop: () => true,
+        getTourState: () => ({ ...tour }),
+    };
+    return { scene, team, tour };
+}
+
+test('team commands drive the forecast runtime; play and pause follow the replay in the Team layer', () => {
+    const { scene, team } = teamScene();
+    const executor = executorFor(scene);
+    assert.equal(run(executor, 'play').message, 'Playback works in project evolution, agent flow and the Team layer of the Code forecast');
+    assert.equal(run(executor, 'show the team').message, 'Team: who touched what, and when');
+    assert.equal(team.layer, true);
+    assert.equal(run(executor, 'replay the history').message, 'Replaying the team history');
+    assert.deepEqual(scene.calls.slice(-2), [['seekTeam', 0, true], ['playTeam']]);
+    assert.equal(run(executor, 'pause').message, 'Paused');
+    assert.equal(team.playing, false);
+    run(executor, 'faster');
+    assert.deepEqual(scene.calls.at(-1), ['setTeamSpeed', 2]);
+    run(executor, 'al principio');
+    assert.deepEqual(scene.calls.at(-1), ['seekTeam', 0, true]);
+    assert.equal(run(executor, 'real time').ok, false);
+    assert.equal(run(executor, 'follow A.M.').message, 'Following a.m');
+    assert.equal(run(executor, 'follow zz').ok, false);
+    assert.equal(run(executor, 'deja de seguir').message, 'Siguiendo a todos');
+    assert.deepEqual(scene.calls.at(-1), ['followGhost', null]);
+});
+
+test('the newcomer tour starts by voice and speaks its own name; another mode opens the forecast first', () => {
+    const { scene, tour } = teamScene();
+    const executor = executorFor(scene);
+    assert.equal(run(executor, 'visita guiada').message, 'Visita guiada: 9 paradas');
+    assert.equal(tour.active, true);
+    assert.equal(run(executor, 'pause').message, 'Newcomer tour paused');
+    assert.equal(run(executor, 'stop the tour').message, 'Newcomer tour stopped');
+    const away = teamScene({ mode: 'single' });
+    const second = executorFor(away.scene);
+    const opened = run(second, 'show the team');
+    assert.equal(opened.ok, true);
+    assert.equal(opened.message, 'Opening the Code forecast for the team ghosts');
+    assert.ok(away.scene.calls.some((call) => call[0] === 'selectModeOption' && call[1] === 'forecast'));
+    const missing = teamScene({ available: false });
+    assert.equal(run(executorFor(missing.scene), 'replay the history').message, 'There is no team history yet: run the forecast first');
+    assert.equal(run(executorFor(missing.scene), 'start the newcomer tour').message, 'The newcomer tour starts as soon as the team history is ready');
 });

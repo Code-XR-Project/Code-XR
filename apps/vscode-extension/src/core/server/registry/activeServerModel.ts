@@ -79,7 +79,7 @@ export interface ActiveServerRuntime {
      */
     /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
     sendScenePreferences?(payload: object): boolean;
-    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution'; readonly fly?: boolean; readonly tour?: true }): boolean;
+    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour' }): boolean;
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
     highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;
     /** #591: marks the files of its analysed folder that carry a scene note not sent yet (absolute paths; empty clears). */
