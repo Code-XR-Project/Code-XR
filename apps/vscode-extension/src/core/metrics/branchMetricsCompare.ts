@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { isSupportedExtension } from '../analysis/languages/supportedLanguages';
 import {
     buildBranchReport, countLines, DEFAULT_MAX_MEASURED_FILES, defaultBaseBranch, isSafeRefName, looksBinary, mergeChangedFiles,
     parseBranches, parseNameStatus, parseNumstat, parseUntracked, selectMeasured,
@@ -41,6 +40,12 @@ export interface BranchCompareDeps {
     readonly run: FileSetMetricsRunner;
     /** The compared folder (git's working directory), to read the files as they are now. */
     readonly root: string;
+    /**
+     * Whether the analyser reads this path (by its extension): the hosts pass
+     * core/analysis/languages' `isSupportedExtension`. Only these files count
+     * towards `maxFiles`; the backend still decides what it measures.
+     */
+    readonly isSource: (relativePath: string) => boolean;
     /** At most this many changed source files are measured (default DEFAULT_MAX_MEASURED_FILES). */
     readonly maxFiles?: number;
     readonly tempRoot?: string;
@@ -149,9 +154,12 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, map: (item: 
     return results;
 }
 
-function isSourcePath(relative: string): boolean {
-    const dot = relative.lastIndexOf('.');
-    return dot > relative.lastIndexOf('/') && isSupportedExtension(relative.slice(dot));
+/** Whether a path's extension is one `isSupportedExtension` accepts (".ts" of "src/a.ts"; none for "Makefile"). */
+export function sourcePathCheck(isSupportedExtension: (extension: string) => boolean): (relativePath: string) => boolean {
+    return (relativePath) => {
+        const dot = relativePath.lastIndexOf('.');
+        return dot > relativePath.lastIndexOf('/') && isSupportedExtension(relativePath.slice(dot));
+    };
 }
 
 /**
@@ -162,7 +170,7 @@ export async function compareBranchMetrics(request: BranchCompareRequest, deps: 
     const maxFiles = deps.maxFiles ?? DEFAULT_MAX_MEASURED_FILES;
     const base = await resolveCompareBase(deps.git, request);
     const files = await listChangedFiles(deps.git, deps.root, base.commit);
-    const { measured, skipped } = selectMeasured(files, isSourcePath, maxFiles);
+    const { measured, skipped } = selectMeasured(files, deps.isSource, maxFiles);
     const versions = await mapLimited(measured, 8, async (file) => ({
         path: file.path,
         oldPath: file.oldPath,

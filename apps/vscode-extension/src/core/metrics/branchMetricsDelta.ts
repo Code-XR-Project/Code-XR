@@ -94,31 +94,35 @@ function slashes(value: string): string {
 export function parseNameStatus(output: string): { readonly path: string; readonly oldPath: string | null; readonly status: BranchFileStatus }[] {
     const tokens = output.split('\0');
     const entries: { path: string; oldPath: string | null; status: BranchFileStatus }[] = [];
-    for (let index = 0; index < tokens.length;) {
-        const code = (tokens[index] ?? '').trim();
-        index += 1;
-        if (!code) {
+    let index = 0;
+    const take = (): string => slashes(tokens[index++] ?? '');
+    while (index < tokens.length) {
+        const letter = take().trim()[0];
+        if (!letter) {
             continue;
         }
-        const letter = code[0];
-        if (letter === 'R' || letter === 'C') {
-            const oldPath = tokens[index] ?? '';
-            const newPath = tokens[index + 1] ?? '';
-            index += 2;
-            if (newPath) {
-                entries.push(letter === 'R' ? { path: slashes(newPath), oldPath: slashes(oldPath), status: 'renamed' } : { path: slashes(newPath), oldPath: null, status: 'added' });
-            }
-            continue;
+        const first = take();
+        const second = letter === 'R' || letter === 'C' ? take() : '';
+        const entry = nameStatusEntry(letter, first, second);
+        if (entry) {
+            entries.push(entry);
         }
-        const filePath = tokens[index] ?? '';
-        index += 1;
-        if (!filePath) {
-            continue;
-        }
-        const status: BranchFileStatus = letter === 'A' ? 'added' : letter === 'D' ? 'deleted' : 'modified';
-        entries.push({ path: slashes(filePath), oldPath: null, status });
     }
     return entries;
+}
+
+/** One entry of the name-status list: a rename has both paths, a copy is a new file. */
+function nameStatusEntry(letter: string, first: string, second: string): { path: string; oldPath: string | null; status: BranchFileStatus } | null {
+    if (letter === 'R') {
+        return second ? { path: second, oldPath: first, status: 'renamed' } : null;
+    }
+    if (letter === 'C') {
+        return second ? { path: second, oldPath: null, status: 'added' } : null;
+    }
+    if (!first) {
+        return null;
+    }
+    return { path: first, oldPath: null, status: letter === 'A' ? 'added' : letter === 'D' ? 'deleted' : 'modified' };
 }
 
 /** `git diff -z --numstat -M <commit>`: lines added and removed per (new) path; binary files have no counts. */
@@ -306,6 +310,21 @@ function escapeCell(text: string): string {
 
 const STATUS_LETTER: Readonly<Record<BranchFileStatus, string>> = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' };
 
+function plural(count: number): string {
+    return count === 1 ? 'file' : 'files';
+}
+
+function markdownRow(file: BranchFileDelta): string {
+    const name = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
+    const counts = file.binary ? 'binary' : `+${file.additions} -${file.deletions}`;
+    const lead = `| ${STATUS_LETTER[file.status]} | \`${escapeCell(name)}\` | ${counts} |`;
+    if (file.measure !== 'measured' || !file.delta) {
+        return `${lead} ${file.measure === 'over-limit' ? 'not measured (over the limit)' : 'no metrics'} | | | | | |`;
+    }
+    const { before, after, delta } = file;
+    return `${lead} ${cell(before, 'complexity')} → ${cell(after, 'complexity')} | ${signed(delta.complexity)} | ${cell(before, 'codeLines')} → ${cell(after, 'codeLines')} | ${signed(delta.codeLines)} | ${cell(before, 'functions')} → ${cell(after, 'functions')} | ${signed(delta.functions)} |`;
+}
+
 /**
  * The report as Markdown, the table the VS Code extension shows: one row per
  * changed file (complexity, lines of code and functions, before -> after and
@@ -315,7 +334,7 @@ export function branchReportMarkdown(report: BranchMetricsReport, folder: string
     const lines = [
         `# Code-XR branch metrics: ${escapeCell(folder)}`,
         '',
-        `Compared against ${baseLabel(report.base)}. ${report.files.length} ${report.files.length === 1 ? 'file' : 'files'} changed, +${report.totals.additions} -${report.totals.deletions}.`,
+        `Compared against ${baseLabel(report.base)}. ${report.files.length} ${plural(report.files.length)} changed, +${report.totals.additions} -${report.totals.deletions}.`,
         '',
     ];
     if (report.files.length === 0) {
@@ -324,25 +343,16 @@ export function branchReportMarkdown(report: BranchMetricsReport, folder: string
     }
     const { delta } = report.totals;
     lines.push(
-        `**Branch total** (${report.totals.measuredFiles} measured ${report.totals.measuredFiles === 1 ? 'file' : 'files'}): complexity ${signed(delta.complexity)}, lines of code ${signed(delta.codeLines)}, functions ${signed(delta.functions)}.`,
+        `**Branch total** (${report.totals.measuredFiles} measured ${plural(report.totals.measuredFiles)}): complexity ${signed(delta.complexity)}, lines of code ${signed(delta.codeLines)}, functions ${signed(delta.functions)}.`,
         '',
         '| | File | Lines | Complexity | Δ | LOC | Δ | Functions | Δ |',
         '|---|---|---|---|---|---|---|---|---|',
     );
-    for (const file of report.files) {
-        const name = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
-        const counts = file.binary ? 'binary' : `+${file.additions} -${file.deletions}`;
-        if (file.measure !== 'measured' || !file.delta) {
-            const why = file.measure === 'over-limit' ? 'not measured (over the limit)' : 'no metrics';
-            lines.push(`| ${STATUS_LETTER[file.status]} | \`${escapeCell(name)}\` | ${counts} | ${why} | | | | | |`);
-            continue;
-        }
-        lines.push(`| ${STATUS_LETTER[file.status]} | \`${escapeCell(name)}\` | ${counts} | ${cell(file.before, 'complexity')} → ${cell(file.after, 'complexity')} | ${signed(file.delta.complexity)} | ${cell(file.before, 'codeLines')} → ${cell(file.after, 'codeLines')} | ${signed(file.delta.codeLines)} | ${cell(file.before, 'functions')} → ${cell(file.after, 'functions')} | ${signed(file.delta.functions)} |`);
-    }
+    lines.push(...report.files.map(markdownRow));
     const { before, after } = report.totals;
     lines.push(`| | **Total** | +${report.totals.additions} -${report.totals.deletions} | ${before.complexity} → ${after.complexity} | **${signed(delta.complexity)}** | ${before.codeLines} → ${after.codeLines} | **${signed(delta.codeLines)}** | ${before.functions} → ${after.functions} | **${signed(delta.functions)}** |`);
     if (report.notMeasured > 0) {
-        lines.push('', `${report.notMeasured} ${report.notMeasured === 1 ? 'file' : 'files'} not measured: only the first ${report.maxFiles} changed source files are analysed.`);
+        lines.push('', `${report.notMeasured} ${plural(report.notMeasured)} not measured: only the first ${report.maxFiles} changed source files are analysed.`);
     }
     lines.push('', 'Complexity is the sum of the functions\' cyclomatic complexity; lines of code (LOC) are the analyser\'s NLOC. Files the analyser does not read show their line counts only.');
     return `${lines.join('\n')}\n`;
