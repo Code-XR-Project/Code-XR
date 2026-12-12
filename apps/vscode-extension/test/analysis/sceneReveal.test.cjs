@@ -26,7 +26,7 @@ class FakeElement {
     getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
     appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
     removeChild(child) { this.children = this.children.filter((entry) => entry !== child); child.parentNode = null; return child; }
-    dispatchEvent(event) { this.events.push(event.type); return true; }
+    dispatchEvent(event) { this.events.push(event.type); (this.bubbles ||= []).push(!!event.bubbles); return true; }
     querySelectorAll() {
         const all = [];
         const walk = (node) => node.children.forEach((child) => { all.push(child); walk(child); });
@@ -51,8 +51,10 @@ function loadScene({ hostname = 'localhost', mode = 'single', client } = {}) {
     const chart = new FakeElement('a-entity');
     let graph = null;
     const timers = [];
+    const cursors = [];
     const document = {
         createElement: (tag) => new FakeElement(tag),
+        querySelectorAll: (selector) => (selector === '[cursor]' ? cursors : []),
         getElementById: (id) => (id === 'chart' ? chart : null),
         querySelector: (selector) => (selector === 'a-scene' ? scene : selector === '[codexr-dependency-graph]' ? graph : null),
     };
@@ -60,7 +62,7 @@ function loadScene({ hostname = 'localhost', mode = 'single', client } = {}) {
         console: { log() {}, warn() {}, error() {}, table() {} },
         document,
         location: { hostname },
-        CustomEvent: class { constructor(type) { this.type = type; } },
+        CustomEvent: class { constructor(type, init) { this.type = type; this.bubbles = !!init?.bubbles; } },
         setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; },
         clearTimeout(id) { if (timers[id - 1]) { timers[id - 1].cleared = true; } },
         AFRAME: { components: {}, registerComponent(name, definition) { this.components[name] = definition; }, THREE: { Box3, Vector3 } },
@@ -69,7 +71,7 @@ function loadScene({ hostname = 'localhost', mode = 'single', client } = {}) {
     };
     sandbox.window = sandbox;
     vm.runInNewContext(tableSource, sandbox, { filename: 'analysisTableRuntime.js' });
-    return { sandbox, scene, chart, timers, setGraph(value) { graph = value; } };
+    return { sandbox, scene, chart, timers, cursors, setGraph(value) { graph = value; } };
 }
 
 function bar(chart, { label, raw, box = { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 2, z: 1 } } }) {
@@ -120,6 +122,41 @@ test('#178 revealing a file marks it over the chart, shows its legend, and clear
 
     assert.equal(sandbox.CodeXRSceneReveal.reveal('src/none.py'), false);
     assert.equal(sandbox.CodeXRSceneReveal.reveal(''), false);
+});
+
+test('the reveal hovers what a pointer would: the bar body, bubbling, so a label or card shows (night 11-dic)', () => {
+    // The synthetic hover went to the babia-name wrapper without bubbling: the
+    // bar label listens on the bar body and the classic analysis answers a
+    // boats hover with the drill-down card, listened for on the scene. The
+    // reveal drew its marker and no label on either chart.
+    const { sandbox, chart, timers, cursors } = loadScene();
+    const element = bar(chart, { label: 'src/a.py' });
+    const body = new FakeElement('a-entity');
+    element.appendChild(body);
+    element.components = { 'babia-bar': { box: body } };
+    assert.equal(sandbox.CodeXRSceneReveal.reveal('src/a.py'), true);
+    assert.deepEqual(body.events, ['mouseenter'], 'the bar body gets the hover');
+    assert.deepEqual(body.bubbles, [true], 'and it bubbles, like a cursor hover');
+    assert.deepEqual(element.events, []);
+    timers.filter((timer) => timer.delay === 8000).at(-1).callback();
+    assert.deepEqual(body.events, ['mouseenter', 'mouseleave']);
+    assert.deepEqual(body.bubbles, [true, true]);
+
+    // A real cursor resting on the bar when the reveal ends keeps its label.
+    sandbox.CodeXRSceneReveal.reveal('src/a.py');
+    cursors.push({ components: { cursor: { intersectedEl: body } } });
+    timers.filter((timer) => timer.delay === 8000).at(-1).callback();
+    assert.deepEqual(body.events, ['mouseenter', 'mouseleave', 'mouseenter'], 'no leave under a resting pointer');
+
+    // A boats lot under a resting pointer still ends Babia's own per-cursor
+    // entry for the reveal (capture listener), without bubbling to the scene's card.
+    const lot = bar(chart, { raw: { relativePath: 'src/b.py' } });
+    lot.babiaFigure = {};
+    sandbox.CodeXRSceneReveal.reveal('src/b.py');
+    cursors[0].components.cursor.intersectedEl = lot;
+    timers.filter((timer) => timer.delay === 8000).at(-1).callback();
+    assert.deepEqual(lot.events, ['mouseenter', 'mouseleave']);
+    assert.deepEqual(lot.bubbles, [true, false]);
 });
 
 test('#178 the comparison and evolution modes show no single file: nothing is marked', () => {
