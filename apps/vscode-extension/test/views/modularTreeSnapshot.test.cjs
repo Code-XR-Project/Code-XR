@@ -200,10 +200,40 @@ function buildTranscriptionCases() {
     return cases;
 }
 
+/**
+ * #782: the AI AGENTS Connectors group looks for the agent CLIs on PATH and
+ * for their sign-in under the home folder. Pin both to an empty machine so
+ * the golden does not depend on what the developer has installed.
+ */
+function pinEmptyMachine() {
+    const keys = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
+        'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX',
+        'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI'];
+    const saved = new Map(keys.map((key) => [key, process.env[key]]));
+    const home = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'codexr-tree-home-'));
+    for (const key of keys) {
+        delete process.env[key];
+    }
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+    process.env.PATH = '';
+    return () => {
+        for (const [key, value] of saved) {
+            if (value === undefined) {
+                delete process.env[key];
+            } else {
+                process.env[key] = value;
+            }
+        }
+        fs.rmSync(home, { recursive: true, force: true });
+    };
+}
+
 async function captureSnapshot() {
     const fake = createFakeVscode();
     const context = fakeExtensionContext();
     const restoreConsole = silenceConsole();
+    const restoreMachine = pinEmptyMachine();
     const tree = [];
     const transcription = [];
 
@@ -246,6 +276,7 @@ async function captureSnapshot() {
             }
         });
     } finally {
+        restoreMachine();
         restoreConsole();
     }
 
