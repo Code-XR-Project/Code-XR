@@ -134,3 +134,27 @@ test('lightning for the whole sky stays far under three flashes a second', () =>
     }
     assert.ok(1000 / t.CLIMATE.flashGapMs < 1, 'under one flash a second');
 });
+
+test('every row of the hover card fits its width: long reasons break at a comma', () => {
+    const { climateTooltipModel, CLIMATE } = testing();
+    assert.equal(CLIMATE.cardChars, 44);
+    const climate = {
+        risk: { label: 'a very long external predictor name that goes on and on' },
+        tests: { source: 'history' },
+    };
+    const file = {
+        path: 'src/core/cart.ts',
+        climate: { condition: 'storm', risk: 0.4, riskRank: 1, isTest: false, orphaned: false, activeOwners: 1, tests: { source: 'history', score: 1, referencedByTest: true, testCoChange: 1 } },
+    };
+    const cell = { district: { path: 'src/core' }, climate: { condition: 'storm', reasons: [
+        'Storm: 2.6x the average failure risk, 1 storm file',
+        'Fog: 10 of 10 files known by one person (C.)',
+        'Sun: 7 of 10 files named by a test, 93% co-changed',
+    ] } };
+    const model = climateTooltipModel(file, cell, climate);
+    for (const row of model.rows) { assert.ok(row.value.length <= CLIMATE.cardChars, `${row.label}: "${row.value}" (${row.value.length})`); }
+    assert.ok(model.rows.length <= 10, 'within the card\'s rows');
+    assert.ok(model.rows.some((row) => row.value.includes('93% co-changed')), 'a three-reason district keeps every reason');
+    assert.deepEqual(plain(model.rows.slice(1, 3).map((row) => row.value)), ['Storm: 2.6x the average failure risk,', '   1 storm file']);
+    assert.equal(model.rows.find((row) => row.label === 'Tests').value, 'a test names it, 100% co-changed with tests');
+});

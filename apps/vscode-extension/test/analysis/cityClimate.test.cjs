@@ -332,3 +332,135 @@ test('attachCityClimate adds the climate block and each file\'s climate to a for
     const empty = { status: 'insufficient-history', files: [], history: {} };
     assert.equal(attachCityClimate(empty, { commits: [] }).climate, undefined);
 });
+
+// ---- Through the service: what a recompute reads from the project ----------------
+
+const { ForecastService } = out('forecast', 'forecastService.js');
+const RS = '\x1e';
+const US = '\x1f';
+
+/** A git stand-in answering the forecast service's calls from `commits` (as forecastCore.test.cjs does). */
+function fakeGit(commits, tracked) {
+    const log = [];
+    for (const entry of commits) {
+        log.push(`${RS}${entry.hash}${US}${entry.time}${US}${entry.author}${US}${entry.subject}`, '');
+        for (const file of entry.files) { log.push(`${file.added}\t${file.deleted}\t${file.path}`); }
+    }
+    return {
+        async lines(cwd, args, onLine) {
+            if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') { onLine(cwd); return; }
+            if (args[0] === 'rev-parse') { onLine('headsha'); return; }
+            if (args.includes('log')) { log.forEach(onLine); return; }
+            if (args.includes('ls-files')) { tracked.forEach(onLine); return; }
+            throw new Error(`unexpected git ${args.join(' ')}`);
+        },
+    };
+}
+
+/** A project folder holding the history's files, with `extra` files written beside them. */
+function projectWith(extra = {}) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'climate-root-'));
+    const commits = history();
+    const tracked = [...new Set(commits.flatMap((c) => c.files.map((f) => f.path)))];
+    for (const file of tracked) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), file.endsWith('.test.ts') ? `import { x } from './${path.basename(file, '.test.ts')}';\n` : 'export const x = 1;\n'.repeat(20));
+    }
+    for (const [file, text] of Object.entries(extra)) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), text);
+    }
+    return { root, commits, tracked };
+}
+
+async function serviceDataset(project) {
+    const staticRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'climate-static-'));
+    const service = new ForecastService({ root: project.root, staticRoot, git: fakeGit(project.commits, project.tracked) });
+    try {
+        const entity = await service.run();
+        assert.equal(entity.status, 'ready', entity.message);
+        return JSON.parse(fs.readFileSync(path.join(staticRoot, 'forecast', 'forecast.json'), 'utf8'));
+    } finally {
+        service.dispose();
+        fs.rmSync(staticRoot, { recursive: true, force: true });
+        fs.rmSync(project.root, { recursive: true, force: true });
+    }
+}
+
+test('a recompute with no report and no predictions: storms from the forecast, sun from the history', async () => {
+    const dataset = await serviceDataset(projectWith());
+    assert.equal(dataset.climate.risk.id, 'forecast-fix');
+    assert.equal(dataset.climate.risk.rejected, undefined);
+    assert.equal(dataset.climate.tests.source, 'history');
+    const ui = dataset.files.find((file) => file.path === 'src/ui/view.ts').climate.tests;
+    assert.equal(ui.pairedTest, true);
+    assert.equal(ui.referencedByTest, true, 'the test file imports it: the service read the test references');
+});
+
+test('a recompute reads the project\'s coverage report and its external predictions', async () => {
+    const lcov = ['src/ui/view.ts', 'src/ui/panel.ts', 'src/core/engine.ts']
+        .map((file) => `SF:${file}\nLF:10\nLH:${file.startsWith('src/ui') ? 10 : 1}\nend_of_record`).join('\n');
+    const predictions = JSON.stringify({ schemaVersion: 1, model: 'repo-trained v1', files: [{ path: 'src/tools/build.ts', pFailure: 0.97, reasons: ['many reverts'] }] });
+    const dataset = await serviceDataset(projectWith({ 'coverage/lcov.info': lcov, [EXTERNAL_RISK_FILE]: predictions }));
+    assert.equal(dataset.climate.tests.source, 'coverage');
+    assert.equal(dataset.climate.tests.format, 'lcov');
+    assert.equal(dataset.climate.tests.report, 'coverage/lcov.info', 'shown relative to the analysed folder');
+    assert.equal(dataset.files.find((file) => file.path === 'src/ui/view.ts').climate.tests.coverage, 1);
+    assert.equal(dataset.files.find((file) => file.path === 'src/core/engine.ts').climate.tests.coverage, 0.1);
+    assert.equal(dataset.climate.risk.id, 'external');
+    assert.equal(dataset.climate.risk.model, 'repo-trained v1');
+    assert.equal(dataset.files.find((file) => file.path === 'src/tools/build.ts').climate.riskRank, 1);
+    assert.ok(dataset.files.every((file) => file.climate), 'every file of the city has its climate');
+});
+
+test('a broken predictions file never breaks the recompute: the forecast storms stay, with the reason', async () => {
+    const dataset = await serviceDataset(projectWith({ [EXTERNAL_RISK_FILE]: '{ "schemaVersion": 1, "files": [' }));
+    assert.equal(dataset.status, 'ready');
+    assert.equal(dataset.climate.risk.id, 'forecast-fix');
+    assert.match(dataset.climate.risk.rejected, /not valid JSON/);
+});
+
+// ---- Edge cases ---------------------------------------------------------------------
+
+test('coverage paths written by Windows tools match the city', () => {
+    const entries = [
+        { path: 'C:\\work\\shop\\src\\cart.ts', covered: 8, total: 10 },
+        { path: 'src\\util\\log.ts', covered: 1, total: 4 },
+    ];
+    const matched = matchCoverage(entries, ['src/cart.ts', 'src/util/log.ts'], ['C:\\work\\shop']);
+    assert.deepEqual(matched.get('src/cart.ts'), { covered: 8, total: 10 });
+    assert.deepEqual(matched.get('src/util/log.ts'), { covered: 1, total: 4 });
+});
+
+test('an ambiguous or one-segment coverage path never paints the wrong building', () => {
+    const files = ['a/index.ts', 'b/index.ts', 'c/only.ts'];
+    const matched = matchCoverage([{ path: 'index.ts', covered: 1, total: 1 }, { path: '/elsewhere/only.ts', covered: 1, total: 2 }], files);
+    assert.equal(matched.size, 0, 'a bare file name is not enough, and index.ts names two files');
+});
+
+test('a predictions file cannot reach outside the city and keeps its numbers in range', () => {
+    const files = ['src/a.ts'];
+    const text = JSON.stringify({ schemaVersion: 1, model: 'x'.repeat(200), files: [
+        { path: '../../etc/passwd', pFailure: 0.9 },
+        { path: 'src/a.ts', pFailure: -0.1 },
+        { path: 'src/a.ts', pFailure: 'high' },
+        { path: 42, pFailure: 0.3 },
+        null,
+    ] });
+    const source = externalRiskSource(text, files);
+    assert.match(source.rejected, /none of the city's files \(4 invalid entries\)/);
+    const named = externalRiskSource(JSON.stringify({ schemaVersion: 1, model: 'x'.repeat(200), files: [{ path: 'src/a.ts', pFailure: 0.3, reasons: ['r'.repeat(300), 7, 'second'] }] }), files);
+    assert.equal(named.info.model.length, 60, 'a long model name is cut for the scene');
+    assert.deepEqual(named.risk.get('src/a.ts').reasons.map((reason) => reason.length), [80, 6]);
+});
+
+test('a coverage report older than the newest commit is used but marked stale', () => {
+    const commits = history();
+    const tracked = new Set(commits.flatMap((c) => c.files.map((f) => f.path)));
+    const dataset = buildForecastDataset({ commits, rootName: 'demo', trackedFiles: tracked, now: 1_800_000_000_000 });
+    const old = (dataset.history.lastCommitAt ?? 0) - 86_400_000;
+    const coverage = { report: { format: 'lcov', file: '/p/lcov.info', modifiedAt: old, entries: [{ path: 'src/ui/view.ts', covered: 9, total: 10 }] }, roots: [] };
+    attachCityClimate(dataset, { commits, trackedFiles: tracked, coverage, coverageLabel: 'lcov.info' });
+    assert.equal(dataset.climate.tests.stale, true);
+    assert.ok(dataset.climate.folders.some((folder) => folder.reasons.some((reason) => reason.includes('(stale report)'))));
+});
