@@ -35,7 +35,7 @@
       health: { act: 'ACT TODAY', watch: 'KEEP AN EYE', calm: 'CALM' },
       stop: function (n, total) { return 'Stop ' + n + ' of ' + total; },
       planWord: function (kind, count) { return count + ' ' + { file: 'file', cycle: 'cycle', author: 'knowledge risk', event: 'history event' }[kind] + (count === 1 ? '' : 's'); },
-      plan: function (stops, plan) { return stops + ' stops: ' + plan + '. Say "next" or "stop tour".'; },
+      plan: function (stops, plan) { return stops + ' stops: this overview, then ' + plan + '. Say "next" or "stop tour".'; },
       lit: function (count) { return count + (count === 1 ? ' file' : ' files') + ' lit in the city'; },
       briefing: 'Project briefing',
       subtitle: function (name) { return 'Project briefing' + (name ? ' of ' + name : ''); },
@@ -67,7 +67,7 @@
           event: one ? 'evento del historial' : 'eventos del historial'
         }[kind];
       },
-      plan: function (stops, plan) { return stops + ' paradas: ' + plan + '. Di "siguiente" o "termina el recorrido".'; },
+      plan: function (stops, plan) { return stops + ' paradas: esta vista general y luego ' + plan + '. Di "siguiente" o "termina el recorrido".'; },
       lit: function (count) { return count + (count === 1 ? ' archivo iluminado' : ' archivos iluminados') + ' en la ciudad'; },
       briefing: 'Informe del proyecto',
       subtitle: function (name) { return 'Informe del proyecto' + (name ? ' ' + name : ''); },
@@ -207,7 +207,15 @@
       }
       stops.push({ kind: item.kind, item: item, framing: 'wide', indices: [], highlight: related });
     });
-    return stops.length > 1 ? stops : [];
+    if (stops.length < 2) { return []; }
+    // What the opening card announces: the stops the tour will make (a file
+    // the city does not draw has none), not every item of the briefing.
+    stops[0].plan = {};
+    stops.slice(1).forEach(function (stop) {
+      var kind = stop.item.kind;
+      stops[0].plan[kind] = (stops[0].plan[kind] || 0) + 1;
+    });
+    return stops;
   }
 
   /** "apps/x/src/core/riskReports.ts (storm)" -> "riskReports.ts (storm)": names a card can carry. */
@@ -241,7 +249,7 @@
     var chars = TOUR_CARD.valueChars;
     var words = TOUR_TEXT[tourLang(briefing)];
     var footer = words.stop(position + 1, total) + '  -  ' + words.framing[stop.framing];
-    if (stop.kind === 'intro') { return introCardModel(briefing, total, words, footer); }
+    if (stop.kind === 'intro') { return introCardModel(briefing, total, words, footer, stop.plan); }
     var item = stop.item;
     var accent = LEVEL_COLOR[item.level];
     var rows = item.reasons.slice(0, 3).map(function (reason) {
@@ -266,23 +274,27 @@
     };
   }
 
-  /** The opening card (pure): the headline, #654's health trend when there is one, and the plan. */
-  function introCardModel(briefing, total, words, footer) {
+  /**
+   * The opening card (pure): the headline, #654's health trend when there is
+   * one, and the plan. Its stop count is the HUD's and the footer's (the
+   * opening included), and `plan` counts the stops that follow it (#911).
+   */
+  function introCardModel(briefing, total, words, footer, plan) {
     var chars = TOUR_CARD.valueChars;
     var headline = briefing.headline;
-    var counts = {};
-    briefing.items.forEach(function (item) { counts[item.kind] = (counts[item.kind] || 0) + 1; });
-    var plan = ['file', 'cycle', 'author', 'event'].filter(function (kind) { return counts[kind]; }).map(function (kind) {
+    var counts = plan || {};
+    if (!plan) { briefing.items.forEach(function (item) { counts[item.kind] = (counts[item.kind] || 0) + 1; }); }
+    var planText = ['file', 'cycle', 'author', 'event'].filter(function (kind) { return counts[kind]; }).map(function (kind) {
       return words.planWord(kind, counts[kind]);
     }).join(', ');
     var rows = [{ label: words.today, color: HEALTH_COLOR[headline.health], lines: wrapText(shortenPaths(headline.summary), chars, 3) }];
     if (headline.trend) {
       rows.push({ label: words.trend, color: TREND_COLOR[headline.trendDirection] || TREND_COLOR.same, lines: wrapText(headline.trend, chars, 2) });
     }
-    rows.push({ label: words.tour, color: ACCENT, lines: wrapText(words.plan(total - 1, plan), chars, 3) });
+    rows.push({ label: words.tour, color: ACCENT, lines: wrapText(words.plan(total, planText), chars, 3) });
     return {
       accent: HEALTH_COLOR[headline.health],
-      badge: String(total - 1),
+      badge: String(total),
       title: compact(headline.title || words.briefing, TOUR_CARD.titleChars),
       subtitle: compact(words.subtitle(briefing.projectName) + (briefing.head ? '  @ ' + briefing.head : ''), TOUR_CARD.subtitleChars),
       chips: [{ text: words.health[headline.health], color: HEALTH_COLOR[headline.health] }],
