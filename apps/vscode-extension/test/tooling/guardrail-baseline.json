@@ -72,7 +72,8 @@
       "src/core/agent-review/hunkReview.ts",
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
-      "src/core/agent-transcript/transcriptSearch.ts"
+      "src/core/agent-transcript/transcriptSearch.ts",
+      "src/core/agent-transcript/turnSummary.ts"
     ],
     "templates.consoleLog": 31,
     "eslint.maxWarnings": 151,
@@ -83,10 +84,10 @@
     }
   },
   "informational": {
-    "src.files": 464,
-    "src.lines": 80051,
-    "src.functions": 6425,
-    "src.unreachableLines": 1976,
+    "src.files": 473,
+    "src.lines": 81453,
+    "src.functions": 6555,
+    "src.unreachableLines": 2168,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -296,12 +297,12 @@
         "lines": 632
       },
       {
-        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 608
+        "file": "src/core/analysis/python/executePython.ts",
+        "lines": 619
       },
       {
-        "file": "src/core/analysis/python/executePython.ts",
-        "lines": 605
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 608
       }
     ]
   },
@@ -381,6 +382,13 @@
       "from": 8,
       "to": 10,
       "reason": "#943/#592: messageQueue and sideQuestion are shared core used by the Code-XR IDE; the extension has no agent chat yet (#216)",
+      "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 10,
+      "to": 11,
+      "reason": "turnSummary.ts is shared core used by the IDE's chat and the Markdown export (#952), like transcriptMarkdown.ts",
       "date": "2026-12-12"
     }
   ]
