@@ -20,6 +20,7 @@ import { createFirstRunGate } from './tour/firstRunGate.ts';
 import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
 import { createSceneHighlightStore } from './sceneHighlightStore.ts';
+import { createSceneNotesStore } from './sceneNotesStore.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
 import { createServersSection } from './codexr/serversSection.ts';
@@ -1485,6 +1486,8 @@ const agentWorkbench = installAgentWorkbench({
         activeFile: () => editors?.activeModel()?.path ?? null,
         problems: () => formatProblems(problemsView.all()),
         terminalOutput: () => terminal.recentOutput(),
+        // #591: a scene note's chip left the composer: its marker leaves the scene.
+        releaseSceneNotes: (ids) => sceneNotes.release(ids),
     },
     instructions: {
         listDirectory: (path) => api.workspace.listDirectory(path),
@@ -1519,6 +1522,12 @@ const agentWorkbench = installAgentWorkbench({
     onChatShown: (sessionId) => chatFootprints.chatShown(sessionId),
     onChatClosed: (sessionId) => chatFootprints.chatClosed(sessionId),
     sceneHighlight,
+});
+// #591 (D7): notes the scene adds on buildings and districts become chips in the active chat.
+const sceneNotes = createSceneNotesStore({
+    api,
+    attach: (item) => agentWorkbench.attachInChat(item),
+    onStatus: (message) => workbench.setStatus(message),
 });
 // #641: the risk lens' quick pick: Show in XR (the Code forecast) and Ask agent (drafted, never sent).
 const riskPickDeps: RiskPickDeps = {
@@ -1722,6 +1731,7 @@ api.analysis.onDidOpenScene((scene) => {
     startupAnimation.afterAnimation(() => scenePanel.show(scene));
     sceneSection.show(scene);
     sceneHighlight.sceneOpened(scene);
+    sceneNotes.sceneOpened();
 });
 // #397: the server behind the scene was stopped (Servers section, Stop all...): its scene closes.
 api.codexr.onDidCloseScene((event) => {

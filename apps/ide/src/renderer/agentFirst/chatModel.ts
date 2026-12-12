@@ -1,3 +1,4 @@
+import { sceneNoteLabel } from '@codexr/core/agent-prompts/sceneNotes';
 import { startsTurn, type AgentSessionState, type PromptAttachment, type PromptCommandView, type SlashCommandView, type TranscriptItem } from '../../shared/agentSession.ts';
 import type { ChatAttachment } from '../../shared/agents.ts';
 import { CONTEXT_BUDGET_CHARS, contextMentionLabel, findContextMentions, MAX_PROMPT_IMAGE_BYTES, MAX_PROMPT_IMAGES, PROMPT_IMAGE_TYPES } from '@codexr/core/agent-prompts/contextMentions';
@@ -177,6 +178,8 @@ export function attachmentLabel(item: PromptAttachment): string {
             return contextMentionLabel(item.context === 'metrics' ? { kind: 'metrics', argument: item.path ?? '' } : { kind: item.context });
         case 'image':
             return item.name ?? 'image';
+        case 'scene-note':
+            return sceneNoteLabel(item.note);
         default:
             return item.path;
     }
@@ -324,6 +327,9 @@ export function promptAttachmentsFor(text: string, items: readonly ChatAttachmen
                 break;
             case 'image':
                 out.push({ kind: 'image', mimeType: item.mimeType, data: item.data, name: item.name, thumbnail: item.thumbnail });
+                break;
+            case 'scene-note':
+                out.push({ kind: 'scene-note', note: { kind: item.note.kind, path: item.note.path, metrics: [...item.note.metrics], text: item.note.text } });
                 break;
         }
     }
