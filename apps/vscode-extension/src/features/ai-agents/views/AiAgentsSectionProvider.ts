@@ -16,7 +16,14 @@ import {
     createConnectorAgentItem,
     createConnectorMcpItem,
     createConnectorsRefreshItem,
+    createAgentChatsGroupItem,
+    createChatSyncToggleItem,
+    createAgentChatItem,
+    createNoAgentChatsItem,
+    createOpenInIdeItem,
 } from './aiAgentsItems';
+import { CHAT_SYNC_TOOL_IDS, CHAT_SYNC_TOOLS } from '../../../core/chat-sync/chatSync';
+import { chatSyncEnabled, syncedTools, workspaceToolChats } from '../commands/agentChatsCommands';
 import { detectConnectors, onDidChangeConnectors, type ConnectorsReport } from '../services/connectorsStatus';
 import { describeAge, listWorkspaceAgentSessions, workspaceInbox } from '../commands/agentFlowCommands';
 import { needingInput } from '../../../core/agent-board/sessionInbox';
@@ -34,6 +41,12 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
         super(context);
         context.subscriptions.push(
             onDidChangeConnectors(() => this.recheckConnectors()),
+            // #953: the sync settings (the same names as the IDE's) redraw the Agent chats group.
+            vscode.workspace.onDidChangeConfiguration((event) => {
+                if (event.affectsConfiguration('codeXR.agents.chatSync')) {
+                    this.refresh();
+                }
+            }),
             // A terminal Code-XR opened to install or sign in an agent has closed: look again.
             vscode.window.onDidCloseTerminal((terminal) => {
                 if (terminal.name.startsWith('Code-XR: ')) {
@@ -88,6 +101,15 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
                 createConnectorsRefreshItem(),
             ];
         }
+        if (element?.aiAgentsItemType === 'agent-chats-group') {
+            const chats = workspaceToolChats();
+            const now = Date.now();
+            return [
+                ...CHAT_SYNC_TOOL_IDS.map((tool) => createChatSyncToggleItem(tool, chatSyncEnabled(tool))),
+                ...(chats.length > 0 ? chats.slice(0, 25).map((chat) => createAgentChatItem(chat, describeAge(chat.updatedAt, now))) : [createNoAgentChatsItem(syncedTools().length > 0)]),
+                createOpenInIdeItem(),
+            ];
+        }
         if (element) {
             return [];
         }
@@ -104,6 +126,7 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
         return [
             createWatchAgentFlowItem(),
             createConnectorsGroupItem(await this.connectorsSummary()),
+            createAgentChatsGroupItem(syncedTools().map((tool) => CHAT_SYNC_TOOLS[tool].name).join(', ') || 'Sync off'),
             ...(sessions.length > 0
                 ? [
                     createNextAgentSessionItem(needingInput(inbox).length),
