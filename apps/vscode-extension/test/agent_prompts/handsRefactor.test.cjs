@@ -123,6 +123,7 @@ test('placing: both files inside the analysed folder and one workspace folder, n
         assert.equal(server.placeRefactor(p.root, [p.root], { ...PROPOSAL, target: { path: 'src/app/table.ts', after: null, before: null } }), 'same-file');
         assert.equal(server.placeRefactor(p.root, [p.root], { ...PROPOSAL, target: { path: 'src/missing.ts', after: null, before: null } }), 'missing-file');
         assert.equal(server.placeRefactor(p.root, [p.root], { ...PROPOSAL, target: { path: '../../etc/passwd', after: null, before: null } }), 'outside-project');
+        assert.equal(server.placeRefactor(p.root, [p.root], { ...PROPOSAL, target: { path: '../no-such-folder/x.ts', after: null, before: null } }), 'outside-project', 'outside is said before missing, and never looked up');
         assert.equal(server.placeRefactor(p.root, [path.join(p.root, 'src', 'app')], PROPOSAL), 'outside-project', 'target outside every workspace folder');
         assert.equal(server.placeRefactor(p.root, [p.root], { ...PROPOSAL, target: { path: 'src/util.py', after: null, before: null } }), 'cross-language');
     } finally {
