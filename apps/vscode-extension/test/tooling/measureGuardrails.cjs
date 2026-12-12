@@ -292,7 +292,8 @@ function measureSource() {
     // The webpack bundle entries (webpack.config.js): the extension and, since
     // #632, the Code-XR MCP server agents run as their own process.
     // #687: and the local speech engine, dist/speech/whisperEngine.js (loaded at run time by core/voice/localSpeech.ts).
-    const entryPoints = ['extension.ts', path.join('app', 'mcp', 'codexrMcpMain.ts'), path.join('core', 'voice', 'whisperEngine.ts')].map((entry) => path.join(projectRoot, 'src', entry));
+    // #951: and the dictation webview's script, dist/webview/dictation.js (its own web-target config).
+    const entryPoints = ['extension.ts', path.join('app', 'mcp', 'codexrMcpMain.ts'), path.join('core', 'voice', 'whisperEngine.ts'), path.join('core', 'voice', 'dictationBrowser.ts')].map((entry) => path.join(projectRoot, 'src', entry));
     const reachable = new Set(entryPoints);
     const pending = [...entryPoints];
     while (pending.length > 0) {

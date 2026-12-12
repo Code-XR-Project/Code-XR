@@ -7,6 +7,7 @@ const CopyPlugin = require('copy-webpack-plugin');
 
 /**@type {import('webpack').Configuration}*/
 const config = {
+  name: 'extension',
   target: 'node',
   mode: 'none',
   // Two bundles: the extension, and the Code-XR MCP server agents run as a
@@ -25,7 +26,8 @@ const config = {
     // The lazy chunks keep the name they had with a single bundle.
     chunkFilename: '[id].extension.js',
     libraryTarget: 'commonjs2',
-    clean: true
+    // #951: the dictation webview's bundle (webviewConfig below) shares dist/.
+    clean: { keep: /^webview[\\/]/ }
   },
   externals: {
     vscode: 'commonjs vscode'
@@ -103,5 +105,33 @@ const config = {
   },
 };
 
-module.exports = config;
+/**
+ * #951: the "Dictate Prompt" webview's script: the shared dictation session
+ * and microphone capture (src/core/voice/dictationBrowser.ts) for the
+ * browser, as `window.CodeXRDictation`. A config of its own because the
+ * extension's target is Node.
+ * @type {import('webpack').Configuration}
+ */
+const webviewConfig = {
+  name: 'webview',
+  // After the extension's build, whose clean of dist/ keeps webview/ but must not race with it.
+  dependencies: ['extension'],
+  target: 'web',
+  mode: 'none',
+  entry: { dictation: './src/core/voice/dictationBrowser.ts' },
+  output: {
+    path: path.resolve(__dirname, 'dist', 'webview'),
+    filename: '[name].js',
+    library: { name: 'CodeXRDictation', type: 'var' },
+    clean: true
+  },
+  resolve: { extensions: ['.ts', '.js'] },
+  module: {
+    rules: [{ test: /\.ts$/, exclude: /node_modules/, use: [{ loader: 'ts-loader' }] }]
+  },
+  devtool: false,
+  infrastructureLogging: { level: 'log' },
+};
+
+module.exports = [config, webviewConfig];
 
