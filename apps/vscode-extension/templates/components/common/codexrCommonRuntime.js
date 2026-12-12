@@ -2159,6 +2159,44 @@
     onEnd: null
   };
 
+  /**
+   * A boats tree re-rooted at the analysed folder. Folder rows split their
+   * full `filePath` (`/home/ana/proj/src/a.ts`, the shared tree contract,
+   * chartPresentation.ts), so the tree starts at `home` and every folder above
+   * the project became an empty terrace around the city. When every row's
+   * split field ends with its own `relativePath` and all agree on the prefix
+   * (the analysed folder), the single-child chain down to that folder is
+   * dropped and the folder is the one top district. Nodes are returned as
+   * they are (uid, name, data): only the levels above the folder go. Any row
+   * that does not fit (no relativePath, another prefix, a file analysis'
+   * `treePath`) leaves the tree unchanged.
+   */
+  function rerootBoatsTree(tree, rows, field) {
+    if (!Array.isArray(tree) || tree.length !== 1 || !Array.isArray(rows) || !rows.length || !field) { return tree; }
+    let rootParts = null;
+    for (const row of rows) {
+      const relative = String(row?.relativePath || '').replace(/\\/g, '/').split('/').filter(Boolean);
+      const parts = String(row?.[field] || '').split('/').filter(Boolean);
+      if (!relative.length || parts.length <= relative.length) { return tree; }
+      const offset = parts.length - relative.length;
+      for (let index = 0; index < relative.length; index++) {
+        if (parts[offset + index] !== relative[index]) { return tree; }
+      }
+      const prefix = parts.slice(0, offset);
+      if (!rootParts) { rootParts = prefix; } else if (prefix.join('/') !== rootParts.join('/')) { return tree; }
+    }
+    if (!rootParts || rootParts.length < 2) { return tree; }
+    let node = tree[0];
+    for (let depth = 0; depth < rootParts.length; depth++) {
+      if (!node || String(node.name) !== rootParts[depth] || !Array.isArray(node.children)) { return tree; }
+      if (depth < rootParts.length - 1) {
+        if (node.children.length !== 1) { return tree; }
+        node = node.children[0];
+      }
+    }
+    return [node];
+  }
+
   /** True when a key event's target is a text field (input, textarea, select, contenteditable): page shortcuts must leave it alone. */
   function isEditableTarget(target) {
     const tag = String(target?.tagName || '').toLowerCase();
@@ -2671,6 +2709,7 @@
     disposeTracked: disposeTracked,
     isEditableTarget: isEditableTarget,
     prefersReducedMotion: prefersReducedMotion,
+    rerootBoatsTree: rerootBoatsTree,
     // Camera flight (#635): the shared desktop mover and the one-shot "fly to".
     cameraFlightEase: cameraFlightEase,
     cameraFlightMs: cameraFlightMs,

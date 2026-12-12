@@ -195,3 +195,22 @@ test('a references request that could not be sent is retried on the next route',
     runtime.__testing.showSourceSelection();
     assert.deepEqual(sent, ['historical-comparison-references-request']);
 });
+
+test('the comparison boats start at the analysed folder too (night 11-dic)', () => {
+    const sandboxExtra = {};
+    const { installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+    const holder = { console };
+    holder.window = holder;
+    sandboxExtra.CodeXRCommonRuntime = installCommonRuntime(holder);
+    const runtime = loadRuntime(sandboxExtra);
+    const payload = [
+        { filePath: '/home/ana/proj/src/a.ts', relativePath: 'src/a.ts', totalLines: 3 },
+        { filePath: '/home/ana/proj/b.ts', relativePath: 'b.ts', totalLines: 4 },
+    ];
+    const tree = runtime.__testing.buildComparisonBoatsTree(payload, 'filePath', 'codexr-left');
+    assert.equal(tree.length, 1);
+    assert.equal(tree[0].name, 'proj');
+    assert.equal(tree[0].uid, 'codexr-left:home/ana/proj');
+    assert.deepEqual([...tree[0].children].map((node) => node.name), ['src', 'b.ts']);
+});
+
