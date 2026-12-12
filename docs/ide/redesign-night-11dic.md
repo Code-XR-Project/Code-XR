@@ -102,7 +102,7 @@ node acceptance/gallery/ideGallery.mjs --out output/gallery --theme both
 - Caps tracking reads `--tracking-caps`; debug line decorations and PDF selection derive from tokens through `color-mix()`.
 - `--overlay-active` is the highlight on a floating layer (in the dark theme `--hover` equals `--overlay`, so a plain hover fill would be invisible there).
 
-## 8. Second round (R7-R10, #850-#852, #859)
+## 8. Second and third rounds (R7-R11, #850-#852, #859, #864)
 
 A pixel-level review of the R1-R6 screenshots against the reference products found these, now fixed:
 
@@ -110,6 +110,7 @@ A pixel-level review of the R1-R6 screenshots against the reference products fou
 - **R8 Code-XR view and scene chrome (#851)**: one primary *Analyse project in XR* action with the other analyses as quiet rows, a scene card with the full project name, icon rows for the scene actions; the scene column header is two rows (36 + 32 px) whose labels fold to icons as the column narrows (it was five rows at 1024 x 700); the no-WebXR note lives behind an info button.
 - **R9 accessibility and window sizes (#852)**: the `designTokens` test checks every text token on `--overlay` and `--inset` too and every accent preset in both themes (AA); the editor column keeps at least 440 px and the scene gives way on small windows; checked at 1024 x 700, 1440 x 900, 2560 x 1440 and at device scale 2 (`GDK_SCALE=2`).
 - **R10 board and transcript (#859)**: the folded *Idle* lane of the board has its disclosure chevron back; the per-turn health rail is quiet until hovered.
+- **R11 Run and Debug, Source Control (#864)**: the debug sections show a chevron (their flex summaries had lost the native triangle); *Commit* rests disabled on a clean working tree.
 
 Not done, on purpose: a custom title bar (the native one already follows the theme on every OS, and a frameless window needs per-OS window controls); a pre-paint window background colour (a Rust change in `host.rs`, left for a session that can rebuild and test the binary on Windows and macOS).
 
@@ -129,3 +130,4 @@ Not done, on purpose: a custom title bar (the native one already follows the the
 12. In the Code-XR view: one blue *Analyse project in XR* button, the other analyses as quiet rows, the scene card with the full project name.
 13. On the agent board, the *Idle* lane has a chevron and opens on click.
 14. Try every accent colour in light and dark: links, focus rings and buttons stay readable.
+15. Open Run and Debug: each section header has a chevron and folds on click. In Source Control with no changes, *Commit* is greyed out; edit a file and it turns blue.
