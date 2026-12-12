@@ -43,6 +43,7 @@
       "features/analysis",
       "features/collaboration",
       "features/examples",
+      "features/experiment",
       "features/futures",
       "features/learn-more",
       "features/mcp-catalog",
@@ -105,6 +106,9 @@
       "core/host"
     ],
     "core/drilldown": [],
+    "core/experiment": [
+      "platform"
+    ],
     "core/export": [
       "core/analysis",
       "core/history",
@@ -186,6 +190,7 @@
     "features/analysis": [
       "core/analysis",
       "core/charts",
+      "core/experiment",
       "core/export",
       "core/server",
       "platform"
@@ -202,6 +207,10 @@
     ],
     "features/examples": [
       "core/server",
+      "platform"
+    ],
+    "features/experiment": [
+      "core/experiment",
       "platform"
     ],
     "features/futures": [

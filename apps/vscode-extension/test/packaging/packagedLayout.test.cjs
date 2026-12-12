@@ -100,9 +100,11 @@ async function packagedLayout() {
     for (const [name, entry] of Object.entries(webpackConfig.entry)) {
         layout.set(`dist/${webpackConfig.output.filename.replace('[name]', name)}`, path.join(projectRoot, entry));
     }
-    // #951: the dictation webview's script, under dist/webview/.
+    // #951: the dictation webview's script, under dist/webview/; #1028: experiment mode's
+    // screens, an entry descriptor (`{ import, library }`) because it names its own global.
     for (const [name, entry] of Object.entries(webviewConfig.entry)) {
-        layout.set(`dist/webview/${webviewConfig.output.filename.replace('[name]', name)}`, path.join(projectRoot, entry));
+        const source = typeof entry === 'string' ? entry : entry.import;
+        layout.set(`dist/webview/${webviewConfig.output.filename.replace('[name]', name)}`, path.join(projectRoot, source));
     }
 
     for (const pattern of copyPatterns()) {

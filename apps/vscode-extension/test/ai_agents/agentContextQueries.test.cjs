@@ -37,7 +37,7 @@ test('every query has a unique snake_case name, a description and a flat string/
     const names = ANALYSIS_QUERIES.map((query) => query.name);
     assert.equal(new Set(names).size, names.length);
     for (const name of ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status',
-        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge', 'get_project_briefing', 'get_health_timeline']) {
+        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge', 'get_project_briefing', 'get_health_timeline', 'get_city_climate']) {
         assert.ok(names.includes(name), `missing ${name}`);
     }
     for (const query of ANALYSIS_QUERIES) {
@@ -294,6 +294,51 @@ test('get_knowledge on a forecast from before the Knowledge layer asks for a rec
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+// ---- City climate (#988, #993) ---------------------------------------------
+
+/** The fixture forecast with a city climate: core/pricing.ts is the storm, util/ is covered by tests. */
+function climateAnalysis() {
+    const { attachCityClimate } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'forecastClimate.js'));
+    const dir = bareAnalysis();
+    const dataset = JSON.parse(fs.readFileSync(path.join(FIXTURE, 'forecast', 'forecast.json'), 'utf8'));
+    const entries = dataset.files.map((file) => ({ path: file.path, covered: file.path.startsWith('util/') ? 95 : 10, total: 100 }));
+    attachCityClimate(dataset, {
+        commits: [],
+        coverage: { report: { format: 'lcov', file: 'coverage/lcov.info', modifiedAt: null, entries }, roots: [] },
+        coverageLabel: 'coverage/lcov.info',
+        externalRiskText: JSON.stringify({ schemaVersion: 1, model: 'fixture predictor', files: dataset.files.map((file) => ({ path: file.path, pFailure: file.path === 'core/pricing.ts' ? 0.9 : 0.02 })) }),
+    });
+    fs.mkdirSync(path.join(dir, 'forecast'));
+    fs.writeFileSync(path.join(dir, 'forecast', 'forecast.json'), JSON.stringify(dataset));
+    return dir;
+}
+
+test('get_city_climate: the worst folders first, a path\'s sky and why, and the line in get_file_risk', async () => {
+    const dir = climateAnalysis();
+    try {
+        const city = await run('get_city_climate', {}, dir);
+        assert.match(city, /^City climate of shop/);
+        assert.match(city, /Storms: .*model "fixture predictor"/);
+        assert.match(city, /Sun: LCOV coverage report/);
+        assert.match(city, /1\. core \(\d+ files\): STORM/, 'the predicted failures make core the worst folder');
+        assert.match(city, /util \(1 files\): SUN/);
+        const file = await run('get_city_climate', { path: 'core/pricing.ts' }, dir);
+        assert.match(file, /File core\/pricing\.ts: STORM/);
+        assert.match(file, /Failure probability 90%/);
+        assert.match(file, /Its folder core: STORM/);
+        assert.match(await run('get_city_climate', { path: 'nowhere' }, dir), /No file or folder nowhere in the forecast\./);
+        assert.match(await run('get_file_risk', { path: 'core/pricing.ts' }, dir), /City climate \(get_city_climate\): the file is storm; its folder core is storm\./);
+        assert.match(await run('get_analysis_status', {}, dir), /City climate \(get_city_climate\): 1 stormy folders\./);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('get_city_climate on a forecast from before the city climate asks for a recompute', async () => {
+    assert.match(await run('get_city_climate'), /predates the city climate/);
+    assert.doesNotMatch(await run('get_file_risk', { path: 'app.ts' }), /City climate/);
 });
 
 // ---- Health timeline (#654) -------------------------------------------------
