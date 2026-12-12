@@ -101,7 +101,12 @@ export default {
             assert.match(error, /digit/);
             return error;
         });
-        await fill(ide, '[data-testid="experiment-participant"]', 'P01');
+        await evidence.check('Typing a valid code clears the error under it', async () => {
+            await fill(ide, '[data-testid="experiment-participant"]', 'P01');
+            const left = await ide.exec(() => document.querySelector('[data-testid="experiment-participant-error"]')?.textContent ?? '');
+            assert.equal(left, '');
+            return 'no error left under P01';
+        });
         await ide.exec(() => {
             const select = document.querySelector('[data-testid="experiment-group"]');
             const option = [...select.options].find((o) => /^G3/.test(o.textContent));
@@ -143,7 +148,9 @@ export default {
         });
         await evidence.shot(ide.screenTarget(), 'task-scene-off', 'A task in the baseline block: the study panel docked bottom right, the notice, the REC item in the status bar');
 
-        await evidence.check('Pause stops the clock and blocks answers; resume continues', async () => {
+        await evidence.check('Pause stops the clock and blocks answers; resume continues with the half-given answer still there', async () => {
+            // The first task is a choice: pick one, so the pause has something to keep.
+            await ide.exec(() => document.querySelector('[data-testid="experiment-answer-1"]')?.click());
             await click(ide, 'experiment-pause');
             await ide.waitFor(() => /paused/i.test(document.querySelector('.xp-panel')?.innerText || ''), { timeout: 5000, what: 'the paused notice' });
             const rec = await recIndicator(ide);
@@ -151,7 +158,9 @@ export default {
             await sleep(1500);
             await ide.exec(() => [...document.querySelectorAll('.xp-panel button')].find((b) => /resume/i.test(b.textContent))?.click());
             await ide.waitFor(() => !/paused/i.test(document.querySelector('[data-testid="experiment-status"]')?.textContent || ''), { timeout: 5000, what: 'the session to resume' });
-            return rec;
+            const kept = await ide.waitFor(() => document.querySelector('[data-testid="experiment-answer-1"]')?.checked || null, { timeout: 5000, what: 'the choice kept after resume' });
+            assert.equal(kept, true);
+            return `${rec}; choice kept after resume`;
         });
 
         const answered = [];
