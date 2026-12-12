@@ -168,7 +168,7 @@ test('a session runs three futures in parallel worktrees, measures them, compare
     const winner = (criterion) => comparison.criteria.find((entry) => entry.criterion === criterion).winners;
     assert.deepEqual(winner('complexity'), ['A']);
     assert.deepEqual(winner('spread'), ['A']);
-    assert.deepEqual(winner('tests'), ['A', 'B', 'C']);
+    assert.deepEqual(winner('tests'), [], 'a criterion every future ties on names no winner');
     assert.equal(comparison.suggestion.futureId, 'A');
     assert.match(comparison.suggestion.reason, /least complexity added/);
     assert.equal(comparison.tradeoffs.length, 3);
@@ -325,4 +325,18 @@ test('the headless Claude Code agent sends the prompt on stdin in the worktree a
     const failed = await claudeCodeFutureAgent({ launch: { command: 'claude' }, spawnImpl: fakeSpawn([], [], { code: 1, stderr: 'Invalid API key\n' }) })({ prompt: 'x', cwd: '/', signal: new AbortController().signal, report() {}, future: { id: 'A' } });
     assert.equal(failed.ok, false);
     assert.equal(failed.error, 'Invalid API key');
+});
+
+test('the panel page: a nonce-only CSP, and only well-formed actions reach the host', () => {
+    const { futuresPageHtml, parseFuturesAction } = require('../../out/core/futures/futuresPage.js');
+    const html = futuresPageHtml({ nonce: 'abc"><script>' });
+    assert.match(html, /default-src 'none'; style-src 'nonce-abcscript'; script-src 'nonce-abcscript'/);
+    assert.doesNotMatch(html, /<script>[^<]*<\/script>\s*<\/head>/);
+    assert.deepEqual(parseFuturesAction({ type: 'adopt', futureId: 'B' }), { type: 'adopt', futureId: 'B' });
+    assert.equal(parseFuturesAction({ type: 'adopt', futureId: '../x' }), null);
+    assert.equal(parseFuturesAction({ type: 'start', task: 'x', strategies: [{ label: 'a' }] }), null);
+    assert.deepEqual(parseFuturesAction({ type: 'start', task: 'x', strategies: [{ label: 'a' }, { label: 'b', brief: 'c' }], testCommand: 'npm test' }).strategies, [{ label: 'a', brief: '' }, { label: 'b', brief: 'c' }]);
+    assert.deepEqual(parseFuturesAction({ type: 'discard' }), { type: 'discard' });
+    assert.equal(parseFuturesAction({ type: 'rm -rf' }), null);
+    assert.equal(parseFuturesAction(null), null);
 });

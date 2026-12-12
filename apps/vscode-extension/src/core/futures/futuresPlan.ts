@@ -93,18 +93,28 @@ export function normalizeStrategies(input?: readonly Partial<FutureStrategy>[] |
     return strategies;
 }
 
-/** One strategy cleaned, its id unique among `used`; null when it has neither a label nor a brief. */
-function cleanStrategy(entry: Partial<FutureStrategy> | null | undefined, index: number, used: ReadonlySet<string>): FutureStrategy | null {
-    const label = String(entry?.label ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL_LENGTH);
-    const brief = String(entry?.brief ?? '').replace(/\0/g, '').trim().slice(0, MAX_BRIEF_LENGTH);
-    if (!label && !brief) {
-        return null;
-    }
-    const base = slug(String(entry?.id ?? '') || label || brief);
+/** A string field trimmed and cut, NULs removed; one line when `singleLine`. */
+function cleanText(value: unknown, max: number, singleLine: boolean): string {
+    const text = typeof value === 'string' ? value.replace(/\0/g, '') : '';
+    return (singleLine ? text.replace(/\s+/g, ' ') : text).trim().slice(0, max);
+}
+
+function uniqueId(base: string, used: ReadonlySet<string>): string {
     let id = base;
     for (let suffix = 2; used.has(id); suffix += 1) {
         id = `${base}-${suffix}`;
     }
+    return id;
+}
+
+/** One strategy cleaned, its id unique among `used`; null when it has neither a label nor a brief. */
+function cleanStrategy(entry: Partial<FutureStrategy> | null | undefined, index: number, used: ReadonlySet<string>): FutureStrategy | null {
+    const label = cleanText(entry?.label, MAX_LABEL_LENGTH, true);
+    const brief = cleanText(entry?.brief, MAX_BRIEF_LENGTH, false);
+    if (!label && !brief) {
+        return null;
+    }
+    const id = uniqueId(slug(cleanText(entry?.id, 64, true) || label || brief), used);
     return { id, label: label || `Future ${index + 1}`, brief: brief || label };
 }
 
