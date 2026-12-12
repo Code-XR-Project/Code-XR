@@ -427,6 +427,10 @@
         "title": "Code-XR: Check AI Agent Connectors Again"
       },
       {
+        "command": "codeXR.agents.dictatePrompt",
+        "title": "Code-XR: Dictate Prompt"
+      },
+      {
         "command": "codeXR.agents.copySceneNotesPrompt",
         "title": "Code-XR: Copy Scene Notes as Prompt"
       },
