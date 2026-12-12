@@ -9,6 +9,7 @@ import type { AgentServices } from './agents/agentsRuntime.ts';
 import { registerAgentHandlers } from './agents/agentsIpc.ts';
 import { registerAgentSessionHandlers } from './agentSessions/agentSessionsIpc.ts';
 import type { AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
+import { registerAutomationHandlers } from './automations/automationsIpc.ts';
 import { registerGitHandlers } from './git/gitIpc.ts';
 import type { LspHost } from './lsp/lspHost.ts';
 import { registerLspHandlers } from './lsp/lspIpc.ts';
@@ -16,6 +17,7 @@ import { registerTaskHandlers } from './tasks/taskHost.ts';
 import type { ExtensionsService } from './extensions/extensionsService.ts';
 import { registerDebugHandlers } from './debug/debugHost.ts';
 import { registerCodeXrHandlers } from './codexr/codexrIpc.ts';
+import { registerDictationHandlers } from './dictation/dictationHost.ts';
 import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
@@ -55,7 +57,7 @@ type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
  * through `handle`, which refuses calls from frames outside the trusted
  * origins, so a handler never has to check its caller itself.
  */
-export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, nativeChannels: ReadonlySet<string> = new Set()): void {
+export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, nativeChannels: ReadonlySet<string> = new Set(), isSmoke = false): void {
     const registered = new Set<string>();
     const handle = (channel: string, handler: Handler): void => {
         if (!ALLOWED_IPC_CHANNELS.has(channel)) {
@@ -431,6 +433,8 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     registerAgentHandlers(handle, agents, (contents) => core.analysis.outputDirectory(contents), (contents) => core.metrics.snapshot(contents));
     // Epic #265 (AF1): agent-first chats with ACP agents (agentSessions/agentSessionsIpc.ts).
     registerAgentSessionHandlers(handle, agentSessions);
+    // #950: automations join each window's project as its folder opens; runs go through the agent chats.
+    registerAutomationHandlers(handle, agentSessions, () => core.python, isSmoke);
     // #17: Source Control (git/gitIpc.ts).
     registerGitHandlers(handle);
     // #21: language servers (lsp/lspIpc.ts).
@@ -443,6 +447,8 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     registerDebugHandlers(handle, settings, () => core.python);
     // #392: the Code-XR view (codexr/codexrIpc.ts).
     registerCodeXrHandlers(handle, core);
+    // #951: dictation in the chat composer with the local speech model (dictation/dictationHost.ts).
+    registerDictationHandlers(handle, origins);
 
     // Every channel in the contract must have a handler: a missing one would
     // only surface as a rejected promise in the renderer.

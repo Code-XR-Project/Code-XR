@@ -37,6 +37,8 @@ import { contextWarning } from './contextModel.ts';
 import { createContextInspector } from './contextInspector.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
 import { composerKeyAction, toolCardOpen } from '../../shared/workbenchPreferences.ts';
+import type { DictationApi } from '../../shared/dictation.ts';
+import { createComposerDictation } from './composerDictation.ts';
 import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sendNowStrategy, takeQueued, type QueuedMessage } from '@codexr/core/agent-prompts/messageQueue';
 import { createQueueCards } from './queueCards.ts';
 import { createSidePanel } from './sidePanel.ts';
@@ -84,6 +86,9 @@ export interface ChatViewDeps {
     openDiff?(path: string, original: string, modified: string, title: string): void;
     /** #541 (O38): "Show in scene" under a finished turn that edited files (no button without it). */
     readonly sceneHighlight?: TurnSceneHighlight;
+    /** #951: dictation in the composer (no microphone button without it) and the key of `chat.dictate`. */
+    readonly dictation?: DictationApi;
+    dictationKey?(): string;
 }
 
 export interface ChatView {
@@ -95,6 +100,8 @@ export interface ChatView {
     focus(): void;
     /** Puts text in the composer without sending it (for "Ask about this selection", the starter prompts and the like). */
     insert(text: string): void;
+    /** #951: starts or stops dictation in the composer (the `chat.dictate` key). */
+    toggleDictation(): void;
     /** #591: adds a chip to the composer (a scene note), without sending it. */
     attach(item: ChatAttachment): void;
     /** Loads the chat again; a failure shows in the chat (with Retry) instead of rejecting. */
@@ -421,12 +428,18 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const modeSelect = el('select', { className: 'af-select', attrs: { 'aria-label': t('chat.agentMode'), hidden: '', 'data-testid': 'af-mode' } });
     const optionsSlot = el('span', { className: 'af-options' });
     const sendButton = el('button', { className: 'af-send', attrs: { type: 'button', 'aria-label': t('chat.send'), title: sendTitle(), 'data-testid': 'af-send' } }, [icon(ICONS.send)]);
+    // #951: the microphone button and the dictation panel (composerDictation.ts).
+    const dictation = deps.dictation
+        ? createComposerDictation({ api: deps.dictation, input, keyLabel: () => deps.dictationKey?.() ?? '', onInput: () => { fitInput(); updateSendButton(); }, announce: (text) => announce(text) })
+        : null;
     const composer = el('div', { className: 'af-composer' }, [
         bar.chips,
         el('div', { className: 'af-input-wrap' }, [input, bar.popup, slashPopup]),
+        ...(dictation ? [dictation.panel] : []),
         composerHint,
-        el('div', { className: 'af-composer-row' }, [bar.attachButton, sideButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), sendButton]),
+        el('div', { className: 'af-composer-row' }, [bar.attachButton, sideButton, el('label', { className: 'af-option' }, [el('span', { className: 'af-option-name', text: t('chat.mode') }), modeSelect]), optionsSlot, el('span', { className: 'af-spacer' }), ...(dictation ? [dictation.button] : []), sendButton]),
     ]);
+    dictation?.attach(composer);
 
     // #586: suggested next prompts over the composer; a chip fills the composer, never sends.
     const suggestions = createSuggestionChips((text, files) => {
@@ -1483,11 +1496,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             input.focus();
         },
         insert: insertText,
+        toggleDictation: () => dictation?.toggle(),
         attach: (item) => bar.restore(item),
         reload,
         askSide: openSide,
         dispose(): void {
             disposed = true;
+            dictation?.dispose();
             sidePanel.dispose();
             stopPreferences();
             stopSceneSync?.();

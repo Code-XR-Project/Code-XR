@@ -16,6 +16,7 @@ import {
     CHAT_SEND_KEY_SETTING, CHAT_SEND_KEYS, CHAT_TOOL_CALLS, CHAT_TOOL_CALLS_SETTING, CHAT_COLLAPSE_TURNS_SETTING, DEFAULT_AGENT_SETTING, DENSITIES, DENSITY_SETTING,
     INTERFACE_FONT_SETTING, INTERFACE_SIZE_SETTING, INTERFACE_SIZES, REDUCE_MOTION_SETTING, REDUCE_MOTION_VALUES, SOUND_ONLY_UNFOCUSED_SETTING,
 } from './workbenchPreferences.ts';
+import { DICTATION_LANGUAGE_SETTING, DICTATION_LANGUAGES } from './workbenchPreferences.ts';
 
 export type SettingScope = 'user' | 'folder';
 
@@ -157,6 +158,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     // #713: the chat.
     { key: CHAT_FONT_SIZE_SETTING, category: 'Chat', title: 'Font size', description: 'The size of the messages in a chat and of the message box, in pixels (scaled with Interface size).', type: 'number', min: CHAT_FONT_SIZE_MIN, max: CHAT_FONT_SIZE_MAX, integer: true, default: CHAT_FONT_SIZE_DEFAULT, userOnly: true },
     { key: CHAT_SEND_KEY_SETTING, category: 'Chat', title: 'Send messages with', description: 'Which key sends a message. With Enter, Shift+Enter starts a new line; with Ctrl+Enter (Cmd+Enter on macOS), Enter starts a new line. Ctrl+Enter sends in both.', type: 'enum', options: CHAT_SEND_KEYS, optionLabels: ['Enter', 'Ctrl+Enter (Cmd+Enter on macOS)'], default: 'enter', userOnly: true },
+    // #951: the language Whisper hears when dictating into the chat.
+    { key: DICTATION_LANGUAGE_SETTING, category: 'Chat', title: 'Dictation language', description: 'The language you dictate in (the microphone button of the message box, Ctrl+Shift+Space or Cmd+Shift+Space). Auto follows the IDE\'s display language. Dictation runs on this computer with the local speech model of the voice commands.', type: 'enum', options: DICTATION_LANGUAGES, optionLabels: ['Auto (display language)', 'English', 'Spanish'], default: 'auto', userOnly: true },
     { key: CHAT_TOOL_CALLS_SETTING, category: 'Chat', title: 'Tool calls', description: 'Whether the cards of the tools an agent used (reads, edits, commands) start open. Auto opens edits, commands and failures, the ones you review, and folds the rest. Applies to cards drawn after the change.', type: 'enum', options: CHAT_TOOL_CALLS, optionLabels: ['Auto (edits, commands and failures open)', 'Collapsed', 'Expanded'], default: 'auto', userOnly: true },
     { key: CHAT_COLLAPSE_TURNS_SETTING, category: 'Chat', title: 'Collapse finished turns', description: 'Whether each finished agent turn folds its steps (tool calls, thinking, intermediate messages) under its "Worked for" header, keeping the agent\'s final message visible. Click the header to open or fold one turn. The running turn is always open.', type: 'boolean', default: true, userOnly: true },
     // #713: the agent a new chat starts with.

@@ -31,6 +31,26 @@ Consent and privacy: the model is downloaded only after a card in the HUD that n
 
 Errors are named in the caption and toast: no engine in this build, not connected to the editor, microphone denied or missing, too long (over 30 s), nothing heard, transcription too slow (45 s), download failed (with the reason).
 
+## Dictation into the chat and the editor (#951)
+
+The same local Whisper model also takes dictation, outside the scene:
+
+- **Code-XR IDE**: a microphone button in every chat's message box, and the `chat.dictate` key (**Ctrl+Shift+Space**, **Cmd+Shift+Space** on macOS; rebindable in Keyboard Shortcuts, listed in the command palette as *Chat: Start or Stop Dictation*). Press to start, press again to stop and insert; **Esc** discards. While you speak, the words heard so far show under the message box (#697's live partials); when it stops, the cleaned text goes in at the caret, or over the selection. The language is the *Chat: Dictation language* setting (`chat.dictationLanguage`: `auto` follows the IDE's display language, or `en` / `es`).
+- **VS Code**: *Code-XR: Dictate Prompt* opens a small panel that records with the same model and inserts the text at the cursor of the editor that was active (or copies it when there was none). Where VS Code does not give a webview the microphone, the panel says so and offers *Transcribe a WAV file*, which plays a recording through the same pipeline.
+
+Nothing is copied from the scene: the client session (`core/voice/dictationSession.ts`: status, consent, partials, final text, discard), the capture (`core/voice/dictationCapture.ts`: getUserMedia, ScriptProcessor, `downsampleTo16k`, 0.8 s pieces) and the text rules (`core/voice/dictationText.ts`: insertion at the caret, language) are shared by both hosts, and the host side (`core/server/analysis/dictationHost.ts`) hands every message to the scene's own handlers in `voiceSpeechBridge.ts`, so the model, its consent, its storage (`speech-models/`), `prepareSpeechAudio` and `cleanTranscript` are the scene's. When the model is missing, the message box shows the same consent as the scene's card (size and source) and nothing is downloaded until you accept.
+
+The microphone: the IDE grants it to the workbench page only for audio, only from the app's own origin and only within ten seconds of a press of the dictation button or key (`apps/ide/src/main/dictation/dictationMicrophonePolicy.ts`); the operating system then asks once (Windows privacy settings, macOS's prompt with the app's microphone description). By engine:
+
+| Engine | Status |
+|---|---|
+| WebView2 (Windows) | `getUserMedia` is there; the permission request goes through the policy above. |
+| WKWebView (macOS) | Asks the app's delegate for the microphone; the app's `NSMicrophoneUsageDescription` is shown by macOS. |
+| WebKitGTK (Linux) | `getUserMedia` exists only with the media stream setting, which the app's windows now turn on (`enable_media_stream` in `src-tauri/src/permissions.rs`); it needs a GStreamer build with PulseAudio/PipeWire capture. An IDE built before #951 shows "This window cannot record audio on this system". |
+| VS Code webview | Usually refuses media permissions: use *Transcribe a WAV file*, or dictate in the IDE. |
+
+The acceptance scenario `acceptance/scenarios/ide/morningDictation.scenario.mjs` drives the real window with a recorded WAV played into the page's capture code by a scripted microphone and a fake engine (the model cannot be downloaded in CI); the real model and a real microphone are a manual test.
+
 ## Privacy and consent
 
 With the browser's recognizer Code-XR records nothing and sends nothing (the local path above records only while you hold the key, for the host on this computer). Transcription is done by the browser's own Web Speech engine, and in Chrome that engine is an online service. Because the project's rule is no network use without explicit consent, the first press shows a card explaining this, with **Enable voice** / **Not now**; nothing listens until it is accepted (stored as `codexr:voice:consent = granted`). In a headset, where the DOM card cannot be seen, the first press shows the notice on the in-view panel and a second press within ten seconds is the consent. The typed box never needs consent.

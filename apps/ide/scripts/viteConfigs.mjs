@@ -244,9 +244,14 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/core\/agent-board\//, replacement: `${CORE_SRC}/agent-board/` },
             // #538: chat search matching and highlights (pure, no imports).
             { find: /^@codexr\/core\/agent-transcript\//, replacement: `${CORE_SRC}/agent-transcript/` },
+            // #950: automations' triggers, schedule and prompt templates (pure, imports core/metrics only).
+            { find: /^@codexr\/core\/automations\//, replacement: `${CORE_SRC}/automations/` },
             // #548: the avatar gallery (previews of the scene's avatar model) and its arrow keys, shared
             // with the extension's picker. One module only: the rest of core/collaboration needs Node.
             { find: /^@codexr\/core\/collaboration\/avatarGallery$/, replacement: `${CORE_SRC}/collaboration/avatarGallery.ts` },
+            // #951: dictation in the chat composer: the session, the microphone capture and the text rules (pure; their only
+            // import is the speech protocol beside them). The rest of core/voice needs Node.
+            { find: /^@codexr\/core\/voice\/(dictationSession|dictationCapture|dictationText)$/, replacement: `${CORE_SRC}/voice/$1.ts` },
         ] },
     };
 }

@@ -21,6 +21,7 @@
     "codeXR.agents.askAboutFunction | Code-XR: Ask Agent About This Function",
     "codeXR.agents.askAboutTopHotspot | Code-XR: Ask Agent About the Top Hotspot",
     "codeXR.agents.copySceneNotesPrompt | Code-XR: Copy Scene Notes as Prompt",
+    "codeXR.agents.dictatePrompt | Code-XR: Dictate Prompt",
     "codeXR.agents.draftAgentsMd | Code-XR: Draft AGENTS.md with an Agent",
     "codeXR.agents.insertLibraryPrompt | Code-XR: Prompt Library",
     "codeXR.agents.openReviewGuidelines | Code-XR: Open Review Guidelines for Changed Files",
@@ -158,6 +159,7 @@
     "codexr | codexrTree | Code-XR"
   ],
   "settings": [
+    "codeXR.automations.metricThresholds | array | []",
     "codeXR.debug.verboseLogs | boolean | false",
     "codeXR.editor.riskLens.enabled | boolean | true",
     "codeXR.problems.metrics.maxComplexity | integer | 10",
@@ -242,6 +244,7 @@
     "codeXR.agents.askAboutFunction",
     "codeXR.agents.askAboutTopHotspot",
     "codeXR.agents.copySceneNotesPrompt",
+    "codeXR.agents.dictatePrompt",
     "codeXR.agents.draftAgentsMd",
     "codeXR.agents.insertLibraryPrompt",
     "codeXR.agents.openReviewGuidelines",
@@ -648,6 +651,8 @@
     "components/livepanel/historicalPanel.js",
     "components/livepanel/panelShell.css",
     "components/livepanel/panelShell.js",
+    "dictation/dictationPage.css",
+    "dictation/dictationPage.js",
     "guide/guide.html",
     "utils/color-picker.html",
     "xr/file/xr-visualization.html",
