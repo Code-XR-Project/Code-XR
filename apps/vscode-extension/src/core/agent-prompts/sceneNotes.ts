@@ -145,8 +145,11 @@ export class SceneNoteCollection {
     private notes: SceneNote[] = [];
     private nextId = 1;
     private readonly listeners = new Set<() => void>();
+    private readonly idPrefix: string;
 
-    constructor(private readonly idPrefix = 'scene-note') {}
+    constructor(idPrefix = 'scene-note') {
+        this.idPrefix = idPrefix;
+    }
 
     list(): readonly SceneNote[] {
         return this.notes;
