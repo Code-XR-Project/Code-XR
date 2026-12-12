@@ -59,7 +59,8 @@
       "core/briefing",
       "core/dependencies",
       "core/forecast",
-      "core/history"
+      "core/history",
+      "core/host"
     ],
     "core/agent-flow": [],
     "core/agent-prompts": [
@@ -182,6 +183,7 @@
       "core/briefing",
       "core/chat-sync",
       "core/claude-sessions",
+      "core/host",
       "core/metrics",
       "core/server",
       "core/voice",

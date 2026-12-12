@@ -68,6 +68,12 @@ test('plugin-owned assets do not bundle UI audio files', () => {
 // quietly grow into UI sound.
 const narrationFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'forecast', 'forecastRuntime', 'briefingTour.js');
 const narrationAllowance = new Set(['speech synthesis']);
+// #1000: the buildings' answers read aloud ("talk to the buildings", epic
+// #994, docs/building-talk/README.md). Same three conditions, pinned by its
+// own test below: on only when asked (a question said aloud, or the viewer's
+// "Read aloud" toggle, off by default), local voices only, speech only.
+const buildingTalkFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'drill-down', 'drillDownRuntime', 'buildingTalk.js');
+const speechFiles = new Set([narrationFile, buildingTalkFile]);
 
 // #687: local speech-to-text records the push-to-talk microphone with Web
 // Audio (getUserMedia into a ScriptProcessor) to send it to the host's
@@ -105,7 +111,7 @@ test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () 
 
         const source = fs.readFileSync(filePath, 'utf8');
         for (const pattern of restrictedAudioPatterns) {
-            if (filePath === narrationFile && narrationAllowance.has(pattern.label)) {
+            if (speechFiles.has(filePath) && narrationAllowance.has(pattern.label)) {
                 continue;
             }
             if (speechCaptureFiles.has(filePath) && speechCaptureAllowance.has(pattern.label)) {
@@ -180,6 +186,15 @@ test('the Briefing tour narration is opt-in and local-voice only (the one speech
     assert.match(source, /narrationEnabled\(\) \{[\s\S]*?localVoices\(\)\.length > 0/, 'no local voice, no narration');
     assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
     // Speech only: no other sound in the file.
+    assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
+});
+
+test('the buildings read their answers aloud only when asked, with local voices only (#1000)', () => {
+    const source = fs.readFileSync(buildingTalkFile, 'utf8');
+    // The toggle is off unless the viewer stored 'on'; a typed question is read only then.
+    assert.match(source, /function speakOn\(\) \{ return talkStorage\(TALK_SPEAK_KEY\) === 'on'; \}/, 'reading aloud defaults to off');
+    assert.match(source, /voice\.localService === true/, 'only local voices are considered');
+    assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
     assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
 });
 

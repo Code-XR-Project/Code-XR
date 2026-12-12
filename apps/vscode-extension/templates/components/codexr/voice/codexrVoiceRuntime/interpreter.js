@@ -298,14 +298,14 @@
       realTimeOn: 'real time', realTimeOff: 'fixed pace', start: 'jump to the start', end: 'jump to the end', forward: 'next step', back: 'previous step',
       focus: 'focus {query}', reset: 'reset the view', show: 'show {name}', hide: 'hide {name}', toggle: 'toggle {name}',
       tourStart: 'start the briefing tour', tourStop: 'stop the briefing tour', tourNext: 'next stop', tourPrevious: 'previous stop',
-      help: 'open the help', helpClose: 'close the help', directorOn: 'Director camera on', directorOff: 'Director camera off'
+      help: 'open the help', helpClose: 'close the help', directorOn: 'Director camera on', directorOff: 'Director camera off', ask: 'ask the building', askNamed: 'ask {query}'
     },
     es: {
       prefix: 'Entendido: ', mode: 'abrir {label}', play: 'reproducir', pause: 'pausar', faster: 'más rápido', slower: 'más lento', speed: 'velocidad {value}x',
       realTimeOn: 'tiempo real', realTimeOff: 'ritmo fijo', start: 'ir al principio', end: 'ir al final', forward: 'paso siguiente', back: 'paso anterior',
       focus: 'enfocar {query}', reset: 'restablecer la vista', show: 'mostrar {name}', hide: 'ocultar {name}', toggle: 'alternar {name}',
       tourStart: 'empezar el recorrido del informe', tourStop: 'terminar el recorrido', tourNext: 'siguiente parada', tourPrevious: 'parada anterior',
-      help: 'abrir la ayuda', helpClose: 'cerrar la ayuda', directorOn: 'activar la cámara director', directorOff: 'desactivar la cámara director'
+      help: 'abrir la ayuda', helpClose: 'cerrar la ayuda', directorOn: 'activar la cámara director', directorOff: 'desactivar la cámara director', ask: 'preguntar al edificio', askNamed: 'preguntar a {query}'
     }
   };
   var UNDERSTOOD_MODES = {
@@ -339,6 +339,7 @@
       case 'tour': return words['tour' + action.action.charAt(0).toUpperCase() + action.action.slice(1)] || action.action;
       case 'help': return action.open === false ? words.helpClose : words.help;
       case 'director': return action.enabled ? words.directorOn : words.directorOff;
+      case 'ask': return fill(action.query ? words.askNamed : words.ask, { query: action.query || '' });
       default: return action.intent;
     }
   }

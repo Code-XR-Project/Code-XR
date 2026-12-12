@@ -14,6 +14,7 @@ import { getAskAgentCommandRegistrations } from '../../features/ai-agents/comman
 import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agents/commands/agentInstructionsCommands';
 import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-editor/unsavedImpactCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
+import { getAskFileCommandRegistrations } from '../../features/ai-agents/commands/askFileCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
@@ -74,6 +75,8 @@ export function registerAllCommands(
         ...getAgentInstructionsCommandRegistrations(context),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
+        // #1005: ask a file about itself (talk to the buildings), answered from its metrics and Git history.
+        ...getAskFileCommandRegistrations(),
         // #948: the metric impact of the active editor's unsaved changes (shared with the IDE's permission card).
         ...getUnsavedImpactCommandRegistrations(context),
         // #646: the project briefing panel.
