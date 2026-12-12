@@ -15,6 +15,7 @@ import { getBriefingCommandRegistrations } from '../../features/ai-agents/comman
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
+import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -69,6 +70,8 @@ export function registerAllCommands(
         ...getConnectorsCommandRegistrations(),
         // #709: well-known MCP servers into the user's mcp.json, for review before saving.
         ...getMcpCatalogCommandRegistrations(),
+        // #946: the per-file metric delta of the branch against a base.
+        ...getCompareBranchCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

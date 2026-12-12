@@ -423,6 +423,10 @@
         "title": "Code-XR: Add MCP Server from Catalog…"
       },
       {
+        "command": "codeXR.metrics.compareBranch",
+        "title": "Code-XR: Compare Branch Metrics Against..."
+      },
+      {
         "command": "codeXR.editor.riskLens.show",
         "title": "Code-XR: Show the Risk of This File"
       },

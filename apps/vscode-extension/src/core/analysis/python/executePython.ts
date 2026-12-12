@@ -102,6 +102,20 @@ export class ExecutePython {
         return result;
     }
 
+    /**
+     * #946: the functions mode on exactly these files (absolute, under
+     * `target`), reported relative to `target`: the two versions of the files
+     * a branch changed, written by core/metrics/fileVersionMeasure.
+     */
+    public async executeFunctionMetricsForFiles(target: string, files: readonly string[]): Promise<unknown> {
+        const result: unknown = await this.executePythonScript('main.py', ['--mode', 'functions', '--type', 'directory', '--target', target, '--files', ...files]);
+        const failure = scriptFailureOf(result);
+        if (failure) {
+            throw new Error(failure.error ?? 'The functions mode returned no result');
+        }
+        return result;
+    }
+
       public async executeDependencyAnalysis(
           targetPath: string,
           targetType: 'file' | 'directory',

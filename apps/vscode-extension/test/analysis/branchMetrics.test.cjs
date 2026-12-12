@@ -7,7 +7,11 @@ const { execFileSync } = require('node:child_process');
 const delta = require('../../out/core/metrics/branchMetricsDelta.js');
 const { fileVersionDeltas } = require('../../out/core/metrics/fileVersionMetrics.js');
 const { measureFileVersions, measureTwoVersions, isSafeRelativePath } = require('../../out/core/metrics/fileVersionMeasure.js');
-const { compareBranchMetrics, listCompareBases, readBaseVersion, isCommitHash } = require('../../out/core/metrics/branchMetricsCompare.js');
+const { compareBranchMetrics: compareWith, listCompareBases, readBaseVersion, isCommitHash, sourcePathCheck } = require('../../out/core/metrics/branchMetricsCompare.js');
+const { isSupportedExtension } = require('../../out/core/analysis/languages/supportedLanguages.js');
+
+const isSource = sourcePathCheck(isSupportedExtension);
+const compareBranchMetrics = (request, deps) => compareWith(request, { isSource, ...deps });
 
 // #946 (M6): the branch comparison and its primitive, the metrics of two
 // versions of a file (#948 reuses it). The backend is replaced by a runner
@@ -47,6 +51,9 @@ test('the name-status and numstat parsers read renames, copies and binary files'
     assert.deepEqual(numstat.get('logo.png'), { additions: 0, deletions: 0, binary: true });
     const files = delta.mergeChangedFiles(nameStatus.slice(0, 2), numstat, [{ path: 'a-new.js', lines: 4, binary: false }]);
     assert.deepEqual(files.map((file) => [file.path, file.status, file.additions, file.deletions]), [['a-new.js', 'added', 4, 0], ['new.js', 'renamed', 2, 0], ['src/a.js', 'modified', 3, 1]]);
+    assert.equal(isSource('src/a.ts'), true);
+    assert.equal(isSource('README.md'), false);
+    assert.equal(isSource('.config/Makefile'), false);
     assert.equal(delta.countLines('a\nb'), 2);
     assert.equal(delta.countLines('a\nb\n'), 2);
 });
