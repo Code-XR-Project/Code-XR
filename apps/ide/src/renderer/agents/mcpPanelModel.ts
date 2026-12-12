@@ -116,8 +116,8 @@ export function focusFallbacks(key: string): string[] {
     const counterpart: Record<string, string> = {
         'all-on': 'all-off',
         'all-off': 'all-on',
-        'log-close': 'open-log',
-        'open-log': 'log-reload',
+        // Back to the error strip's View log when there is one; else More actions, where View log lives.
+        'log-close': 'view-log',
         'view-log': 'log-reload',
         'test-dismiss': 'tools',
         'test-empty': 'tools',

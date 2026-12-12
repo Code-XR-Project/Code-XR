@@ -60,6 +60,8 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
 
     const headingId = `mcp-heading-${++panels}`;
     let servers: readonly McpServerView[] = [];
+    /** Until the first list arrives the panel shows placeholders, never "No MCP servers yet". */
+    let load: 'loading' | 'ready' | { error: string } = 'loading';
     let mode: Mode = 'installed';
     let formFor: { existing: McpServerView | null; draft?: ServerDraft } = { existing: null };
     const expanded = new Set<string>();
@@ -124,7 +126,21 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
     }
 
     async function refresh(): Promise<void> {
-        servers = await api.listMcpServers();
+        try {
+            servers = await api.listMcpServers();
+            load = 'ready';
+        } catch (failure) {
+            // Shown in the panel with Retry; the servers already listed stay until a list succeeds.
+            if (load !== 'ready') {
+                load = { error: errorText(failure) };
+                if (mode === 'installed') {
+                    render();
+                }
+                return;
+            }
+            callbacks.onStatus(errorText(failure));
+            return;
+        }
         if (mode === 'installed') {
             render();
         } else {
@@ -137,6 +153,10 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         installedTab.setAttribute('aria-pressed', String(mode === 'installed' || mode === 'form'));
         catalogTab.setAttribute('aria-pressed', String(mode === 'catalog'));
         element.dataset['mode'] = mode;
+        // The empty state carries Import JSON and Add custom itself: no second copy in the header.
+        const bare = mode === 'installed' && load === 'ready' && servers.length === 0;
+        importButton.hidden = bare;
+        addButton.hidden = bare;
     }
 
     function render(): void {
@@ -176,6 +196,14 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
                     void refresh();
                 },
             }));
+            return;
+        }
+        if (load === 'loading') {
+            body.replaceChildren(loadingState());
+            return;
+        }
+        if (typeof load === 'object') {
+            body.replaceChildren(errorState(load.error));
             return;
         }
         if (servers.length === 0) {
@@ -231,6 +259,35 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
             event.preventDefault();
             event.stopImmediatePropagation();
         }, { capture: true });
+    }
+
+    /** Two placeholder cards in the shape of a server card while the list loads. */
+    function loadingState(): HTMLElement {
+        const ghost = (): HTMLElement => el('li', { className: 'ui-card mcp-card mcp-card-ghost', attrs: { 'aria-hidden': 'true' } }, [
+            el('div', { className: 'mcp-card-main' }, [
+                el('span', { className: 'mcp-tile mcp-tile-ghost' }),
+                el('div', { className: 'mcp-card-body' }, [el('span', { className: 'ui-skeleton mcp-ghost-name' }), el('span', { className: 'ui-skeleton mcp-ghost-target' })]),
+            ]),
+        ]);
+        return el('div', { attrs: { 'data-testid': 'mcp-loading', 'aria-busy': 'true' } }, [
+            el('p', { className: 'sr-only', text: t('mcp.loading') }),
+            el('ul', { className: 'mcp-list' }, [ghost(), ghost()]),
+        ]);
+    }
+
+    function errorState(message: string): HTMLElement {
+        const retry = button(t('mcp.action.retry'), { kind: 'primary', small: true, icon: ICON.refresh, action: 'mcp-list-retry' });
+        retry.addEventListener('click', () => {
+            load = 'loading';
+            render();
+            void refresh();
+        });
+        return el('div', { className: 'ui-empty is-error mcp-empty', attrs: { 'data-testid': 'mcp-list-error' } }, [
+            el('div', { className: 'ui-empty-icon' }, [svg(ICON.plug)]),
+            el('p', { className: 'ui-empty-title', text: t('mcp.loadFailed') }),
+            el('p', { className: 'ui-empty-text', text: message }),
+            el('div', { className: 'ui-empty-actions' }, [retry]),
+        ]);
     }
 
     function emptyState(): HTMLElement {
@@ -347,10 +404,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
                     ]),
                     el('code', { className: 'mcp-target', text: target, attrs: { title: target } }),
                 ]),
-                el('div', { className: 'mcp-card-meta' }, [
-                    statusNode,
-                    el('span', { className: 'mcp-muted mcp-small mcp-count', text: countText }),
-                ]),
+                el('div', { className: 'mcp-card-meta' }, [statusNode]),
                 el('div', { className: 'mcp-card-controls' }, [toggle, more]),
             ]),
         ]);
@@ -390,7 +444,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         const disclosure = el('button', { className: 'mcp-disclosure', attrs: { type: 'button', 'aria-expanded': String(isOpen), 'data-action': 'mcp-tools', 'data-focus-key': 'tools' } }, [
             svg(ICON.chevron),
             el('span', { text: t('mcp.tools.show') }),
-            el('span', { className: 'mcp-muted', text: countText }),
+            el('span', { className: 'mcp-muted mcp-count', text: countText }),
         ]);
         disclosure.addEventListener('click', () => {
             if (expanded.has(server.id)) {
@@ -400,13 +454,8 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
             }
             render();
         });
-        const foot = el('div', { className: 'mcp-card-foot' }, [disclosure]);
-        if (!logsOpen.has(server.id)) {
-            const logLink = keyed(button(t('mcp.action.log'), { kind: 'ghost', small: true, action: 'mcp-open-log' }), 'open-log');
-            logLink.addEventListener('click', () => toggleLog(server.id, true));
-            foot.append(logLink);
-        }
-        card.append(foot);
+        // View log lives in the overflow menu and on the error strip, not on every card.
+        card.append(el('div', { className: 'mcp-card-foot' }, [disclosure]));
         if (isOpen) {
             card.append(renderTools(server, isBusy));
         }
