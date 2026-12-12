@@ -22,6 +22,7 @@ import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsChangedEve
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugEvent, type DebugStepKind } from '../shared/debug.ts';
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type AnalysisAction, type AnalysisInfo, type CodeXrSettings, type CodeXrSettingsPatch, type SceneClosedEvent, type SceneModeEvent, type ServerAction, type ServersSnapshot } from '../shared/codexr.ts';
 import { PREVIEW_IPC_CHANNELS, PREVIEW_IPC_EVENTS, type PreviewAction, type PreviewBounds, type PreviewEvent } from '../shared/preview.ts';
+import type { FailurePredictorProgressEvent } from '../shared/failurePredictor.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspDiagnosticsEvent, type LspLanguage, type LspRequestMethod } from '../shared/lsp.ts';
 import { orderedInput } from './orderedInput.ts';
 import { shareInFlightReads, type SharedReadRules } from './sharedReads.ts';
@@ -389,6 +390,10 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             // #646: main builds the briefing from the window's analysis.
             projectBriefing: (theme: BriefingTheme) => ipc.invoke(IPC_CHANNELS.analysisProjectBriefing, theme),
             briefingAction: (message: unknown) => ipc.invoke(IPC_CHANNELS.analysisBriefingAction, message),
+            // #1037: no argument crosses the bridge; main trains on the calling window's project.
+            trainFailurePredictor: () => ipc.invoke(IPC_CHANNELS.forecastTrainFailurePredictor),
+            cancelFailurePredictor: () => ipc.invoke(IPC_CHANNELS.forecastCancelFailurePredictor),
+            onFailurePredictorProgress: (listener: (event: FailurePredictorProgressEvent) => void) => ipc.on(IPC_EVENTS.forecastFailurePredictorProgress, listener),
             highlightInScene: (request: SceneHighlightRequest) => ipc.invoke(IPC_CHANNELS.analysisHighlightInScene, request),
             clearSceneHighlight: () => ipc.invoke(IPC_CHANNELS.analysisClearSceneHighlight),
             analyzeInScene: (path: string) => ipc.invoke(IPC_CHANNELS.analysisAnalyzeInScene, path),

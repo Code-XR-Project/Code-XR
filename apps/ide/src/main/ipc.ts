@@ -37,6 +37,7 @@ import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
 import { BriefingPages } from './analysis/briefingService.ts';
+import { FailurePredictorService } from './analysis/failurePredictorService.ts';
 import { toBriefingTheme } from '../shared/briefing.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
 import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
@@ -434,6 +435,30 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     });
     // The page's actions are checked here, against the briefing this window shows.
     handle(IPC_CHANNELS.analysisBriefingAction, (event, message) => briefingPages.action(event.sender.id, message));
+    // #1037: train the failure predictor on the calling window's project. No argument crosses the
+    // bridge: main picks the project, asks for consent natively and reports to that window only.
+    const failurePredictor = new FailurePredictorService<WebContents>({
+        workspaceRoot: (contents) => (contents.isDestroyed() ? null : currentWorkspaceInfo(contents)?.root ?? null),
+        python: () => core.python.pythonExecutable(),
+        ask: async (contents, options) => {
+            const win = contents.isDestroyed() ? null : BrowserWindow.fromWebContents(contents);
+            const result = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+            return result.response;
+        },
+        progress: (contents, progress) => {
+            if (!contents.isDestroyed()) {
+                contents.send(IPC_EVENTS.forecastFailurePredictorProgress, progress);
+            }
+        },
+    });
+    handle(IPC_CHANNELS.forecastTrainFailurePredictor, (event) => {
+        const contents = event.sender;
+        // A window closed mid-training cancels its job.
+        const cancelOnClose = (): void => failurePredictor.cancel(contents);
+        contents.once('destroyed', cancelOnClose);
+        return failurePredictor.train(contents).finally(() => contents.off('destroyed', cancelOnClose));
+    });
+    handle(IPC_CHANNELS.forecastCancelFailurePredictor, (event) => failurePredictor.cancel(event.sender));
     // #541: an agent turn's files, each a workspace path resolved inside the calling window's folder.
     handle(IPC_CHANNELS.analysisHighlightInScene, (event, request) => {
         const checked = toSceneHighlightRequest(request);
