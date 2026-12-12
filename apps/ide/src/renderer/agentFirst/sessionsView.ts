@@ -725,7 +725,8 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     /** `group` tells the pinned copy of a chat (`needs`) from its row under its project (the project's folder). */
     function sessionRow(project: ProjectSessions, session: SessionSummary, now: number, group: string, match?: SessionMatch): HTMLElement {
         const sub = group === 'snoozed'
-            ? [project.name, session.agentName, session.snooze ? snoozeText(session.snooze, new Date(now)) : '']
+            // #942: until when first, so a narrow column still shows it; another project's chat says which.
+            ? [session.snooze ? capitalize(snoozeText(session.snooze, new Date(now))) : '', project.current ? '' : project.name, session.agentName]
             : [...(group === 'needs' ? [project.name] : []), session.agentName, statusLabel(session)];
         const when = shortTime(session.updatedAt, now);
         const row = el('li', {
@@ -1002,6 +1003,10 @@ function highlighted(className: string, text: string, ranges: readonly TextRange
         span.append(part.match ? el('mark', { className: 'af-match', text: part.text }) : document.createTextNode(part.text));
     }
     return span;
+}
+
+function capitalize(text: string): string {
+    return text.charAt(0).toLocaleUpperCase() + text.slice(1);
 }
 
 function keyPlatform(platform: string | undefined): KeyPlatform {
