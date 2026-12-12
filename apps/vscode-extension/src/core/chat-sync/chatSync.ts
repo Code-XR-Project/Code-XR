@@ -397,10 +397,3 @@ export function listToolChats(root: string, tools: readonly ChatSyncToolId[], op
 export function chatSyncStoreFolder(tool: ChatSyncToolId, options: StoreLocationOptions = {}): string {
     return tool === 'claude' ? claudeProjectsDir(options) : tool === 'codex' ? path.join(codexHomeDir(options), 'sessions') : path.join(homeOf(options), '.gemini', 'tmp');
 }
-
-/** What every host says when sync is turned on for a tool (English; the IDE words it from its own catalogue). */
-export function chatSyncConsent(tool: ChatSyncToolId, options: StoreLocationOptions = {}): string {
-    const where = chatSyncStoreFolder(tool, options);
-    const name = CHAT_SYNC_TOOLS[tool].name;
-    return `Chats of this folder that you start in ${name} appear in the chats list on their own, and chats you start here appear in ${name}. ${name} stays the source of truth: its sessions stay in ${where}, Code-XR only watches that folder's timestamps and asks ${name} itself for the conversations. Removing a chat from Code-XR's list never deletes it in ${name}.`;
-}

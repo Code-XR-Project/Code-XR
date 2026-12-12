@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
@@ -7,21 +8,24 @@ import {
     CHAT_SYNC_TOOLS,
     CHAT_SYNC_TOOL_IDS,
     canSync,
-    chatSyncConsent,
     chatSyncSettingKey,
+    continueCommand,
     isChatSyncTool,
     listToolChats,
     type ChatSyncToolId,
     type ToolChat,
 } from '../../../core/chat-sync/chatSync';
-import { openTargets, type OpenTarget } from '../../../core/chat-sync/openTargets';
+import { cachedLinkApps } from '../../../core/chat-sync/openInEnvironment';
+import { openTargets, usableOpenTargets, type OpenTarget, type OpenTargetEnvironment } from '../../../core/chat-sync/openTargets';
+import { findOnPath } from '../../../core/voice/claudeCodeInterpreter';
 import { agentFlowWorkspaceRoot } from './agentFlowCommands';
 import { CONTINUE_ON_CLAUDE_AI_COMMAND } from './claudeSessionCommands';
 
 /**
  * #953: the extension's "Agent chats": the chats of the workspace in the
  * agents' own tools (Claude Code, Codex), for the tools the person synced
- * (`codeXR.agents.chatSync.<tool>`, the IDE's setting names, off by default).
+ * (`codeXR.agents.chatSync.<tool>`, the IDE's setting names, on by default
+ * since #985).
  * The extension hosts no agent, so it reads the list with the Agent Flow
  * readers (the cwd, the first prompt, the timestamps) and never writes into
  * the tools' files; each row opens in an official app of its agent (Open in),
@@ -36,9 +40,9 @@ export const SHOW_IN_AGENT_FLOW_COMMAND = 'codeXR.agentChats.showInAgentFlow';
 
 const SECTION = 'codeXR';
 
-/** Whether the person synced the tool's chats with Code-XR. */
+/** Whether the tool's chats sync with Code-XR (#985: on unless the person turned it off). */
 export function chatSyncEnabled(tool: ChatSyncToolId): boolean {
-    return canSync(tool) && vscode.workspace.getConfiguration(SECTION).get<boolean>(chatSyncSettingKey(tool)) === true;
+    return canSync(tool) && vscode.workspace.getConfiguration(SECTION).get<boolean>(chatSyncSettingKey(tool)) !== false;
 }
 
 /** The tools whose chats the Agent chats group lists. */
@@ -60,7 +64,7 @@ export function workspaceToolChats(): ToolChat[] {
     }
 }
 
-/** Turns sync with a tool on (after the person confirms what it does) or off. */
+/** Turns sync with a tool on or off (#985: local and reversible, so nothing is asked). */
 export async function toggleChatSync(arg?: unknown): Promise<void> {
     const tool = isChatSyncTool(arg) ? arg : undefined;
     if (!tool || !canSync(tool)) {
@@ -70,13 +74,6 @@ export async function toggleChatSync(arg?: unknown): Promise<void> {
         return;
     }
     const on = !chatSyncEnabled(tool);
-    const name = CHAT_SYNC_TOOLS[tool].name;
-    if (on) {
-        const go = await vscode.window.showInformationMessage(`Sync the chats of this folder with ${name}?`, { modal: true, detail: chatSyncConsent(tool) }, 'Turn on sync');
-        if (go !== 'Turn on sync') {
-            return;
-        }
-    }
     await vscode.workspace.getConfiguration(SECTION).update(chatSyncSettingKey(tool), on, vscode.ConfigurationTarget.Global);
     void vscode.commands.executeCommand('codeXR.modularTree.refresh');
 }
@@ -94,17 +91,33 @@ function chatOf(arg: unknown): ToolChat | null {
 async function pickChat(title: string): Promise<ToolChat | undefined> {
     const chats = workspaceToolChats();
     if (chats.length === 0) {
-        void vscode.window.showInformationMessage('No synced chats in this folder. Turn on Sync chats with Claude Code or Codex under AI AGENTS > Agent chats.');
+        void vscode.window.showInformationMessage('This folder has no Claude Code or Codex chats yet (or their sync is off under AI AGENTS > Agent chats).');
         return undefined;
     }
     const picked = await vscode.window.showQuickPick(chats.map((chat) => ({ label: chat.title, description: chat.toolName, chat })), { title });
     return picked?.chat;
 }
 
+/** #984: Claude Code for VS Code and the Codex app, looked for at most every 30 seconds. */
+const linkApps = cachedLinkApps({ home: os.homedir(), platform: process.platform });
+
+/** #984: what Open in depends on here: the tool's CLI on PATH, the apps, and claude.ai (through Claude Code's CLI). */
+async function openInEnvironment(chat: ToolChat): Promise<OpenTargetEnvironment> {
+    const bin = continueCommand(chat.tool, chat.sessionId)?.bin;
+    const cli = !!bin && findOnPath(bin) !== null;
+    const apps = await linkApps();
+    return {
+        cli: { [chat.tool]: cli },
+        apps: { ...apps, 'claude-vscode': !!vscode.extensions.getExtension('anthropic.claude-code') },
+        // The extension continues a chat on claude.ai with `claude --resume --remote-control` in a terminal.
+        ...(chat.tool === 'claude' ? { claudeAi: cli ? 'ready' as const : 'off' as const } : {}),
+    };
+}
+
 /**
  * "Open in" (12-dic): the official apps of the chat's agent, from the shared
- * core (`openTargets`), the same list as the IDE's chat header. Apps that
- * cannot open a chat stay in the list and say why when picked.
+ * core (`openTargets`), the same list as the IDE's chat header. #984: only
+ * the ones that can open it on this computer (`usableOpenTargets`).
  */
 export async function openIn(arg?: unknown): Promise<void> {
     const root = agentFlowWorkspaceRoot();
@@ -112,10 +125,14 @@ export async function openIn(arg?: unknown): Promise<void> {
     if (!chat || !root) {
         return;
     }
-    const targets = openTargets(chat.tool, chat.sessionId, { uriScheme: vscode.env.uriScheme });
+    const targets = usableOpenTargets(openTargets(chat.tool, chat.sessionId, { uriScheme: vscode.env.uriScheme }), await openInEnvironment(chat));
+    if (targets.length === 0) {
+        void vscode.window.showInformationMessage(`No app can open this ${chat.toolName} chat on this computer: install ${chat.toolName}'s command line to continue it in a terminal.`);
+        return;
+    }
     const picked = await vscode.window.showQuickPick(
-        targets.map((target) => ({ label: target.label, description: target.kind === 'unavailable' ? 'Not possible' : undefined, detail: target.why, target })),
-        { title: `Open "${chat.title}" in`, matchOnDetail: true },
+        targets.map((target) => ({ label: target.label, detail: target.why, target })),
+        { title: `Open "${chat.title}" in` },
     );
     if (picked) {
         await openInTarget(picked.target, chat, root);
@@ -139,11 +156,11 @@ async function openInTarget(target: OpenTarget, chat: ToolChat, root: string): P
             }
             return;
         case 'share':
-            // #431: Claude Code's Remote Control, with its own consent dialog.
+            // #431: Claude Code's Remote Control (#986: asks only the first time, unless every chat is shared).
             await vscode.commands.executeCommand(CONTINUE_ON_CLAUDE_AI_COMMAND, chat.sessionId);
             return;
         default:
-            void vscode.window.showInformationMessage(`${target.label}: ${target.why}`);
+            void vscode.window.showInformationMessage(target.why);
     }
 }
 

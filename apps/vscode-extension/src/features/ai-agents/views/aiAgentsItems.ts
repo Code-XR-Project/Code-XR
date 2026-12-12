@@ -261,13 +261,13 @@ export function createAgentChatsGroupItem(summary: string): AiAgentsTreeItem {
         'agent-chats-group',
         undefined,
         new vscode.ThemeIcon('comment-discussion'),
-        'The chats of this folder in Claude Code and Codex, for the tools you sync (off by default). The tools stay the source of truth: Code-XR reads their session list and never writes into their files.',
+        'The chats of this folder in Claude Code and Codex, for the tools you sync (on by default; nothing leaves this computer). The tools stay the source of truth: Code-XR reads their session list and never writes into their files.',
         summary,
         'codeXR.aiAgents.agentChats',
     );
 }
 
-/** "Sync chats with <tool>": On or Off; a click toggles it (turning it on asks first). */
+/** "Sync chats with <tool>": On or Off; a click toggles it (#985: nothing is asked). */
 export function createChatSyncToggleItem(tool: ChatSyncToolId, enabled: boolean): AiAgentsTreeItem {
     const info = CHAT_SYNC_TOOLS[tool];
     const twoWay = info.verdict === 'two-way';

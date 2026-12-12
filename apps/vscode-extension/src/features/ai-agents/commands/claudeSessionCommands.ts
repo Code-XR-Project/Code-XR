@@ -6,7 +6,8 @@ import { ExtensionCommandRegistration } from '../../../platform/commands/command
 import {
     AUTO_REMOTE_CONTROL_CONSENT,
     AUTO_REMOTE_CONTROL_QUESTION,
-    REMOTE_CONTROL_CONSENT,
+    OPEN_ON_CLAUDE_AI_DETAIL,
+    OPEN_ON_CLAUDE_AI_QUESTION,
     remoteControlAtStartupIn,
     withRemoteControlAtStartup,
     TELEPORT_HINT,
@@ -55,6 +56,14 @@ export function autoRemoteControlEnabled(file = claudeSettingsFile()): boolean {
     return remoteControlAtStartupIn(readClaudeSettings(file));
 }
 
+/** Writes Claude Code's `remoteControlAtStartup` (on or removed), keeping every other setting. */
+function writeAutoRemoteControl(on: boolean, file = claudeSettingsFile()): void {
+    const next = withRemoteControlAtStartup(readClaudeSettings(file), on);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, next, 'utf8');
+    void vscode.commands.executeCommand('codeXR.modularTree.refresh');
+}
+
 /** Turns Claude Code's `remoteControlAtStartup` on (after consent) or off, keeping every other setting. */
 export async function toggleAutoRemoteControl(file = claudeSettingsFile()): Promise<void> {
     const on = !autoRemoteControlEnabled(file);
@@ -68,10 +77,7 @@ export async function toggleAutoRemoteControl(file = claudeSettingsFile()): Prom
             return;
         }
     }
-    const next = withRemoteControlAtStartup(readClaudeSettings(file), on);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, next, 'utf8');
-    void vscode.commands.executeCommand('codeXR.modularTree.refresh');
+    writeAutoRemoteControl(on, file);
     void vscode.window.showInformationMessage(on
         ? 'Claude Code sessions now start with Remote Control: open them from claude.ai/code or the Claude mobile app. Sessions already running pick it up when they start again.'
         : 'Claude Code sessions no longer start with Remote Control.');
@@ -166,13 +172,20 @@ export async function continueOnClaudeAi(arg?: unknown): Promise<void> {
     if (!id) {
         return;
     }
-    const go = await vscode.window.showWarningMessage(
-        'Share this chat with claude.ai?',
-        { modal: true, detail: `${REMOTE_CONTROL_CONSENT}\n\nCode-XR will run in a terminal: ${commandLine(resumeArgs(id, { remoteControl: true }))}\nClose the Claude Code session anywhere else first, so only one process writes it.` },
-        'Share',
-    );
-    if (go !== 'Share') {
-        return;
+    // #986: one question, the first time; "Every chat" turns on Claude Code's own remoteControlAtStartup.
+    if (!autoRemoteControlEnabled()) {
+        const go = await vscode.window.showWarningMessage(
+            OPEN_ON_CLAUDE_AI_QUESTION,
+            { modal: true, detail: `${OPEN_ON_CLAUDE_AI_DETAIL}\n\nA terminal runs: ${commandLine(resumeArgs(id, { remoteControl: true }))}. Close the chat anywhere else first, so only one process writes it.` },
+            'This chat',
+            'Every chat',
+        );
+        if (go !== 'This chat' && go !== 'Every chat') {
+            return;
+        }
+        if (go === 'Every chat') {
+            writeAutoRemoteControl(true);
+        }
     }
     runInTerminal('Claude Code: shared on claude.ai', root, resumeArgs(id, { remoteControl: true }));
 }
