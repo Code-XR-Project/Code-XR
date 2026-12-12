@@ -243,7 +243,14 @@ test('the view model never carries the ground truth and its key ignores counters
     run.act({ type: 'env', kind: 'file.opened', data: { path: 'backend/app.py' } });
     assert.equal(participantViewModel(run.state, run.now).key, before.key);
     run.act({ type: 'pause' });
-    assert.notEqual(participantViewModel(run.state, run.now).key, before.key);
+    const paused = participantViewModel(run.state, run.now);
+    assert.notEqual(paused.key, before.key);
+    // #1050: the place ignores the pause, so the view keeps a half-typed answer across pause and resume.
+    assert.equal(paused.place, before.place);
+    run.act({ type: 'resume' });
+    assert.equal(participantViewModel(run.state, run.now).key, before.key);
+    run.act({ type: 'skip' });
+    assert.notEqual(participantViewModel(run.state, run.now).place, before.place);
 });
 
 test('environment data keeps only allowed fields', () => {
