@@ -170,6 +170,42 @@
     return patched;
   }
 
+  // babia-treebuilder splits the full path of every row, so a folder analysis
+  // of /home/ana/proj grew a district for home, ana and every folder above
+  // the project: empty terraces stacked under the city. The tree it hands its
+  // consumers (the scene chart, the evolution movie) is re-rooted at the
+  // analysed folder (CodeXRCommonRuntime.rerootBoatsTree); uids and names are
+  // untouched, so picking, drill-down and collaboration keep their keys.
+  function installBabiaTreeBuilderCompat(aframe) {
+    var registered = aframe && aframe.components && aframe.components['babia-treebuilder'];
+    var proto = registered && registered.Component && registered.Component.prototype;
+    if (!proto || typeof proto.processData !== 'function' || proto.processData[BABIA_COMPAT_PATCH_FLAG]) {
+      return false;
+    }
+    var originalProcessData = proto.processData;
+    var patchedProcessData = function (rows) {
+      var buffer = this.notiBuffer;
+      var reroot = root.CodeXRCommonRuntime && root.CodeXRCommonRuntime.rerootBoatsTree;
+      var settings = this.data || {};
+      if (!buffer || typeof buffer.set !== 'function' || typeof reroot !== 'function' || settings.build_root) {
+        return originalProcessData.apply(this, arguments);
+      }
+      var hadOwnSet = Object.prototype.hasOwnProperty.call(buffer, 'set');
+      var originalSet = buffer.set;
+      buffer.set = function (tree) {
+        return originalSet.call(this, reroot(tree, rows, settings.field));
+      };
+      try {
+        return originalProcessData.apply(this, arguments);
+      } finally {
+        if (hadOwnSet) { buffer.set = originalSet; } else { delete buffer.set; }
+      }
+    };
+    patchedProcessData[BABIA_COMPAT_PATCH_FLAG] = true;
+    proto.processData = patchedProcessData;
+    return true;
+  }
+
   var CHART_SOURCE_PRODUCER_COMPONENTS = ['babia-queryjson', 'babia-treebuilder', 'babia-filter'];
 
   /**
@@ -213,4 +249,5 @@
   installBabiaAxisLineCompat(AFRAME);
   installBabiaQueryJsonCompat(AFRAME);
   installBabiaLegendCompat(AFRAME);
+  installBabiaTreeBuilderCompat(AFRAME);
 
