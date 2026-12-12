@@ -4,6 +4,9 @@ import { el, icon } from '../dom.ts';
 import { createAttachmentBar, labelOf, type AttachmentSources } from './chatAttachments.ts';
 import { renderMarkdown } from './chatMarkdown.ts';
 import { renderApproval, renderToolRuns, upsertToolRun } from './chatTools.ts';
+import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
+import { playAgentChime } from '../preferences/agentSound.ts';
+import { composerKeyAction, shouldPlayAgentSound, type ChatSendKey } from '../../shared/workbenchPreferences.ts';
 import { createMcpSection } from './mcpSection.ts';
 import { budgetNote, createUsageSection } from './usageSection.ts';
 import { addUsage, formatUsage } from '../../shared/usageFormat.ts';
@@ -40,6 +43,8 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
     let agents: readonly AgentProfile[] = [];
     let toolCatalog: readonly ToolInfo[] | null = null;
     let providers: readonly ProviderView[] = [];
+    /** #857: the open chat's listener of the chat settings (its placeholder). */
+    let offChatPreferences: (() => void) | null = null;
     let open: { session: ChatSession; transcript: HTMLElement; streaming: HTMLElement | null; streamTools: HTMLElement | null; streamText: string; render(): void } | null = null;
 
     const copy = (text: string): void => {
@@ -48,6 +53,8 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
     const toolActions = {
         showScene: callbacks.showScene,
         copy,
+        // #857: the chat settings apply to this chat too.
+        toolCalls: () => currentChatPreferences().toolCalls,
         cancelRun: (runId: string): void => {
             if (open) {
                 api.cancelRun(open.session.id, runId).catch((error: unknown) => callbacks.onStatus(errorText(error)));
@@ -366,6 +373,8 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
 
     function showHome(): void {
         open = null;
+        offChatPreferences?.();
+        offChatPreferences = null;
         chatPane.hidden = true;
         home.hidden = false;
         void refresh();
@@ -375,7 +384,14 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         const agent = agents.find((candidate) => candidate.id === initial.agentId);
         const title = el('span', { className: 'agents-chat-title', text: initial.title });
         const transcript = el('div', { className: 'agents-transcript', attrs: { role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation', 'data-testid': 'agents-transcript' } });
-        const input = el('textarea', { className: 'agents-input agents-chat-input', attrs: { rows: '3', placeholder: `Message ${agent?.name ?? 'the agent'} (Enter to send, Shift+Enter for a new line)`, 'aria-label': 'Message', 'data-testid': 'agents-chat-input' } });
+        const input = el('textarea', { className: 'agents-input agents-chat-input', attrs: { rows: '3', 'aria-label': 'Message', 'data-testid': 'agents-chat-input' } });
+        // #857: the placeholder names the key chat.sendKey picked, and follows a change.
+        const placeholder = (key: ChatSendKey): void => {
+            input.placeholder = t(key === 'ctrlEnter' ? 'agents.chat.placeholderCtrl' : 'agents.chat.placeholderEnter', { name: agent?.name ?? t('agents.chat.theAgent') });
+        };
+        placeholder(currentChatPreferences().sendKey);
+        offChatPreferences?.();
+        offChatPreferences = onChatPreferences((prefs) => placeholder(prefs.sendKey));
         const send = el('button', { className: 'primary-button agents-inline-button', text: 'Send', attrs: { type: 'button', 'data-action': 'send' } });
         const meta = el('span', { className: 'muted small agents-chat-meta', text: agent ? agentSummary(agent) : 'Deleted agent' });
         const chatTotal = el('span', { className: 'muted small agents-chat-total', attrs: { 'data-testid': 'agents-chat-total' } });
@@ -415,11 +431,15 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             send.dataset['action'] = busy ? 'stop' : 'send';
             chatPane.setAttribute('aria-busy', String(busy));
         };
+        let stopped = false;
         const submit = (): void => {
             if (send.dataset['action'] === 'stop') {
+                stopped = true;
                 void api.stop(state.session.id);
                 return;
             }
+            stopped = false;
+            let failed = false;
             const text = input.value;
             if (!text.trim()) {
                 return;
@@ -432,6 +452,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             state.render();
             running(true);
             api.send(state.session.id, text, attached).catch((error: unknown) => {
+                failed = true;
                 input.value = text;
                 for (const item of attached) {
                     attachments.restore(item);
@@ -441,6 +462,10 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                 state.render();
             }).finally(() => {
                 running(false);
+                // #857: notifications.agentSound applies to this chat too (not after Stop).
+                if (!stopped && shouldPlayAgentSound(failed ? 'failed' : 'finished', document.hasFocus(), currentChatPreferences())) {
+                    playAgentChime(failed ? 'down' : 'up');
+                }
                 void api.getSession(state.session.id).then((fresh) => {
                     if (open === state) {
                         state.session = fresh;
@@ -458,7 +483,9 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             if (attachments.handleKey(event)) {
                 return;
             }
-            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            // #857: Enter or Ctrl/Cmd+Enter sends, as the chat.sendKey setting says (the ACP chat's rule).
+            const action = composerKeyAction(event, currentChatPreferences().sendKey);
+            if (action === 'send') {
                 event.preventDefault();
                 submit();
             }
